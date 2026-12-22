@@ -73,11 +73,13 @@ func TestAPushIsJudgedAgainWhileItsPackComesIn(t *testing.T) {
 			_, err := client.Write(body[:len(body)-10]) // and then the client says nothing more
 			sent <- err
 		}()
-		var out, said bytes.Buffer
+		var out bytes.Buffer
+		said := &channelErr{}
 		ended := make(chan int, 1)
 		go func() {
 			ended <- h.srv.ServeSSH(t.Context(), SSHRequest{Service: "git-receive-pack", Organization: org, Repository: repo, Client: netip.MustParseAddr("192.0.2.7"),
-				In: in, Out: &out, Err: &said, Interrupt: func() {
+				In: in, Out: &out, Err: said, Interrupt: func() {
+					said.closed.Store(true)
 					if err := in.Close(); err != nil {
 						t.Errorf("end the client's input: %v", err)
 					}
@@ -100,6 +102,19 @@ func TestAPushIsJudgedAgainWhileItsPackComesIn(t *testing.T) {
 			t.Errorf("a ref moved: %s", refs)
 		}
 	})
+}
+
+// channelErr is the way to the person at a secure shell, which is closed with the channel when the command is interrupted.
+type channelErr struct {
+	bytes.Buffer
+	closed atomic.Bool
+}
+
+func (c *channelErr) Write(p []byte) (int, error) {
+	if c.closed.Load() {
+		return 0, io.EOF
+	}
+	return c.Buffer.Write(p)
 }
 
 // Right before Git is given a push it is judged once more, however fast it came, over both doors.

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -205,8 +206,10 @@ type call struct {
 	cancel context.CancelFunc
 	// stop ends the guard of the stage that is running, which holds the connection's deadlines; abort says the answer is to be
 	// cut short, so that the client sees a transfer that failed. closeBody bounds net/http's last drain of an unread body.
-	stop      func()
-	abort     bool
+	stop  func()
+	abort bool
+	// said is done once the person at a secure shell was told why the command ended.
+	said      sync.Once
 	closeBody bool
 	http1     bool
 }

@@ -8517,7 +8517,7 @@ paths:
         - git
       operationId: gitCreateOrgRefRule
       summary: Make a rule of refs of the Organization
-      description: 'Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8590,7 +8590,7 @@ paths:
         - git
       operationId: gitDeleteOrgRefRule
       summary: Remove a rule of refs of the Organization
-      description: Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision.
+      description: Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8668,7 +8668,7 @@ paths:
         - git
       operationId: gitUpdateOrgRefRule
       summary: Change a rule of refs of the Organization
-      description: Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision.
+      description: Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8783,6 +8783,7 @@ paths:
                     archived: false
                     created_at: "2026-01-02T03:04:05Z"
                     default_branch: main
+                    default_branch_push: restricted
                     git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                     updated_at: "2026-01-02T03:04:05Z"
@@ -8841,6 +8842,7 @@ paths:
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 updated_at: "2026-01-02T03:04:05Z"
@@ -8893,6 +8895,7 @@ paths:
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
+                default_branch_push: restricted
                 etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
@@ -8948,6 +8951,7 @@ paths:
                 clone_ssh: git@git.example.com:acme/payments.git
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 updated_at: "2026-01-02T03:04:05Z"
@@ -8971,7 +8975,7 @@ paths:
         - git
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: 'Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. Another default branch decides which branch the secrets of pipelines may be used on, so it needs a passkey of the last five minutes (step_up_required); a token and a sign-in through an identity provider are not enough. The other changes need none. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check.'
+      description: 'Changes the name, default branch or archived mark of a live repository (another default branch asks for git.push_default as well), when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. Another default branch decides which branch the secrets of pipelines may be used on, so it needs a passkey of the last five minutes (step_up_required); a token and a sign-in through an identity provider are not enough. The other changes need none. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8999,6 +9003,7 @@ paths:
                 archived: true
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 updated_at: "2026-01-02T03:04:05Z"
@@ -9495,6 +9500,77 @@ paths:
       x-launchway-permission: git.read
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/default-branch-push:
+    put:
+      tags:
+        - git
+      operationId: gitSetDefaultBranchPush
+      summary: Set who may push to the default branch
+      description: 'Opens the default branch of a live repository to everyone who may push, or restricts it to maintainers and Owners again, when If-Match holds the ETag of the version that was read. Every repository is made restricted. The secrets of a repository''s pipelines are given to runs of its default branch, so whoever may push there can use them: the change needs a permission of its own (git.default_branch), held by Owners, and a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough), and is recorded on the repository. It is restricted again when another branch becomes the default one. The rules of its refs hold besides, and so do the refs that a pipeline names for its secrets. Send an Idempotency-Key to make a retry safe.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/IfMatch'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitDefaultBranchPush'
+            example:
+              push: open
+      responses:
+        "200":
+          description: The repository as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                default_branch_push: open
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                updated_at: "2026-01-03T03:04:05Z"
+                visibility: private
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: etag
+      x-launchway-error-codes:
+        - step_up_required
+        - conflict
+        - unprocessable
+        - precondition_failed
+        - precondition_required
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.default_branch
+      x-launchway-records:
+        - git.default_branch_push_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/git/repositories/{repository}/mirrors:
     get:
       tags:
@@ -10778,7 +10854,7 @@ paths:
         - git
       operationId: gitCreateRefRule
       summary: Make a rule of refs of a repository
-      description: 'Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -10852,7 +10928,7 @@ paths:
         - git
       operationId: gitDeleteRefRule
       summary: Remove a rule of refs of a repository
-      description: Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision.
+      description: Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -10932,7 +11008,7 @@ paths:
         - git
       operationId: gitUpdateRefRule
       summary: Change a rule of refs of a repository
-      description: Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision.
+      description: Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -11132,6 +11208,7 @@ paths:
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 updated_at: "2026-01-03T03:04:05Z"
@@ -11270,6 +11347,7 @@ paths:
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 updated_at: "2026-01-03T03:04:05Z"
@@ -11461,6 +11539,7 @@ paths:
                     archived: false
                     created_at: "2026-01-02T03:04:05Z"
                     default_branch: main
+                    default_branch_push: restricted
                     etag: '"5c2b8a3e6f1d4a7b9c0e2f4a6b8d0c1e"'
                     git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
@@ -11572,6 +11651,7 @@ paths:
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 updated_at: "2026-01-04T03:04:05Z"
@@ -11653,7 +11733,7 @@ paths:
         - access
       operationId: addIdentityConnection
       summary: Connect an OpenID Connect provider
-      description: 'Connects a provider to the Organization, turned off: nothing is asked of the provider yet. The issuer is https and exactly as the provider shows it, and it never changes: another issuer is another connection. The client secret is kept sealed and never returned. It needs a session and a proof of who the caller is from the last five minutes: a token never connects a provider.'
+      description: 'Connects a provider to the Organization, turned off: nothing is asked of the provider yet. The issuer is https and exactly as the provider shows it, and it never changes: another issuer is another connection. The client secret is kept sealed and never returned. It needs a session and a passkey of the last five minutes (the word of an identity provider does not choose one): a token never connects a provider.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -11755,7 +11835,7 @@ paths:
         - access
       operationId: replaceIdentityConnectionCredentials
       summary: Replace the client id and secret of a connected provider
-      description: Gives the connection another client id and secret, as when the provider's secret ends. Neither is checked until the next sign-in. It needs a session and a proof of who the caller is from the last five minutes.
+      description: Gives the connection another client id and secret, as when the provider's secret ends. Neither is checked until the next sign-in. It needs a session and a passkey of the last five minutes (the word of an identity provider does not choose one).
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -11849,7 +11929,7 @@ paths:
         - access
       operationId: turnOnIdentityConnection
       summary: Check a connected provider and turn it on
-      description: 'Reads the provider''s document and signing keys and turns the connection on if they are as they must be: members may then link their accounts and sign in through it. Otherwise it stays as it was and the answer says what is wrong. The client secret is checked by the first sign-in, since a provider offers no other way. It needs a session and a proof of who the caller is from the last five minutes.'
+      description: 'Reads the provider''s document and signing keys and turns the connection on if they are as they must be: members may then link their accounts and sign in through it. Otherwise it stays as it was and the answer says what is wrong. The client secret is checked by the first sign-in, since a provider offers no other way. It needs a session and a passkey of the last five minutes (the word of an identity provider does not choose one).'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -15180,7 +15260,7 @@ paths:
         - pipelines
       operationId: pipelinesSetSecretRefs
       summary: Name the refs a pipeline's secrets may be used on
-      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. If-Match holds the ETag of the version that was read, and repository_url the address that was read there; when the pipeline reads from another address by now nothing is changed (conflict), so no one gives a secret to a place they did not see.
+      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. If-Match holds the ETag of the version that was read, and repository_url the address that was read there; when the pipeline reads from another address by now nothing is changed (conflict), so no one gives a secret to a place they did not see. Whoever may push to such a ref can use the secrets, so making or moving one then needs the right to the default branch (git.push_default), as maintainers and Owners hold it; refs/heads/* closes every branch without a slash in its name to developers. The secrets go to what is on the ref now, whoever pushed it; look at the ref first. The answer says how many of the branches and tags that exist are covered, and the entry keeps the commit the first ten were at.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -15216,6 +15296,11 @@ paths:
                 repository_url: https://git.example.com/acme/payments.git
                 secret_refs:
                   - refs/heads/release/*
+                secret_refs_cover:
+                  tags: 0
+                  all_branches: 9
+                  branches: 2
+                  note: Only maintainers and Owners can now make or move these refs. The secrets go to what is on them now, so look at each ref before you rely on it.
                 settings: {}
                 updated_at: "2026-01-02T03:04:05Z"
         "401":
@@ -15232,6 +15317,8 @@ paths:
           $ref: '#/components/responses/Unprocessable'
         "428":
           $ref: '#/components/responses/PreconditionRequired'
+        "503":
+          $ref: '#/components/responses/Unavailable'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
@@ -15240,6 +15327,7 @@ paths:
         - precondition_failed
         - precondition_required
         - unprocessable
+        - unavailable
         - organization_suspended
         - idempotency_key_reuse
         - not_found
@@ -15248,6 +15336,8 @@ paths:
       x-launchway-permission: pipelines.credentials
       x-launchway-records:
         - pipelines.pipeline_changed
+        - pipelines.secret_refs_set
+        - pipelines.secret_ref_covered
       x-launchway-safety: decision
       x-launchway-scope: organization
       x-launchway-step-up: 300
@@ -23765,6 +23855,19 @@ components:
           type: string
         patch:
           $ref: '#/components/schemas/GitPatch'
+    GitDefaultBranchPush:
+      description: Who may push to the default branch.
+      required:
+        - push
+      type: object
+      additionalProperties: false
+      properties:
+        push:
+          description: Restricted is maintainers and Owners. Open is everyone who may push, and whoever may push there can use the secrets of this repository's runs.
+          type: string
+          enum:
+            - restricted
+            - open
     GitFileChange:
       description: A file a commit or a comparison changed.
       required:
@@ -24786,6 +24889,23 @@ components:
       type: object
       additionalProperties: false
       properties:
+        default_branch:
+          description: Given when the ref is the default branch, which asks for more than the right to push unless an Owner opened it.
+          required:
+            - push
+            - consequence
+          type: object
+          additionalProperties: false
+          properties:
+            consequence:
+              description: What that comes to, in words.
+              type: string
+            push:
+              description: Who may push to it.
+              type: string
+              enum:
+                - restricted
+                - open
         protected:
           description: Whether a rule that covers the ref forbids a direct push, a deletion or a forced update.
           type: boolean
@@ -24969,6 +25089,7 @@ components:
         - default_branch
         - git_server
         - archived
+        - default_branch_push
         - created_at
         - updated_at
       type: object
@@ -24993,6 +25114,12 @@ components:
         default_branch:
           description: The default branch, without refs/heads/.
           type: string
+        default_branch_push:
+          description: 'Who may push to the default branch: restricted is maintainers and Owners (git.push_default), open is everyone who may push. Whoever may push there can use the secrets of this repository''s runs.'
+          type: string
+          enum:
+            - restricted
+            - open
         git_server:
           description: The Git server that holds the repository's data.
           type: string
@@ -25162,6 +25289,7 @@ components:
         - default_branch
         - git_server
         - archived
+        - default_branch_push
         - created_at
         - updated_at
         - trashed_at
@@ -25182,6 +25310,12 @@ components:
         default_branch:
           description: The default branch, without refs/heads/.
           type: string
+        default_branch_push:
+          description: 'Who may push to the default branch: restricted is maintainers and Owners (git.push_default), open is everyone who may push. Whoever may push there can use the secrets of this repository''s runs.'
+          type: string
+          enum:
+            - restricted
+            - open
         etag:
           description: The ETag of the version read, for the If-Match of a restore or a purge.
           type: string
@@ -26577,6 +26711,8 @@ components:
           type: string
           enum:
             - owner
+            - maintainer
+            - developer
             - viewer
         state:
           description: Its state.
@@ -26619,6 +26755,8 @@ components:
           type: string
           enum:
             - owner
+            - maintainer
+            - developer
             - viewer
     MemberInvitationList:
       description: The invitations of an Organization.
@@ -26651,6 +26789,8 @@ components:
           type: string
           enum:
             - owner
+            - maintainer
+            - developer
             - viewer
     MemberMe:
       description: The caller, as the member of an Organization.
@@ -26710,6 +26850,8 @@ components:
           type: string
           enum:
             - owner
+            - maintainer
+            - developer
             - viewer
         session:
           description: The session the request came with.
@@ -26920,6 +27062,8 @@ components:
           type: string
           enum:
             - owner
+            - maintainer
+            - developer
             - viewer
     OrgEmpty:
       description: No fields.
@@ -27109,10 +27253,12 @@ components:
           description: The address of the repository, as given.
           type: string
         secret_refs:
-          description: The refs the pipeline's secrets may be used on besides the default branch.
+          description: The refs the pipeline's secrets may be used on besides the default branch. Whoever may push to such a ref can use the secrets, so making or moving one needs the right to the default branch (git.push_default).
           type: array
           items:
             type: string
+        secret_refs_cover:
+          $ref: '#/components/schemas/PipelineSecretRefsCover'
         settings:
           $ref: '#/components/schemas/PipelineSettings'
         updated_at:
@@ -27281,6 +27427,31 @@ components:
           type: string
           maxLength: 2048
           minLength: 1
+    PipelineSecretRefsCover:
+      description: What the refs that were just named for the pipeline's secrets cover in its repository. It is in the answer of pipelinesSetSecretRefs alone, for a pipeline that is linked to a hosted repository.
+      required:
+        - branches
+        - all_branches
+        - tags
+        - note
+      type: object
+      additionalProperties: false
+      properties:
+        tags:
+          description: How many of the tags that exist are covered.
+          type: integer
+          minimum: 0
+        all_branches:
+          description: How many branches the repository has.
+          type: integer
+          minimum: 0
+        branches:
+          description: How many of the branches that exist are covered. Developers can no longer push to these.
+          type: integer
+          minimum: 0
+        note:
+          description: What follows from the setting, in words to show beside it.
+          type: string
     PipelineSettings:
       description: The settings of a pipeline. None are defined yet, so the object is empty.
       type: object
@@ -27359,7 +27530,7 @@ components:
           description: The address of the repository, as given.
           type: string
         secret_refs:
-          description: The refs the pipeline's secrets may be used on besides the default branch.
+          description: The refs the pipeline's secrets may be used on besides the default branch. Whoever may push to such a ref can use the secrets, so making or moving one needs the right to the default branch (git.push_default).
           type: array
           items:
             type: string
@@ -27961,6 +28132,8 @@ components:
           type: string
           enum:
             - owner
+            - maintainer
+            - developer
             - viewer
     RoleJoin:
       description: The enrollment of a replica.
@@ -30603,6 +30776,11 @@ x-launchway-permissions:
       - developer
       - maintainer
       - owner
+  git.default_branch:
+    description: 'Lets a member set who may push to the default branch of a repository: maintainers and Owners, or everyone who may push.'
+    held: organization
+    roles:
+      - owner
   git.pull_admin:
     description: Lets a member change, close and reopen the pull requests of others in the Organization's repositories.
     held: organization
@@ -30622,9 +30800,17 @@ x-launchway-permissions:
     roles:
       - owner
   git.push:
-    description: Lets a member push to the Organization's repositories over the Git transport. An API token of a member who holds it carries it; a caller who does not is refused as if the repository were not there.
+    description: Lets a member push to the Organization's repositories over the Git transport and commit to them from the browser, as far as the rules of their refs allow; the default branch asks for git.push_default as well. An API token of a member who holds it carries it; a caller who does not is refused as if the repository were not there.
     held: organization
     roles:
+      - developer
+      - maintainer
+      - owner
+  git.push_default:
+    description: Lets a member who may push move, make and delete the default branch of a repository, and choose which branch is the default one. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them. An Owner can open the default branch of a repository to everyone who may push.
+    held: organization
+    roles:
+      - maintainer
       - owner
   git.read:
     description: Lets a member see the Organization's repositories.

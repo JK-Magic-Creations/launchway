@@ -51,7 +51,7 @@ func (w *gitTokenWorld) credentialKeptAfterMove(t *testing.T) string {
 	for _, name := range []string{"moved", "named"} {
 		w.decide(t, name, "credential", credential)
 		path := "/v1/organizations/acme/pipelines/" + name
-		status, raw := w.r.browse(w.session.cookies, "PATCH", path, map[string]any{"repository_url": "https://git.example.net/o/" + name + ".git"}, "If-Match", w.etagOf(t, path), "Idempotency-Key", uuid.NewString())
+		status, raw := w.r.browse(w.session.cookies, "PATCH", path, map[string]any{"repository_url": "https://git.example.net/o/" + name + ".git", "repository_id": ""}, "If-Match", w.etagOf(t, path), "Idempotency-Key", uuid.NewString())
 		got := map[string]any{}
 		if err := json.Unmarshal(raw, &got); status != http.StatusOK || err != nil {
 			t.Fatalf("point %s elsewhere: %d %s", name, status, raw)
