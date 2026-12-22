@@ -23,12 +23,13 @@ svg.icon.large {
 .button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--sp-2);
-  min-height: 36px;
+  min-height: 38px;
   padding: 0 var(--sp-4);
-  border: 1px solid var(--control-line);
-  border-radius: var(--r1);
-  background: var(--sheet);
+  border: 2px solid var(--ink);
+  border-radius: var(--r2);
+  background: transparent;
   color: var(--ink);
   font: inherit;
   font-weight: 600;
@@ -36,7 +37,9 @@ svg.icon.large {
 }
 
 .button:hover {
-  background: var(--sheet-2);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
 }
 
 .button.primary {
@@ -48,15 +51,19 @@ svg.icon.large {
 .button.quiet {
   border-color: transparent;
   background: transparent;
+  color: var(--ink);
   padding: 0 var(--sp-2);
 }
 
-.button:disabled {
-  cursor: progress;
+.button.quiet:hover {
+  border-color: transparent;
+  background: var(--signal-wash);
+  color: var(--signal-ink);
 }
 
 a {
   color: var(--signal-ink);
+  text-underline-offset: 3px;
 }
 
 .field {
@@ -77,10 +84,10 @@ a {
 
 .field input,
 .field select {
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 var(--sp-3);
-  border: 1px solid var(--control-line);
-  border-radius: var(--r1);
+  border: 2px solid var(--control-line);
+  border-radius: var(--r2);
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
@@ -88,6 +95,7 @@ a {
 
 .page-header {
   margin-bottom: var(--sp-5);
+  max-width: 100%;
 }
 
 .page-title {
@@ -107,7 +115,8 @@ a {
 }
 
 .lead {
-  margin: var(--sp-1) 0 0;
+  max-width: 46rem;
+  margin: var(--sp-2) 0 0;
   overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--fs-lead);
@@ -126,8 +135,7 @@ a {
 .state {
   margin: var(--sp-4) 0;
   padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -140,7 +148,6 @@ a {
 }
 
 .state.error {
-  border-color: var(--bad);
   background: var(--bad-wash);
 }
 
@@ -187,7 +194,7 @@ a {
   gap: var(--sp-3);
   margin: var(--sp-4) 0;
   padding: var(--sp-2) var(--sp-4);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--signal-wash);
   color: var(--ink);
 }
@@ -205,8 +212,7 @@ a {
 }
 
 .table-box {
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -218,7 +224,7 @@ table {
 th,
 td {
   padding: var(--sp-2) var(--sp-4);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--hair);
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
@@ -280,13 +286,11 @@ tbody tr:last-child td {
 .callout {
   margin: var(--sp-4) 0;
   padding: var(--sp-3) var(--sp-4);
-  border-left: 4px solid var(--signal);
-  border-radius: var(--r1);
+  border-radius: var(--r-sheet);
   background: var(--signal-wash);
 }
 
 .callout.warn {
-  border-left-color: var(--warn-ink);
   background: var(--warn-wash);
 }
 
@@ -330,15 +334,14 @@ tbody tr:last-child td {
 .rows {
   margin: var(--sp-3) 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   list-style: none;
 }
 
 .row {
   padding: var(--sp-3) var(--sp-4);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hair);
 }
 
 .row:first-child {
@@ -391,37 +394,34 @@ tbody tr:last-child td {
 }
 
 .pill {
-  display: inline-block;
-  padding: 0 var(--sp-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-pill);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
   color: var(--ink-2);
   font-size: var(--fs-small);
   font-weight: 600;
   white-space: nowrap;
 }
 
+.pill.neutral {
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+}
+
 .pill.ok {
-  border-color: transparent;
-  background: var(--ok-wash);
   color: var(--ok-ink);
 }
 
 .pill.info {
-  border-color: transparent;
-  background: var(--signal-wash);
   color: var(--signal-ink);
 }
 
 .pill.warn {
-  border-color: transparent;
-  background: var(--warn-wash);
   color: var(--warn-ink);
 }
 
 .pill.bad {
-  border-color: transparent;
-  background: var(--bad-wash);
   color: var(--bad-ink);
 }
 
@@ -432,8 +432,7 @@ tbody tr:last-child td {
 .disclosure {
   margin: var(--sp-4) 0;
   padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -446,8 +445,7 @@ tbody tr:last-child td {
   max-width: 30rem;
   margin: var(--sp-5) auto;
   padding: var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -465,8 +463,7 @@ tbody tr:last-child td {
 .confirm {
   margin-top: var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--bad);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--bad-wash);
 }
 
@@ -475,7 +472,6 @@ tbody tr:last-child td {
 }
 
 .confirm.quiet {
-  border-color: var(--line);
   background: var(--sheet-2);
 }
 
@@ -500,8 +496,7 @@ tbody tr:last-child td {
 .dialog {
   max-width: min(32rem, calc(100vw - 2 * var(--sp-4)));
   padding: var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   color: var(--ink);
 }
@@ -526,7 +521,7 @@ tbody tr:last-child td {
 
   .table-box tr {
     padding: var(--sp-2) 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--hair);
   }
 
   .table-box td {
@@ -567,8 +562,7 @@ a.button {
 
 .choice {
   padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   min-width: 0;
 }
@@ -585,8 +579,7 @@ a.button {
 .panel {
   margin: var(--sp-4) 0;
   padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -663,11 +656,11 @@ a.button {
 .field textarea {
   min-height: 8rem;
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--control-line);
-  border-radius: var(--r1);
+  border: 2px solid var(--control-line);
+  border-radius: var(--r2);
   background: var(--sheet);
   color: var(--ink);
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: var(--fs-small);
   resize: vertical;
 }
@@ -681,8 +674,7 @@ a.button {
 .card {
   min-width: 0;
   padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -695,11 +687,8 @@ a.button {
 }
 
 .card-title {
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  color: var(--ink);
+  overflow-wrap: anywhere;
 }
 
 a.card-go {
@@ -712,12 +701,10 @@ a.card-go {
 .tile {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   min-width: 0;
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
-  background: var(--sheet);
+  padding: var(--sp-3) 0 0;
+  border-top: 2px solid var(--line);
   color: var(--ink);
   text-decoration: none;
 }
@@ -727,28 +714,28 @@ a.tile:hover {
 }
 
 .tile-label {
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  order: 1;
+  font-weight: 600;
 }
 
 .tile-value {
-  font-size: 2.125rem;
-  font-weight: 700;
+  font-family: var(--title);
+  font-size: var(--fs-title);
+  font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1;
 }
 
 .tile-unit {
   color: var(--ink-3);
+  font-family: var(--font);
   font-size: var(--fs-lead);
   font-weight: 500;
   letter-spacing: 0;
 }
 
 .tile-sub {
+  order: 2;
   color: var(--ink-3);
   font-size: var(--fs-small);
 }
@@ -761,7 +748,7 @@ a.tile:hover {
 }
 
 .list li + li {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hair);
 }
 
 .list-row {
@@ -794,30 +781,24 @@ a.list-row:hover .list-title {
   display: grid;
   place-items: center;
   flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r1);
-  background: var(--sheet-2);
-  color: var(--ink-2);
+  width: 24px;
+  height: 24px;
+  color: var(--ink-3);
 }
 
 .list-icon.info {
-  background: var(--signal-wash);
   color: var(--signal-ink);
 }
 
 .list-icon.ok {
-  background: var(--ok-wash);
   color: var(--ok-ink);
 }
 
 .list-icon.warn {
-  background: var(--warn-wash);
   color: var(--warn-ink);
 }
 
 .list-icon.bad {
-  background: var(--bad-wash);
   color: var(--bad-ink);
 }
 
@@ -859,13 +840,13 @@ a.list-row:hover .list-title {
 /* Tabs: the parts of one page, each at its own address. */
 .tabs {
   margin-bottom: var(--sp-5);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 2px solid var(--line);
   overflow-x: auto;
 }
 
 .tabs ul {
   display: flex;
-  gap: var(--sp-1);
+  gap: var(--sp-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -875,9 +856,8 @@ a.list-row:hover .list-title {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 40px;
-  padding: 0 var(--sp-3);
-  border-bottom: 2px solid transparent;
+  min-height: 42px;
+  border-bottom: 4px solid transparent;
   color: var(--ink-2);
   font-weight: 600;
   text-decoration: none;
@@ -890,14 +870,11 @@ a.list-row:hover .list-title {
 
 .tabs a[aria-current="page"] {
   border-bottom-color: var(--signal);
-  color: var(--signal-ink);
+  color: var(--ink);
 }
 
 .tab-count {
-  padding: 0 var(--sp-2);
-  border-radius: var(--r-pill);
-  background: var(--sheet-2);
-  color: var(--ink-2);
+  color: inherit;
   font-size: var(--fs-small);
   font-weight: 600;
 }
@@ -906,61 +883,59 @@ a.list-row:hover .list-title {
 .filter-tabs {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--sp-1);
+  gap: var(--sp-2);
   margin: 0;
-  padding: var(--sp-1);
-  border: 1px solid var(--line);
-  border-radius: var(--r1);
-  background: var(--sheet);
+  padding: 0;
+  border: 0;
 }
 
 .filter-tabs button {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 30px;
+  min-height: 40px;
   padding: 0 var(--sp-3);
-  border: 0;
-  border-radius: var(--r1);
-  background: transparent;
-  color: var(--ink-2);
+  border: 2px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  color: var(--ink);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 
 .filter-tabs button:hover {
-  background: var(--sheet-2);
-  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .filter-tabs button.on {
-  background: var(--signal-wash);
-  color: var(--signal-ink);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
 }
 
 /* Bar: how much of a whole. */
 progress.bar {
   display: block;
   width: 100%;
-  height: 8px;
+  height: 10px;
   appearance: none;
   border: 0;
   border-radius: var(--sp-1);
-  background: var(--line);
+  background: var(--way-soft);
   overflow: hidden;
 }
 
 progress.bar::-webkit-progress-bar {
-  background: var(--line);
+  background: var(--way-soft);
 }
 
 progress.bar::-webkit-progress-value {
-  background: var(--signal);
+  background: var(--ok);
 }
 
 progress.bar::-moz-progress-bar {
-  background: var(--signal);
+  background: var(--ok);
 }
 
 /* Facts: what is known about one thing. */
@@ -1060,7 +1035,7 @@ svg.graph {
   padding: 0 var(--sp-5);
   border: 0;
   border-bottom: 1px solid var(--line);
-  border-radius: var(--r2) var(--r2) 0 0;
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
@@ -1085,8 +1060,6 @@ svg.graph {
   color: var(--ink-3);
   font-size: var(--fs-small);
   font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .palette-item {
@@ -1242,8 +1215,7 @@ svg.graph {
   gap: var(--sp-4);
   margin-bottom: var(--sp-4);
   padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -1252,8 +1224,6 @@ svg.graph {
   color: var(--ink-3);
   font-size: var(--fs-small);
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .branch-line {
@@ -1289,4 +1259,180 @@ svg.graph {
 .card.span-4 .list-detail {
   overflow-wrap: anywhere;
   white-space: normal;
+}
+
+/* What stands inside paper draws no paper of its own. */
+.card .state,
+.panel .state {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.card .state.error {
+  color: var(--bad-ink);
+}
+
+/* The quiet weight has no paper: its lines are rows on the page, under a rule. */
+.card.quiet {
+  padding: var(--sp-3) 0 0;
+  border-top: 2px solid var(--line);
+  border-radius: 0;
+}
+
+.card.quiet .list li + li {
+  border-top-color: var(--line);
+}
+
+/* The state of a thing as one round light, the same on a runway, in a row and beside a word. The drawing differs with the state, so
+   color is never the only difference: a tick, a cross, a pause, a ring with a dot, a broken ring. */
+.light,
+.pill:not(.neutral)::before {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sheet);
+  color: var(--on-signal);
+}
+
+.pill:not(.neutral)::before {
+  content: "";
+}
+
+.light::after {
+  width: 62.5%;
+  height: 62.5%;
+  background: currentColor;
+  content: "";
+}
+
+.light.ok,
+.pill.ok::before {
+  background: var(--ok);
+}
+
+.light.ok::after {
+  clip-path: polygon(8% 50%, 22% 36%, 41% 55%, 79% 17%, 93% 31%, 41% 83%);
+}
+
+.light.failed,
+.pill.bad::before {
+  background: var(--bad);
+}
+
+.light.failed::after {
+  clip-path: polygon(
+    14% 26%,
+    26% 14%,
+    50% 38%,
+    74% 14%,
+    86% 26%,
+    62% 50%,
+    86% 74%,
+    74% 86%,
+    50% 62%,
+    26% 86%,
+    14% 74%,
+    38% 50%
+  );
+}
+
+.light.hold,
+.pill.warn::before {
+  background: var(--wait);
+  color: var(--on-wait);
+}
+
+.light.hold::after {
+  clip-path: polygon(22% 14%, 42% 14%, 42% 86%, 22% 86%, 22% 14%, 58% 14%, 78% 14%, 78% 86%, 58% 86%, 58% 14%);
+}
+
+.light.running,
+.pill.info::before {
+  border: 4px solid var(--signal);
+  background: var(--sheet);
+}
+
+.light.running::after,
+.light.idle::after,
+.light.waiting::after,
+.light.skipped::after {
+  content: none;
+}
+
+.light.idle {
+  border: 4px solid var(--ink);
+}
+
+.light.waiting,
+.light.skipped {
+  border: 2px dashed var(--control-line);
+}
+
+.light.large {
+  width: var(--way-mark);
+  height: var(--way-mark);
+  box-shadow: var(--light-ring);
+}
+
+.light.large.running,
+.light.large.idle {
+  border-width: 9px;
+}
+
+/* The runway at its small size: the last runs of one thing, oldest first. What passed is a small light and what did not is a large
+   one, so that in a long list the eye goes to the trouble. */
+.strip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: 24px;
+  margin: 0;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r0);
+  background: linear-gradient(var(--way-dash), var(--way-dash)) center / 100% 2px no-repeat var(--way-soft);
+  list-style: none;
+}
+
+.strip-run {
+  display: flex;
+  padding: 0 1px;
+  background: var(--way-soft);
+}
+
+.strip .light.ok {
+  width: 10px;
+  height: 10px;
+}
+
+.strip .light.ok::after {
+  content: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .light.running,
+  .pill.info::before {
+    animation: lights 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes lights {
+  50% {
+    border-color: var(--signal-wash);
+  }
+}
+
+/* The word at the end of a row that opens it: what the person does next. */
+.list-go {
+  color: var(--signal-ink);
+  font-weight: 600;
+}
+
+@media (max-width: 40rem) {
+  .list-row > .strip {
+    display: none;
+  }
 }

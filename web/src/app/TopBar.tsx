@@ -25,8 +25,7 @@ export function TopBar({
         </Button>
       </span>
       <Link to="/" className="brand">
-        <Icon name="logo" large={true} />
-        <span>Launchway</span>
+        Launchway
       </Link>
       <OrganizationLabel />
       <button

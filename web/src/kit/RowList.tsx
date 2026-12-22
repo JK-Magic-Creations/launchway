@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon, type IconName } from "./Icon.tsx";
 import { Link } from "./Link.tsx";
+import { Light, type LightState } from "./Runway.tsx";
 
 /** The weight of an icon or a mark: color never carries the meaning alone, the words beside it do. */
 export type Tone = "neutral" | "info" | "ok" | "warn" | "bad";
@@ -15,6 +16,10 @@ export type ListRow = {
   /** Before the text: a result pill or a small mark. */
   readonly lead?: ReactNode;
   readonly icon?: { readonly name: IconName; readonly tone: Tone };
+  /** How it stands, as a light before the text; the words of the row say the same. */
+  readonly light?: LightState;
+  /** Between the text and the end: the last runs. */
+  readonly aside?: ReactNode;
   readonly end?: ReactNode;
   readonly to?: string;
 };
@@ -27,6 +32,7 @@ function Line({ row }: { readonly row: ListRow }) {
           <Icon name={row.icon.name} />
         </span>
       )}
+      {row.light === undefined ? null : <Light state={row.light} />}
       {row.lead === undefined ? null : <span className="list-lead">{row.lead}</span>}
       <span className="list-main">
         <span className="list-title">{row.title}</span>
@@ -34,6 +40,7 @@ function Line({ row }: { readonly row: ListRow }) {
           <span className={row.code === true ? "list-detail code" : "list-detail"}>{row.detail}</span>
         )}
       </span>
+      {row.aside}
       {row.end === undefined ? null : <span className="list-end">{row.end}</span>}
     </>
   );

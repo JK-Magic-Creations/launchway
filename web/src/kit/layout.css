@@ -19,7 +19,7 @@
 
 .split {
   display: grid;
-  gap: var(--sp-4);
+  gap: var(--sp-5) var(--sp-6);
   align-items: start;
 }
 
@@ -51,27 +51,14 @@
   }
 }
 
-/* The three weights of a screen (WD-13): the focal element is the heaviest, the quiet ones are drawn back. */
-[data-weight="focal"] {
-  border-color: var(--control-line);
-  box-shadow: var(--lift);
-}
-
+/* The three weights of a screen (WD-13): the focal element is paper with the largest words, what supports it is paper or rows, and
+   the quiet ones are rows on the page. */
 .focal-block {
   min-width: 0;
 }
 
-.card.quiet,
-.tile.quiet {
-  background: transparent;
-}
-
-.card.quiet .card-title {
-  color: var(--ink-3);
-}
-
 .card.focal > .card-head .card-title {
-  color: var(--ink);
+  font-size: var(--fs-fact);
 }
 
 /* A toolbar: the filters of a list, in a row that wraps. */
@@ -110,8 +97,12 @@
   grid-template-columns: minmax(14rem, 2.6fr) repeat(4, minmax(0, 1.2fr));
 }
 
+.row.c4.tail {
+  grid-template-columns: minmax(14rem, 2fr) minmax(0, 1fr) var(--strip) 5.5rem;
+}
+
 .row.c5.tail {
-  grid-template-columns: minmax(14rem, 2fr) repeat(3, minmax(0, 1.2fr)) var(--strip);
+  grid-template-columns: minmax(13rem, 1.6fr) minmax(0, 1.2fr) minmax(0, 1fr) var(--strip) 5.5rem;
 }
 
 a.row:hover {
@@ -121,6 +112,7 @@ a.row:hover {
 @media (max-width: 70rem) {
   .row.c4,
   .row.c5,
+  .row.c4.tail,
   .row.c5.tail {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
@@ -132,8 +124,23 @@ a.row:hover {
 
 @media (max-width: 40rem) {
   .row.c4,
-  .row.c5,
-  .row.c5.tail {
+  .row.c5 {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* The state and the way to it stay side by side on a phone, and the runs go under them. */
+  .row.c4.tail,
+  .row.c5.tail {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--sp-2) var(--sp-4);
+  }
+
+  .row.tail > :nth-last-child(2) {
+    grid-column: 1 / -1;
+    order: 1;
+  }
+
+  .row.c5.tail > :nth-child(2) {
+    grid-column: 1 / -1;
   }
 }

@@ -1,88 +1,128 @@
-/* The design tokens. Roles, not hues: neutral surfaces, one blue accent ("signal") for what can be acted on, green only for
-   healthy, red only for failed. Light by default; dark follows the system, and data-theme on the root element forces either.
-   Text and signal colors meet WCAG 2.2 AA contrast on every surface they are drawn on, in both themes. */
+/* The design tokens: one identity with the front page and the portal. Ink on a pale sky, white paper for a thing that is one thing,
+   and color that means state: green passed, red failed, amber waits, blue is what can be acted on. Dark is a set of its own, an
+   airfield at night, not the light one turned round. Text and signal colors meet WCAG 2.2 AA contrast on every surface they are drawn
+   on, in both themes. The way tokens are the runway's: the pavement ahead, the pavement already flown, and its center line. */
 :root {
-  --bg: #f3f4f6;
+  --bg: #e6edf8;
   --sheet: #ffffff;
-  --sheet-2: #f7f8fa;
-  --line: #e0e3e8;
-  --control-line: #788190;
-  --ink: #171a21;
-  --ink-2: #434a57;
-  --ink-3: #5a6270;
-  --signal: #3e5bd1;
-  --signal-ink: #2c43a6;
-  --signal-wash: #e8ecfa;
+  --sheet-2: #f1f5fc;
+  --line: #b4c2de;
+  --hair: #dfe6f3;
+  --control-line: #6678a8;
+  --ink: #14204a;
+  --ink-2: #3a4877;
+  --ink-3: #4b5a86;
+  --signal: #2f55e0;
+  --signal-ink: #2446c2;
+  --signal-wash: #dce5fd;
   --on-signal: #ffffff;
-  --ok: #23804a;
-  --ok-wash: #e3f1e8;
-  --ok-ink: #17612f;
-  --bad: #c0302a;
-  --bad-wash: #fce6e3;
-  --bad-ink: #99231e;
-  --warn-wash: #fbecd1;
-  --warn-ink: #7d4806;
+  --ok: #127a4a;
+  --ok-wash: #dcf2e6;
+  --ok-ink: #0d633b;
+  --bad: #b3261e;
+  --bad-wash: #fbe6e4;
+  --bad-ink: #96201a;
+  --wait: #f2a900;
+  --on-wait: #14204a;
+  --warn-wash: #fff0cb;
+  --warn-ink: #6b4500;
+  --night: #14204a;
+  --on-night: #e9eefb;
+  --log-good: #8fe5b6;
+  --log-bad: #ffb4ad;
+  --way: #9fb0d2;
+  --way-soft: #d3deef;
+  --way-done: #14204a;
+  --way-dash: #ffffff;
+  --way-ring: #ffffff;
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1115;
-    --sheet: #171a20;
-    --sheet-2: #1c2027;
-    --line: #2a2f38;
-    --control-line: #6f7785;
-    --ink: #e8eaee;
-    --ink-2: #b0b6c1;
-    --ink-3: #8f97a5;
-    --signal: #8ba2ff;
-    --signal-ink: #aebcff;
-    --signal-wash: #1f2745;
-    --on-signal: #0d1430;
-    --ok: #52c883;
-    --ok-wash: #14301f;
-    --ok-ink: #86dca8;
-    --bad: #ff7d73;
-    --bad-wash: #3a1816;
-    --bad-ink: #ffaba4;
-    --warn-wash: #35260a;
-    --warn-ink: #f6cf86;
+    --bg: #0b1230;
+    --sheet: #151e45;
+    --sheet-2: #1c2754;
+    --line: #3a4880;
+    --hair: #27325f;
+    --control-line: #7787bd;
+    --ink: #edf2ff;
+    --ink-2: #c2cdec;
+    --ink-3: #a3b1da;
+    --signal: #92a9ff;
+    --signal-ink: #b3c3ff;
+    --signal-wash: #26367a;
+    --on-signal: #0b1230;
+    --ok: #4fce8c;
+    --ok-wash: #123a34;
+    --ok-ink: #8fe5b6;
+    --bad: #ff8379;
+    --bad-wash: #43203a;
+    --bad-ink: #ffb4ad;
+    --wait: #ffc23d;
+    --on-wait: #14204a;
+    --warn-wash: #3b3120;
+    --warn-ink: #ffd685;
+    --night: #070c22;
+    --on-night: #dfe7fb;
+    --log-good: #8fe5b6;
+    --log-bad: #ffb4ad;
+    --way: #2b3769;
+    --way-soft: #2b3769;
+    --way-done: #6679bd;
+    --way-dash: #edf2ff;
+    --way-ring: #0b1230;
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --bg: #0f1115;
-  --sheet: #171a20;
-  --sheet-2: #1c2027;
-  --line: #2a2f38;
-  --control-line: #6f7785;
-  --ink: #e8eaee;
-  --ink-2: #b0b6c1;
-  --ink-3: #8f97a5;
-  --signal: #8ba2ff;
-  --signal-ink: #aebcff;
-  --signal-wash: #1f2745;
-  --on-signal: #0d1430;
-  --ok: #52c883;
-  --ok-wash: #14301f;
-  --ok-ink: #86dca8;
-  --bad: #ff7d73;
-  --bad-wash: #3a1816;
-  --bad-ink: #ffaba4;
-  --warn-wash: #35260a;
-  --warn-ink: #f6cf86;
+  --bg: #0b1230;
+  --sheet: #151e45;
+  --sheet-2: #1c2754;
+  --line: #3a4880;
+  --hair: #27325f;
+  --control-line: #7787bd;
+  --ink: #edf2ff;
+  --ink-2: #c2cdec;
+  --ink-3: #a3b1da;
+  --signal: #92a9ff;
+  --signal-ink: #b3c3ff;
+  --signal-wash: #26367a;
+  --on-signal: #0b1230;
+  --ok: #4fce8c;
+  --ok-wash: #123a34;
+  --ok-ink: #8fe5b6;
+  --bad: #ff8379;
+  --bad-wash: #43203a;
+  --bad-ink: #ffb4ad;
+  --wait: #ffc23d;
+  --on-wait: #14204a;
+  --warn-wash: #3b3120;
+  --warn-ink: #ffd685;
+  --night: #070c22;
+  --on-night: #dfe7fb;
+  --log-good: #8fe5b6;
+  --log-bad: #ffb4ad;
+  --way: #2b3769;
+  --way-soft: #2b3769;
+  --way-done: #6679bd;
+  --way-dash: #edf2ff;
+  --way-ring: #0b1230;
   color-scheme: dark;
 }
 
-/* Type, space, shape. A 4 px base. The fonts are the system's own: nothing is downloaded. */
+/* Type, space, shape. A 4 px base. Titles and the one big fact of a page are Cantarell Extra Bold; everything else is the system face. */
 :root {
   --font: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+  --title: Cantarell, var(--font);
   --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
-  --fs-small: 0.8125rem;
-  --fs-body: 0.875rem;
-  --fs-lead: 1rem;
-  --fs-title: 1.75rem;
+  --fs-small: 0.84375rem;
+  --fs-body: 0.9375rem;
+  --fs-lead: 1.0625rem;
+  --fs-title: 2.25rem;
+  --fs-fact: 1.625rem;
+  --fs-head: 1.1875rem;
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -91,15 +131,20 @@
   --sp-6: 32px;
   --r1: 6px;
   --r2: 10px;
+  --r-sheet: 4px 16px 16px;
   --r0: 3px;
   --r-pill: 999px;
   --sp-half: 2px;
-  --ring: 0 0 0 6px var(--signal-wash);
+  --ring: 0 0 0 5px var(--signal-wash);
   --changed-mark: inset 3px 0 0 var(--ok);
-  --shadow: 0 8px 24px rgb(0 0 0 / 20%);
-  --scrim: rgb(0 0 0 / 50%);
-  --lift: 0 1px 3px rgb(0 0 0 / 12%);
-  --strip: 11rem;
+  --shadow: 0 8px 24px rgb(11 18 48 / 24%);
+  --scrim: rgb(11 18 48 / 60%);
+  --strip: 15rem;
+  --way-mark: 32px;
+  --way-text: 56px;
+  --way-bar: 44px;
+  --light-text: 36px;
+  --light-ring: 0 0 0 3px var(--way-ring);
   --popover: min(34rem, 90vw);
 }
 
@@ -122,16 +167,20 @@ body {
 h1,
 h2 {
   margin: 0;
+  font-family: var(--title);
+  font-weight: 800;
   letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 h1 {
   font-size: var(--fs-title);
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
 h2 {
-  font-size: var(--fs-lead);
+  font-size: var(--fs-head);
+  line-height: 1.25;
 }
 
 code {
@@ -140,7 +189,7 @@ code {
 }
 
 :focus-visible {
-  outline: 2px solid var(--signal);
+  outline: 3px solid var(--signal);
   outline-offset: 2px;
   border-radius: var(--r1);
 }

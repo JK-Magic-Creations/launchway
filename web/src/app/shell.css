@@ -27,25 +27,20 @@
   display: flex;
   align-items: center;
   gap: var(--sp-4);
-  min-height: 60px;
-  padding: var(--sp-2) var(--sp-5);
-  border-bottom: 1px solid var(--line);
-  background: var(--sheet);
+  min-height: 68px;
+  padding: var(--sp-3) var(--sp-5) var(--sp-2);
 }
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  width: 12.5rem;
+  width: 15.25rem;
+  padding-inline-start: var(--sp-2);
   color: var(--ink);
-  font-size: 1.125rem;
-  font-weight: 700;
+  font-family: var(--title);
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
   text-decoration: none;
-}
-
-.brand svg {
-  color: var(--signal);
 }
 
 .top-actions {
@@ -64,21 +59,20 @@
   flex: 1 1 auto;
   align-items: center;
   gap: var(--sp-3);
-  max-width: 32.5rem;
-  min-height: 38px;
-  margin-inline: auto;
+  max-width: 30rem;
+  min-height: 42px;
   padding: 0 var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r1);
-  background: var(--bg);
-  color: var(--ink-3);
+  border: 2px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  color: var(--ink-2);
   font: inherit;
   text-align: start;
   cursor: pointer;
 }
 
 .search-box:hover {
-  border-color: var(--control-line);
+  border-color: var(--ink);
 }
 
 .search-text {
@@ -102,35 +96,33 @@ kbd {
   align-items: center;
   gap: var(--sp-2);
   min-height: 38px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r1);
-  background: var(--sheet);
-  color: var(--ink-2);
-  font: inherit;
   font-weight: 600;
 }
 
 .org-mark {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r0);
-  background: var(--signal-wash);
-  color: var(--signal-ink);
-  font-size: 0.6875rem;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r1);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
 .side {
+  position: sticky;
+  top: 0;
   grid-area: side;
   display: flex;
   flex-direction: column;
+  align-self: start;
   justify-content: space-between;
+  min-height: calc(100vh - 68px);
+  max-height: 100vh;
   padding: var(--sp-4) var(--sp-3);
-  border-right: 1px solid var(--line);
-  background: var(--sheet);
+  overflow-y: auto;
 }
 
 .side ul {
@@ -154,23 +146,27 @@ kbd {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  min-height: 38px;
+  min-height: 40px;
   padding: 0 var(--sp-3);
   border-radius: var(--r1);
   color: var(--ink-2);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 
 .side a:hover {
-  background: var(--sheet-2);
+  background: var(--signal-wash);
   color: var(--ink);
 }
 
 .side a[aria-current="page"] {
-  background: var(--signal-wash);
-  color: var(--signal-ink);
-  font-weight: 600;
+  border-radius: var(--r-sheet);
+  background: var(--sheet);
+  color: var(--ink);
+}
+
+.side a[aria-current="page"] .icon {
+  color: var(--signal);
 }
 
 .side-foot {
@@ -185,7 +181,7 @@ main {
   grid-area: main;
   min-width: 0;
   max-width: 1500px;
-  padding: var(--sp-6) calc(var(--sp-6) + var(--sp-1)) calc(var(--sp-6) * 2);
+  padding: var(--sp-5) calc(var(--sp-6) + var(--sp-1)) calc(var(--sp-6) * 2);
 }
 
 main:focus {
@@ -226,6 +222,8 @@ main:focus {
 
   .brand {
     width: auto;
+    margin-inline-end: auto;
+    padding-inline-start: 0;
   }
 
   .search-text,
@@ -246,10 +244,6 @@ main:focus {
     margin-inline-start: 0;
   }
 
-  .org-button {
-    padding: 0 var(--sp-2);
-  }
-
   /* The name stays for a screen reader when only the mark is drawn. */
   .org-name {
     position: absolute;
@@ -268,6 +262,8 @@ main:focus {
     width: min(18rem, 86vw);
     overflow-y: auto;
     transform: translateX(-100%);
+    max-height: none;
+    background: var(--bg);
     visibility: hidden;
     transition:
       transform 0.18s ease,
@@ -308,18 +304,16 @@ main:focus {
 
 /* The account block at the foot of the sidebar. */
 .side-identity {
-  margin-bottom: var(--sp-2);
-  padding: var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  padding: var(--sp-3) var(--sp-3) 0;
+  border-top: 2px solid var(--line);
 }
 
 .side-who {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  margin: 0 0 var(--sp-2);
-  color: var(--ink-2);
+  margin: 0;
+  font-weight: 600;
 }
 
 .side-error {
@@ -357,8 +351,7 @@ main:focus {
 .key-list {
   margin: 0 0 var(--sp-5);
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   list-style: none;
 }

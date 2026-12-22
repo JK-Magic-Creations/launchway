@@ -89,42 +89,51 @@ function SignOut({ who, label }: { readonly who: readonly Who[]; readonly label:
   );
 }
 
-/** SessionMenu is the foot of the navigation: who is signed in, as the operator and as a person in an Organization, each with
- * the way to sign out; and the ways to sign in that are left. A way to sign in is offered only once the server has said
- * that session is signed out, never while it has not answered. */
-export function SessionMenu({ path }: { readonly path: string }) {
-  const operator = operatorSession.useSession();
+/** Who is signed in here, in one block: the person in an Organization and the operator, each with the way to sign out, and the way to sign
+ * out of both. */
+function Identity() {
+  const operator = operatorSession.useSession().state === "signed-in";
   const member = memberSession.useSession();
-  const asOperator = operator.state === "signed-in";
-  const asMember = member.state === "signed-in";
-
+  const slug = member.state === "signed-in" ? member.me.organization.slug : null;
+  if (!operator && slug === null) {
+    return null;
+  }
   return (
-    <>
-      {asOperator && asMember ? (
-        <div className="side-identity">
-          <SignOut who={["operator", "member"]} label="Sign out of both" />
-        </div>
+    <div className="side-identity">
+      {member.state === "signed-in" ? (
+        <>
+          <p className="side-who">
+            <Icon name="building" />
+            <span>
+              {roleWords[member.me.role]} of {slug}
+            </span>
+          </p>
+          <SignOut who={["member"]} label={operator ? `Sign out of ${slug}` : "Sign out"} />
+        </>
       ) : null}
-      {asOperator ? (
-        <div className="side-identity">
+      {operator ? (
+        <>
           <p className="side-who">
             <Icon name="user" />
             <span>Signed in as the operator</span>
           </p>
-          <SignOut who={["operator"]} label={asMember ? "Sign out as the operator" : "Sign out"} />
-        </div>
+          <SignOut who={["operator"]} label={slug === null ? "Sign out" : "Sign out as the operator"} />
+        </>
       ) : null}
-      {asMember ? (
-        <div className="side-identity">
-          <p className="side-who">
-            <Icon name="building" />
-            <span>
-              {roleWords[member.me.role]} of {member.me.organization.slug}
-            </span>
-          </p>
-          <SignOut who={["member"]} label={asOperator ? `Sign out of ${member.me.organization.slug}` : "Sign out"} />
-        </div>
-      ) : null}
+      {operator && slug !== null ? <SignOut who={["operator", "member"]} label="Sign out of both" /> : null}
+    </div>
+  );
+}
+
+/** SessionMenu is the foot of the navigation: who is signed in, as the operator and as a person in an Organization, and the ways to sign
+ * in that are left. A way to sign in is offered only once the server has said that session is signed out, never while it has not
+ * answered. */
+export function SessionMenu({ path }: { readonly path: string }) {
+  const operator = operatorSession.useSession();
+  const member = memberSession.useSession();
+  return (
+    <>
+      <Identity />
       {operator.state === "signed-out" && member.state === "signed-out" ? (
         <Link to="/sign-in" current={path === "/sign-in"}>
           <Icon name="user" />
