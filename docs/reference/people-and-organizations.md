@@ -123,12 +123,13 @@ A service account is a principal of an Organization that is no member: a **servi
 |---|---|---|
 | `access.identity_connection.created` | An Owner connects a provider | `kernel/access/identity.go` |
 | `access.identity_connection.credentials_replaced` | An Owner replaces a connection's client id and secret; never what they are | `kernel/access/identity.go` |
-| `access.identity_connection.removed` | An Owner removes a connection and its links | `kernel/access/identity.go` |
-| `access.identity_connection.turned_off` | An Owner turns a connection off, which ends its sessions | `kernel/access/identity.go` |
+| `access.identity_connection.removed` | An Owner removes a connection with its links, its sessions and the tokens made on its word | `kernel/access/identity.go` |
+| `access.identity_connection.turned_off` | An Owner turns a connection off, which ends its sessions and the tokens made on its word | `kernel/access/identity.go` |
 | `access.identity_connection.turned_on` | A provider passed the check and its connection is on | `kernel/access/identity.go` |
 | `access.invitation.accepted` | An invitation is used; names the operator signed in in the same browser, if any | `kernel/access/people.go` |
 | `access.invitation.issued` | An operator issues an invitation | `kernel/access/people.go` |
 | `access.member.created` | A member is made | `kernel/access/people.go` |
+| `access.identity_trips.swept` | The job of an Organization removes trips to its providers that ended long ago; how many | `kernel/access/identity_sweep.go` |
 | `access.member.identity_linked` | A member links their account at a provider; never which account | `kernel/access/identity.go` |
 | `access.member.identity_signed_in` | A member signs in or steps up through a provider | `kernel/access/identity.go` |
 | `access.member.identity_unlinked` | A link is removed, by the member or by a recovery | `kernel/access/identity.go` |

@@ -181,7 +181,7 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-blob-s3-allow-networks` | empty | Private networks, in CIDR form separated by commas, the object store may be reached in; others are refused. |
 | `-blob-region` | empty | The region of the blob store, for placement policies. |
 | `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. |
-| `-identity-provider-networks` | empty | Hosts inside your network that an Organization's OpenID Connect provider may be on, each with the network its address is in, `host=cidr`, separated by commas. A network holds at most 65536 addresses and is neither loopback nor link-local. Empty allows providers on public addresses only. |
+| `-identity-provider-networks` | empty | Hosts inside your network that an Organization's OpenID Connect provider may be on, each with its port and the network its address is in, `host:port=cidr`, separated by commas. To let only some Organizations connect it, add `@` and their ids joined by `+`. A network holds at most 65536 addresses and is neither loopback nor link-local. Empty allows providers on public addresses only. |
 | `-check` | false | Check the configuration and every connection, print the schema, whether the first operator is set up, the ledger's months ahead and each readiness check (including that the listen addresses are free), and exit: 0 when all pass, non-zero on any failure. |
 | `-project-depth-ceiling` | `0` (16) | The deepest an Organization may let its Projects nest, at most 64. |
 | `-project-depth` | `0` (8, or the ceiling when lower) | How deep Projects nest in an Organization that set nothing; at most the ceiling. |
