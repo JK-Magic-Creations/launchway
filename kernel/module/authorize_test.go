@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -69,5 +71,46 @@ func TestAModuleWithNoAuthorizerOrASystemActorCannotAsk(t *testing.T) {
 	}
 	if held, err := kit.Authorize(t.Context(), (*work.Unit)(nil), "p.read"); held || !errors.Is(err, module.ErrAuthorize) {
 		t.Errorf("a unit with no actor: %v %v", held, err)
+	}
+}
+
+type membersToo struct{ authzFunc }
+
+func (membersToo) MemberHolds(_ context.Context, _ *work.Unit, _ uuid.UUID, permission string) (bool, error) {
+	return permission == "p.read", nil
+}
+
+// What another member holds is asked of the server's authorizer. With none set, or one that cannot say, the question is an error, never no.
+func TestAModuleAsksWhatAnotherMemberHolds(t *testing.T) {
+	yes := authzFunc(func(context.Context, api.AuthzRequest) error { return nil })
+	start := func(a api.UnitAuthorizer) *module.Kit {
+		t.Helper()
+		var kit *module.Kit
+		m := named("asker")
+		m.start = func(_ context.Context, k *module.Kit) error { kit = k; return nil }
+		set, err := module.Load(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := deps()
+		d.Authorizer = a
+		if _, err = set.Start(t.Context(), d); err != nil {
+			t.Fatal(err)
+		}
+		return kit
+	}
+	var unset, given, cannot module.LateAuthorizer
+	if err := errors.Join(given.Set(membersToo{yes}), cannot.Set(yes)); err != nil {
+		t.Fatal(err)
+	}
+	for name, a := range map[string]api.UnitAuthorizer{"none": nil, "one that is not set": &unset, "one that cannot say": &cannot, "one that cannot say, directly": yes} {
+		if held, err := start(a).MemberHolds(t.Context(), nil, uuid.New(), "p.read"); held || !errors.Is(err, module.ErrAuthorize) {
+			t.Errorf("%s: %v %v", name, held, err)
+		}
+	}
+	for permission, want := range map[string]bool{"p.read": true, "p.write": false} {
+		if held, err := start(&given).MemberHolds(t.Context(), nil, uuid.New(), permission); held != want || err != nil {
+			t.Errorf("%s: %v %v", permission, held, err)
+		}
 	}
 }

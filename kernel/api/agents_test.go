@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -244,6 +246,32 @@ func (allowAny) Authorize(context.Context, api.AuthzRequest) error { return nil 
 
 func (a allowAny) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
 	return a.Authorize(ctx, req)
+}
+
+func (allowAny) MemberHolds(_ context.Context, _ *work.Unit, member uuid.UUID, _ string) (bool, error) {
+	return member == pid("alice"), nil
+}
+
+type onlyCallers struct{ api.UnitAuthorizer }
+
+// What a member holds is no question about the caller, so the rule for agents passes it on, and an authorizer that cannot say is an error.
+func TestTheAgentRulePassesOnWhatAMemberHolds(t *testing.T) {
+	ask := func(a api.UnitAuthorizer, who string) (bool, error) {
+		m, ok := api.RefuseAgentDecisions(a).(api.MemberAuthorizer)
+		if !ok {
+			t.Fatal("the rule does not say what a member holds")
+		}
+		return m.MemberHolds(t.Context(), nil, pid(who), "p.read")
+	}
+	if held, err := ask(allowAny{}, "alice"); !held || err != nil {
+		t.Errorf("a member who holds it: %v %v", held, err)
+	}
+	if held, err := ask(allowAny{}, "bob"); held || err != nil {
+		t.Errorf("one who does not: %v %v", held, err)
+	}
+	if held, err := ask(onlyCallers{allowAny{}}, "alice"); held || err == nil {
+		t.Errorf("an authorizer that cannot say: %v %v", held, err)
+	}
 }
 
 // The rule fails closed: an agent, and any caller that came in through the agents' endpoint, is let do only what is read, a change or
