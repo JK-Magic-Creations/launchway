@@ -617,7 +617,7 @@ func TestNoFlightIsRunAgainBeforeTheOlderBuildIsGone(t *testing.T) {
 	for _, held := range []string{"contract_reruns", "contract_validate_reruns", ""} {
 		size := wall.Pool{}
 		if held != "" {
-			size.Database = testlib.DatabaseURLBeforeNamed(t, man.Name, held, source)
+			size.Database = testlib.DatabaseURLAwaiting(t, man.Name, held, source)
 		}
 		s := newFlightServerOn(t, pipelines.Module{}, size, func(tenancy.Scope) api.Authorizer { return flightRoles })
 		s.pipeline(t, "payments", s.pool)

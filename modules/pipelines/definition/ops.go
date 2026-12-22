@@ -301,7 +301,7 @@ func (p *parser) parseOnFailure(n *yaml.Node, at string) string {
 	switch {
 	case !ok:
 		return ""
-	case text == "continue":
+	case text == OnFailureContinue:
 		return text
 	case text == "stop":
 		return ""

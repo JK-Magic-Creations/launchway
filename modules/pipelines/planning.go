@@ -75,8 +75,10 @@ const (
 	RefCommit = "commit"
 )
 
-// stepItemAttempts is how many times a step item is offered: a step may have side effects, so a lost one is failed, not run again.
-const stepItemAttempts = 1
+// stepItemAttempts is how many times a step item is offered while no Station has begun it: a claim that no read followed changed nothing, so the
+// item goes back to the queue each time, until the Flight's deadline. One that was begun may have had effects: the queue never offers it again,
+// and its attempt is lost.
+const stepItemAttempts = 1000
 
 // maxProblems is the most problems a Flight keeps of a definition.
 const maxProblems = 100
@@ -515,15 +517,11 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	if err != nil {
 		return err
 	}
-	db := pipelinesdb.New(u.Tx())
-	att, err := db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: in.Subject})
+	s, err := loadStep(ctx, u, in.Subject)
 	if err != nil {
-		return fmt.Errorf("the attempt of a lost step item: %w", notFound(err))
+		return fmt.Errorf("the attempt of a lost step item: %w", err)
 	}
-	fl, err := db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: att.FlightID})
-	if err != nil {
-		return fmt.Errorf("the Flight of a lost step item: %w", notFound(err))
-	}
+	att, fl := s.attempt, s.flight
 	if att.ItemID == nil || in.Item != uuid.Nil && *att.ItemID != in.Item {
 		return nil // an item the attempt does not stand on: it is not this attempt's loss (a payload with no item is taken as the attempt's own)
 	}
@@ -538,7 +536,8 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	if in.Code == CauseStationRevoked {
 		cause = CauseStationRevoked
 	}
-	if _, err = db.FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause}); err != nil {
+	v := judge(fl, s.step(), att.Attempt, cause, u.Now())
+	if _, err = pipelinesdb.New(u.Tx()).FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause, IsFailureAllowed: v.allowed}); err != nil {
 		if tenancy.IsNoRows(err) {
 			return nil // it had ended
 		}
@@ -549,9 +548,9 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 		return err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepLost, Target: flightTarget(fl.ID), Facts: map[string]any{
-		"flight": fl.ID, "step": att.Step, "attempt": int64(att.Attempt), "fence": in.Fence,
+		"flight": fl.ID, "step": att.Step, "attempt": int64(att.Attempt), "fence": in.Fence, "failure_allowed": v.allowed,
 	}}); err != nil {
 		return err
 	}
-	return f.advanceFlight(ctx, u, fl, att.Step)
+	return f.follow(ctx, u, s, cause, v)
 }

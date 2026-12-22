@@ -137,8 +137,8 @@ type StepResult struct {
 }
 
 // Outcome is what a Flight's steps say about the Flight: the status it ends in, and whether it ends at all. The latest attempt of
-// each step is given. A step still open leaves the Flight open. Once every step has ended the Flight is failed if any step failed
-// whose failure is not allowed, else canceled if any was canceled, else succeeded. A skipped step, and a failed step whose failure is
+// each step is given. A step still open leaves the Flight open. Once every step has ended the Flight is canceled if a cancel
+// ended any of them, else failed if any step failed whose failure is not allowed, else succeeded. A skipped step, and a failed step whose failure is
 // allowed, count as done. A Flight with no step has no outcome.
 func Outcome(steps []StepResult) (Status, bool) {
 	if len(steps) == 0 {
@@ -157,10 +157,10 @@ func Outcome(steps []StepResult) (Status, bool) {
 		}
 	}
 	switch {
-	case failed:
-		return Failed, true
 	case canceled:
 		return Canceled, true
+	case failed:
+		return Failed, true
 	}
 	return Succeeded, true
 }

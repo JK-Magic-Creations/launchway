@@ -45,7 +45,7 @@ In scope: the Station protocol, enrollment and identity, claiming, step executio
 | STN-14 | The platform fetches nothing from a third party at run time: library versions, tool images, scanner images and their data come from the platform's store. | Intake: pulled in, scanned, approved, stored. | A Station with outside network refused still runs the native library. | Planned |
 | STN-15 | A restricted Flight (a fork, a first-time contributor, an automation account) gets no secret, no Launch, no cache save and no push until a person grants "run with secrets", which is recorded. | Restriction flag on the Flight; Station refuses secret resolution for it. | A fork pull request's step with a secret is skipped as `restricted`. | Planned |
 | STN-16 | A Flight's steps run on the Station that holds its workspace. Another Station takes over only after the holder is gone, and the step is told that earlier files are gone. | Workspace lease on the Flight. | Kill the holder; the next step runs elsewhere with a takeover notice. | Planned |
-| STN-17 | A step lost with its Station is queued again at most the visible number of times, counted apart from `retry`. | Loss budget on the attempt. | Lose a Station repeatedly; the step fails with cause `infrastructure`. | Planned |
+| STN-17 | A step that a Station claimed and did not begin goes back to the queue by itself. A step that had begun when its Station was lost may have had effects, so it is repeated only when its definition asks for it (`retry`, with the cause `infrastructure`); otherwise it fails and says what happened and how to have it repeated. | The queue offers an item again only while it was not begun; `StepLost` decides what follows. | `TestAStepNoStationBeganGoesBackToTheQueue`, `TestALostStepIsRepeatedOnlyWhenItsDefinitionAsks` | Built |
 
 ## Components
 
@@ -271,7 +271,6 @@ erDiagram
 | Limit | Planned default |
 |---|---|
 | Lease life | 90 seconds, renewed as often as the server asks: every 10 seconds unless an operator sets another time |
-| Station-loss budget | 3 |
 | Log line length | 64 KiB |
 | One part of a log | at most 1 MiB, a beat of 2 seconds |
 | A step's log | 100 MiB (`log_max_bytes`, 1 MiB to 1 GiB) |

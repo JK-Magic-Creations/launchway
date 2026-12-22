@@ -103,26 +103,32 @@ func DatabaseURLBetweenBuilds(t testing.TB, sources ...data.Source) string {
 	return cloneTemplate(t, admin, tmpl, AppLogin)
 }
 
-// DatabaseURLAwaitingKernel is a database whose ledger lacks the kernel's removing migration named name and every removing one of the
-// kernel after it, and holds every expanding one, those numbered after it too. It is what a build finds when the removing migrations
-// of an older release still wait and a newer build's expanding ones have been applied: a test of what waits for a removing migration
-// stays about that migration when a later one only adds.
+// DatabaseURLAwaitingKernel is DatabaseURLAwaiting for the kernel's removing migration named name, with no other source.
 func DatabaseURLAwaitingKernel(t testing.TB, name string) string {
 	t.Helper()
-	files, err := data.Load(data.KernelSource())
+	return DatabaseURLAwaiting(t, data.KernelName, name)
+}
+
+// DatabaseURLAwaiting is a database whose ledger lacks the removing migration of source named name and every removing one of that
+// source after it, and holds every expanding one, those numbered after it too. It is what a build finds when the removing migrations
+// of an older release still wait and a newer build's expanding ones have been applied: a test of what waits for a removing migration
+// stays about that migration when a later one only adds.
+func DatabaseURLAwaiting(t testing.TB, source, name string, sources ...data.Source) string {
+	t.Helper()
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
 	if err != nil {
-		t.Fatalf("load the kernel's migrations: %v", err)
+		t.Fatalf("load the migrations: %v", err)
 	}
 	from := int32(0)
 	for _, m := range files {
-		if m.Name == name && m.Removing() {
+		if m.Source == source && m.Name == name && m.Removing() {
 			from = m.Version
 		}
 	}
 	if from == 0 {
-		t.Fatalf("the kernel has no removing migration %s", name)
+		t.Fatalf("%s has no removing migration %s", source, name)
 	}
-	files = slices.DeleteFunc(files, func(m data.Migration) bool { return m.Version >= from && m.Removing() })
+	files = slices.DeleteFunc(files, func(m data.Migration) bool { return m.Source == source && m.Version >= from && m.Removing() })
 	admin := NeedPostgres(t)
 	tmpl, err := ensureFilesTemplate(t.Context(), admin, files, false)
 	if err != nil {

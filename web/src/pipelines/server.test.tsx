@@ -1438,6 +1438,56 @@ describe("more of what the server answers", () => {
     expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toBe("hello");
   });
 
+  it("shows the tries of a step, what became of the last one, and the log of the one that is chosen", async () => {
+    const first = step("scan", "failed", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", exit_code: 2 });
+    const last = step("scan", "failed", {
+      id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab2",
+      attempt: 2,
+      exit_code: 3,
+      failure_allowed: true,
+      explanation: "The Flight goes on without this step.",
+    });
+    const log = (n: number) => `GET ${org}/flights/${fid}/steps/scan/log-text?attempt=${n}&tail=65536`;
+    const sent = await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: { status: 200, body: flight(7, { status: "succeeded", allowed_failures: 1 }) },
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: { items: [first, last, step("test", "succeeded")] },
+      },
+      [log(1)]: { status: 200, body: logText("first try\n") },
+      [log(2)]: { status: 200, body: logText("second try\n", { attempt: 2 }) },
+    });
+    expect(await screen.findByText("The Flight goes on without this step.")).toBeTruthy();
+    expect(screen.getByText(/1 of 2 steps passed. 1 failed, which the pipeline allows./)).toBeTruthy();
+    expect(screen.getAllByText(/Failed, allowed to fail, exit code 3/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Try 1" }));
+    expect(await screen.findByText("first try")).toBeTruthy();
+    expect(screen.getByText(/Failed, exit code 2/)).toBeTruthy();
+    expect(requests(sent, "/log-text?attempt=1")).toHaveLength(1);
+  });
+
+  it("says when the next try of a step comes", async () => {
+    const soon = new Date(Date.now() + 600_000).toISOString();
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: {
+          items: [
+            step("scan", "pending", {
+              attempt: 2,
+              not_before: soon,
+              has_log: false,
+              started_at: undefined,
+              finished_at: undefined,
+            }),
+          ],
+        },
+      },
+    });
+    expect(await screen.findByText(/The next try is queued/)).toBeTruthy();
+    expect(screen.getAllByText(/Try 2: after a pause/).length).toBeGreaterThan(0);
+  });
+
   it("says a skipped step has no log, and shows why it was skipped", async () => {
     await openRun(undefined, {
       [`GET ${org}/flights/${fid}/steps?limit=200`]: {

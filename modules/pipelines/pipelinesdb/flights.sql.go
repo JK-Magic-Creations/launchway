@@ -114,9 +114,10 @@ const endFlight = `-- name: EndFlight :one
 UPDATE pipelines.flights
 SET status = $1, wait_reason = NULL, cause = $2, problems = COALESCE($3::jsonb, problems),
     revision = COALESCE($4, revision), ref_kind = COALESCE($5, ref_kind),
+    allowed_failures = (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = $6 AND a.flight_id = $7 AND a.failure_allowed_at IS NOT NULL),
     finished_at = now(), version = version + 1
 WHERE org_id = $6 AND id = $7 AND status IN ('queued', 'running')
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures
 `
 
 type EndFlightParams struct {
@@ -181,6 +182,7 @@ func (q *Queries) EndFlight(ctx context.Context, arg EndFlightParams) (Pipelines
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
@@ -270,73 +272,24 @@ func (q *Queries) EraseFlights(ctx context.Context, arg EraseFlightsParams) (int
 }
 
 const failStepAttempt = `-- name: FailStepAttempt :one
-UPDATE pipelines.step_attempts SET status = 'failed', cause = $1, finished_at = now()
-WHERE org_id = $2 AND id = $3 AND status IN ('pending', 'queued', 'claimed', 'running')
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
+UPDATE pipelines.step_attempts SET status = 'failed', cause = $1, failure_allowed_at = CASE WHEN $2::boolean THEN now() END, finished_at = now()
+WHERE org_id = $3 AND id = $4 AND status IN ('pending', 'queued', 'claimed', 'running')
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at
 `
 
 type FailStepAttemptParams struct {
-	Cause *string
-	OrgID uuid.UUID
-	ID    uuid.UUID
+	Cause            *string
+	IsFailureAllowed bool
+	OrgID            uuid.UUID
+	ID               uuid.UUID
 }
 
-// An attempt that has not ended, ended failed with the code that says why. No row when it had ended.
+// An attempt that has not ended, ended failed with the code that says why and whether the Flight goes on without it. No row when it had
+// ended.
 func (q *Queries) FailStepAttempt(ctx context.Context, arg FailStepAttemptParams) (PipelinesStepAttempt, error) {
-	row := q.db.QueryRow(ctx, failStepAttempt, arg.Cause, arg.OrgID, arg.ID)
-	var i PipelinesStepAttempt
-	err := row.Scan(
-		&i.OrgID,
-		&i.ID,
-		&i.FlightID,
-		&i.Step,
-		&i.Attempt,
-		&i.Status,
-		&i.Needs,
-		&i.ItemID,
-		&i.ImageReference,
-		&i.ExitCode,
-		&i.Cause,
-		&i.SkipKind,
-		&i.LogObjectID,
-		&i.StationID,
-		&i.CreatedAt,
-		&i.StartedAt,
-		&i.FinishedAt,
-		&i.LogBytes,
-		&i.ArtifactCount,
-		&i.TakenFrom,
-		&i.TakenFromNumber,
-		&i.ImagePin,
-	)
-	return i, err
-}
-
-const finishStepAttempt = `-- name: FinishStepAttempt :one
-UPDATE pipelines.step_attempts
-SET status = $1, exit_code = $2::int, image_reference = $3, cause = $4,
-    finished_at = now()
-WHERE org_id = $5 AND id = $6 AND (status = 'running' OR ($1::text <> 'succeeded' AND status IN ('queued', 'claimed')))
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
-`
-
-type FinishStepAttemptParams struct {
-	Status         string
-	ExitCode       pgtype.Int4
-	ImageReference *string
-	Cause          *string
-	OrgID          uuid.UUID
-	ID             uuid.UUID
-}
-
-// An attempt that has not ended, ended in the status given with the exit code, the image digest and the cause a Station reported. No
-// row when it had ended (a cancel reached it first), or when success is reported for an attempt that never started.
-func (q *Queries) FinishStepAttempt(ctx context.Context, arg FinishStepAttemptParams) (PipelinesStepAttempt, error) {
-	row := q.db.QueryRow(ctx, finishStepAttempt,
-		arg.Status,
-		arg.ExitCode,
-		arg.ImageReference,
+	row := q.db.QueryRow(ctx, failStepAttempt,
 		arg.Cause,
+		arg.IsFailureAllowed,
 		arg.OrgID,
 		arg.ID,
 	)
@@ -364,6 +317,68 @@ func (q *Queries) FinishStepAttempt(ctx context.Context, arg FinishStepAttemptPa
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
+	)
+	return i, err
+}
+
+const finishStepAttempt = `-- name: FinishStepAttempt :one
+UPDATE pipelines.step_attempts
+SET status = $1, exit_code = $2::int, image_reference = $3, cause = $4,
+    failure_allowed_at = CASE WHEN $5::boolean THEN now() END, finished_at = now()
+WHERE org_id = $6 AND id = $7 AND (status = 'running' OR ($1::text <> 'succeeded' AND status IN ('queued', 'claimed')))
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at
+`
+
+type FinishStepAttemptParams struct {
+	Status           string
+	ExitCode         pgtype.Int4
+	ImageReference   *string
+	Cause            *string
+	IsFailureAllowed bool
+	OrgID            uuid.UUID
+	ID               uuid.UUID
+}
+
+// An attempt that has not ended, ended in the status given with the exit code, the image digest and the cause a Station reported. No
+// row when it had ended (a cancel reached it first), or when success is reported for an attempt that never started.
+func (q *Queries) FinishStepAttempt(ctx context.Context, arg FinishStepAttemptParams) (PipelinesStepAttempt, error) {
+	row := q.db.QueryRow(ctx, finishStepAttempt,
+		arg.Status,
+		arg.ExitCode,
+		arg.ImageReference,
+		arg.Cause,
+		arg.IsFailureAllowed,
+		arg.OrgID,
+		arg.ID,
+	)
+	var i PipelinesStepAttempt
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.FlightID,
+		&i.Step,
+		&i.Attempt,
+		&i.Status,
+		&i.Needs,
+		&i.ItemID,
+		&i.ImageReference,
+		&i.ExitCode,
+		&i.Cause,
+		&i.SkipKind,
+		&i.LogObjectID,
+		&i.StationID,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.LogBytes,
+		&i.ArtifactCount,
+		&i.TakenFrom,
+		&i.TakenFromNumber,
+		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
 	)
 	return i, err
 }
@@ -393,7 +408,7 @@ func (q *Queries) GetDefinition(ctx context.Context, arg GetDefinitionParams) (P
 }
 
 const getFlight = `-- name: GetFlight :one
-SELECT f.org_id, f.id, f.pipeline_id, f.number, f.status, f.wait_reason, f.ref, f.revision, f.definition_id, f.started_by_kind, f.started_by, f.is_cancel_requested, f.cancel_reason, f.deadline_at, f.version, f.created_at, f.started_at, f.finished_at, f.ref_kind, f.cause, f.problems, f.trigger_event, f.trigger_commit, f.trigger_ref_kind, f.trigger_changed, f.trigger_push, f.trigger_push_order, f.plan_item_id, f.cancel_requested_at, f.cancel_requested_by_kind, f.cancel_requested_by, f.cancel_cause, f.event, f.rerun_of, f.rerun_of_number, f.secrets_withheld, f.replaced_by, f.replaced_by_number FROM pipelines.flights f WHERE f.org_id = $1 AND f.id = $2
+SELECT f.org_id, f.id, f.pipeline_id, f.number, f.status, f.wait_reason, f.ref, f.revision, f.definition_id, f.started_by_kind, f.started_by, f.is_cancel_requested, f.cancel_reason, f.deadline_at, f.version, f.created_at, f.started_at, f.finished_at, f.ref_kind, f.cause, f.problems, f.trigger_event, f.trigger_commit, f.trigger_ref_kind, f.trigger_changed, f.trigger_push, f.trigger_push_order, f.plan_item_id, f.cancel_requested_at, f.cancel_requested_by_kind, f.cancel_requested_by, f.cancel_cause, f.event, f.rerun_of, f.rerun_of_number, f.secrets_withheld, f.replaced_by, f.replaced_by_number, f.allowed_failures FROM pipelines.flights f WHERE f.org_id = $1 AND f.id = $2
   AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL)
 `
 
@@ -445,12 +460,13 @@ func (q *Queries) GetFlight(ctx context.Context, arg GetFlightParams) (Pipelines
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
 
 const getFlightByNumber = `-- name: GetFlightByNumber :one
-SELECT f.org_id, f.id, f.pipeline_id, f.number, f.status, f.wait_reason, f.ref, f.revision, f.definition_id, f.started_by_kind, f.started_by, f.is_cancel_requested, f.cancel_reason, f.deadline_at, f.version, f.created_at, f.started_at, f.finished_at, f.ref_kind, f.cause, f.problems, f.trigger_event, f.trigger_commit, f.trigger_ref_kind, f.trigger_changed, f.trigger_push, f.trigger_push_order, f.plan_item_id, f.cancel_requested_at, f.cancel_requested_by_kind, f.cancel_requested_by, f.cancel_cause, f.event, f.rerun_of, f.rerun_of_number, f.secrets_withheld, f.replaced_by, f.replaced_by_number FROM pipelines.flights f WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.number = $3
+SELECT f.org_id, f.id, f.pipeline_id, f.number, f.status, f.wait_reason, f.ref, f.revision, f.definition_id, f.started_by_kind, f.started_by, f.is_cancel_requested, f.cancel_reason, f.deadline_at, f.version, f.created_at, f.started_at, f.finished_at, f.ref_kind, f.cause, f.problems, f.trigger_event, f.trigger_commit, f.trigger_ref_kind, f.trigger_changed, f.trigger_push, f.trigger_push_order, f.plan_item_id, f.cancel_requested_at, f.cancel_requested_by_kind, f.cancel_requested_by, f.cancel_cause, f.event, f.rerun_of, f.rerun_of_number, f.secrets_withheld, f.replaced_by, f.replaced_by_number, f.allowed_failures FROM pipelines.flights f WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.number = $3
   AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL)
 `
 
@@ -504,6 +520,7 @@ func (q *Queries) GetFlightByNumber(ctx context.Context, arg GetFlightByNumberPa
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
@@ -548,7 +565,7 @@ func (q *Queries) GetPipelineByID(ctx context.Context, arg GetPipelineByIDParams
 }
 
 const getStepAttempt = `-- name: GetStepAttempt :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin FROM pipelines.step_attempts WHERE org_id = $1 AND id = $2
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at FROM pipelines.step_attempts WHERE org_id = $1 AND id = $2
 `
 
 type GetStepAttemptParams struct {
@@ -583,6 +600,8 @@ func (q *Queries) GetStepAttempt(ctx context.Context, arg GetStepAttemptParams) 
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
 	)
 	return i, err
 }
@@ -591,7 +610,7 @@ const insertFlight = `-- name: InsertFlight :one
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, started_by_kind, started_by, deadline_at, plan_item_id, created_at)
 SELECT p.org_id, $1, p.id, $2, 'queued', $3, $4, $5, $6, $7, $8, now()
 FROM pipelines.pipelines p WHERE p.org_id = $9 AND p.id = $10
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures
 `
 
 type InsertFlightParams struct {
@@ -661,6 +680,60 @@ func (q *Queries) InsertFlight(ctx context.Context, arg InsertFlightParams) (Pip
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
+	)
+	return i, err
+}
+
+const insertNextAttempt = `-- name: InsertNextAttempt :one
+INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_pin, due_at, created_at)
+SELECT a.org_id, $1, a.flight_id, a.step, a.attempt + 1, 'pending', a.needs, COALESCE(a.image_reference, a.image_pin), $2, now()
+FROM pipelines.step_attempts a WHERE a.org_id = $3 AND a.id = $4 AND a.status = 'failed'
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at
+`
+
+type InsertNextAttemptParams struct {
+	ID     uuid.UUID
+	DueAt  *time.Time
+	OrgID  uuid.UUID
+	Failed uuid.UUID
+}
+
+// The attempt after one that failed, waiting until the time given when there is one: it needs what the failed one needed and runs in the image
+// that one ran in, or was to run in. No row when the attempt has not failed.
+func (q *Queries) InsertNextAttempt(ctx context.Context, arg InsertNextAttemptParams) (PipelinesStepAttempt, error) {
+	row := q.db.QueryRow(ctx, insertNextAttempt,
+		arg.ID,
+		arg.DueAt,
+		arg.OrgID,
+		arg.Failed,
+	)
+	var i PipelinesStepAttempt
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.FlightID,
+		&i.Step,
+		&i.Attempt,
+		&i.Status,
+		&i.Needs,
+		&i.ItemID,
+		&i.ImageReference,
+		&i.ExitCode,
+		&i.Cause,
+		&i.SkipKind,
+		&i.LogObjectID,
+		&i.StationID,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.LogBytes,
+		&i.ArtifactCount,
+		&i.TakenFrom,
+		&i.TakenFromNumber,
+		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
 	)
 	return i, err
 }
@@ -698,7 +771,7 @@ INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_rea
 SELECT f.org_id, $1, f.pipeline_id, $2, 'queued', $3, f.ref, COALESCE(f.ref_kind, f.trigger_ref_kind), COALESCE(f.revision, f.trigger_commit), f.definition_id,
     $4::text, f.id, f.number, $5, $6, $7, $8, $9, now()
 FROM pipelines.flights f WHERE f.org_id = $10 AND f.id = $11 AND f.status IN ('succeeded', 'failed', 'canceled')
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures
 `
 
 type InsertRerunParams struct {
@@ -771,6 +844,7 @@ func (q *Queries) InsertRerun(ctx context.Context, arg InsertRerunParams) (Pipel
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
@@ -779,7 +853,7 @@ const insertStepAttempt = `-- name: InsertStepAttempt :one
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, created_at)
 SELECT f.org_id, $1, f.id, $2, $3, $4, $5::jsonb, now()
 FROM pipelines.flights f WHERE f.org_id = $6 AND f.id = $7
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at
 `
 
 type InsertStepAttemptParams struct {
@@ -827,6 +901,8 @@ func (q *Queries) InsertStepAttempt(ctx context.Context, arg InsertStepAttemptPa
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
 	)
 	return i, err
 }
@@ -837,7 +913,7 @@ INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_rea
 SELECT p.org_id, $1, p.id, $2, 'queued', $3, $4, $5::text, $6, $7, $8, $9, now(),
     $10, $11, $5::text, $12::text[], $13, $14
 FROM pipelines.pipelines p WHERE p.org_id = $15 AND p.id = $16
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures
 `
 
 type InsertTriggeredFlightParams struct {
@@ -920,6 +996,7 @@ func (q *Queries) InsertTriggeredFlight(ctx context.Context, arg InsertTriggered
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
@@ -954,7 +1031,7 @@ func (q *Queries) KeepDefinition(ctx context.Context, arg KeepDefinitionParams) 
 }
 
 const latestAttempts = `-- name: LatestAttempts :many
-SELECT DISTINCT ON (step) org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
+SELECT DISTINCT ON (step) org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
 ORDER BY step, attempt DESC
 LIMIT 1000
 `
@@ -998,6 +1075,8 @@ func (q *Queries) LatestAttempts(ctx context.Context, arg LatestAttemptsParams) 
 			&i.TakenFrom,
 			&i.TakenFromNumber,
 			&i.ImagePin,
+			&i.DueAt,
+			&i.FailureAllowedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1010,7 +1089,7 @@ func (q *Queries) LatestAttempts(ctx context.Context, arg LatestAttemptsParams) 
 }
 
 const listFlightSteps = `-- name: ListFlightSteps :many
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
   AND ($3::text = '' OR (step, attempt) > ($3::text, $4::int))
 ORDER BY step, attempt
 LIMIT $5::int
@@ -1064,6 +1143,8 @@ func (q *Queries) ListFlightSteps(ctx context.Context, arg ListFlightStepsParams
 			&i.TakenFrom,
 			&i.TakenFromNumber,
 			&i.ImagePin,
+			&i.DueAt,
+			&i.FailureAllowedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1076,7 +1157,7 @@ func (q *Queries) ListFlightSteps(ctx context.Context, arg ListFlightStepsParams
 }
 
 const listFlights = `-- name: ListFlights :many
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number FROM pipelines.flights
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND number < $3::bigint
   AND ($4::bool OR cause IS NULL OR cause NOT IN ('not_triggered', 'superseded'))
 ORDER BY number DESC
@@ -1147,6 +1228,7 @@ func (q *Queries) ListFlights(ctx context.Context, arg ListFlightsParams) ([]Pip
 			&i.SecretsWithheld,
 			&i.ReplacedBy,
 			&i.ReplacedByNumber,
+			&i.AllowedFailures,
 		); err != nil {
 			return nil, err
 		}
@@ -1215,7 +1297,7 @@ func (q *Queries) LivePipelinesOfRepository(ctx context.Context, arg LivePipelin
 }
 
 const lockFlight = `-- name: LockFlight :one
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number FROM pipelines.flights WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures FROM pipelines.flights WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockFlightParams struct {
@@ -1266,6 +1348,7 @@ func (q *Queries) LockFlight(ctx context.Context, arg LockFlightParams) (Pipelin
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
@@ -1311,7 +1394,7 @@ func (q *Queries) LockLiveShared(ctx context.Context, arg LockLiveSharedParams) 
 }
 
 const lockOlderPushes = `-- name: LockOlderPushes :many
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number FROM pipelines.flights
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = 'branch' AND trigger_push_order < $4::bigint
     AND status IN ('queued', 'running') AND NOT is_cancel_requested
 ORDER BY trigger_push_order
@@ -1383,6 +1466,7 @@ func (q *Queries) LockOlderPushes(ctx context.Context, arg LockOlderPushesParams
 			&i.SecretsWithheld,
 			&i.ReplacedBy,
 			&i.ReplacedByNumber,
+			&i.AllowedFailures,
 		); err != nil {
 			return nil, err
 		}
@@ -1395,7 +1479,7 @@ func (q *Queries) LockOlderPushes(ctx context.Context, arg LockOlderPushesParams
 }
 
 const lockOverdueFlights = `-- name: LockOverdueFlights :many
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number FROM pipelines.flights
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND status IN ('queued', 'running') AND deadline_at <= $3::timestamptz
 ORDER BY number
 LIMIT $4::int
@@ -1463,6 +1547,7 @@ func (q *Queries) LockOverdueFlights(ctx context.Context, arg LockOverdueFlights
 			&i.SecretsWithheld,
 			&i.ReplacedBy,
 			&i.ReplacedByNumber,
+			&i.AllowedFailures,
 		); err != nil {
 			return nil, err
 		}
@@ -1475,7 +1560,7 @@ func (q *Queries) LockOverdueFlights(ctx context.Context, arg LockOverdueFlights
 }
 
 const lockWaitingPushes = `-- name: LockWaitingPushes :many
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number FROM pipelines.flights
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = $4::text
     AND status = 'queued' AND trigger_event IS NOT NULL AND definition_id IS NULL
 FOR UPDATE
@@ -1542,6 +1627,7 @@ func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesPa
 			&i.SecretsWithheld,
 			&i.ReplacedBy,
 			&i.ReplacedByNumber,
+			&i.AllowedFailures,
 		); err != nil {
 			return nil, err
 		}
@@ -1554,7 +1640,7 @@ func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesPa
 }
 
 const newerPushes = `-- name: NewerPushes :many
-SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number FROM pipelines.flights
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = 'branch' AND trigger_push_order > $4::bigint
     AND definition_id IS NOT NULL AND NOT is_cancel_requested
 ORDER BY trigger_push_order DESC
@@ -1625,6 +1711,7 @@ func (q *Queries) NewerPushes(ctx context.Context, arg NewerPushesParams) ([]Pip
 			&i.SecretsWithheld,
 			&i.ReplacedBy,
 			&i.ReplacedByNumber,
+			&i.AllowedFailures,
 		); err != nil {
 			return nil, err
 		}
@@ -1659,7 +1746,7 @@ const planFlight = `-- name: PlanFlight :one
 UPDATE pipelines.flights
 SET revision = $1, ref_kind = $2, definition_id = $3, wait_reason = $4, version = version + 1
 WHERE org_id = $5 AND id = $6 AND status = 'queued'
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures
 `
 
 type PlanFlightParams struct {
@@ -1722,6 +1809,7 @@ func (q *Queries) PlanFlight(ctx context.Context, arg PlanFlightParams) (Pipelin
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
@@ -1729,7 +1817,7 @@ func (q *Queries) PlanFlight(ctx context.Context, arg PlanFlightParams) (Pipelin
 const queueStepAttempt = `-- name: QueueStepAttempt :one
 UPDATE pipelines.step_attempts SET status = 'queued', item_id = $1
 WHERE org_id = $2 AND id = $3 AND status = 'pending'
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at
 `
 
 type QueueStepAttemptParams struct {
@@ -1765,6 +1853,8 @@ func (q *Queries) QueueStepAttempt(ctx context.Context, arg QueueStepAttemptPara
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
 	)
 	return i, err
 }
@@ -1775,7 +1865,7 @@ SET is_cancel_requested = true, cancel_requested_at = $1::timestamptz, cancel_re
     cancel_cause = $4::text, cancel_reason = $5, replaced_by = $6, replaced_by_number = (SELECT n.number FROM pipelines.flights n WHERE n.org_id = $7 AND n.id = $6),
     wait_reason = NULL, version = f.version + 1
 WHERE f.org_id = $7 AND f.id = $8 AND f.status IN ('queued', 'running') AND NOT f.is_cancel_requested
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures
 `
 
 type RequestCancelParams struct {
@@ -1842,6 +1932,7 @@ func (q *Queries) RequestCancel(ctx context.Context, arg RequestCancelParams) (P
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
@@ -1905,7 +1996,7 @@ func (q *Queries) SetFlightProblems(ctx context.Context, arg SetFlightProblemsPa
 const skipStepAttempt = `-- name: SkipStepAttempt :one
 UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = $1, finished_at = now()
 WHERE org_id = $2 AND id = $3 AND status = 'pending'
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at
 `
 
 type SkipStepAttemptParams struct {
@@ -1942,6 +2033,8 @@ func (q *Queries) SkipStepAttempt(ctx context.Context, arg SkipStepAttemptParams
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
 	)
 	return i, err
 }
@@ -1949,7 +2042,7 @@ func (q *Queries) SkipStepAttempt(ctx context.Context, arg SkipStepAttemptParams
 const startFlight = `-- name: StartFlight :one
 UPDATE pipelines.flights SET status = 'running', wait_reason = NULL, started_at = now(), version = version + 1
 WHERE org_id = $1 AND id = $2 AND status = 'queued'
-RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures
 `
 
 type StartFlightParams struct {
@@ -2000,6 +2093,7 @@ func (q *Queries) StartFlight(ctx context.Context, arg StartFlightParams) (Pipel
 		&i.SecretsWithheld,
 		&i.ReplacedBy,
 		&i.ReplacedByNumber,
+		&i.AllowedFailures,
 	)
 	return i, err
 }
@@ -2007,7 +2101,7 @@ func (q *Queries) StartFlight(ctx context.Context, arg StartFlightParams) (Pipel
 const startStepAttempt = `-- name: StartStepAttempt :one
 UPDATE pipelines.step_attempts SET status = 'running', station_id = $1, started_at = now()
 WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'claimed')
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at
 `
 
 type StartStepAttemptParams struct {
@@ -2044,6 +2138,8 @@ func (q *Queries) StartStepAttempt(ctx context.Context, arg StartStepAttemptPara
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
 	)
 	return i, err
 }
@@ -2102,16 +2198,17 @@ func (q *Queries) TakeOverArtifact(ctx context.Context, arg TakeOverArtifactPara
 
 const takeOverStep = `-- name: TakeOverStep :one
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
-    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number)
+    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at)
 SELECT a.org_id, $1, $2, a.step, 1,
-    CASE WHEN a.exit_code = 0 AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
+    CASE WHEN a.exit_code = 0 AND a.failure_allowed_at IS NULL AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
     a.needs, a.image_reference, a.exit_code,
     CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
     a.skip_kind, a.log_object_id, a.log_bytes,
-    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number)
+    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
+    a.failure_allowed_at
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = $3 AND a.id = $4
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at
 `
 
 type TakeOverStepParams struct {
@@ -2123,7 +2220,7 @@ type TakeOverStepParams struct {
 
 // An attempt of a Flight that shows how the step ended in an earlier one, with its log and the count of its artifacts: it does not run. A
 // step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
-// over as done, has succeeded here, and its cause keeps that it was stopped.
+// over as done, has succeeded here, and its cause keeps that it was stopped. A failure that was allowed stays one.
 func (q *Queries) TakeOverStep(ctx context.Context, arg TakeOverStepParams) (PipelinesStepAttempt, error) {
 	row := q.db.QueryRow(ctx, takeOverStep,
 		arg.ID,
@@ -2155,6 +2252,8 @@ func (q *Queries) TakeOverStep(ctx context.Context, arg TakeOverStepParams) (Pip
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
 	)
 	return i, err
 }

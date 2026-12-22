@@ -290,8 +290,8 @@ func (g *graph) chosen(number int64, sel RerunSelection) (map[string]bool, error
 	case sel.Failed && len(sel.Steps) > 0:
 		return nil, refuse(ErrInvalid, "choose the failed steps or name steps, not both")
 	case sel.Failed:
-		for name, s := range g.status {
-			if s == flight.StepFailed || s == flight.StepCanceled {
+		for name, s := range g.result {
+			if s.Status == flight.StepFailed && !s.AllowedFailure || s.Status == flight.StepCanceled {
 				todo = append(todo, name)
 			}
 		}
@@ -325,15 +325,16 @@ func (g *graph) chosen(number int64, sel RerunSelection) (map[string]bool, error
 // stoppedWithZero says whether an attempt was asked to stop, by a cancel or at its timeout, and then ended with 0. Many tools end so without
 // having finished, so it did not succeed; only a person can know that it did.
 func stoppedWithZero(a pipelinesdb.PipelinesStepAttempt) bool {
-	return a.ExitCode.Valid && a.ExitCode.Int32 == 0 && (flight.StepStatus(a.Status) == flight.StepCanceled || flight.StepStatus(a.Status) == flight.StepFailed && deref(a.Cause) == CodeTimeout)
+	return a.FailureAllowedAt == nil && a.ExitCode.Valid && a.ExitCode.Int32 == 0 && (flight.StepStatus(a.Status) == flight.StepCanceled || flight.StepStatus(a.Status) == flight.StepFailed && deref(a.Cause) == CodeTimeout)
 }
 
-// takeable refuses to take over an attempt whose end a repeat cannot stand on: it neither succeeded nor was skipped, or an artifact of it is
+// takeable refuses to take over an attempt whose end a repeat cannot stand on: it neither succeeded nor was skipped nor failed
+// with the leave of its definition, or an artifact of it is
 // gone. What a skipped step needs is taken over too, so it would be skipped again. An attempt that ended with 0 after it was asked to stop is
 // only here when a person named the steps to run and left it out: the failed steps include it. When steps can wait for an approval, an approval must never be
 // taken over here: it was given for the Flight it was asked in, and a repeat asks again.
 func (f *Flights) takeable(ctx context.Context, u *work.Unit, number int64, a pipelinesdb.PipelinesStepAttempt) error {
-	if s := flight.StepStatus(a.Status); s != flight.StepSucceeded && s != flight.StepSkipped && !stoppedWithZero(a) {
+	if s := flight.StepStatus(a.Status); s != flight.StepSucceeded && s != flight.StepSkipped && a.FailureAllowedAt == nil && !stoppedWithZero(a) {
 		how := "failed"
 		if s == flight.StepCanceled {
 			how = "was canceled"

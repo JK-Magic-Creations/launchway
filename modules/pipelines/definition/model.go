@@ -126,7 +126,7 @@ type Step struct {
 	Resources *Resources `json:"resources,omitempty"`
 	// Retry is nil when neither the step nor defaults say anything.
 	Retry *Retry `json:"retry,omitempty"`
-	// OnFailure is "continue" or empty, which is stop.
+	// OnFailure is OnFailureContinue or empty, which is stop.
 	OnFailure string `json:"on_failure,omitempty"`
 	// Station is the step's own Station; nil means the pipeline's.
 	Station *Station `json:"station,omitempty"`
@@ -190,6 +190,9 @@ type Resources struct {
 	MemoryBytes      int64 `json:"memory_bytes,omitempty"`
 	MemoryLimitBytes int64 `json:"memory_limit_bytes,omitempty"`
 }
+
+// OnFailureContinue is the OnFailure of a step whose failure does not stop the pipeline.
+const OnFailureContinue = "continue"
 
 // Retry is how a failed step is tried again.
 type Retry struct {

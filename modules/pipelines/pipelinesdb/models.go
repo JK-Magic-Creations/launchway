@@ -133,6 +133,8 @@ type PipelinesFlight struct {
 	ReplacedBy *uuid.UUID
 	// class=operational; note=the number of the Flight for which this one was canceled
 	ReplacedByNumber pgtype.Int8
+	// class=operational; note=how many steps failed in a Flight that went on without them, counted when it ended
+	AllowedFailures pgtype.Int4
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -303,4 +305,8 @@ type PipelinesStepAttempt struct {
 	TakenFromNumber pgtype.Int8
 	// class=operational; note=the digest of the image the step ran in before, which this attempt runs in too
 	ImagePin *string
+	// class=operational; note=when an attempt that follows a failed one is queued, for a step that waits between its attempts
+	DueAt *time.Time
+	// class=operational; note=when the attempt failed for good with leave of the definition, so that the Flight goes on without it
+	FailureAllowedAt *time.Time
 }

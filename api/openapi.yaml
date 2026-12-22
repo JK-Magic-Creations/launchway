@@ -21969,6 +21969,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        allowed_failures:
+          description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it. Absent when none did.
+          type: integer
         cancel_cause:
           description: 'What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline''s file says supersede. Absent when it was not canceled.'
           type: string
@@ -22286,6 +22289,12 @@ components:
         exit_code:
           description: The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen.
           type: integer
+        explanation:
+          description: What a person should know beyond the codes, in words, such as that nobody knows how far a step got whose Station was lost and how to have it repeated. Absent when there is nothing to add.
+          type: string
+        failure_allowed:
+          description: 'True for a step that failed for good and without which the Flight goes on, because its definition says on_failure: continue. Absent otherwise.'
+          type: boolean
         finished_at:
           description: When the attempt ended.
           type: string
@@ -22312,6 +22321,10 @@ components:
           type: array
           items:
             type: string
+        not_before:
+          description: When an attempt that follows a failed one is queued, for a step that waits between its attempts. Absent once it is queued.
+          type: string
+          format: date-time
         skip_kind:
           description: Why a step was skipped.
           type: string

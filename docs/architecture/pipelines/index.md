@@ -180,7 +180,8 @@ Every way a Flight or a step can sit idle has a reason code and a sentence (PIPE
 
 | Action | Behavior |
 |---|---|
-| Retry | `retry` gives extra attempts, with a pause, a backoff and the causes that retry (`exit`, `timeout`, `infrastructure`). Station loss has its own budget. An automatic memory size is doubled once after an out-of-memory kill. |
+| Retry | Built; see [Trying a step again](#trying-a-step-again). Doubling an automatic memory size once after an out-of-memory kill is planned with resources. |
+| Allowed failure | Built: with `on_failure: continue` a step that failed for good does not stop the Flight; see [Trying a step again](#trying-a-step-again). |
 | Step timeout | Per attempt; enforced by the Station, which stops the step and reports `timeout`. |
 | Flight timeout | Counts from creation (the setting `flight_timeout_hours`). A Flight that is open at its deadline is canceled by the platform, in the way a person cancels one, with the cause `deadline`. Leaving out the time spent waiting for a person, a lane or a hold, and an installation ceiling, are planned. |
 | Cancel | Built; see [Canceling a Flight](#canceling-a-flight). Aborting open Launches with "abort on cancel" is planned. |
@@ -200,11 +201,20 @@ Anyone who may start Flights in the Organization (`pipelines.run`) may cancel on
 
 How soon a running step hears of a cancel is how often its Station renews: every 10 seconds unless the operator sets `-station-renew-every`, between a second and a third of the lease. Each running step costs one renewal in that time, a short write: 10,000 running steps make 1,000 of them a second at 10 seconds, and 333 at 30.
 
+#### Trying a step again
+
+`retry` in a step gives it more attempts after a failure, with a pause (`wait`), a `backoff` that multiplies the pause each time (to an hour at most) and the causes that count (`on`). The [pipeline file reference](../../reference/pipeline-file.md) has the keys and which failure has which cause. Each attempt is a record of its own, with its log, its exit code and its cause, and runs in the image the first one ran in, by its digest.
+
+- **When it is decided.** In the transaction that ends the attempt, under the lock of the Flight. The next attempt is written there: queued at once, or `pending` with the time in `not_before`, when a job queues it. The steps that need it wait meanwhile.
+- **What ends it.** The attempts are used up; the cause is not among those named; the Flight was canceled; or the pause would end after the Flight's deadline, so the step fails now and not then.
+- **A Station that is lost.** A step that a Station claimed and did not begin changed nothing: it goes back to the queue by itself, whatever the file says. A step that had begun may have changed something, and nobody knows how far it got. It is repeated only when `retry` asks for it (its cause is `infrastructure`); without that it fails, and the step's `explanation` says what happened and how to have it repeated.
+- **An allowed failure.** With `on_failure: continue`, a step that failed after its last attempt counts as done: the steps that need it run, and the Flight can succeed. The step stays `failed` with `failure_allowed`, and the Flight counts them in `allowed_failures`. Running the failed steps again leaves them out and takes them over as they are; name such a step to run it again.
+
 #### Running a Flight again
 
 A Flight that ended can be run again by anyone who may start one. The repeat is a new Flight, with the next number, started by the person who asked, that names the first (`rerun_of`), as the first names its repeats. It has the first one's ref, commit, definition and event, so a condition on the event answers as before, and each step runs in the image it ran in, by its digest.
 
-- **What runs.** All of it; `failed: true` for the steps that failed or were canceled; or `steps` by name. Every step that needs one of those runs too. The rest is taken over: the repeat shows how those steps ended, their log and their files, and the Flight they ran in. Only a step that succeeded or was skipped, and whose files are still there, can be taken over; otherwise the answer names the step to add. A step that ended with 0 after it was asked to stop is among the failed ones and runs again. Someone who knows that its work was done can name the steps to run without it: it is then taken over as `succeeded`, and its cause keeps what stopped it.
+- **What runs.** All of it; `failed: true` for the steps that failed or were canceled; or `steps` by name. Every step that needs one of those runs too. The rest is taken over: the repeat shows how those steps ended, their log and their files, and the Flight they ran in. Only a step that succeeded, was skipped or failed with leave (`on_failure: continue`), and whose files are still there, can be taken over; otherwise the answer names the step to add. A step that ended with 0 after it was asked to stop is among the failed ones and runs again. Someone who knows that its work was done can name the steps to run without it: it is then taken over as `succeeded`, and its cause keeps what stopped it.
 - **What would run.** `pipelinesPlanRerun` answers that for the same choice, and starts nothing. Its `notes` say in words what to know before, such as a step that ended with 0 after it was asked to stop.
 - **Files.** What is taken over is stored once and goes when it would have gone anyway: each artifact says when (`expires_at`).
 - **Secrets.** The grants are those of now, wider or narrower than at the first run. The commit must also be in the history of its branch or tag now. If it was taken off, the repeat runs without secrets and says so (`secrets_withheld: commit_not_on_ref`), so that a commit removed from a protected branch does not get that branch's secrets by being run again. If the Git server does not answer, nothing is started. It is asked again when a Station reads a step that would get a secret, so a commit that is taken off while the repeat runs gets none from then on.
@@ -288,7 +298,7 @@ Queued steps are rows of the kernel queue in its remote-claim mode, deleted when
 | The definition does not parse | No Flight; the event records the problems with file, line and column. | `definition_invalid` |
 | A limit is exceeded at planning | No Flight; the limit and the value are named. | `limit_exceeded` |
 | No Station of the class exists | The step waits with the reason. | `no_station` |
-| A Station stops renewing | The lease expires; the step is queued again as a new attempt within the Station-loss budget; a late report is refused. | `station_lost`, `lease_lost` |
+| A Station stops renewing | The lease expires. A step that had not begun goes back to the queue. One that had begun has failed: a new attempt follows when its `retry` covers `infrastructure`. A late report is refused. | `station_lost`, `lease_lost` |
 | The server is unreachable from a Station | The step keeps running; the Station spools and delivers later. | none |
 | A secret reference cannot be resolved | Retried for a short window, then the attempt is lost (unavailable) or failed (missing or denied). | `secret_unavailable`, `secret_denied` |
 | A newer definition format during an upgrade | The older server shows the Flight and does not act on it. | `needs_newer_server` |

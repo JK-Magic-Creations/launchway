@@ -343,17 +343,21 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err = s.takes(item, u.Actor().Ref, in); err != nil {
 		return false, err
 	}
-	status, ended, err := f.endAttempt(ctx, u, s, item, in)
+	v := verdict{}
+	if in.Outcome == stations.OutcomeFailed {
+		v = judge(s.flight, s.step(), s.attempt.Attempt, in.Code, u.Now())
+	}
+	status, ended, err := f.endAttempt(ctx, u, s, item, in, v)
 	if err != nil || !ended {
 		return false, err
 	}
 	if err = f.keepBytes(ctx, u, s, item, in); err != nil {
 		return false, err
 	}
-	if err = f.recordFinished(ctx, u, s, in, status); err != nil {
+	if err = f.recordFinished(ctx, u, s, in, status, v); err != nil {
 		return false, err
 	}
-	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+	return false, f.follow(ctx, u, s, in.Code, v)
 }
 
 // takes says whether the attempt takes the report of a Station for an item. A failure may come before the read (the Station could not start the
@@ -370,11 +374,12 @@ func (s stepOf) takes(item, station uuid.UUID, in StepResult) error {
 
 // recordFinished writes the entry of an attempt a Station finished, and says on the Flight when its repository could not be read or its
 // log was not kept.
-func (f *Flights) recordFinished(ctx context.Context, u *work.Unit, s stepOf, in StepResult, status string) error {
+func (f *Flights) recordFinished(ctx context.Context, u *work.Unit, s stepOf, in StepResult, status string, v verdict) error {
 	facts, err := finishedFacts(ctx, u, s, in, status)
 	if err != nil {
 		return err
 	}
+	facts["failure_allowed"] = v.allowed
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: facts}); err != nil {
 		return err
 	}
@@ -383,8 +388,9 @@ func (f *Flights) recordFinished(ctx context.Context, u *work.Unit, s stepOf, in
 
 // endAttempt ends the attempt as the Station reported it and says the status it has now. ended is false for an attempt that had ended
 // already (a cancel reached it first): nothing else changes, and what the Station wrote for it is let go of.
-func (f *Flights) endAttempt(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult) (status string, ended bool, err error) {
+func (f *Flights) endAttempt(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult, v verdict) (status string, ended bool, err error) {
 	params := finishParams(u.Organization(), s.attempt.ID, in)
+	params.IsFailureAllowed = v.allowed
 	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err == nil {
 		return params.Status, true, nil
 	}

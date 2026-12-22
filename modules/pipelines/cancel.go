@@ -307,11 +307,11 @@ func settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) e
 	if err != nil {
 		return err
 	}
-	status := make(map[string]flight.StepStatus, len(rows))
-	for _, r := range rows {
-		status[r.Step] = flight.StepStatus(r.Status)
+	steps := make([]flight.StepResult, len(rows))
+	for i, r := range rows {
+		steps[i] = resultOf(r)
 	}
-	return finishWhenDone(ctx, u, fl, rows, status)
+	return finishWhenDone(ctx, u, fl, steps)
 }
 
 // cancelStep ends an attempt that has not ended as canceled, and lets go of what a Station wrote for it. why is the cause the attempt keeps
@@ -330,7 +330,7 @@ func (f *Flights) cancelStep(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 			return err
 		}
 	}
-	return recordStep(ctx, u, fl, r, flight.StepCanceled, cause)
+	return recordStep(ctx, u, fl, r, flight.StepCanceled, cause, false)
 }
 
 // dropItem takes an item out of the Stations' queue. One that ended, or that was removed since, is left.

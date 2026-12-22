@@ -88,15 +88,16 @@ SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND rerun_of = @
 -- name: TakeOverStep :one
 -- An attempt of a Flight that shows how the step ended in an earlier one, with its log and the count of its artifacts: it does not run. A
 -- step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
--- over as done, has succeeded here, and its cause keeps that it was stopped.
+-- over as done, has succeeded here, and its cause keeps that it was stopped. A failure that was allowed stays one.
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
-    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number)
+    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at)
 SELECT a.org_id, @id, @flight_id, a.step, 1,
-    CASE WHEN a.exit_code = 0 AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
+    CASE WHEN a.exit_code = 0 AND a.failure_allowed_at IS NULL AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
     a.needs, a.image_reference, a.exit_code,
     CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
     a.skip_kind, a.log_object_id, a.log_bytes,
-    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number)
+    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
+    a.failure_allowed_at
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = @org_id AND a.id = @source_id
 RETURNING *;
@@ -135,6 +136,14 @@ RETURNING id;
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, created_at)
 SELECT f.org_id, @id, f.id, @step, @attempt, @status, @needs::jsonb, now()
 FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @flight_id
+RETURNING *;
+
+-- name: InsertNextAttempt :one
+-- The attempt after one that failed, waiting until the time given when there is one: it needs what the failed one needed and runs in the image
+-- that one ran in, or was to run in. No row when the attempt has not failed.
+INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_pin, due_at, created_at)
+SELECT a.org_id, @id, a.flight_id, a.step, a.attempt + 1, 'pending', a.needs, COALESCE(a.image_reference, a.image_pin), sqlc.narg('due_at'), now()
+FROM pipelines.step_attempts a WHERE a.org_id = @org_id AND a.id = @failed AND a.status = 'failed'
 RETURNING *;
 
 -- name: GetFlight :one
@@ -232,6 +241,7 @@ RETURNING *;
 UPDATE pipelines.flights
 SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems = COALESCE(sqlc.narg('problems')::jsonb, problems),
     revision = COALESCE(sqlc.narg('revision'), revision), ref_kind = COALESCE(sqlc.narg('ref_kind'), ref_kind),
+    allowed_failures = (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id AND a.flight_id = @id AND a.failure_allowed_at IS NOT NULL),
     finished_at = now(), version = version + 1
 WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running')
 RETURNING *;
@@ -266,8 +276,9 @@ WHERE org_id = @org_id AND id = @id AND status = 'pending'
 RETURNING *;
 
 -- name: FailStepAttempt :one
--- An attempt that has not ended, ended failed with the code that says why. No row when it had ended.
-UPDATE pipelines.step_attempts SET status = 'failed', cause = @cause, finished_at = now()
+-- An attempt that has not ended, ended failed with the code that says why and whether the Flight goes on without it. No row when it had
+-- ended.
+UPDATE pipelines.step_attempts SET status = 'failed', cause = @cause, failure_allowed_at = CASE WHEN sqlc.arg(is_failure_allowed)::boolean THEN now() END, finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running')
 RETURNING *;
 
@@ -309,7 +320,7 @@ RETURNING *;
 -- row when it had ended (a cancel reached it first), or when success is reported for an attempt that never started.
 UPDATE pipelines.step_attempts
 SET status = @status, exit_code = sqlc.narg('exit_code')::int, image_reference = sqlc.narg('image_reference'), cause = sqlc.narg('cause'),
-    finished_at = now()
+    failure_allowed_at = CASE WHEN sqlc.arg(is_failure_allowed)::boolean THEN now() END, finished_at = now()
 WHERE org_id = @org_id AND id = @id AND (status = 'running' OR (@status::text <> 'succeeded' AND status IN ('queued', 'claimed')))
 RETURNING *;
 

@@ -942,6 +942,8 @@ export interface Schemas {
   readonly Empty: Record<string, never>;
   /** One run of a pipeline at a ref. */
   readonly Flight: {
+    /** How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it. Absent when none did. */
+    readonly allowed_failures?: number;
     /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede. Absent when it was not canceled. */
     readonly cancel_cause?: string;
     /** Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given. */
@@ -1076,6 +1078,10 @@ export interface Schemas {
     readonly cause?: string;
     /** The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen. */
     readonly exit_code?: number;
+    /** What a person should know beyond the codes, in words, such as that nobody knows how far a step got whose Station was lost and how to have it repeated. Absent when there is nothing to add. */
+    readonly explanation?: string;
+    /** True for a step that failed for good and without which the Flight goes on, because its definition says on_failure: continue. Absent otherwise. */
+    readonly failure_allowed?: boolean;
     /** When the attempt ended. */
     readonly finished_at?: string;
     /** True when the attempt kept a log. */
@@ -1090,6 +1096,8 @@ export interface Schemas {
     readonly log_complete: boolean;
     /** The names of the steps this one waits for. */
     readonly needs: readonly string[];
+    /** When an attempt that follows a failed one is queued, for a step that waits between its attempts. Absent once it is queued. */
+    readonly not_before?: string;
     /** Why a step was skipped. */
     readonly skip_kind?: "condition" | "upstream";
     /** When the attempt began. */

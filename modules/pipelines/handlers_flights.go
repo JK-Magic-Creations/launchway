@@ -28,21 +28,23 @@ type PrincipalBody struct {
 
 // FlightBody is a Flight as the API shows it. The wait is present only while the Flight waits.
 type FlightBody struct {
-	ID           string        `json:"id"`
-	PipelineID   string        `json:"pipeline_id"`
-	Number       int64         `json:"number"`
-	Status       string        `json:"status"`
-	WaitReason   string        `json:"wait_reason,omitempty"`
-	Wait         string        `json:"wait,omitempty"`
-	Ref          string        `json:"ref"`
-	Commit       string        `json:"commit,omitempty"`
-	DefinitionID string        `json:"definition_id,omitempty"`
-	RefKind      string        `json:"ref_kind,omitempty"`
-	Cause        string        `json:"cause,omitempty"`
-	Problems     []ProblemBody `json:"problems,omitempty"`
-	StartedBy    PrincipalBody `json:"started_by"`
-	Trigger      string        `json:"trigger"`
-	Event        string        `json:"event"`
+	ID           string `json:"id"`
+	PipelineID   string `json:"pipeline_id"`
+	Number       int64  `json:"number"`
+	Status       string `json:"status"`
+	WaitReason   string `json:"wait_reason,omitempty"`
+	Wait         string `json:"wait,omitempty"`
+	Ref          string `json:"ref"`
+	Commit       string `json:"commit,omitempty"`
+	DefinitionID string `json:"definition_id,omitempty"`
+	RefKind      string `json:"ref_kind,omitempty"`
+	Cause        string `json:"cause,omitempty"`
+	// AllowedFailures is how many steps failed without stopping the Flight, once it has ended.
+	AllowedFailures int           `json:"allowed_failures,omitempty"`
+	Problems        []ProblemBody `json:"problems,omitempty"`
+	StartedBy       PrincipalBody `json:"started_by"`
+	Trigger         string        `json:"trigger"`
+	Event           string        `json:"event"`
 	// RerunOf is the Flight this one repeats, and Reruns the ones that repeat this one, which only a read of one Flight gives.
 	RerunOf         *FlightRefBody  `json:"rerun_of,omitempty"`
 	Reruns          []FlightRefBody `json:"reruns,omitempty"`
@@ -111,8 +113,13 @@ type StepBody struct {
 	ImageDigest string   `json:"image_digest,omitempty"`
 	ExitCode    *int     `json:"exit_code,omitempty"`
 	Cause       string   `json:"cause,omitempty"`
-	SkipKind    string   `json:"skip_kind,omitempty"`
-	StationID   string   `json:"station_id,omitempty"`
+	// Explanation says in words what the codes do not, such as what became of a step whose Station was lost.
+	Explanation string `json:"explanation,omitempty"`
+	// FailureAllowed says the step failed for good and the Flight goes on without it; NotBefore is when an attempt that waits is queued.
+	FailureAllowed bool       `json:"failure_allowed,omitempty"`
+	NotBefore      *time.Time `json:"not_before,omitempty"`
+	SkipKind       string     `json:"skip_kind,omitempty"`
+	StationID      string     `json:"station_id,omitempty"`
 	// TakenFrom is the Flight the step ran in, when this one took it over and did not run it.
 	TakenFrom *FlightRefBody `json:"taken_from,omitempty"`
 	// LogBytes is how long the attempt's log is, set once its result was accepted; HasLog says it has one and LogComplete that the Station ended it.
@@ -156,7 +163,7 @@ func flightBodyOf(f Flight) FlightBody {
 	if f.DefinitionID != uuid.Nil {
 		out.DefinitionID = f.DefinitionID.String()
 	}
-	out.RefKind, out.Cause = f.RefKind, f.Cause
+	out.RefKind, out.Cause, out.AllowedFailures = f.RefKind, f.Cause, f.AllowedFailures
 	out.Problems = problemsOf(f.Problems)
 	if len(out.Problems) == 0 {
 		out.Problems = nil
@@ -188,6 +195,10 @@ func stepBodyOf(s Step) StepBody {
 		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Stopping: s.Stopping, Needs: s.Needs, ImageDigest: s.ImageDigest,
 		ExitCode: s.ExitCode, Cause: s.Cause, SkipKind: s.SkipKind, StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
 		TakenFrom: flightRefOf(s.TakenFrom), LogBytes: s.LogBytes, HasLog: s.HasLog, LogComplete: s.LogComplete, Artifacts: s.Artifacts,
+		Explanation: strings.TrimSpace(s.explain()), FailureAllowed: s.FailureAllowed,
+	}
+	if s.Status == flight.StepPending {
+		out.NotBefore = utc(s.NotBefore)
 	}
 	if out.Needs == nil {
 		out.Needs = []string{}

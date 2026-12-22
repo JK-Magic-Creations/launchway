@@ -1,0 +1,204 @@
+package pipelines
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// A step that failed is tried again when its definition says so (retry), and when it failed for good the Flight goes on without it if the
+// definition allows that (on_failure: continue). Both are decided in the unit that ends the attempt, under the row lock of the Flight. A step
+// may have had effects before it failed, so nothing is repeated that the definition does not ask to repeat.
+
+// JobRetry queues the next attempt of a step once the pause its definition asks for is over.
+const JobRetry = "pipelines.step_retry"
+
+// KindStepRetried is the entry of a failed attempt that is followed by another.
+const KindStepRetried entry.Kind = "pipelines.step_retried"
+
+// The causes a definition can name in retry.on, and the longest pause before an attempt, however often it was multiplied.
+const (
+	retryExit           = "exit"
+	retryTimeout        = "timeout"
+	retryInfrastructure = "infrastructure"
+	longestPause        = time.Hour
+)
+
+// retryJob is the payload of JobRetry.
+type retryJob struct {
+	Flight  uuid.UUID `json:"flight"`
+	Attempt uuid.UUID `json:"attempt"`
+}
+
+// verdict is what follows the failure of an attempt: another attempt after a pause, or the end of the step, which the Flight may be allowed to
+// go on without.
+type verdict struct {
+	again   bool
+	pause   time.Duration
+	allowed bool
+}
+
+// judge decides what follows the failure of an attempt with a cause. A Flight that is being canceled tries nothing again and excuses nothing,
+// and an attempt that could not begin before the Flight's deadline is not made.
+func judge(fl pipelinesdb.PipelinesFlight, step definition.Step, attempt int32, cause string, now time.Time) verdict {
+	if fl.IsCancelRequested {
+		return verdict{}
+	}
+	if r := step.Retry; r != nil && int(attempt) <= r.Times && retried(r.On, cause) {
+		pause := pauseBefore(*r, attempt)
+		if now.Add(pause).Before(fl.DeadlineAt) {
+			return verdict{again: true, pause: pause}
+		}
+	}
+	return verdict{allowed: step.OnFailure == definition.OnFailureContinue}
+}
+
+// retried says whether a step that is tried again for the causes named (every cause when none is) is tried again after a failure with this
+// code. A Station that refused a step, and a repository that refused the credential, answer the same the next time, so they are only tried again
+// when the definition names the infrastructure.
+func retried(on []string, code string) bool {
+	switch code {
+	case CodeScriptExit, CodeOther:
+		return len(on) == 0 || slices.Contains(on, retryExit)
+	case CodeTimeout:
+		return len(on) == 0 || slices.Contains(on, retryTimeout)
+	case CodeCouldNotRun, CodeUnreachable, CodeSecretAbsent, CauseStationLost, CauseStationRevoked:
+		return len(on) == 0 || slices.Contains(on, retryInfrastructure)
+	case CodeRefused, CodeAccessRefused:
+		return slices.Contains(on, retryInfrastructure)
+	}
+	return false
+}
+
+// pauseBefore is the pause after an attempt that failed, the first being 1: the wait of the definition, multiplied by the backoff for each
+// attempt after the first.
+func pauseBefore(r definition.Retry, attempt int32) time.Duration {
+	pause := time.Duration(r.WaitSeconds) * time.Second
+	for range attempt - 1 {
+		pause = min(pause*time.Duration(max(r.Backoff, 1)), longestPause)
+	}
+	return pause
+}
+
+// tryAgain makes the attempt after one that has just failed: queued at once, or by a job when the pause is over.
+func (f *Flights) tryAgain(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pool *uuid.UUID, failed pipelinesdb.PipelinesStepAttempt, cause string, pause time.Duration) error {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	in := pipelinesdb.InsertNextAttemptParams{OrgID: u.Organization(), ID: id, Failed: failed.ID}
+	if pause > 0 {
+		at := u.Now().Add(pause)
+		in.DueAt = &at
+	}
+	next, err := pipelinesdb.New(u.Tx()).InsertNextAttempt(ctx, in)
+	if err != nil {
+		return fmt.Errorf("the next attempt of a step: %w", err)
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStepRetried, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "step": failed.Step, "attempt": int64(failed.Attempt), "cause": cause, "next": int64(next.Attempt), "pause_seconds": int64(pause / time.Second),
+	}}); err != nil {
+		return err
+	}
+	if pause > 0 {
+		return f.wakeAt(ctx, u, retryJob{Flight: fl.ID, Attempt: next.ID}, *in.DueAt)
+	}
+	return f.queueStep(ctx, u, fl, next, pool)
+}
+
+// wakeAt queues the job that ends the pause of an attempt.
+func (f *Flights) wakeAt(ctx context.Context, u *work.Unit, in retryJob, at time.Time) error {
+	if f.queue == nil {
+		return ErrNoQueue
+	}
+	_, err := f.queue.EnqueueFor(ctx, u, JobRetry, in, jobs.RunAt(at))
+	return err
+}
+
+// Retry is the job of an attempt whose pause is over: it is queued for a Station. An attempt that no longer waits, because its Flight was
+// canceled or removed meanwhile or because the job ran before, is left as it is, and a job that comes before the time is queued for it again.
+func (f *Flights) Retry(ctx context.Context, u *work.Unit, raw []byte) error {
+	var in retryJob
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return fmt.Errorf("the payload of a job about an attempt: %w", err)
+	}
+	fl, open, err := lockOpen(ctx, u, in.Flight)
+	if err != nil || !open || fl.IsCancelRequested {
+		return err
+	}
+	db := pipelinesdb.New(u.Tx())
+	att, err := db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: in.Attempt})
+	switch {
+	case tenancy.IsNoRows(err):
+		return nil
+	case err != nil:
+		return err
+	case flight.StepStatus(att.Status) != flight.StepPending || att.DueAt == nil:
+		return nil
+	case u.Now().Before(*att.DueAt):
+		return f.wakeAt(ctx, u, in, *att.DueAt)
+	}
+	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	if err != nil {
+		return fmt.Errorf("the pipeline of a Flight: %w", err)
+	}
+	return f.queueStep(ctx, u, fl, att, pr.PoolID)
+}
+
+// follow goes on after an attempt ended and was recorded: with the next attempt of the step, or with the steps that wait for it.
+func (f *Flights) follow(ctx context.Context, u *work.Unit, s stepOf, cause string, v verdict) error {
+	if v.again {
+		return f.tryAgain(ctx, u, s.flight, s.pipe.PoolID, s.attempt, cause, v.pause)
+	}
+	return f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+}
+
+// step is the step of the definition the attempt is of.
+func (s stepOf) step() definition.Step {
+	for _, st := range s.def.Steps {
+		if st.Name == s.attempt.Step {
+			return st
+		}
+	}
+	return definition.Step{}
+}
+
+// explain says in words what a code does not: that nobody knows how far a lost step got and how to have it repeated, that an attempt waits for
+// its time, and that a failure did not stop the Flight. It is empty when there is nothing to add.
+func (s Step) explain() string {
+	switch {
+	case s.Status == flight.StepPending && s.NotBefore != nil:
+		return fmt.Sprintf("Attempt %d failed. This one is queued when the pause between the attempts is over.", s.Attempt-1)
+	case s.Status == flight.StepFailed && s.FailureAllowed:
+		return s.lost() + "The Flight goes on without this step, because its definition says on_failure: continue."
+	case s.Status == flight.StepFailed:
+		return s.lost()
+	}
+	return ""
+}
+
+// lost is what to know about an attempt whose Station did not come back.
+func (s Step) lost() string {
+	var how string
+	switch s.Cause {
+	case CauseStationLost:
+		how = "The Station that ran this attempt stopped answering"
+	case CauseStationRevoked:
+		how = "The Station that ran this attempt was revoked"
+	default:
+		return ""
+	}
+	return how + " after the step had begun, so nobody knows how far it got. A step may have changed something before that, so it is repeated only when its definition asks for it: write retry in the step (its cause here is infrastructure), or run the failed steps of this Flight again. "
+}

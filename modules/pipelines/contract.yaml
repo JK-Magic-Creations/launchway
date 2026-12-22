@@ -2854,6 +2854,9 @@ components:
           type: string
           description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost, or what canceled it, such as deadline. Absent otherwise.
           maxLength: 64
+        allowed_failures:
+          type: integer
+          description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it. Absent when none did.
         problems:
           type: array
           maxItems: 100
@@ -3185,6 +3188,16 @@ components:
         cause:
           type: string
           description: A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout).
+        explanation:
+          type: string
+          description: What a person should know beyond the codes, in words, such as that nobody knows how far a step got whose Station was lost and how to have it repeated. Absent when there is nothing to add.
+        failure_allowed:
+          type: boolean
+          description: "True for a step that failed for good and without which the Flight goes on, because its definition says on_failure: continue. Absent otherwise."
+        not_before:
+          type: string
+          format: date-time
+          description: When an attempt that follows a failed one is queued, for a step that waits between its attempts. Absent once it is queued.
         skip_kind:
           type: string
           description: Why a step was skipped.

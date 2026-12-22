@@ -92,6 +92,8 @@ type recordedJobs struct {
 	silent []queuedJob
 	// replaces are the jobs that cancel the Flights of older pushes.
 	replaces []queuedJob
+	// retries are the jobs that end the pause of an attempt.
+	retries []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
 }
@@ -116,6 +118,9 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	}
 	if kind == pipelines.JobReplace {
 		list = &r.replaces
+	}
+	if kind == pipelines.JobRetry {
+		list = &r.retries
 	}
 	*list = append(*list, queuedJob{kind, raw, len(opts)})
 	return jobs.JobID{}, err
