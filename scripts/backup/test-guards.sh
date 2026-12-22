@@ -28,3 +28,9 @@ sh_in "rm -rf $tampered"
 
 sql "create database ascii template template0 encoding 'SQL_ASCII' locale 'C'" > /dev/null
 refuse_for "a restore refuses a database that is not UTF8" "not UTF8" sh_in "PGDATABASE=ascii sh /opt/backup/restore.sh $(newest)"
+
+check "a backup to copy under another name succeeds" backup
+renamed=/backup/daily/$(sh_in 'date -u -d "@$(($(date +%s) + 30))" +%Y%m%dT%H%M%SZ')
+sh_in "cp -a $(newest) $renamed"
+refuse_for "the drill refuses a set that was given a fresher name than its manifest's" "its manifest says" sh_in 'sh /opt/backup/restore-drill.sh'
+sh_in "rm -rf $renamed"

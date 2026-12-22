@@ -40,6 +40,9 @@ latest=$(date -u -d "@$(($(date +%s) + 3600))" +%Y%m%dT%H%M%SZ)
 [ "$(printf '%s' "$stamp" | tr -d TZ)" -le "$(printf '%s' "$latest" | tr -d TZ)" ] || fail "the newest set is named $stamp, which is more than an hour in the future: the clock of the backup job is wrong"
 [ "$(printf '%s' "$stamp" | tr -d TZ)" -gt "$(printf '%s' "$cutoff" | tr -d TZ)" ] || fail "the newest set is $stamp, older than $max_age_hours hours: the nightly backup is not running"
 check_set_files "$set_dir" || fail "the set's files do not match its checksums, or the checksums are not the ones the passphrase made"
+# The age above is read from the name, so the name must be the one the authenticated manifest records.
+made=$(json_get "$set_dir/manifest.json" stamp)
+[ "$made" = "$stamp" ] || fail "the set is named $stamp and its manifest says $made: its age cannot be told from its name"
 [ "$(json_get "$set_dir/manifest.json" complete)" = true ] || fail "the set $stamp says it is incomplete"
 
 scratch=$(mktemp -d -t drill.XXXXXX)
