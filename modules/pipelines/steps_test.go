@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -409,6 +410,12 @@ func (w *flightWorld) lose(t *testing.T, raw []byte) error {
 // lostRaw is the payload of the lost job the queue hands on for the item of a step attempt, as the kernel writes it.
 func (w *flightWorld) lostRaw(t *testing.T, attempt uuid.UUID, code string) []byte {
 	t.Helper()
+	return w.lostUntil(t, attempt, code, time.Time{})
+}
+
+// lostUntil is lostRaw for a Station that may work on the item until a time.
+func (w *flightWorld) lostUntil(t *testing.T, attempt uuid.UUID, code string, until time.Time) []byte {
+	t.Helper()
 	var item uuid.UUID
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
 		row, err := pipelinesdb.New(u.Tx()).GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: attempt})
@@ -419,7 +426,7 @@ func (w *flightWorld) lostRaw(t *testing.T, attempt uuid.UUID, code string) []by
 	}); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(stations.LostPayload{Version: stations.LostPayloadVersion, Kind: pipelines.KindStepItem, Subject: attempt, Attempt: 1, Fence: 1, Code: code, Item: item})
+	raw, err := json.Marshal(stations.LostPayload{Version: stations.LostPayloadVersion, Kind: pipelines.KindStepItem, Subject: attempt, Attempt: 1, Fence: 1, Code: code, Item: item, Until: until})
 	if err != nil {
 		t.Fatal(err)
 	}

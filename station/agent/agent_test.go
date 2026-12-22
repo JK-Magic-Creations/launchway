@@ -158,7 +158,7 @@ func item(clk clock.Clock, kind string) client.Item {
 }
 
 // newAgent makes an agent with the fake server, a fake clock and pacer, and no real waits.
-func newAgent(t *testing.T, srv *fakeServer, clk clock.Clock, cfg Config) *Agent {
+func newAgent(t *testing.T, srv Server, clk clock.Clock, cfg Config) *Agent {
 	t.Helper()
 	cfg.Server, cfg.Clock = srv, clk
 	if cfg.Slots == 0 {

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -345,7 +346,7 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	v := verdict{}
 	if in.Outcome == stations.OutcomeFailed {
-		v = judge(s.flight, s.step(), s.attempt.Attempt, in.Code, u.Now())
+		v = judge(s.flight, s.step(), s.attempt.Attempt, in.Code, u.Now(), time.Time{})
 	}
 	status, ended, err := f.endAttempt(ctx, u, s, item, in, v)
 	if err != nil || !ended {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -480,6 +481,7 @@ type lostPayload struct {
 	Fence   int64     `json:"fence"`
 	Code    string    `json:"code"`
 	Item    uuid.UUID `json:"item"`
+	Until   time.Time `json:"until"`
 }
 
 func readLost(raw []byte, kind string) (lostPayload, error) {
@@ -536,7 +538,8 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	if in.Code == CauseStationRevoked {
 		cause = CauseStationRevoked
 	}
-	v := judge(fl, s.step(), att.Attempt, cause, u.Now())
+	// The Station may not have heard of its revocation: it runs the step until its lease ends, and no other attempt begins before that.
+	v := judge(fl, s.step(), att.Attempt, cause, u.Now(), in.Until)
 	if _, err = pipelinesdb.New(u.Tx()).FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause, IsFailureAllowed: v.allowed, AfterFailure: orNil(v.after)}); err != nil {
 		if tenancy.IsNoRows(err) {
 			return nil // it had ended

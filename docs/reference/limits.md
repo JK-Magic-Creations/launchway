@@ -54,7 +54,7 @@ Every row names the file and the identifier that define the value. The column "W
 | Part of a log a Station sends | 1 MiB, at every beat of 2 s and at the step's end | `station/flight/logs.go`, `LogChunk`, `logBeat` | `main` |
 | Log of one step | 100 MiB by default, 1 MiB to 1 GiB, an Organization's own value where it is set | `modules/pipelines/bytes.go`, setting `log_max_bytes` | `main`; refused by the server past it, and the Station says so in the log's last line |
 | One named artifact | 1 GiB by default, 1 MiB to 4 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_bytes` | `main`; refused at the start of the upload |
-| Artifacts of one Flight, all steps and attempts | 4 GiB by default, 1 MiB to 64 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_flight_bytes` | `main`; the first artifacts are kept |
+| Artifacts of one Flight, the latest attempt of each step | 4 GiB by default, 1 MiB to 64 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_flight_bytes` | `main`; the first artifacts are kept. What earlier attempts of a step sent is stored too and not counted, so a step with `retry: 10` can store up to eleven times its share |
 | Files one artifact lists | 10,000 by default, 1 to 100,000; a manifest of at most 1 MiB; a path of at most 1,024 bytes | `modules/pipelines/bytes.go`, setting `artifact_max_files`, `manifestPathBound`, `maxManifestBytes` | `main` |
 | Sets of files one step keeps | 10 | `modules/pipelines/definition/limits.go`, `Artifacts`; `bytes.go`, `artifactSlots` | `main` |
 | One read of a log | 16 MiB; 64 KiB as text; a wait of at most 20 s | `modules/pipelines/bytes.go`, `MaxLogRead`, `MaxLogText`, `MaxLogWait` | `main` |

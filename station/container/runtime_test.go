@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -432,15 +433,17 @@ func (o *cutOff) Release(context.Context, uuid.UUID, int64) error {
 }
 
 // TestRealStepIsEndedWithItsLease: a step that ignores TERM is gone before the lease of a Station that is cut off ends, and at once when the
-// server says that the lease is lost. Nothing is reported for it.
+// server says that the lease is lost or that it no longer knows the Station. Nothing is reported for it.
 func TestRealStepIsEndedWithItsLease(t *testing.T) {
 	const lease = 24
 	for name, c := range map[string]struct {
 		answer error
 		within time.Duration
+		ends   error
 	}{
-		"cut off":         {nil, lease * time.Second},
-		"told it is lost": {&client.Error{Status: http.StatusConflict, Code: "conflict"}, 15 * time.Second},
+		"cut off":         {nil, lease * time.Second, nil},
+		"told it is lost": {&client.Error{Status: http.StatusConflict, Code: "conflict"}, 15 * time.Second, nil},
+		"revoked":         {&client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}, 20 * time.Second, client.ErrRefused},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -466,7 +469,7 @@ func TestRealStepIsEndedWithItsLease(t *testing.T) {
 			awaitReal(t, "the container to be gone", began.Add(c.within), func() bool { return containersOf(t, ws) == 0 })
 			t.Logf("gone %s after the claim", time.Since(began).Round(time.Second))
 			a.Stop()
-			if err := <-done; err != nil || srv.reported.Load() != 0 {
+			if err := <-done; !errors.Is(err, c.ends) || srv.reported.Load() != 0 {
 				t.Errorf("the agent ended with %v, and reported %d times", err, srv.reported.Load())
 			}
 		})

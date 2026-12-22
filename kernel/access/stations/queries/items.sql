@@ -70,8 +70,9 @@ WHERE org_id = @org_id AND id = @id AND state = 'leased' AND begun_at IS NOT NUL
 -- What a Station's revocation does to the items it holds, in one statement, so no change of an item falls between two. An item that was
 -- not begun is made claimable now (each claim counts); the fence grows at once, so the Station's renewal, finish and hand-back are
 -- refused from here on, whoever claims the item next. An item its module began is failed as lost, with the result code station_revoked,
--- whether or not its lease ended: its work may have had effects and is not run again; the module is told by the lost hand-off. The state
--- each row ends in is returned.
+-- whether or not its lease ended: its work may have had effects and is not run again; the module is told by the lost hand-off, with the end of
+-- the lease the Station was given last (due_at), until which one that does not hear of the revocation may work on. The state each row ends in
+-- is returned.
 UPDATE kernel.station_items SET
     fence = fence + 1,
     state = CASE WHEN begun_at IS NOT NULL THEN 'failed' ELSE state END,
@@ -122,7 +123,7 @@ WITH n AS MATERIALIZED (
 UPDATE kernel.station_items i SET lost_notified_at = @now::timestamptz
 FROM n
 WHERE i.org_id = n.org_id AND i.id = n.id
-RETURNING i.id, i.topic, i.subject, i.attempts, i.fence, i.result_code;
+RETURNING i.id, i.topic, i.subject, i.attempts, i.fence, i.result_code, i.due_at;
 
 -- name: GetItemRead :one
 -- What decides whether a read credential still works: the item's state, holder, fence and lease, whether it was stopped, and whether the

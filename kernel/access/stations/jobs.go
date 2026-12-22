@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -32,6 +33,8 @@ type LostPayload struct {
 	Code string `json:"code,omitempty"`
 	// Item is the id of the item, the one the module's row names as its own.
 	Item uuid.UUID `json:"item"`
+	// Until is when the last lease of the Station ends: one that cannot be reached may work on the item until then.
+	Until time.Time `json:"until,omitzero"`
 }
 
 // Enqueuer is the part of the job queue the hand-off uses: the job queue of the server implements it.
@@ -53,7 +56,7 @@ func HandOnLost(q *Queue, enqueue Enqueuer, lost map[string]string) jobs.Handler
 			return fmt.Errorf("take the lost station items: %w", err)
 		}
 		for _, it := range items {
-			p := LostPayload{Version: LostPayloadVersion, Kind: it.Kind, Subject: it.Subject, Attempt: it.Attempt, Fence: it.Fence, Code: it.Code, Item: it.Item}
+			p := LostPayload{Version: LostPayloadVersion, Kind: it.Kind, Subject: it.Subject, Attempt: it.Attempt, Fence: it.Fence, Code: it.Code, Item: it.Item, Until: it.Until.UTC()}
 			if _, err = enqueue.Enqueue(ctx, k.Tx, k.Scope, lost[it.Kind], p); err != nil {
 				return fmt.Errorf("queue the job of a lost station item: %w", err)
 			}

@@ -10,8 +10,10 @@ package kubernetes
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -181,11 +183,21 @@ func awaitReal(t *testing.T, what string, limit time.Time, is func() bool) {
 }
 
 // The pod of a step that ignores TERM is gone before the lease of a Station that is cut off ends, and nothing is reported for it.
-func TestRealPodIsEndedWithItsLease(t *testing.T) {
+func TestRealPodIsEndedWithItsLease(t *testing.T) { podIsEnded(t, nil, nil) }
+
+// The pod of a step is gone, too, when the server no longer knows the Station.
+func TestRealPodIsEndedWhenItsStationIsRevoked(t *testing.T) {
+	podIsEnded(t, &client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}, client.ErrRefused)
+}
+
+// podIsEnded runs a step on a Station whose renewals get the answer given (none when it is nil), and checks that the pod is gone before the
+// lease ends, that the agent ends with the error given and that nothing was reported.
+func podIsEnded(t *testing.T, answer, ends error) {
+	t.Helper()
 	const lease = 60
 	dir := t.TempDir()
 	e := realExecutor(t, time.Minute, io.Discard)
-	srv := &cutOff{item: client.Item{Item: uuid.New(), Kind: "test.step", Subject: uuid.New(), Fence: 1, Attempt: 1, LeaseSeconds: lease, RenewInSeconds: 10}}
+	srv := &cutOff{answer: answer, item: client.Item{Item: uuid.New(), Kind: "test.step", Subject: uuid.New(), Fence: 1, Attempt: 1, LeaseSeconds: lease, RenewInSeconds: 10}}
 	h := agent.NewStepHandler(e, func(agent.Work) (agent.Step, error) {
 		return agent.Step{Image: shells["busybox"], Commands: []string{"trap '' TERM", "echo began", "sleep 300"}}, nil
 	}, filepath.Join(dir, "work"), filepath.Join(dir, "logs"))
@@ -207,7 +219,7 @@ func TestRealPodIsEndedWithItsLease(t *testing.T) {
 	awaitReal(t, "the pod to be gone", claimed.Add(lease*time.Second), func() bool { return podsOf(t, e) == 0 })
 	t.Logf("gone %s after the claim", time.Since(claimed).Round(time.Second))
 	a.Stop()
-	if err := <-done; err != nil || srv.reported.Load() != 0 {
+	if err := <-done; !errors.Is(err, ends) || srv.reported.Load() != 0 {
 		t.Errorf("the agent ended with %v, and reported %d times", err, srv.reported.Load())
 	}
 }

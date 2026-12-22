@@ -58,7 +58,8 @@ func TestABegunItemIsNotHandedBack(t *testing.T) {
 }
 
 // The revocation of a Station fails the items it began as lost with the code station_revoked, at once and whether or not their lease
-// ended, offers the others again, and the lost hand-off tells the module the code.
+// ended, offers the others again, and the lost hand-off tells the module the code and until when the Station, which may not have heard of it,
+// can still be working on the item: the end of the lease it was given last.
 func TestARevokedStationsBegunItemsFailAsRevoked(t *testing.T) {
 	f := newFixture(t)
 	st, next := f.station("linux"), f.station("linux")
@@ -69,6 +70,7 @@ func TestARevokedStationsBegunItemsFailAsRevoked(t *testing.T) {
 		byItem[c.Item] = c.Fence
 	}
 	f.begin(st, begun, byItem[begun])
+	ends := claims[0].LeaseExpires
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
 		n, err := f.q.ReleaseStation(ctx, tx, f.scope, st)
 		if n != 2 {
@@ -90,8 +92,8 @@ func TestARevokedStationsBegunItemsFailAsRevoked(t *testing.T) {
 		lost, err = f.q.NotifyLost(ctx, tx, f.scope, []string{kind}, 10)
 		return err
 	})
-	if len(lost) != 1 || lost[0].Item != begun || lost[0].Code != "station_revoked" {
-		t.Errorf("the lost hand-off: %+v", lost)
+	if len(lost) != 1 || lost[0].Item != begun || lost[0].Code != "station_revoked" || !lost[0].Until.Equal(ends) {
+		t.Errorf("the lost hand-off: %+v, want one until %s", lost, ends)
 	}
 	err := f.try(func(ctx context.Context, tx tenancy.Tx) error {
 		_, err := f.q.Finish(ctx, tx, f.scope, st, begun, byItem[begun], stations.OutcomeSucceeded, "ok")

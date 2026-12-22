@@ -229,6 +229,67 @@ func TestALostStepIsRepeatedOnlyWhenItsDefinitionAsks(t *testing.T) {
 	}
 }
 
+// A Station that was revoked may not have heard of it, and runs the step until its lease ends. The next attempt begins only then, or when the
+// pause of the definition is over if that is later; when it could not begin before the Flight's deadline, it is not made.
+func TestTheAttemptAfterARevocationWaitsForTheEndOfTheLease(t *testing.T) {
+	for name, c := range map[string]struct {
+		pause string
+		left  time.Duration // of the lease
+		want  time.Duration
+	}{
+		"the lease is longer":  {"", 80 * time.Second, 80 * time.Second},
+		"the pause is longer":  {"wait: 5m, ", 80 * time.Second, 5 * time.Minute},
+		"the lease is over":    {"", -time.Second, 0},
+		"past the deadline":    {"", 25 * time.Hour, -1},
+		"exactly the deadline": {"", 24 * time.Hour, -1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newFlightWorld(t)
+			f := w.planFlight(t, "payments", flaky("{times: 1, "+c.pause+"on: [infrastructure]}"))
+			w.take(t)
+			raw := w.lostUntil(t, w.stepsOf(t, f.ID)["flaky"].ID, pipelines.CauseStationRevoked, w.clk.Now().Add(c.left))
+			if err := w.lose(t, raw); err != nil {
+				t.Fatal(err)
+			}
+			s := w.stepsOf(t, f.ID)["flaky"]
+			if c.want < 0 {
+				if s.Attempt != 1 || s.Status != flight.StepFailed || !strings.Contains(pipelines.ExplainStep(s), "could not begin before the Flight's deadline") {
+					t.Errorf("attempt %d is %s and says %q", s.Attempt, s.Status, pipelines.ExplainStep(s))
+				}
+				return
+			}
+			if c.want > 0 {
+				if s.Attempt != 2 || s.Status != flight.StepPending || s.NotBefore == nil || !s.NotBefore.Equal(w.clk.Now().Add(c.want)) {
+					t.Fatalf("attempt %d is %s until %v, want one that waits %s", s.Attempt, s.Status, s.NotBefore, c.want)
+				}
+				w.wantNothingToClaim(t)
+				w.clk.Advance(c.want)
+				w.runRetries(t)
+			}
+			w.runs(t, 2)
+		})
+	}
+}
+
+// A step whose failure is allowed is not among "the failed steps" of its Flight, so a lost one says that it has to be named to run again.
+func TestALostStepWhoseFailureIsAllowedSaysHowToRunItAgain(t *testing.T) {
+	w := newFlightWorld(t)
+	for name, retry := range map[string]string{"never-asked": "", "used-up": ", retry: {times: 0, on: [infrastructure]}"} {
+		f := w.planFlight(t, name, head+"  tell: {run: make, on_failure: continue"+retry+"}\n")
+		w.take(t)
+		if err := w.lose(t, w.lostRaw(t, w.stepsOf(t, f.ID)["tell"].ID, "")); err != nil {
+			t.Fatal(err)
+		}
+		if words := pipelines.ExplainStep(w.stepsOf(t, f.ID)["tell"]); !strings.Contains(words, "name this step to run it again") || strings.Contains(words, "run the failed steps") {
+			t.Errorf("%s: the step says %q", name, words)
+		}
+		if _, err := w.rerun(t, f.ID, pipelines.RerunSelection{Steps: []string{"tell"}}); err != nil {
+			t.Errorf("%s: what it says does not work: %v", name, err)
+		}
+		w.runs(t, 1)
+	}
+}
+
 // An attempt that was lost says what followed it, on its own row, whatever the later ones do.
 func TestALostStepSaysWhatFollowedIt(t *testing.T) {
 	w := newFlightWorld(t)

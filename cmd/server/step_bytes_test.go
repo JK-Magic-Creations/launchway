@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
 
@@ -51,6 +52,12 @@ func startStepBytes(t *testing.T, settings ...string) *stepWorld {
 // planStepBytes starts the server (with settings of the module, when given), and takes a Flight of acme as far as a step item that waits for a Station of its pool.
 func planStepBytes(t *testing.T, settings ...string) *stepWorld {
 	t.Helper()
+	return planStep(t, stepDefinition, settings...)
+}
+
+// planStep is planStepBytes for a definition whose first step is build.
+func planStep(t *testing.T, source string, settings ...string) *stepWorld {
+	t.Helper()
 	f := startFlightsWith(t, settings...)
 	st, pool := f.joined(f.r, "acme")
 	f.makePipeline(pool)
@@ -62,7 +69,7 @@ func planStepBytes(t *testing.T, settings ...string) *stepWorld {
 	}
 	base := "/v1/organizations/acme/flight-work/" + claimed[0].Item.String()
 	if status, body := st.do(f.r, "PUT", base+"/plan-result", map[string]any{"fence": claimed[0].Fence, "outcome": "succeeded", "code": "read",
-		"commit": strings.Repeat("ef", 20), "ref_kind": "branch", "definition": stepDefinition}); status != 200 {
+		"commit": strings.Repeat("ef", 20), "ref_kind": "branch", "definition": source}); status != 200 {
 		t.Fatalf("plan: %d %s", status, body)
 	}
 	return w
@@ -493,6 +500,47 @@ func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) 
 	if list := w.artifacts(); len(list) != 0 {
 		t.Errorf("the step kept %+v", list)
 	}
+}
+
+// A Station is revoked in the middle of a step that is run again after its Station is lost. The server refuses it at once. It may be cut off
+// and hear nothing of it, and then it runs the step until its lease ends: no Station is handed the next attempt before that, and one is then.
+func TestARevokedStationsStepIsRunAgainOnlyWhenItsLeaseIsOver(t *testing.T) {
+	w := planStep(t, "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make, retry: {times: 1, on: [infrastructure]}}\n")
+	first := w.st
+	w.hold(first)
+	ends := w.clk.Now().Add(stations.Defaults().Lease)
+	second := w.another()
+	w.clk.Advance(20 * time.Second)
+	if status, body := w.asAlice(w.r, "DELETE", "/v1/organizations/acme/stations/"+first.id.String(), nil); status != 204 {
+		t.Fatalf("the revocation: %d %s", status, body)
+	}
+	if status, body := first.do(w.r, "PUT", "/v1/organizations/acme/station-items/"+w.item.String()+"/lease", map[string]int64{"fence": w.fence}); status != 401 {
+		t.Fatalf("a renewal of the revoked Station: %d %s, want 401", status, body)
+	}
+	steps := func() string {
+		_, text, _ := w.r.call("GET", "/v1/organizations/acme/flights/"+w.flight.ID+"/steps", viewer, "")
+		return text
+	}
+	eventually(t, "a second attempt that waits", func() bool {
+		if w.clk.Now().Before(ends.Add(-5 * time.Second)) {
+			w.clk.Advance(time.Second)
+		}
+		if err := wait.For(t.Context(), "the job of the loss to run", 100*time.Millisecond); err != nil { // the clock stands before the end of the lease
+			t.Fatal(err)
+		}
+		return strings.Contains(steps(), `"attempt":2`)
+	})
+	for w.clk.Now().Before(ends) {
+		if status, claimed := second.claim(w.r, "?wait=0"); status != 200 || len(claimed) != 0 {
+			t.Fatalf("%s before the lease of the revoked Station ends another one is handed %+v (%d)", ends.Sub(w.clk.Now()), claimed, status)
+		}
+		w.clk.Advance(time.Second)
+	}
+	eventually(t, "the second attempt", func() bool {
+		w.clk.Advance(time.Second)
+		status, claimed := second.claim(w.r, "?wait=0")
+		return status == 200 && len(claimed) == 1 && claimed[0].Kind == "pipelines.step"
+	})
 }
 
 // A log past the Organization's limit stops at it: the part that would pass it is refused whole, what was kept stays, and the step goes on

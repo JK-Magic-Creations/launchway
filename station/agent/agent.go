@@ -241,14 +241,21 @@ func (a *Agent) Run(ctx context.Context) error {
 	return r.err
 }
 
-// fail records the first error that ends the loop, and stops claiming and cancels the handlers at once.
+// fail records the first error that ends the loop, stops claiming, ends the work the handlers hold outside the agent's calls and then cancels
+// the handlers. In that order: a handler whose context has ended cannot stop its container or its pod any more. The first caller does it, so
+// that no other one cancels the handlers while it is under way.
 func (r *run) fail(err error) {
 	r.mu.Lock()
-	if r.err == nil {
+	first := r.err == nil
+	if first {
 		r.err = err
 	}
 	r.mu.Unlock()
+	if !first {
+		return
+	}
 	r.stopCancel()
+	r.a.shutdown(r.root)
 	r.hardCancel()
 }
 

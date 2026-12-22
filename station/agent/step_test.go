@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,6 +48,9 @@ type fakeExecutor struct {
 	// cleanErr is the error of each Cleanup; left is what EndLeft was asked for.
 	cleanErr error
 	left     []string
+	// running is the context of the last Run, and forcedLate says a ForceCleanup came when that had ended.
+	running    context.Context
+	forcedLate bool
 	// forced records whether the context of each ForceCleanup had ended when the call was made.
 	forced []bool
 }
@@ -68,7 +73,7 @@ func (f *fakeExecutor) Pull(ctx context.Context, _ string) (string, error) {
 
 func (f *fakeExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s Step) (Outcome, error) {
 	f.mu.Lock()
-	f.late = stdout
+	f.late, f.running = stdout, ctx
 	f.steps = append(f.steps, s)
 	f.mu.Unlock()
 	if f.script != nil {
@@ -114,6 +119,7 @@ func (f *fakeExecutor) Cancel(string) {
 func (f *fakeExecutor) ForceCleanup(ctx context.Context, _ Step) error {
 	f.mu.Lock()
 	f.forced = append(f.forced, ctx.Err() != nil)
+	f.forcedLate = f.forcedLate || f.running != nil && f.running.Err() != nil
 	f.mu.Unlock()
 	f.Cancel("force")
 	return nil
@@ -591,6 +597,62 @@ func TestShutdownForceCleansARunningStepAfterTheGrace(t *testing.T) {
 	if len(ex.forced) != 1 || ex.forced[0] {
 		t.Fatalf("ForceCleanup calls = %v, want one call made under a live context", ex.forced)
 	}
+}
+
+// A Station that the server refuses while a step runs, at the renewal or at the next claim, ends the step's container under a context that is
+// still live, before it cancels the handler: with the handler's context over, nothing could stop the container any more.
+func TestARefusedStationEndsItsRunningStep(t *testing.T) {
+	for name, atRenewal := range map[string]bool{"at the renewal": true, "at the next claim": false} {
+		t.Run(name, func(t *testing.T) {
+			clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+			ex := newFakeExecutor()
+			ex.block = true
+			it := item(clk, "test.step")
+			it.RenewInSeconds = 1
+			srv := &refusing{fakeServer: &fakeServer{script: [][]client.Item{{it}}}, began: make(chan struct{}), atRenewal: atRenewal}
+			go func() { <-ex.started; close(srv.began) }()
+			a := newAgent(t, srv, clk, Config{Slots: 2, Grace: time.Minute}) // what ends the step is not the end of the grace
+			a.Register("test.step", stepHandler(t, ex))
+			if err := a.Run(t.Context()); !errors.Is(err, client.ErrRefused) {
+				t.Fatalf("a refused Station ended with %v, want the refusal", err)
+			}
+			ex.mu.Lock()
+			defer ex.mu.Unlock()
+			if len(ex.forced) != 1 || ex.forced[0] {
+				t.Errorf("ForceCleanup calls = %v, want one call made under a live context", ex.forced)
+			}
+			if ex.forcedLate {
+				t.Error("the handler was cancelled before its container was ended")
+			}
+		})
+	}
+}
+
+// refusing is a server that hands out what its script says, and no longer knows the Station once its step began: it says so at the renewal,
+// or at the next claim.
+type refusing struct {
+	*fakeServer
+	began     chan struct{}
+	atRenewal bool
+	claimed   atomic.Bool
+}
+
+var errRevoked = &client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}
+
+func (r *refusing) Claim(ctx context.Context, slots, seconds int) ([]client.Item, error) {
+	if r.atRenewal || r.claimed.CompareAndSwap(false, true) {
+		return r.fakeServer.Claim(ctx, slots, seconds)
+	}
+	<-r.began
+	return nil, errRevoked
+}
+
+func (r *refusing) Renew(ctx context.Context, item uuid.UUID, fence int64) (client.Lease, error) {
+	if !r.atRenewal {
+		return r.fakeServer.Renew(ctx, item, fence)
+	}
+	<-r.began
+	return client.Lease{}, errRevoked
 }
 
 // A new Station's work directory is empty. The first step it runs makes the directories it needs, and starts.

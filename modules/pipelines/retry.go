@@ -61,22 +61,25 @@ const (
 )
 
 // judge decides what follows the failure of an attempt with a cause. A Flight that is being canceled tries nothing again and excuses nothing,
-// and an attempt that could not begin before the Flight's deadline is not made.
-func judge(fl pipelinesdb.PipelinesFlight, step definition.Step, attempt int32, cause string, now time.Time) verdict {
+// and an attempt that could not begin before the Flight's deadline is not made. The next attempt never begins before notBefore.
+func judge(fl pipelinesdb.PipelinesFlight, step definition.Step, attempt int32, cause string, now, notBefore time.Time) verdict {
 	if fl.IsCancelRequested {
 		return verdict{}
 	}
 	v := verdict{allowed: step.OnFailure == definition.OnFailureContinue}
 	r := step.Retry
-	switch {
-	case r == nil || r.Times == 0 || !retried(r.On, cause):
+	if r == nil || r.Times == 0 || !retried(r.On, cause) {
 		v.after = AfterNotAsked
+		return v
+	}
+	pause := max(pauseBefore(*r, attempt), notBefore.Sub(now))
+	switch {
 	case int(attempt) > r.Times:
 		v.after = AfterUsedUp
-	case !now.Add(pauseBefore(*r, attempt)).Before(fl.DeadlineAt):
+	case !now.Add(pause).Before(fl.DeadlineAt):
 		v.after = AfterDeadline
 	default:
-		return verdict{again: true, pause: pauseBefore(*r, attempt), after: AfterAgain}
+		return verdict{again: true, pause: pause, after: AfterAgain}
 	}
 	return v
 }
@@ -232,9 +235,18 @@ func (s Step) lost() string {
 	case AfterAgain:
 		return how + "Another attempt followed, as the definition asks for one. "
 	case AfterUsedUp:
-		return how + "The attempts its definition allows are used up: run the failed steps of this Flight again. "
+		return how + "The attempts its definition allows are used up: " + s.byHand() + ". "
 	case AfterDeadline:
 		return how + "Another attempt could not begin before the Flight's deadline. "
 	}
-	return how + "A step may have changed something before that, so it is repeated only when its definition says that it may be: write retry: { times: 1, on: [infrastructure] } in the step, or run the failed steps of this Flight again. "
+	return how + "A step may have changed something before that, so it is repeated only when its definition says that it may be: write retry: { times: 1, on: [infrastructure] } in the step, or " + s.byHand() + ". "
+}
+
+// byHand is how a person has a failed step run again. "The failed steps" of a Flight are those that made it fail, so one whose failure is
+// allowed is named.
+func (s Step) byHand() string {
+	if s.FailureAllowed {
+		return "name this step to run it again"
+	}
+	return "run the failed steps of this Flight again"
 }
