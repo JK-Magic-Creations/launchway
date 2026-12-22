@@ -218,6 +218,7 @@ func (r *Refusal) Error() string { return r.Message }
 const (
 	TransportHTTPS = "https"
 	TransportSSH   = "ssh"
+	TransportAPI   = "api" // a commit the server made of files it was given (see PublishWrite)
 )
 
 // Outcome says how a request ended, for an Observation. The set is closed, so it can label a metric.

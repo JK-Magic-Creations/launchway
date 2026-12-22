@@ -25,6 +25,8 @@ type filesModule struct {
 	files  map[string]string
 	info   api.FileInfo
 	opened func(name string)
+	// put is what takes a file in place of keeping it, when it is set.
+	put    func(ctx context.Context, call *api.PartCall, in api.Bytes) (taken, error)
 	gotSum string
 	got    string
 }
@@ -79,7 +81,10 @@ func (m *filesModule) give(_ context.Context, call *api.OrgCall, _ api.None) (ap
 
 type taken struct{}
 
-func (m *filesModule) take(_ context.Context, call *api.PartCall, in api.Bytes) (taken, error) {
+func (m *filesModule) take(ctx context.Context, call *api.PartCall, in api.Bytes) (taken, error) {
+	if m.put != nil {
+		return m.put(ctx, call, in)
+	}
 	api.Later(call.Call, func(context.Context) (any, error) {
 		m.mu.Lock()
 		defer m.mu.Unlock()

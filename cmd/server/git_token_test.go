@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -114,6 +115,37 @@ type gitTokenWorld struct {
 	r                  *running
 	session            *ownerSession // the Owner of acme in a browser, for what a token may not do
 	logs               *lockedBuffer // the server's log
+	rights             *watchedRights
+}
+
+// watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches, and which can leave
+// the callers only some of what they hold: what the removal of a member and the change of a role do, for an Organization whose one member is
+// its Owner.
+type watchedRights struct {
+	*access.Service
+	watch string
+	asked chan struct{}
+	kept  atomic.Pointer[func(permission string) bool]
+}
+
+// keep leaves the callers the permissions kept says yes to, and all of them with nil.
+func (r *watchedRights) keep(kept func(permission string) bool) {
+	if kept == nil {
+		r.kept.Store(nil)
+		return
+	}
+	r.kept.Store(&kept)
+}
+
+func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) error {
+	err := r.Service.Authorize(ctx, req)
+	if kept := r.kept.Load(); err == nil && kept != nil && !(*kept)(req.Permission) {
+		err = api.ErrDenied
+	}
+	if req.OperationID == r.watch {
+		r.asked <- struct{}{}
+	}
+	return err
 }
 
 // mint makes a token of the role for the Owner of the Organization, as the Owner would.
@@ -165,7 +197,8 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 		mu.Lock()
 		defer mu.Unlock()
 		w.svc = svc
-		return svc, svc
+		w.rights = &watchedRights{Service: svc, watch: "gitCommitFiles", asked: make(chan struct{}, 64)}
+		return svc, w.rights
 	}}, stop, logs)
 	w.client, w.base = r.client, r.base
 	operator := map[string]string{}

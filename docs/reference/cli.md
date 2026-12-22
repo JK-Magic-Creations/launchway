@@ -145,6 +145,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
 | `git close-pull-request <repository> <number>` | `gitClosePullRequest` | Close a pull request | `git.pull_write` |
+| `git commit-files <repository>` | `gitCommitFiles` | Commit files to a branch | `git.push` |
 | `git compare <repository>` | `gitCompare` | Compare two refs | `git.read` |
 | `git compare-pull-revisions <repository> <number>` | `gitComparePullRevisions` | Compare two revisions of a pull request | `git.read` |
 | `git create-repository` | `gitCreateRepository` | Make a repository | `git.create` |
