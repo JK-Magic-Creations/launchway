@@ -64,7 +64,7 @@ func calls1() []call.Call[pipelinesdb.Queries] {
 	}
 }
 
-// calls2 lists queries 41 to 75 of the package, in the order of their names.
+// calls2 lists queries 41 to 76 of the package, in the order of their names.
 func calls2() []call.Call[pipelinesdb.Queries] {
 	return []call.Call[pipelinesdb.Queries]{
 		{Name: "KeepAttemptLog", Run: runKeepAttemptLog, Unsupported: []string{"pipelinesdb.KeepAttemptLogParams"}},
