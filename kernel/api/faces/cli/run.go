@@ -45,6 +45,8 @@ type globals struct {
 	idempotencyKey, ifMatch string
 	fetchETag, yes, all     bool
 	maxPages                int
+	// noWait ends a command that would wait for what it made with the answer it was given.
+	noWait bool
 }
 
 // valued are the global flags that take a value, which the first look at a command line must skip over to find the words.
@@ -173,6 +175,7 @@ func globalFlags(fs *flag.FlagSet, g *globals) {
 	fs.StringVar(&g.idempotencyKey, "idempotency-key", "", "the key to send again after a lost answer, so the change is made once")
 	fs.StringVar(&g.ifMatch, "if-match", "", "the ETag of what an update changes, as a read gave it")
 	fs.BoolVar(&g.fetchETag, "fetch-etag", false, "read the ETag first and send it with the update")
+	fs.BoolVar(&g.noWait, "no-wait", false, "do not wait for what a command makes to be ready")
 	fs.BoolVar(&g.yes, "yes", false, "run a command that removes something or settles a decision without asking")
 	fs.BoolVar(&g.all, "all", false, "follow the cursors of a list and give every item")
 	fs.IntVar(&g.maxPages, "max-pages", defaultMaxPages, "the most pages --all reads")

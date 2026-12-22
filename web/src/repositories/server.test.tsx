@@ -978,3 +978,33 @@ describe("reads that are no longer wanted", () => {
     expect(slow.signal?.aborted).toBe(true);
   });
 });
+
+describe("a repository that is being made", () => {
+  it("says so in place of its code, and moves on by itself when it is made", async () => {
+    await open("/repositories/payments", {
+      [`GET ${base}`]: [
+        { status: 200, body: repository({ storage: "preparing", storage_detail: "The Git server is making it." }) },
+        { status: 200, body: repository({ storage: "ready" }) },
+      ],
+    });
+    expect(await screen.findByText("Being made")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Branches" })).toBeNull();
+    await waitFor(() => expect(screen.getByRole("link", { name: "Branches" })).toBeTruthy(), { timeout: 5000 });
+  });
+
+  it("offers to ask again for one that was not made", async () => {
+    const sent = await open("/repositories/payments", {
+      [`GET ${base}`]: {
+        status: 200,
+        body: repository({ storage: "failed", storage_detail: "The Git server's disk is full." }),
+      },
+      [`POST ${base}/prepare`]: {
+        status: 200,
+        body: repository({ storage: "preparing", storage_detail: "It is being made." }),
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Being made")).toBeTruthy();
+    expect(sent.some((c) => c.route.endsWith("/prepare"))).toBe(true);
+  });
+});

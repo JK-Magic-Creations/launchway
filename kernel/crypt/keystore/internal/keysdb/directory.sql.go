@@ -85,3 +85,13 @@ func (q *Queries) ListDirectoryKeys(ctx context.Context) ([]ListDirectoryKeysRow
 	}
 	return items, nil
 }
+
+const retireDirectoryKey = `-- name: RetireDirectoryKey :exec
+UPDATE kernel.directory_keys SET state = 'retired', retired_at = now() WHERE purpose = $1 AND state = 'active'
+`
+
+// The active version of the purpose is retired: a newer one is being made in the same transaction.
+func (q *Queries) RetireDirectoryKey(ctx context.Context, purpose string) error {
+	_, err := q.db.Exec(ctx, retireDirectoryKey, purpose)
+	return err
+}

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-136 tables and 1366 columns.
+137 tables and 1371 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1316 |
+| operational | 1321 |
 | public | 6 |
 
 ## Tables
@@ -52,6 +52,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
 | `git.ref_rules` | operational | the rules of the refs of a repository and of the Organization, by pattern of full ref names |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
+| `git.repository_storage` | operational | repositories not yet made on disk by the platform Git server, removed once made |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `inventory.field_definitions` | operational | the custom fields an Organization defines for the records of a level |
 | `inventory.field_values` | operational | the values of custom fields on Products and Projects, in the canonical text of their type |
@@ -425,6 +426,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repositories` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `updated_at` | operational | clear | - | - | - |
 | `git.repositories` | `purging_at` | operational | clear | - | - | when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last |
+| `git.repository_storage` | `org_id` | operational | clear | - | - | - |
+| `git.repository_storage` | `id` | operational | clear | - | - | the id of the repository |
+| `git.repository_storage` | `state` | operational | clear | - | - | preparing or failed |
+| `git.repository_storage` | `reason` | operational | clear | - | - | why the making failed, in one of a few fixed sentences |
+| `git.repository_storage` | `since` | operational | clear | - | - | when the making was last asked for, or failed |
 | `git.servers` | `org_id` | operational | clear | - | - | - |
 | `git.servers` | `id` | operational | clear | - | - | - |
 | `git.servers` | `name` | operational | clear | - | - | a name an administrator gives, letters, digits, dot, dash and underscore |

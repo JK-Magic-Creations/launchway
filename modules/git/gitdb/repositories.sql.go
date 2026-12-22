@@ -1020,6 +1020,148 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 	return items, nil
 }
 
+const storageFailed = `-- name: StorageFailed :exec
+UPDATE git.repository_storage SET state = 'failed', reason = $1, since = $2
+WHERE org_id = $3 AND id = $4::uuid
+`
+
+type StorageFailedParams struct {
+	Reason       string
+	At           time.Time
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) StorageFailed(ctx context.Context, arg StorageFailedParams) error {
+	_, err := q.db.Exec(ctx, storageFailed,
+		arg.Reason,
+		arg.At,
+		arg.OrgID,
+		arg.RepositoryID,
+	)
+	return err
+}
+
+const storageMade = `-- name: StorageMade :exec
+DELETE FROM git.repository_storage WHERE org_id = $1 AND id = $2::uuid
+`
+
+type StorageMadeParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) StorageMade(ctx context.Context, arg StorageMadeParams) error {
+	_, err := q.db.Exec(ctx, storageMade, arg.OrgID, arg.RepositoryID)
+	return err
+}
+
+const storageMadeOf = `-- name: StorageMadeOf :exec
+DELETE FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type StorageMadeOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// The rows of the repositories named that are on disk after all.
+func (q *Queries) StorageMadeOf(ctx context.Context, arg StorageMadeOfParams) error {
+	_, err := q.db.Exec(ctx, storageMadeOf, arg.OrgID, arg.Ids)
+	return err
+}
+
+const storageOf = `-- name: StorageOf :many
+SELECT id AS repository_id, state, reason, since FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type StorageOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type StorageOfRow struct {
+	RepositoryID uuid.UUID
+	State        string
+	Reason       string
+	Since        time.Time
+}
+
+// The rows of the repositories named: one with no row is made.
+func (q *Queries) StorageOf(ctx context.Context, arg StorageOfParams) ([]StorageOfRow, error) {
+	rows, err := q.db.Query(ctx, storageOf, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StorageOfRow{}
+	for rows.Next() {
+		var i StorageOfRow
+		if err := rows.Scan(
+			&i.RepositoryID,
+			&i.State,
+			&i.Reason,
+			&i.Since,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageWaiting = `-- name: StorageWaiting :many
+SELECT id FROM git.repository_storage WHERE org_id = $1 AND id > $2::uuid ORDER BY id LIMIT $3
+`
+
+type StorageWaitingParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+// A page of the repositories that are waited for, by id.
+func (q *Queries) StorageWaiting(ctx context.Context, arg StorageWaitingParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, storageWaiting, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageWanted = `-- name: StorageWanted :exec
+INSERT INTO git.repository_storage (org_id, id, state, reason, since)
+VALUES ($1, $2::uuid, 'preparing', '', $3)
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', since = EXCLUDED.since
+`
+
+type StorageWantedParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	At           time.Time
+}
+
+// The repository is asked to be made: preparing from now, whatever it was.
+func (q *Queries) StorageWanted(ctx context.Context, arg StorageWantedParams) error {
+	_, err := q.db.Exec(ctx, storageWanted, arg.OrgID, arg.RepositoryID, arg.At)
+	return err
+}
+
 const trashRepository = `-- name: TrashRepository :one
 UPDATE git.repositories SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'live' AND version = $3

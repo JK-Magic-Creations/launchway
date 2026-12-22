@@ -17,6 +17,7 @@ import { NewMenu } from "./NewMenu.tsx";
 import { ServerBranches } from "./ServerBranches.tsx";
 import { ServerCode } from "./ServerCode.tsx";
 import { ServerCommits } from "./ServerCommits.tsx";
+import { notMade, Storage } from "./Storage.tsx";
 import type { CodeSource } from "./source.ts";
 
 const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;
@@ -127,6 +128,22 @@ function Sections({
   );
 }
 
+/** newActions is the header's menu of new things, for a repository that can take them. */
+function newActions(repo: Schemas["GitRepository"] | null, mayChange: boolean): { readonly actions?: ReactNode } {
+  return repo === null || repo.archived || !mayChange || notMade(repo) ? {} : { actions: <NewMenu name={repo.name} /> };
+}
+
+/** Inside is what the page shows of a repository that has been read: its sections, or where its making stands. */
+function Inside(props: {
+  readonly slug: string;
+  readonly source: CodeSource;
+  readonly repo: Schemas["GitRepository"];
+  readonly mayChange: boolean;
+  readonly onRead: (repo: Schemas["GitRepository"]) => void;
+}) {
+  return notMade(props.repo) ? <Storage {...props} /> : <Sections {...props} />;
+}
+
 /** Loaded draws the one page the whole time the repository is read, so that its heading, where the frame has put the focus, is the same
  * heading when the repository has arrived. */
 function Loaded({
@@ -152,7 +169,7 @@ function Loaded({
       crumbs={[{ label: "Repositories", to: repositoriesAddress }]}
       here={title}
       title={title}
-      {...(repo === null || repo.archived || !mayChange ? {} : { actions: <NewMenu name={repo.name} /> })}
+      {...newActions(repo, mayChange)}
       {...(repo === null
         ? {}
         : {
@@ -178,7 +195,9 @@ function Loaded({
           }
         />
       ) : null}
-      {repo === null ? null : <Sections slug={slug} source={source} repo={repo} onRead={setChanged} />}
+      {repo === null ? null : (
+        <Inside slug={slug} source={source} repo={repo} mayChange={mayChange} onRead={setChanged} />
+      )}
     </Page>
   );
 }
