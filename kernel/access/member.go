@@ -29,6 +29,7 @@ type personCeremony struct {
 type personCeremonyRow struct {
 	id, org, invitation, code uuid.UUID
 	challenge, handle         []byte
+	spend                     spendFunc
 }
 
 // newPersonCeremony starts a person's ceremony in the caller's transaction and returns its id, its challenge and, for one bound
@@ -69,7 +70,7 @@ func (s *Service) newPersonCeremony(ctx context.Context, tx tenancy.Tx, c person
 // it in a transaction of its own: whatever happens after, it is never used again. Any failure is errRefused.
 func (s *Service) takePersonCeremony(ctx context.Context, kind, cookie string, session uuid.UUID, ceremony ...uuid.UUID) (personCeremonyRow, error) {
 	if isCarried(cookie) {
-		return s.spendPersonCeremony(ctx, kind, cookie)
+		return s.openPersonCeremony(ctx, kind, cookie)
 	}
 	var id uuid.UUID
 	var secret []byte
@@ -93,8 +94,8 @@ func (s *Service) takePersonCeremony(ctx context.Context, kind, cookie string, s
 	return out, err
 }
 
-// spendPersonCeremony ends a person's ceremony its cookie holds, as spendCeremony ends an operator's.
-func (s *Service) spendPersonCeremony(ctx context.Context, kind, cookie string) (personCeremonyRow, error) {
+// openPersonCeremony reads a person's ceremony its cookie holds, as openCeremony reads an operator's.
+func (s *Service) openPersonCeremony(ctx context.Context, kind, cookie string) (personCeremonyRow, error) {
 	var out personCeremonyRow
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		id, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
@@ -103,8 +104,10 @@ func (s *Service) spendPersonCeremony(ctx context.Context, kind, cookie string) 
 		if err != nil {
 			return err
 		}
-		now := s.clock.Now()
-		p := accessdb.SpendPersonCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: time.UnixMilli(c.Expires), UsedAt: &now}
+		if c.Kind != kind {
+			return errRefused
+		}
+		p := accessdb.SpendPersonCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: time.UnixMilli(c.Expires)}
 		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.personCeremony, id, verifier(purposeCeremony, []byte(cookie))); err != nil {
 			return err
 		}
@@ -121,25 +124,14 @@ func (s *Service) spendPersonCeremony(ctx context.Context, kind, cookie string) 
 				*v.to = v.id
 			}
 		}
-		n, err := accessdb.New(tx).SpendPersonCeremony(ctx, p)
-		if tenancy.IsViolation(err) {
-			return errors.Join(errRefused, err)
-		}
-		if err != nil {
-			return err
-		}
-		if n != 1 {
-			return errRefused
-		}
-		if c.Kind != kind {
-			return errUsed
-		}
-		out = personCeremonyRow{id: id, challenge: c.Challenge, handle: c.Handle, org: c.Org, invitation: c.Invite, code: c.Code}
+		out = personCeremonyRow{id: id, org: c.Org, invitation: c.Invite, code: c.Code, challenge: c.Challenge, handle: c.Handle,
+			spend: func(ctx context.Context, tx tenancy.Tx) error {
+				now := s.clock.Now()
+				p.UsedAt = &now
+				return spent(accessdb.New(tx).SpendPersonCeremony(ctx, p))
+			}}
 		return nil
 	})
-	if errors.Is(err, errUsed) {
-		return personCeremonyRow{}, errRefused
-	}
 	return out, err
 }
 
@@ -164,7 +156,7 @@ func (s *Service) takeIn(ctx context.Context, tx tenancy.Tx, kind string, id uui
 	if row.Kind != kind || !now.Before(row.ExpiresAt) {
 		return personCeremonyRow{}, errUsed
 	}
-	out := personCeremonyRow{id: row.ID, challenge: row.Challenge, org: valueOf(row.OrganizationID), invitation: valueOf(row.InvitationID), code: valueOf(row.CodeID)}
+	out := personCeremonyRow{id: row.ID, challenge: row.Challenge, org: valueOf(row.OrganizationID), invitation: valueOf(row.InvitationID), code: valueOf(row.CodeID), spend: spentAlready}
 	if !row.HandleSealed.IsZero() {
 		if out.handle, err = s.open(ctx, tx, s.cols.personCeremonyHandle, row.ID, row.HandleSealed); err != nil {
 			return personCeremonyRow{}, err
@@ -369,6 +361,9 @@ func (s *Service) recoverMember(ctx context.Context, c personCeremonyRow, reg Re
 	}
 	var token string
 	err = s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if serr := c.spend(ctx, tx); serr != nil {
+			return ctx, nil, serr
+		}
 		member, st, entries, rerr := s.recoverIn(ctx, tx, c, cred, old)
 		token = st.token
 		return asMember(ctx, member, st.session), entries, rerr
@@ -389,6 +384,9 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 		return uuid.Nil, personStarted{}, nil, errors.Join(errRefused, uerr)
 	}
 	person := row.PersonID
+	if err = lockCookiePerson(ctx, tx, old); err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
 	if _, err = q.LockPerson(ctx, person); err != nil {
 		return uuid.Nil, personStarted{}, nil, errors.Join(errRefused, err)
 	}

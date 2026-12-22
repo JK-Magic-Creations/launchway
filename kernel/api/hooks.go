@@ -42,6 +42,9 @@ type Principal struct {
 	Repositories *RepositoryScope
 }
 
+// ProvedByPasskey says that the last proof of the caller was no identity provider's word.
+func (p Principal) ProvedByPasskey() bool { return p.Provider == uuid.Nil }
+
 // RepositoryScope is the set of repositories a credential is limited to, by id: a rename of a repository changes no id.
 type RepositoryScope struct{ IDs []uuid.UUID }
 
@@ -211,6 +214,8 @@ type RateKey struct {
 	Address    string
 	Failed     bool
 	Credential string
+	// Site is the IPv6 /48 of a request nobody has been identified for, counted beside its Address.
+	Site string
 	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
 	Token string
 	// Ending says, with a Caller, that the request ends a session (the route class ending): it is counted apart from the caller's others, so
@@ -356,7 +361,7 @@ func (a agentRule) AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzReque
 
 // refuseDriven refuses a caller driven by an agent what an agent may not do.
 func refuseDriven(req AuthzRequest) error {
-	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
+	driven := req.MCP || entry.Actor{Kind: req.Principal.Kind, Via: req.Principal.Via}.DrivenByAgent()
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
 	}

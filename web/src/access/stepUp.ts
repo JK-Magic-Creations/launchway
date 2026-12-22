@@ -12,7 +12,13 @@ export class StepUpDeclined extends Error {
   }
 }
 
-type Waiting = { readonly who: Who; readonly done: Promise<void>; readonly settle: (confirmed: boolean) => void };
+type Waiting = {
+  readonly who: Who;
+  readonly done: Promise<void>;
+  readonly settle: (confirmed: boolean) => void;
+  /** The server's words, when a change asked for takes a passkey only: a provider's word would be refused again. */
+  passkeyOnly: string | null;
+};
 
 let waiting: Waiting | null = null;
 const confirmedAt: Record<Who, number> = { operator: Number.NEGATIVE_INFINITY, member: Number.NEGATIVE_INFINITY };
@@ -38,16 +44,25 @@ export function useStepUpFor(): Who | null {
   return useSyncExternalStore(subscribe, () => waiting?.who ?? null);
 }
 
+/** usePasskeyOnly gives the server's words when what waits takes a passkey and nothing else, or null. */
+export function usePasskeyOnly(): string | null {
+  return useSyncExternalStore(subscribe, () => waiting?.passkeyOnly ?? null);
+}
+
 /** askStepUp asks for a passkey again: the operator's, or the signed-in person's. It resolves once it was used, and rejects with
  * StepUpDeclined when the dialog was closed or the caller stopped waiting. While one is asked, a second ask for the same kind of
  * account waits for the same answer; an ask for the other kind waits until it is answered, then opens its own. */
-export function askStepUp(signal?: AbortSignal, who: Who = "operator"): Promise<void> {
+export function askStepUp(
+  signal?: AbortSignal,
+  who: Who = "operator",
+  passkeyOnly: string | null = null,
+): Promise<void> {
   const other = waiting;
   if (other !== null && other.who !== who) {
     // The passkey of one kind of account never confirms for the other: this ask waits for the one open, then asks its own.
     return other.done.then(
-      () => askStepUp(signal, who),
-      () => askStepUp(signal, who),
+      () => askStepUp(signal, who, passkeyOnly),
+      () => askStepUp(signal, who, passkeyOnly),
     );
   }
   if (waiting === null && Date.now() - confirmedAt[who] < fresh) {
@@ -58,7 +73,10 @@ export function askStepUp(signal?: AbortSignal, who: Who = "operator"): Promise<
     const done = new Promise<void>((resolve, reject) => {
       settle = (confirmed) => (confirmed ? resolve() : reject(new StepUpDeclined()));
     });
-    waiting = { who, done, settle };
+    waiting = { who, done, settle, passkeyOnly };
+    changed();
+  } else if (passkeyOnly !== null && waiting.passkeyOnly === null) {
+    waiting.passkeyOnly = passkeyOnly;
     changed();
   }
   const { done } = waiting;

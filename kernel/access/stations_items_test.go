@@ -42,7 +42,7 @@ func TestALostItemIsHandedToItsJobOnceAndAnotherKindIsNot(t *testing.T) {
 	item := f.enqueue(f.pool.ID, "linux")
 	for range 3 {
 		write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
-			got, err := f.s.queue.Claim(ctx, tx, f.scope, st.joined.Station, 1)
+			got, err := f.s.queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.joined.Station}, 1)
 			if err == nil && (len(got) != 1 || got[0].Item != item) {
 				t.Fatalf("claimed %v, want the item", got)
 			}
@@ -51,7 +51,7 @@ func TestALostItemIsHandedToItsJobOnceAndAnotherKindIsNot(t *testing.T) {
 		f.w.clk.Advance(stations.Defaults().Lease + time.Second)
 	}
 	write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.s.queue.Claim(ctx, tx, f.scope, st.joined.Station, 1) // the fourth claim fails the item as lost
+		_, err := f.s.queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.joined.Station}, 1) // the fourth claim fails the item as lost
 		return err
 	})
 	lostState, err := getState(t, f, item)
@@ -76,7 +76,7 @@ func TestALostItemIsHandedToItsJobOnceAndAnotherKindIsNot(t *testing.T) {
 	enq := &lostEnqueuer{}
 	run(map[string]string{"test.step": "notes.lost"}, enq)
 	run(map[string]string{"test.step": "notes.lost"}, enq)
-	want := access.LostPayload{Version: access.LostPayloadVersion, Kind: "test.step", Subject: lostState.Subject, Attempt: lostState.Attempts, Fence: lostState.Fence, Item: item}
+	want := access.LostPayload{Version: access.LostPayloadVersion, Kind: "test.step", Subject: lostState.Subject, Attempt: lostState.Attempts, Fence: lostState.Fence, Item: item, Until: f.w.clk.Now().Add(-time.Second).UTC()} // the end of the last lease
 	if len(enq.kinds) != 1 || enq.kinds[0] != "notes.lost" || enq.payloads[0] != want {
 		t.Fatalf("the jobs queued: %v %+v, want one of notes.lost with %+v", enq.kinds, enq.payloads, want)
 	}

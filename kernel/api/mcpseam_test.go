@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -91,8 +92,13 @@ const (
 // seamWorld is a world whose tools endpoint is the probe.
 func seamWorld(t *testing.T, requests func(in *api.Inner) []api.InnerRequest, tweak func(w *world, cfg *api.Config)) (*world, *probe) {
 	t.Helper()
+	return seamWorldOf(t, agentModule{}, requests, tweak)
+}
+
+func seamWorldOf(t *testing.T, m agentModule, requests func(in *api.Inner) []api.InnerRequest, tweak func(w *world, cfg *api.Config)) (*world, *probe) {
+	t.Helper()
 	p := &probe{requests: requests, answers: make(chan []api.InnerAnswer, 4)}
-	w := newWorld(t, options{modules: []api.Module{agentModule{}}, tweak: func(w *world, cfg *api.Config) {
+	w := newWorld(t, options{modules: []api.Module{m}, tweak: func(w *world, cfg *api.Config) {
 		cfg.MCP = p
 		cfg.Authenticator = tokened{kindOf{cfg.Authenticator}}
 		cfg.Authorizer = api.RefuseAgentDecisions(w.authz)
@@ -130,6 +136,40 @@ func TestADecisionIsRefusedAtTheDoorWhenItComesThroughMCPAndNotOtherwise(t *test
 	}
 	if r := w.do(http.MethodDelete, decisionOf, "alice", ""); r.status != http.StatusOK {
 		t.Errorf("the same person over the plain API: %d %s", r.status, r.body)
+	}
+}
+
+// What an operation itself refuses a call through the tools endpoint is in the ledger as what the door refuses is, bounded in the same way; an
+// answer that is no refusal is not, and neither is the same refusal over the plain API.
+func TestWhatAnOperationRefusesAToolIsRecorded(t *testing.T) {
+	const do = "/v1/organizations/acme/agentry/change"
+	for name, c := range map[string]struct {
+		err    error
+		denied bool
+	}{
+		"a decision on the way": {api.NewError("forbidden", "An agent may not."), true}, "a missing passkey": {api.NewError("step_up_required", "Use a passkey."), true},
+		"no right": {fmt.Errorf("in the way: %w", api.ErrDenied), true}, "a thing that is not there": {api.NewError("not_found", "There is none."), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, p := seamWorldOf(t, agentModule{refuse: c.err}, func(*api.Inner) []api.InnerRequest {
+				return []api.InnerRequest{{Tool: "agentry_do", Operation: "agentryDo", Method: http.MethodDelete, Path: do}, {Tool: "agentry_decide", Operation: "agentryDecide", Method: http.MethodDelete, Path: decisionOf}}
+			}, nil)
+			w.do(http.MethodDelete, do, "alice", "")
+			if r := w.do(http.MethodPost, mcpPath, "alice", `{}`); r.status != http.StatusOK {
+				t.Fatalf("the endpoint: %d %s", r.status, r.body)
+			}
+			if got := <-p.answers; got[0].Status < 400 {
+				t.Fatalf("the tool: %+v", got)
+			}
+			want := 1 // the decision, which the door refuses after it, so what is recorded before is all there is
+			if c.denied {
+				want = 2
+			}
+			w.awaitDenials(want)
+			if rows := w.entriesOfKind(api.KindDenied); len(rows) != want || rows[0].Actor.Via != entry.ViaMCP {
+				t.Errorf("the denials: %+v", rows)
+			}
+		})
 	}
 }
 

@@ -221,7 +221,10 @@ func answer(err error) error {
 
 // provedByPasskeyCaller is Member.provedByPasskey for the caller of an operation. An operator's proof is always a passkey.
 func provedByPasskeyCaller(p api.Principal) error {
-	return (Member{Provider: p.Provider}).provedByPasskey()
+	if !p.ProvedByPasskey() {
+		return ErrPasskeyProof
+	}
+	return nil
 }
 
 // session is the caller's session: the API's authenticator put it in TokenRef.

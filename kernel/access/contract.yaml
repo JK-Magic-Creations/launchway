@@ -3152,6 +3152,13 @@ paths:
             type: integer
             minimum: 0
             maximum: 30
+        - name: Station-Start
+          in: header
+          required: false
+          description: "The run of the Station's program that claims: a UUID of version 7 that the program makes when it starts. What this run claims is left alone by a later word of an earlier run that it is over (station-losses)."
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: "The stream is open. Events are claimed with the items, or empty."
@@ -3160,7 +3167,7 @@ paths:
               schema:
                 type: string
                 description: "Server-sent events."
-              example: "event: claimed\ndata: {\"items\":[{\"item\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74\",\"kind\":\"build\",\"subject\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75\",\"fence\":1,\"attempt\":1,\"lease_expires_at\":\"2026-01-02T03:05:35Z\",\"renew_in_seconds\":10}]}\n\n"
+              example: "event: claimed\ndata: {\"items\":[{\"item\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74\",\"kind\":\"build\",\"subject\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75\",\"fence\":1,\"attempt\":1,\"lease_expires_at\":\"2026-01-02T03:05:35Z\",\"renew_in_seconds\":10,\"lease_seconds\":90}]}\n\n"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3175,7 +3182,7 @@ paths:
     put:
       operationId: renewStationItem
       summary: Renew the lease of an item a Station holds
-      description: "Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes."
+      description: "Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end and the length of the lease. The length can differ between items: work that nothing repeats by itself when it is lost is left with its Station for longer, so that it survives an outage. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -3210,6 +3217,7 @@ paths:
                 lease_expires_at: "2026-01-02T03:06:35Z"
                 stop: false
                 renew_in_seconds: 10
+                lease_seconds: 90
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3311,6 +3319,50 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/station-losses:
+    put:
+      operationId: dropStationItems
+      summary: Say as a Station that it no longer works on what it held
+      description: "A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or the run of its program, which is what it says when it starts again (what earlier runs claimed is over) and when it stops (what this run claimed is over too). Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.station_items.released]
+      x-launchway-error-codes: [unprocessable, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationDrop"
+            example: {}
+      responses:
+        "200":
+          description: "What the Station held of it is no longer its own."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationDropped"
+              example:
+                items: 2
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/station-items/{item}/objects/{name}/parts:
     put:
       operationId: appendStationObject
@@ -6473,15 +6525,32 @@ components:
       required: [fence]
       properties:
         fence: {type: integer, format: int64, description: "The fence the claim gave.", minimum: 1, maximum: 9007199254740991}
+    StationDrop:
+      type: object
+      description: "What a Station no longer works on: the item and the fence of its claim, or what earlier runs of its program claimed, or, with nothing named, everything it held."
+      additionalProperties: false
+      properties:
+        item: {type: string, format: uuid, description: "The item. Its fence goes with it."}
+        fence: {type: integer, format: int64, description: "The fence the claim of the item gave.", minimum: 1, maximum: 9007199254740991}
+        start: {type: string, format: uuid, description: "The run of the program that says it, as in Station-Start: what earlier runs claimed is over, and what a later run claimed is left as it is, however late this arrives."}
+        is_start_over: {type: boolean, description: "Whether that run itself has ended all it claimed, as a program says when it stops."}
+    StationDropped:
+      type: object
+      description: "What changed."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: {type: integer, format: int64, description: "How many items the Station held and holds no more.", minimum: 0, maximum: 9007199254740991}
     StationLease:
       type: object
       description: "The new end of a lease, and what the Station does next."
       additionalProperties: false
-      required: [lease_expires_at, stop, renew_in_seconds]
+      required: [lease_expires_at, stop, renew_in_seconds, lease_seconds]
       properties:
         lease_expires_at: {type: string, format: date-time, description: "When the lease ends unless it is renewed again."}
         stop: {type: boolean, description: "Whether the Station must stop the work on the item. It ends the work, sends its log and what it made, and reports the end."}
         renew_in_seconds: {type: integer, format: int32, description: "In how many seconds the server expects the next renewal. A stop reaches the Station with it.", minimum: 1, maximum: 86400}
+        lease_seconds: {type: integer, format: int32, description: "How many seconds the lease lasts from this renewal. A Station counts them on its own clock, so that its work ends with the lease when it cannot reach the server.", minimum: 0, maximum: 86400}
     StationResult:
       type: object
       description: "How an item ended."

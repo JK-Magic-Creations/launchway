@@ -71,8 +71,8 @@ function NotMade({ error }: { readonly error: unknown }) {
     <ErrorState
       error={error}
       wording={{
-        title: "Your role does not let you make a pipeline",
-        advice: "Making a pipeline needs the pipelines.create permission. Ask an Owner to give you a role that has it.",
+        title: "Your role cannot make a pipeline",
+        advice: "Needs pipelines.create; secrets, pipelines.credentials.",
       }}
     />
   ) : (

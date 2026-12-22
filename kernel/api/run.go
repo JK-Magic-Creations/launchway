@@ -90,6 +90,9 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 	if !sent {
 		// A request that carries no credential is from nobody: its address is asked first, so a flood of them costs no check.
 		peeks = append(peeks, RateKey{Address: p.rq.addr})
+		if site := siteOf(p.rq.addr); site != p.rq.addr {
+			peeks = append(peeks, RateKey{Site: site})
+		}
 	}
 	for _, k := range peeks {
 		k.Peek = true
@@ -128,12 +131,15 @@ func (p *pipe) refusal(ctx context.Context, who Principal, err error, pair, whol
 			return e
 		}
 		// A request that is from nobody is counted against its address like any other.
-		d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
-		p.rq.noteRate(d)
-		if !d.Allowed {
+		if d := p.s.countNobody(ctx, p.rq); !d.Allowed {
 			return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 		return NewError("unauthenticated", "A valid credential is required.")
+	case errors.Is(err, ErrClockSkew):
+		if e := p.limit(ctx, RateKey{Address: p.rq.addr}); e != nil {
+			return e
+		}
+		return NewError("clock_skew", "The request was made at a time too far from this server's clock. Set the clock of the machine that made it.")
 	case errors.Is(err, ErrNeedsSignIn):
 		if e := p.limit(ctx, RateKey{Address: p.rq.addr}); e != nil {
 			return e
@@ -188,10 +194,27 @@ func (p *pipe) stepUp(_ context.Context) *Error {
 	if limit == 0 {
 		return nil
 	}
-	at := p.principal.AuthTime
-	age := p.s.cfg.Clock.Now().Sub(at)
-	if at.IsZero() || age < 0 || age > time.Duration(limit)*time.Second {
+	return provedWithin(p.principal, p.s.cfg.Clock.Now(), time.Duration(limit)*time.Second)
+}
+
+// provedWithin refuses a caller who last proved who they are longer ago than the time given, or never.
+func provedWithin(p Principal, now time.Time, within time.Duration) *Error {
+	age := now.Sub(p.AuthTime)
+	if p.AuthTime.IsZero() || age < 0 || age > within {
 		return NewError("step_up_required", "Use your passkey again, then repeat the request.")
+	}
+	return nil
+}
+
+// FreshPasskey refuses (step_up_required) a caller who asserted no passkey within the time given. It is for a choice that says where a secret or
+// the content of a repository goes: x-launchway-step-up holds a whole operation to a recent proof, and takes the word of an identity
+// provider for one, which whoever runs the provider can give in a member's name.
+func FreshPasskey(call *Call, within time.Duration) error {
+	if !call.Principal.ProvedByPasskey() {
+		return NewError("step_up_required", "Use a passkey, then repeat the request: a sign-in through an identity provider is not enough to choose where a secret or a repository goes. If you have no passkey yet, add one first.")
+	}
+	if err := provedWithin(call.Principal, call.Now(), within); err != nil {
+		return err
 	}
 	return nil
 }
@@ -494,8 +517,8 @@ func (p *pipe) readBody(ctx context.Context) *Error {
 		return NewError("payload_too_large", "The body is larger than this route allows.")
 	}
 	if p.rt.op.Auth == "none" && p.r.ContentLength != 0 {
-		done := p.s.holdBody(ctx, p.rt, p.rq)
-		defer func() { done(p.hasBody) }()
+		done := p.s.holdBody(ctx, p.rq)
+		defer done()
 	}
 	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error

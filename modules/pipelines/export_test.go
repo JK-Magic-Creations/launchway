@@ -45,3 +45,12 @@ func FileBound() int { return fileBound() }
 
 // Check says whether the result is one the planner accepts.
 func (r PlanResult) Check() error { return r.check() }
+
+// ExplainStep is what the API says of a step in words.
+func ExplainStep(s Step) string { return s.explain() }
+
+// StepAsShown is a step as the API answers it.
+func StepAsShown(s Step) StepBody { return stepBodyOf(s) }
+
+// FlightAsShown is a Flight as the API answers it.
+func FlightAsShown(f Flight) FlightBody { return flightBodyOf(f) }

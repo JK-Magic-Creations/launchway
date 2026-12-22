@@ -84,7 +84,7 @@ func (q *Queries) ArtifactsOfAttempt(ctx context.Context, arg ArtifactsOfAttempt
 }
 
 const attemptOfStep = `-- name: AttemptOfStep :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
 ORDER BY attempt DESC LIMIT 1
 `
 
@@ -127,6 +127,10 @@ func (q *Queries) AttemptOfStep(ctx context.Context, arg AttemptOfStepParams) (P
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
+		&i.AfterFailure,
+		&i.MayRunUntilAt,
 	)
 	return i, err
 }
@@ -247,7 +251,8 @@ func (q *Queries) DeletePushSkipsByID(ctx context.Context, arg DeletePushSkipsBy
 const flightBytes = `-- name: FlightBytes :one
 SELECT
     (SELECT COALESCE(SUM(x.bytes), 0) FROM pipelines.artifacts x JOIN pipelines.step_attempts t ON t.org_id = x.org_id AND t.id = x.attempt_id
-        WHERE x.org_id = $1 AND x.flight_id = $2 AND t.taken_from IS NULL)::int8 AS artifact_bytes,
+        WHERE x.org_id = $1 AND x.flight_id = $2 AND t.taken_from IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pipelines.step_attempts n WHERE n.org_id = t.org_id AND n.flight_id = t.flight_id AND n.step = t.step AND n.attempt > t.attempt))::int8 AS artifact_bytes,
     (SELECT COALESCE(SUM(a.log_bytes), 0) FROM pipelines.step_attempts a WHERE a.org_id = $1 AND a.flight_id = $2 AND a.taken_from IS NULL)::int8 AS log_bytes
 `
 
@@ -261,7 +266,9 @@ type FlightBytesRow struct {
 	LogBytes      int64
 }
 
-// How many bytes the artifacts and the logs of a Flight hold, all of its attempts together. What it took over is held by the Flight it ran in.
+// How many bytes the artifacts and the logs of a Flight hold. The artifacts are those of the latest attempt of each step, so that the files of
+// attempts that failed do not take the room of the one that works; the logs are those of all attempts. What it took over is held by the
+// Flight it ran in.
 func (q *Queries) FlightBytes(ctx context.Context, arg FlightBytesParams) (FlightBytesRow, error) {
 	row := q.db.QueryRow(ctx, flightBytes, arg.OrgID, arg.FlightID)
 	var i FlightBytesRow
@@ -394,7 +401,7 @@ const keepAttemptLog = `-- name: KeepAttemptLog :one
 UPDATE pipelines.step_attempts
 SET log_object_id = $1, log_bytes = $2, artifact_count = $3
 WHERE org_id = $4 AND id = $5
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at
 `
 
 type KeepAttemptLogParams struct {
@@ -438,6 +445,10 @@ func (q *Queries) KeepAttemptLog(ctx context.Context, arg KeepAttemptLogParams) 
 		&i.TakenFrom,
 		&i.TakenFromNumber,
 		&i.ImagePin,
+		&i.DueAt,
+		&i.FailureAllowedAt,
+		&i.AfterFailure,
+		&i.MayRunUntilAt,
 	)
 	return i, err
 }

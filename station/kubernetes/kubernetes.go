@@ -445,7 +445,17 @@ func (e *Executor) deletePodsOf(ctx context.Context, s agent.Step) error {
 	if !filepath.IsAbs(s.Workspace) {
 		return fmt.Errorf("%w: a workspace is needed to find the step's pods", ErrStep)
 	}
-	selector := e.stationSelector() + "," + labelWorkspace + "=" + workspaceHash(s.Workspace)
+	return e.deleteSelected(ctx, e.stationSelector()+","+labelWorkspace+"="+workspaceHash(s.Workspace))
+}
+
+// EndLeft ends and removes every pod of a step of this Station, whatever its workspace: a Station's name is its own, so an earlier run of its
+// program made them. It is called before this process runs any step.
+func (e *Executor) EndLeft(ctx context.Context, _ string) error {
+	return e.deleteSelected(ctx, e.stationSelector()+","+labelWorkspace)
+}
+
+// deleteSelected deletes, with grace zero, the pods a selector gives.
+func (e *Executor) deleteSelected(ctx context.Context, selector string) error {
 	list, err := e.client.CoreV1().Pods(e.cfg.Namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
 	if err != nil {
 		return err

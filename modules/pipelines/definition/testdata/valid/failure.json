@@ -1,0 +1,85 @@
+{
+  "schema": 2,
+  "name": "failure",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "lint",
+      "image": {
+        "ref": "registry.example/golang:1.27",
+        "registry": "registry.example",
+        "repository": "golang",
+        "tag": "1.27",
+        "pinned": false
+      },
+      "run": "make lint",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "retry": {
+        "times": 1,
+        "on": []
+      },
+      "on_failure": "continue"
+    },
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/golang:1.27",
+        "registry": "registry.example",
+        "repository": "golang",
+        "tag": "1.27",
+        "pinned": false
+      },
+      "run": "make test",
+      "needs": [
+        "lint"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "retry": {
+        "times": 3,
+        "wait_seconds": 20,
+        "backoff": 2,
+        "on": [
+          "infrastructure",
+          "timeout"
+        ]
+      }
+    },
+    {
+      "name": "publish",
+      "image": {
+        "ref": "registry.example/golang:1.27",
+        "registry": "registry.example",
+        "repository": "golang",
+        "tag": "1.27",
+        "pinned": false
+      },
+      "run": "make publish",
+      "needs": [
+        "test"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "retry": {
+        "times": 0,
+        "on": []
+      },
+      "if_disconnected": "stop"
+    }
+  ]
+}

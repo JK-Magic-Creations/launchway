@@ -37,7 +37,7 @@ func newObjectsWorld(t *testing.T) *objectsWorld {
 	var claimed []stations.Claim
 	write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		claimed, err = f.s.queue.Claim(ctx, tx, f.scope, st.joined.Station, 1)
+		claimed, err = f.s.queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.joined.Station}, 1)
 		return err
 	})
 	if len(claimed) != 1 || claimed[0].Item != item {

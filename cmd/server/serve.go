@@ -230,7 +230,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.UnitAuthorize
 // serves; nil for every other use of the set, which keeps no repositories on disk. cloneBase and sshAddress are where people reach the
 // server's Git over HTTPS and over SSH, empty when the server was not told.
 func modules(disk *git.DiskLink, cloneBase, sshAddress string) []module.Module {
-	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, SecretsReach: pipelines.SecretsReach, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -418,6 +418,15 @@ func fragments(set *module.Set) []contract.Fragment {
 // servedContract is the contract the server serves: the core and the fragments.
 func servedContract(set *module.Set) (*contract.Document, error) {
 	return contract.Merge(api.CoreContract(), fragments(set)...)
+}
+
+// permissionsServed are the permissions of the contract with the roles that hold each, the tools endpoint's own included.
+func permissionsServed(set *module.Set) ([]contract.Permission, error) {
+	doc, err := contract.Merge(api.CoreContract(), append(fragments(set), api.MCPContract())...)
+	if err != nil {
+		return nil, err
+	}
+	return doc.Permissions(), nil
 }
 
 func printContract(out, errOut io.Writer) int {
@@ -650,11 +659,11 @@ func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *modu
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
 func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, w wiring) (*access.Service, *orgs.Service, error) {
-	doc, err := servedContract(set)
+	held, err := permissionsServed(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: held, queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -827,7 +836,7 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 	}
 	srv, err := api.NewServer(base, api.Config{
 		Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
-		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: mcp.New(a.more.mcp.options(mcp.Options{Clock: clk, Origins: []string{a.origin}})),
+		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: a.more.mcp.endpoint(mcp.Options{Clock: clk, Origins: []string{a.origin}}),
 		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted, MaxAnonymousInFlight: a.anonymousAtOnce(),
 	})
 	if err != nil {

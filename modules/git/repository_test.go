@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -765,4 +766,20 @@ func TestARestoredRepositoryComesBackPrivateAndTheChangeIsOnTheTrail(t *testing.
 	if back, err := w.restore(t, w.a, trashed, ""); err != nil || back.Visibility != git.Private || len(w.rec.Entries()) != before+1 {
 		t.Errorf("a private repository restored: %+v %v %v", back, err, w.kinds())
 	}
+}
+
+// The default branch is one the secrets of pipelines may be used on, so another is named only with a passkey, and by no word of a provider;
+// the other changes ask for none.
+func TestAnotherDefaultBranchNeedsAPasskey(t *testing.T) {
+	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	change := func(body string, h ...string) answer {
+		return w.call(t, "PATCH", "/repositories/payments", body, append([]string{"If-Match", "*", "Idempotency-Key", key()}, h...)...)
+	}
+	expect(t, "with no passkey", change(`{"default_branch":"next"}`), 401, "code", "step_up_required")
+	expect(t, "by the word of a provider", change(`{"default_branch":"next"}`, "X-Test-Fresh", "yes", "X-Test-Provider", "yes"), 401, "code", "step_up_required", "detail~", "add one first")
+	expect(t, "it is as it was", w.call(t, "GET", "/repositories/payments", ""), 200, "default_branch", "main")
+	expect(t, "the one it has", change(`{"default_branch":"main"}`), 200)
+	expect(t, "with a passkey", change(`{"default_branch":"next"}`, "X-Test-Fresh", "yes"), 200, "default_branch", "next")
+	expect(t, "another name for it", change(`{"name":"billing"}`), 200, "name", "billing")
 }

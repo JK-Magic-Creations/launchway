@@ -44,7 +44,7 @@ type flightServer struct {
 
 // The caller "reader" holds pipelines.read only; any other token of callers holds what the contract's roles give, here with the right to run.
 var flightRoles = roles{byCaller: map[uuid.UUID][]string{
-	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.run"},
+	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.credentials", "pipelines.run"},
 	maintainer: {"pipelines.read"},
 }}
 

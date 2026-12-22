@@ -81,9 +81,11 @@ func (s stationsOrRoles) AuthorizeIn(ctx context.Context, u *work.Unit, req api.
 
 // stationWorld is two Organizations in a database, and servers of the cell on it that share a fake clock.
 type stationWorld struct {
-	t      *testing.T
-	setup  setup
-	clk    *clock.Fake
+	t     *testing.T
+	setup setup
+	clk   *clock.Fake
+	// real is the clock of a world that goes by the real time, which has no clk.
+	real   clock.Clock
 	scopes map[string]tenancy.Scope
 	mu     sync.Mutex
 	queues []*stations.Queue

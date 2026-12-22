@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 )
@@ -52,4 +53,16 @@ type Executor interface {
 	Cancel(reason string)
 	Cleanup(ctx context.Context, s Step) error
 	ForceCleanup(ctx context.Context, s Step) error
+	// EndLeft ends and removes what earlier runs of this Station's program left: every container or pod of its steps, whose workspaces are
+	// under the directory given, that no step of this process runs in. The Station calls it before it takes any work.
+	EndLeft(ctx context.Context, workspaces string) error
 }
+
+// ErrBegun is matched by an error of Run that came once the step's commands had begun: how they ended is not known, or what they made could not
+// be fetched. They may have changed something, so such a step is not one that could not run. A failure to remove the container of a step
+// that ended is no error of Run: Cleanup tries again and says so.
+var ErrBegun = errors.New("agent: the step had begun, and how it ended is not known")
+
+// ErrOutput is matched by an error of Run whose Outcome holds how the commands ended: only the copy of their output did not end well, so
+// some of it may be missing.
+var ErrOutput = errors.New("agent: some of the step's output was lost")
