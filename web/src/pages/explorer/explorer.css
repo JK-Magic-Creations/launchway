@@ -56,10 +56,6 @@
 }
 
 /* An address has no place to break but its slashes, which a browser does not break at. */
-.row-meta code {
-  overflow-wrap: anywhere;
-}
-
 /* The question before a change: the whole of what it sends, the body in a box of its own that scrolls. */
 .explorer-confirm code {
   overflow-wrap: anywhere;

@@ -1,3 +1,4 @@
+import type { LightState } from "../kit/Runway.tsx";
 import type { Flight, FlightStep } from "./reads.ts";
 
 export const flightWords: Readonly<Record<Flight["status"], string>> = {
@@ -6,6 +7,15 @@ export const flightWords: Readonly<Record<Flight["status"], string>> = {
   succeeded: "Passed",
   failed: "Failed",
   canceled: "Canceled",
+};
+
+/** The light of a Flight, beside its state in words. */
+export const flightLights: Readonly<Record<Flight["status"], LightState>> = {
+  queued: "waiting",
+  running: "running",
+  succeeded: "ok",
+  failed: "failed",
+  canceled: "skipped",
 };
 
 export const stepWords: Readonly<Record<FlightStep["status"], string>> = {
@@ -65,6 +75,12 @@ export function took(from: string | undefined, to: string | undefined): string |
     return `${m} min ${s % 60} s`;
   }
   return `${Math.floor(m / 60)} h ${m % 60} min`;
+}
+
+/** secondsOf is how long a run that ended took, from its first step to its end; null while it has not. */
+export function secondsOf(f: Flight): number | null {
+  const s = (new Date(f.finished_at ?? "").getTime() - new Date(f.started_at ?? "").getTime()) / 1000;
+  return Number.isFinite(s) && s >= 0 ? s : null;
 }
 
 /** The start of a Flight for a duration: the first step began, else it was made. */

@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -94,8 +95,8 @@ type heldServer struct {
 	q    *fakeQueue
 	git  *holds
 	keys *holds
-	// retipsRun is how many of the retips queued runRetips has run.
-	retipsRun int
+	// readsRun is how many of the jobs of each kind that were queued runReads has run.
+	readsRun map[string]int
 }
 
 func newHeldServer(t *testing.T) *heldServer { return newHeldServerWith(t, git.Config{}) }
@@ -125,7 +126,7 @@ func newHeldServerWith(t *testing.T, cfg git.Config) *heldServer {
 	}
 	events := &eventLog{}
 	h.SetSignalsForTest(events)
-	s := &heldServer{q: q, git: gate, keys: w.keyHold}
+	s := &heldServer{q: q, git: gate, keys: w.keyHold, readsRun: map[string]int{}}
 	s.pullServer = pullServer{w: w, fb: fb.fakeBrowser, h: h, repo: repo, units: worktest.Units{Module: git.Name, Recorder: rec, Checker: w.units, Clock: w.clk}, rec: rec, events: events}
 	return s
 }
@@ -223,10 +224,22 @@ func (s *heldServer) retips(t *testing.T) error {
 	return first
 }
 
-// retip runs one retip job with the payload given, and the unit it returns.
+// retip runs one retip job with the payload given, and the unit it returns; settleBranch the same of the read of a branch.
 func (s *heldServer) retip(t *testing.T, raw []byte) error {
 	t.Helper()
 	write, err := s.h.RetipPull(t.Context(), s.w.scope.Organization().ID(), raw)
+	return s.writeOf(t, write, err)
+}
+
+func (s *heldServer) settleBranch(t *testing.T, raw []byte) error {
+	t.Helper()
+	write, err := s.h.SettleBranch(t.Context(), s.w.scope.Organization().ID(), raw)
+	return s.writeOf(t, write, err)
+}
+
+// writeOf runs the unit a job that read returned, when it returned one.
+func (s *heldServer) writeOf(t *testing.T, write jobs.Record, err error) error {
+	t.Helper()
 	if err != nil || write == nil {
 		return err
 	}

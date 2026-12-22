@@ -13,6 +13,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
@@ -421,5 +422,52 @@ func TestTheTableRefusesWhatTheModuleRefuses(t *testing.T) {
 	}
 	if err := insert("settings", "https://git.example.com/acme/other.git", []byte(`{"a":1}`)); !tenancy.IsViolation(err) {
 		t.Errorf("a row with settings: %v", err)
+	}
+}
+
+// A pipeline saved before its default branch was held to what a Flight can run at opens as it was, takes every change but another such name,
+// and may be sent its own name back; a start says which character is in the way.
+func TestAPipelineSavedWithABranchNoFlightRunsAtOpensAndCanBeChanged(t *testing.T) {
+	w := newFlightWorld(t)
+	var p pipelines.Pipeline
+	saved, other, main, path, id := "fix#12", "a;b", "main", ".launchway/other.yaml", uuid.New()
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := pipelinesdb.New(u.Tx()).CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
+			OrgID: u.Organization(), ID: id, Name: "payments", NameKey: []byte("payments"), RepositoryUrl: "https://git.example.com/acme/payments.git",
+			DefaultBranch: saved, DefinitionPath: ".launchway/pipeline.yaml", Settings: []byte("{}"), PoolID: &w.pool,
+		})
+		if err != nil {
+			return err
+		}
+		return u.Record(ctx, entry.Entry{Kind: pipelines.KindChanged, Target: entry.Ref{Kind: pipelines.TargetPipeline, ID: id}, Facts: map[string]any{"field": "default_branch"}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	change := func(c pipelines.Change) error {
+		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+			found, err := w.records.Find(ctx, u, "payments")
+			if err != nil {
+				return err
+			}
+			p, err = w.records.Update(ctx, u, found.ID, found.Version, c)
+			return err
+		})
+	}
+	if err := change(pipelines.Change{DefinitionPath: &path, DefaultBranch: &saved}); err != nil || p.DefaultBranch != saved || p.DefinitionPath != path {
+		t.Fatalf("a change of the path with the name it has: %+v, %v", p, err)
+	}
+	err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, serr := w.flights.Start(ctx, u, "payments", "")
+		return serr
+	})
+	var refusal *pipelines.Refusal
+	if !errors.As(err, &refusal) || !errors.Is(err, pipelines.ErrInvalid) || !strings.Contains(refusal.Detail, `holds "#"`) {
+		t.Errorf("a start at the saved branch: %v", err)
+	}
+	if err := change(pipelines.Change{DefaultBranch: &other}); !errors.Is(err, pipelines.ErrInvalid) {
+		t.Errorf("another name no Flight runs at: %v", err)
+	}
+	if err := change(pipelines.Change{DefaultBranch: &main}); err != nil || p.DefaultBranch != main {
+		t.Errorf("a name a Flight runs at: %+v, %v", p, err)
 	}
 }

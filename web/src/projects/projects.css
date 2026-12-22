@@ -48,6 +48,7 @@
 
 .group-head h2 {
   font-size: var(--fs-lead);
+  line-height: 1.5;
 }
 
 .group-head small,
@@ -63,8 +64,7 @@
 .project-list {
   margin: 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   list-style: none;
 }
@@ -239,10 +239,6 @@ a.row:hover .project-name .icon {
   font-size: var(--fs-small);
 }
 
-.empty-line {
-  margin: 0;
-  color: var(--ink-3);
-}
 @media (max-width: 40rem) {
   .title-block {
     align-items: flex-start;

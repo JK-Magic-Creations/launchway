@@ -11,7 +11,7 @@
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Learn",
@@ -22,23 +22,23 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Learn",
         "kind": "page",
-        "box": [284, 92, 1120, 348],
+        "box": [284, 84, 1120, 388],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 264],
+        "box": [284, 180, 1120, 288],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,7 +49,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [284, 176, 1120, 264],
+        "box": [284, 180, 1120, 288],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,29 +60,29 @@
       {
         "id": "card:Next lesson",
         "kind": "card",
-        "box": [284, 176, 740, 216],
+        "box": [284, 180, 740, 240],
         "cols": "1-8",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "card:Your progress",
         "kind": "card",
-        "box": [1040, 176, 364, 104],
+        "box": [1040, 180, 364, 92],
         "cols": "9-12",
         "weight": "quiet",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-3 on bg",
-        "contrast": 5.6
+        "size": "19px",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "cell",
         "kind": "cell",
-        "box": [284, 408, 1120, 32],
+        "box": [284, 436, 1120, 36],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -93,7 +93,7 @@
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [284, 440, 1120, 848],
+        "box": [284, 472, 1120, 928],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -104,79 +104,79 @@
       {
         "id": "card:Done",
         "kind": "card",
-        "box": [284, 440, 364, 256],
+        "box": [284, 472, 364, 276],
         "cols": "1-4",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #2",
         "kind": "card",
-        "box": [664, 440, 364, 280],
+        "box": [664, 472, 364, 296],
         "cols": "5-8",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #3",
         "kind": "card",
-        "box": [1040, 440, 364, 280],
+        "box": [1040, 472, 364, 296],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #4",
         "kind": "card",
-        "box": [284, 736, 364, 256],
+        "box": [284, 784, 364, 276],
         "cols": "1-4",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #5",
         "kind": "card",
-        "box": [664, 736, 364, 280],
+        "box": [664, 784, 364, 296],
         "cols": "5-8",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:To do",
         "kind": "card",
-        "box": [1040, 736, 364, 260],
+        "box": [1040, 784, 364, 300],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #6",
         "kind": "card",
-        "box": [284, 1028, 364, 260],
+        "box": [284, 1100, 364, 300],
         "cols": "1-4",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -186,13 +186,13 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Learn",
@@ -203,23 +203,23 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Learn",
         "kind": "page",
-        "box": [16, 76, 360, 532],
+        "box": [16, 76, 360, 608],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 184, 360, 424],
+        "box": [16, 200, 360, 484],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [16, 184, 360, 424],
+        "box": [16, 200, 360, 484],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -241,29 +241,29 @@
       {
         "id": "card:Next lesson",
         "kind": "card",
-        "box": [16, 184, 360, 256],
+        "box": [16, 200, 360, 328],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "card:Your progress",
         "kind": "card",
-        "box": [16, 456, 360, 104],
+        "box": [16, 544, 360, 92],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-3 on bg",
-        "contrast": 5.6
+        "size": "19px",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "cell",
         "kind": "cell",
-        "box": [16, 576, 360, 32],
+        "box": [16, 648, 360, 36],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -274,7 +274,7 @@
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [16, 608, 360, 1984],
+        "box": [16, 684, 360, 2180],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -285,79 +285,79 @@
       {
         "id": "card:Done",
         "kind": "card",
-        "box": [16, 608, 360, 256],
+        "box": [16, 684, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #2",
         "kind": "card",
-        "box": [16, 884, 360, 280],
+        "box": [16, 1000, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #3",
         "kind": "card",
-        "box": [16, 1176, 360, 280],
+        "box": [16, 1312, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #4",
         "kind": "card",
-        "box": [16, 1472, 360, 256],
+        "box": [16, 1624, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #5",
         "kind": "card",
-        "box": [16, 1744, 360, 280],
+        "box": [16, 1940, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:To do",
         "kind": "card",
-        "box": [16, 2040, 360, 260],
+        "box": [16, 2252, 360, 300],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Done #6",
         "kind": "card",
-        "box": [16, 2316, 360, 280],
+        "box": [16, 2568, 360, 300],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -373,7 +373,7 @@
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Learn",
@@ -384,23 +384,23 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Learn",
         "kind": "page",
-        "box": [284, 92, 1120, 348],
+        "box": [284, 84, 1120, 388],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 264],
+        "box": [284, 180, 1120, 288],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -411,7 +411,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [284, 176, 1120, 264],
+        "box": [284, 180, 1120, 288],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -422,29 +422,29 @@
       {
         "id": "card:Next lesson",
         "kind": "card",
-        "box": [284, 176, 740, 216],
+        "box": [284, 180, 740, 240],
         "cols": "1-8",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "card:Your progress",
         "kind": "card",
-        "box": [1040, 176, 364, 104],
+        "box": [1040, 180, 364, 92],
         "cols": "9-12",
         "weight": "quiet",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-3 on bg",
-        "contrast": 6.4
+        "size": "19px",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "cell",
         "kind": "cell",
-        "box": [284, 408, 1120, 32],
+        "box": [284, 436, 1120, 36],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -455,7 +455,7 @@
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [284, 440, 1120, 848],
+        "box": [284, 472, 1120, 928],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -466,79 +466,79 @@
       {
         "id": "card:Done",
         "kind": "card",
-        "box": [284, 440, 364, 256],
+        "box": [284, 472, 364, 276],
         "cols": "1-4",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #2",
         "kind": "card",
-        "box": [664, 440, 364, 280],
+        "box": [664, 472, 364, 296],
         "cols": "5-8",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #3",
         "kind": "card",
-        "box": [1040, 440, 364, 280],
+        "box": [1040, 472, 364, 296],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #4",
         "kind": "card",
-        "box": [284, 736, 364, 256],
+        "box": [284, 784, 364, 276],
         "cols": "1-4",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #5",
         "kind": "card",
-        "box": [664, 736, 364, 280],
+        "box": [664, 784, 364, 296],
         "cols": "5-8",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:To do",
         "kind": "card",
-        "box": [1040, 736, 364, 260],
+        "box": [1040, 784, 364, 300],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #6",
         "kind": "card",
-        "box": [284, 1028, 364, 260],
+        "box": [284, 1100, 364, 300],
         "cols": "1-4",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   },
@@ -548,13 +548,13 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Learn",
@@ -565,23 +565,23 @@
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Learn",
         "kind": "page",
-        "box": [16, 76, 360, 532],
+        "box": [16, 76, 360, 608],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 184, 360, 424],
+        "box": [16, 200, 360, 484],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -592,7 +592,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [16, 184, 360, 424],
+        "box": [16, 200, 360, 484],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -603,29 +603,29 @@
       {
         "id": "card:Next lesson",
         "kind": "card",
-        "box": [16, 184, 360, 256],
+        "box": [16, 200, 360, 328],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
-        "size": "fs-small",
+        "size": "26px",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "card:Your progress",
         "kind": "card",
-        "box": [16, 456, 360, 104],
+        "box": [16, 544, 360, 92],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-3 on bg",
-        "contrast": 6.4
+        "size": "19px",
+        "ink": "ink on bg",
+        "contrast": 16.1
       },
       {
         "id": "cell",
         "kind": "cell",
-        "box": [16, 576, 360, 32],
+        "box": [16, 648, 360, 36],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -636,7 +636,7 @@
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [16, 608, 360, 1984],
+        "box": [16, 684, 360, 2180],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -647,79 +647,79 @@
       {
         "id": "card:Done",
         "kind": "card",
-        "box": [16, 608, 360, 256],
+        "box": [16, 684, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #2",
         "kind": "card",
-        "box": [16, 884, 360, 280],
+        "box": [16, 1000, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #3",
         "kind": "card",
-        "box": [16, 1176, 360, 280],
+        "box": [16, 1312, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #4",
         "kind": "card",
-        "box": [16, 1472, 360, 256],
+        "box": [16, 1624, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #5",
         "kind": "card",
-        "box": [16, 1744, 360, 280],
+        "box": [16, 1940, 360, 296],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:To do",
         "kind": "card",
-        "box": [16, 2040, 360, 260],
+        "box": [16, 2252, 360, 300],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Done #6",
         "kind": "card",
-        "box": [16, 2316, 360, 280],
+        "box": [16, 2568, 360, 300],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   }

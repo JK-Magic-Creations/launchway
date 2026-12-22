@@ -7,6 +7,7 @@ import type { Tone } from "../kit/RowList.tsx";
 import type { Portfolio } from "./model.ts";
 import type { Result } from "./rollup.ts";
 import { usePortfolio } from "./usePortfolio.ts";
+import "./projects.css";
 
 const marks: readonly Tone[] = ["info", "ok", "warn", "bad", "neutral"];
 

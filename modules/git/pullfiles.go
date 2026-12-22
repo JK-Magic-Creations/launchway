@@ -71,7 +71,7 @@ type pullOwners struct {
 }
 
 // ownersOf reads the owners file at the base commit and resolves the changed files against it. A file that is not there is a repository
-// with no owners; a file that cannot be read (the storage is busy, or the file is too large, not text or not a plain file) is an
+// with no owners; a file that cannot be read (the commit or the repository is not there, the storage is busy, or the file is too large, not text or not a plain file) is an
 // answer that is not complete, and so are a list of files that was cut and a file whose patterns are too much work for the files changed. The
 // only error is the end of the context.
 func ownersOf(ctx context.Context, b Browser, c gitview.Caller, base string, files []gitview.FileChange, cut bool) (pullOwners, error) {
@@ -104,7 +104,7 @@ func ownersOf(ctx context.Context, b Browser, c gitview.Caller, base string, fil
 func readOwnersFile(ctx context.Context, b Browser, c gitview.Caller, commit string) (text string, found bool, reason string) {
 	blob, err := b.Blob(ctx, c, commit, owners.File)
 	switch {
-	case errors.Is(err, gitview.ErrNotFound):
+	case errors.Is(err, gitview.ErrNoPath):
 		return "", false, ""
 	case err != nil:
 		return "", false, "the owners file could not be read"

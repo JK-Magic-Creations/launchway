@@ -5,6 +5,7 @@ import { type Choice, SelectField } from "../kit/SelectField.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import type { OptionValue, Step } from "./definition.ts";
 import { type OptionField, schemas } from "./schema.ts";
+import "./editor.surface.css";
 
 function Field({
   field,

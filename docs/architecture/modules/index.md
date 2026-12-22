@@ -178,7 +178,7 @@ A module's bookkeeping is declared in its manifest, in its own schema, with a re
 | A declaration of bookkeeping that names no walled table, or one twice | The server does not start | `work.ErrBookkeeping` | `TestTheCheckerKnowsTheWalledTablesAndRefusesBadBookkeeping` |
 | A write that got past the end check (after it, or with it skipped) | The database refuses the `COMMIT`; the transaction rolls back | `work.ErrUnrecorded` (`*UnrecordedError`, through `work.AtCommit`; SQLSTATE `LWU01`) | `TestAWriteThatGetsPastTheEndCheckDoesNotCommit`, `TestTheDatabaseRefusesTheCommitOfAnUnrecordedWrite` |
 | A table behind the wall or a partition whose triggers or policies differ from what `kernel.wall` gives it; a trigger anywhere the kernel did not make, or one turned off; a function of the check with another body, `search_path`, owner or form; a trigger or function of the migrations the database has applied that is missing | The server does not start, and names what differs; the migration check refuses the migration that made it. A trigger that only a removing migration not yet applied adds may be missing | `work.ErrNotMarked` (`*work.NotMarkedError`); rule `wall-mark` | `TestTheCheckerRefusesATableBehindTheWallWithoutItsMark`, `TestTheCheckerRefusesWhatIsNotTheKernelsInEveryState`, `TestTheCheckerStartsInTheContractedStateAndOnlyThen`, the fixtures of `wall-mark` |
-| A queue or API server with no end check | Refused at construction | `operate.ErrNoUnits`, `api.ErrConfig` | `TestTheServerRefusesAConfigItCannotServe` |
+| A queue or API server with no end check | Refused at construction | `operate.ErrNoUnits`, `api.ErrConfig` | `TestTheConfigIsRefusedWhenItLacksWhatTheServerCannotWorkWithout` |
 
 ## Limits
 

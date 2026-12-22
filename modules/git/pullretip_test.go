@@ -15,8 +15,9 @@ func TestAJobWhosePayloadIsNotOneFailsAtOnce(t *testing.T) {
 	ctx := t.Context()
 	org := w.scope.Organization().ID()
 	for name, run := range map[string]func([]byte) error{
-		"retip": func(p []byte) error { _, err := w.h.RetipPull(ctx, org, p); return err },
-		"read":  func(p []byte) error { _, err := w.h.ReadPulls(ctx, org, p); return err },
+		"retip":  func(p []byte) error { _, err := w.h.RetipPull(ctx, org, p); return err },
+		"read":   func(p []byte) error { _, err := w.h.ReadPulls(ctx, org, p); return err },
+		"branch": func(p []byte) error { _, err := w.h.SettleBranch(ctx, org, p); return err },
 		"purge": func(p []byte) error {
 			var err error
 			w.do(t, func(ctx context.Context, u *work.Unit) error { err = w.h.PurgeStep(ctx, u, p); return nil })
@@ -31,5 +32,10 @@ func TestAJobWhosePayloadIsNotOneFailsAtOnce(t *testing.T) {
 	}
 	if _, err := w.h.RetipPull(ctx, org, []byte(`{"repository":"`+uuid.NewString()+`","pull_request":"nobody"}`)); err == nil {
 		t.Error("a retip that names no pull request: no error")
+	}
+	for _, rest := range []string{`"branch":"","push_order":1`, `"branch":"topic","push_order":0`} {
+		if _, err := w.h.SettleBranch(ctx, org, []byte(`{"repository":"`+uuid.NewString()+`",`+rest+`}`)); err == nil {
+			t.Errorf("a read of a branch that names no branch or no push (%s): no error", rest)
+		}
 	}
 }

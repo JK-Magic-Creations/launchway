@@ -417,8 +417,8 @@ func refOf(f []string, prefix string, q gitview.RefQuery) gitview.Ref {
 // count sets how far each branch is ahead of and behind the base, up to the bound of the read and within its time budget.
 func (r reader) count(ctx context.Context, refs []gitview.Ref, q gitview.RefQuery) {
 	base := q.Base
-	if base == "" {
-		base = q.Default
+	if base == "" && q.Default != "" {
+		base = headBranch + q.Default // the full name: a branch may be named "@", or as a commit id is
 	}
 	if base == "" {
 		return

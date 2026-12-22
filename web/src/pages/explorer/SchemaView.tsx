@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { type Reference, refName, type Schema } from "./reference.ts";
+import "./explorer.css";
 
 /** How deep the explorer draws nested schemas before it says there is more. */
 const deepest = 8;

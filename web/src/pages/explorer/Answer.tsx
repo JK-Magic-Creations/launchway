@@ -4,6 +4,7 @@ import { ApiError } from "../../api/http.ts";
 import { FocusHere } from "../../kit/FocusHere.tsx";
 import type { Operation } from "./reference.ts";
 import type { Outcome } from "./tryIt.ts";
+import "./explorer.css";
 
 /** The most characters of an answer the page draws; a longer answer is offered whole as a download. */
 const shownLimit = 65_536;

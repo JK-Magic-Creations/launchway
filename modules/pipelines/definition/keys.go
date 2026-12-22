@@ -234,7 +234,7 @@ func onObject() object {
 
 func pushObject() object {
 	return object{id: "push", title: "on.push", keys: []keySpec{
-		{name: "branches", doc: "Patterns of the branches that start a Flight.", shape: patternList(), example: "[main, \"release/**\"]"},
+		{name: "branches", doc: "Patterns of the branches that start a Flight: * stays within one part of the name, ** goes across slashes.", shape: patternList(), example: "[main, \"release/**\"]"},
 		{name: "tags", doc: "Patterns of the tags that start a Flight.", shape: patternList(), example: "[\"v*\"]"},
 		{name: "paths", doc: "Start only if a changed file matches. Not with paths_ignore.", shape: patternList(), example: "[\"src/**\"]"},
 		{name: "paths_ignore", doc: "Do not start if every changed file matches. Not with paths.", shape: patternList(), example: "[\"docs/**\"]"},

@@ -519,7 +519,7 @@ func TestNothingHostileReachesGit(t *testing.T) {
 	hs := newHistory(t)
 	hs.standard()
 	before := len(hs.h.runner.processes())
-	bad := []string{"--upload-pack=x", "-n1", "a..b", "main@{1}", "main^", "main~1", "HEAD:README.md", "ma*", "a b", "", "/etc/passwd", "main\n", "a\\b", "refs//x"}
+	bad := []string{"--upload-pack=x", "-n1", "a..b", "main@{1}", "@", "@{-1}", "@{upstream}", "refs/heads/main@{1}", "main^", "main~1", "HEAD:README.md", "ma*", "a b", "", "/etc/passwd", "main\n", "a\\b", "refs//x"}
 	for _, rev := range bad {
 		if _, err := hs.h.srv.Commit(t.Context(), hs.caller, rev, ""); !errors.Is(err, gitview.ErrInvalid) {
 			t.Errorf("commit %q: %v, want ErrInvalid", rev, err)
@@ -547,6 +547,54 @@ func TestNothingHostileReachesGit(t *testing.T) {
 	}
 	if got := len(hs.h.runner.processes()); got != before {
 		t.Errorf("%d Git processes ran for input that is refused", got-before)
+	}
+}
+
+// A branch whose name holds an @ or braces, or is as long as a name may be, is read as the branch it is: by its commits, and compared.
+func TestABranchWithAnAtOrBracesInItsNameIsRead(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
+	names := []string{"fix@home", "@", "{curly}", "a{b", strings.Repeat("b", 200)}
+	tips := map[string]string{}
+	for i, name := range names {
+		hs.git("checkout", "--quiet", "--detach", "main")
+		tips[name] = hs.commit("on "+name, map[string]string{"n.txt": strconv.Itoa(i)})
+		hs.git("update-ref", "refs/heads/"+name, tips[name])
+	}
+	hs.push()
+	for _, name := range names {
+		rev := "refs/heads/" + name
+		page, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: rev, Limit: 1})
+		if err != nil || page.Tip != tips[name] {
+			t.Errorf("%q is read at %q, want %q: %v", name, page.Tip, tips[name], err)
+		}
+		got, err := hs.h.srv.Compare(t.Context(), hs.caller, gitview.CompareQuery{Base: "refs/heads/main", Head: rev})
+		if err != nil || got.Head != tips[name] || got.Ahead != 1 {
+			t.Errorf("the comparison with %q: head %q, %d ahead, %v", name, got.Head, got.Ahead, err)
+		}
+	}
+}
+
+// A file that is not in a commit is told from a commit and from a repository that are not there: only the first says there is no such file.
+func TestAMissingPathIsToldFromAMissingCommitAndAMissingRepository(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
+	gone := hs.caller
+	gone.Repository = uuid.New()
+	for name, c := range map[string]struct {
+		caller gitview.Caller
+		rev    string
+		noPath bool
+	}{
+		"a path":       {hs.caller, "main", true},
+		"a commit":     {hs.caller, strings.Repeat("d", 40), false},
+		"a branch":     {hs.caller, "nothing", false},
+		"a repository": {gone, "main", false},
+	} {
+		_, err := hs.h.srv.Blob(t.Context(), c.caller, c.rev, "CODEOWNERS")
+		if !errors.Is(err, gitview.ErrNotFound) || errors.Is(err, gitview.ErrNoPath) != c.noPath {
+			t.Errorf("%s that is not there: %v", name, err)
+		}
 	}
 }
 

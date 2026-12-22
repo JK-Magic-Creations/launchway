@@ -369,6 +369,35 @@ func TestLocksHeldListsWhatTheTransactionTouchedAndNothingElse(t *testing.T) {
 	}
 }
 
+// StatementsThatWrote counts statements and not rows: rows written one by one count each, a statement that writes them all counts once, and what
+// an earlier transaction wrote does not count.
+func TestStatementsThatWroteCountsStatementsAndNotRows(t *testing.T) {
+	cell, _ := NewCellAt(t, SourceOf(example.Name, example.Migrations()))
+	scope := NewOrganization(t, cell, "statements")
+	org := scope.Organization().ID()
+	if err := InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		for range 3 {
+			if _, err := notesdb.New(tx).AddNote(ctx, notesdb.AddNoteParams{OrgID: org, ID: newV7(t), Body: "x"}); err != nil {
+				return err
+			}
+		}
+		if got := StatementsThatWrote(ctx, t, tx, "example", "notes"); got != 3 {
+			t.Errorf("three notes written one by one: %d statements", got)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		if got := StatementsThatWrote(ctx, t, tx, "example", "notes"); got != 0 {
+			t.Errorf("a transaction that wrote nothing: %d statements", got)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // ScopeOf finds an Organization that was made before, and says so when there is none; SweepBatches runs no more than it is given and says
 // whether the Organization is gone.
 func TestAnOrganizationIsFoundByItsIDAndSweptABatchAtATime(t *testing.T) {

@@ -961,13 +961,13 @@ func TestJudgeOwnerViewShowsEverythingAHostileChangeDid(t *testing.T) {
 // The own run may write to the gate tools when nothing isolates it; the judge looks again afterwards.
 func TestJudgeChecksTheToolsAgainAfterTheChangesOwnRun(t *testing.T) {
 	repo := judgeRepoWithComparison(t)
-	home, err := os.UserHomeDir()
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The gate cannot tell which judge it runs under, so it writes to the tools of every judge state under the home. The judge of this
+	// test therefore has a home of its own: under the user's home the glob reached the tools of every other judge running at the time
+	// (the other tests of this package, the runs of other checkouts) and made them refuse with "a gate tool changed while the gates ran".
+	home := t.TempDir()
 	script := "case \"$PWD\" in */own) for d in " + home + "/.cache/launchway-judge/state.*/tools/bin; do echo 'exit 0' > \"$d/checker\"; done ;; esac\n"
 	change(t, repo, map[string]string{"docs/note.md": "x\n", "app-check.sh": script})
-	r := judgeMain(t, repo, "JUDGE_SANDBOX=none")
+	r := judgeMain(t, repo, "JUDGE_SANDBOX=none", "HOME="+home)
 	if r.code != 1 || !strings.Contains(r.output, "a gate tool changed while the change's own gates ran") {
 		t.Fatalf("exit %d, want 1 naming the tools:\n%s", r.code, r.output)
 	}
