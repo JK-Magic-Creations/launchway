@@ -19,8 +19,16 @@ type gitStub struct{}
 func (gitStub) Manifest() module.Manifest {
 	return module.Manifest{
 		Name: "git", Explain: "Stands for the Git module in the tests of the pipelines module.",
-		Contract: []byte("tags:\n  - name: gitstub\n    description: Stands for the Git module in the tests of the pipelines module.\n"),
-		Signals:  []module.SignalKind{{Kind: pipelines.SignalRefUpdated, Explain: "A push moved a ref."}, {Kind: pipelines.SignalRemoved, Explain: "A repository was removed."}},
+		Contract: []byte(`tags:
+  - name: gitstub
+    description: Stands for the Git module in the tests of the pipelines module.
+x-launchway-permissions:
+  git.read:
+    description: Lets a member see the Organization's repositories.
+    held: organization
+    roles: [viewer, developer, maintainer, owner]
+`),
+		Signals: []module.SignalKind{{Kind: pipelines.SignalRefUpdated, Explain: "A push moved a ref."}, {Kind: pipelines.SignalRemoved, Explain: "A repository was removed."}},
 		Lookups: []module.LookupKind{
 			{Kind: pipelines.LookupRepository, Explain: "Whether an id names a repository."},
 			{Kind: pipelines.LookupCommitOnRef, Explain: "Whether a ref holds a commit."},
