@@ -321,3 +321,39 @@ func TestTheErasureDoorServesOnlyTheOrganizationBeingDeleted(t *testing.T) {
 		t.Fatal("an erasure names its Organization")
 	}
 }
+
+// overtaken is a participant that, while the first sweep asks it to erase, lets a second sweep run the deletion to its end.
+type overtaken struct {
+	other func() (SweepResult, error)
+}
+
+func (*overtaken) Name() string                        { return "overtaken" }
+func (*overtaken) Refuse(context.Context, Scope) error { return nil }
+
+func (p *overtaken) Erase(context.Context, *Erasure) (bool, error) {
+	other := p.other
+	p.other = nil
+	if other == nil {
+		return true, nil
+	}
+	res, err := other()
+	if err == nil && !res.Done {
+		err = errHeld
+	}
+	return true, err
+}
+
+// Two sweeps of one Organization at once both end without an error: the one that is overtaken reads that the deletion is done.
+func TestASweepOvertakenByAnotherSaysDone(t *testing.T) {
+	p := &overtaken{}
+	w := worldWith(t, p)
+	seedWidgets(t, w.a, 3)
+	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
+		t.Fatal(err)
+	}
+	p.other = func() (SweepResult, error) { return w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{}) }
+	res, err := w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{})
+	if err != nil || !res.Done {
+		t.Errorf("the overtaken sweep: %+v, %v", res, err)
+	}
+}

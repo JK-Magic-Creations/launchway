@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { acceptInvitation } from "../../access/ceremony.ts";
 import { Failure, type Wording } from "../../access/Failure.tsx";
 import { memberSession } from "../../access/memberSession.ts";
@@ -15,6 +15,7 @@ import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
 import { passkeysAvailable } from "../../webauthn/passkeys.ts";
 import { acceptWording, invitationOfLink } from "../invitation.ts";
+import { ShowLink } from "../ShowLink.tsx";
 import { keepSlug, slugError } from "../slug.ts";
 import { organizationAddress, StatePill } from "./Organizations.tsx";
 
@@ -128,20 +129,12 @@ export function CreateForm({ onCreated }: { readonly onCreated: (created: Create
   );
 }
 
-/** BecomeOwner accepts the first Owner's invitation in this browser, for an operator who is also the Organization's Owner: a
- * second passkey, of a person, apart from the operator's own, and a session of its own. It uses up the only invitation, and no
- * operation invites anyone else yet, so it is asked for on purpose, after saying so. Then it opens the Organization. */
-function BecomeOwner({ invitation, slug }: { readonly invitation: string; readonly slug: string }) {
-  const [asking, setAsking] = useState(false);
+/** AcceptNow accepts the first Owner's invitation in this browser, for an operator who is also the Organization's Owner: a second
+ * passkey, of a person, apart from the operator's own, and a session of its own. Then it opens the members, where they invite others. */
+function AcceptNow({ invitation, slug }: { readonly invitation: string; readonly slug: string }) {
   const ceremony = useCeremony();
   const person = memberSession.useSession();
   const [notKept, setNotKept] = useState(false);
-  const question = useRef<HTMLFieldSetElement>(null);
-  useEffect(() => {
-    if (asking) {
-      question.current?.focus();
-    }
-  }, [asking]);
   const accept = () =>
     void ceremony.run(async (step, signal) => {
       setNotKept(false);
@@ -158,37 +151,20 @@ function BecomeOwner({ invitation, slug }: { readonly invitation: string; readon
   if (!passkeysAvailable()) {
     return null;
   }
-  if (!asking) {
-    return (
-      <p className="muted">
-        Are you its Owner yourself?{" "}
-        <Button kind="quiet" onClick={() => setAsking(true)}>
-          Become its Owner yourself
-        </Button>
-      </p>
-    );
-  }
   return (
-    <fieldset className="confirm" ref={question} tabIndex={-1}>
-      <legend>Become its Owner yourself?</legend>
-      <ul>
-        <li>
-          You become its Owner, with a second passkey registered here for you as a person. Your operator passkey stays
-          apart.
-        </li>
-        <li>The invitation is used: the link stops working, for anyone you gave it to as well.</li>
-        <li>
-          Nobody else can join it until its Owners can invite members, which this installation does not offer yet.
-        </li>
-        {person.state === "signed-in" ? (
-          <li>You are signed in to an Organization in this browser: that session ends.</li>
-        ) : null}
-      </ul>
+    <div className="choice">
+      <h3>Or be its Owner yourself</h3>
+      <p>
+        You register a second passkey here, for you as a person; your operator passkey stays apart. The link is used up,
+        and you invite the others from the Organization's members.
+        {person.state === "signed-in"
+          ? " You are signed in to an Organization in this browser: that session ends."
+          : null}
+      </p>
       <div className="actions">
-        <Button kind="danger" onClick={accept} busy={ceremony.step !== null}>
-          Use the invitation myself
+        <Button onClick={accept} busy={ceremony.step !== null}>
+          Accept it now
         </Button>
-        <Button onClick={() => setAsking(false)}>Keep it for someone else</Button>
       </div>
       <CeremonyProgress step={ceremony.step} done={null} />
       {ceremony.stopped === null ? null : (
@@ -206,7 +182,7 @@ function BecomeOwner({ invitation, slug }: { readonly invitation: string; readon
           </p>
         </div>
       ) : null}
-    </fieldset>
+    </div>
   );
 }
 
@@ -222,17 +198,6 @@ function GiveLink({
   readonly shown: boolean;
   readonly onShown: () => void;
 }) {
-  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
-  const linkId = useId();
-  const copy = () => {
-    // A browser that gives the page no clipboard, as on an address that is not secure, is a copy that failed.
-    Promise.resolve()
-      .then(() => navigator.clipboard.writeText(invitation.link))
-      .then(
-        () => setCopied("yes"),
-        () => setCopied("no"),
-      );
-  };
   return (
     <div className="choice">
       <h3>Give the link to its Owner</h3>
@@ -242,27 +207,10 @@ function GiveLink({
         until <Time at={invitation.expires_at} />.
       </p>
       {shown ? (
-        <>
-          <p id={linkId} className="command">
-            <code>{invitation.link}</code>
-          </p>
-          <div className="actions">
-            <Button kind="primary" onClick={copy}>
-              Copy the link
-            </Button>
-            <p className="muted" role="status">
-              {copied === "yes"
-                ? "Copied. Clear it from the clipboard once it is sent."
-                : copied === "no"
-                  ? "Not copied: select the link and copy it."
-                  : ""}
-            </p>
-          </div>
-          <p className="muted">
-            It is not shown again once you leave this page. If it is lost, or reaches anyone else, issue a new one on
-            the Organization's page: the earlier link stops working.
-          </p>
-        </>
+        <ShowLink link={invitation.link}>
+          It is not shown again once you leave this page. If it is lost, or reaches anyone else, issue a new one on the
+          Organization's page: the earlier link stops working.
+        </ShowLink>
       ) : (
         <div className="actions">
           <Button kind="primary" onClick={onShown}>
@@ -274,15 +222,15 @@ function GiveLink({
   );
 }
 
-/** Invitation hands an Organization to its first Owner: the link, for the person who will be, first; becoming its Owner in this
- * browser second, asked for on purpose, and gone once the link was shown, since it would void a link given away. */
+/** Invitation hands an Organization to its first Owner: the link, for the person who will be, first; accepting it in this
+ * browser second, and gone once the link was shown, since it would void a link given away. */
 export function Invitation({ invitation, slug }: { readonly invitation: InvitationLink; readonly slug: string }) {
   const [shown, setShown] = useState(false);
   const secret = invitationOfLink(invitation.link);
   return (
     <div className="choices">
       <GiveLink invitation={invitation} slug={slug} shown={shown} onShown={() => setShown(true)} />
-      {secret === null || shown ? null : <BecomeOwner invitation={secret} slug={slug} />}
+      {secret === null || shown ? null : <AcceptNow invitation={secret} slug={slug} />}
     </div>
   );
 }

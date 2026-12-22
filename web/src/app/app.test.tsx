@@ -134,6 +134,7 @@ describe("the registry", () => {
       "/repositories",
       "/repositories/:repository",
       "/pipelines",
+      "/new-pipeline",
       "/pipelines/:pipeline",
       "/pipelines/:pipeline/runs/:number",
       "/learn",

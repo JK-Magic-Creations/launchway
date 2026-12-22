@@ -25,12 +25,10 @@ const RepositoryLoaded = lazy(() =>
   import("../repositories/ServerRepository.tsx").then((m) => ({ default: m.ServerRepository })),
 );
 const PipelineLoaded = lazy(() => import("../pipelines/ServerPages.tsx").then((m) => ({ default: m.ServerPipeline })));
+const NewPipelineLoaded = lazy(() => import("../pipelines/ServerPages.tsx").then((m) => ({ default: m.NewPipeline })));
 const RunLoaded = lazy(() => import("../pipelines/ServerPages.tsx").then((m) => ({ default: m.ServerRun })));
-// The sample pages of a pipeline and of a run are loaded the same way, so that nothing they share with the real pages (the runway's drawing,
+// The sample page of a run is loaded the same way, so that nothing they share with the real pages (the runway's drawing,
 // the file reader) is held by the first screen's script through the sample pages' import.
-const SamplePipelineLoaded = /* @__PURE__ */ lazy(() =>
-  import("../pipelines/PipelinePage.tsx").then((m) => ({ default: m.PipelinePage })),
-);
 const SampleRunLoaded = /* @__PURE__ */ lazy(() =>
   import("../pipelines/RunPage.tsx").then((m) => ({ default: m.RunPage })),
 );
@@ -153,10 +151,10 @@ export function LazyRun() {
   );
 }
 
-export function LazySamplePipeline() {
+export function LazyNewPipeline() {
   return (
     <Wait>
-      <SamplePipelineLoaded />
+      <NewPipelineLoaded />
     </Wait>
   );
 }

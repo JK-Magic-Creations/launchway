@@ -446,7 +446,11 @@ func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBod
 		}
 		return PullBody{}, err
 	}
-	return h.insertPull(ctx, call, repo, rd, id, sealed, floor)
+	made, err := h.insertPull(ctx, call, repo, rd, id, sealed, floor)
+	if err != nil {
+		return PullBody{}, pullProblem(err)
+	}
+	return made, nil
 }
 
 // pushFloor is the number of the last push of the Organization that was recorded: what a pull request that is made or reopened from a read
@@ -456,13 +460,13 @@ func pushFloor(ctx context.Context, u *work.Unit) (int64, error) {
 }
 
 // insertPull writes a pull request, its first revision and its entry at the commits that were read, and queues the read of the tips again. It
-// does database work only, under the lock of the repository.
+// does database work only, under the lock of the repository. A refusal is an error of the pulls package, and the unit can go on after it.
 func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Repository, rd branchRead, id uuid.UUID, sealed module.Sealed, floor int64) (PullBody, error) {
 	u, p := call.Unit, call.Principal
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	n, cmp := rd.n, rd.cmp
 	if num, qerr := q.OpenPullBetween(ctx, gitdb.OpenPullBetweenParams{OrgID: org, RepositoryID: repo.ID, SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch}); qerr == nil {
-		return PullBody{}, pullProblem(pulls.Refuse("pull request #%d is already open between %s and %s", num, n.SourceBranch, n.TargetBranch))
+		return PullBody{}, pulls.Refuse("pull request #%d is already open between %s and %s", num, n.SourceBranch, n.TargetBranch)
 	} else if !tenancy.IsNoRows(qerr) {
 		return PullBody{}, qerr
 	}
@@ -481,9 +485,9 @@ func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Reposi
 		SourceBranch: n.SourceBranch, TargetBranch: n.TargetBranch, Head: cmp.Head, Base: cmp.Base, MergeBase: cmp.MergeBase,
 		AuthorActorKind: string(p.Kind), AuthorPrincipal: p.ID, AuthorOnBehalfOf: behalf, PushFloor: floor, Now: now,
 	})
-	if tenancy.IsDuplicate(err) {
+	if tenancy.IsNoRows(err) {
 		// Two opens at once: the index of live pull requests between two branches let one in.
-		return PullBody{}, pullProblem(pulls.Refuse("a pull request is already open between %s and %s", n.SourceBranch, n.TargetBranch))
+		return PullBody{}, pulls.Refuse("a pull request is already open between %s and %s", n.SourceBranch, n.TargetBranch)
 	}
 	if err != nil {
 		return PullBody{}, err

@@ -180,6 +180,8 @@ type Pool struct {
 	ID        uuid.UUID `json:"id"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
+	// CreatedBy is the member who made it, nil when that was not recorded.
+	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
 }
 
 // CreatePool makes a pool of the Organization's Stations, recorded in its ledger in the transaction given.
@@ -202,14 +204,14 @@ func (s *Service) CreatePool(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 			return Pool{}, ErrPoolExists
 		}
 	}
-	if err = q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: id, Name: name}); err != nil {
+	if err = q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: id, Name: name, CreatedBy: makerFrom(ctx)}); err != nil {
 		return Pool{}, err
 	}
 	p, err := q.GetPool(ctx, stationdb.GetPoolParams{OrgID: org, ID: id})
 	if err != nil {
 		return Pool{}, err
 	}
-	return Pool{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt}, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
+	return Pool{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt, CreatedBy: p.CreatedBy}, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
 }
 
 // ListPools lists the Organization's pools after a pool id, at most limit.
@@ -220,7 +222,7 @@ func ListPools(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uu
 	}
 	out := make([]Pool, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Pool{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt})
+		out = append(out, Pool{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy})
 	}
 	return out, nil
 }
@@ -260,7 +262,7 @@ func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenanc
 		return JoinCode{}, err
 	}
 	expires := s.clock.Now().Add(life)
-	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires}); err != nil {
+	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires, CreatedBy: makerFrom(ctx)}); err != nil {
 		return JoinCode{}, err
 	}
 	code := JoinCode{ID: id, Code: secretText(joinCodePrefix, org, id, secret), ExpiresAt: expires}
@@ -278,7 +280,11 @@ func (s *Service) VoidJoinCode(ctx context.Context, tx tenancy.Tx, scope tenancy
 	if n == 0 {
 		return ErrNotFound
 	}
-	return s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationCodeVoided, Target: entry.Ref{Kind: "station_code", ID: code}, Facts: map[string]any{"code": code}})
+	return s.recordIn(ctx, tx, scope, stationCodeVoided(code))
+}
+
+func stationCodeVoided(code uuid.UUID) entry.Entry {
+	return entry.Entry{Kind: KindStationCodeVoided, Target: entry.Ref{Kind: "station_code", ID: code}, Facts: map[string]any{"code": code}}
 }
 
 func parseJoinCode(text string) (org, id uuid.UUID, secret []byte, ok bool) {
@@ -358,7 +364,7 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if n, uerr := q.UseJoinCode(ctx, stationdb.UseJoinCodeParams{OrgID: org, ID: id, Now: now}); uerr != nil || n != 1 {
 		return Joined{}, nil, errors.Join(errRefused, uerr), nil
 	}
-	if err = q.InsertStation(ctx, stationdb.InsertStationParams{OrgID: org, ID: station, PoolID: row.PoolID, JoinCodeID: id, PublicKey: key, Labels: row.Labels, Now: now}); err != nil {
+	if err = q.InsertStation(ctx, stationdb.InsertStationParams{OrgID: org, ID: station, PoolID: row.PoolID, JoinCodeID: id, PublicKey: key, Labels: row.Labels, Now: now, CreatedBy: row.CreatedBy}); err != nil {
 		return Joined{}, nil, nil, err
 	}
 	if s.jobs != nil {

@@ -88,7 +88,7 @@ function walk(text: string, inFlow = false): { readonly spots: readonly Spot[]; 
 }
 
 /** withoutComment cuts a comment (a hash after a space, outside quotes) off the end of a line. */
-function withoutComment(line: string): string {
+export function withoutComment(line: string): string {
   for (const s of walk(line).spots) {
     if (s.c === "#" && !s.quoted && (s.at === 0 || /\s/.test(line.charAt(s.at - 1)))) {
       return line.slice(0, s.at);

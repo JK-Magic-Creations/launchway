@@ -68,8 +68,8 @@ func planStepBytes(t *testing.T, settings ...string) *stepWorld {
 	return w
 }
 
-// hold has the Station claim the step item and, when read is set, read it, which begins the step: a begun step is never handed to another
-// Station, one that was only claimed is.
+// hold has the Station claim the step item and read it, which begins the step: a begun step is never handed to another Station by itself, one
+// that was only claimed is.
 func (w *stepWorld) hold(st *program) {
 	w.t.Helper()
 	status, claimed := st.claim(w.r, "?wait=0")

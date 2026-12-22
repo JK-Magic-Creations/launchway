@@ -15,6 +15,7 @@ import { Loading } from "../kit/Loading.tsx";
 import { Page, Split, Stack } from "../kit/layout.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
+import { viewAddress } from "../repositories/addresses.ts";
 import { hasHidden, sizeWords } from "../repositories/code.ts";
 import { HiddenNote, Name } from "../repositories/Name.tsx";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
@@ -31,8 +32,10 @@ import {
   latestAttempts,
   namePattern,
   numberPattern,
+  type Pipeline,
   type PipelineSource,
   refPattern,
+  repositoryToRead,
   serverPipeline,
   triesOf,
 } from "./reads.ts";
@@ -46,9 +49,9 @@ import {
   flightEnded,
   flightLights,
   flightTook,
-  flightWords,
   shortCommit,
   startedBy,
+  stateWords,
   stepBegun,
   stepEnded,
   stepWords,
@@ -126,12 +129,29 @@ function defaultStep(rows: readonly (readonly FlightStep[])[]): string | null {
 /** The codes of a problem that is the repository's, not the file's: a Station could not read it at all. */
 const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed"];
 
-function About({ flight, steps }: { readonly flight: Flight; readonly steps: number }) {
+/** The file the run was planned from, as it was at the run's commit. */
+function FileAtCommit({ file, commit }: { readonly file: PipelineFile; readonly commit: string }) {
+  return (
+    <Link to={viewAddress(file.repository, { ref: commit, file: file.path })}>
+      <Name>{file.path}</Name> at {shortCommit(commit)}
+    </Link>
+  );
+}
+
+function About({
+  flight,
+  steps,
+  file,
+}: {
+  readonly flight: Flight;
+  readonly steps: number;
+  readonly file: PipelineFile | null;
+}) {
   return (
     <Card title="This run" weight="quiet">
       <Facts
         items={[
-          { name: "State", value: flightWords[flight.status] },
+          { name: "State", value: stateWords(flight) },
           { name: "Started by", value: <Name>{startedBy(flight).replace("Started by ", "")}</Name> },
           {
             name: "Ref",
@@ -152,6 +172,9 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
                 </code>
               ),
           },
+          ...(file === null || flight.commit === undefined
+            ? []
+            : [{ name: "Pipeline file", value: <FileAtCommit file={file} commit={flight.commit} /> }]),
           { name: "Made", value: <Time at={flight.created_at} relative={true} /> },
           ...(flight.finished_at === undefined ? [] : [{ name: "Took", value: flightTook(flight) ?? "Not known" }]),
           { name: "Steps", value: String(steps) },
@@ -306,7 +329,17 @@ type Held = {
   readonly more: boolean;
   /** Whether the caller may start a run of the pipeline, as the pipeline's answer says. */
   readonly mayRun: boolean;
+  /** Where the pipeline's file is, when its repository is one this server can look up. */
+  readonly file: PipelineFile | null;
 };
+
+type PipelineFile = { readonly repository: string; readonly path: string };
+
+/** fileOf is where to read the pipeline's file, or nothing for a repository kept elsewhere. */
+function fileOf(pipeline: Pipeline): PipelineFile | null {
+  const repository = pipeline.repository_id === undefined ? null : repositoryToRead(pipeline.repository_url);
+  return repository === null ? null : { repository, path: pipeline.definition_path };
+}
 
 type Row = FlightStep & { readonly name: string };
 
@@ -482,7 +515,7 @@ function Body({
           )}
         </Stack>
         <Stack gap="loose">
-          <About flight={flight} steps={latest.length} />
+          <About flight={flight} steps={latest.length} file={held.file} />
           <Artifacts
             key={String(flightEnded(flight.status))}
             source={source}
@@ -546,7 +579,13 @@ function Loaded({
           ? hinted
           : await source.numbered(number, signal);
       const steps = await source.steps(flight.id, signal);
-      return { flight, steps: steps.items, more: steps.more, mayRun: pipeline.can?.run === true };
+      return {
+        flight,
+        steps: steps.items,
+        more: steps.more,
+        mayRun: pipeline.can?.run === true,
+        file: fileOf(pipeline),
+      };
     },
     [source, number, hint],
   );
@@ -615,6 +654,11 @@ function Followed({
       {...(again ? { actions: <Again source={source} pipeline={name} flight={flight} action={action} /> } : {})}
     >
       {action.error === null ? null : <StartFailed error={action.error} />}
+      {again ? (
+        <p className="muted">
+          A new run at <Name>{flight.ref}</Name> takes the newest commit there, which may not be this run's.
+        </p>
+      ) : null}
       <Body source={source} slug={slug} pipeline={name} run={run} />
     </Page>
   );

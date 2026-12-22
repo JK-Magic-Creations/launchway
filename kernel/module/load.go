@@ -103,7 +103,7 @@ func checkManifest(m Manifest) error {
 	case (m.Migrations != nil || len(m.Blobs) > 0) && m.Participant == nil:
 		return bad("it keeps data of Organizations and has no part in their deletion (Participant)")
 	}
-	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkItems, checkBlobs, checkResources, checkSettings, checkBookkeeping, checkSealed, checkHealth} {
+	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkItems, checkBlobs, checkResources, checkGraph, checkSettings, checkBookkeeping, checkSealed, checkHealth} {
 		if err := check(m); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}
@@ -343,6 +343,9 @@ func (s *Set) checkTogether() error {
 		}
 	}
 	if err := s.checkSubscriptions(); err != nil {
+		return err
+	}
+	if err := s.checkGraphEnds(KernelGraph()); err != nil {
 		return err
 	}
 	if _, err := contract.Merge(api.CoreContract(), s.Fragments()...); err != nil {

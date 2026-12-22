@@ -3,6 +3,7 @@
 import { csrf, memberCall } from "../access/operatorCall.ts";
 import { operations, type Schemas } from "../api/contract.gen.ts";
 import { address } from "../api/http.ts";
+import type { Validate } from "./useChecked.ts";
 
 export type Pipeline = Schemas["Pipeline"];
 export type Flight = Schemas["Flight"];
@@ -34,6 +35,23 @@ export function repositoryNameOf(address: string): string {
 export function repositoryToRead(address: string): string | null {
   const name = repositoryNameOf(address);
   return namePattern.test(name) ? name : null;
+}
+
+/** checkDefinition asks the server what it makes of the text of a pipeline file. It reads no repository and keeps nothing. */
+export function checkDefinition(organization: string, path: string, pipeline: string): Validate {
+  return async (definition, signal) =>
+    (
+      await memberCall(
+        "pipelinesValidateDefinition",
+        // The server refuses a key on a check, which keeps nothing.
+        {
+          path: { organization },
+          headers: { ...csrf, "Idempotency-Key": "" },
+          body: { definition, path, pipeline },
+        },
+        signal,
+      )
+    ).data;
 }
 
 /** A page of a list as the server gives it. */

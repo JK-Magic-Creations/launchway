@@ -307,10 +307,12 @@ type report struct {
 	ended  bool
 	ok     map[string]bool
 	ng     map[string]bool
+	// why is what Git said of each ref it refused.
+	why map[string]string
 }
 
 func newReport(sideband bool) *report {
-	return &report{sideband: sideband, ok: map[string]bool{}, ng: map[string]bool{}}
+	return &report{sideband: sideband, ok: map[string]bool{}, ng: map[string]bool{}, why: map[string]string{}}
 }
 
 func (r *report) write(p []byte) {
@@ -338,8 +340,8 @@ func (r *report) line(payload []byte, flush bool) {
 	case strings.HasPrefix(text, "ok "):
 		r.ok[text[3:]] = true
 	case strings.HasPrefix(text, "ng "):
-		ref, _, _ := strings.Cut(text[3:], " ")
-		r.ng[ref] = true
+		ref, why, _ := strings.Cut(text[3:], " ")
+		r.ng[ref], r.why[ref] = true, clip(why)
 	}
 }
 

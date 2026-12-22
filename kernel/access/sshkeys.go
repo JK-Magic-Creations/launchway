@@ -164,11 +164,8 @@ func (s *Service) AddMemberSSHKey(ctx context.Context, m Member, name, text stri
 		return SSHKeyInfo{}, err
 	}
 	info := SSHKeyInfo{ID: id, Name: name, Type: key.Type(), Fingerprint: ssh.FingerprintSHA256(key)}
-	err = s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	err = s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := accessdb.New(tx)
-		if _, lerr := q.LockPerson(ctx, m.Person); lerr != nil {
-			return ctx, nil, lerr
-		}
 		// One fingerprint names one key in the whole installation, a deploy key's too: additions of it run one after the other.
 		if lerr := q.LockSSHFingerprint(ctx, info.Fingerprint); lerr != nil {
 			return ctx, nil, lerr
@@ -209,7 +206,7 @@ func (s *Service) RemoveMemberSSHKey(ctx context.Context, m Member, key uuid.UUI
 	if err := m.provedByPasskey(); err != nil {
 		return err
 	}
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := accessdb.New(tx)
 		fingerprint, err := q.DeleteSSHKey(ctx, accessdb.DeleteSSHKeyParams{ID: key, PersonID: m.Person})
 		if tenancy.IsNoRows(err) {

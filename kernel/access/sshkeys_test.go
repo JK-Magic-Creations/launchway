@@ -17,6 +17,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -195,6 +196,22 @@ func (k *keyWorld) usedOnceAnHour(found access.SSHKeyOwner) {
 }
 
 // remove: another person cannot remove the key, its own person can, and it is then unknown and nowhere in the ledger.
+// transfer is the question a transfer that runs with the key asks again and again, which it may go on by now.
+func (k *keyWorld) transfer() func() error {
+	k.t.Helper()
+	who, err := k.s.svc.SSHPrincipal(k.t.Context(), k.found, k.scope.Organization().ID())
+	if err != nil {
+		k.t.Fatal(err)
+	}
+	ask := func() error {
+		return k.s.svc.Authorize(k.t.Context(), api.AuthzRequest{Principal: who, OperationID: "gitTransport", Permission: "member.read", Organization: k.scope.Organization()})
+	}
+	if err = ask(); err != nil {
+		k.t.Errorf("a transfer with the key: %v", err)
+	}
+	return ask
+}
+
 func (k *keyWorld) remove(added access.SSHKeyJSON) {
 	k.t.Helper()
 	k.stepUp()
@@ -202,8 +219,12 @@ func (k *keyWorld) remove(added access.SSHKeyJSON) {
 	if r := k.s.do(k.peer, http.MethodDelete, path, nil); r.status != 404 {
 		k.t.Errorf("another person removing the key: %d", r.status)
 	}
+	running := k.transfer()
 	if r := k.s.do(k.owner, http.MethodDelete, path, nil); r.status != 204 {
 		k.t.Fatalf("remove the key: %d %s", r.status, r.body)
+	}
+	if err := running(); !errors.Is(err, api.ErrDenied) {
+		k.t.Errorf("a transfer whose key was removed: %v", err)
 	}
 	k.s.memberStepUp(k.owner, k.a, k.p)
 	if r := k.s.do(k.owner, http.MethodDelete, path, nil); r.status != 404 {

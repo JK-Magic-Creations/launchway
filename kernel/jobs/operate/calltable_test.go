@@ -18,7 +18,7 @@ import (
 // jobsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/jobs/internal/jobsdb.
 func jobsCalls() call.Table[jobsdb.Queries] {
 	return call.Table[jobsdb.Queries]{
-		Names: []string{"ApplyCounts", "ApplyWake", "CancelJob", "CancelScheduled", "CheckFence", "ClaimJobs", "ClearHold", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DeleteChanges", "DeleteWakes", "DropEmptyCounts", "DropIdleOrganization", "EnsureCounts", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "HoldJob", "InsertJob", "InsertJobs", "InsertWake", "ListExpiredLeases", "ListExpiredLeasesAt", "ListStuck", "LockCountsRow", "LockOrganization", "OldestPending", "OrganizationNeeds", "OrganizationRowExists", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "SumChanges", "TakeWakes"},
+		Names: []string{"ApplyCounts", "ApplyWake", "CancelJob", "CancelScheduled", "CheckFence", "ClaimJobs", "ClearHold", "CompleteJob", "CountRunning", "DatabaseNow", "DeferJob", "DeleteChanges", "DeleteWakes", "DropEmptyCounts", "DropIdleOrganization", "EnsureCounts", "ExpireJob", "ExtendLease", "FailJob", "FindPending", "HoldJob", "InsertJob", "InsertJobs", "InsertWake", "ListExpiredLeases", "ListExpiredLeasesAt", "ListParkedOfKinds", "ListStuck", "LockCountsRow", "LockOrganization", "OldestPending", "OrganizationNeeds", "OrganizationRowExists", "OrganizationStats", "ParkJob", "PromoteScheduled", "PromoteScheduledAt", "ReleaseJob", "RetryJob", "SettleOrganization", "SumChanges", "TakeWakes"},
 		Calls: []call.Call[jobsdb.Queries]{
 			{Name: "ApplyCounts", Run: runApplyCounts, Unsupported: []string{"jobsdb.ApplyCountsParams"}},
 			{Name: "ApplyWake", Run: runApplyWake, Unsupported: []string{"jobsdb.ApplyWakeParams"}},
@@ -47,6 +47,7 @@ func jobsCalls() call.Table[jobsdb.Queries] {
 			{Name: "ListExpiredLeases", Run: runListExpiredLeases},
 			{Name: "ListExpiredLeasesAt", Run: runListExpiredLeasesAt},
 			{Name: "ListStuck", Run: runListStuck},
+			{Name: "ListParkedOfKinds", Run: runListParkedOfKinds},
 			{Name: "LockCountsRow", Run: runLockCountsRow},
 			{Name: "LockOrganization", Run: runLockOrganization},
 			{Name: "OldestPending", Run: runOldestPending},
@@ -850,4 +851,15 @@ func runTakeWakes(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune c
 
 func collectjobsdbTakeWakesRow(dst *[]string, v jobsdb.TakeWakesRow) {
 	call.ID(dst, v.ID)
+}
+
+func runListParkedOfKinds(ctx context.Context, qr *jobsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := jobsdb.ListParkedOfKindsParams{OrgID: v.OrgID(), Topics: v.Texts(), RowLimit: 100}
+	call.Tune(tune, "ListParkedOfKinds", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	rows, err := qr.ListParkedOfKinds(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, rows, call.ID)
+	return out
 }

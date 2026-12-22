@@ -49,6 +49,12 @@ func RegisterJobs(reg *jobs.Registry, clk clock.Clock, every time.Duration) erro
 	if err := reg.EveryOrganization(SweepTripsKind, every); err != nil {
 		return fmt.Errorf("access: schedule the sweep of the trips to identity providers: %w", err)
 	}
+	if err := reg.Register("access", SweepMembersKind, SweepMembers(clk), jobs.KindOptions{}); err != nil {
+		return fmt.Errorf("access: register the sweep of the invitations of members: %w", err)
+	}
+	if err := reg.EveryOrganization(SweepMembersKind, every); err != nil {
+		return fmt.Errorf("access: schedule the sweep of the invitations of members: %w", err)
+	}
 	return nil
 }
 

@@ -118,6 +118,7 @@ Every row names the file and the identifier that define the value. The column "W
 | Time a readiness answer is reused | 2 s | `server.go`, `Config.ReadyCacheFor` | `api` |
 | Shutdown grace | 20 s | `cmd/server/serve.go`, `shutdownGrace` | `api` |
 | Rate of a caller, an Organization, an address | 50, 200 and 100 a second; bursts 100, 400 and 200 | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
+| Rate of ending sessions, of one caller | 1 a second, burst 30, apart from the caller's other requests: a sign-out and the end of a session from another device | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
 | Rate of one API token | 2 a second, burst 120, asked before its holder's; what it allows counts against its holder's too | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
 | Rate of refused credentials | 0.5 a second for one address and credential, burst 10; 20 a second for one address, burst 500 | `limiter.go`, `DefaultBuckets` | `api` |
 | Keys in each table of the limiter | 100,000 | `limiter.go`, `DefaultBuckets().MaxKeys` | `api` |
@@ -173,6 +174,18 @@ Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in 
 | Lifetime of a cached key | 5 min | `service.go`, `DefaultCacheTTL` | `main` |
 | One call to the key service | 10 s | `service.go`, `DefaultProviderTimeout` | `main` |
 | Length of a declaration value in a migration comment | 300 bytes | `tools/migcheck/class.go` | `main` |
+
+### Members
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Life of an invitation | 72 hours | `kernel/access/people.go`, `InvitationLife` | `main` |
+| Invitations of an Organization at once | 100 | `kernel/access/invitations.go`, `MaxInvitations` | `main` |
+| Length of a member's name | 80 characters | `kernel/access/contract.yaml`, `MemberInvite` | `main` |
+| Keeping the name of a member who left | 365 days | `kernel/access/members_sweep.go`, `FormerNameKept` | `main` |
+| Keeping the passkeys and SSH keys of a person in no Organization | 24 hours | `kernel/access/feed.go`, `UnattachedFor` | `main` |
+| Time between two checks of a running Git transfer | 500 ms | `modules/git/role/stream.go`, `accessEvery` | `main` |
+| Time a running Git transfer goes on after the last good answer when none comes | 25 to 30 seconds, drawn for each | `modules/git/role/stream.go`, `accessKept`, `accessSpread` | `main` |
 
 ### Projects
 

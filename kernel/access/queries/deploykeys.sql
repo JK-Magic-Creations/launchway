@@ -71,3 +71,8 @@ DELETE FROM kernel.deploy_keys WHERE id IN (SELECT k.id FROM kernel.deploy_keys 
 -- Takes, for the rest of the transaction, the lock of the count of an Organization's deploy keys, so that two additions at once see each
 -- other's key and the limit holds.
 SELECT pg_advisory_xact_lock(hashtextextended('launchway.deploy-keys:' || sqlc.arg(organization_id)::uuid::text, 0));
+
+-- name: ListDeployKeysMadeBy :many
+-- The deploy keys of an Organization a member added, after a key id, in id order: at most row_limit.
+SELECT id, name, created_at FROM kernel.deploy_keys
+WHERE organization_id = @organization_id AND created_by = @created_by AND id > @after ORDER BY id LIMIT @row_limit;

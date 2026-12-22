@@ -233,6 +233,9 @@ func (s *Service) beginCompose(ctx context.Context, scope tenancy.Scope, g blobd
 		if row, rerr = s.sessionRow(ctx, tx, scope, &p, g.ID, version, pn, reservation{slices: []int16{}, bytes: []int64{}, objects: []int64{}}); rerr != nil {
 			return rerr
 		}
+		if row.StoreKey, rerr = attemptKey(scope.Organization().ID(), p.Kind, g.ID); rerr != nil {
+			return rerr
+		}
 		if rerr = q.InsertSession(ctx, row); rerr != nil {
 			return rerr
 		}

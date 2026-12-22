@@ -125,9 +125,12 @@ func sanitize(s string) string {
 }
 
 // recordBypasses writes one entry for each rule a push bypassed to move a ref Git acknowledged, in the unit that records the push.
-func (*Hosting) recordBypasses(ctx context.Context, u *work.Unit, repo uuid.UUID, name string, ids api.RefUpdate) error {
+func (*Hosting) recordBypasses(ctx context.Context, u *work.Unit, repo uuid.UUID, name string, ids api.RefUpdate, by pusher) error {
 	for _, b := range ids.Bypassed {
 		facts := map[string]any{"rule": b.Rule, "forbade": b.Kind, "reason": b.Reason, "repository": repo}
+		if _, settled := by.facts["by"]; settled { // the unit is a job's, so the entry names who bypassed the rule
+			facts["by_kind"], facts["by"] = by.kind, by.id
+		}
 		putRefName(facts, name)
 		if err := u.Record(ctx, entry.Entry{Kind: KindRefRuleOverridden, Target: entry.Ref{Kind: TargetRefRule, ID: b.Rule}, Facts: facts}); err != nil {
 			return err

@@ -96,7 +96,7 @@ func (q *Queue) runOnce(base, handlers context.Context, c *claimed) Outcome {
 	entry, ok := q.reg.kinds[c.kind]
 	switch {
 	case !ok:
-		return q.unrunnable(base, c, "no handler is registered for the kind on the server that claimed the job")
+		return q.unrunnable(base, c, unknownKind)
 	case c.version < entry.opts.MinVersion || c.version > entry.opts.Version:
 		return q.unrunnable(base, c, "the payload is version "+strconv.Itoa(c.version)+", the handler understands "+strconv.Itoa(entry.opts.MinVersion)+" to "+strconv.Itoa(entry.opts.Version))
 	}

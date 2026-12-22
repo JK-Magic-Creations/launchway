@@ -1,55 +1,42 @@
 // Sample data for a development instance (VITE_SAMPLE_DATA=1): the owner's pipelines, as files with comments, and runs worked out from
 // them. Never part of a production build.
-import { type Definition, parseDefinition, refsOf, stepAt } from "./definition.ts";
+import type { Schemas } from "../api/contract.gen.ts";
+import { type Definition, refsOf, stepAt } from "./definition.ts";
 import type { PipelineDetail, PipelineRow, PipelinesSource, Result, RunDetail, StepResult } from "./model.ts";
+import { readRunway } from "./runway.ts";
 
 const minute = 60_000;
 function ago(minutes: number): string {
   return new Date(Date.now() - minutes * minute).toISOString();
 }
 
-function deployFor(title: string, approval: boolean): string {
+function fileFor(title: string, deploy: boolean): string {
   const app = title.split(" ")[0];
-  return approval
-    ? `  - name: approval\n    kind: approval\n    approvers: owners\n  - name: deploy to production\n    kind: deploy\n    environment: production\n    app: ${app}\n`
-    : `  - name: deploy to development\n    kind: deploy\n    environment: development\n    app: ${app}\n`;
-}
-
-function fileFor(title: string, deploy: boolean, approval = false): string {
+  const image = "registry.example.com/build/go:1.26";
   return `# ${title}: every push builds, tests, scans and, on main, pushes the image.
-name: ${title}
-on: [push, pull_request]
+on:
+  push: {}
+  pull_request: {}
+defaults:
+  image: ${image}
 steps:
-  - name: fetch the code
-    kind: run
-    command: git fetch
   # lint and test do not depend on each other
-  - together:
+  - parallel:
       - name: lint
-        kind: run
-        command: make lint
+        run: make lint
       - name: test
-        kind: test
-        command: make test
-        image: golang:1.26
-        coverage: 80
-  - name: build image
-    kind: build
-    image: ${title.split(" ")[0]}
-  - name: no new critical or high findings
-    kind: scan
-    target: image
-    fail_on: high
-    from: project
-  - name: push image
-    kind: run
-    command: make push
-    when: only on main
-${deploy ? deployFor(title, approval) : ""}`;
+        run: make test
+  - name: build-image
+    run: make image
+  - name: scan-image
+    run: make scan
+  - name: push-image
+    when: { if: "flight.branch == 'main'" }
+    run: make push
+${deploy ? `  - name: deploy\n    run: make deploy APP=${app}\n` : ""}`;
 }
 
 type Seed = {
-  approval?: boolean;
   name: string;
   repo: string;
   project: string;
@@ -127,20 +114,17 @@ const seeds: readonly Seed[] = [
     mine: false,
     minutes: 40,
     deploy: true,
-    approval: true,
   },
 ];
 
-const files = new Map(
-  seeds.map((s) => [s.name, fileFor(s.name.replace("-build", " build and test"), s.deploy, s.approval === true)]),
-);
+const files = new Map(seeds.map((s) => [s.name, fileFor(s.name.replace("-build", " build and test"), s.deploy)]));
 
 function rowOf(s: Seed): PipelineRow {
   const newestFirst = s.statuses;
   return {
     name: s.name,
     repository: s.repo,
-    file: "launchway.yml",
+    file: ".launchway/pipeline.yaml",
     project: s.project,
     starts: s.starts,
     mine: s.mine,
@@ -181,7 +165,7 @@ function waitingStep(base: Base, i: number, holdAt: number): StepResult {
     return { ...base, state: "ok", note: `${6 + i * 11} s` };
   }
   return i === holdAt
-    ? { ...base, state: "waiting", note: "waiting for owners" }
+    ? { ...base, state: "waiting", note: "waiting for a Station" }
     : { ...base, state: "waiting", note: "waiting" };
 }
 
@@ -198,16 +182,16 @@ function stepResults(definition: Definition, status: Result): readonly StepResul
   const refs = refsOf(definition);
   const failAt = Math.max(
     0,
-    refs.findIndex((r) => stepAt(definition, r)?.kind === "test"),
+    refs.findIndex((r) => stepAt(definition, r)?.name === "test"),
   );
-  const holdAt = refs.findIndex((r) => stepAt(definition, r)?.kind === "approval");
+  const holdAt = refs.length - 1;
   const failedBlock = refs[failAt]?.block ?? 0;
   const failedName = stepAt(definition, refs[failAt] ?? { block: 0 })?.name ?? "";
   return refs.map((r, i): StepResult => {
     const step = stepAt(definition, r);
     const base = {
       name: step?.name ?? "",
-      locked: step?.fromProject ?? false,
+      locked: false,
       block: r.block,
       together: r.sub !== undefined,
     };
@@ -245,7 +229,7 @@ const failedTests = [
 function aboutOf(failing: boolean): RunDetail["about"] {
   return [
     { name: "Ran on", value: "Station runner-1, pool default" },
-    { name: "File", value: "launchway.yml at 3fe91ab" },
+    { name: "File", value: ".launchway/pipeline.yaml at 3fe91ab" },
     { name: "Secrets", value: failing ? "none given: not the default branch" : "REGISTRY_TOKEN, for push image" },
     { name: "Produced", value: "test report, coverage report" },
   ];
@@ -268,7 +252,7 @@ function reportsOf(hasTest: boolean, failing: boolean): Pick<RunDetail, "tests" 
 function runOf(name: string, number: number): RunDetail | null {
   const seed = seedOf(name);
   const text = files.get(name);
-  const parsed = text === undefined ? null : parseDefinition(text);
+  const parsed = text === undefined ? null : readRunway(text, name);
   if (seed === undefined || parsed === null || !parsed.ok) {
     return null;
   }
@@ -305,8 +289,94 @@ export const samplePipelines: PipelinesSource = {
     const text = files.get(name);
     return Promise.resolve(seed === undefined || text === undefined ? null : { row: rowOf(seed), text });
   },
-  save: (name, text) => {
-    files.set(name, text);
-  },
   run: (name, number) => Promise.resolve(runOf(name, number)),
 };
+
+const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+const statuses: Readonly<Record<Result, Schemas["Flight"]["status"]>> = {
+  passed: "succeeded",
+  failed: "failed",
+  running: "running",
+  queued: "queued",
+  waiting: "queued",
+  canceled: "canceled",
+};
+
+function known(name: string): Seed {
+  const seed = seedOf(name);
+  if (seed === undefined) {
+    throw new Error(`no sample pipeline is called ${name}`);
+  }
+  return seed;
+}
+
+/** The sample pipeline as the server would give it. */
+export function samplePipeline(name: string): Schemas["Pipeline"] {
+  const seed = known(name);
+  return {
+    id: uuid(seeds.indexOf(seed) + 1),
+    name,
+    repository_id: uuid(100),
+    repository_url: `https://git.example.com/acme/${seed.repo}.git`,
+    default_branch: "main",
+    definition_path: ".launchway/pipeline.yaml",
+    settings: {},
+    archived: false,
+    created_at: ago(100_000),
+    updated_at: ago(seed.minutes),
+    can: { run: true },
+  };
+}
+
+export function sampleFlights(name: string): {
+  readonly items: readonly Schemas["Flight"][];
+  readonly next: undefined;
+} {
+  const seed = known(name);
+  const items = seed.statuses.map((result, i) => {
+    const number = seed.latestNumber - i;
+    const at = ago(seed.minutes + i * 600);
+    const open = result === "running" || result === "waiting" || result === "queued";
+    return {
+      id: uuid(number),
+      pipeline_id: uuid(seeds.indexOf(seed) + 1),
+      number,
+      status: statuses[result],
+      ref: "main",
+      commit: "3fe91ab0000000000000000000000000000000000",
+      started_by: { kind: "person", id: uuid(200), name: "Riley" },
+      trigger: "push",
+      cancel_requested: false,
+      allowed_failures: 0,
+      deadline: ago(-60),
+      created_at: at,
+      ...(open ? {} : { finished_at: new Date(Date.parse(at) + 250_000).toISOString() }),
+    } as Schemas["Flight"];
+  });
+  return { items, next: undefined };
+}
+
+export function sampleFile(name: string, ref: string, path: string): Schemas["GitBlob"] {
+  const content = files.get(name) ?? "";
+  return {
+    commit: ref,
+    path,
+    id: name,
+    mode: "100644",
+    kind: "file",
+    size: content.length,
+    binary: false,
+    truncated: false,
+    content,
+    encoding: "utf8",
+  };
+}
+
+/** What the sample says of a text: it has no server to ask, so only what the runway's reader refuses is a problem. */
+export function sampleCheck(text: string): Schemas["DefinitionChecked"] {
+  const read = readRunway(text, "default");
+  return read.ok
+    ? { valid: true, problems: [] }
+    : { valid: false, problems: [{ severity: "error", code: "sample", message: read.message }] };
+}

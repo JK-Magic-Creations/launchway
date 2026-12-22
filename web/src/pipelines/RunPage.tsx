@@ -17,10 +17,10 @@ import type { LightState } from "../kit/Runway.tsx";
 import { Time } from "../kit/Time.tsx";
 import { SampleBadge } from "../projects/parts.tsx";
 import { pipelineAddress, pipelinesAddress } from "./addresses.ts";
-import { parseDefinition } from "./definition.ts";
 import type { RunDetail } from "./model.ts";
 import { Picture } from "./Picture.tsx";
 import { ResultPill } from "./parts.tsx";
+import { readRunway } from "./runway.ts";
 import { pipelinesSource } from "./source.ts";
 import { Verdict } from "./Verdict.tsx";
 import "./pipelines.css";
@@ -124,7 +124,7 @@ function Content({ run }: { readonly run: RunDetail }) {
   if (detail.state === "done" && detail.value !== null && text === null) {
     setText(detail.value.text);
   }
-  const parsed = text === null ? null : parseDefinition(text);
+  const parsed = text === null ? null : readRunway(text, run.pipeline);
   const failed = run.steps.find((s) => s.state === "failed");
   const again = (words: string) =>
     setNotice(`Sample data: ${words} was not started. The server cannot start a run from this page yet.`);

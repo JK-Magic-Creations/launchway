@@ -216,7 +216,7 @@ func (s *Service) lockConnection(ctx context.Context, tx tenancy.Tx, org, id uui
 
 // TurnOnIdentityConnection asks the provider for its document and keys, in no transaction, and turns the connection on if they are as
 // they must be; otherwise it is a *ConnectionError that says what is wrong. Before the upgrade is finished it is refused (olderBuildsGone).
-func (s *Service) TurnOnIdentityConnection(ctx context.Context, org uuid.UUID, c IdentityConnection) (IdentityConnection, error) {
+func (s *Service) TurnOnIdentityConnection(ctx context.Context, org uuid.UUID, c IdentityConnection, hold func(ctx context.Context, tx tenancy.Tx) error) (IdentityConnection, error) {
 	if err := s.olderBuildsGone(ctx); err != nil {
 		return IdentityConnection{}, err
 	}
@@ -225,7 +225,11 @@ func (s *Service) TurnOnIdentityConnection(ctx context.Context, org uuid.UUID, c
 	}
 	var out IdentityConnection
 	err := s.inOrg(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
-		var err error
+		// The provider may have taken its time, so the caller is held here again.
+		err := hold(ctx, tx)
+		if err != nil {
+			return ctx, nil, err
+		}
 		if _, out, err = s.lockConnection(ctx, tx, org, c.ID); err != nil {
 			return ctx, nil, err
 		}
@@ -406,10 +410,7 @@ func (s *Service) MemberIdentities(ctx context.Context, m Member) ([]LinkedIdent
 func (s *Service) UnlinkIdentity(ctx context.Context, m Member, id uuid.UUID) error {
 	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := memberdb.New(tx)
-		if _, err := q.LockOwners(ctx, m.Org); err != nil {
-			return ctx, nil, err
-		}
-		if _, err := accessdb.New(tx).LockPerson(ctx, m.Person); err != nil {
+		if err := s.holdSelf(ctx, tx, m, true); err != nil {
 			return ctx, nil, err
 		}
 		connection, err := q.DeleteMemberIdentity(ctx, memberdb.DeleteMemberIdentityParams{OrgID: m.Org, ID: id, MemberID: m.Member})

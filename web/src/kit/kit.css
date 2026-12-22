@@ -254,6 +254,16 @@ tbody tr:last-child td {
   border-bottom: 0;
 }
 
+.button.remove {
+  border-color: transparent;
+  background: transparent;
+  color: var(--bad-ink);
+}
+
+.button.remove:hover {
+  border-color: var(--bad-ink);
+}
+
 .button.danger {
   background: var(--bad);
   border-color: var(--bad);
@@ -403,6 +413,13 @@ tbody tr:last-child td {
   gap: var(--sp-2);
 }
 
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
 .row-actions .muted {
   margin: 0;
   font-size: var(--fs-small);
@@ -535,6 +552,21 @@ tbody tr:last-child td {
   border-radius: var(--r-sheet);
   background: var(--sheet);
   color: var(--ink);
+}
+
+/* The buttons of a dialog taller than the window stay at its foot while the rest scrolls, and what takes the focus is scrolled
+ * clear of them. */
+.dialog {
+  scroll-padding-bottom: 5rem;
+}
+
+.dialog > .actions.foot {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-5));
+  margin-bottom: calc(-1 * var(--sp-5));
+  padding: var(--sp-3) 0 var(--sp-5);
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
 }
 
 .dialog::backdrop {

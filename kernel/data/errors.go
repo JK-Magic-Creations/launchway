@@ -63,13 +63,14 @@ var (
 
 // SQLSTATE codes of the reasons above.
 const (
-	codeSerialization = "40001"
-	codeDeadlock      = "40P01"
-	codeQueryCanceled = "57014"
-	codeLockTimeout   = "55P03"
-	codeIdleInTx      = "25P03"
-	codeTxTimeout     = "25P04"
-	codeReadOnly      = "25006"
+	codeSerialization  = "40001"
+	codeCheckViolation = "23514"
+	codeDeadlock       = "40P01"
+	codeQueryCanceled  = "57014"
+	codeLockTimeout    = "55P03"
+	codeIdleInTx       = "25P03"
+	codeTxTimeout      = "25P04"
+	codeReadOnly       = "25006"
 )
 
 // sqlState returns the SQLSTATE code of a driver error, or "".
@@ -97,7 +98,15 @@ func retryable(err error) bool {
 	case codeSerialization, codeDeadlock:
 		return true
 	}
-	return false
+	// A conflict found by the program: a part returns ErrConflict when it sees that a run again would answer.
+	return errors.Is(err, ErrConflict) || lateSpan(err)
+}
+
+// lateSpan says whether the database refused to end a span of the software graph before it began: the transaction began before the
+// one that wrote the span, so its now() is too early, and a run again has a new one.
+func lateSpan(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == codeCheckViolation && (pgErr.ConstraintName == "graph_nodes_span_check" || pgErr.ConstraintName == "graph_edges_span_check")
 }
 
 // classify turns the end of a transaction into the error callers see. An error that is none of the known reasons

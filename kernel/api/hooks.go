@@ -92,6 +92,14 @@ type StationStreamRechecker interface {
 	RecheckStationStream(ctx context.Context, r *http.Request, who Principal) error
 }
 
+// CredentialRechecker is what an Authenticator may add for requests whose body takes its time: once the body is there, the server asks
+// whether the credential the caller was accepted with still holds, before it asks the Authorizer again. It returns ErrUnauthenticated (or
+// wraps it) when the credential ended meanwhile (a session that was signed out of or ended from another device, say); any other error is
+// a failure to ask, as for Authenticate. What holds the credential in the transaction of a change is the CallerHolder's.
+type CredentialRechecker interface {
+	RecheckCredential(ctx context.Context, who Principal) error
+}
+
 // StationBodyChecker is what an Authenticator may add to bind a Station's credential to the body of its request and to admit it: the
 // Authenticator must not read the body, so the server gives it the body once it has been read, for every request of a route that
 // accepts a Station's credential (a stream has none, and is given nil, after the server has established that it has none), after
@@ -146,6 +154,14 @@ type Authorizer interface {
 	Authorize(ctx context.Context, req AuthzRequest) error
 }
 
+// CallerHolder is an Authorizer that decides once more in the transaction of a change. The door asks it first in the transaction of every
+// operation inside an Organization that changes something, before the handler and before a stored answer is given again: it reads what
+// the caller may do in that transaction and holds it until the transaction ends, so a removal, a change of role or a disabling that comes
+// beside the change waits for it, and then ends what it made, and one that came before it refuses it (ErrDenied, or ErrUnauthenticated when the credential itself has ended). No handler can forget it.
+type CallerHolder interface {
+	HoldCaller(ctx context.Context, tx tenancy.Tx, req AuthzRequest) error
+}
+
 // PerOperationAuthorizer is what an Authorizer says of itself when its answer depends on more than the permission and the safety of
 // the operation: on the operation's id or method, or on the thing asked about. The tools list groups the tools by permission and
 // safety and asks once for each group, which is right only for an Authorizer that does not read anything else; one that does must
@@ -186,6 +202,9 @@ type RateKey struct {
 	Credential string
 	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
 	Token string
+	// Ending says, with a Caller, that the request ends a session (the route class ending): it is counted apart from the caller's others, so
+	// that whoever uses up what a caller may do cannot keep them from ending the session it is done with.
+	Ending bool
 	// Peek asks without spending: the answer is what a request would get, and nothing is counted.
 	Peek bool
 }
@@ -316,6 +335,14 @@ func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
 	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
+	}
+	return nil
+}
+
+// HoldCaller is the next Authorizer's, when it holds callers.
+func (a agentRule) HoldCaller(ctx context.Context, tx tenancy.Tx, req AuthzRequest) error {
+	if h, ok := a.next.(CallerHolder); ok {
+		return h.HoldCaller(ctx, tx, req)
 	}
 	return nil
 }

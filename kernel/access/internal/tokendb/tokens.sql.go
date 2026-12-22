@@ -15,6 +15,18 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
+const anyServiceAccountWithoutMaker = `-- name: AnyServiceAccountWithoutMaker :one
+SELECT EXISTS (SELECT 1 FROM kernel.service_accounts WHERE org_id = $1 AND state = 'active' AND created_by IS NULL)
+`
+
+// Whether the Organization has an active service account whose maker was not recorded.
+func (q *Queries) AnyServiceAccountWithoutMaker(ctx context.Context, orgID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, anyServiceAccountWithoutMaker, orgID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const countActiveServiceAccounts = `-- name: CountActiveServiceAccounts :one
 SELECT count(*)::int8 FROM (
     SELECT 1 FROM kernel.service_accounts WHERE org_id = $1 AND state = 'active' LIMIT $2::int8
@@ -360,7 +372,7 @@ func (q *Queries) GetHolderAuth(ctx context.Context, arg GetHolderAuthParams) (G
 }
 
 const getServiceAccount = `-- name: GetServiceAccount :one
-SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = $1 AND id = $2
+SELECT id, kind, name, role, state, created_at, disabled_at, created_by FROM kernel.service_accounts WHERE org_id = $1 AND id = $2
 `
 
 type GetServiceAccountParams struct {
@@ -376,6 +388,7 @@ type GetServiceAccountRow struct {
 	State      string
 	CreatedAt  time.Time
 	DisabledAt *time.Time
+	CreatedBy  *uuid.UUID
 }
 
 // A service account of the Organization by its id: what makes a token for it, and whether the account is still active.
@@ -390,7 +403,30 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 		&i.State,
 		&i.CreatedAt,
 		&i.DisabledAt,
+		&i.CreatedBy,
 	)
+	return i, err
+}
+
+const holdServiceAccount = `-- name: HoldServiceAccount :one
+SELECT role, state FROM kernel.service_accounts WHERE org_id = $1 AND id = $2 FOR SHARE
+`
+
+type HoldServiceAccountParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type HoldServiceAccountRow struct {
+	Role  string
+	State string
+}
+
+// The service account that makes a change, held against a disabling until the end of the transaction (FOR SHARE).
+func (q *Queries) HoldServiceAccount(ctx context.Context, arg HoldServiceAccountParams) (HoldServiceAccountRow, error) {
+	row := q.db.QueryRow(ctx, holdServiceAccount, arg.OrgID, arg.ID)
+	var i HoldServiceAccountRow
+	err := row.Scan(&i.Role, &i.State)
 	return i, err
 }
 
@@ -463,18 +499,19 @@ func (q *Queries) InsertServiceAccount(ctx context.Context, arg InsertServiceAcc
 }
 
 const insertServiceAccountOnce = `-- name: InsertServiceAccountOnce :execrows
-INSERT INTO kernel.service_accounts (org_id, id, kind, name, role, created_at)
-VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
+INSERT INTO kernel.service_accounts (org_id, id, kind, name, role, created_at, created_by)
+VALUES ($1, $2, $3, $4, $5, $6::timestamptz, $7)
 ON CONFLICT (org_id, name) DO NOTHING
 `
 
 type InsertServiceAccountOnceParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
-	Kind  string
-	Name  string
-	Role  string
-	Now   time.Time
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	Kind      string
+	Name      string
+	Role      string
+	Now       time.Time
+	CreatedBy *uuid.UUID
 }
 
 // A new service account of the Organization, active, unless its name is taken: no row is written then.
@@ -486,6 +523,7 @@ func (q *Queries) InsertServiceAccountOnce(ctx context.Context, arg InsertServic
 		arg.Name,
 		arg.Role,
 		arg.Now,
+		arg.CreatedBy,
 	)
 	if err != nil {
 		return 0, err
@@ -561,7 +599,7 @@ func (q *Queries) ListHolderAuths(ctx context.Context, arg ListHolderAuthsParams
 }
 
 const listServiceAccounts = `-- name: ListServiceAccounts :many
-SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT id, kind, name, role, state, created_at, disabled_at, created_by FROM kernel.service_accounts WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
 `
 
 type ListServiceAccountsParams struct {
@@ -578,6 +616,7 @@ type ListServiceAccountsRow struct {
 	State      string
 	CreatedAt  time.Time
 	DisabledAt *time.Time
+	CreatedBy  *uuid.UUID
 }
 
 // The service accounts of the Organization after an account id, in id order: at most row_limit. Read by the primary key.
@@ -598,6 +637,7 @@ func (q *Queries) ListServiceAccounts(ctx context.Context, arg ListServiceAccoun
 			&i.State,
 			&i.CreatedAt,
 			&i.DisabledAt,
+			&i.CreatedBy,
 		); err != nil {
 			return nil, err
 		}
@@ -609,8 +649,99 @@ func (q *Queries) ListServiceAccounts(ctx context.Context, arg ListServiceAccoun
 	return items, nil
 }
 
+const listServiceAccountsMadeBy = `-- name: ListServiceAccountsMadeBy :many
+SELECT id, name, created_at FROM kernel.service_accounts
+WHERE org_id = $1 AND created_by = $2::uuid AND state = 'active' AND id > $3 ORDER BY id LIMIT $4
+`
+
+type ListServiceAccountsMadeByParams struct {
+	OrgID     uuid.UUID
+	CreatedBy uuid.UUID
+	After     uuid.UUID
+	RowLimit  int32
+}
+
+type ListServiceAccountsMadeByRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// The active service accounts of the Organization a member made, after an account id, in id order: at most row_limit.
+func (q *Queries) ListServiceAccountsMadeBy(ctx context.Context, arg ListServiceAccountsMadeByParams) ([]ListServiceAccountsMadeByRow, error) {
+	rows, err := q.db.Query(ctx, listServiceAccountsMadeBy,
+		arg.OrgID,
+		arg.CreatedBy,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListServiceAccountsMadeByRow{}
+	for rows.Next() {
+		var i ListServiceAccountsMadeByRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listServiceAuthsMadeBy = `-- name: ListServiceAuthsMadeBy :many
+SELECT id, name, created_at FROM kernel.tokens
+WHERE org_id = $1 AND holder_kind = 'service' AND created_by = $2::uuid AND revoked_at IS NULL AND expires_at > $3::timestamptz AND id > $4
+ORDER BY id LIMIT $5
+`
+
+type ListServiceAuthsMadeByParams struct {
+	OrgID     uuid.UUID
+	CreatedBy uuid.UUID
+	Now       time.Time
+	After     uuid.UUID
+	RowLimit  int32
+}
+
+type ListServiceAuthsMadeByRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// The live tokens of service accounts of the Organization a member made, after a token id, in id order: at most row_limit.
+func (q *Queries) ListServiceAuthsMadeBy(ctx context.Context, arg ListServiceAuthsMadeByParams) ([]ListServiceAuthsMadeByRow, error) {
+	rows, err := q.db.Query(ctx, listServiceAuthsMadeBy,
+		arg.OrgID,
+		arg.CreatedBy,
+		arg.Now,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListServiceAuthsMadeByRow{}
+	for rows.Next() {
+		var i ListServiceAuthsMadeByRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockServiceAccount = `-- name: LockServiceAccount :one
-SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_accounts WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
+SELECT id, kind, name, role, state, created_at, disabled_at, created_by FROM kernel.service_accounts WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
 `
 
 type LockServiceAccountParams struct {
@@ -626,6 +757,7 @@ type LockServiceAccountRow struct {
 	State      string
 	CreatedAt  time.Time
 	DisabledAt *time.Time
+	CreatedBy  *uuid.UUID
 }
 
 // A service account of the Organization, locked against a change until the end of the transaction (FOR NO KEY UPDATE): a token made for it
@@ -643,6 +775,7 @@ func (q *Queries) LockServiceAccount(ctx context.Context, arg LockServiceAccount
 		&i.State,
 		&i.CreatedAt,
 		&i.DisabledAt,
+		&i.CreatedBy,
 	)
 	return i, err
 }

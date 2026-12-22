@@ -56,7 +56,7 @@ func (s *Service) UploadPart(ctx context.Context, scope tenancy.Scope, id uuid.U
 	if err != nil {
 		return PartInfo{}, err
 	}
-	return info, s.recordPart(ctx, scope, id, info)
+	return info, s.recordPart(ctx, scope, row, info)
 }
 
 func checkPartNumber(lay layout, n int) error {
@@ -72,7 +72,7 @@ func (s *Service) uploadStreamed(ctx context.Context, scope tenancy.Scope, row b
 	if size != lay.partStored(n) {
 		return PartInfo{}, fmt.Errorf("%w: part %d is %d bytes, the layout says %d", ErrInvalid, n, size, lay.partStored(n))
 	}
-	if err := s.claimPart(ctx, scope, row.ID, n, size, sha256hex); err != nil {
+	if err := s.claimPart(ctx, scope, row, n, size, sha256hex); err != nil {
 		return PartInfo{}, err
 	}
 	etag, err := s.putPart(ctx, row, spec, n, body, size, sha256hex)
@@ -80,7 +80,7 @@ func (s *Service) uploadStreamed(ctx context.Context, scope tenancy.Scope, row b
 		return PartInfo{}, err
 	}
 	if row.SealMode == sealNone {
-		if err = s.noteContentDigest(ctx, scope, row.ID, lay, sha256hex); err != nil {
+		if err = s.noteContentDigest(ctx, scope, row, lay, sha256hex); err != nil {
 			return PartInfo{}, err
 		}
 	}
@@ -117,14 +117,14 @@ func (s *Service) uploadHosted(ctx context.Context, scope tenancy.Scope, row blo
 		return PartInfo{}, err
 	}
 	sum := store.SHA256Hex(sealed)
-	if err = s.claimPart(ctx, scope, row.ID, n, int64(len(sealed)), sum); err != nil {
+	if err = s.claimPart(ctx, scope, row, n, int64(len(sealed)), sum); err != nil {
 		return PartInfo{}, err
 	}
 	etag, err := s.putPart(ctx, row, spec, n, bytes.NewReader(sealed), int64(len(sealed)), sum)
 	if err != nil {
 		return PartInfo{}, err
 	}
-	if err = s.noteContentDigest(ctx, scope, row.ID, lay, sha256hex); err != nil {
+	if err = s.noteContentDigest(ctx, scope, row, lay, sha256hex); err != nil {
 		return PartInfo{}, err
 	}
 	return PartInfo{Number: n, Size: int64(len(sealed)), Checksum: sum, ETag: etag}, nil
@@ -134,7 +134,8 @@ func (s *Service) uploadHosted(ctx context.Context, scope tenancy.Scope, row blo
 // seen and checked (an object of several parts has a digest per part, and a digest of the whole is not known to the part that
 // carries one of them): sealed for the session's row, so the database never holds it in the clear. An uploader's assertion that
 // differs is an integrity error. Without a key service no digest is kept.
-func (s *Service) noteContentDigest(ctx context.Context, scope tenancy.Scope, id uuid.UUID, lay layout, plainSHA256 string) error {
+func (s *Service) noteContentDigest(ctx context.Context, scope tenancy.Scope, sess blobdb.KernelBlobSession, lay layout, plainSHA256 string) error {
+	id := sess.ID
 	if lay.parts() != 1 || s.cfg.Keys == nil {
 		return nil
 	}
@@ -144,9 +145,9 @@ func (s *Service) noteContentDigest(ctx context.Context, scope tenancy.Scope, id
 	}
 	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx) error {
 		org := scope.Organization().ID()
-		r, gerr := q.GetSession(ctx, blobdb.GetSessionParams{OrgID: org, ID: id})
+		r, gerr := sameSession(ctx, q, org, sess)
 		if gerr != nil {
-			return notFound(gerr)
+			return gerr
 		}
 		switch r.ContentCheck {
 		case digestVerified:
@@ -164,12 +165,12 @@ func (s *Service) noteContentDigest(ctx context.Context, scope tenancy.Scope, id
 		if serr != nil {
 			return serr
 		}
-		rows, uerr := q.SetContentDigest(ctx, blobdb.SetContentDigestParams{OrgID: org, ID: id, ContentDigestSealed: sealed, Was: r.ContentCheck})
+		rows, uerr := q.SetContentDigest(ctx, blobdb.SetContentDigestParams{OrgID: org, ID: id, ContentDigestSealed: sealed, Was: r.ContentCheck, StoreKey: sess.StoreKey})
 		if uerr != nil || rows == 1 {
 			return uerr
 		}
 		// Another request with this part (whose checksum is fixed by its claim, so its content is this one) got there first.
-		now, gerr := q.GetSession(ctx, blobdb.GetSessionParams{OrgID: org, ID: id})
+		now, gerr := sameSession(ctx, q, org, sess)
 		if gerr == nil && now.ContentCheck != digestVerified {
 			return fmt.Errorf("%w: the upload changed while its content was checked", ErrBusy)
 		}
@@ -190,7 +191,8 @@ func (s *Service) giveBuffer(n int64) { s.buffered.Add(-n) }
 
 // claimPart records the digest of a part, if the session is open. The first digest recorded for a part is its digest for good:
 // a claim with another digest is refused, whatever has or has not been written.
-func (s *Service) claimPart(ctx context.Context, scope tenancy.Scope, id uuid.UUID, n int, size int64, sha256hex string) error {
+func (s *Service) claimPart(ctx context.Context, scope tenancy.Scope, sess blobdb.KernelBlobSession, n int, size int64, sha256hex string) error {
+	id := sess.ID
 	digest, err := hex.DecodeString(sha256hex)
 	if err != nil || len(digest) != sha256.Size {
 		return fmt.Errorf("%w: the digest of a part is not 64 hex digits", ErrInvalid)
@@ -204,6 +206,9 @@ func (s *Service) claimPart(ctx context.Context, scope tenancy.Scope, id uuid.UU
 		if gerr != nil {
 			return notFound(gerr)
 		}
+		if r.StoreKey != sess.StoreKey {
+			return errAnotherSession()
+		}
 		if r.State != SessionOpen || !r.ExpiresAt.After(s.now()) {
 			return fmt.Errorf("%w: it is %s", ErrSessionClosed, r.State)
 		}
@@ -211,11 +216,16 @@ func (s *Service) claimPart(ctx context.Context, scope tenancy.Scope, id uuid.UU
 		if err != nil {
 			return err
 		}
-		rows, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: pid, SessionID: id, PartNumber: clamp32(n), Size: size, Checksum: digest, Etag: etagPending, Now: s.now()})
+		rows, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: pid, SessionID: id, StoreKey: sess.StoreKey, PartNumber: clamp32(n), Size: size, Checksum: digest, Etag: etagPending,
+			Now: s.now()})
 		if err != nil || rows == 1 {
 			return err
 		}
+		// No row: the part was claimed before, or the session was ended or replaced since it was read.
 		have, err := q.GetPart(ctx, blobdb.GetPartParams{OrgID: org, SessionID: id, PartNumber: clamp32(n)})
+		if tenancy.IsNoRows(err) {
+			return errAnotherSession()
+		}
 		if err != nil {
 			return err
 		}
@@ -227,7 +237,8 @@ func (s *Service) claimPart(ctx context.Context, scope tenancy.Scope, id uuid.UU
 }
 
 // recordPart marks a part whose digest was claimed as stored, with the ETag the store gave, if the session is still open.
-func (s *Service) recordPart(ctx context.Context, scope tenancy.Scope, id uuid.UUID, p PartInfo) error {
+func (s *Service) recordPart(ctx context.Context, scope tenancy.Scope, sess blobdb.KernelBlobSession, p PartInfo) error {
+	id := sess.ID
 	digest, err := hex.DecodeString(p.Checksum)
 	if err != nil {
 		return fmt.Errorf("%w: the digest of a part is not hex", ErrInvalid)
@@ -238,10 +249,13 @@ func (s *Service) recordPart(ctx context.Context, scope tenancy.Scope, id uuid.U
 		if gerr != nil {
 			return notFound(gerr)
 		}
+		if r.StoreKey != sess.StoreKey {
+			return errAnotherSession()
+		}
 		if r.State != SessionOpen || !r.ExpiresAt.After(s.now()) {
 			return fmt.Errorf("%w: it is %s", ErrSessionClosed, r.State)
 		}
-		rows, err := q.SetPartETag(ctx, blobdb.SetPartETagParams{OrgID: org, SessionID: id, PartNumber: clamp32(p.Number), Checksum: digest, Etag: p.ETag})
+		rows, err := q.SetPartETag(ctx, blobdb.SetPartETagParams{OrgID: org, SessionID: id, StoreKey: sess.StoreKey, PartNumber: clamp32(p.Number), Checksum: digest, Etag: p.ETag})
 		if err != nil {
 			return err
 		}
@@ -279,11 +293,11 @@ func (s *Service) ConfirmPart(ctx context.Context, scope tenancy.Scope, id uuid.
 	}
 	info := PartInfo{Number: n, Size: lay.partStored(n), Checksum: digest, ETag: etag}
 	if row.SealMode == sealNone {
-		if err = s.noteContentDigest(ctx, scope, id, lay, digest); err != nil {
+		if err = s.noteContentDigest(ctx, scope, row, lay, digest); err != nil {
 			return PartInfo{}, err
 		}
 	}
-	return info, s.recordPart(ctx, scope, id, info)
+	return info, s.recordPart(ctx, scope, row, info)
 }
 
 // stored asks the store whether part n has arrived with the size the layout fixes and the digest it was claimed with, and
@@ -313,4 +327,21 @@ func (s *Service) stored(ctx context.Context, row blobdb.KernelBlobSession, spec
 		return p.ETag, nil
 	}
 	return "", fmt.Errorf("%w: part %d has not arrived at the store with %d bytes", ErrIncomplete, n, lay.partStored(n))
+}
+
+// sameSession reads the row of the session a request began in: one that has ended, or whose id a later session has, is refused.
+func sameSession(ctx context.Context, q *blobdb.Queries, org uuid.UUID, sess blobdb.KernelBlobSession) (blobdb.KernelBlobSession, error) {
+	r, err := q.GetSession(ctx, blobdb.GetSessionParams{OrgID: org, ID: sess.ID})
+	if err != nil {
+		return r, notFound(err)
+	}
+	if r.StoreKey != sess.StoreKey {
+		return r, errAnotherSession()
+	}
+	return r, nil
+}
+
+// errAnotherSession refuses a request that began in a session which has ended, and another was begun under its id.
+func errAnotherSession() error {
+	return fmt.Errorf("%w: the session it began in has ended", ErrSessionClosed)
 }

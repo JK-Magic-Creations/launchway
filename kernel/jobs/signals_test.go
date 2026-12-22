@@ -22,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
@@ -255,6 +256,41 @@ func TestAModuleAsksWhetherTheActorOfItsUnitHoldsAPermission(t *testing.T) {
 	// member of one Organization refuses one that is not bound to it.
 	if asked[0].Principal.Organization != w.a.Organization().ID().String() {
 		t.Errorf("the principal is bound to %q, want the Organization of the unit", asked[0].Principal.Organization)
+	}
+}
+
+// The same question is asked for the actor and the Organization a unit had, once it is over: the authorizer is asked the same, and what cannot be
+// asked of a unit cannot be asked so.
+func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
+	w := newSignalWorld(t)
+	var asked []api.AuthzRequest
+	answer := error(nil)
+	kit := askingKit(t, authzAnswering{answer: &answer, asked: &asked}, w.a)
+	var who entry.Actor
+	var org string
+	if err := w.units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.a, true, func(ctx context.Context, u *work.Unit) error {
+		who, org = u.Actor(), u.Slug()
+		_, err := kit.Authorize(ctx, u, "things.write")
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := kit.AuthorizeFor(t.Context(), who, org, "things.write"); err != nil || !held {
+		t.Errorf("a permission that is held: %v %v", held, err)
+	}
+	if len(asked) != 2 {
+		t.Fatalf("%d questions, want 2", len(asked))
+	}
+	of, by := asked[0], asked[1]
+	if by.Principal.ID != of.Principal.ID || by.Principal.Kind != of.Principal.Kind || by.Principal.Organization != of.Principal.Organization || by.Organization.ID() != of.Organization.ID() || by.Permission != of.Permission {
+		t.Errorf("the unit asked %+v and the values %+v", of, by)
+	}
+	answer = api.ErrDenied
+	if held, err := kit.AuthorizeFor(t.Context(), who, org, "things.write"); err != nil || held {
+		t.Errorf("a permission that is refused: %v %v", held, err)
+	}
+	if held, err := kit.AuthorizeFor(t.Context(), entry.Actor{Kind: entry.ActorSystem}, org, "things.write"); held || !errors.Is(err, module.ErrAuthorize) {
+		t.Errorf("the system: %v %v", held, err)
 	}
 }
 

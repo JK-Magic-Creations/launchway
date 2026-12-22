@@ -50,6 +50,9 @@ func start(t *testing.T) (*module.Set, *module.Started, *projects.Service, *reco
 	}
 	deps := moduletest.Deps()
 	deps.Projects = svc.Units()
+	if deps.Graph, err = moduletest.GraphFor(set); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,506 @@
+{
+  "light-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "main:Home",
+        "kind": "main",
+        "box": [248, 60, 1192, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:Home",
+        "kind": "page",
+        "box": [284, 84, 1120, 524],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 180, 1120, 428],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "numbers:The week in numbers",
+        "kind": "numbers",
+        "box": [284, 180, 1120, 108],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [284, 304, 1120, 304],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 304, 724, 304],
+        "cols": "1-8",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:Right now",
+        "kind": "card",
+        "box": [284, 304, 724, 152],
+        "cols": "1-8",
+        "weight": "focal",
+        "level": 2,
+        "size": "26px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Recently changed",
+        "kind": "card",
+        "box": [284, 484, 724, 124],
+        "cols": "1-8",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [1040, 304, 364, 148],
+        "cols": "9-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:My recent runs",
+        "kind": "card",
+        "box": [1040, 304, 364, 148],
+        "cols": "9-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      }
+    ]
+  },
+  "light-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 784],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "main:Home",
+        "kind": "main",
+        "box": [0, 60, 392, 920],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:Home",
+        "kind": "page",
+        "box": [16, 76, 360, 888],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 172, 360, 788],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "numbers:The week in numbers",
+        "kind": "numbers",
+        "box": [16, 172, 360, 216],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [16, 404, 360, 556],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 404, 360, 388],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:Right now",
+        "kind": "card",
+        "box": [16, 404, 360, 236],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "26px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Recently changed",
+        "kind": "card",
+        "box": [16, 668, 360, 124],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [16, 816, 360, 148],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:My recent runs",
+        "kind": "card",
+        "box": [16, 816, 360, 148],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      }
+    ]
+  },
+  "dark-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "main:Home",
+        "kind": "main",
+        "box": [248, 60, 1192, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:Home",
+        "kind": "page",
+        "box": [284, 84, 1120, 524],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 180, 1120, 428],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "numbers:The week in numbers",
+        "kind": "numbers",
+        "box": [284, 180, 1120, 108],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [284, 304, 1120, 304],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 304, 724, 304],
+        "cols": "1-8",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:Right now",
+        "kind": "card",
+        "box": [284, 304, 724, 152],
+        "cols": "1-8",
+        "weight": "focal",
+        "level": 2,
+        "size": "26px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Recently changed",
+        "kind": "card",
+        "box": [284, 484, 724, 124],
+        "cols": "1-8",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [1040, 304, 364, 148],
+        "cols": "9-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:My recent runs",
+        "kind": "card",
+        "box": [1040, 304, 364, 148],
+        "cols": "9-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      }
+    ]
+  },
+  "dark-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 784],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "main:Home",
+        "kind": "main",
+        "box": [0, 60, 392, 920],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:Home",
+        "kind": "page",
+        "box": [16, 76, 360, 888],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 172, 360, 788],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "numbers:The week in numbers",
+        "kind": "numbers",
+        "box": [16, 172, 360, 216],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "split",
+        "kind": "split",
+        "box": [16, 404, 360, 556],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 404, 360, 388],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:Right now",
+        "kind": "card",
+        "box": [16, 404, 360, 236],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "26px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Recently changed",
+        "kind": "card",
+        "box": [16, 668, 360, 124],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [16, 816, 360, 148],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:My recent runs",
+        "kind": "card",
+        "box": [16, 816, 360, 148],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      }
+    ]
+  }
+}

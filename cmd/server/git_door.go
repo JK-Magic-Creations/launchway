@@ -132,7 +132,7 @@ func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decisio
 		return role.Decision{Verdict: role.NotFound, Caller: call.Caller}, nil
 	}
 	decision := role.Decision{Verdict: role.Allow, Organization: call.Organization, Repository: call.Repository, Caller: call.Caller,
-		StartBy: call.StartBy, RepositoryVersion: call.RepositoryVersion}
+		StartBy: call.StartBy, RepositoryVersion: call.RepositoryVersion, Still: stillOf(call.Still)}
 	if call.Operation == api.TransportReceive {
 		notifier := transportNotifier{call: call}
 		if key, isSSH := ctx.Value(sshKeyContext{}).(string); isSSH {
@@ -142,6 +142,20 @@ func (gitAuthorizer) Authorize(ctx context.Context, a role.Access) (role.Decisio
 		decision.Judge = judgeOf(call.Judge)
 	}
 	return decision, nil
+}
+
+// stillOf is the door's question whether a caller may still go on, as the role asks it.
+func stillOf(still func(context.Context) error) func(context.Context) error {
+	if still == nil {
+		return nil
+	}
+	return func(ctx context.Context) error {
+		err := still(ctx)
+		if errors.Is(err, api.ErrDenied) {
+			return role.ErrAccessEnded
+		}
+		return err
+	}
 }
 
 type transportNotifier struct {

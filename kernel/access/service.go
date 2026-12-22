@@ -231,7 +231,7 @@ type columns struct {
 	session, code, ceremony, handle, ceremonyHandle                                                           crypt.Column
 	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation, personCodeNote crypt.Column
 	joinCode, apiToken, roleCode, tokenUse                                                                    crypt.Column
-	clientSecret, subject, tripBinding, tripExchange                                                          crypt.Column
+	clientSecret, subject, tripBinding, tripExchange, memberInvitation, memberInvitationName, memberName      crypt.Column
 	// subjectIndex is the blind index of the accounts at providers.
 	subjectIndex crypt.Column
 }
@@ -271,6 +271,7 @@ func newColumns() (columns, error) {
 		{&cols.roleCode, "kernel.role_join_codes", "verifier_sealed"},
 		{&cols.clientSecret, "kernel.identity_connections", "client_secret_sealed"}, {&cols.subject, "kernel.external_identities", "subject_sealed"},
 		{&cols.tripBinding, "kernel.identity_ceremonies", "binding_sealed"}, {&cols.tripExchange, "kernel.identity_ceremonies", "exchange_sealed"},
+		{&cols.memberInvitation, "kernel.member_invitations", "verifier_sealed"}, {&cols.memberInvitationName, "kernel.member_invitations", "name_sealed"}, {&cols.memberName, "kernel.member_names", "name_sealed"},
 	} {
 		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
 			return columns{}, err

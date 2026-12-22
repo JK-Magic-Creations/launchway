@@ -16,7 +16,7 @@
       {
         "id": "main:Run 98",
         "kind": "main",
-        "box": [248, 60, 1192, 1340],
+        "box": [248, 60, 1192, 1360],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:Run 98",
         "kind": "page",
-        "box": [284, 84, 1120, 1252],
+        "box": [284, 84, 1120, 1272],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 1096],
+        "box": [284, 240, 1120, 1120],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +60,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 240, 1120, 1040],
+        "box": [284, 240, 1120, 1064],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -82,7 +82,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 604, 1120, 676],
+        "box": [284, 604, 1120, 700],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -104,7 +104,7 @@
       {
         "id": "cell",
         "kind": "cell",
-        "box": [1040, 604, 364, 676],
+        "box": [1040, 604, 364, 700],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -115,7 +115,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [1040, 604, 364, 676],
+        "box": [1040, 604, 364, 700],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -148,7 +148,7 @@
       {
         "id": "card:About this run",
         "kind": "card",
-        "box": [1040, 1028, 364, 252],
+        "box": [1040, 1028, 364, 272],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -175,7 +175,7 @@
       {
         "id": "main:Run 98",
         "kind": "main",
-        "box": [0, 60, 392, 2320],
+        "box": [0, 60, 392, 2276],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -186,7 +186,7 @@
       {
         "id": "page:Run 98",
         "kind": "page",
-        "box": [16, 76, 360, 2288],
+        "box": [16, 76, 360, 2244],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -208,7 +208,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 308, 360, 2060],
+        "box": [16, 308, 360, 2016],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -219,7 +219,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 308, 360, 2004],
+        "box": [16, 308, 360, 1960],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 308, 360, 820],
+        "box": [16, 308, 360, 776],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -241,7 +241,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1140, 360, 1172],
+        "box": [16, 1096, 360, 1172],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -252,7 +252,7 @@
       {
         "id": "card:Log of test",
         "kind": "card",
-        "box": [16, 1140, 360, 448],
+        "box": [16, 1096, 360, 448],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -263,7 +263,7 @@
       {
         "id": "cell",
         "kind": "cell",
-        "box": [16, 1612, 360, 700],
+        "box": [16, 1568, 360, 700],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -274,7 +274,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 1612, 360, 700],
+        "box": [16, 1568, 360, 700],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -285,7 +285,7 @@
       {
         "id": "card:Tests",
         "kind": "card",
-        "box": [16, 1612, 360, 224],
+        "box": [16, 1568, 360, 224],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -296,7 +296,7 @@
       {
         "id": "card:Coverage",
         "kind": "card",
-        "box": [16, 1856, 360, 168],
+        "box": [16, 1812, 360, 168],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -307,7 +307,7 @@
       {
         "id": "card:About this run",
         "kind": "card",
-        "box": [16, 2036, 360, 272],
+        "box": [16, 1996, 360, 272],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -334,7 +334,7 @@
       {
         "id": "main:Run 98",
         "kind": "main",
-        "box": [248, 60, 1192, 1340],
+        "box": [248, 60, 1192, 1360],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -345,7 +345,7 @@
       {
         "id": "page:Run 98",
         "kind": "page",
-        "box": [284, 84, 1120, 1252],
+        "box": [284, 84, 1120, 1272],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -367,7 +367,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 1096],
+        "box": [284, 240, 1120, 1120],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -378,7 +378,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 240, 1120, 1040],
+        "box": [284, 240, 1120, 1064],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -400,7 +400,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 604, 1120, 676],
+        "box": [284, 604, 1120, 700],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -422,7 +422,7 @@
       {
         "id": "cell",
         "kind": "cell",
-        "box": [1040, 604, 364, 676],
+        "box": [1040, 604, 364, 700],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -433,7 +433,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [1040, 604, 364, 676],
+        "box": [1040, 604, 364, 700],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -466,7 +466,7 @@
       {
         "id": "card:About this run",
         "kind": "card",
-        "box": [1040, 1028, 364, 252],
+        "box": [1040, 1028, 364, 272],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -493,7 +493,7 @@
       {
         "id": "main:Run 98",
         "kind": "main",
-        "box": [0, 60, 392, 2320],
+        "box": [0, 60, 392, 2276],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -504,7 +504,7 @@
       {
         "id": "page:Run 98",
         "kind": "page",
-        "box": [16, 76, 360, 2288],
+        "box": [16, 76, 360, 2244],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -526,7 +526,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 308, 360, 2060],
+        "box": [16, 308, 360, 2016],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -537,7 +537,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 308, 360, 2004],
+        "box": [16, 308, 360, 1960],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -548,7 +548,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 308, 360, 820],
+        "box": [16, 308, 360, 776],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -559,7 +559,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1140, 360, 1172],
+        "box": [16, 1096, 360, 1172],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -570,7 +570,7 @@
       {
         "id": "card:Log of test",
         "kind": "card",
-        "box": [16, 1140, 360, 448],
+        "box": [16, 1096, 360, 448],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -581,7 +581,7 @@
       {
         "id": "cell",
         "kind": "cell",
-        "box": [16, 1612, 360, 700],
+        "box": [16, 1568, 360, 700],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -592,7 +592,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 1612, 360, 700],
+        "box": [16, 1568, 360, 700],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -603,7 +603,7 @@
       {
         "id": "card:Tests",
         "kind": "card",
-        "box": [16, 1612, 360, 224],
+        "box": [16, 1568, 360, 224],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -614,7 +614,7 @@
       {
         "id": "card:Coverage",
         "kind": "card",
-        "box": [16, 1856, 360, 168],
+        "box": [16, 1812, 360, 168],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -625,7 +625,7 @@
       {
         "id": "card:About this run",
         "kind": "card",
-        "box": [16, 2036, 360, 272],
+        "box": [16, 1996, 360, 272],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,

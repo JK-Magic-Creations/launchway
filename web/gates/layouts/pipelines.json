@@ -27,7 +27,7 @@
       {
         "id": "page:Pipelines",
         "kind": "page",
-        "box": [284, 84, 1120, 624],
+        "box": [284, 84, 1120, 648],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -38,7 +38,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 180, 1120, 528],
+        "box": [284, 180, 1120, 548],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +60,7 @@
       {
         "id": "focal:Pipelines",
         "kind": "focal",
-        "box": [284, 236, 1120, 472],
+        "box": [284, 236, 1120, 492],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -87,7 +87,7 @@
       {
         "id": "main:Pipelines",
         "kind": "main",
-        "box": [0, 60, 392, 1616],
+        "box": [0, 60, 392, 1704],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -98,7 +98,7 @@
       {
         "id": "page:Pipelines",
         "kind": "page",
-        "box": [16, 76, 360, 1584],
+        "box": [16, 76, 360, 1672],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -109,7 +109,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 200, 360, 1460],
+        "box": [16, 248, 360, 1500],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -120,7 +120,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [16, 200, 360, 168],
+        "box": [16, 248, 360, 168],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -131,7 +131,7 @@
       {
         "id": "focal:Pipelines",
         "kind": "focal",
-        "box": [16, 380, 360, 1280],
+        "box": [16, 432, 360, 1320],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -169,7 +169,7 @@
       {
         "id": "page:Pipelines",
         "kind": "page",
-        "box": [284, 84, 1120, 624],
+        "box": [284, 84, 1120, 648],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -180,7 +180,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 180, 1120, 528],
+        "box": [284, 180, 1120, 548],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -202,7 +202,7 @@
       {
         "id": "focal:Pipelines",
         "kind": "focal",
-        "box": [284, 236, 1120, 472],
+        "box": [284, 236, 1120, 492],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -229,7 +229,7 @@
       {
         "id": "main:Pipelines",
         "kind": "main",
-        "box": [0, 60, 392, 1616],
+        "box": [0, 60, 392, 1704],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -240,7 +240,7 @@
       {
         "id": "page:Pipelines",
         "kind": "page",
-        "box": [16, 76, 360, 1584],
+        "box": [16, 76, 360, 1672],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -251,7 +251,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 200, 360, 1460],
+        "box": [16, 248, 360, 1500],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -262,7 +262,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [16, 200, 360, 168],
+        "box": [16, 248, 360, 168],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -273,7 +273,7 @@
       {
         "id": "focal:Pipelines",
         "kind": "focal",
-        "box": [16, 380, 360, 1280],
+        "box": [16, 432, 360, 1320],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,

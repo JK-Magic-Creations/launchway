@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -576,18 +577,18 @@ func (r *retries) retry(ctx context.Context, what string, call func(context.Cont
 	return call(ctx)
 }
 
-func TestTheResultOfAStepAndOfAPlanGoThroughTheAgentsRetry(t *testing.T) {
+func TestTheReadAndTheResultOfAStepAndOfAPlanGoThroughTheAgentsRetry(t *testing.T) {
 	r := newRig(t, nil, nil)
 	var seen retries
 	w := work(t, 1)
 	w.Retry = seen.retry
-	if _, err := r.h.Handle(t.Context(), w); err != nil || len(seen.calls) != 1 || !strings.Contains(seen.calls[0], "step-result") {
+	if _, err := r.h.Handle(t.Context(), w); err != nil || len(seen.calls) != 2 || !strings.Contains(seen.calls[1], "step-result") {
 		t.Fatalf("the step: %v, %v", seen.calls, err)
 	}
 	seen = retries{}
 	w.Retry = seen.retry
 	m := &fakeModule{plan: planJSON}
-	if _, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || len(seen.calls) != 1 || !strings.Contains(seen.calls[0], "plan-result") {
+	if _, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || len(seen.calls) != 2 || !strings.Contains(seen.calls[1], "plan-result") {
 		t.Fatalf("the plan: %v, %v", seen.calls, err)
 	}
 }
@@ -611,6 +612,80 @@ func TestAStepResultThatCouldNotBeSentBeforeTheLeaseEndedIsLeftToTheLease(t *tes
 	res, err := r.h.Handle(ctx, w)
 	if err == nil || !res.Started || res.Reported {
 		t.Fatalf("%+v, %v: want the item left to its lease", res, err)
+	}
+}
+
+// untilTaken is a Retry that makes a call until it works or its context ends, and runs between at each failure.
+func untilTaken(between func(n int)) func(context.Context, string, func(context.Context) error) error {
+	return func(ctx context.Context, _ string, call func(context.Context) error) error {
+		for n := 1; ; n++ {
+			err := call(ctx)
+			if err == nil || ctx.Err() != nil {
+				return err
+			}
+			between(n)
+		}
+	}
+}
+
+// A server that cannot serve the read of a step or a plan now has begun nothing: the read is sent again. Any other failure ends it at once, one
+// without an answer too, because the step may have begun.
+func TestAReadTheServerCannotServeNowIsSentAgain(t *testing.T) {
+	busy, refused, lost := &client.Error{Status: http.StatusServiceUnavailable}, &client.Error{Status: http.StatusConflict}, errors.New("connection reset")
+	for name, c := range map[string]struct {
+		answers []error
+		reads   int
+		want    agent.Result
+	}{
+		"served at last":     {[]error{busy, busy}, 3, agent.Result{Outcome: "succeeded", Code: "ok", Reported: true}},
+		"refused after that": {[]error{busy, refused}, 2, agent.Result{Reported: true}},
+		"lost after that":    {[]error{busy, lost}, 2, agent.Result{Release: true}},
+		"lost":               {[]error{lost}, 1, agent.Result{Release: true}},
+	} {
+		r := newRig(t, nil, nil)
+		r.m.sequence = map[string][]error{"step": c.answers}
+		w := work(t, 1)
+		w.Retry = untilTaken(func(int) {})
+		res, err := r.h.Handle(t.Context(), w)
+		res.Digest = ""
+		reads := len(slices.DeleteFunc(r.m.parts(), func(part string) bool { return part != "step" }))
+		if res != c.want || reads != c.reads || (err == nil) != (c.want.Outcome != "") {
+			t.Errorf("%s: %+v, %v after %d reads, want %+v after %d", name, res, err, reads, c.want, c.reads)
+		}
+	}
+	m := &fakeModule{plan: planJSON, sequence: map[string][]error{"plan": {busy}}}
+	w := work(t, 1)
+	w.Retry = untilTaken(func(int) {})
+	if res, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || !res.Reported {
+		t.Errorf("the plan: %+v, %v", res, err)
+	}
+}
+
+// A server that never serves the read, or a Station that stops while it waits, hands the item back.
+func TestAReadTheServerNeverServesHandsTheItemBack(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.m.failure = map[string]error{"step": &client.Error{Status: http.StatusServiceUnavailable}}
+	w := work(t, 1)
+	stopping := make(chan struct{})
+	w.Stopping = stopping
+	w.Retry = untilTaken(func(n int) {
+		if n == 3 {
+			close(stopping)
+		}
+	})
+	if res, err := r.h.Handle(t.Context(), w); err == nil || res != (agent.Result{Release: true}) || len(r.m.parts()) != 4 {
+		t.Errorf("a Station that stops: %+v, %v after %d reads", res, err, len(r.m.parts()))
+	}
+	w.Stopping = nil
+	w.Retry = func(ctx context.Context, _ string, call func(context.Context) error) error {
+		until, bounded := ctx.Deadline()
+		if left := time.Until(until); !bounded || left > readLimit || left < readLimit-time.Minute {
+			t.Errorf("the read may be sent again for %v, want %v", left, readLimit)
+		}
+		return errors.Join(call(ctx), context.DeadlineExceeded)
+	}
+	if res, err := r.h.Handle(t.Context(), w); err == nil || res != (agent.Result{Release: true}) {
+		t.Errorf("a server that never serves it: %+v, %v", res, err)
 	}
 }
 

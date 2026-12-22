@@ -67,6 +67,8 @@ type gitCommand struct {
 	fsyncAll bool
 	// denyNonFastForward refuses every non-fast-forward update of the push, on the command line (see Storage.touchesDefault).
 	denyNonFastForward bool
+	// work is where a commit the server makes itself is put together, or nil (see workArea).
+	work *workArea
 }
 
 // hookEvents are every hook event Git knows, those of its documentation of hooks, the ones for its Perforce bridge, and the one the
@@ -198,6 +200,9 @@ func (g *git) environment(c gitCommand) []string {
 	}
 	if c.gitDir != "" {
 		env = append(env, "GIT_DIR="+c.gitDir)
+	}
+	if c.work != nil {
+		env = append(env, c.work.environment(c.gitDir)...)
 	}
 	return env
 }

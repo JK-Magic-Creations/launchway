@@ -351,6 +351,8 @@ var layoutFixtures = []treeFixture{
 	{"a custom build tag", map[string]string{"kernel/a/a.go": "//go:build integration\n\npackage a\n"}, "build tag \"integration\""},
 	{"the cgo build tag", map[string]string{"kernel/a/a.go": "//go:build cgo\n\npackage a\n"}, "build tag \"cgo\""},
 	{"an ignore build tag", map[string]string{"kernel/a/a.go": "//go:build ignore\n\npackage a\n"}, "build tag \"ignore\""},
+	{"the scale build tag outside the graph", map[string]string{"kernel/a/a.go": "//go:build scale\n\npackage a\n"}, "build tag \"scale\""},
+	{"the scale build tag in the graph's own directory", map[string]string{"kernel/records/graph/a.go": "//go:build scale\n\npackage graph\n"}, ""},
 	{"a build constraint that does not parse", map[string]string{"kernel/a/a.go": "//go:build linux &&\n\npackage a\n"}, "does not parse"},
 	{"a plus build line", map[string]string{"kernel/a/a.go": "// +build linux\n\npackage a\n"}, "a // +build line"},
 	{"a constraint no platform fits", map[string]string{"kernel/a/a.go": "//go:build linux && windows\n\npackage a\n"}, "fits no platform"},

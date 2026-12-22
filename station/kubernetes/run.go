@@ -107,7 +107,7 @@ func (e *Executor) settle(ctx context.Context, name string, s agent.Step, st *st
 		code = oomStatus
 	}
 	out.Exit, out.Canceled, out.TimedOut, out.OOM = code, canceled, timedOut, oom
-	if err := e.handBack(ctx, name, s, stderr, code, timedOut, stopped); err != nil {
+	if err := e.handBack(ctx, name, s, stderr, code, stopped); err != nil {
 		return out, err
 	}
 	if oom {
@@ -118,7 +118,7 @@ func (e *Executor) settle(ctx context.Context, name string, s agent.Step, st *st
 
 // handBack copies the workspace the step left back to the Station, and writes a note when the files cannot be copied for a step that failed
 // or was stopped. The error of a copy back is the step's own error when the step succeeded.
-func (e *Executor) handBack(ctx context.Context, name string, s agent.Step, stderr io.Writer, code int, timedOut, stopped bool) error {
+func (e *Executor) handBack(ctx context.Context, name string, s agent.Step, stderr io.Writer, code int, stopped bool) error {
 	backWithin := copyBack
 	if stopped {
 		backWithin = copyBackStopped
@@ -126,7 +126,7 @@ func (e *Executor) handBack(ctx context.Context, name string, s agent.Step, stde
 	back, backCancel := context.WithTimeout(ctx, backWithin)
 	defer backCancel()
 	if cerr := e.receiveWorkspace(back, name, s.Workspace); cerr != nil {
-		if code == 0 && !timedOut {
+		if code == 0 && !stopped {
 			return cerr
 		}
 		// The step failed or was stopped already: the files that could not be copied back are a note, and the cause is logged.

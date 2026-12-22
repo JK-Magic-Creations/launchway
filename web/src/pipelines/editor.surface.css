@@ -18,7 +18,7 @@
 
 .rw-threshold {
   top: 0;
-  height: 40px;
+  height: 48px;
   border-radius: var(--r0) var(--r0) 0 0;
   background-image: repeating-linear-gradient(to right, transparent 0 4px, var(--way-dash) 4px 8px);
   background-position: 0 8px;
@@ -39,6 +39,23 @@
   font-weight: 600;
 }
 
+/* Room under the stripes for the number painted there. */
+.rw-start {
+  min-height: 48px;
+}
+
+.rw-number {
+  position: absolute;
+  top: 27px;
+  line-height: 1;
+  left: 0;
+  width: 36px;
+  color: var(--way-dash);
+  font-size: var(--fs-s);
+  font-weight: 700;
+  text-align: center;
+}
+
 .rw-end {
   min-height: 24px;
   padding-top: 0;
@@ -46,7 +63,7 @@
 
 .rw-gap {
   position: relative;
-  height: 14px;
+  height: 28px;
 }
 
 .rw-row {
@@ -92,60 +109,24 @@
   border-radius: 50%;
   background: var(--sheet);
   color: var(--ink-2);
-  opacity: 0;
   cursor: pointer;
 }
 
-.rw-plus:focus-visible,
-.rw-plus[aria-expanded="true"] {
-  opacity: 1;
+.rw-plus:hover,
+.rw-plus:focus-visible {
+  border-color: var(--signal);
+  color: var(--signal-ink);
 }
 
-.rw-gap:hover .rw-plus {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .rw-plus {
-    opacity: 1;
-  }
+/* The labelled way to add a step, at the end of the runway. */
+.rw-add {
+  position: relative;
+  padding: var(--sp-1) 0 var(--sp-3) var(--way-text);
 }
 
 .rw-plus .icon {
   width: 14px;
   height: 14px;
-}
-
-.rw-kinds {
-  position: absolute;
-  top: 100%;
-  left: 40px;
-  z-index: 5;
-  margin: 0;
-  padding: var(--sp-2);
-  border-radius: var(--r-sheet);
-  background: var(--sheet);
-  box-shadow: var(--shadow);
-  list-style: none;
-}
-
-.rw-kinds button {
-  display: block;
-  width: 100%;
-  padding: var(--sp-2) var(--sp-3);
-  border: 0;
-  border-radius: var(--r1);
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.rw-kinds button:hover {
-  background: var(--signal-wash);
-  color: var(--signal-ink);
 }
 
 .rw-marker {
@@ -380,6 +361,18 @@ button.rw-marker.sel:hover {
   margin: var(--sp-3) 0;
 }
 
+.panel-problem {
+  margin: var(--sp-2) 0;
+  color: var(--bad-ink);
+}
+
+.editor-take {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
 .panel-links {
   display: flex;
   flex-wrap: wrap;
@@ -391,6 +384,9 @@ button.rw-marker.sel:hover {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
 }
 
 .file-view {
@@ -527,12 +523,19 @@ button.rw-marker.sel:hover {
   background: var(--sheet);
 }
 
+.chip input {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .chips-name {
   margin-inline-end: var(--sp-2);
 }
 
 .chip {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-half) var(--sp-2) var(--sp-half) var(--sp-3);
@@ -553,6 +556,17 @@ button.rw-marker.sel:hover {
   color: var(--ink);
   font: inherit;
   font-weight: 600;
+}
+
+/* An empty box takes the room there is, to show what applies; on a narrow screen it gives way. */
+.chip:has(input:placeholder-shown) {
+  flex: 1 1 100%;
+}
+
+.chip input:placeholder-shown {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
 }
 
 .chips-more {
@@ -600,7 +614,7 @@ button.rw-marker.sel:hover {
   min-width: max-content;
 }
 
-.code-lines,
+.edit-lines,
 .code-input {
   margin: 0;
   padding: var(--sp-3) var(--sp-4);
@@ -611,24 +625,24 @@ button.rw-marker.sel:hover {
   tab-size: 2;
 }
 
-.code-lines {
+.edit-lines {
   color: var(--ink);
   pointer-events: none;
 }
 
-.code-line {
+.edit-line {
   display: block;
 }
 
-.code-line.sel {
+.edit-line.sel {
   background: var(--signal-wash);
 }
 
-.code-line.changed {
+.edit-line.changed {
   box-shadow: var(--changed-mark);
 }
 
-.code-line.err {
+.edit-line.err {
   background: var(--bad-wash);
 }
 
