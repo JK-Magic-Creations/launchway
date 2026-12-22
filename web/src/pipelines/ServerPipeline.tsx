@@ -319,7 +319,7 @@ function Opened({
         </p>
       ) : null}
       {/* The tabs hold their own space above what they show. */}
-      <div>
+      <Stack gap="tight">
         <Sections pipeline={pipeline} tab={tab} branch={branch} latest={latest?.number} />
         {tab === "runs" ? <RunsTab name={pipeline.name} list={list} runs={runs} onAgain={onAgain} /> : null}
         {tab === "definition" && repository !== null ? (
@@ -335,7 +335,7 @@ function Opened({
         {tab === "definition" && repository === null ? (
           <Elsewhere pipeline={pipeline} hosted={pipeline.repository_id !== undefined} />
         ) : null}
-      </div>
+      </Stack>
     </Page>
   );
 }
