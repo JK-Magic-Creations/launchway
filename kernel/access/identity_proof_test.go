@@ -441,7 +441,7 @@ func TestNoConnectionIsTurnedOnBeforeTheOlderBuildIsGone(t *testing.T) {
 	for _, held := range []string{"contract_identity_connections_recorded", "contract_validate_session_proof", ""} {
 		database := ""
 		if held != "" {
-			database = testlib.DatabaseURLBeforeKernel(t, held)
+			database = testlib.DatabaseURLAwaitingKernel(t, held)
 		}
 		w, s := newProviderWorldOn(t, database)
 		_, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))

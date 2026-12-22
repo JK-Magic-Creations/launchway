@@ -31,7 +31,7 @@ func newProviderWorld(t *testing.T) (*world, *server) {
 	return newProviderWorldOn(t, "")
 }
 
-// newProviderWorldOn is newProviderWorld on the database given (testlib.DatabaseURLBeforeKernel); "" makes a fully migrated one.
+// newProviderWorldOn is newProviderWorld on the database given (testlib.DatabaseURLAwaitingKernel); "" makes a fully migrated one.
 func newProviderWorldOn(t *testing.T, database string) (*world, *server) {
 	t.Helper()
 	w := newWorldWith(t, wall.Pool{Database: database})
