@@ -42,6 +42,32 @@ func (w *gitTokenWorld) reportOf(t *testing.T) (lines []string, last string) {
 	return lines, all[len(all)-1]
 }
 
+// credentialKeptAfterMove points two pipelines at another address. The one it returns has the credential it had before, as every build before
+// this one left it; the other had one named for the new address.
+func (w *gitTokenWorld) credentialKeptAfterMove(t *testing.T) string {
+	t.Helper()
+	credential := map[string]any{"credential": map[string]any{"store": "vault", "key": "robot"}}
+	id := ""
+	for _, name := range []string{"moved", "named"} {
+		w.decide(t, name, "credential", credential)
+		path := "/v1/organizations/acme/pipelines/" + name
+		status, raw := w.r.browse(w.session.cookies, "PATCH", path, map[string]any{"repository_url": "https://git.example.net/o/" + name + ".git"}, "If-Match", w.etagOf(t, path), "Idempotency-Key", uuid.NewString())
+		got := map[string]any{}
+		if err := json.Unmarshal(raw, &got); status != http.StatusOK || err != nil {
+			t.Fatalf("point %s elsewhere: %d %s", name, status, raw)
+		}
+		if name == "moved" {
+			id = fmt.Sprint(got["id"])
+		}
+	}
+	w.decide(t, "named", "credential", credential)
+	testlib.AsOwner(t, w.dbURL, func(ctx context.Context, tx data.DBTX) error {
+		_, err := tx.Exec(ctx, "UPDATE pipelines.pipelines SET credential_store = 'vault', credential_key = 'robot' WHERE id = $1", id)
+		return err
+	})
+	return id
+}
+
 // The report names each program that gains or loses a right to branches and each ref that then needs a
 // maintainer because it may use the secrets of a pipeline, by id, and nobody else. It needs the database alone, and works on the schema
 // of the build before, which has not the column this build adds.
@@ -49,7 +75,7 @@ func TestTheBranchRightsReportNamesWhomTheUpgradeChanges(t *testing.T) {
 	w := newGitTokenWorld(t)
 	w.repository(t, "payments", gitmodule.Private)
 	dev, lead := w.mint(t, w.acme, access.RoleDeveloper), w.mint(t, w.acme, access.RoleMaintainer)
-	w.makePipelines(t, "payments", "build")
+	w.makePipelines(t, "payments", "build", "moved", "named")
 	_, repo := w.api(t, http.MethodGet, "/repositories/payments", "")
 	w.session.stepUp(t, w.r)
 	post := func(path string, body any) map[string]any {
@@ -66,14 +92,8 @@ func TestTheBranchRightsReportNamesWhomTheUpgradeChanges(t *testing.T) {
 		_, line := ownerKey(t, t.TempDir(), level)
 		keys[level] = post("/deploy-keys", map[string]any{"name": level, "public_key": line, "access": level, "repositories": []any{repo["id"]}})["id"]
 	}
-	status, raw := w.r.browse(w.session.cookies, "PUT", "/v1/organizations/acme/pipelines/build/secret-refs",
-		map[string]any{"refs": []string{"refs/heads/release/*"}}, "Idempotency-Key", uuid.NewString())
-	var pipeline struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &pipeline); status != http.StatusOK || err != nil {
-		t.Fatalf("the refs of the secrets: %d %s", status, raw)
-	}
+	pipeline := w.decide(t, "build", "secret-refs", map[string]any{"refs": []string{"refs/heads/release/*"}})["id"]
+	moved := w.credentialKeptAfterMove(t)
 	testlib.AsOwner(t, w.dbURL, func(ctx context.Context, tx data.DBTX) error {
 		_, err := tx.Exec(ctx, "ALTER TABLE git.repositories DROP COLUMN default_push_opened_at")
 		return err
@@ -84,11 +104,12 @@ func TestTheBranchRightsReportNamesWhomTheUpgradeChanges(t *testing.T) {
 		"gains-push token=" + dev.ID.String() + " role=developer",
 		"gains-default-branch token=" + lead.ID.String() + " role=maintainer",
 		"loses-default-branch deploy_key=" + fmt.Sprint(keys["write"]),
-		fmt.Sprintf("needs-maintainer pipeline=%s repository=%s ref=%q", pipeline.ID, repo["id"], "refs/heads/release/*"),
+		fmt.Sprintf("needs-maintainer pipeline=%s repository=%s ref=%q", pipeline, repo["id"], "refs/heads/release/*"),
+		"credential-kept-after-move pipeline=" + moved,
 	}
 	slices.Sort(got)
 	slices.Sort(want)
-	if !slices.Equal(got, want) || last != "looked at 2 Organizations, 4 lines" {
+	if !slices.Equal(got, want) || last != "looked at 2 Organizations, 5 lines" {
 		t.Errorf("the report:\n%s\n%s\nwant\n%s", strings.Join(got, "\n"), last, strings.Join(want, "\n"))
 	}
 	for _, args := range [][]string{{}, {"-database-url-file"}, {"-database-url-file", "x", "more"}} {
