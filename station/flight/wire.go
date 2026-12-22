@@ -16,10 +16,12 @@ type credentialRef struct {
 
 // planWork is where to read the definition of a Flight from.
 type planWork struct {
-	RepositoryURL  string         `json:"repository_url"`
-	Credential     *credentialRef `json:"credential,omitempty"`
-	Ref            string         `json:"ref"`
-	DefinitionPath string         `json:"definition_path"`
+	RepositoryURL string         `json:"repository_url"`
+	Credential    *credentialRef `json:"credential,omitempty"`
+	// CloneToken is the server's run-only credential of a repository it hosts: a secret, held in memory only.
+	CloneToken     string `json:"clone_token,omitempty"`
+	Ref            string `json:"ref"`
+	DefinitionPath string `json:"definition_path"`
 }
 
 // planResult is what the Station read.
@@ -79,6 +81,7 @@ type stepWork struct {
 	Attempt       int            `json:"attempt"`
 	RepositoryURL string         `json:"repository_url"`
 	Credential    *credentialRef `json:"credential,omitempty"`
+	CloneToken    string         `json:"clone_token,omitempty"`
 	Commit        string         `json:"commit"`
 	// Ref and RefKind say what the Flight was started for, and Event what started it, when the module says so. A rule of the Station's
 	// ceiling limited by branch or event matches only a branch and an event it was told of.

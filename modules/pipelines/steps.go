@@ -61,6 +61,9 @@ type StepWork struct {
 	SecretsWithheld string
 	// CredentialWithheld says the pipeline names a credential for the clone and no grant of the use git covers it, so none is given.
 	CredentialWithheld string
+	// CloneToken is the run-only credential of a repository this installation hosts (see cloneToken). It is a secret: it is in the
+	// answer and nowhere else.
+	CloneToken string
 	// Withheld names the secrets the step was given none of, and GrantHint says how to give them: who may grant, and the route.
 	Withheld       []WithheldSecret
 	GrantHint      string
@@ -197,18 +200,23 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if _, err = db.StartFlight(ctx, pipelinesdb.StartFlightParams{OrgID: u.Organization(), ID: s.flight.ID}); err != nil && !tenancy.IsNoRows(err) {
 		return StepWork{}, err
 	}
-	return f.stepWorkFor(ctx, u, s)
+	return f.stepWorkFor(ctx, u, s, item, fence)
 }
 
 // stepWorkFor makes the work of a step a Station has read: what to run, and which of its secrets it is given, by the repository's default
 // branch as Git says it and the grants that cover the pipeline. When secrets were withheld the trail says so.
-func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf) (StepWork, error) {
+func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, fence int64) (StepWork, error) {
 	gitDefault, grants, stale, err := f.linkAndGrants(ctx, u, s.pipe)
 	if err != nil {
 		return StepWork{}, err
 	}
 	out, err := stepWorkOf(s, gitDefault, grants, u.Slug())
 	withholdStale(&out.Credential, &out.CredentialWithheld, stale)
+	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, gitDefault) {
+		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
+			return StepWork{}, err
+		}
+	}
 	if err != nil || out.SecretsWithheld == "" {
 		return out, err
 	}

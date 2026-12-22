@@ -326,7 +326,7 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 		}
 		return ""
 	}
-	auth, err := authOf(work.Credential, work.RepositoryURL, run)
+	auth, err := authOf(work.Credential, work.CloneToken, work.RepositoryURL, run)
 	if err != nil {
 		return stepCouldNotRun
 	}

@@ -102,6 +102,9 @@ type PlanWork struct {
 	FlightRef, RefKind, Event string
 	// CredentialWithheld says the pipeline names a credential for the clone and no grant of the use git covers it, so none is given.
 	CredentialWithheld string
+	// CloneToken is the run-only credential of a repository this installation hosts (see cloneToken). It is a secret: it is in the
+	// answer and nowhere else.
+	CloneToken string
 }
 
 // PlanResult is what a Station reports of a plan item: CodeRead with the commit, the kind of ref and the text of the file, or why it could not.
@@ -184,17 +187,22 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return PlanWork{}, notFound(err)
 	}
 	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
+	gitDefault, grants, stale, err := f.linkAndGrants(ctx, u, pr)
+	if err != nil {
+		return PlanWork{}, err
+	}
 	if ref, named := namedCredential(pr); named {
-		_, grants, stale, gerr := f.linkAndGrants(ctx, u, pr)
-		if gerr != nil {
-			return PlanWork{}, gerr
-		}
 		if covered(grants, UseGit, ref) {
 			out.Credential = &ref
 		} else {
 			out.CredentialWithheld = WithheldNoGrant
 		}
 		withholdStale(&out.Credential, &out.CredentialWithheld, stale)
+	}
+	if wantsCloneToken(pr, gitDefault) {
+		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, fl.ID, *pr.RepositoryID); err != nil {
+			return PlanWork{}, err
+		}
 	}
 	return out, nil
 }

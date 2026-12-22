@@ -45,7 +45,7 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 
 // read fetches the file and says what came of it.
 func (h *PlanHandler) read(ctx context.Context, work planWork) planResult {
-	auth, err := authOf(work.Credential, work.RepositoryURL, secrets.Request{Repository: repositoryName(work.RepositoryURL)})
+	auth, err := authOf(work.Credential, work.CloneToken, work.RepositoryURL, secrets.Request{Repository: repositoryName(work.RepositoryURL)})
 	if err != nil {
 		return planFailed(planDenied)
 	}
