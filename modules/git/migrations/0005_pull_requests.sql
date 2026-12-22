@@ -2,6 +2,13 @@
 -- A title is a label for people to read, like a repository's name, and is kept in the clear so a list can be found by it; the
 -- description is what a customer wrote and is sealed. A number is the repository's own, counted in git.pull_counters.
 
+-- A repository's purge erases its pull requests a batch at a time, each batch in a unit of its own, and the repository stands in the trash with
+-- the time its purge began meanwhile: it cannot be restored, purged again or listed while it is half erased.
+-- This is the first statement because it takes the strongest lock of git.repositories (ACCESS EXCLUSIVE). The foreign keys below take a weaker
+-- one of the same table (SHARE ROW EXCLUSIVE), and a unit that took that first and this one later could wait in a circle with a request that
+-- reads the table and then writes it. The migrator tries again after a lock timeout, not after a deadlock.
+ALTER TABLE git.repositories ADD COLUMN purging_at timestamptz;
+
 -- The next number of each repository's pull requests; the counter is read and moved in the unit that opens the pull request.
 CREATE TABLE git.pull_counters (
     org_id uuid NOT NULL,
@@ -117,10 +124,6 @@ CREATE TABLE git.pull_revisions (
     CONSTRAINT pull_revisions_commits_check CHECK (length(head) BETWEEN 40 AND 64 AND length(base) BETWEEN 40 AND 64),
     CONSTRAINT pull_revisions_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'station', 'agent', 'system', 'operator', 'vendor', 'role', 'deploy_key', 'item'))
 );
-
--- A repository's purge erases its pull requests a batch at a time, each batch in a unit of its own, and the repository stands in the trash with
--- the time its purge began meanwhile: it cannot be restored, purged again or listed while it is half erased.
-ALTER TABLE git.repositories ADD COLUMN purging_at timestamptz;
 
 -- The purge of a repository deletes its revisions a batch at a time by repository.
 CREATE INDEX pull_revisions_org_id_repository_id_idx ON git.pull_revisions (org_id, repository_id);
