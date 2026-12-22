@@ -294,6 +294,9 @@
           "minimum": 1,
           "maximum": 100
         },
+        "toolsEndpoint": {
+          "type": "boolean"
+        },
         "trustedProxies": {
           "type": "array",
           "items": {

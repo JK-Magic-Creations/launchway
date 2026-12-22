@@ -52,6 +52,7 @@ gateway:
   parentRefs: [{name: public, namespace: gateways, sectionName: https}]
   listenerIsHttps: true
 server:
+  toolsEndpoint: false
   replicas: 3
   autoscaling: {enabled: true, minReplicas: 3, maxReplicas: 8}
   trustedProxies: [198.51.100.0/24]
