@@ -1,7 +1,7 @@
 // Stands in for the server on a development build (VITE_SAMPLE_DATA=1): a person signed in to an Organization, with the
 // repositories, pipelines, runs, Stations and members that Home reads, answered in the contract's shapes. Every other request
 // goes to the real server. It is never part of a production build.
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 
 const slug = "acme";
 const memberId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64";
@@ -109,7 +109,7 @@ function answer(method: string, path: string): Response | null {
   const routes: Readonly<Record<string, unknown>> = {
     "/v1/access/member/me": {
       member: memberId,
-      organization: organizationId,
+      organization: { id: organizationId, slug },
       role: "owner",
       session: id(3),
       authenticated_at: ago(30),
@@ -182,6 +182,5 @@ export function installSampleServer(): void {
     const sample = answer(init?.method ?? "GET", url.pathname);
     return sample === null ? real(input, init) : Promise.resolve(sample);
   };
-  // The page learns the slug where the person names it; the sample person has named it.
-  void memberSession.read().then(() => rememberOrganization(slug));
+  void memberSession.read();
 }

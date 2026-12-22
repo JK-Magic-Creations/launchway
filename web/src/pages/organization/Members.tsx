@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Failure, type Wording } from "../../access/Failure.tsx";
-import {
-  forgetOrganization,
-  memberSession,
-  rememberOrganization,
-  useOrganizationSlug,
-} from "../../access/memberSession.ts";
+import { memberSession, membersAddress } from "../../access/memberSession.ts";
 import { csrf, memberCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { useParam } from "../../app/router.ts";
@@ -17,13 +12,12 @@ import { FocusHere } from "../../kit/FocusHere.tsx";
 import { Icon } from "../../kit/Icon.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
-import { Notice } from "../../kit/Notice.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
+import { Notice } from "../../kit/Notice.tsx";
 import { Pill } from "../../kit/Pill.tsx";
 import { type Choice, SelectField } from "../../kit/SelectField.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
 import { Time } from "../../kit/Time.tsx";
-import { slugError } from "../slug.ts";
 import { roleWords } from "./words.ts";
 
 type Member = Schemas["MemberInfo"];
@@ -197,37 +191,16 @@ function List({
         { path: { organization: slug }, query: { ...(cursor === undefined ? {} : { cursor }), limit: pageSize } },
         signal,
       );
-      // The server answered for this slug: it is the Organization of the person's session.
-      rememberOrganization(slug);
       return { items: data.items, next: data.next_cursor };
     },
     [slug],
   );
   const list = useKeyset(load);
-  const notFound = list.state === "failed" && list.error.kind === "not_found";
-  useEffect(() => {
-    // A slug the server does not know for this session is not its Organization's: the page asks for it again.
-    if (notFound) {
-      forgetOrganization(slug);
-    }
-  }, [notFound, slug]);
   if (list.state === "loading") {
     return <Loading what="the members" />;
   }
   if (list.state === "failed") {
-    return (
-      <Failure
-        error={list.error}
-        wording={listWording}
-        action={
-          list.error.kind === "not_found" ? (
-            <p>
-              <Link to="/organization">Name your Organization</Link>
-            </p>
-          ) : null
-        }
-      />
-    );
+    return <Failure error={list.error} wording={listWording} />;
   }
   // Only an Owner holds the permission to give roles: the page offers it to them, and the server decides.
   const manage = me.role === "owner";
@@ -261,7 +234,6 @@ function List({
 export function Members() {
   const slug = useParam("slug");
   const session = memberSession.useSession();
-  const confirmed = useOrganizationSlug() === slug;
   const [round, setRound] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const headingId = useId();
@@ -269,11 +241,11 @@ export function Members() {
   if (session.state !== "signed-in") {
     return null;
   }
-  const bad = slugError(slug) !== null;
+  const mine = session.me.organization.slug;
   return (
     <Page
       title="Members"
-      lead={confirmed ? `The members of ${slug} and their roles.` : "The members of your Organization and their roles."}
+      lead={`The members of ${session.me.organization.slug} and their roles.`}
       help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner gives the roles; the last Owner always keeps theirs. Each change is recorded in the Organization's ledger."
     >
       {notice === null ? null : (
@@ -286,10 +258,10 @@ export function Members() {
           <h2 id={headingId} className="visually-hidden">
             The members
           </h2>
-          {bad ? (
-            <EmptyState title="No Organization has this slug">
-              A slug is lower-case letters and digits in words joined by dashes.{" "}
-              <Link to="/organization">Name your Organization</Link>.
+          {slug !== mine ? (
+            <EmptyState title="This is not your Organization">
+              You are signed in to {session.me.organization.slug}.{" "}
+              <Link to={membersAddress(mine)}>Open its members</Link>.
             </EmptyState>
           ) : (
             <List

@@ -1,10 +1,11 @@
 import { type FormEvent, useState } from "react";
 import { signInMember } from "../access/ceremony.ts";
 import { Failure, type Wording } from "../access/Failure.tsx";
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { CeremonyProgress } from "../access/progress.tsx";
 import { returnPath } from "../access/returnPath.ts";
 import { useCeremony } from "../access/useCeremony.ts";
+import { pageAt } from "../app/registry.ts";
 import { usePath } from "../app/router.ts";
 import { Button } from "../kit/Button.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
@@ -13,7 +14,7 @@ import { Link, navigate } from "../kit/Link.tsx";
 import { Page } from "../kit/layout.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import { PasskeyError, passkeysAvailable } from "../webauthn/passkeys.ts";
-import { slugError } from "./slug.ts";
+import { keepSlug, lastSlug, slugError } from "./slug.ts";
 
 const wording: Readonly<Record<"starting" | "finishing", Wording>> = {
   starting: {
@@ -41,23 +42,24 @@ function slugOfPath(path: string | null): string {
   return m?.[1] ?? "";
 }
 
-/** nextFor is where the browser goes after signing in to the Organization of the slug: back to the page that sent it here only
- * when that page is a person's and, if it names an Organization, names this one; otherwise to this Organization's members. A
- * path back to another Organization, or to an operator's page, would only meet a refusal. */
+/** nextFor is where the browser goes after signing in to the Organization of the slug: back to the page that sent it here when it
+ * is a page a person may open and, if it names an Organization, names this one; otherwise Home. A path back to another
+ * Organization, or to an operator's page, would only meet a refusal. */
 function nextFor(next: string | null, slug: string): string {
-  const path = next?.split(/[?#]/)[0] ?? "";
+  const page = pageAt(next?.split(/[?#]/)[0] ?? "")?.page;
   const named = slugOfPath(next);
-  const persons = path === "/account" || path === "/organization" || named !== "";
-  return next !== null && persons && (named === "" || named === slug) ? next : `/o/${slug}/members`;
+  return next !== null && page !== undefined && page.access !== "operator" && (named === "" || named === slug)
+    ? next
+    : "/";
 }
 
 /** OrganizationSignIn signs a person in to an Organization, named by its slug, with their passkey, and then goes back to the page
- * that sent them here, or to the Organization's members. */
+ * that sent them here, or Home. */
 export function OrganizationSignIn() {
   usePath();
   const session = memberSession.useSession();
   const next = returnPath(new URLSearchParams(window.location.search).get("next"));
-  const [slug, setSlug] = useState(() => slugOfPath(next));
+  const [slug, setSlug] = useState(() => slugOfPath(next) || lastSlug());
   const [checked, setChecked] = useState(false);
   const [notKept, setNotKept] = useState(false);
   const ceremony = useCeremony();
@@ -75,7 +77,7 @@ export function OrganizationSignIn() {
       // Only a session the server names leaves this page: a browser that did not keep the cookie stays and says so.
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
-        rememberOrganization(slug);
+        keepSlug(slug);
         navigate(nextFor(next, slug), true);
       } else if (s.state === "signed-out") {
         setNotKept(true);

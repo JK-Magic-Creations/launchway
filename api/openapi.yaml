@@ -225,7 +225,7 @@ paths:
         - access
       operationId: getMemberMe
       summary: Say who the member is
-      description: 'Returns the caller''s member, its Organization and role, the session, and when a passkey last proved who they are. A person is never named: only their member in this Organization.'
+      description: 'Returns the caller''s member, its Organization (id and slug) and role, the session, and when a passkey last proved who they are. A person is never named: only their member in this Organization.'
       responses:
         "200":
           description: The caller.
@@ -236,7 +236,9 @@ paths:
               example:
                 authenticated_at: "2026-01-02T03:04:05Z"
                 member: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
-                organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                organization:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                  slug: acme
                 passkeys: 2
                 role: owner
                 session: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
@@ -22914,8 +22916,21 @@ components:
           format: uuid
         organization:
           description: The Organization the session is bound to.
-          type: string
-          format: uuid
+          required:
+            - id
+            - slug
+          type: object
+          additionalProperties: false
+          properties:
+            id:
+              description: The Organization's id.
+              type: string
+              format: uuid
+            slug:
+              description: 'The slug its routes take: a signed-in person never types it.'
+              type: string
+              maxLength: 40
+              pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
         passkeys:
           description: 'How many passkeys the person holds. With one, losing it locks the person out: a client asks for a second before it calls the setup finished.'
           type: integer

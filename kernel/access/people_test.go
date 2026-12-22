@@ -168,7 +168,7 @@ func TestAnInvitationMakesTheFirstOwnerOnce(t *testing.T) {
 		t.Fatalf("accept: %d %s", r.status, r.body)
 	}
 	status, me := s.memberMe(b)
-	if status != 200 || me.Role != access.RoleOwner || me.Organization != scope.Organization().ID() || me.Passkeys != 1 {
+	if status != 200 || me.Role != access.RoleOwner || me.Organization.ID != scope.Organization().ID() || me.Passkeys != 1 {
 		t.Fatalf("me: %d %+v", status, me)
 	}
 	again := newBrowser("192.0.2.11")
@@ -338,6 +338,20 @@ func TestEachRouteReadsOnlyTheCookieOfItsKind(t *testing.T) {
 	}
 	if status, me := s.memberMe(both); status != 200 || me.Role != access.RoleOwner {
 		t.Errorf("both cookies on a person's route: %d", status)
+	}
+}
+
+// An Organization removed while a member's who-am-I is being answered ends that answer as a sign-in that no longer holds: 401,
+// which the page takes as signed out, and never a fault of the server.
+func TestAMemberOfAnOrganizationThatJustWentAwayIsToldToSignInAgain(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	_, person, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	for _, gone := range []error{tenancy.ErrNotFound, tenancy.ErrGone} {
+		w.orgGone.Store(&gone)
+		if status, _ := s.memberMe(person); status != 401 {
+			t.Errorf("%v: %d", gone, status)
+		}
 	}
 }
 
@@ -1183,5 +1197,31 @@ func requireNoSSHKey(t *testing.T, s *server, fingerprint string) {
 	t.Helper()
 	if _, err := s.svc.SSHKeyOwnerOf(t.Context(), fingerprint); !errors.Is(err, access.ErrSSHKeyUnknown) {
 		t.Errorf("an SSH key survived the recovery: %v", err)
+	}
+}
+
+func TestAMemberLearnsTheirOwnOrganizationsSlugAndNeverAnothers(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	acme, acmeOwner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	beta, betaOwner, _ := s.owner("beta", webauthntest.New(origin, "launchway.test"))
+
+	got := s.do(acmeOwner, "GET", "/v1/access/member/me", nil)
+	var me access.MemberMe
+	if err := json.Unmarshal(got.body, &me); err != nil || got.status != 200 {
+		t.Fatalf("acme me: %d %s %v", got.status, got.body, err)
+	}
+	if me.Organization.Slug != "acme" || me.Organization.ID != acme.Organization().ID() {
+		t.Errorf("acme owner was told %+v", me)
+	}
+	if bytes.Contains(got.body, []byte("beta")) || bytes.Contains(got.body, []byte(beta.Organization().ID().String())) {
+		t.Errorf("a session of acme learned of beta: %s", got.body)
+	}
+	_, other := s.memberMe(betaOwner)
+	if other.Organization.Slug != "beta" || other.Organization.ID != beta.Organization().ID() {
+		t.Errorf("beta owner was told %+v", other)
+	}
+	if bytes.Contains(s.do(betaOwner, "GET", "/v1/access/member/me", nil).body, []byte("acme")) {
+		t.Error("a session of beta learned of acme")
 	}
 }

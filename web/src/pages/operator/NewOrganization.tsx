@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { acceptInvitation } from "../../access/ceremony.ts";
 import { Failure, type Wording } from "../../access/Failure.tsx";
-import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { csrf, operatorCall } from "../../access/operatorCall.ts";
 import { CeremonyProgress } from "../../access/progress.tsx";
 import { useCeremony } from "../../access/useCeremony.ts";
@@ -148,7 +148,6 @@ function BecomeOwner({ invitation, slug }: { readonly invitation: string; readon
       await acceptInvitation(invitation, step, signal);
       const s = await memberSession.read(signal);
       if (s.state === "signed-in") {
-        rememberOrganization(slug);
         navigate(`/o/${slug}/members`);
       } else if (s.state === "signed-out") {
         setNotKept(true);

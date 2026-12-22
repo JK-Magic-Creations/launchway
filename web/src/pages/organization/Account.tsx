@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { memberSession, useOrganizationSlug } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { Link } from "../../kit/Link.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
@@ -9,14 +9,14 @@ import { Passkeys } from "../account/Passkeys.tsx";
 import { Sessions } from "../account/Sessions.tsx";
 import { roleWords } from "./words.ts";
 
-function Details({ me, slug }: { readonly me: Schemas["MemberMe"]; readonly slug: string | null }) {
+function Details({ me }: { readonly me: Schemas["MemberMe"] }) {
   return (
     <details className="section disclosure">
       <summary>Account details</summary>
       <dl className="details">
         <dt>Signed in as</dt>
         <dd>
-          {roleWords[me.role]} of {slug === null ? "an Organization" : <code>{slug}</code>}
+          {roleWords[me.role]} of <code>{me.organization.slug}</code>
         </dd>
         <dt>Member id</dt>
         <dd>
@@ -24,7 +24,7 @@ function Details({ me, slug }: { readonly me: Schemas["MemberMe"]; readonly slug
         </dd>
         <dt>Organization id</dt>
         <dd>
-          <code>{me.organization}</code>
+          <code>{me.organization.id}</code>
         </dd>
         <dt>Passkey last used in this browser</dt>
         <dd>
@@ -35,7 +35,7 @@ function Details({ me, slug }: { readonly me: Schemas["MemberMe"]; readonly slug
   );
 }
 
-function Recovery({ member, slug }: { readonly member: string; readonly slug: string | null }) {
+function Recovery({ member, slug }: { readonly member: string; readonly slug: string }) {
   const id = useId();
   return (
     <details className="section disclosure">
@@ -45,7 +45,7 @@ function Recovery({ member, slug }: { readonly member: string; readonly slug: st
         on the server's host can then let you back in. On the host, with the flags the server runs with, they run:
       </p>
       <pre className="command" aria-describedby={id}>
-        <code>{`server recovery-code -organization ${slug ?? "SLUG"} -member ${member} -reason lost_passkeys`}</code>
+        <code>{`server recovery-code -organization ${slug} -member ${member} -reason lost_passkeys`}</code>
       </pre>
       <p>
         Then open <Link to="/recover">Recover access with a host code</Link>, paste the code and register a new passkey.
@@ -61,7 +61,6 @@ function Recovery({ member, slug }: { readonly member: string; readonly slug: st
  * are a member of; the sessions are those of this Organization. */
 export function Account() {
   const session = memberSession.useSession();
-  const slug = useOrganizationSlug();
   // The frame draws this page only for a signed-in person.
   if (session.state !== "signed-in") {
     return null;
@@ -77,8 +76,8 @@ export function Account() {
         <Passkeys ops={memberAccount} />
       </Focal>
       <Sessions ops={memberAccount} />
-      <Details me={me} slug={slug} />
-      <Recovery member={me.member} slug={slug} />
+      <Details me={me} />
+      <Recovery member={me.member} slug={me.organization.slug} />
     </Page>
   );
 }

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { fakeServer } from "../api/testing.server.ts";
 import { Params } from "../app/router.ts";
 import { BranchBar } from "../kit/BranchBar.tsx";
@@ -33,7 +33,6 @@ const repo = (n: number, name: string, extra: object = {}) => ({
 async function signedIn(items: readonly object[]) {
   fakeServer({ ...asMember, [`GET ${org}/git/repositories?limit=50`]: { status: 200, body: { items } } });
   await memberSession.read();
-  rememberOrganization("acme");
 }
 
 describe("the flag and the pages", () => {
@@ -68,14 +67,10 @@ describe("the repository list from the server's own operation", () => {
     expect(screen.getByRole("heading", { name: "No repository matches" })).toBeTruthy();
   });
 
-  it("says there are none, and asks for the Organization when it is not known", async () => {
+  it("says there are none", async () => {
     await signedIn([]);
     render(<RepositoriesList />);
     expect(await screen.findByRole("heading", { name: "No repositories yet" })).toBeTruthy();
-    cleanup();
-    rememberOrganization(null);
-    render(<RepositoriesList />);
-    expect(screen.getByRole("heading", { name: "Name your Organization first" })).toBeTruthy();
   });
 
   it("adds the project and the latest pipeline, and links to the page, with sample data on", async () => {

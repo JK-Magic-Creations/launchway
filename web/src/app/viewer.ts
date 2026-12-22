@@ -2,7 +2,7 @@ import { memberSession, useOrganizationSlug } from "../access/memberSession.ts";
 import { operatorSession } from "../access/session.ts";
 
 /** Who is looking: signed in as the operator of the installation, as a person in an Organization, or both; and the slug of that
- * Organization when this browser has learned it. The sidebar, Settings and the search show only what the viewer may open. */
+ * Organization as the session names it. The sidebar, Settings and the search show only what the viewer may open. */
 export type Viewer = { readonly operator: boolean; readonly member: boolean; readonly slug: string | null };
 
 export function useViewer(): Viewer {

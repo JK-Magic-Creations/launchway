@@ -3,7 +3,6 @@ import { Failure } from "../../access/Failure.tsx";
 import { memberSession } from "../../access/memberSession.ts";
 import { csrf, memberCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
-import { ConfirmRemove } from "./ConfirmRemove.tsx";
 import { useAction } from "../../app/useAction.ts";
 import { useRead } from "../../app/useRead.ts";
 import { Button } from "../../kit/Button.tsx";
@@ -12,11 +11,12 @@ import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
 import { FocusHere } from "../../kit/FocusHere.tsx";
 import { Loading } from "../../kit/Loading.tsx";
-import { Notice } from "../../kit/Notice.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
+import { Notice } from "../../kit/Notice.tsx";
 import { TextAreaField } from "../../kit/TextAreaField.tsx";
 import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
+import { ConfirmRemove } from "./ConfirmRemove.tsx";
 
 type Key = Schemas["SSHKeyInfo"];
 

@@ -73,7 +73,6 @@ export function Layout({
         Skip to content
       </a>
       <TopBar
-        viewer={viewer}
         menu={{ open, controls: navId, toggle: () => setOpenOn(open ? null : path) }}
         onSearch={() => setSearching(true)}
       />

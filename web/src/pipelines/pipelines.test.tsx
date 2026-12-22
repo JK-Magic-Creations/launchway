@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { ApiError } from "../api/http.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
 import { Params } from "../app/router.ts";
@@ -42,7 +42,6 @@ describe("the flag and the pages", () => {
 async function signedIn(extra: Readonly<Record<string, Reply | readonly Reply[]>>) {
   fakeServer({ ...asMember, ...extra });
   await memberSession.read();
-  rememberOrganization("acme");
 }
 
 const flight = (n: number, status: string, by: string) => ({
@@ -184,7 +183,6 @@ describe("the pipeline list from the server's own operations", () => {
       ...flights,
     });
     await memberSession.read();
-    rememberOrganization("acme");
     render(<PipelinesList />);
     await screen.findByText("p9", {}, { timeout: 10_000 });
     await waitFor(() => expect(sent.filter((s) => s.route.includes("/flights")).length).toBe(2));
@@ -219,14 +217,10 @@ describe("the pipeline list from the server's own operations", () => {
     expect(await screen.findByText("The server cannot take requests now")).toBeTruthy();
   });
 
-  it("says there are none, and asks for the Organization when it is not known", async () => {
+  it("says there are none", async () => {
     await signedIn({ [`GET ${org}/pipelines?limit=25`]: { status: 200, body: { items: [] } } });
     render(<PipelinesList />);
     expect(await screen.findByRole("heading", { name: "No pipelines yet" })).toBeTruthy();
-    cleanup();
-    rememberOrganization(null);
-    render(<PipelinesList />);
-    expect(screen.getByRole("heading", { name: "Name your Organization first" })).toBeTruthy();
   });
 
   it("with sample data names the project and what starts a pipeline, and links to its page", async () => {
