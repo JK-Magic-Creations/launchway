@@ -344,7 +344,7 @@ func CheckRev(rev string) error {
 	if name == rev {
 		name = strings.TrimPrefix(rev, "refs/tags/")
 	}
-	if name == "" || len(name) > maxRevName || rev == "@" || strings.HasPrefix(name, "-") || strings.HasSuffix(rev, ".") || strings.HasSuffix(rev, ".lock") ||
+	if name == "" || len(name) > maxRevName || rev == "@" || strings.HasPrefix(rev, "-") || strings.HasSuffix(rev, ".") || strings.HasSuffix(rev, ".lock") ||
 		strings.ContainsAny(rev, "\x00 \t\r\n~^:?*[\\") || strings.Contains(rev, "@{") || strings.Contains(rev, "..") || strings.Contains(rev, "//") || strings.HasPrefix(rev, "/") {
 		return Invalid("%q is not a branch, a tag or a commit", rev)
 	}

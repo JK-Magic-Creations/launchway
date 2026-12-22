@@ -43,12 +43,17 @@ type branchTask struct {
 	FirstAt    time.Time `json:"first_at"`
 }
 
+// branchKey is the deduplication key of the read of a branch after a push: a name may be longer than a key, so the key holds a digest of it.
+func branchKey(repository uuid.UUID, branch string, order int64) string {
+	return fmt.Sprintf("pull-branch/%s/%d", uuid.NewSHA1(repository, []byte(branch)), order)
+}
+
 // enqueueBranch queues the read of a branch after the push with the number given. One job waits for a branch and a number.
 func (h *Hosting) enqueueBranch(ctx context.Context, u *work.Unit, repository uuid.UUID, branch string, order int64, first time.Time, retries int32) error {
 	if h.jobs == nil {
 		return nil
 	}
-	opts := []jobs.Option{jobs.DedupKey(fmt.Sprintf("pull-branch/%s/%d/%s", repository, order, branch))}
+	opts := []jobs.Option{jobs.DedupKey(branchKey(repository, branch, order))}
 	if retries > 0 {
 		opts = append(opts, jobs.Delay(backoffAfter(retries, retipBackoff, retipBackoffMax)))
 	}

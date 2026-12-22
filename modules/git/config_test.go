@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
 // Every limit of the module is a setting: an empty Config takes the defaults, a setting holds the module to it, and one beyond
@@ -37,6 +38,32 @@ func TestTheLimitsAreSettingsWithDefaultsAndBounds(t *testing.T) {
 	} {
 		if _, err = git.New(c); err == nil {
 			t.Errorf("%+v was taken", c)
+		}
+	}
+}
+
+// Every branch name the module allows can be read: the check of what is given to Git takes it by its full name, up to the longest one. What the
+// one refuses as an expression the other refuses too.
+func TestEveryBranchNameTheModuleAllowsCanBeRead(t *testing.T) {
+	h, err := git.New(git.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	longest := strings.Repeat("b", git.DefaultConfig().MaxBranchLength)
+	for _, name := range []string{"main", "fix@home", "@", "a/@", "@x", "x@", "{curly}", "a{b", "a}", "}@", "ünï/cödé", "x/-y", longest} {
+		if err := h.ValidBranch(name); err != nil {
+			t.Errorf("%q is not allowed: %v", name, err)
+		}
+		if err := gitview.CheckRev("refs/heads/" + name); err != nil {
+			t.Errorf("%q is allowed and cannot be read: %v", name, err)
+		}
+	}
+	for _, name := range []string{"main@{1}", "@{-1}", "@{upstream}", "a@{", "main^{commit}", "main^", "a..b", "a:b", longest + "b"} {
+		if h.ValidBranch(name) == nil {
+			t.Errorf("%q is allowed", name)
+		}
+		if gitview.CheckRev("refs/heads/"+name) == nil {
+			t.Errorf("%q reaches Git", name)
 		}
 	}
 }

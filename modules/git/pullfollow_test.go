@@ -600,17 +600,23 @@ func TestARetipThatReadBetweenAPushAwayAndAPushBackWritesNothing(t *testing.T) {
 	}
 }
 
-// runRetips runs every retip job that was queued since it last ran them, and the ones those queue, until none is left, as the queue would: each
-// job once.
-func (s *heldServer) runRetips(t *testing.T) {
+// runReads runs every job that reads where branches are (of a pull request that was opened, and of a branch that was pushed to) that was queued
+// since it last ran them, and the ones those queue, until none is left, as the queue would: each job once.
+func (s *heldServer) runReads(t *testing.T) {
 	t.Helper()
 	const most = 20
-	for ; s.retipsRun < len(s.q.rawPayloads(git.KindPullRetip)); s.retipsRun++ {
-		if s.retipsRun == most {
-			t.Fatalf("more than %d retips: they queue one another without end", most)
-		}
-		if err := s.retip(t, s.q.rawPayloads(git.KindPullRetip)[s.retipsRun]); err != nil {
-			t.Fatal(err)
+	for done := false; !done; {
+		done = true
+		for kind, run := range map[string]func(*testing.T, []byte) error{git.KindPullRetip: s.retip, git.KindPullBranch: s.settleBranch} {
+			for ; s.readsRun[kind] < len(s.q.rawPayloads(kind)); s.readsRun[kind]++ {
+				if s.readsRun[kind] == most {
+					t.Fatalf("more than %d jobs of the kind %s: they queue one another without end", most, kind)
+				}
+				if err := run(t, s.q.rawPayloads(kind)[s.readsRun[kind]]); err != nil {
+					t.Fatal(err)
+				}
+				done = false
+			}
 		}
 	}
 }
@@ -621,7 +627,7 @@ type move struct{ from, to string }
 // A push is numbered when it is recorded, after Git moved the branch, so pushes that come together can be numbered in another order than Git
 // made them in, and their signals delivered in any order again. Whatever the numbers and the deliveries, the pull request ends at the commit
 // the branch is at, on the side of its source and of its target, and a branch deleted and made again is followed to its new commit. The moves of
-// each case are in the order of their numbers; at is where Git left the branch.
+// each case are in the order of their numbers; at is where Git left the branch. The reads the signals queue run after all of them, or after each.
 func TestAPullRequestEndsWhereTheBranchIsWhateverTheOrderItsPushesWereNumberedAndDeliveredIn(t *testing.T) {
 	zero, b, c, d := hex("0"), hex("b"), hex("c"), hex("d")
 	for _, k := range []struct {
@@ -635,6 +641,7 @@ func TestAPullRequestEndsWhereTheBranchIsWhateverTheOrderItsPushesWereNumberedAn
 		{"the third of three is numbered first", []move{{c, d}, {tipSource, b}, {b, c}}, []int{0, 1, 2}, d},
 		{"the third of three is numbered first and delivered last", []move{{c, d}, {tipSource, b}, {b, c}}, []int{1, 2, 0}, d},
 		{"a push away and one back, the one back numbered first", []move{{b, tipSource}, {tipSource, b}}, []int{0, 1}, tipSource},
+		{"a push away and one back, the one back numbered first and delivered last", []move{{b, tipSource}, {tipSource, b}}, []int{1, 0}, tipSource},
 		{"the branch is deleted and made again", []move{{tipSource, zero}, {zero, b}}, []int{0, 1}, b},
 		{"the branch is deleted and made again, delivered the other way", []move{{tipSource, zero}, {zero, b}}, []int{1, 0}, b},
 		{"the making is numbered before the deletion", []move{{zero, b}, {tipSource, zero}}, []int{0, 1}, b},
@@ -643,33 +650,45 @@ func TestAPullRequestEndsWhereTheBranchIsWhateverTheOrderItsPushesWereNumberedAn
 		for side, body := range map[string]string{
 			"head": `{"title":"Source","source_branch":"topic","target_branch":"other"}`, "base": `{"title":"Target","source_branch":"fresh","target_branch":"topic"}`,
 		} {
-			t.Run(k.name+", "+side, func(t *testing.T) {
-				s := newHeldServer(t)
-				expect(t, "opened", openPull(t, s.w, body), 201, "number", "1", side, tipSource)
-				s.runRetips(t)
-				s.fb.setTip("topic", k.at)
-				var events [][]byte
-				for _, m := range k.moves {
-					events = append(events, s.recordPush(t, "topic", m.from, m.to)...)
-				}
-				if first, second := refEvent(t, events[0]).Order, refEvent(t, events[1]).Order; first >= second {
-					t.Fatalf("the pushes were numbered %d and %d, want them in the order they were recorded in", first, second)
-				}
-				for _, i := range k.order {
-					s.events.put(events[i])
-				}
-				if err := s.deliver(actortest.User(t.Context(), ann, uuid.New())); err != nil {
-					t.Fatal(err)
-				}
-				s.runRetips(t)
-				expect(t, "the pull request is where the branch is", s.w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, side, k.at)
-			})
+			for when, each := range map[string]bool{"read after all": false, "read after each": true} {
+				t.Run(k.name+", "+side+", "+when, func(t *testing.T) {
+					s := newHeldServer(t)
+					expect(t, "opened", openPull(t, s.w, body), 201, "number", "1", side, tipSource)
+					s.runReads(t)
+					s.fb.setTip("topic", k.at)
+					s.deliverNumbered(t, k.moves, k.order, each)
+					expect(t, "the pull request is where the branch is", s.w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, side, k.at)
+				})
+			}
 		}
 	}
 }
 
+// deliverNumbered records the pushes of the branch topic in the order given, delivers their signals in another, and runs the reads they queue,
+// after all of them or after each.
+func (s *heldServer) deliverNumbered(t *testing.T, moves []move, order []int, each bool) {
+	t.Helper()
+	var events [][]byte
+	for _, m := range moves {
+		events = append(events, s.recordPush(t, "topic", m.from, m.to)...)
+	}
+	if first, second := refEvent(t, events[0]).Order, refEvent(t, events[1]).Order; first >= second {
+		t.Fatalf("the pushes were numbered %d and %d, want them in the order they were recorded in", first, second)
+	}
+	for _, i := range order {
+		s.events.put(events[i])
+		if err := s.deliver(actortest.User(t.Context(), ann, uuid.New())); err != nil {
+			t.Fatal(err)
+		}
+		if each {
+			s.runReads(t)
+		}
+	}
+	s.runReads(t)
+}
+
 // A pull request opened from a read of Git that already held two pushes, neither recorded yet, is moved back by the signal of the first of
-// them; the read that signal queues, because the push did not begin where the pull request is, brings it to the branch without waiting for the second.
+// them; the read that signal queues brings it to the branch without waiting for the second.
 func TestASignalDeliveredLateAroundAnOpeningDoesNotLeaveThePullRequestBehindTheBranch(t *testing.T) {
 	s := newHeldServer(t)
 	b, c := hex("b"), hex("c")
@@ -681,27 +700,12 @@ func TestASignalDeliveredLateAroundAnOpeningDoesNotLeaveThePullRequestBehindTheB
 		if err := s.deliver(actortest.User(t.Context(), ann, uuid.New())); err != nil {
 			t.Fatal(err)
 		}
-		s.runRetips(t)
+		s.runReads(t)
 		expect(t, name, s.w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", c)
 	}
 }
 
-// A push that begins where the pull request is costs no read of the tips: only one that does not queues it.
-func TestAPushInOrderQueuesNoReadOfTheTips(t *testing.T) {
-	w := newMirrorWorld(t)
-	w.pull(t, 1, "topic", "main", "open")
-	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
-	w.moved(t, "refs/heads/main", hex("2"), hex("4"))
-	if n := w.jobs.count(git.KindPullRetip); n != 0 {
-		t.Errorf("%d reads of the tips queued by two pushes in order, want none", n)
-	}
-	w.moved(t, "refs/heads/topic", hex("5"), hex("6"))
-	if n := w.jobs.count(git.KindPullRetip); n != 1 {
-		t.Errorf("%d reads of the tips queued by a push from a commit the pull request does not hold, want 1", n)
-	}
-}
-
-// The subscriber, the writes of the two reads of Git and the purge call the key service before any lock, so a key service that answers slowly holds up the one call and no one else:
+// The subscriber, the writes of the reads of Git, the claim of the revisions to read and the purge call the key service before any lock, so a key service that answers slowly holds up the one call and no one else:
 // the first call to the provider is held while the repository's pull lock is taken and let go by another unit, which would wait if it were held.
 func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOfTheWriteOfAReadOrOfAPurge(t *testing.T) {
 	s := newHeldServerWith(t, git.Config{EraseBatch: 1})
@@ -774,7 +778,7 @@ func TestAHeldKeyServiceHoldsNoLockOfTheSubscriberOfTheWriteOfAReadOrOfAPurge(t 
 }
 
 // holdTheWrites holds the key service in the units that write what the two jobs that read Git found: of a read that is put off, which queues the
-// next run, and of a retip that found a branch moved, which queues the read of the revision it gives.
+// next run, of a retip and of a read of a branch that found it moved, which queue the read of the revisions they give, and in the claim of those.
 func (s *heldServer) holdTheWrites(t *testing.T, holdThen func(name string, call func(ctx context.Context, u *work.Unit) error)) {
 	t.Helper()
 	org := s.w.scope.Organization().ID()
@@ -800,6 +804,16 @@ func (s *heldServer) holdTheWrites(t *testing.T, holdThen func(name string, call
 		t.Fatalf("the retip of the second pull request: %v", err)
 	}
 	holdThen("the write of a retip", write)
+	s.fb.setTip("topic", hex("e"))
+	branches := s.q.payloads(t, git.KindPullBranch)
+	if write, err = s.h.SettleBranch(t.Context(), org, branches[0]); err != nil || write == nil {
+		t.Fatalf("the read of the branch that was pushed to: %v", err)
+	}
+	holdThen("the write of a read of a branch", write)
+	expect(t, "brought to the branch", s.w.call(t, "GET", "/repositories/payments/pulls/1", ""), 200, "head", hex("e"), "revisions", "3")
+	holdThen("the claim of the revisions to read", func(ctx context.Context, u *work.Unit) error {
+		return s.h.SettlePulls(ctx, u, []byte(`{"repository":"`+s.repo.String()+`"}`))
+	})
 	expect(t, "retipped", s.w.call(t, "GET", "/repositories/payments/pulls/2", ""), 200, "head", hex("d"), "revisions", "2")
 }
 

@@ -42,6 +42,13 @@ type cmpBrowser struct {
 	// bases are the starting points of the comparisons, in order.
 	mu    sync.Mutex
 	bases []string
+	// tip is where every branch is, for a read of it, and tipErr what such a read answers when it is set.
+	tip    string
+	tipErr error
+}
+
+func (c *cmpBrowser) Commits(context.Context, gitview.Caller, gitview.CommitQuery) (gitview.CommitPage, error) {
+	return gitview.CommitPage{Tip: c.tip}, c.tipErr
 }
 
 func (c *cmpBrowser) Compare(ctx context.Context, _ gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
