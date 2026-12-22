@@ -158,10 +158,10 @@ type problem struct {
 	code, message string
 }
 
-func (p *problem) Error() string { return "registry: " + p.code + ": " + p.message }
+func (p problem) Error() string { return "registry: " + p.code + ": " + p.message }
 
 func refused(status int, code, message string) error {
-	return &problem{status: status, code: code, message: message}
+	return problem{status: status, code: code, message: message}
 }
 
 // The protocol's codes.
@@ -183,36 +183,48 @@ const (
 	codeUnknown         = "UNKNOWN"
 )
 
-// The words of refusals said in more than one place.
-var (
-	errNameUnknown   = &problem{http.StatusNotFound, codeNameUnknown, "the repository is not known"}
-	errBlobUnknown   = &problem{http.StatusNotFound, codeBlobUnknown, "the repository holds no such blob"}
-	errUploadUnknown = &problem{http.StatusNotFound, codeUploadUnknown, "there is no such upload"}
-	errNoManifest    = &problem{http.StatusNotFound, codeManifestUnknown, "the repository holds no such manifest"}
-	errNamedByIndex  = &problem{http.StatusForbidden, codeDenied, "an index of the repository names this manifest: delete the index first"}
-)
+// The refusals said in more than one place. Each is a value: errors.Is finds it.
+func errNameUnknown() problem {
+	return problem{http.StatusNotFound, codeNameUnknown, "the repository is not known"}
+}
+
+func errBlobUnknown() problem {
+	return problem{http.StatusNotFound, codeBlobUnknown, "the repository holds no such blob"}
+}
+
+func errUploadUnknown() problem {
+	return problem{http.StatusNotFound, codeUploadUnknown, "there is no such upload"}
+}
+
+func errNoManifest() problem {
+	return problem{http.StatusNotFound, codeManifestUnknown, "the repository holds no such manifest"}
+}
+
+func errNamedByIndex() problem {
+	return problem{http.StatusForbidden, codeDenied, "an index of the repository names this manifest: delete the index first"}
+}
 
 // fail answers an error: a refusal in its own words, a failure of blob storage in the protocol's, and anything else as the door does,
 // which tells the client nothing of it.
 func (q *request) fail(err error) {
-	var p *problem
+	var p problem
 	switch {
 	case errors.As(err, &p):
 	case errors.Is(err, blob.ErrTooLarge):
-		p = &problem{http.StatusRequestEntityTooLarge, codeSizeInvalid, "the blob is larger than a blob may be"}
+		p = problem{http.StatusRequestEntityTooLarge, codeSizeInvalid, "the blob is larger than a blob may be"}
 	case errors.Is(err, blob.ErrIntegrity):
-		p = &problem{http.StatusBadRequest, codeDigestInvalid, "the bytes are not the digest given for them"}
+		p = problem{http.StatusBadRequest, codeDigestInvalid, "the bytes are not the digest given for them"}
 	case errors.Is(err, blob.ErrTruncated):
-		p = &problem{http.StatusBadRequest, codeUploadInvalid, "the body ended before its end"}
+		p = problem{http.StatusBadRequest, codeUploadInvalid, "the body ended before its end"}
 	case errors.Is(err, blob.ErrNotGrowing), errors.Is(err, blob.ErrNotFound):
-		p = errUploadUnknown
+		p = errUploadUnknown()
 	case errors.Is(err, blob.ErrQuotaExceeded):
-		p = &problem{http.StatusForbidden, codeDenied, "the Organization's storage quota is used up"}
+		p = problem{http.StatusForbidden, codeDenied, "the Organization's storage quota is used up"}
 	case errors.Is(err, blob.ErrBusy), errors.Is(err, blob.ErrTooManyUploads):
 		q.w.Header().Set("Retry-After", "5")
-		p = &problem{http.StatusTooManyRequests, codeTooMany, "try again shortly"}
+		p = problem{http.StatusTooManyRequests, codeTooMany, "try again shortly"}
 	case errors.Is(err, api.ErrDenied):
-		p = &problem{http.StatusForbidden, codeDenied, "you may not do this here"}
+		p = problem{http.StatusForbidden, codeDenied, "you may not do this here"}
 	default:
 		q.call.Fail(q.w, q.r, err)
 		return
@@ -223,13 +235,13 @@ func (q *request) fail(err error) {
 // refuse answers a refusal of the door in the protocol's words.
 func refuse(w http.ResponseWriter, _ *http.Request, ref api.ProtocolRefusal) {
 	common(w.Header())
-	p := &problem{status: ref.Status, code: codeUnknown, message: "the request could not be served"}
+	p := problem{status: ref.Status, code: codeUnknown, message: "the request could not be served"}
 	switch {
 	case ref.Kind == api.RefusedUnauthenticated, ref.Kind == api.RefusedNotFound && ref.Anonymous:
 		w.Header().Set("WWW-Authenticate", `Basic realm="Launchway registry", charset="UTF-8"`)
-		p = &problem{http.StatusUnauthorized, codeUnauthorized, "sign in with an access token as the password"}
+		p = problem{http.StatusUnauthorized, codeUnauthorized, "sign in with an access token as the password"}
 	case ref.Kind == api.RefusedNotFound:
-		p = errNameUnknown
+		p = errNameUnknown()
 	case ref.Kind == api.RefusedForbidden:
 		p.code, p.message = codeDenied, "the request is not allowed"
 	case ref.Kind == api.RefusedMethod:
@@ -259,7 +271,7 @@ type detail struct {
 	Message string `json:"message"`
 }
 
-func writeError(w http.ResponseWriter, p *problem) {
+func writeError(w http.ResponseWriter, p problem) {
 	writeJSON(w, p.status, struct {
 		Errors []detail `json:"errors"`
 	}{[]detail{{Code: p.code, Message: p.message}}})

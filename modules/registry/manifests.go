@@ -48,7 +48,7 @@ func (h *registry) lookUp(ctx context.Context, u *work.Unit, repo uuid.UUID, ref
 	if ref.tag != "" {
 		tag, err := q.GetTag(ctx, registrydb.GetTagParams{OrgID: org, RepositoryID: repo, NameKey: []byte(ref.tag)})
 		if tenancy.IsNoRows(err) {
-			return held{}, errNoManifest
+			return held{}, errNoManifest()
 		}
 		if err != nil {
 			return held{}, err
@@ -61,7 +61,7 @@ func (h *registry) lookUp(ctx context.Context, u *work.Unit, repo uuid.UUID, ref
 	}
 	row, err := q.GetManifest(ctx, registrydb.GetManifestParams{OrgID: org, RepositoryID: repo, DigestBidx: candidates})
 	if tenancy.IsNoRows(err) || (err == nil && row.ObjectID == nil) {
-		return held{}, errNoManifest
+		return held{}, errNoManifest()
 	}
 	if err != nil {
 		return held{}, err
@@ -73,7 +73,7 @@ func (h *registry) lookUp(ctx context.Context, u *work.Unit, repo uuid.UUID, ref
 func (h *registry) byID(ctx context.Context, u *work.Unit, repo, id uuid.UUID) (held, error) {
 	row, err := registrydb.New(u.Tx()).GetManifestByID(ctx, registrydb.GetManifestByIDParams{OrgID: u.Organization(), RepositoryID: repo, ID: id})
 	if tenancy.IsNoRows(err) || (err == nil && row.ObjectID == nil) {
-		return held{}, errNoManifest
+		return held{}, errNoManifest()
 	}
 	if err != nil {
 		return held{}, err
@@ -200,7 +200,7 @@ func errMissing(digest string) error {
 func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error) {
 	err = q.read(func(ctx context.Context, u *work.Unit) (err error) {
 		repo, err := find(ctx, u, q.name)
-		if errors.Is(err, errNameUnknown) {
+		if errors.Is(err, errNameUnknown()) {
 			if len(m.read.Blobs) > 0 {
 				return errMissing(m.read.Blobs[0].Digest)
 			}
@@ -214,7 +214,7 @@ func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error
 		}
 		for _, d := range m.read.Blobs {
 			row, lerr := q.linked(ctx, u, repo, d.Digest)
-			if errors.Is(lerr, errBlobUnknown) {
+			if errors.Is(lerr, errBlobUnknown()) {
 				// A link the collection has marked is taken back when the manifest is recorded.
 				continue
 			}
@@ -226,7 +226,7 @@ func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error
 			}
 		}
 		_, err = q.lookUp(ctx, u, repo, reference{digest: m.digest})
-		if errors.Is(err, errNoManifest) {
+		if errors.Is(err, errNoManifest()) {
 			return nil
 		}
 		there = err == nil && !again
@@ -303,7 +303,7 @@ func (q *request) take(ctx context.Context, u *work.Unit, repo uuid.UUID, m oci.
 	}
 	for _, d := range m.Children {
 		child, err := q.lookUp(ctx, u, repo, reference{digest: d.Digest})
-		if errors.Is(err, errNoManifest) || (err == nil && child.size != d.Size) {
+		if errors.Is(err, errNoManifest()) || (err == nil && child.size != d.Size) {
 			return nil, nil, 0, errMissing(d.Digest)
 		}
 		if err != nil {
@@ -321,7 +321,7 @@ func (q *request) keep(ctx context.Context, u *work.Unit, repo uuid.UUID, m *man
 	switch {
 	case err == nil:
 		return there.id, total, nil
-	case !errors.Is(err, errNoManifest):
+	case !errors.Is(err, errNoManifest()):
 		return uuid.Nil, 0, err
 	case m.content == nil:
 		return uuid.Nil, 0, errGone
@@ -412,7 +412,7 @@ func (h *registry) removeManifest(ctx context.Context, u *work.Unit, repo uuid.U
 		return err
 	}
 	if parents > 0 {
-		return errNamedByIndex
+		return errNamedByIndex()
 	}
 	most, err := h.settings.Int(ctx, u, SettingMaxTags)
 	if err != nil {

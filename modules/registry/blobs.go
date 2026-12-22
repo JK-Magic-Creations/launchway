@@ -64,7 +64,7 @@ func (h *registry) linked(ctx context.Context, u *work.Unit, repo uuid.UUID, dig
 	}
 	row, err := registrydb.New(u.Tx()).GetLink(ctx, registrydb.GetLinkParams{OrgID: u.Organization(), RepositoryID: repo, DigestBidx: candidates})
 	if tenancy.IsNoRows(err) || (err == nil && (row.ObjectID == nil || row.Size == nil)) {
-		return row, errBlobUnknown
+		return row, errBlobUnknown()
 	}
 	return row, err
 }

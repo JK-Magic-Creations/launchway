@@ -88,11 +88,11 @@ func (h *registry) operations(r *api.Registry) error {
 // apiProblem is a refusal of the module as the API says it.
 func apiProblem(err error) error {
 	switch {
-	case errors.Is(err, errNameUnknown):
+	case errors.Is(err, errNameUnknown()):
 		return api.NewError("not_found", "There is no such repository.")
-	case errors.Is(err, errNoManifest):
+	case errors.Is(err, errNoManifest()):
 		return api.NewError("not_found", "The repository holds no such manifest.")
-	case errors.Is(err, errNamedByIndex):
+	case errors.Is(err, errNamedByIndex()):
 		return api.NewError("conflict", "An index of the repository names this manifest. Delete the index first.")
 	}
 	return err
@@ -102,11 +102,11 @@ func apiProblem(err error) error {
 func described(ctx context.Context, call *api.OrgCall) (registrydb.DescribeRepositoryRow, error) {
 	id, err := uuid.Parse(call.Path("repository_id"))
 	if err != nil {
-		return registrydb.DescribeRepositoryRow{}, apiProblem(errNameUnknown)
+		return registrydb.DescribeRepositoryRow{}, apiProblem(errNameUnknown())
 	}
 	row, err := registrydb.New(call.Unit.Tx()).DescribeRepository(ctx, registrydb.DescribeRepositoryParams{OrgID: call.Unit.Organization(), ID: id})
 	if tenancy.IsNoRows(err) {
-		return row, apiProblem(errNameUnknown)
+		return row, apiProblem(errNameUnknown())
 	}
 	return row, err
 }
@@ -220,7 +220,7 @@ func (h *registry) deleteManifestOperation(ctx context.Context, call *api.OrgCal
 	}
 	digest := call.Path("digest")
 	if _, ok := oci.ParseDigest(digest); !ok {
-		return api.None{}, apiProblem(errNoManifest)
+		return api.None{}, apiProblem(errNoManifest())
 	}
 	if err = lock(ctx, call.Unit, repo.ID); err != nil {
 		return api.None{}, apiProblem(err)

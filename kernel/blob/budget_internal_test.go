@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
 func TestTheBudgetRefusesACountThatNoBufferCanHaveAndIsNotMovedByIt(t *testing.T) {
@@ -45,12 +47,10 @@ func TestOneOrganizationHoldsNoMoreThanItsShareAndTheRestOfTheBudgetIsForOthers(
 
 func TestABufferThatCannotBeAllocatedGivesItsBytesBack(t *testing.T) {
 	s := &Service{cfg: Config{UploadBufferWait: 1 << 30}, uploadBuffers: newBudget(math.MaxInt64, math.MaxInt64)}
-	panicked := func() (did bool) {
-		defer func() { did = recover() != nil }()
+	panicked := testlib.Panics(func() {
 		_, _, err := s.uploadBuffer(t.Context(), uuid.New(), math.MaxInt64)
 		t.Log(err)
-		return false
-	}()
+	})
 	if !panicked {
 		t.Fatal("an allocation of every byte there is did not panic")
 	}

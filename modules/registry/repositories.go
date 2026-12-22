@@ -32,7 +32,7 @@ func newID() (uuid.UUID, error) {
 func find(ctx context.Context, u *work.Unit, name string) (uuid.UUID, error) {
 	id, err := registrydb.New(u.Tx()).GetRepository(ctx, registrydb.GetRepositoryParams{OrgID: u.Organization(), Name: name})
 	if tenancy.IsNoRows(err) {
-		return uuid.Nil, errNameUnknown
+		return uuid.Nil, errNameUnknown()
 	}
 	return id, err
 }
@@ -112,7 +112,7 @@ func (h *registry) unseal(ctx context.Context, u *work.Unit, table string, row u
 func lock(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
 	_, err := registrydb.New(u.Tx()).LockRepository(ctx, registrydb.LockRepositoryParams{OrgID: u.Organization(), ID: repo})
 	if tenancy.IsNoRows(err) {
-		return errNameUnknown
+		return errNameUnknown()
 	}
 	return err
 }

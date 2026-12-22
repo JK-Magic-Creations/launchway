@@ -215,3 +215,10 @@ func specSurface(spec ast.Spec) []string {
 // ErrorText returns the text of an error, for a test that checks what a person will read. Nothing else in the
 // repository may read the text of an error; a test that branches on it is checking the wrong thing.
 func ErrorText(err error) string { return err.Error() }
+
+// Panics says whether fn panicked, for a test of what is left behind by a panic.
+func Panics(fn func()) (did bool) {
+	defer func() { did = recover() != nil }()
+	fn()
+	return false
+}

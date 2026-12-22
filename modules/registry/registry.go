@@ -7,8 +7,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
@@ -166,7 +167,7 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 // registry is the module as it runs: the parts of the kernel it stands on. It keeps nothing between requests.
 type registry struct {
 	blobs    *module.Blobs
-	sealer   *sealer.Units
+	sealer   sealed
 	settings *module.Settings
 	places   *projects.Units
 	jobs     *module.Jobs
@@ -212,4 +213,12 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 		return nil
 	})
 	return done, err
+}
+
+// sealed is what the registry asks of the module's sealed columns (Kit.Sealer).
+type sealed interface {
+	BlindIn(ctx context.Context, u *work.Unit, table, column string, value []byte) ([]byte, error)
+	BlindCandidatesIn(ctx context.Context, u *work.Unit, table, column string, value []byte) ([][]byte, error)
+	SealIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, value []byte) ([]byte, error)
+	OpenIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, value []byte) ([]byte, error)
 }

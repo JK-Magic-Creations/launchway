@@ -40,11 +40,18 @@ func (l *lockedLog) String() string {
 	return l.b.String()
 }
 
+// machineClock is the machine's time, for a door served on a real connection: its deadlines are the connection's.
+type machineClock struct{}
+
+func (machineClock) Now() time.Time                  { return time.Now() }
+func (machineClock) Since(t time.Time) time.Duration { return time.Since(t) }
+func (machineClock) Until(t time.Time) time.Duration { return time.Until(t) }
+
 // served is a door of the world's configuration, as a test changes it, on a real connection.
 func (w *protocolWorld) served(wrap func(http.Handler) http.Handler, mutate ...func(*api.ProtocolConfig)) *httptest.Server {
 	w.t.Helper()
 	cfg := w.config()
-	cfg.Clock = clock.Real()
+	cfg.Clock = machineClock{}
 	cfg.Limiter = nil
 	for _, m := range mutate {
 		m(&cfg)

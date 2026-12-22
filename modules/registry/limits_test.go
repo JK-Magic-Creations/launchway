@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 )
 
 // set gives acme its own value of one of the module's settings, as an operator does.
@@ -123,23 +123,29 @@ func TestAnOrganizationsDeletionErasesItsRepositories(t *testing.T) {
 	m := w.pushImage("owner", "acme/app", "v1", `{}`, "one")
 	w.want(http.StatusCreated, w.ask("owner", http.MethodPut, "/v2/acme/app/manifests/all", index(m), "Content-Type", indexType), "an index")
 	other := w.pushImage("stranger", "globex/app", "v1", `{}`, "theirs")
-	ctx := actortest.Operator(t.Context(), uuid.New(), uuid.New())
+	w.deleteOrganization()
+	if got := w.ask("stranger", http.MethodGet, "/v2/globex/app/manifests/v1", ""); got.Body.String() != other {
+		t.Errorf("globex's manifest: %d %q", got.Code, got.Body.String())
+	}
+}
+
+// deleteOrganization deletes acme as an operator does, sweeping while time passes until every part has erased what it kept.
+func (w *world) deleteOrganization() {
+	w.t.Helper()
+	op := actortest.Operator(w.t.Context(), uuid.New(), uuid.New())
 	id := w.acme.Organization().ID()
-	if _, err := w.cell.BeginDeletion(ctx, id); err != nil {
-		t.Fatal(err)
+	if _, err := w.cell.BeginDeletion(op, id); err != nil {
+		w.t.Fatal(err)
 	}
 	for range 50 {
-		res, err := w.cell.Sweep(ctx, id, admin.SweepOptions{})
+		done, err := wall.SweepBatches(op, w.cell, id, 0)
 		if err != nil {
-			t.Fatal(err)
+			w.t.Fatal(err)
 		}
-		if res.Done {
-			if got := w.ask("stranger", http.MethodGet, "/v2/globex/app/manifests/v1", ""); got.Body.String() != other {
-				t.Errorf("globex's manifest: %d %q", got.Code, got.Body.String())
-			}
+		if done {
 			return
 		}
 		w.clock.Advance(24 * time.Hour)
 	}
-	t.Error("the deletion did not end")
+	w.t.Fatal("the deletion did not end")
 }

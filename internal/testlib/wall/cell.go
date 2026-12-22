@@ -398,3 +398,7 @@ func StatementsThatWrote(ctx context.Context, t testing.TB, tx tenancy.Tx, schem
 	}
 	return n
 }
+
+// CannotBeSlug says no Organization can hold a word, as a protocol door's prefix must be, for a test that may not import the
+// admin part.
+func CannotBeSlug(word string) bool { return admin.CannotBeSlug(word) }

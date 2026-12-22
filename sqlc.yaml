@@ -507,6 +507,19 @@ sql:
           - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
   # Statements that fill the Projects of an Organization in bulk as the owner, for the measurements of the Projects and rights parts.
   - engine: postgresql
+    schema: [sqlc/schemas.sql, kernel/data/migrations, modules/registry/migrations]
+    queries: internal/testlib/registryfix/queries
+    gen:
+      go:
+        package: registryfixdb
+        out: internal/testlib/registryfix/registryfixdb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        omit_unused_structs: true
+        overrides:
+          - { db_type: timestamptz, go_type: time.Time }
+
+  - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]
     queries: internal/testlib/projectsfix/queries
     gen:

@@ -100,7 +100,7 @@ func (q *request) open() (upload, error) {
 	up := upload{}
 	id, err := uuid.Parse(q.call.Param("id"))
 	if err != nil {
-		return up, errUploadUnknown
+		return up, errUploadUnknown()
 	}
 	up.content = id
 	// A request that only asks how far an upload is changes nothing, and may not.
@@ -115,7 +115,7 @@ func (q *request) open() (upload, error) {
 		}
 		row, err := registrydb.New(u.Tx()).GetUpload(ctx, registrydb.GetUploadParams{OrgID: u.Organization(), RepositoryID: repo, ID: id})
 		if tenancy.IsNoRows(err) || (err == nil && row.ObjectID == nil) {
-			return errUploadUnknown
+			return errUploadUnknown()
 		}
 		if err != nil {
 			return err
@@ -268,7 +268,7 @@ func (q *request) complete(up upload, digest []byte) error {
 		}
 		// The collection let an upload left for a whole day go.
 		if done == 0 {
-			return errUploadUnknown
+			return errUploadUnknown()
 		}
 		return q.link(ctx, u, repo, up.content, name)
 	}); err != nil {
@@ -324,7 +324,7 @@ func (q *request) mount(digest, from string) (bool, error) {
 	err := q.write(PermissionPush, func(ctx context.Context, u *work.Unit) (err error) {
 		mounted = false
 		from, err := find(ctx, u, source)
-		if errors.Is(err, errNameUnknown) {
+		if errors.Is(err, errNameUnknown()) {
 			return nil
 		}
 		if err != nil {

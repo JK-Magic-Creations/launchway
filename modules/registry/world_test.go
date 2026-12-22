@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -20,22 +19,16 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/blobworld"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/registryfix/registryfixdb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store/filesystem"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/modules/registry"
 )
 
@@ -84,28 +77,6 @@ func (r byRole) Authorize(_ context.Context, req api.AuthzRequest) error {
 	return api.ErrDenied
 }
 
-// blobsLate is the blob part's participant in a deletion, for a cell that is made before the part is.
-type blobsLate struct{ s *blob.Service }
-
-func (*blobsLate) Name() string { return blob.ParticipantName }
-
-func (l *blobsLate) Refuse(ctx context.Context, scope tenancy.Scope) error {
-	return l.s.DeletionParticipant().Refuse(ctx, scope)
-}
-
-func (l *blobsLate) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
-	return l.s.DeletionParticipant().Erase(ctx, e)
-}
-
-// queueLate hands what the blob part enqueues to the queue, which is made after the parts that fill its registry.
-type queueLate struct{ q *jobs.Queue }
-
-func (l *queueLate) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error) {
-	return l.q.Enqueue(ctx, tx, scope, kind, payload, opts...)
-}
-
-// world is the module loaded and started as the server does it, with its door, blob storage in a directory, a job queue that runs
-// and two Organizations. Its clock stands still until a test moves it.
 type world struct {
 	t      *testing.T
 	clock  *clock.Fake
@@ -118,6 +89,8 @@ type world struct {
 	removed, leaving *sync.Map
 	// api serves the module's operations.
 	api http.Handler
+	// blobs is where the storage the Organization uses is asked of.
+	blobs *blob.Service
 }
 
 // remove makes the caller a member no more.
@@ -128,68 +101,14 @@ func (w *world) removeOnceAsked(token string) { w.leaving.Store(callers[token].i
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	set, err := module.Load(registry.Module{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	keys := crypttest.New(t)
-	clk := clock.NewFake(time.Now())
-	rec := recordtest.Memory()
-	places, err := projects.New(projects.Config{Recorder: rec, Clock: clk, Kinds: set.ResourceKinds()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	part := &blobsLate{}
-	participants := append([]tenancy.Participant{keys.Participant()}, set.Participants(clk)...)
-	man := registry.Module{}.Manifest()
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: append(participants, part), Settings: set},
-		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
-
-	blobs, forwarded := newBlobs(t, set, rec, keys, cell, clk)
-	reg := operate.NewRegistry()
-	if err = blobs.Register(jobs.RegistryOf(reg)); err != nil {
-		t.Fatal(err)
-	}
-	var bookkeeping []work.Bookkeeping
-	for _, m := range set.Manifests() {
-		bookkeeping = append(bookkeeping, m.Bookkeeping...)
-	}
-	units := wall.Checker(t, cell, bookkeeping...)
 	slugs := map[uuid.UUID]string{}
 	removed, leaving := &sync.Map{}, &sync.Map{}
-	late := &jobs.Late{}
-	started, err := set.Start(t.Context(), module.Deps{Jobs: jobs.RegistryOf(reg), Queue: late.Units(), Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)),
-		Projects: places.Units(), Blobs: module.NewBlobs(blobs.Units(), blobs.UploadUnits(), nil), Crypt: keys,
-		Authorizer: byRole{slugs: slugs, removed: removed, leaving: leaving}, Organizations: api.CellOrganizations(cell)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: reg, Clock: clk, StateClock: clk, Crypt: keys, Recorder: rec, Units: units, Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	forwarded.q = jobs.QueueOf(queue)
-	if err = late.Set(jobs.QueueOf(queue)); err != nil {
-		t.Fatal(err)
-	}
-	part.s = blobs
-	if _, err = blobs.CheckStores(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	acme, globex := organization(t, cell, keys, "acme"), organization(t, cell, keys, "globex")
-
+	authz := byRole{slugs: slugs, removed: removed, leaving: leaving}
+	cell := blobworld.New(t, registry.Module{}, authz, time.Now())
+	acme, globex := cell.Organization(t, "acme"), cell.Organization(t, "globex")
 	slugs[acme.Organization().ID()], slugs[globex.Organization().ID()] = "acme", "globex"
-	door := newDoor(t, started, cell, byRole{slugs: slugs, removed: removed, leaving: leaving}, rec, units, clk)
-	run, err := queue.Start(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := run.Stop(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	return &world{t: t, clock: clk, rec: rec, cell: cell, acme: acme, globex: globex, door: door, api: newAPI(t, started, cell, byRole{slugs: slugs, removed: removed, leaving: leaving}, rec, units, keys, clk), removed: removed, leaving: leaving}
+	return &world{t: t, clock: cell.Clock, rec: cell.Recorder, cell: cell.Cell, blobs: cell.Blobs, acme: acme, globex: globex,
+		door: newDoor(t, cell, authz), api: newAPI(t, cell, authz), removed: removed, leaving: leaving}
 }
 
 // ask sends one request of a caller ("" is no credential) and reads the answer.
@@ -305,21 +224,19 @@ func (w *world) facts(kind string) []map[string]any {
 func (w *world) later(d time.Duration) {
 	w.t.Helper()
 	w.clock.Advance(d)
-	deadline := time.Now().Add(30 * time.Second)
-	for {
-		var due int
-		if err := tenancy.InOrg(w.t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-			return tx.QueryRow(ctx, `SELECT count(*) FROM kernel.jobs WHERE state = 'running' OR (state IN ('scheduled', 'pending') AND run_at <= $1)`, w.clock.Now()).Scan(&due)
-		}); err != nil {
-			w.t.Fatal(err)
+	watching, stop := context.WithTimeout(w.t.Context(), 30*time.Second)
+	defer stop()
+	due := int64(-1)
+	ended := wait.Every(watching, 10*time.Millisecond, func(ctx context.Context) {
+		if err := wall.InOrg(ctx, w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			due, err = registryfixdb.New(tx).DueJobs(ctx, w.clock.Now())
+			return err
+		}); err == nil && due == 0 {
+			stop()
 		}
-		if due == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			w.t.Fatalf("%d jobs are still due", due)
-		}
-		time.Sleep(10 * time.Millisecond)
+	})
+	if due != 0 {
+		w.t.Fatalf("%d jobs are still due: %v", due, ended)
 	}
 }
 
@@ -327,13 +244,14 @@ func (w *world) later(d time.Duration) {
 func (w *world) holders() int {
 	w.t.Helper()
 	w.later(0)
-	var held int
-	if err := tenancy.InOrg(w.t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-		return tx.QueryRow(ctx, `SELECT count(*) FROM kernel.blob_refs`).Scan(&held)
+	var held int64
+	if err := wall.InOrg(w.t.Context(), w.acme, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		held, err = registryfixdb.New(tx).HeldObjects(ctx)
+		return err
 	}); err != nil {
 		w.t.Fatal(err)
 	}
-	return held
+	return int(held)
 }
 
 // call sends one operation of the contract as the caller and gives the status and the answer.
@@ -384,60 +302,29 @@ func (b byToken) Authenticate(ctx context.Context, r *http.Request) (api.Princip
 }
 
 // newAPI is the module's operations as the server serves them.
-func newAPI(t *testing.T, started *module.Started, cell *admin.Cell, authz byRole, rec *recordtest.MemoryRecorder, units *work.Checker, keys *crypt.Service, clk *clock.Fake) http.Handler {
+func newAPI(t *testing.T, cell *blobworld.World, authz byRole) http.Handler {
 	t.Helper()
-	srv, err := api.NewServer(t.Context(), api.Config{Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: byToken{now: clk.Now},
-		Authorizer: authz, Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
-		Recorder: rec, Crypt: keys, Ready: started.Ready()})
+	srv, err := api.NewServer(t.Context(), api.Config{Modules: cell.Started.API(), Units: cell.Units, Organizations: api.CellOrganizations(cell.Cell), Authenticator: byToken{now: cell.Clock.Now},
+		Authorizer: authz, Clock: cell.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
+		Recorder: cell.Recorder, Crypt: cell.Keys, Ready: cell.Started.Ready()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return srv
 }
 
-// newBlobs is blob storage for the world's cell, over a filesystem store, with its queue set later.
-func newBlobs(t *testing.T, set *module.Set, rec *recordtest.MemoryRecorder, keys *crypt.Service, cell *admin.Cell, clk *clock.Fake) (*blob.Service, *queueLate) {
-	t.Helper()
-	fs, err := filesystem.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	stores, err := blob.NewStores(blob.StoreSpec{ID: "disk", Region: "here", Store: fs})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry()), projects.DeclareKinds(rec.Registry()), blob.DeclareKinds(rec.Registry())); err != nil {
-		t.Fatal(err)
-	}
-	forwarded := &queueLate{}
-	blobs, err := blob.New(&blob.Config{Stores: stores, DefaultStore: "disk", Cell: cell, Keys: keys, Recorder: rec, Clock: clk, ErasureClock: clk, Queue: forwarded,
-		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return blobs, forwarded
-}
-
 // newDoor is the module's protocol door as the server makes it.
-func newDoor(t *testing.T, started *module.Started, cell *admin.Cell, authz byRole, rec *recordtest.MemoryRecorder, units *work.Checker, clk *clock.Fake) http.Handler {
+func newDoor(t *testing.T, cell *blobworld.World, authz byRole) http.Handler {
 	t.Helper()
-	doors := started.Protocols()
+	doors := cell.Started.Protocols()
 	if len(doors) != 1 {
 		t.Fatalf("the module has %d doors", len(doors))
 	}
-	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(cell),
-		Authenticator: byToken{now: clk.Now}, Authorizer: authz,
-		Recorder: rec, Units: units, Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Reserved: admin.CannotBeSlug})
+	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(cell.Cell),
+		Authenticator: byToken{now: cell.Clock.Now}, Authorizer: authz,
+		Recorder: cell.Recorder, Units: cell.Units, Clock: cell.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Reserved: wall.CannotBeSlug})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return door
-}
-
-// organization is a new Organization of the cell, with its keys.
-func organization(t *testing.T, cell *admin.Cell, keys *crypt.Service, slug string) tenancy.Scope {
-	t.Helper()
-	scope := wall.NewOrganization(t, cell, slug)
-	crypttest.Provision(t, keys, scope)
-	return scope
 }
