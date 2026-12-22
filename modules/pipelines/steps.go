@@ -358,7 +358,7 @@ func (f *Flights) recordFinished(ctx context.Context, u *work.Unit, s stepOf, in
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: facts}); err != nil {
 		return err
 	}
-	return f.noteUnreadable(ctx, u, s.flight.ID, in.Code)
+	return f.noteUnreadable(ctx, u, s.flight.ID, s.flight.PipelineID, in.Code)
 }
 
 // endAttempt ends the attempt as the Station reported it and says the status it has now. ended is false for an attempt that had ended

@@ -116,7 +116,7 @@ sequenceDiagram
 
 For a repository the platform hosts, the pipeline is linked to it (`repository_id`), and no credential of yours is needed. When a Station holds the reading of the file or a step, the server gives it a credential made for that one item: it reads that one repository, never pushes, works only while the Station holds the item, and is stored nowhere. Git on the Station gets it through the environment of the Git process, so it is not on a command line, not in the workspace's configuration and not in the step's environment or log.
 
-It does not cover another repository, so a submodule that is private is not fetched. A pipeline that names a credential of its own (a `credential` reference) is given that one instead, which needs a [grant](../architecture/pipelines/execution.md) and a secret store on the Station; that is also how a repository on another host is read.
+It does not cover another repository. With submodules on, a submodule in another repository of this server fails the whole checkout, a public one too. A pipeline that names a credential of its own (a `credential` reference) is given that one instead, which needs a [grant](../architecture/pipelines/execution.md) and a secret store on the Station; that is also how a repository on another host is read.
 
 ## What can go wrong
 

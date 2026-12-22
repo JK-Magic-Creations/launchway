@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
 
@@ -23,5 +24,23 @@ func TestAStepThatCannotReadTheRepositorySaysSoOnTheFlight(t *testing.T) {
 				t.Errorf("the problems of the Flight: %+v", got.Problems)
 			}
 		})
+	}
+}
+
+// A pipeline whose repository was renamed is read with no credential, and the Flight says the address is no longer the repository's.
+func TestAFlightOfARenamedRepositorySaysItsAddressIsNoLongerIts(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("repo")
+	w.linked0(t, "p", repo)
+	w.repos.names[repo] = "renamed"
+	f := w.mustStart(t, w.a, "p", "")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.heldPlanOf(t, item, fence)
+	if _, err := w.report(t, item, pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeFailed, Code: pipelines.CodeAccessRefused}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.flightOf(t, f.ID)
+	if len(got.Problems) != 1 || !strings.Contains(got.Problems[0].Message, "renamed or moved") {
+		t.Errorf("the problems of the Flight: %+v", got.Problems)
 	}
 }

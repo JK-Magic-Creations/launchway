@@ -249,8 +249,12 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return false, err
 	}
 	if in.Outcome == stations.OutcomeFailed {
+		why, werr := f.whyUnreadable(ctx, u, fl.PipelineID, in.Code)
+		if werr != nil {
+			return false, werr
+		}
 		f.logUnreadable(ctx, fl.ID, in.Code)
-		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{unreadable(in.Code)}, "", "")
+		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{why}, "", "")
 	}
 	in = forTrigger(fl, in)
 	return false, f.planRead(ctx, u, fl, in)

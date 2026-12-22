@@ -51,8 +51,9 @@ work:
   size: 2Gi
 
 # Secret stores and the ceiling that limits them (--secret-stores and --ceiling of the station program). Off, the chart passes
-# --no-secrets: the Station says that the steps it runs read no secret, and it does not resolve the Git credential of a repository
-# either, so a private repository cannot be cloned. Turn this on to clone one (with a ceiling rule whose uses holds git).
+# --no-secrets: the Station says that the steps it runs read no secret, and it does not resolve a Git credential a pipeline names. A
+# repository this installation hosts still clones, private or not, when the pipeline is linked to it: the server gives the Station a
+# credential for that item alone. Turn this on for a private repository on another host (with a ceiling rule whose uses holds git).
 # The store file is a Secret you made (JSON; it may hold the secrets themselves, kind inline, or name directories, kind file). The chart
 # copies it owner-only (mode 0600, the Station's user, in a directory of mode 0700), as the Station requires, and renders the ceiling.
 secretStores:
