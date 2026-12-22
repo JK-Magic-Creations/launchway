@@ -50,6 +50,7 @@ type fakeBrowser struct {
 	// afterTips, when set, is called after each read of a tip with how many there were, so that a test moves a branch between two reads.
 	afterTips func(n int)
 	tipReads  int
+	fakeWriter
 }
 
 func (f *fakeBrowser) note(name string, c gitview.Caller, keep ...func()) {

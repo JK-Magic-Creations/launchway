@@ -54,14 +54,20 @@ func (l *LateAuthorizer) Authorize(ctx context.Context, req api.AuthzRequest) er
 // Authorize asks whether the actor of the unit holds a permission in the unit's Organization, as the door asks it of a caller: true when
 // it does, false when the Authorizer refuses it. A unit whose actor is the system (a job) holds none, and the question is an error.
 func (k *Kit) Authorize(ctx context.Context, u *work.Unit, permission string) (bool, error) {
+	return k.AuthorizeFor(ctx, u.Actor(), u.Slug(), permission)
+}
+
+// AuthorizeFor is Authorize for work whose unit is over: it asks for the actor and the Organization (by its slug) that the unit had, which the
+// caller kept as values, so a module need not hold a unit past its end. Asked just before a change that no transaction can hold, such as a
+// push to Git, it says what the actor holds then.
+func (k *Kit) AuthorizeFor(ctx context.Context, a entry.Actor, organization, permission string) (bool, error) {
 	if k.authz == nil || k.orgs == nil {
 		return false, fmt.Errorf("%w: the server gave module %s no way to ask", ErrAuthorize, k.name)
 	}
-	a := u.Actor()
 	if a.Kind == entry.ActorSystem || a.Ref == uuid.Nil {
-		return false, fmt.Errorf("%w: the actor of the unit is the system", ErrAuthorize)
+		return false, fmt.Errorf("%w: the actor is the system", ErrAuthorize)
 	}
-	org, err := k.orgs.Organization(ctx, u.Slug())
+	org, err := k.orgs.Organization(ctx, organization)
 	if err != nil {
 		return false, fmt.Errorf("the Organization of the unit: %w", err)
 	}

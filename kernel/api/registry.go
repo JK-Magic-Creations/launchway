@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -193,6 +194,39 @@ func HandlePartBytes[Out any](r *Registry, operationID string, fn func(ctx conte
 // under the class's time and the call's context; its error is the call's. It is a function of the kernel, not a method of Call, so a
 // module does not reach it.
 func Later(c *Call, fn func(ctx context.Context) (any, error)) { c.later = fn }
+
+// KeepAndRefuse has the server answer with the error once the unit of the call has committed. An error a handler returns undoes what the unit
+// wrote; this one keeps it, such as the entry of a refusal. The handler then returns no error.
+func KeepAndRefuse(c *OrgCall, err error) { c.refusal = err }
+
+// LaterUnitTime is how long the second unit of a call may take (LaterUnit).
+const LaterUnitTime = 10 * time.Second
+
+// LaterUnit is Later for work whose end is to be recorded: once the unit of the call has committed, the server runs away with no transaction
+// open, and then record in a second unit of the same call, and answers with what record returns in place of what the handler returned. It is
+// for a change that is made outside the database (a ref of Git), which can neither be made in a transaction nor be left without its record.
+//
+// What record may assume. The first unit committed, and away returned no error. Its unit is of the same Organization, module, principal and
+// request as the first, so its entries carry them. The permission the request was given stands and is not asked for again: what away did is
+// done, and is to be recorded even if the principal lost the right meanwhile; an away that waits asks for itself before it does it. What the first unit read may have changed since: record reads it
+// again, under the locks it needs. It may be run again from the start when the database asks for it, so it does database work only.
+//
+// When the caller has gone. away has the context of the request, which ends with the caller and with the time of the operation's class; what
+// must not be cut in the middle is for away to protect. Once away has returned nil the caller's leaving ends nothing: record runs to its end,
+// for LaterUnitTime at most, and only the answer is lost. A server that is stopped does not wait
+// for a request whose caller left.
+//
+// It is not a promise. An error of away is the answer and record is not run; and a server that stops, a database that does not answer and an
+// Organization that is suspended or deleted in between all leave away done and nothing recorded. So the first unit always commits a job that
+// is run later, that finds out by itself whether away was done, and that does all of what record does: the job alone is enough, and record is
+// the same work done sooner. The first of the two to run ends the other's.
+//
+// The operation changes something, belongs to an Organization and declares x-launchway-idempotency: none, as the answer is not known in the
+// unit that would keep it: the server refuses to answer any other. Neither step may leave more work for later. record can take back what the
+// first unit left and still answer why (KeepAndRefuse).
+func LaterUnit(c *OrgCall, away func(ctx context.Context) error, record func(ctx context.Context, call *OrgCall) (any, error)) {
+	c.away, c.record = away, record
+}
 
 // decodeInput reads the body into the handler's input type; the body has already been checked against the contract.
 func decodeInput[In any](body []byte, hasBody bool) (In, error) {

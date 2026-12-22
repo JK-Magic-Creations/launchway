@@ -1186,12 +1186,43 @@ export interface Schemas {
     /** The first line of the message. */
     readonly subject: string;
   };
+  /** The commit that was made. */
+  readonly GitCommitMade: {
+    /** The branch had moved since base, and none of the files of this commit had changed in between. */
+    readonly base_moved: boolean;
+    /** The branch it is on. */
+    readonly branch: string;
+    /** The id of the commit. */
+    readonly commit: string;
+    /** The commit it follows. Absent for the first commit of a repository. */
+    readonly parent?: string;
+    /** What became of the pull request that was asked for. The commit is made whatever it says. */
+    readonly pull_request?: {
+      /** The number of the pull request, one that was open already between the two branches or a new one. */
+      readonly number?: number;
+      /** Why there is none. */
+      readonly problem?: string;
+    };
+    /** An earlier request like this one made the commit. */
+    readonly repeated: boolean;
+  };
   /** A page of a log. */
   readonly GitCommitPage: {
     /** The commits of the page. */
     readonly items: readonly Schemas["GitCommitEntry"][];
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
+  };
+  /** The pull request to open from the branch the commit goes to. */
+  readonly GitCommitPull: {
+    /** The title; the title of the commit when not given. */
+    readonly title?: string;
+    /** The description, in Markdown. It is kept sealed. */
+    readonly body?: string;
+    /** Opens it as a draft. */
+    readonly draft?: boolean;
+    /** The branch the changes are proposed for, without refs/heads/. */
+    readonly target_branch: string;
   };
   /** A commit as a list shows it. */
   readonly GitCommitSummary: {
@@ -1246,6 +1277,19 @@ export interface Schemas {
     readonly path: string;
     /** A added, M modified, D deleted, R renamed, C copied, T type changed. */
     readonly status: string;
+  };
+  /** What a commit does to one file. */
+  readonly GitFileEdit: {
+    /** add makes a file that is not there, update gives a file new text, delete takes it away, and rename gives it another path (with new text when text is given). A changed or renamed file keeps its mode, so a program stays one. */
+    readonly action: "add" | "update" | "delete" | "rename";
+    /** The id of the version of the file that was read, as the read of a file gives it. */
+    readonly blob?: string;
+    /** The path a renamed file has now. */
+    readonly from?: string;
+    /** The path of the file in the repository; for a rename, the new one. */
+    readonly path: string;
+    /** The whole new text, in UTF-8, at most 1 MiB. */
+    readonly text?: string;
   };
   /** A push mirror of a repository and the state of its copying. */
   readonly GitMirror: {
@@ -1360,6 +1404,22 @@ export interface Schemas {
     readonly refs?: readonly string[];
     /** Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only. */
     readonly url: string;
+  };
+  /** A commit of files to make. */
+  readonly GitNewCommit: {
+    /** The first line of the message. */
+    readonly title: string;
+    /** The whole id of the commit that was read. Needed unless every change names the blob it read or the repository is empty. */
+    readonly base?: string;
+    /** The rest of the message. */
+    readonly body?: string;
+    /** The branch the files were read from, and that the commit goes to when no new_branch is given. Without refs/heads/. */
+    readonly branch: string;
+    /** What the commit does, at most one change for a path. The text of all files together is at most 5 MiB. */
+    readonly changes: readonly Schemas["GitFileEdit"][];
+    /** A branch to make for the commit, which starts at base. Without refs/heads/. */
+    readonly new_branch?: string;
+    readonly pull_request?: Schemas["GitCommitPull"];
   };
   /** What a pull request is opened with. */
   readonly GitNewPull: {
@@ -6178,6 +6238,22 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["GitCommitPage"];
   };
+  /** Commit files to a branch */
+  readonly gitCommitFiles: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["GitNewCommit"];
+    readonly result: Schemas["GitCommitMade"];
+  };
   /** Read a commit */
   readonly gitGetCommit: {
     readonly path: {
@@ -10771,6 +10847,17 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 15000,
+  },
+  gitCommitFiles: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/commits",
+    pathParams: ["organization", "repository"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 60000,
   },
   gitGetCommit: {
     method: "GET",
