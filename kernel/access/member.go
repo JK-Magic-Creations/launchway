@@ -654,11 +654,8 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	if _, err = q.SetMemberRole(ctx, memberdb.SetMemberRoleParams{OrgID: org, ID: member, Role: role}); err != nil {
 		return false, err
 	}
-	if row.Role == RoleOwner {
-		// The Owners that stay must be able to sign in: one whose only way in is a provider that is off cannot be the last.
-		if err = haveWayIn(ctx, tx, org, slices.DeleteFunc(slices.Clone(owners), func(id uuid.UUID) bool { return id == member })); err != nil {
-			return false, err
-		}
+	if err = ownersKeepWayIn(ctx, tx, org, owners, member); err != nil {
+		return false, err
 	}
 	if err = writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedMember, OrganizationID: &org, MemberID: &member}); err != nil {
 		return false, err
@@ -672,6 +669,15 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 		}
 	}
 	return true, s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindMemberRoleChanged, Target: memberRef(member), Facts: map[string]any{"from": row.Role, "to": role}})
+}
+
+// ownersKeepWayIn refuses (ErrLastWayIn) that an Owner gives up the role when none of the others can sign in: one whose only way in
+// is a provider that is off cannot be the last. A member who is no Owner may always change.
+func ownersKeepWayIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID, owners []uuid.UUID, leaving uuid.UUID) error {
+	if !slices.Contains(owners, leaving) {
+		return nil
+	}
+	return haveWayIn(ctx, tx, org, slices.DeleteFunc(slices.Clone(owners), func(id uuid.UUID) bool { return id == leaving }))
 }
 
 // Me is the caller's member: its id, role, Organization and when its session last proved a passkey.

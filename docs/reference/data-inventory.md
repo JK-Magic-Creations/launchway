@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-122 tables and 1162 columns.
+125 tables and 1193 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 12 |
-| personal | 14 |
+| secret | 15 |
+| personal | 16 |
 | customer-content | 9 |
-| operational | 1121 |
+| operational | 1147 |
 | public | 6 |
 
 ## Tables
@@ -78,10 +78,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.deploy_key_repositories` | operational | the repositories each deploy key may reach, by id |
 | `kernel.deploy_keys` | operational | the SSH public keys of an Organization, by which a program reaches the repositories the key names over SSH |
 | `kernel.directory_keys` | secret | the wrapped keys that seal the values of the identity part, which belong to no Organization |
+| `kernel.external_identities` | personal | which account at a provider each member signs in with |
 | `kernel.graph_edges` | operational | the spans of the edges of the software graph of each Organization: which thing related to which, how, from when to when, and who recorded it |
 | `kernel.graph_nodes` | operational | the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it |
 | `kernel.host_codes` | secret | the one-time codes the host issues to make the first operator or to recover one |
 | `kernel.idempotency_keys` | personal | the first answer to a request a caller named with a key, kept for a day so a retry gets it |
+| `kernel.identity_ceremonies` | secret | the trips of browsers to a provider under way, each used once |
+| `kernel.identity_connections` | secret | the OpenID Connect providers an Organization lets its members sign in through |
 | `kernel.invitations` | secret | the invitations to become a member of an Organization |
 | `kernel.job_count_changes` | operational | what each statement that changed jobs added to or took from the counts |
 | `kernel.job_counts` | operational | how many jobs each Organization has in each state, folded from the changes |
@@ -655,6 +658,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.directory_keys` | `key_wrapped` | secret | wrapped | - | - | - |
 | `kernel.directory_keys` | `created_at` | operational | clear | - | - | - |
 | `kernel.directory_keys` | `retired_at` | operational | clear | - | - | - |
+| `kernel.external_identities` | `org_id` | operational | clear | - | - | - |
+| `kernel.external_identities` | `id` | operational | clear | - | - | - |
+| `kernel.external_identities` | `connection_id` | operational | clear | - | - | - |
+| `kernel.external_identities` | `member_id` | operational | clear | - | - | a random id of the member in this Organization only |
+| `kernel.external_identities` | `subject_sealed` | personal | sealed | the id the provider gave the account, to match a sign-in to its member | `row-lifetime` | - |
+| `kernel.external_identities` | `subject_bidx` | personal | blind of `subject_sealed` | finding the member an account belongs to, by the connection, the issuer and the subject together | `row-lifetime` | - |
+| `kernel.external_identities` | `linked_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `org_id` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `id` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `kind_name` | operational | clear | - | - | a kind a kernel part or a module declares |
@@ -700,6 +710,28 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.idempotency_keys` | `answer_sealed` | customer-content | sealed | answering a retried request as the first was answered | `1d` | the fingerprint of the request with the body, ETag and Location of its answer, sealed under the Organization key with the row id as the row |
 | `kernel.idempotency_keys` | `created_at` | operational | clear | - | - | - |
 | `kernel.idempotency_keys` | `expires_at` | operational | clear | - | - | - |
+| `kernel.identity_ceremonies` | `org_id` | operational | clear | - | - | - |
+| `kernel.identity_ceremonies` | `id` | operational | clear | - | - | - |
+| `kernel.identity_ceremonies` | `kind` | operational | clear | - | - | - |
+| `kernel.identity_ceremonies` | `connection_id` | operational | clear | - | - | - |
+| `kernel.identity_ceremonies` | `binding_sealed` | secret | sealed | binding the trip to the browser that started it | `1d` | the SHA-256 of the secret in the cookie |
+| `kernel.identity_ceremonies` | `exchange_sealed` | secret | sealed | the nonce the token must carry and the PKCE verifier that trades the code | `1d` | - |
+| `kernel.identity_ceremonies` | `session_id` | operational | clear | - | - | the session that asked, for a link and a step-up |
+| `kernel.identity_ceremonies` | `invitation_id` | operational | clear | - | - | - |
+| `kernel.identity_ceremonies` | `return_path` | operational | clear | - | - | the page of this installation the browser goes to afterwards |
+| `kernel.identity_ceremonies` | `created_at` | operational | clear | - | - | - |
+| `kernel.identity_ceremonies` | `expires_at` | operational | clear | - | - | - |
+| `kernel.identity_ceremonies` | `used_at` | operational | clear | - | - | - |
+| `kernel.identity_connections` | `org_id` | operational | clear | - | - | - |
+| `kernel.identity_connections` | `id` | operational | clear | - | - | - |
+| `kernel.identity_connections` | `name` | operational | clear | - | - | what the Organization called the provider, shown on its sign-in page |
+| `kernel.identity_connections` | `issuer` | operational | clear | - | - | the address that names the provider, which never changes: another issuer is another connection |
+| `kernel.identity_connections` | `client_name` | operational | clear | - | - | the client id the provider gave this installation, which is public |
+| `kernel.identity_connections` | `client_secret_sealed` | secret | sealed | proving to the provider that a code is traded by this installation | `row-lifetime` | never shown again once it is given |
+| `kernel.identity_connections` | `state` | operational | clear | - | - | - |
+| `kernel.identity_connections` | `created_by` | operational | clear | - | - | the member who made the connection, a random id |
+| `kernel.identity_connections` | `created_at` | operational | clear | - | - | - |
+| `kernel.identity_connections` | `checked_at` | operational | clear | - | - | when the provider last answered as it must, which a connection needs before it is turned on |
 | `kernel.invitations` | `org_id` | operational | clear | - | - | - |
 | `kernel.invitations` | `id` | operational | clear | - | - | - |
 | `kernel.invitations` | `purpose` | operational | clear | - | - | - |
@@ -867,6 +899,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.people` | `handle_sealed` | personal | sealed | the user handle a passkey carries for its person, to match a sign-in to the person | `row-lifetime` | - |
 | `kernel.people` | `created_at` | operational | clear | - | - | - |
 | `kernel.people` | `unattached_at` | operational | clear | - | - | when the person was left a member of no Organization, after which the person and their passkeys, sessions and codes are removed in a day |
+| `kernel.people` | `recovered_at` | operational | clear | - | - | when the person was last recovered with a code of the host: an account linked before then signs in no more |
 | `kernel.person_ceremonies` | `id` | operational | clear | - | - | - |
 | `kernel.person_ceremonies` | `kind` | operational | clear | - | - | - |
 | `kernel.person_ceremonies` | `challenge` | operational | clear | - | - | random bytes sent to the browser to be signed, which sign nothing by themselves |
@@ -921,6 +954,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_sessions` | `last_seen_at` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `ended_at` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `end_reason` | operational | clear | - | - | - |
+| `kernel.person_sessions` | `connection_id` | operational | clear | - | - | the provider connection the session came through, unset for a session a passkey started |
 | `kernel.person_ssh_keys` | `id` | operational | clear | - | - | - |
 | `kernel.person_ssh_keys` | `person_id` | operational | clear | - | - | a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.person_ssh_keys` | `name` | operational | clear | - | - | what the person called the key to tell their computers apart, such as the computer it is on, and a name for a computer is all it is asked for |

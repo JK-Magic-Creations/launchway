@@ -245,16 +245,10 @@ type RepositoryDirectory interface {
 	States(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]RepositoryState, error)
 }
 
-// New makes the identity part.
-func New(cfg Config) (*Service, error) {
-	if cfg.Door == nil || cfg.Keys == nil || cfg.Clock == nil || cfg.Pacer == nil || cfg.Logger == nil {
-		return nil, ErrConfig
-	}
-	rp, err := webauthn.NewRelyingParty(cfg.Origin)
-	if err != nil {
-		return nil, errors.Join(ErrConfig, err)
-	}
+// newColumns names every sealed and blind column of the identity part.
+func newColumns() (columns, error) {
 	var cols columns
+	var err error
 	for _, c := range []struct {
 		to            *crypt.Column
 		table, column string
@@ -271,10 +265,26 @@ func New(cfg Config) (*Service, error) {
 		{&cols.tripBinding, "kernel.identity_ceremonies", "binding_sealed"}, {&cols.tripExchange, "kernel.identity_ceremonies", "exchange_sealed"},
 	} {
 		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
-			return nil, errors.Join(ErrConfig, err)
+			return columns{}, err
 		}
 	}
 	if cols.subjectIndex, err = crypt.BlindColumn("kernel.external_identities", "subject_bidx"); err != nil {
+		return columns{}, err
+	}
+	return cols, nil
+}
+
+// New makes the identity part.
+func New(cfg Config) (*Service, error) {
+	if cfg.Door == nil || cfg.Keys == nil || cfg.Clock == nil || cfg.Pacer == nil || cfg.Logger == nil {
+		return nil, ErrConfig
+	}
+	rp, err := webauthn.NewRelyingParty(cfg.Origin)
+	if err != nil {
+		return nil, errors.Join(ErrConfig, err)
+	}
+	cols, err := newColumns()
+	if err != nil {
 		return nil, errors.Join(ErrConfig, err)
 	}
 	providers, err := idprovider.New(idprovider.Config{Clock: cfg.Clock, Private: cfg.PrivateProviders, Options: cfg.ProviderOptions})

@@ -61,6 +61,19 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `startMemberRecovery` | `POST /v1/access/member/recovery/start` | none (ceremony `member_recovery_start`) | none | `kernel/access/contract.yaml` |
 | `startMemberSignIn` | `POST /v1/access/member/sign-in/start` | none (ceremony `member_sign_in_start`) | none | `kernel/access/contract.yaml` |
 | `startMemberStepUp` | `POST /v1/access/member/step-up/start` | person | none | `kernel/access/contract.yaml` |
+| `addIdentityConnection` | `POST /v1/organizations/{organization}/identity-connections` | person with a session, `identity_connections.manage` | 300 s | `kernel/access/contract.yaml` |
+| `finishProviderTrip` | `POST /v1/access/member/provider/finish` | none (ceremony `provider_finish`) | none | `kernel/access/contract.yaml` |
+| `listIdentityConnections` | `GET /v1/organizations/{organization}/identity-connections` | person, `identity_connections.read` | none | `kernel/access/contract.yaml` |
+| `listMemberIdentities` | `GET /v1/access/member/identities` | person | none | `kernel/access/contract.yaml` |
+| `listSignInProviders` | `GET /v1/access/member/sign-in/providers` | none | none | `kernel/access/contract.yaml` |
+| `removeIdentityConnection` | `DELETE /v1/organizations/{organization}/identity-connections/{connection}` | person with a session, `identity_connections.manage` | 300 s | `kernel/access/contract.yaml` |
+| `removeMemberIdentity` | `DELETE /v1/access/member/identities/{identity}` | person | 300 s | `kernel/access/contract.yaml` |
+| `replaceIdentityConnectionCredentials` | `PUT /v1/organizations/{organization}/identity-connections/{connection}/credentials` | person with a session, `identity_connections.manage` | 300 s | `kernel/access/contract.yaml` |
+| `startIdentityLink` | `POST /v1/access/member/identities` | person | 300 s | `kernel/access/contract.yaml` |
+| `startProviderSignIn` | `POST /v1/access/member/sign-in/provider/start` | none (ceremony `provider_sign_in_start`) | none | `kernel/access/contract.yaml` |
+| `startProviderStepUp` | `POST /v1/access/member/step-up/provider/start` | person | none | `kernel/access/contract.yaml` |
+| `turnOffIdentityConnection` | `PUT /v1/organizations/{organization}/identity-connections/{connection}/turn-off` | person with a session, `identity_connections.manage` | 300 s | `kernel/access/contract.yaml` |
+| `turnOnIdentityConnection` | `PUT /v1/organizations/{organization}/identity-connections/{connection}/turn-on` | person with a session, `identity_connections.manage` | 300 s | `kernel/access/contract.yaml` |
 
 ## Cookies
 
@@ -70,11 +83,14 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `__Host-lw_session` | A person's session, bound to one Organization and member | Routes with credential `person` | `access.PersonCookie` |
 | `__Host-lw_ceremony` | An operator's ceremony under way | The operator's ceremony routes | `access.CeremonyCookie` |
 | `__Host-lw_person_ceremony` | A person's ceremony under way | The person's ceremony routes | `access.PersonCeremonyCookie` |
+| `__Host-lw_provider` | A person's trip to an identity provider under way | `finishProviderTrip` | `access.ProviderCookie` |
 
 ## Roles and permissions
 
 | Name | Kind | Held by | Source |
 |---|---|---|---|
+| `identity_connections.manage` | Permission, Organization | `owner` | `kernel/access/contract.yaml` |
+| `identity_connections.read` | Permission, Organization | `owner`, `auditor` | `kernel/access/contract.yaml` |
 | `member.manage` | Permission, Organization | `owner`, `people_admin` | `kernel/access/contract.yaml` |
 | `member.read` | Permission, Organization | `viewer`, `reporter`, `developer`, `maintainer`, `owner`, `people_admin`, `auditor` | `kernel/access/contract.yaml` |
 | `service_accounts.manage` | Permission, Organization | `owner` | `kernel/access/contract.yaml` |
@@ -105,9 +121,17 @@ A service account is a principal of an Organization that is no member: a **servi
 
 | Kind | Written when | Source |
 |---|---|---|
+| `access.identity_connection.created` | An Owner connects a provider | `kernel/access/identity.go` |
+| `access.identity_connection.credentials_replaced` | An Owner replaces a connection's client id and secret; never what they are | `kernel/access/identity.go` |
+| `access.identity_connection.removed` | An Owner removes a connection and its links | `kernel/access/identity.go` |
+| `access.identity_connection.turned_off` | An Owner turns a connection off, which ends its sessions | `kernel/access/identity.go` |
+| `access.identity_connection.turned_on` | A provider passed the check and its connection is on | `kernel/access/identity.go` |
 | `access.invitation.accepted` | An invitation is used; names the operator signed in in the same browser, if any | `kernel/access/people.go` |
 | `access.invitation.issued` | An operator issues an invitation | `kernel/access/people.go` |
 | `access.member.created` | A member is made | `kernel/access/people.go` |
+| `access.member.identity_linked` | A member links their account at a provider; never which account | `kernel/access/identity.go` |
+| `access.member.identity_signed_in` | A member signs in or steps up through a provider | `kernel/access/identity.go` |
+| `access.member.identity_unlinked` | A link is removed, by the member or by a recovery | `kernel/access/identity.go` |
 | `access.member.passkey_added` | A person registers a passkey | `kernel/access/people.go` |
 | `access.member.passkey_removed` | A person removes a passkey, or a recovery removes them | `kernel/access/people.go` |
 | `access.member.recovered` | A person recovery code is used, in every Organization of the person | `kernel/access/people.go` |
@@ -149,3 +173,5 @@ A service account is a principal of an Organization that is no member: a **servi
 | `UnattachedFor` | 24 hours | `kernel/access/feed.go` |
 | `RightsBudget` | 4 MiB | `kernel/access/rights.go` |
 | `eraseBatch` | 500 sessions | `kernel/access/participant.go` |
+| `ProviderSessionLife` | 8 hours | `kernel/access/identity_flow.go` |
+| `MaxIdentityConnections` | 10 | `kernel/access/identity.go` |

@@ -243,10 +243,13 @@ func (s *Service) takeTripIn(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 		return takenTrip{}, err
 	}
 	party, on, err := s.partyIn(ctx, tx, scope, row.ConnectionID, true)
-	if err != nil && !isRefusal(err) {
+	if isRefusal(err) {
+		on, err = false, nil // the connection was removed since
+	}
+	if err != nil {
 		return takenTrip{}, err
 	}
-	if err != nil || !on || !now.Before(row.ExpiresAt) || len(exchange)%2 != 0 {
+	if !on || !now.Before(row.ExpiresAt) || len(exchange)%2 != 0 {
 		return takenTrip{}, nil
 	}
 	half := len(exchange) / 2

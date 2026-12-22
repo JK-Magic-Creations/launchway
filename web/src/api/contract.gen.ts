@@ -1579,6 +1579,48 @@ export interface Schemas {
     /** ok when the check passed. */
     readonly status: "ok";
   };
+  /** An OpenID Connect provider an Organization connected: never its client secret. */
+  readonly IdentityConnection: {
+    /** What the Organization called the provider. */
+    readonly name: string;
+    /** When the provider last answered as it must; left out before it has. */
+    readonly checked_at?: string;
+    /** The client id the provider gave this installation. */
+    readonly client_id: string;
+    /** When it was connected. */
+    readonly created_at: string;
+    /** The connection. */
+    readonly id: string;
+    /** The address that names the provider, exactly as it shows it. */
+    readonly issuer: string;
+    /** Whether members may sign in through it. */
+    readonly state: "off" | "on";
+  };
+  /** A provider to connect. */
+  readonly IdentityConnectionAdd: {
+    /** What the Organization called the provider. */
+    readonly name: string;
+    /** The client id the provider gave this installation. */
+    readonly client_id: string;
+    /** The client secret the provider gave this installation. It is never returned. */
+    readonly client_secret: string;
+    /** The address that names the provider, exactly as it shows it. */
+    readonly issuer: string;
+  };
+  /** The providers of an Organization. */
+  readonly IdentityConnectionList: {
+    /** The connections, oldest first. */
+    readonly connections: readonly Schemas["IdentityConnection"][];
+    /** The address to register with every provider as the redirect address, exactly. */
+    readonly return_address: string;
+  };
+  /** The client id and secret of a provider. */
+  readonly IdentityCredentials: {
+    /** The client id the provider gave this installation. */
+    readonly client_id: string;
+    /** The client secret the provider gave this installation. It is never returned. */
+    readonly client_secret: string;
+  };
   /** The state of the installation. */
   readonly Installation: {
     /** The name of the cell that answered. */
@@ -1975,6 +2017,26 @@ export interface Schemas {
     readonly operator: string;
     /** The session the request came with. */
     readonly session: string;
+  };
+  /** An account of a member at a provider: never which account. */
+  readonly MemberIdentity: {
+    /** What the Organization called the provider. */
+    readonly name: string;
+    /** The connection. */
+    readonly connection: string;
+    /** The link. */
+    readonly id: string;
+    /** The address that names the provider, exactly as it shows it. */
+    readonly issuer: string;
+    /** When it was linked. */
+    readonly linked_at: string;
+    /** Whether members may sign in through it. */
+    readonly state: "off" | "on";
+  };
+  /** The accounts of a member. */
+  readonly MemberIdentityList: {
+    /** The accounts, oldest first. */
+    readonly identities: readonly Schemas["MemberIdentity"][];
   };
   /** A member of an Organization: never the person. */
   readonly MemberInfo: {
@@ -2401,6 +2463,47 @@ export interface Schemas {
     /** How deep the Organization's Projects may nest, at most the installation's ceiling. */
     readonly max_depth: number;
   };
+  /** What a trip to a provider did. */
+  readonly ProviderDone: {
+    /** What the trip was for. */
+    readonly kind: "sign_in" | "link" | "accept" | "step_up";
+    /** The page of this installation to go on to. */
+    readonly return_to: string;
+  };
+  /** What a browser came back from a provider with. */
+  readonly ProviderReturn: {
+    /** The code, when the provider gave one. */
+    readonly code?: string;
+    /** The error parameter, when the provider sent one: it is only known to be there. */
+    readonly error?: string;
+    /** The iss parameter, when the provider sent one. */
+    readonly issuer?: string;
+    /** The Organization the page it came back to names. */
+    readonly organization: string;
+    /** The state, as it came back. */
+    readonly state: string;
+  };
+  /** A sign-in through a provider. */
+  readonly ProviderSignIn: {
+    /** The connection. */
+    readonly connection: string;
+    /** The slug of the Organization. */
+    readonly organization: string;
+    /** The page of this installation to go to afterwards, as a path; its first page when left out. */
+    readonly return_to?: string;
+  };
+  /** A trip to a provider that started. */
+  readonly ProviderTrip: {
+    /** Where the page sends the browser: the provider, with what this sign-in asks of it. */
+    readonly address: string;
+  };
+  /** A trip to a provider for the caller. */
+  readonly ProviderTripStart: {
+    /** The connection. */
+    readonly connection: string;
+    /** The page of this installation to go to afterwards, as a path; its first page when left out. */
+    readonly return_to?: string;
+  };
   /** What navigator.credentials.create returned, in the JSON form of WebAuthn. */
   readonly RegistrationCredential: {
     /** Always public-key. */
@@ -2736,6 +2839,18 @@ export interface Schemas {
   readonly SetupCode: {
     /** The code as printed; dashes, spaces and case do not matter. */
     readonly code: string;
+  };
+  /** A provider members sign in through. */
+  readonly SignInProvider: {
+    /** What the Organization called the provider. */
+    readonly name: string;
+    /** The connection. */
+    readonly connection: string;
+  };
+  /** The providers members sign in through. */
+  readonly SignInProviderList: {
+    /** The providers, oldest first. */
+    readonly providers: readonly Schemas["SignInProvider"][];
   };
   /** A registration that started, bound to the caller's session. */
   readonly StartedCreation: {
@@ -3400,6 +3515,39 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["Me"];
   };
+  /** List the member's accounts at providers */
+  readonly listMemberIdentities: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MemberIdentityList"];
+  };
+  /** Start linking an account at a provider */
+  readonly startIdentityLink: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["ProviderTripStart"];
+    readonly result: Schemas["ProviderTrip"];
+  };
+  /** Remove the link to an account at a provider */
+  readonly removeMemberIdentity: {
+    readonly path: {
+      /** The id of a linked account. */
+      readonly identity: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** Say who the member is */
   readonly getMemberMe: {
     readonly path: Record<string, never>;
@@ -3452,6 +3600,14 @@ export interface Operations {
     readonly body: undefined;
     readonly result: undefined;
   };
+  /** Finish what a trip to a provider was for */
+  readonly finishProviderTrip: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["ProviderReturn"];
+    readonly result: Schemas["ProviderDone"];
+  };
   /** Finish registering a person's new passkey and sign in */
   readonly finishMemberRecovery: {
     readonly path: Record<string, never>;
@@ -3497,6 +3653,25 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: Schemas["AssertionRequest"];
     readonly result: undefined;
+  };
+  /** Start a sign-in through a provider */
+  readonly startProviderSignIn: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["ProviderSignIn"];
+    readonly result: Schemas["ProviderTrip"];
+  };
+  /** List the providers an Organization's members sign in through */
+  readonly listSignInProviders: {
+    readonly path: Record<string, never>;
+    readonly query: {
+      /** The slug of the Organization. */
+      readonly organization: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["SignInProviderList"];
   };
   /** Start a sign-in to an Organization */
   readonly startMemberSignIn: {
@@ -3560,6 +3735,17 @@ export interface Operations {
     };
     readonly body: Schemas["CeremonyAssertion"];
     readonly result: undefined;
+  };
+  /** Start proving who the member is again at a provider */
+  readonly startProviderStepUp: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["ProviderTripStart"];
+    readonly result: Schemas["ProviderTrip"];
   };
   /** Start proving who the member is again */
   readonly startMemberStepUp: {
@@ -5901,6 +6087,97 @@ export interface Operations {
     readonly body: Schemas["GitRestore"];
     readonly result: Schemas["GitRepository"];
   };
+  /** List the providers the Organization connected */
+  readonly listIdentityConnections: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["IdentityConnectionList"];
+  };
+  /** Connect an OpenID Connect provider */
+  readonly addIdentityConnection: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["IdentityConnectionAdd"];
+    readonly result: Schemas["IdentityConnection"];
+  };
+  /** Remove a connected provider */
+  readonly removeIdentityConnection: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a connected provider. */
+      readonly connection: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Replace the client id and secret of a connected provider */
+  readonly replaceIdentityConnectionCredentials: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a connected provider. */
+      readonly connection: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["IdentityCredentials"];
+    readonly result: undefined;
+  };
+  /** Turn a connected provider off */
+  readonly turnOffIdentityConnection: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a connected provider. */
+      readonly connection: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: undefined;
+  };
+  /** Check a connected provider and turn it on */
+  readonly turnOnIdentityConnection: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a connected provider. */
+      readonly connection: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["IdentityConnection"];
+  };
   /** List the custom fields */
   readonly inventoryListFieldDefinitions: {
     readonly path: {
@@ -7906,6 +8183,39 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 5000,
   },
+  listMemberIdentities: {
+    method: "GET",
+    path: "/v1/access/member/identities",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  startIdentityLink: {
+    method: "POST",
+    path: "/v1/access/member/identities",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  removeMemberIdentity: {
+    method: "DELETE",
+    path: "/v1/access/member/identities/{identity}",
+    pathParams: ["identity"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
   getMemberMe: {
     method: "GET",
     path: "/v1/access/member/me",
@@ -7961,6 +8271,17 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 5000,
   },
+  finishProviderTrip: {
+    method: "POST",
+    path: "/v1/access/member/provider/finish",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
   finishMemberRecovery: {
     method: "POST",
     path: "/v1/access/member/recovery/finish",
@@ -8015,6 +8336,28 @@ export const operations = {
     status: 204,
     idempotency: "none",
     timeoutMs: 10000,
+  },
+  startProviderSignIn: {
+    method: "POST",
+    path: "/v1/access/member/sign-in/provider/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  listSignInProviders: {
+    method: "GET",
+    path: "/v1/access/member/sign-in/providers",
+    pathParams: [],
+    queryParams: ["organization"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
   },
   startMemberSignIn: {
     method: "POST",
@@ -8079,6 +8422,17 @@ export const operations = {
     headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  startProviderStepUp: {
+    method: "POST",
+    path: "/v1/access/member/step-up/provider/start",
+    pathParams: [],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
     idempotency: "none",
     timeoutMs: 15000,
   },
@@ -9675,6 +10029,72 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listIdentityConnections: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/identity-connections",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  addIdentityConnection: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/identity-connections",
+    pathParams: ["organization"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  removeIdentityConnection: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/identity-connections/{connection}",
+    pathParams: ["organization", "connection"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  replaceIdentityConnectionCredentials: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/identity-connections/{connection}/credentials",
+    pathParams: ["organization", "connection"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  turnOffIdentityConnection: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/identity-connections/{connection}/turn-off",
+    pathParams: ["organization", "connection"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  turnOnIdentityConnection: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/identity-connections/{connection}/turn-on",
+    pathParams: ["organization", "connection"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF"],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   inventoryListFieldDefinitions: {

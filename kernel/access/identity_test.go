@@ -119,9 +119,19 @@ func (w *world) linked(s *server) (tenancy.Scope, *browser, uuid.UUID, *webauthn
 	return scope, owner, c, a, key
 }
 
+// checkCookies fails the test for a cookie another site or a script could use, or a session's that outlives a provider's word.
+func checkCookies(t *testing.T, cookies []*http.Cookie) {
+	t.Helper()
+	for _, c := range cookies {
+		if !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Name == access.PersonCookie && time.Duration(c.MaxAge)*time.Second > access.ProviderSessionLife {
+			t.Errorf("cookie %+v", c)
+		}
+	}
+}
+
 func TestAMemberLinksAnAccountAndSignsInThroughIt(t *testing.T) {
 	w, s := newProviderWorld(t)
-	scope, owner, c, _, _ := w.linked(s)
+	_, owner, c, _, _ := w.linked(s)
 	_, who := s.memberMe(owner)
 
 	phone := newBrowser("192.0.2.20")
@@ -134,29 +144,27 @@ func TestAMemberLinksAnAccountAndSignsInThroughIt(t *testing.T) {
 	if done := read[access.ProviderDoneJSON](t, r); done.Kind != "sign_in" || done.ReturnTo != "/projects" {
 		t.Errorf("done %+v", done)
 	}
-	for _, set := range r.cookies {
-		if !set.HttpOnly || !set.Secure || set.SameSite != http.SameSiteStrictMode || set.Name == access.PersonCookie && time.Duration(set.MaxAge)*time.Second > access.ProviderSessionLife {
-			t.Errorf("cookie %+v", set)
-		}
-	}
+	checkCookies(t, r.cookies)
 	if status, me := s.memberMe(phone); status != 200 || me.Member != who.Member || !me.AuthenticatedAt.Equal(w.clk.Now().Truncate(time.Second)) {
 		t.Errorf("signed in as %d %+v, the Owner is %s", status, me, who.Member)
-	}
-	kinds := w.ledgerKinds(scope)
-	for _, k := range []string{string(access.KindConnectionMade), string(access.KindConnectionOn), string(access.KindIdentityLinked), string(access.KindIdentitySignedIn)} {
-		found := false
-		for kind, n := range kinds {
-			found = found || string(kind) == k && n == 1
-		}
-		if !found {
-			t.Errorf("the ledger holds no one %s: %v", k, kinds)
-		}
 	}
 	mine := read[access.MemberIdentityList](t, must(t, s.do(phone, "GET", "/v1/access/member/identities", nil), 200))
 	if len(mine.Identities) != 1 || mine.Identities[0].Connection != c {
 		t.Errorf("the accounts of the member: %+v", mine)
 	}
-	// Nothing that proves who someone is, or says who they are at the provider, is in a log or in the ledger.
+}
+
+// Every step is in the ledger, and nothing that proves who someone is, or says who they are at the provider, is there or in a log.
+func TestTheLedgerSaysWhatHappenedAndNotWhoAtTheProvider(t *testing.T) {
+	w, s := newProviderWorld(t)
+	scope, _, c, _, _ := w.linked(s)
+	b := newBrowser("192.0.2.20")
+	in := w.signInTrip(s, b, c)
+	must(t, s.finish(b, in), 200)
+	kinds := w.ledgerKinds(scope)
+	if kinds[access.KindConnectionMade] != 1 || kinds[access.KindConnectionOn] != 1 || kinds[access.KindIdentityLinked] != 1 || kinds[access.KindIdentitySignedIn] != 1 {
+		t.Errorf("the ledger holds %v", kinds)
+	}
 	entries, err := json.Marshal(w.ledger(scope))
 	if err != nil {
 		t.Fatal(err)
