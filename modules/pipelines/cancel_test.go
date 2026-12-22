@@ -282,7 +282,7 @@ func refusal(err error) string {
 func TestTheReasonOfACancelIsOneShortLine(t *testing.T) {
 	w := newFlightWorld(t)
 	f := w.planFlight(t, "payments", diamond)
-	for _, bad := range []string{"two\nlines", "a bell\a", strings.Repeat("é", 201), "\xff"} {
+	for _, bad := range []string{"two\nlines", "a bell\a", strings.Repeat("é", 201), "\xff", "no\u202elonger", "no\u200blonger", "no\u2028longer"} {
 		if _, err := w.cancel(t, person, f.ID, bad); !errors.Is(err, pipelines.ErrInvalid) {
 			t.Errorf("the reason %q: %v, want a refusal", bad, err)
 		}

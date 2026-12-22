@@ -1447,12 +1447,14 @@ describe("more of what the server answers", () => {
             step("test", "succeeded"),
             step("scan", "skipped", { needs: ["test"], skip_kind: "upstream", has_log: false }),
             step("publish", "canceled", { needs: ["scan"], has_log: false }),
+            step("upload", "canceled", { needs: ["scan"], exit_code: 143 }),
           ],
         },
       },
     });
     expect(await screen.findByText("Skipped: a step before it did not pass")).toBeTruthy();
     expect(screen.getAllByText("Canceled").length).toBeGreaterThan(0);
+    expect(screen.getByText("Canceled, exit code 143")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^scan/ }));
     expect(await screen.findByText("This step was skipped, so it has no log.")).toBeTruthy();
   });

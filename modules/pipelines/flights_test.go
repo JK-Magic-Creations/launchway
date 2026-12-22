@@ -81,7 +81,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	repos, queued, auth := &fakeRepos{names: map[uuid.UUID]string{}, branch: map[uuid.UUID]string{}}, &recordedJobs{}, &fakeAuth{denied: map[string]bool{}}
 	records := pipelines.New(started.Set.Settings(pipelines.Name)).WithLookups(repos).WithAuthorizer(auth)
 	return &flightWorld{
-		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
+		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }

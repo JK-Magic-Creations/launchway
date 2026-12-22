@@ -127,6 +127,8 @@ func checkReason(reason string) (string, error) {
 	switch {
 	case !utf8.ValidString(reason) || strings.ContainsFunc(reason, unicode.IsControl):
 		return "", refuse(ErrInvalid, "the reason is one line of text")
+	case strings.ContainsFunc(reason, isInvisible):
+		return "", refuse(ErrInvalid, "the reason holds a character that is not seen and can change how the text reads: write it without")
 	case utf8.RuneCountInString(reason) > reasonBound:
 		return "", refuse(ErrInvalid, fmt.Sprintf("the reason is at most %d characters", reasonBound))
 	}

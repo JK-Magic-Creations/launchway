@@ -1049,6 +1049,8 @@ export interface Schemas {
   };
   /** What a repeat of a Flight would do. */
   readonly FlightRerunPlan: {
+    /** What to know before the repeat is started, in words, such as a step that ended with 0 after it was asked to stop. Absent when there is nothing. */
+    readonly notes?: readonly string[];
     /** Whether a Station would read the definition again, at the same commit, because the Flight ended before it had steps. runs and taken are then empty. */
     readonly reads_definition: boolean;
     readonly rerun_of: Schemas["FlightRef"];
@@ -1070,9 +1072,9 @@ export interface Schemas {
     readonly artifacts: number;
     /** Which try of the step this is, from one. */
     readonly attempt: number;
-    /** A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. */
+    /** A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout). */
     readonly cause?: string;
-    /** The exit code of the step's script. */
+    /** The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen. */
     readonly exit_code?: number;
     /** When the attempt ended. */
     readonly finished_at?: string;

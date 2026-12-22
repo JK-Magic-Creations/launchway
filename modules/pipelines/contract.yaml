@@ -1184,7 +1184,7 @@ paths:
     get:
       operationId: pipelinesPlanRerun
       summary: Say what running a Flight again would do
-      description: "Answers what pipelinesRerunFlight would do with the same choice, and changes nothing: the steps that would run, the steps whose end would be taken over and the Flight each of those ran in, and why the steps would be given no secrets, if they would not. Without a choice every step runs. A choice that cannot run again is refused as the start would refuse it, with the step named."
+      description: "Answers what pipelinesRerunFlight would do with the same choice, and changes nothing: the steps that would run, the steps whose end would be taken over and the Flight each of those ran in, what to know before in notes, and why the steps would be given no secrets, if they would not. Without a choice every step runs. A choice that cannot run again is refused as the start would refuse it, with the step named."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1246,7 +1246,7 @@ paths:
     post:
       operationId: pipelinesRerunFlight
       summary: Run a Flight again
-      description: "Starts a new Flight that repeats one that ended, for the same ref, commit, definition and event, with a number of its own and the caller as the one who started it. Without a choice every step runs. With failed the steps that failed or were canceled run, with steps the ones named, and in both every step that needs one of them; the others are taken over: the new Flight shows how they ended, with their log and artifacts, and the Flight they ran in. A step runs in the image it ran in before, by its digest. The steps get the secrets the grants of now give them, and none when the commit is no longer in the history of its branch or tag (secrets_withheld says so). A Flight that ended before its definition was read has it read again at the same commit; when the commit was never known, start a new Flight instead. The repeat counts as an open Flight of the pipeline."
+      description: "Starts a new Flight that repeats one that ended, for the same ref, commit, definition and event, with a number of its own and the caller as the one who started it. Without a choice every step runs. With failed the steps that failed or were canceled run, with steps the ones named, and in both every step that needs one of them; the others are taken over: the new Flight shows how they ended, with their log and artifacts, and the Flight they ran in. A step that ended with 0 after it was asked to stop did not succeed, since many tools end so without having finished: failed includes it, and steps that are named without it take it over as done. A step runs in the image it ran in before, by its digest. The steps get the secrets the grants of now give them, and none when the commit is no longer in the history of its branch or tag (secrets_withheld says so). A Flight that ended before its definition was read has it read again at the same commit; when the commit was never known, start a new Flight instead. The repeat counts as an open Flight of the pipeline. After an upgrade from a release without repeats it is refused with a conflict until the operator has run the removing migrations."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2972,6 +2972,12 @@ components:
         reads_definition:
           type: boolean
           description: Whether a Station would read the definition again, at the same commit, because the Flight ended before it had steps. runs and taken are then empty.
+        notes:
+          type: array
+          description: What to know before the repeat is started, in words, such as a step that ended with 0 after it was asked to stop. Absent when there is nothing.
+          maxItems: 1000
+          items:
+            type: string
         secrets_withheld:
           type: string
           description: Why no step would be given a secret, as in the Flight. Absent when that would be decided for each step.
@@ -3175,10 +3181,10 @@ components:
           description: The digest of the image the step ran in, as the Station pulled it.
         exit_code:
           type: integer
-          description: The exit code of the step's script.
+          description: The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen.
         cause:
           type: string
-          description: A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped.
+          description: A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout).
         skip_kind:
           type: string
           description: Why a step was skipped.

@@ -61,12 +61,12 @@ func (f *Flights) Replace(ctx context.Context, u *work.Unit, raw []byte) error {
 	if err != nil || !on {
 		return err
 	}
-	newer, err := db.NewestPushAfter(ctx, pipelinesdb.NewestPushAfterParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PushOrder: fl.TriggerPushOrder.Int64})
-	if err == nil {
-		return f.replaceBy(ctx, u, fl.ID, FlightRef{ID: newer.ID, Number: newer.Number})
-	}
-	if !tenancy.IsNoRows(err) {
+	newer, err := f.newerReplacing(ctx, u, fl)
+	if err != nil {
 		return err
+	}
+	if newer != nil {
+		return f.replaceBy(ctx, u, fl.ID, *newer)
 	}
 	older, err := db.LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PushOrder: fl.TriggerPushOrder.Int64, Most: replaceBatch})
 	if err != nil {
@@ -81,6 +81,26 @@ func (f *Flights) Replace(ctx context.Context, u *work.Unit, raw []byte) error {
 		_, err = f.queue.EnqueueFor(ctx, u, JobReplace, in)
 	}
 	return err
+}
+
+// newerReplacing is the Flight of the newest push after the one of the Flight that takes its place, or nil. The definition of the newer one
+// decides, as it does when the pushes start in their order: a push that took supersede out of the file replaces nothing. It looks at the
+// newest replaceBatch of them.
+func (f *Flights) newerReplacing(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (*FlightRef, error) {
+	rows, err := pipelinesdb.New(u.Tx()).NewerPushes(ctx, pipelinesdb.NewerPushesParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PushOrder: fl.TriggerPushOrder.Int64, Most: replaceBatch})
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range rows {
+		on, rerr := f.replacesHere(ctx, u, n)
+		if rerr != nil {
+			return nil, rerr
+		}
+		if on {
+			return &FlightRef{ID: n.ID, Number: n.Number}, nil
+		}
+	}
+	return nil, nil
 }
 
 // replaceBy cancels a Flight for a newer one, unless it ended or was canceled meanwhile.

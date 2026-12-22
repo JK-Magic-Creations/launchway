@@ -13,12 +13,14 @@ package container
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -55,6 +57,8 @@ type Config struct {
 	// seconds, at most a minute).
 	StopGrace time.Duration
 	Poll      time.Duration
+	// Log receives what the executor cannot tell its caller, such as a step that could not be asked to end; nil logs nothing.
+	Log *slog.Logger
 }
 
 const (
@@ -73,8 +77,22 @@ const (
 	// oomStatus is the exit status of a process the kernel killed for memory, or that was killed with SIGKILL.
 	oomStatus = 137
 	// firstProcess is what the container's first process runs: the step's script in a process of its own, whose exit status it passes on. The
-	// script is not the first process itself, as the kernel does not end that one on a TERM it does not handle (terminate).
-	firstProcess = `/bin/sh -e -c "$0"; exit $?`
+	// script is not the first process itself, as the kernel does not end that one on a TERM it does not handle (terminate). When the first
+	// process ends the kernel kills every other one, so once it was told that the step is being stopped (a USR1) it waits until none is left: a
+	// tool that cleans up after the TERM outlives the shell that started it. A step that ends by itself waits for nothing it left behind.
+	// A step that sends itself the USR1 makes its own container wait for its own processes, up to its own timeout, and gains nothing.
+	firstProcess = `LAUNCHWAY_STOPPING=; LAUNCHWAY_EXIT=143; trap 'LAUNCHWAY_STOPPING=1' USR1
+[ -n "$LAUNCHWAY_STOPPING" ] || { /bin/sh -e -c "$0"; LAUNCHWAY_EXIT=$?; }
+while [ -n "$LAUNCHWAY_STOPPING" ] && kill -0 -1 2>/dev/null; do sleep 0.2 2>/dev/null || sleep 1 2>/dev/null || break; done
+exit $LAUNCHWAY_EXIT`
+	// askToEnd is what terminate runs in the container: the first process is told, then every other one gets the TERM (a shell's kill sends to
+	// neither the first process nor itself with -1). The signal is given as -TERM: some shells refuse "-s TERM -1". It ends with nobodyLeft
+	// when there was no process to ask, and with another status when there is one that could not be asked.
+	askToEnd = `kill -USR1 1; kill -TERM -1 || { kill -0 -1 2>/dev/null && exit 4; exit 3; }`
+	// nobodyLeft is the exit status of askToEnd when the step had ended by itself.
+	nobodyLeft = 3
+	// saidBound is how much of what askToEnd says is kept for the Station's log.
+	saidBound = 512
 	// engine is the host of every request. The runtime's socket is dialled whatever the host is.
 	engine = "http://engine"
 	// tmpfs is the private /tmp of a step, as the old sandbox gave it.
@@ -118,12 +136,8 @@ func New(cfg Config) (*Executor, error) {
 	case cfg.Poll < 0 || cfg.Poll >= httpclient.MaxTimeout:
 		return nil, fmt.Errorf("%w: the poll window is at least zero and less than %s", ErrConfig, httpclient.MaxTimeout)
 	}
-	if cfg.StopGrace == 0 {
-		cfg.StopGrace = stopGrace
-	}
-	if cfg.Poll == 0 {
-		cfg.Poll = httpclient.MaxTimeout / 2
-	}
+	cfg.StopGrace, cfg.Poll = cmp.Or(cfg.StopGrace, stopGrace), cmp.Or(cfg.Poll, httpclient.MaxTimeout/2)
+	cfg.Log = cmp.Or(cfg.Log, slog.New(slog.DiscardHandler))
 	// The client's own limit is the largest of any request, so it is never reached before the window: each request ends at the window.
 	hc, err := httpclient.New(httpclient.MaxTimeout, httpclient.WithUnixSocket(cfg.Socket))
 	if err != nil {
@@ -189,7 +203,8 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return out, serr
 	}
 	// A Cancel that came while the container was being started may have found it not yet running: it is killed, as nothing of it has run long.
-	if e.cancelled(st) != "" {
+	killed := e.cancelled(st) != ""
+	if killed {
 		if kerr := e.kill(ctx, id); kerr != nil {
 			return out, kerr
 		}
@@ -197,19 +212,9 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	logs, stopLogs := e.stream(ctx, id, stdout, stderr)
 	// Whatever way Run returns, the copy of the output is stopped and waited for before it does.
 	defer func() { err = errors.Join(err, endLogs(ctx, logs, stopLogs)) }()
-	code, werr := e.waitForExit(rctx, id)
-	if werr != nil {
-		var timedOut bool
-		code, timedOut, werr = e.stop(ctx, id, st, rctx.Err() != nil, werr)
-		out.TimedOut = timedOut
-		if werr != nil {
-			return out, werr
-		}
+	if out, err = e.outcome(ctx, rctx, id, st, killed); err != nil {
+		return out, err
 	}
-	out.Exit = code
-	out.Canceled = e.cancelled(st) != ""
-	out.TimedOut = out.TimedOut && !out.Canceled
-	out.OOM = code == oomStatus && !out.TimedOut && !out.Canceled
 	drained, drainCancel := context.WithTimeout(ctx, drainWait)
 	defer drainCancel()
 	if lerr := logs.Wait(drained); lerr != nil {
@@ -236,14 +241,32 @@ func endLogs(ctx context.Context, logs *spawn.Task, stop context.CancelFunc) err
 	return nil
 }
 
+// outcome waits for the step to end, or ends it when its own context rctx does, and says how it ended. killed is set when it was killed as it
+// was started. A step that ended by itself before it was asked to has its own result, whatever was asked for meanwhile; one that was killed
+// while its Cancel was under way (ForceCleanup) was stopped.
+func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun, killed bool) (agent.Outcome, error) {
+	code, err := e.waitForExit(rctx, id)
+	stopped := false
+	if err != nil {
+		if code, stopped, err = e.stop(ctx, id, st, rctx.Err() != nil, err); err != nil {
+			return agent.Outcome{}, err
+		}
+	}
+	cancelled := e.cancelled(st) != ""
+	stopped = stopped || killed || cancelled && code == oomStatus
+	return agent.Outcome{Exit: code, Canceled: stopped && cancelled, TimedOut: stopped && !cancelled, OOM: code == oomStatus && !stopped}, nil
+}
+
 // stop handles a wait that ended before the container did. When the step's own context ended (stepEnded), the step is asked to end, and
-// the container is killed under ctx when it has not ended within the grace; the step timed out unless it was cancelled. A wait that ended with the step still running is a
-// failure of the runtime, and it is returned with the kill's error if the kill failed too.
-func (e *Executor) stop(ctx context.Context, id string, st *stepRun, stepEnded bool, werr error) (int, bool, error) {
+// the container is killed under ctx when it has not ended within the grace. stopped is false when the step had ended before it was asked:
+// what it ended with is then its own result. A wait that ended with the step still running is a failure of the runtime, and it is returned
+// with the kill's error if the kill failed too.
+func (e *Executor) stop(ctx context.Context, id string, st *stepRun, stepEnded bool, werr error) (code int, stopped bool, err error) {
 	cancelled := e.cancelled(st) != ""
 	if ctx.Err() == nil && (cancelled || stepEnded) {
-		if code, ended := e.endWithinGrace(ctx, id); ended {
-			return code, !cancelled, nil
+		ended := false
+		if code, stopped, ended = e.endWithinGrace(ctx, id); ended {
+			return code, stopped, nil
 		}
 	}
 	if kerr := e.kill(ctx, id); kerr != nil {
@@ -255,41 +278,84 @@ func (e *Executor) stop(ctx context.Context, id string, st *stepRun, stepEnded b
 	if !cancelled && !stepEnded {
 		return 0, false, werr
 	}
-	stopped, stopCancel := context.WithTimeout(ctx, stopWait)
-	defer stopCancel()
-	code, err := e.waitForExit(stopped, id)
-	return code, !cancelled, err
+	killed, killCancel := context.WithTimeout(ctx, stopWait)
+	defer killCancel()
+	code, err = e.waitForExit(killed, id)
+	return code, true, err
 }
 
-// endWithinGrace asks every process of the step to end and waits for the container for the grace. ended is false when it is still running,
-// or when its end could not be seen: the caller kills it.
-func (e *Executor) endWithinGrace(ctx context.Context, id string) (code int, ended bool) {
+// endWithinGrace asks every process of the step to end and waits for the container for the grace. asked is false when the step had ended by
+// itself before that. ended is false when the container is still running, or when its end could not be seen: the caller kills it.
+func (e *Executor) endWithinGrace(ctx context.Context, id string) (code int, asked, ended bool) {
 	grace, cancel := context.WithTimeout(ctx, e.cfg.StopGrace)
 	defer cancel()
-	// A runtime that cannot run the request leaves the step unasked, and the kill after the grace ends it.
-	if err := e.terminate(grace, id); err != nil {
-		return 0, false
+	if code, ended = e.hasEnded(grace, id); ended {
+		return code, false, true
 	}
-	code, err := e.waitForExit(grace, id)
-	return code, err == nil
+	asked, err := e.terminate(grace, id)
+	if err != nil {
+		if code, ended = e.hasEnded(grace, id); ended {
+			return code, asked, true
+		}
+		e.cfg.Log.Warn("a step could not be asked to end; it is killed when its time to end is over", "container", id, "error", err)
+	}
+	code, err = e.waitForExit(grace, id)
+	return code, asked, err == nil
 }
 
-// terminate sends TERM to every process in the container but its first, which waits for the step's script and has nothing to clean up. The
-// request runs in the container, because a signal from outside reaches only the first process, which the kernel shields from a TERM it
-// does not handle.
-func (e *Executor) terminate(ctx context.Context, id string) error {
+// hasEnded says whether the container has ended, and with what.
+func (e *Executor) hasEnded(ctx context.Context, id string) (code int, over bool) {
+	var is struct {
+		State struct {
+			Status   string `json:"Status"`
+			ExitCode int    `json:"ExitCode"`
+		} `json:"State"`
+	}
+	if err := e.call(ctx, http.MethodGet, "/containers/"+id+"/json", nil, nil, &is); err != nil {
+		return 0, false
+	}
+	return is.State.ExitCode, is.State.Status == "exited" || is.State.Status == "stopped" || is.State.Status == "dead"
+}
+
+// terminate sends TERM to every process in the container but its first, which is told that the step is being stopped. The request runs in
+// the container, because a signal from outside reaches only the first process, which the kernel shields from a TERM it does not handle.
+// asked is false when no process of the step was there to ask. An error says that the step may not have been asked: the runtime could not
+// run the request, or the request failed in the container.
+func (e *Executor) terminate(ctx context.Context, id string) (asked bool, err error) {
 	var made struct {
 		ID string `json:"Id"`
 	}
 	ask := struct {
-		Cmd []string `json:"Cmd"`
-	}{[]string{"/bin/sh", "-c", "kill -s TERM -1"}}
-	if err := e.call(ctx, http.MethodPost, "/containers/"+id+"/exec", nil, ask, &made); err != nil {
-		return err
+		Cmd          []string `json:"Cmd"`
+		AttachStdout bool     `json:"AttachStdout"`
+		AttachStderr bool     `json:"AttachStderr"`
+	}{[]string{"/bin/sh", "-c", askToEnd}, true, true}
+	if err = e.call(ctx, http.MethodPost, "/containers/"+id+"/exec", nil, ask, &made); err != nil {
+		return false, err
 	}
-	return e.call(ctx, http.MethodPost, "/exec/"+made.ID+"/start", nil, struct {
+	resp, err := e.open(ctx, http.MethodPost, "/exec/"+made.ID+"/start", nil, struct {
 		Detach bool `json:"Detach"`
-	}{true}, nil)
+	}{false})
+	if err != nil {
+		return !isStatus(err, http.StatusConflict), err // a conflict is a container that has ended
+	}
+	// The answer ends when the request has: what it says is kept for the log. The container may end first and break it off.
+	said, readErr := io.ReadAll(io.LimitReader(resp.Body, saidBound))
+	readErr = errors.Join(readErr, resp.Body.Close())
+	var done struct {
+		ExitCode int  `json:"ExitCode"`
+		Running  bool `json:"Running"`
+	}
+	if err = e.call(ctx, http.MethodGet, "/exec/"+made.ID+"/json", nil, nil, &done); err != nil {
+		return true, errors.Join(err, readErr)
+	}
+	switch {
+	case done.ExitCode == nobodyLeft:
+		return false, nil
+	case done.Running || done.ExitCode == 0 || done.ExitCode < 0 || done.ExitCode > 128:
+		return true, nil // it was asked; a request killed by a signal ended with the container
+	}
+	return true, fmt.Errorf("container: the request that asks a step to end failed with status %d: %q", done.ExitCode, said)
 }
 
 // stream starts the output of a container to the writers. It ends when the container does, or when the returned function is called.

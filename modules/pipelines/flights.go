@@ -158,6 +158,8 @@ type Flights struct {
 	clock clock.Clock
 	// log is the server's log; nil says nothing.
 	log *slog.Logger
+	// ledger says whether the servers of an older build are gone (olderBuildsGone).
+	ledger ledger
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the

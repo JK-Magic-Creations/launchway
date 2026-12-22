@@ -205,7 +205,7 @@ func flightProblem(err error) error {
 		return api.NewError("not_found", "There is no such Flight.")
 	case errors.Is(err, ErrGitSilent):
 		return api.NewError("unavailable", "The Git server did not say whether the commit is still on its ref, which decides whether the Flight may use secrets. Try again in a moment.").WithCause(err).WithRetryAfter(5)
-	case errors.Is(err, ErrEnded), errors.Is(err, ErrCannotRerun):
+	case errors.Is(err, ErrEnded), errors.Is(err, ErrCannotRerun), errors.Is(err, ErrUpgrading):
 		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrNoLog):
 		return api.NewError("not_found", "The step has no log.")
@@ -262,6 +262,7 @@ type RerunPlanBody struct {
 	Runs            []string        `json:"runs"`
 	Taken           []TakenStepBody `json:"taken"`
 	ReadsDefinition bool            `json:"reads_definition"`
+	Notes           []string        `json:"notes,omitempty"`
 	SecretsWithheld string          `json:"secrets_withheld,omitempty"`
 }
 
@@ -300,7 +301,7 @@ func (h *handlers) planRerun(ctx context.Context, call *api.OrgCall, _ api.None)
 	if err != nil {
 		return RerunPlanBody{}, flightProblem(err)
 	}
-	out := RerunPlanBody{RerunOf: *flightRefOf(&p.Of), Runs: append([]string{}, p.Runs...), Taken: make([]TakenStepBody, 0, len(p.Taken)), ReadsDefinition: p.ReadsDefinition, SecretsWithheld: p.SecretsWithheld}
+	out := RerunPlanBody{RerunOf: *flightRefOf(&p.Of), Runs: append([]string{}, p.Runs...), Taken: make([]TakenStepBody, 0, len(p.Taken)), ReadsDefinition: p.ReadsDefinition, Notes: p.Notes, SecretsWithheld: p.SecretsWithheld}
 	for _, t := range p.Taken {
 		out.Taken = append(out.Taken, TakenStepBody{Step: t.Step, Status: string(t.Status), TakenFrom: *flightRefOf(&t.From)})
 	}

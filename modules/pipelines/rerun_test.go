@@ -12,8 +12,11 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -339,10 +342,11 @@ func TestARepeatIsGivenSecretsOnlyWhileItsCommitIsOnItsRef(t *testing.T) {
 	for _, gone := range []bool{false, true} {
 		w.repos.gone, w.repos.asked = map[string]bool{key: gone}, nil
 		again := w.mustRerun(t, first.ID, pipelines.RerunSelection{})
+		asked := slices.Clone(w.repos.asked)
 		h := w.take(t)
 		why := map[bool]string{true: pipelines.WithheldCommit}[gone]
-		if (len(h.work.Secrets) == 1) == gone || h.work.SecretsWithheld != why || again.SecretsWithheld != why || !slices.Equal(w.repos.asked, []string{key}) {
-			t.Errorf("the commit is gone: %v: secrets %v withheld %q, the Flight says %q, Git was asked %q", gone, h.work.Secrets, h.work.SecretsWithheld, again.SecretsWithheld, w.repos.asked)
+		if (len(h.work.Secrets) == 1) == gone || h.work.SecretsWithheld != why || again.SecretsWithheld != why || !slices.Equal(asked, []string{key}) {
+			t.Errorf("the commit is gone: %v: secrets %v withheld %q, the Flight says %q, Git was asked %q", gone, h.work.Secrets, h.work.SecretsWithheld, again.SecretsWithheld, asked)
 		}
 		w.mustEnd(t, h, okResult(h))
 		w.runs(t, 1)
@@ -468,5 +472,174 @@ func TestAFlightIsRepeatedOverTheWire(t *testing.T) {
 	read, _ := s.send(t, "owner", "GET", at, "")
 	if all := fmt.Sprint(read.body["reruns"]); strings.Count(all, "number:") != 1 || !strings.Contains(all, field(made.body, "id")) {
 		t.Errorf("the first Flight names %v", read.body["reruns"])
+	}
+}
+
+// stopped runs one step of a Flight and has it end with a status after it was asked to stop, by a cancel or at its timeout.
+func (w *flightWorld) stopped(t *testing.T, code string, exit int) (first pipelines.Flight) {
+	t.Helper()
+	first = w.planFlight(t, "payments", chain)
+	h := w.take(t)
+	w.mustEnd(t, h, okResult(h))
+	h = w.take(t)
+	in := failResult(h, code)
+	if code == pipelines.CodeCanceled {
+		w.mustCancel(t, first.ID, "")
+		in = stoppedResult(h)
+	}
+	in.ExitCode = &exit
+	w.mustEnd(t, h, in)
+	if s := w.stepsOf(t, first.ID)["b"]; s.ExitCode == nil || *s.ExitCode != exit || s.Status == flight.StepSucceeded {
+		t.Fatalf("the step that was stopped: %+v", s)
+	}
+	return first
+}
+
+// A step that ended with 0 after it was asked to stop did not succeed: the failed steps include it, and the plan says so in words. A person who
+// knows that its work was done names the steps to run without it, and it is taken over as done, with what stopped it.
+func TestAStepThatEndedWithZeroAfterItWasStoppedIsRunAgainUnlessAPersonKnowsBetter(t *testing.T) {
+	for _, code := range []string{pipelines.CodeCanceled, pipelines.CodeTimeout} {
+		t.Run(code, func(t *testing.T) {
+			w := newFlightWorld(t)
+			first := w.stopped(t, code, 0)
+			p, err := w.planRerun(t, first.ID, pipelines.RerunSelection{Failed: true})
+			if err != nil || !slices.Equal(p.Runs, []string{"b", "c"}) || len(p.Notes) != 1 || !strings.Contains(p.Notes[0], `"b" ended with 0 after it was asked to stop`) || !strings.Contains(p.Notes[0], "it runs again") {
+				t.Fatalf("the plan of the failed steps: %+v, %v", p, err)
+			}
+			p, err = w.planRerun(t, first.ID, pipelines.RerunSelection{Steps: []string{"c"}})
+			if err != nil || !slices.Equal(p.Runs, []string{"c"}) || len(p.Notes) != 1 || !strings.Contains(p.Notes[0], "taken over as done") {
+				t.Fatalf("the plan without the step: %+v, %v", p, err)
+			}
+			again := w.mustRerun(t, first.ID, pipelines.RerunSelection{Steps: []string{"c"}})
+			if ran := w.runs(t, 1); !slices.Equal(ran, []string{"c"}) {
+				t.Errorf("the repeat ran %v", ran)
+			}
+			w.wantSucceeded(t, again.ID)
+			if s := w.stepsOf(t, again.ID)["b"]; s.Status != flight.StepSucceeded || s.Cause != code || s.TakenFrom == nil {
+				t.Errorf("the step taken over: %+v", s)
+			}
+		})
+	}
+}
+
+// A step that ended with another status after it was asked to stop cannot be left out, whoever asks.
+func TestAStoppedStepThatDidNotEndWithZeroIsNotTakenOver(t *testing.T) {
+	for _, code := range []string{pipelines.CodeCanceled, pipelines.CodeTimeout} {
+		w := newFlightWorld(t)
+		first := w.stopped(t, code, 143)
+		if p, err := w.planRerun(t, first.ID, pipelines.RerunSelection{Steps: []string{"c"}}); !refusedWith(err, pipelines.ErrCannotRerun, `the step "b"`) {
+			t.Errorf("%s: the plan without the step: %+v, %v", code, p, err)
+		}
+		if p, err := w.planRerun(t, first.ID, pipelines.RerunSelection{Failed: true}); err != nil || len(p.Notes) != 0 {
+			t.Errorf("%s: the plan of the failed steps: %+v, %v", code, p, err)
+		}
+	}
+}
+
+// A repeat of a push whose Flight ended before its definition was read is held to the on.push of the definition, as the first would have been: a
+// push the file does not want is not run as one.
+func TestARepeatThatReadsTheDefinitionRunsOnlyAPushTheFileWants(t *testing.T) {
+	const steps = "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n"
+	for on, wanted := range map[string]bool{
+		"":                                false,
+		"on: {push: {branches: [other]}}": false,
+		"on: {push: {tags: ['*']}}":       false,
+		"on: {push: {branches: [main]}}":  true,
+		"on: {push: {branches: [main], paths: ['docs/**']}}": true,
+	} {
+		w := newFlightWorld(t)
+		first := w.pushed(t, "refs/heads/main")
+		w.mustCancel(t, first.ID, "")
+		again := w.mustRerun(t, first.ID, pipelines.RerunSelection{})
+		item, fence := w.fix.ClaimQueued(t, w.station)
+		w.reportPushed(t, item, fence, on+"\n"+steps)
+		if f := w.flightOf(t, again.ID); (f.Status == flight.Running || f.Status == flight.Queued) != wanted || (f.Cause == pipelines.CauseNotTriggered) == wanted {
+			t.Errorf("%q: the repeat is %s with the cause %q, wanted %v", on, f.Status, f.Cause, wanted)
+		}
+	}
+}
+
+// Hours can lie between the start of a repeat and a step of it: when the step is read Git is asked again, and a commit that was taken off its ref
+// meanwhile gets no secret. While Git does not answer the step is not begun, so a Station can read it later.
+func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testing.T) {
+	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*']}}\nsteps:\n  build: {run: make}\n  deploy: {run: make, needs: build, secrets: {TOKEN: {store: vault, key: k}}}\n"
+	w := newFlightWorld(t)
+	first := w.pushed(t, "refs/heads/main")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.reportPushed(t, item, fence, source)
+	w.runs(t, 2)
+	if f := w.mustRerun(t, first.ID, pipelines.RerunSelection{}); f.SecretsWithheld != "" {
+		t.Fatalf("the repeat starts without secrets: %q", f.SecretsWithheld)
+	}
+	w.repos.asked = nil
+	h := w.take(t)
+	w.mustEnd(t, h, okResult(h))
+	if len(w.repos.asked) != 0 {
+		t.Errorf("Git was asked %q for a step without a secret", w.repos.asked)
+	}
+	item, fence = w.fix.ClaimQueued(t, w.station)
+	read := func() (got pipelines.StepWork, err error) {
+		err = w.asStation(t, func(ctx context.Context, u *work.Unit) (e error) {
+			got, e = w.flights.HeldStep(ctx, u, item, fence)
+			return e
+		})
+		return got, err
+	}
+	w.repos.silent = errors.New("no answer")
+	if got, err := read(); !errors.Is(err, pipelines.ErrGitSilent) {
+		t.Fatalf("Git does not answer: %+v, %v", got, err)
+	}
+	w.repos.silent = nil
+	for id := range w.repos.names {
+		w.repos.gone = map[string]bool{id.String() + " " + pushB + " refs/heads/main": true}
+	}
+	got, err := read()
+	if err != nil || len(got.Secrets) != 0 || got.SecretsWithheld != pipelines.WithheldCommit || len(got.Withheld) != 1 || got.Withheld[0].Name != "TOKEN" {
+		t.Errorf("the commit was taken off its ref: %+v, %v", got, err)
+	}
+	if rows := w.entriesOf(pipelines.KindSecretWithheld); len(rows) != 1 {
+		t.Errorf("%d entries of secrets withheld, want 1", len(rows))
+	}
+}
+
+// ownLedger answers what the kit of the module answers (module.Kit.Migrated), from the database of the test.
+type ownLedger struct{}
+
+func (ownLedger) Migrated(ctx context.Context, u *work.Unit, name string) (bool, error) {
+	return work.Migrated(ctx, u, pipelines.Name, name)
+}
+
+// No Flight is run again, and no plan of it is given, while servers of the older build may run: until the operator has run the removing
+// migrations. The answer says what to wait for and what to do meanwhile.
+func TestNoFlightIsRunAgainBeforeTheOlderBuildIsGone(t *testing.T) {
+	man := pipelines.Module{}.Manifest()
+	source := wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir})
+	for _, held := range []string{"contract_reruns", "contract_validate_reruns", ""} {
+		size := wall.Pool{}
+		if held != "" {
+			size.Database = testlib.DatabaseURLBeforeNamed(t, man.Name, held, source)
+		}
+		s := newFlightServerOn(t, pipelines.Module{}, size, func(tenancy.Scope) api.Authorizer { return flightRoles })
+		s.pipeline(t, "payments", s.pool)
+		started, _ := s.send(t, "owner", "POST", "/pipelines/payments/flights", `{"ref":"`+testCommit+`"}`)
+		at := "/flights/" + field(started.body, "id")
+		s.send(t, "owner", "POST", at+"/cancel", `{}`)
+		plan, _ := s.send(t, "owner", "GET", at+"/rerun-plan", "")
+		made, _ := s.send(t, "owner", "POST", at+"/rerun", `{}`)
+		if held == "" {
+			if plan.status != 200 || made.status != 201 {
+				t.Errorf("nothing held: the plan %d %v, the repeat %d %v", plan.status, plan.body, made.status, made.body)
+			}
+			continue
+		}
+		for what, got := range map[string]answer{"the plan": plan, "the repeat": made} {
+			if says := field(got.body, "detail"); got.status != 409 || !strings.Contains(says, "removing migrations") || !strings.Contains(says, "start a new Flight") {
+				t.Errorf("%s held: %s: %d %v", held, what, got.status, got.body)
+			}
+		}
+		all, _ := s.send(t, "owner", "GET", "/pipelines/payments/flights", "")
+		if items, is := all.body["items"].([]any); !is || len(items) != 1 {
+			t.Errorf("%s held: the Flights are %v, want the first alone", held, all.body)
+		}
 	}
 }

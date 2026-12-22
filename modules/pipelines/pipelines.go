@@ -84,7 +84,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if q := kit.Jobs(); q != nil {
 		queue = q
 	}
-	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger())
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit)
 	if m.store != nil {
 		flights.blobs = m.store
 	}

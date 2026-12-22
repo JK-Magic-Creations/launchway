@@ -1553,38 +1553,87 @@ func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesPa
 	return items, nil
 }
 
-const newestPushAfter = `-- name: NewestPushAfter :one
-SELECT id, number FROM pipelines.flights
+const newerPushes = `-- name: NewerPushes :many
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number FROM pipelines.flights
 WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = 'branch' AND trigger_push_order > $4::bigint
     AND definition_id IS NOT NULL AND NOT is_cancel_requested
 ORDER BY trigger_push_order DESC
-LIMIT 1
+LIMIT $5::int
 `
 
-type NewestPushAfterParams struct {
+type NewerPushesParams struct {
 	OrgID      uuid.UUID
 	PipelineID uuid.UUID
 	Ref        string
 	PushOrder  int64
+	Most       int32
 }
 
-type NewestPushAfterRow struct {
-	ID     uuid.UUID
-	Number int64
-}
-
-// The Flight of the newest push to a branch after the push of the number order that the definition wanted and nobody canceled, open or
-// ended: a start that waited for room can come after the start of a newer push.
-func (q *Queries) NewestPushAfter(ctx context.Context, arg NewestPushAfterParams) (NewestPushAfterRow, error) {
-	row := q.db.QueryRow(ctx, newestPushAfter,
+// The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
+// newest first, at most most of them: a start that waited for room can come after the start of a newer push.
+func (q *Queries) NewerPushes(ctx context.Context, arg NewerPushesParams) ([]PipelinesFlight, error) {
+	rows, err := q.db.Query(ctx, newerPushes,
 		arg.OrgID,
 		arg.PipelineID,
 		arg.Ref,
 		arg.PushOrder,
+		arg.Most,
 	)
-	var i NewestPushAfterRow
-	err := row.Scan(&i.ID, &i.Number)
-	return i, err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesFlight{}
+	for rows.Next() {
+		var i PipelinesFlight
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.PipelineID,
+			&i.Number,
+			&i.Status,
+			&i.WaitReason,
+			&i.Ref,
+			&i.Revision,
+			&i.DefinitionID,
+			&i.StartedByKind,
+			&i.StartedBy,
+			&i.IsCancelRequested,
+			&i.CancelReason,
+			&i.DeadlineAt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.RefKind,
+			&i.Cause,
+			&i.Problems,
+			&i.TriggerEvent,
+			&i.TriggerCommit,
+			&i.TriggerRefKind,
+			&i.TriggerChanged,
+			&i.TriggerPush,
+			&i.TriggerPushOrder,
+			&i.PlanItemID,
+			&i.CancelRequestedAt,
+			&i.CancelRequestedByKind,
+			&i.CancelRequestedBy,
+			&i.CancelCause,
+			&i.Event,
+			&i.RerunOf,
+			&i.RerunOfNumber,
+			&i.SecretsWithheld,
+			&i.ReplacedBy,
+			&i.ReplacedByNumber,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const pinStepImage = `-- name: PinStepImage :execrows
@@ -2021,22 +2070,30 @@ func (q *Queries) TakeFlightNumber(ctx context.Context, arg TakeFlightNumberPara
 	return number, err
 }
 
-const takeOverArtifacts = `-- name: TakeOverArtifacts :execrows
+const takeOverArtifact = `-- name: TakeOverArtifact :execrows
 INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at)
-SELECT n.org_id, gen_random_uuid(), n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
-FROM pipelines.artifacts x JOIN pipelines.step_attempts n ON n.org_id = x.org_id AND n.id = $1
-WHERE x.org_id = $2 AND x.attempt_id = $3
+SELECT n.org_id, $1, n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
+FROM pipelines.artifacts x JOIN pipelines.step_attempts n ON n.org_id = x.org_id AND n.id = $2
+WHERE x.org_id = $3 AND x.attempt_id = $4 AND x.name = $5
 `
 
-type TakeOverArtifactsParams struct {
+type TakeOverArtifactParams struct {
+	ID        uuid.UUID
 	AttemptID uuid.UUID
 	OrgID     uuid.UUID
 	SourceID  uuid.UUID
+	Name      string
 }
 
-// The artifacts of an attempt, shown by the attempt that takes it over: the stored files are the same.
-func (q *Queries) TakeOverArtifacts(ctx context.Context, arg TakeOverArtifactsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, takeOverArtifacts, arg.AttemptID, arg.OrgID, arg.SourceID)
+// An artifact of an attempt, by its name, shown by the attempt that takes it over: the stored file is the same.
+func (q *Queries) TakeOverArtifact(ctx context.Context, arg TakeOverArtifactParams) (int64, error) {
+	result, err := q.db.Exec(ctx, takeOverArtifact,
+		arg.ID,
+		arg.AttemptID,
+		arg.OrgID,
+		arg.SourceID,
+		arg.Name,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -2046,7 +2103,11 @@ func (q *Queries) TakeOverArtifacts(ctx context.Context, arg TakeOverArtifactsPa
 const takeOverStep = `-- name: TakeOverStep :one
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
     artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number)
-SELECT a.org_id, $1, $2, a.step, 1, a.status, a.needs, a.image_reference, a.exit_code, a.cause, a.skip_kind, a.log_object_id, a.log_bytes,
+SELECT a.org_id, $1, $2, a.step, 1,
+    CASE WHEN a.exit_code = 0 AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
+    a.needs, a.image_reference, a.exit_code,
+    CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
+    a.skip_kind, a.log_object_id, a.log_bytes,
     a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number)
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = $3 AND a.id = $4
@@ -2061,7 +2122,8 @@ type TakeOverStepParams struct {
 }
 
 // An attempt of a Flight that shows how the step ended in an earlier one, with its log and the count of its artifacts: it does not run. A
-// step that was taken over before names the Flight it really ran in.
+// step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
+// over as done, has succeeded here, and its cause keeps that it was stopped.
 func (q *Queries) TakeOverStep(ctx context.Context, arg TakeOverStepParams) (PipelinesStepAttempt, error) {
 	row := q.db.QueryRow(ctx, takeOverStep,
 		arg.ID,

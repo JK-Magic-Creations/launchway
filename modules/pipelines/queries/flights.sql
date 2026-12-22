@@ -45,14 +45,14 @@ ORDER BY trigger_push_order
 LIMIT @most::int
 FOR UPDATE;
 
--- name: NewestPushAfter :one
--- The Flight of the newest push to a branch after the push of the number order that the definition wanted and nobody canceled, open or
--- ended: a start that waited for room can come after the start of a newer push.
-SELECT id, number FROM pipelines.flights
+-- name: NewerPushes :many
+-- The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
+-- newest first, at most most of them: a start that waited for room can come after the start of a newer push.
+SELECT * FROM pipelines.flights
 WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order > @push_order::bigint
     AND definition_id IS NOT NULL AND NOT is_cancel_requested
 ORDER BY trigger_push_order DESC
-LIMIT 1;
+LIMIT @most::int;
 
 -- name: InsertFlight :one
 -- A new Flight, queued and waiting for its definition: no row when there is no such pipeline.
@@ -87,21 +87,26 @@ SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND rerun_of = @
 
 -- name: TakeOverStep :one
 -- An attempt of a Flight that shows how the step ended in an earlier one, with its log and the count of its artifacts: it does not run. A
--- step that was taken over before names the Flight it really ran in.
+-- step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
+-- over as done, has succeeded here, and its cause keeps that it was stopped.
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
     artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number)
-SELECT a.org_id, @id, @flight_id, a.step, 1, a.status, a.needs, a.image_reference, a.exit_code, a.cause, a.skip_kind, a.log_object_id, a.log_bytes,
+SELECT a.org_id, @id, @flight_id, a.step, 1,
+    CASE WHEN a.exit_code = 0 AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
+    a.needs, a.image_reference, a.exit_code,
+    CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
+    a.skip_kind, a.log_object_id, a.log_bytes,
     a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number)
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = @org_id AND a.id = @source_id
 RETURNING *;
 
--- name: TakeOverArtifacts :execrows
--- The artifacts of an attempt, shown by the attempt that takes it over: the stored files are the same.
+-- name: TakeOverArtifact :execrows
+-- An artifact of an attempt, by its name, shown by the attempt that takes it over: the stored file is the same.
 INSERT INTO pipelines.artifacts (org_id, id, flight_id, attempt_id, step, attempt, name, object_id, files, bytes, manifest, created_at)
-SELECT n.org_id, gen_random_uuid(), n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
+SELECT n.org_id, @id, n.flight_id, n.id, n.step, n.attempt, x.name, x.object_id, x.files, x.bytes, x.manifest, x.created_at
 FROM pipelines.artifacts x JOIN pipelines.step_attempts n ON n.org_id = x.org_id AND n.id = @attempt_id
-WHERE x.org_id = @org_id AND x.attempt_id = @source_id;
+WHERE x.org_id = @org_id AND x.attempt_id = @source_id AND x.name = @name;
 
 -- name: PinStepImage :execrows
 -- The digest an attempt that has not begun must run in.

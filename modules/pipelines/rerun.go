@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +33,37 @@ var ErrCannotRerun = errors.New("pipelines: the Flight cannot run again so")
 
 // ErrGitSilent means the Git module could not say whether the commit is still on the ref, which decides about the secrets.
 var ErrGitSilent = errors.New("pipelines: the Git server did not say whether the commit is still on the ref")
+
+// ErrUpgrading means that servers of an older release may still run, which would give a repeat what this one keeps from it.
+var ErrUpgrading = errors.New("pipelines: the upgrade of this installation is not finished")
+
+// RerunsReady is the last removing migration of running a Flight again. Until it is recorded a server of the older build may answer the
+// Stations, and that one does not know that a repeat can be kept from its secrets, nor the image a step must run in.
+const RerunsReady = "contract_validate_reruns"
+
+// ledger says which migrations of the module the database has had (module.Kit.Migrated).
+type ledger interface {
+	Migrated(ctx context.Context, u *work.Unit, name string) (bool, error)
+}
+
+// WithLedger gives the work on Flights its way to the ledger of the module's migrations and answers it. Without one no Flight is repeated.
+func (f *Flights) WithLedger(l ledger) *Flights {
+	f.ledger = l
+	return f
+}
+
+// olderBuildsGone refuses until the removing migrations of running a Flight again are recorded, which run once the servers of the older build
+// have stopped.
+func (f *Flights) olderBuildsGone(ctx context.Context, u *work.Unit) error {
+	gone, err := false, error(nil)
+	if f.ledger != nil {
+		gone, err = f.ledger.Migrated(ctx, u, RerunsReady)
+	}
+	if err == nil && !gone {
+		return refuse(ErrUpgrading, "the upgrade of this installation is not finished: a Flight can be run again once every server of the older release has stopped and the operator has run the removing migrations; until then start a new Flight on the ref")
+	}
+	return err
+}
 
 // LookupCommitOnRef is the lookup of the Git module that says whether a ref holds a commit now. Its key is the id of the repository, the
 // commit and the full name of the ref, with a space between them.
@@ -73,6 +105,8 @@ type RerunPlan struct {
 	Runs            []string
 	Taken           []TakenStep
 	ReadsDefinition bool
+	// Notes say in words what a person should know before the repeat is started, such as a step that ended with 0 after it was asked to stop.
+	Notes []string
 	// SecretsWithheld is why no step would be given a secret, or empty.
 	SecretsWithheld string
 }
@@ -88,6 +122,9 @@ type rerun struct {
 
 // PlanRerun says what Rerun would do with the same selection, or refuses as it would. It changes nothing.
 func (f *Flights) PlanRerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel RerunSelection) (RerunPlan, error) {
+	if err := f.olderBuildsGone(ctx, u); err != nil {
+		return RerunPlan{}, err
+	}
 	first, pr, err := firstOf(ctx, u, id, false)
 	if err != nil {
 		return RerunPlan{}, err
@@ -100,6 +137,9 @@ func (f *Flights) PlanRerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel
 func (f *Flights) Rerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel RerunSelection) (Flight, error) {
 	if !mayStart(u.Actor().Kind) {
 		return Flight{}, refuse(ErrInvalid, "only a person, a service account, an agent, the system or an operator starts a Flight")
+	}
+	if err := f.olderBuildsGone(ctx, u); err != nil {
+		return Flight{}, err
 	}
 	first, pr, err := firstOf(ctx, u, id, true)
 	if err != nil {
@@ -202,10 +242,16 @@ func (f *Flights) chooseSteps(ctx context.Context, u *work.Unit, r *rerun, sel R
 			if pin := pinOf(a); pin != "" {
 				r.pins[s.Name] = pin
 			}
+			if stoppedWithZero(a) {
+				r.Notes = append(r.Notes, fmt.Sprintf("The step %q ended with 0 after it was asked to stop, which does not say that its work was done: it runs again. If you know that it was done, name the steps to run without it.", a.Step))
+			}
 			continue
 		}
 		if err = f.takeable(ctx, u, r.first.Number, a); err != nil {
 			return err
+		}
+		if stoppedWithZero(a) {
+			r.Notes = append(r.Notes, fmt.Sprintf("The step %q ended with 0 after it was asked to stop, which does not say that its work was done. It is taken over as done, because the steps to run were named without it.", a.Step))
 		}
 		from := r.Of
 		if a.TakenFrom != nil {
@@ -276,10 +322,18 @@ func (g *graph) chosen(number int64, sel RerunSelection) (map[string]bool, error
 	return runs, nil
 }
 
+// stoppedWithZero says whether an attempt was asked to stop, by a cancel or at its timeout, and then ended with 0. Many tools end so without
+// having finished, so it did not succeed; only a person can know that it did.
+func stoppedWithZero(a pipelinesdb.PipelinesStepAttempt) bool {
+	return a.ExitCode.Valid && a.ExitCode.Int32 == 0 && (flight.StepStatus(a.Status) == flight.StepCanceled || flight.StepStatus(a.Status) == flight.StepFailed && deref(a.Cause) == CodeTimeout)
+}
+
 // takeable refuses to take over an attempt whose end a repeat cannot stand on: it neither succeeded nor was skipped, or an artifact of it is
-// gone. What a skipped step needs is taken over too, so it would be skipped again.
+// gone. What a skipped step needs is taken over too, so it would be skipped again. An attempt that ended with 0 after it was asked to stop is
+// only here when a person named the steps to run and left it out: the failed steps include it. When steps can wait for an approval, an approval must never be
+// taken over here: it was given for the Flight it was asked in, and a repeat asks again.
 func (f *Flights) takeable(ctx context.Context, u *work.Unit, number int64, a pipelinesdb.PipelinesStepAttempt) error {
-	if s := flight.StepStatus(a.Status); s != flight.StepSucceeded && s != flight.StepSkipped {
+	if s := flight.StepStatus(a.Status); s != flight.StepSucceeded && s != flight.StepSkipped && !stoppedWithZero(a) {
 		how := "failed"
 		if s == flight.StepCanceled {
 			how = "was canceled"
@@ -319,7 +373,13 @@ func (f *Flights) secretsOfRerun(ctx context.Context, u *work.Unit, pr pipelines
 	case !strings.HasPrefix(ref, "refs/"):
 		return WithheldRef, nil
 	}
-	_, ok, err := f.records.lookups.FindByKey(ctx, u, LookupCommitOnRef, pr.RepositoryID.String()+" "+commitOf(r.first)+" "+ref)
+	return f.gone(ctx, u, *pr.RepositoryID, commitOf(r.first), ref)
+}
+
+// gone is WithheldCommit when a ref of a repository no longer holds a commit, and empty when it does. It is one short question to the Git
+// module, which is an error when it is not answered.
+func (f *Flights) gone(ctx context.Context, u *work.Unit, repository uuid.UUID, commit, ref string) (string, error) {
+	_, ok, err := f.records.lookups.FindByKey(ctx, u, LookupCommitOnRef, repository.String()+" "+commit+" "+ref)
 	switch {
 	case err != nil:
 		return "", fmt.Errorf("%w: %w", ErrGitSilent, err)
@@ -327,6 +387,24 @@ func (f *Flights) secretsOfRerun(ctx context.Context, u *work.Unit, pr pipelines
 		return WithheldCommit, nil
 	}
 	return "", nil
+}
+
+// recheck asks again whether the commit of a repeat is on its ref when a step of it is about to be given secrets, and takes them out of its work
+// when it is not: hours can lie between the start of a Flight and its last step.
+func (f *Flights) recheck(ctx context.Context, u *work.Unit, s stepOf, out *StepWork) error {
+	if s.flight.RerunOf == nil || len(out.Secrets) == 0 || s.pipe.RepositoryID == nil {
+		return nil
+	}
+	why, err := f.gone(ctx, u, *s.pipe.RepositoryID, commitOf(s.flight), fullRefOf(s.flight))
+	if err != nil || why == "" {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(out.Secrets)) {
+		ref := out.Secrets[name]
+		out.Withheld = append(out.Withheld, WithheldSecret{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
+	}
+	out.Secrets, out.SecretsWithheld, out.GrantHint = nil, why, ""
+	return nil
 }
 
 func (r rerun) isTaken(step string) bool { _, ok := r.taken[step]; return ok }
@@ -389,8 +467,20 @@ func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID)
 	if _, err := db.TakeOverStep(ctx, pipelinesdb.TakeOverStepParams{OrgID: u.Organization(), ID: id, FlightID: flightID, SourceID: source}); err != nil {
 		return notFound(err)
 	}
-	_, err := db.TakeOverArtifacts(ctx, pipelinesdb.TakeOverArtifactsParams{OrgID: u.Organization(), AttemptID: id, SourceID: source})
-	return err
+	kept, err := db.ArtifactsOfAttempt(ctx, pipelinesdb.ArtifactsOfAttemptParams{OrgID: u.Organization(), AttemptID: source})
+	if err != nil {
+		return err
+	}
+	for _, x := range kept {
+		shown, ierr := uuid.NewV7()
+		if ierr != nil {
+			return ierr
+		}
+		if _, err = db.TakeOverArtifact(ctx, pipelinesdb.TakeOverArtifactParams{OrgID: u.Organization(), ID: shown, AttemptID: id, SourceID: source, Name: x.Name}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RerunsOf names the Flights that repeat a Flight, newest first, at most rerunsShown of them.

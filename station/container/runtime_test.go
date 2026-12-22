@@ -11,6 +11,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -156,6 +158,98 @@ func TestRealStepThatIsStoppedCanCleanUp(t *testing.T) {
 	}
 	if out, _, _ = runStep(t, e, t.TempDir(), 2*time.Second, "trap '' TERM", "sleep 50"); !out.TimedOut || out.Exit != 137 {
 		t.Errorf("a step that ignores TERM: %+v", out)
+	}
+}
+
+// shells are images whose /bin/sh is a different program each: dash, busybox and bash. A stop is written in the shell of the step's image, and
+// they do not agree on how a signal is sent.
+var shells = map[string]string{
+	"dash":    "docker.io/library/debian:trixie-slim",
+	"busybox": alpine,
+	"bash":    "docker.io/rockylinux/rockylinux:9-minimal",
+}
+
+// stopReal runs commands in an image, has the step stopped once its first output has come, and gives how it ended, its output and how long
+// it took from the stop.
+func stopReal(t *testing.T, image string, grace time.Duration, commands ...string) (agent.Outcome, string, time.Duration) {
+	t.Helper()
+	rt, sock := runtimeSocket(t)
+	var log bytes.Buffer
+	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, StopGrace: grace, Log: slog.New(slog.NewTextHandler(&log, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := e.Pull(t.Context(), image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	s := agent.Step{Image: image[:strings.LastIndex(image, ":")] + "@" + digest, Commands: commands, Workspace: t.TempDir(), Stop: stop}
+	stdout := &firstOutput{then: func() { close(stop) }}
+	out, err := e.Run(t.Context(), stdout, io.Discard, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log.Len() > 0 {
+		t.Errorf("the Station's log: %s", log.String())
+	}
+	return out, stdout.text.String(), time.Since(stdout.at)
+}
+
+// firstOutput keeps what is written and calls then once, at the first write.
+type firstOutput struct {
+	text bytes.Buffer
+	then func()
+	at   time.Time
+}
+
+func (f *firstOutput) Write(p []byte) (int, error) {
+	if f.at.IsZero() {
+		f.at = time.Now()
+		f.then()
+	}
+	return f.text.Write(p)
+}
+
+// A tool that is stopped has the time it was given to clean up, in the shell of every image: the TERM reaches it, and the container goes on
+// when the shell that started it, which ends at once on the TERM, is gone. The step has the status that shell ended with.
+func TestRealToolThatIsStoppedFinishesItsCleanUp(t *testing.T) {
+	tool := `/bin/sh -c "trap 'sleep 2; echo cleaned; exit 0' TERM; echo began; while :; do sleep 0.1; done"`
+	for name, image := range shells {
+		t.Run(name, func(t *testing.T) {
+			out, stdout, took := stopReal(t, image, 20*time.Second, tool, "echo never")
+			if !out.Canceled || out.Exit != 143 || stdout != "began\ncleaned\n" || took > 15*time.Second {
+				t.Errorf("a tool of a script of two commands: %+v after %s, stdout %q", out, took, stdout)
+			}
+			out, stdout, took = stopReal(t, image, 20*time.Second, "exec "+tool)
+			if !out.Canceled || out.Exit != 0 || stdout != "began\ncleaned\n" || took > 15*time.Second {
+				t.Errorf("a tool that is the whole script: %+v after %s, stdout %q", out, took, stdout)
+			}
+			if out, _, took = stopReal(t, image, 2*time.Second, "trap '' TERM", "echo began", "sleep 50"); !out.Canceled || out.Exit != 137 || took > 15*time.Second {
+				t.Errorf("a step that ignores TERM: %+v after %s", out, took)
+			}
+		})
+	}
+}
+
+// A step that ends by itself does not wait for what it left running in the background.
+func TestRealStepThatEndsLeavesItsBackgroundBehind(t *testing.T) {
+	for name, image := range shells {
+		t.Run(name, func(t *testing.T) {
+			rt, sock := runtimeSocket(t)
+			e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = e.Pull(t.Context(), image); err != nil {
+				t.Fatal(err)
+			}
+			began := time.Now()
+			out, err := e.Run(t.Context(), io.Discard, io.Discard, agent.Step{Image: image, Commands: []string{"sleep 40 &", "exit 5"}, Workspace: t.TempDir()})
+			if err != nil || out != (agent.Outcome{Exit: 5}) || time.Since(began) > 20*time.Second {
+				t.Errorf("outcome %+v, %v after %s", out, err, time.Since(began))
+			}
+		})
 	}
 }
 
