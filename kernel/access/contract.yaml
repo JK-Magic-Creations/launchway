@@ -2363,19 +2363,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/MemberPage"
-              example:
-                items:
-                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
-                    role: owner
-                    state: active
-                    origin: first_owner
-                    joined_at: "2026-01-02T03:04:05Z"
-                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac7
-                    name: Sam Example
-                    role: viewer
-                    state: active
-                    origin: invited
-                    joined_at: "2026-01-03T03:04:05Z"
+              examples:
+                default:
+                  summary: The first Owner alone
+                  value:
+                    items:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        role: owner
+                        state: active
+                        origin: first_owner
+                        joined_at: "2026-01-02T03:04:05Z"
+                invited:
+                  summary: An Owner and a member they invited
+                  value:
+                    items:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        role: owner
+                        state: active
+                        origin: first_owner
+                        joined_at: "2026-01-02T03:04:05Z"
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac7
+                        name: Sam Example
+                        role: viewer
+                        state: active
+                        origin: invited
+                        joined_at: "2026-01-03T03:04:05Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":

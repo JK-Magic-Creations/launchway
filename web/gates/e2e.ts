@@ -1304,7 +1304,7 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
     {
       name: "removing a member, with its question and step-up",
       start: "/o/acme/members",
-      scenario: { removeMember: ["step_up_required"] },
+      scenario: { listMembers: { example: "invited" }, removeMember: ["step_up_required"] },
       held,
       expected: [ex.member],
       run: async (page, _, out) => {
@@ -1320,7 +1320,7 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
     {
       name: "a removal answered with No, which changes nothing",
       start: "/o/acme/members",
-      scenario: {},
+      scenario: { listMembers: { example: "invited" } },
       run: async (page, _, out) => {
         const changes: string[] = [];
         page.on("request", (q) => {
