@@ -2,9 +2,11 @@ package access
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 )
@@ -77,7 +79,11 @@ func (s *Service) refuse(ctx context.Context, step string) {
 	if !own {
 		return
 	}
-	s.record(ctx, directory.Entry{Kind: KindSignInRefused, Facts: map[string]any{"step": step}})
+	facts := map[string]any{"step": step}
+	if network := refusedFrom(api.RequestAddress(ctx)); network != "" {
+		facts["network"] = network
+	}
+	s.record(ctx, directory.Entry{Kind: KindSignInRefused, Facts: facts})
 }
 
 // FlushRefusals writes the count of the window of refused ceremonies when it has ended. Run calls it once a minute.
@@ -108,4 +114,26 @@ func (s *Service) record(ctx context.Context, e directory.Entry) {
 	if err != nil {
 		s.log.ErrorContext(ctx, "access: an entry of the trail could not be written", "kind", e.Kind, "error", err)
 	}
+}
+
+// refusedFrom is the network a refused request came from, as the trail keeps it: the /24 of an IPv4 address and the /48 of an
+// IPv6 one, enough to see where attempts come from without keeping a person's address for good. The server's log has the address.
+func refusedFrom(address string) string {
+	addr, err := netip.ParseAddr(address)
+	if err != nil {
+		network, perr := netip.ParsePrefix(address)
+		if perr != nil {
+			return ""
+		}
+		addr = network.Addr()
+	}
+	bits := 48
+	if addr.Is4() {
+		bits = 24
+	}
+	network, err := addr.Prefix(bits)
+	if err != nil {
+		return ""
+	}
+	return network.String()
 }

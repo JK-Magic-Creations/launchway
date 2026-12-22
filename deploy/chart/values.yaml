@@ -160,7 +160,15 @@ ports:
 # The programming interface and the web application. Stateless but for the blob store: it scales by replicas.
 server:
   replicas: 2
-  # The networks (CIDR) whose X-Forwarded-For header is believed: the proxy or gateway in front. None believes none.
+  # The most connections a replica opens to the database (at least 10); 0 is the server's default, 10. Keep replicas times this
+  # below the database's own limit.
+  databaseMaxConnections: 0
+  # The proxies whose X-Forwarded-For header is believed, in order, the one that connects to the server first: each a list of its
+  # networks (CIDR). One entry of the header is read past for each further proxy and no more; the next is the client. None
+  # believes none. Count the proxies that ADD an entry to the header:
+  #   a public proxy in front of a gateway that ends TLS adds one, the gateway another:  [[<gateway>], [<public proxy>]]
+  #   a public proxy in front of a passthrough listener and the edge proxy is the only one that adds:  [[<edge proxy>, <gateway>]]
+  # Naming the public proxy in the second case lets anybody on its platform name their own address.
   trustedProxies: []
   # The hosts inside your network that an Organization's OpenID Connect provider may be on, each with the network its address is in and
   # its port: {host: id.example.internal, cidr: 192.0.2.7/32, port: 443}. Every Organization may connect it, unless organizations lists
@@ -327,3 +335,31 @@ global:
     dns:
       namespace: kube-system
       podLabels: {k8s-app: kube-dns}
+
+# An optional proxy in front of the server for a public address behind another company's proxy: it takes a connection only with a
+# client certificate of your authority (authenticated origin pulls) and passes the request on. Use it where the gateway accepts
+# such a setting and does not enforce it. See docs/reference/configuration.md, "Behind a public proxy".
+edgeProxy:
+  enabled: false
+  # An Envoy image by digest, like the others.
+  image: ""
+  replicas: 2
+  # The port it takes TLS on, and the port that answers its readiness probe.
+  port: 8443
+  readyPort: 8089
+  # The certificate it shows for the public name (a kubernetes.io/tls Secret has these keys), and the authority whose client
+  # certificates it accepts. Both are read again when the Secret changes, with no restart.
+  serverCertificate: {name: "", certKey: tls.crt, keyKey: tls.key}
+  clientAuthority: {name: "", key: ca.crt}
+  # Who may connect to it: the gateway that passes the public name through, such as [{namespace: ingress}].
+  from: []
+  # A TLSRoute to it, for a Gateway with a listener in passthrough mode for the public name alone. None makes no route.
+  tlsRoute:
+    apiVersion: gateway.networking.k8s.io/v1alpha2
+    parentRefs: []
+  maxConnections: 10000
+  # A request or answer that moves nothing for this long is ended; long polls and log streams beat more often.
+  idleTimeout: 900s
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: "1", memory: 256Mi}

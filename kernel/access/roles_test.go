@@ -391,16 +391,26 @@ func (r *roleRig) revokeOne(owner uuid.UUID) {
 	}
 }
 
-// Each address has CodeTriesFree tries and then one each CodeAddressEvery: a good join from an address that spent them is refused,
-// and one from another address is not.
+// Each address has CodeTriesFree tries of one code and then one each CodeAddressEvery. Another code, or junk, shuts nobody out,
+// and a join that succeeds spends nothing, so a pool of Stations behind one address joins.
 func TestJoinTriesAreLimitedPerAddress(t *testing.T) {
 	r := newRoleRig(t)
 	srv := r.server(uuid.Nil, "devices", "east")
-	code := r.code(srv, 5)
+	code := r.code(srv, 20)
 	const address = "198.18.253.9"
-	for range access.CodeTriesFree {
+	for range 2 * access.CodeTriesFree {
 		if _, err := r.joinFrom(address, "lwe_"+strings.Repeat("1", 94), newStationKey(t), "devices"); err == nil {
 			t.Fatal("a join of a code that does not exist was accepted")
+		}
+	}
+	for range access.CodeTriesFree + 2 {
+		if _, err := r.joinFrom(address, code.Code, newStationKey(t), "devices"); err != nil {
+			t.Fatalf("a good join after junk from the same address: %v", err)
+		}
+	}
+	for range access.CodeTriesFree {
+		if _, err := r.joinFrom(address, code.Code, newStationKey(t), "No such role"); err == nil {
+			t.Fatal("a join for a role that does not exist was accepted")
 		}
 	}
 	if _, err := r.joinFrom(address, code.Code, newStationKey(t), "devices"); err == nil {

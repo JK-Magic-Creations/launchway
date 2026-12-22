@@ -504,21 +504,14 @@ func (s *Service) StartMemberSignIn(ctx context.Context, slug string) (Started, 
 }
 
 // FinishMemberSignIn verifies the assertion of a sign-in the browser's cookie names and starts a session of the member the
-// passkey's person is in the ceremony's Organization, for a request from address (Call.ClientAddress). A passkey that does not
+// passkey's person is in the ceremony's Organization. A passkey that does not
 // exist, a person who is not a member and an Organization that does not exist or is being deleted are refused the same way, after
 // the same work: the passkey is looked up and verified (against a key no passkey has when it does not exist), and the membership
-// looked up, before anything tells the Organizations apart. A refused finish spends a try of its address, as a host code does; a
-// finish beyond them is refused uncompared.
-func (s *Service) FinishMemberSignIn(ctx context.Context, address, cookie string, a AssertionJSON, old string) (string, error) {
-	if !s.signInTries.take(address, s.clock.Now()) {
-		s.refuse(ctx, "member_sign_in_finish")
-		return "", errRefused
-	}
+// looked up, before anything tells the Organizations apart. Finishes are not slowed by address (see addressTries): the
+// ceremony is single-use, so there is nothing to guess, and a colleague's failures shut nobody out.
+func (s *Service) FinishMemberSignIn(ctx context.Context, cookie string, a AssertionJSON, old string) (string, error) {
 	token, err := s.memberSignInFinish(ctx, cookie, a, old)
-	switch {
-	case err == nil:
-		s.signInTries.give(address, s.clock.Now())
-	case isRefusal(err):
+	if isRefusal(err) {
 		s.refuse(ctx, "member_sign_in_finish")
 	}
 	return token, err
@@ -775,6 +768,7 @@ func (s *Service) startPersonSessionOn(ctx context.Context, tx tenancy.Tx, perso
 	if err != nil {
 		return personStarted{}, err
 	}
+	s.fallback.good(id) // a new session is read before a stranger's guess
 	out.session, out.token = id, token
 	out.entries = append(out.entries, entry.Entry{Kind: KindMemberSession, Target: memberRef(member), Facts: map[string]any{"session": id}})
 	return out, nil

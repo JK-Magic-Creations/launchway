@@ -1,0 +1,8 @@
+# schema: -
+# template: not named by digest
+edgeProxy:
+  enabled: true
+  image: registry.internal.example/launchway/envoy:v1.40.2
+  serverCertificate: {name: edge-tls}
+  clientAuthority: {name: "edge-ca"}
+  from: [{namespace: gateways}]

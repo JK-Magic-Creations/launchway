@@ -67,7 +67,7 @@ func Bearer(ctx context.Context) bool {
 
 type addressKey struct{}
 
-// withAddress tells the Authenticator the network address the request is counted against (see Server.clientAddress).
+// withAddress tells the Authenticator the network address the request is counted against (see addressOfPeer).
 func withAddress(ctx context.Context, address string) context.Context {
 	return context.WithValue(ctx, addressKey{}, address)
 }
