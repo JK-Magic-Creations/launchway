@@ -62,6 +62,11 @@ ROLE-1 is about role servers, and it stands. Something else exists today and mus
 
 This is never used for a role server that joined with a code, whether on a customer's side or anywhere without the database: it has no database and no keyring, so it has no peer key, and the control plane asks it nothing. It dials out, as every role server does. The asking side accepts only the address the operator set and a server that proves the cell's key (`kernel/cellpeer`, whose tests refuse a stranger on either side).
 
+Each server makes its own certificates from the key, good for 30 days, and makes them again after 15. The key itself is changed with `server rotate-peer-key`, run on a host with the server's files. Servers read the key when they start, so restart every server after it, one at a time: a restarted one and one still waiting accept each other, because each accepts the version before the newest. For the same reason **a key that was taken is refused everywhere only after two rotations, each followed by a restart of every server**.
+
+One Organization may hold at most half of the calls a server has waiting on the Git role, so its slow reads leave room for every other Organization's.
+
+
 ## Components
 
 | Component | Planned path | Responsibility |

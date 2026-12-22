@@ -6,7 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -66,14 +69,7 @@ func TestTheErrorsOfAReadCrossAsTheyAre(t *testing.T) {
 				t.Errorf("%v crossed as %v: they differ about %v", sent, got, target)
 			}
 		}
-		var wantR, gotR *gitview.Refusal
-		if errors.As(sent, &wantR) != errors.As(got, &gotR) || (wantR != nil && wantR.Detail != gotR.Detail) {
-			t.Errorf("the refusal of %v crossed as %v", sent, got)
-		}
-		var wantC, gotC *gitview.Conflict
-		if errors.As(sent, &wantC) && (!errors.As(got, &gotC) || gotC.Detail != wantC.Detail || len(gotC.Files) != 1 || gotC.Tip != "abc") {
-			t.Errorf("the conflict crossed as %v", got)
-		}
+		sameDetail(t, sent, got)
 	}
 	c, _ := behind(t, failing{})
 	if got, err := c.Raw(t.Context(), gitview.Caller{}, "main", "a"); err != nil || string(got) != "file\x00bytes" {
@@ -82,6 +78,19 @@ func TestTheErrorsOfAReadCrossAsTheyAre(t *testing.T) {
 	c, _ = behind(t, nil)
 	if _, err := c.Raw(t.Context(), gitview.Caller{}, "main", "a"); !errors.Is(err, gitview.ErrNotReady) {
 		t.Errorf("a Git server with no Git yet: %v", err)
+	}
+}
+
+// sameDetail says what a refusal and a conflict say crossed with them.
+func sameDetail(t *testing.T, sent, got error) {
+	t.Helper()
+	var wantR, gotR *gitview.Refusal
+	if errors.As(sent, &wantR) != errors.As(got, &gotR) || (wantR != nil && wantR.Detail != gotR.Detail) {
+		t.Errorf("the refusal of %v crossed as %v", sent, got)
+	}
+	var wantC, gotC *gitview.Conflict
+	if errors.As(sent, &wantC) && (!errors.As(got, &gotC) || gotC.Detail != wantC.Detail || len(gotC.Files) != 1 || gotC.Tip != "abc") {
+		t.Errorf("the conflict crossed as %v", got)
 	}
 }
 
@@ -112,7 +121,7 @@ func TestALostCallIsSaidForWhatItIs(t *testing.T) {
 // A Git server that stops answering holds at most the calls the bound allows, for at most the time the caller gives: the rest are
 // told at once that it is busy, so the server that asks keeps its connections of the database for everything else.
 func TestASilentGitServerHoldsNoMoreThanTheBound(t *testing.T) {
-	const bound = 3
+	const bound = 3 // each caller is of an Organization of its own, so only the bound of all of them holds them
 	arrived, release := make(chan struct{}, bound), make(chan struct{})
 	c, _ := serve(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		arrived <- struct{}{}
@@ -124,7 +133,7 @@ func TestASilentGitServerHoldsNoMoreThanTheBound(t *testing.T) {
 	callers := make([]*spawn.Task, bound)
 	for i := range callers {
 		callers[i] = spawn.Go(ctx, "a caller", func(ctx context.Context) error {
-			_, err := c.Raw(ctx, gitview.Caller{}, "main", "a")
+			_, err := c.Raw(ctx, gitview.Caller{Organization: uuid.New()}, "main", "a")
 			done <- err
 			return nil
 		})
@@ -139,7 +148,7 @@ func TestASilentGitServerHoldsNoMoreThanTheBound(t *testing.T) {
 	for range bound {
 		<-arrived
 	}
-	if _, err := c.Raw(t.Context(), gitview.Caller{}, "main", "a"); !errors.Is(err, gitview.ErrBusy) {
+	if _, err := c.Raw(t.Context(), gitview.Caller{Organization: uuid.New()}, "main", "a"); !errors.Is(err, gitview.ErrBusy) {
 		t.Errorf("one call more than the bound: %v", err)
 	}
 	stop()
@@ -147,5 +156,79 @@ func TestASilentGitServerHoldsNoMoreThanTheBound(t *testing.T) {
 		if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, gitview.ErrUnreachable) {
 			t.Errorf("a call whose caller gave up: %v", err)
 		}
+	}
+}
+
+// slow answers no read of one Organization until it is let go, and every other at once.
+type slow struct {
+	git.Browser
+	of       uuid.UUID
+	arrived  chan struct{}
+	released chan struct{}
+}
+
+func (s slow) Raw(_ context.Context, who gitview.Caller, _, _ string) ([]byte, error) {
+	if who.Organization == s.of {
+		s.arrived <- struct{}{}
+		<-s.released
+	}
+	return nil, nil
+}
+
+// One Organization's slow reads do not use up the places a server has for asking: what is left answers every other.
+func TestOneOrganizationCannotTakeEveryPlace(t *testing.T) {
+	const bound = 4
+	first, second := uuid.New(), uuid.New()
+	b := slow{of: first, arrived: make(chan struct{}, bound), released: make(chan struct{})}
+	c, _ := serve(t, peer.Handler(func() (git.Browser, bool) { return b, true }, slog.New(slog.DiscardHandler)), bound)
+	ctx, stop := context.WithCancel(t.Context())
+	refused := make(chan error, bound)
+	callers := make([]*spawn.Task, bound)
+	for i := range callers {
+		callers[i] = spawn.Go(ctx, "a caller", func(ctx context.Context) error {
+			_, err := c.Raw(ctx, gitview.Caller{Organization: first}, "main", "a")
+			refused <- err
+			return nil
+		})
+	}
+	// Half the places are its share: two wait on the Git server, and the other two are told at once that it is busy.
+	for range bound / 2 {
+		<-b.arrived
+		if err := <-refused; !errors.Is(err, gitview.ErrBusy) {
+			t.Errorf("a call past the share: %v", err)
+		}
+	}
+	if _, err := c.Raw(t.Context(), gitview.Caller{Organization: second}, "main", "a"); err != nil {
+		t.Errorf("another Organization beside them: %v", err)
+	}
+	close(b.released)
+	stop()
+	for _, caller := range callers {
+		if err := caller.Wait(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// writes takes any commit.
+type writes struct{ git.Browser }
+
+func (writes) PrepareWrite(context.Context, gitview.Caller, gitview.Write) (gitview.Prepared, error) {
+	return gitview.Prepared{}, nil
+}
+
+// A commit crosses whatever its text is made of: markup is not made six times as long on the way. One that is larger than a call may be
+// is said to be too large, not to be a server that cannot be reached.
+func TestACommitOfMarkupCrossesAndOneTooLargeIsSaidToBe(t *testing.T) {
+	c, _ := behind(t, writes{})
+	commit := func(text string) error {
+		_, err := c.PrepareWrite(t.Context(), gitview.Caller{}, gitview.Write{Branch: "main", Changes: []gitview.Change{{Action: gitview.ActionAdd, Path: "a.html", Text: &text}}})
+		return err
+	}
+	if err := commit(strings.Repeat("<&>", 1<<20)); err != nil {
+		t.Errorf("3 MiB of markup: %v", err)
+	}
+	if err := commit(strings.Repeat("\x01", gitview.MaxWriteText)); !errors.Is(err, gitview.ErrTooLarge) || errors.Is(err, gitview.ErrUnreachable) {
+		t.Errorf("a commit larger than a call takes: %v", err)
 	}
 }

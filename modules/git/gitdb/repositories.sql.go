@@ -1050,6 +1050,21 @@ func (q *Queries) StorageMade(ctx context.Context, arg StorageMadeParams) error 
 	return err
 }
 
+const storageMadeOf = `-- name: StorageMadeOf :exec
+DELETE FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type StorageMadeOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// The rows of the repositories named that are on disk after all.
+func (q *Queries) StorageMadeOf(ctx context.Context, arg StorageMadeOfParams) error {
+	_, err := q.db.Exec(ctx, storageMadeOf, arg.OrgID, arg.Ids)
+	return err
+}
+
 const storageOf = `-- name: StorageOf :many
 SELECT id AS repository_id, state, reason, since FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
 `
@@ -1085,6 +1100,37 @@ func (q *Queries) StorageOf(ctx context.Context, arg StorageOfParams) ([]Storage
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageWaiting = `-- name: StorageWaiting :many
+SELECT id FROM git.repository_storage WHERE org_id = $1 AND id > $2::uuid ORDER BY id LIMIT $3
+`
+
+type StorageWaitingParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+// A page of the repositories that are waited for, by id.
+func (q *Queries) StorageWaiting(ctx context.Context, arg StorageWaitingParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, storageWaiting, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

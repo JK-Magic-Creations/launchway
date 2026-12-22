@@ -14,7 +14,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "BeginPurge", "ChargePullRevisions", "ClaimPendingPullRevisions", "CommitIntentOf", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeferPullRevisions", "DeleteAlias", "DeleteCommitIntent", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "EraseCommitIntents", "ErasePullRequests", "ErasePullRequestsOfRepository", "ErasePullRevisions", "ErasePullRevisionsOfRepository", "ErasePushCounters", "EraseRepositories", "EraseServers", "FollowPushOnPulls", "GetCommitIntent", "GetPullRequest", "GetPullRequestByID", "GetPullRevision", "InsertCommitIntent", "InsertPendingPullRevisions", "InsertPullRequest", "InsertPullRevision", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRequestsByAuthor", "ListPullRequestsByAuthorInState", "ListPullRequestsBySource", "ListPullRequestsBySourceInState", "ListPullRequestsByTarget", "ListPullRequestsByTargetInState", "ListPullRequestsInState", "ListPullRevisions", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockCommitMove", "LockLive", "LockMirror", "LockOrgRefRules", "LockPullRepository", "LockPullRequestByID", "LockPurging", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkCommitRecorded", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPullRevisionDue", "NextPushOrder", "OpenPullBetween", "PlatformRepositoriesBefore", "PullsNameBranch", "PullsPastPushElsewhere", "PullsToFollow", "PurgeRepository", "PushFloor", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "ReleasePullRevisions", "RenewUnreadPullRevisions", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "SetPullMergeBase", "SetPullRequestState", "SetPullRequestTips", "SetPullsToBranchTip", "SettlePullRevision", "StampPullPushFloor", "StorageFailed", "StorageMade", "StorageOf", "StorageWanted", "TakePullNumber", "TrashRepository", "UpdateMirror", "UpdatePullRequestText", "UpdateRefRule", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "BeginPurge", "ChargePullRevisions", "ClaimPendingPullRevisions", "CommitIntentOf", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeferPullRevisions", "DeleteAlias", "DeleteCommitIntent", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "EraseCommitIntents", "ErasePullRequests", "ErasePullRequestsOfRepository", "ErasePullRevisions", "ErasePullRevisionsOfRepository", "ErasePushCounters", "EraseRepositories", "EraseServers", "FollowPushOnPulls", "GetCommitIntent", "GetPullRequest", "GetPullRequestByID", "GetPullRevision", "InsertCommitIntent", "InsertPendingPullRevisions", "InsertPullRequest", "InsertPullRevision", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRequestsByAuthor", "ListPullRequestsByAuthorInState", "ListPullRequestsBySource", "ListPullRequestsBySourceInState", "ListPullRequestsByTarget", "ListPullRequestsByTargetInState", "ListPullRequestsInState", "ListPullRevisions", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockCommitMove", "LockLive", "LockMirror", "LockOrgRefRules", "LockPullRepository", "LockPullRequestByID", "LockPurging", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkCommitRecorded", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPullRevisionDue", "NextPushOrder", "OpenPullBetween", "PlatformRepositoriesBefore", "PullsNameBranch", "PullsPastPushElsewhere", "PullsToFollow", "PurgeRepository", "PushFloor", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "ReleasePullRevisions", "RenewUnreadPullRevisions", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "SetPullMergeBase", "SetPullRequestState", "SetPullRequestTips", "SetPullsToBranchTip", "SettlePullRevision", "StampPullPushFloor", "StorageFailed", "StorageMade", "StorageMadeOf", "StorageOf", "StorageWaiting", "StorageWanted", "TakePullNumber", "TrashRepository", "UpdateMirror", "UpdatePullRequestText", "UpdateRefRule", "UpdateRepository"},
 		Calls: slices.Concat(calls1(), calls2(), calls3()),
 	}
 }
@@ -111,7 +111,7 @@ func calls2() []call.Call[gitdb.Queries] {
 	}
 }
 
-// calls3 lists queries 81 to 115 of the package, in the order of their names.
+// calls3 lists queries 81 to 117 of the package, in the order of their names.
 func calls3() []call.Call[gitdb.Queries] {
 	return []call.Call[gitdb.Queries]{
 		{Name: "OpenPullBetween", Run: runOpenPullBetween},
@@ -141,7 +141,9 @@ func calls3() []call.Call[gitdb.Queries] {
 		{Name: "StampPullPushFloor", Run: runStampPullPushFloor},
 		{Name: "StorageFailed", Run: runStorageFailed},
 		{Name: "StorageMade", Run: runStorageMade},
+		{Name: "StorageMadeOf", Run: runStorageMadeOf},
 		{Name: "StorageOf", Run: runStorageOf},
+		{Name: "StorageWaiting", Run: runStorageWaiting},
 		{Name: "StorageWanted", Run: runStorageWanted},
 		{Name: "TakePullNumber", Run: runTakePullNumber},
 		{Name: "TrashRepository", Run: runTrashRepository},
@@ -1302,6 +1304,15 @@ func runStorageMade(ctx context.Context, qr *gitdb.Queries, v call.Values, tune 
 	return out
 }
 
+func runStorageMadeOf(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbStorageMadeOfParams(v)
+	call.Tune(tune, "StorageMadeOf", &a1)
+	collectgitdbStorageMadeOfParams(&out.Given, a1)
+	out.Err = qr.StorageMadeOf(ctx, a1)
+	return out
+}
+
 func runStorageOf(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbStorageOfParams(v)
@@ -1310,6 +1321,17 @@ func runStorageOf(ctx context.Context, qr *gitdb.Queries, v call.Values, tune ca
 	r0, err := qr.StorageOf(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectgitdbStorageOfRow)
+	return out
+}
+
+func runStorageWaiting(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbStorageWaitingParams(v)
+	call.Tune(tune, "StorageWaiting", &a1)
+	collectgitdbStorageWaitingParams(&out.Given, a1)
+	r0, err := qr.StorageWaiting(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
 	return out
 }
 
@@ -3016,6 +3038,18 @@ func collectgitdbStorageMadeParams(dst *[]string, v gitdb.StorageMadeParams) {
 	call.ID(dst, v.RepositoryID)
 }
 
+func makegitdbStorageMadeOfParams(v call.Values) gitdb.StorageMadeOfParams {
+	var out gitdb.StorageMadeOfParams
+	out.OrgID = v.OrgID()
+	out.Ids = v.IDs()
+	return out
+}
+
+func collectgitdbStorageMadeOfParams(dst *[]string, v gitdb.StorageMadeOfParams) {
+	call.ID(dst, v.OrgID)
+	call.IDs(dst, v.Ids)
+}
+
 func makegitdbStorageOfParams(v call.Values) gitdb.StorageOfParams {
 	var out gitdb.StorageOfParams
 	out.OrgID = v.OrgID()
@@ -3032,6 +3066,19 @@ func collectgitdbStorageOfRow(dst *[]string, v gitdb.StorageOfRow) {
 	call.ID(dst, v.RepositoryID)
 	call.Text(dst, v.State)
 	call.Text(dst, v.Reason)
+}
+
+func makegitdbStorageWaitingParams(v call.Values) gitdb.StorageWaitingParams {
+	var out gitdb.StorageWaitingParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectgitdbStorageWaitingParams(dst *[]string, v gitdb.StorageWaitingParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
 }
 
 func makegitdbStorageWantedParams(v call.Values) gitdb.StorageWantedParams {

@@ -8,7 +8,9 @@
 package peer
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -33,6 +35,17 @@ const (
 	opPublish = "publish-write"
 	opHolds   = "holds"
 )
+
+// encode writes a message. Nothing is escaped for HTML, which no one reads it as: a text of markup would be six times as long.
+func encode(v any) ([]byte, error) {
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
+}
 
 // The bounds of a message: a commit of files is at most 5 MiB of text (gitview.MaxWriteText), and an answer is a file, a page or a pack.
 const (

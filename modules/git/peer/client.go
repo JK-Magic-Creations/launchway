@@ -10,8 +10,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -35,19 +38,23 @@ type Client struct {
 	// inFlight bounds the calls of this server that are waiting at once. A caller of the API holds a connection of the database while it
 	// waits, so a Git server that stops answering must not take them all.
 	inFlight chan struct{}
-	log      *slog.Logger
+	// share is the most of those places one Organization may hold, so that its slow reads leave room for every other's.
+	share int
+	mu    sync.Mutex
+	held  map[uuid.UUID]int
+	log   *slog.Logger
 }
 
 // connected is what Connect gave.
 type connected struct{ http *http.Client }
 
-// NewClient makes a client with no connection yet (Connect). At most inFlight calls wait at once; one more is answered
-// gitview.ErrBusy at once.
+// NewClient makes a client with no connection yet (Connect). At most inFlight calls wait at once, half of them at most for one
+// Organization; one more is answered gitview.ErrBusy at once.
 func NewClient(holder Holder, inFlight int, log *slog.Logger) (*Client, error) {
 	if holder == nil || inFlight < 1 || log == nil {
 		return nil, errors.New("peer: a client needs an address, a bound and a log")
 	}
-	return &Client{holder: holder, inFlight: make(chan struct{}, inFlight), log: log}, nil
+	return &Client{holder: holder, inFlight: make(chan struct{}, inFlight), share: max(1, inFlight/2), held: map[uuid.UUID]int{}, log: log}, nil
 }
 
 // Connect gives the client the cell's peer HTTP client (cellpeer), which the server can make only after its modules started. Until
@@ -62,15 +69,17 @@ func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Ca
 	if peers == nil {
 		return out.Result, gitview.ErrNotReady
 	}
-	select {
-	case c.inFlight <- struct{}{}:
-		defer func() { <-c.inFlight }()
-	default:
+	leave, ok := c.enter(caller.Organization)
+	if !ok {
 		return out.Result, gitview.ErrBusy
 	}
-	body, err := json.Marshal(request[A]{Caller: caller, Args: args})
+	defer leave()
+	body, err := encode(request[A]{Caller: caller, Args: args})
 	if err != nil {
 		return out.Result, fmt.Errorf("peer: write the call: %w", err)
+	}
+	if len(body) > maxRequest {
+		return out.Result, gitview.ErrTooLarge
 	}
 	within, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
@@ -83,17 +92,54 @@ func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Ca
 	if err != nil {
 		return out.Result, c.lost(ctx, op, publishing && !notSent(err), err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer c.done(ctx, op, resp.Body)
+	if resp.StatusCode == http.StatusRequestEntityTooLarge {
+		return out.Result, gitview.ErrTooLarge
+	}
 	if resp.StatusCode != http.StatusOK {
 		return out.Result, c.lost(ctx, op, publishing, fmt.Errorf("the Git server answered %s", resp.Status))
 	}
-	if err = json.NewDecoder(io.LimitReader(resp.Body, maxAnswer)).Decode(&out); err != nil {
+	answered := &io.LimitedReader{R: resp.Body, N: maxAnswer + 1}
+	if err = json.NewDecoder(answered).Decode(&out); err != nil {
+		if answered.N == 0 && !publishing {
+			return out.Result, gitview.ErrTooLarge
+		}
 		return out.Result, c.lost(ctx, op, publishing, fmt.Errorf("read the answer: %w", err))
 	}
 	if out.Error != nil {
 		return out.Result, out.Error.decode()
 	}
 	return out.Result, nil
+}
+
+// enter takes a place for a call of the Organization, and says whether there was one. What it returns gives the place back.
+func (c *Client) enter(org uuid.UUID) (leave func(), ok bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.held[org] >= c.share {
+		return nil, false
+	}
+	select {
+	case c.inFlight <- struct{}{}:
+	default:
+		return nil, false
+	}
+	c.held[org]++
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.held[org]--; c.held[org] == 0 {
+			delete(c.held, org)
+		}
+		<-c.inFlight
+	}, true
+}
+
+// done closes an answer that was read; what closing says is only logged, since the answer is already had or lost.
+func (c *Client) done(ctx context.Context, op string, body io.Closer) {
+	if err := body.Close(); err != nil {
+		c.log.LogAttrs(ctx, slog.LevelDebug, "peer: close an answer", slog.String("call", op), slog.Any("error", err))
+	}
 }
 
 // notSent says the connection never opened, so the other server got nothing.

@@ -2,6 +2,7 @@ package cellpeer_test
 
 import (
 	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/cellpeer"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 
@@ -22,7 +24,7 @@ func identity(t *testing.T, secrets ...byte) *cellpeer.Identity {
 	for _, s := range secrets {
 		all = append(all, crypt.Derived{Version: uint32(s), Secret: [32]byte{s}})
 	}
-	id, err := cellpeer.New(all)
+	id, err := cellpeer.New(all, clock.NewFake(time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +33,11 @@ func identity(t *testing.T, secrets ...byte) *cellpeer.Identity {
 
 func answering(t *testing.T, cfg *tls.Config) string {
 	t.Helper()
-	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "hello") }))
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := io.WriteString(w, "hello"); err != nil {
+			t.Error(err)
+		}
+	}))
 	s.TLS = cfg
 	s.EnableHTTP2 = true
 	s.StartTLS()
@@ -81,9 +87,12 @@ func TestOnlyAHolderOfTheCellsKeyIsAnsweredOrBelieved(t *testing.T) {
 	bare := answering(t, ours.ServerTLS())
 	plain := httptest.NewTLSServer(http.NotFoundHandler())
 	defer plain.Close()
-	if res, err := plain.Client().Get(bare); err == nil {
-		_ = res.Body.Close()
-		t.Error("a caller with no certificate was answered")
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, bare, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, derr := plain.Client().Do(req); derr == nil {
+		t.Error("a caller with no certificate was answered", res.Body.Close())
 	}
 }
 
@@ -103,7 +112,45 @@ func TestTheKeyBeforeIsStillAccepted(t *testing.T) {
 }
 
 func TestAnIdentityNeedsASecret(t *testing.T) {
-	if _, err := cellpeer.New(nil); err == nil {
+	if _, err := cellpeer.New(nil, clock.NewFake(time.Now())); err == nil {
 		t.Error("an identity with no secret")
+	}
+}
+
+// A certificate lives a month, and a server makes itself a new one when half of that has passed.
+func TestACertificateIsShortLivedAndMadeAgain(t *testing.T) {
+	clk := clock.NewFake(time.Now().Add(-20 * 24 * time.Hour))
+	id, err := cellpeer.New([]crypt.Derived{{Version: 1, Secret: [32]byte{1}}}, clk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := answering(t, id.ServerTLS())
+	shown := func() *x509.Certificate {
+		client, cerr := id.Client(timeout) // a client of its own, so each look is a new handshake
+		if cerr != nil {
+			t.Fatal(cerr)
+		}
+		req, cerr := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+		if cerr != nil {
+			t.Fatal(cerr)
+		}
+		res, cerr := client.Do(req)
+		if cerr != nil {
+			t.Fatal(cerr)
+		}
+		defer func() {
+			if err := res.Body.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		return res.TLS.PeerCertificates[0]
+	}
+	first := shown()
+	if last := first.NotAfter.Sub(clk.Now()); last > 31*24*time.Hour {
+		t.Errorf("the certificate lasts %s", last)
+	}
+	clk.Advance(20 * 24 * time.Hour)
+	if again := shown(); again.SerialNumber.Cmp(first.SerialNumber) == 0 || !again.NotAfter.After(first.NotAfter) {
+		t.Errorf("after twenty days the certificate is the same one, good until %s", again.NotAfter)
 	}
 }

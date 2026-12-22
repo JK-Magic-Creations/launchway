@@ -716,9 +716,10 @@ func TestAJobThatFailsEveryAttemptGivesUpInTheLedger(t *testing.T) {
 	if n := len(w.entriesOf(t, gitmodule.KindDiskGaveUp)); n != 2 {
 		t.Fatalf("%d give-up entries, want 2", n)
 	}
-	// Both are looked for again later by the reconciler, which is one job for the Organization however many gave up.
-	if n := w.scheduled(t); n != 1 {
-		t.Fatalf("%d jobs wait to run later, want the one reconcile", n)
+	// Both are looked for again later by the reconciler, which is one job for the Organization however many gave up; beside it waits
+	// the one look at the repositories that are waited for, which their creation queued.
+	if n := w.scheduled(t); n != 2 {
+		t.Fatalf("%d jobs wait to run later, want the reconcile and the look at what is waited for", n)
 	}
 	if n := w.onDisk(t, w.a); n != 0 {
 		t.Fatalf("%d repositories on disk, want none", n)
@@ -806,8 +807,8 @@ func TestARemovalThatFailsEveryAttemptGivesUpAndLeavesTheRepository(t *testing.T
 	if n := len(w.entriesOf(t, gitmodule.KindDiskGaveUp)); n != 1 {
 		t.Errorf("%d give-up entries, want 1", n)
 	}
-	if n := w.scheduled(t); n != 0 {
-		t.Errorf("%d jobs wait to run later after a removal gave up, want none: a removal is not looked for again", n)
+	if n := w.scheduled(t); n != 1 { // the creation's look at what is waited for
+		t.Errorf("%d jobs wait to run later after a removal gave up, want only the creation's: a removal is not looked for again", n)
 	}
 	if n := w.onDisk(t, w.a); n != 1 {
 		t.Errorf("%d repositories on disk, want the one the removal could not take", n)
@@ -956,5 +957,48 @@ func TestHowLongANewRepositoryWaitsForItsDiskJob(t *testing.T) {
 	t.Logf("idle: half within %s, all within %s; %d jobs waiting: half within %s, all within %s", idle[samples/2], idle[samples-1], others, busy[len(busy)/2], busy[len(busy)-1])
 	if idle[samples-1] > 1500*time.Millisecond {
 		t.Errorf("a new repository waited %s for the disk on an idle queue", idle[samples-1])
+	}
+}
+
+// A Git server of the release before makes a repository and knows nothing of the row that says it is being made. The reconciler, which
+// an operator runs and a creation queues for later, takes the row away once the repository is on disk, and leaves a row of one that is not.
+func TestTheReconcilerEndsTheWaitOfARepositoryThatIsOnDisk(t *testing.T) {
+	for name, start := range map[string]func(t *testing.T, w *diskWorld){
+		"run by an operator": func(t *testing.T, w *diskWorld) {
+			if a := w.call(t, "acme", "POST", "/disk/reconcile", "{}"); a.status != 202 {
+				t.Fatalf("reconcile: %+v", a)
+			}
+		},
+		"queued by a creation": func(t *testing.T, w *diskWorld) {
+			err := wall.InOrg(t.Context(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+				_, qerr := w.queue.Enqueue(ctx, tx, w.a, gitmodule.KindReconcile, map[string]bool{"waiting": true})
+				return qerr
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newDiskWorld(t, diskOptions{})
+			id := w.create(t, "acme", "made-by-the-old")
+			w.finished(t, 1)
+			err := wall.InOrg(t.Context(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+				return gitdb.New(tx).StorageWanted(ctx, gitdb.StorageWantedParams{OrgID: w.a.Organization().ID(), RepositoryID: id, At: time.Now()})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if a := w.call(t, "acme", "GET", "/repositories/made-by-the-old", ""); a.body["storage"] != "preparing" {
+				t.Fatalf("before: %+v", a)
+			}
+			start(t, w)
+			if ok, failed := w.finished(t, 1); ok != 1 || failed != 0 {
+				t.Fatalf("the runs: %d succeeded, %d failed", ok, failed)
+			}
+			if a := w.call(t, "acme", "GET", "/repositories/made-by-the-old", ""); a.body["storage"] != "ready" {
+				t.Errorf("after: %+v", a)
+			}
+		})
 	}
 }

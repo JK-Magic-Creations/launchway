@@ -35,6 +35,8 @@ type DirectoryKeyStore interface {
 	// Insert adds a key as the active one of its purpose and version, and says whether it did: false means another caller made
 	// that version first.
 	Insert(ctx context.Context, tx tenancy.Tx, rec KeyRecord) (bool, error)
+	// Retire makes the active key of the purpose a retired one, if there is one.
+	Retire(ctx context.Context, tx tenancy.Tx, p Purpose) error
 }
 
 // GlobalDoor runs fn in a transaction bound to no Organization; the identity part hands one to ProvisionDirectory, since this part
@@ -65,6 +67,8 @@ func (s *Service) provisionDirectory(ctx context.Context, p Purpose, read, write
 	}
 	for _, r := range recs {
 		if r.Purpose == p {
+			// Another server may have made it since this one read the keys into memory.
+			s.cache.expire(DirectoryID())
 			return nil
 		}
 	}
@@ -78,6 +82,50 @@ func (s *Service) provisionDirectory(ctx context.Context, p Purpose, read, write
 	})
 	s.cache.expire(DirectoryID())
 	return err
+}
+
+// RotatePeerKey makes the next version of the installation's peer key and retires the current one, and returns the new version (1 if
+// there was no key). Servers read the key when they start, so a rotation takes effect on each at its next start; they go on accepting
+// the version before the newest, so a secret that was taken is refused everywhere only after two rotations, each followed by a restart.
+func (s *Service) RotatePeerKey(ctx context.Context, read, write GlobalDoor) (uint32, error) {
+	if s.dir == nil {
+		return 0, ErrNotConfigured
+	}
+	var recs []KeyRecord
+	if err := read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		recs, err = s.dir.List(ctx, tx)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	if len(recs) >= MaxKeys {
+		return 0, ErrTooLarge
+	}
+	var newest uint32
+	for _, r := range recs {
+		if r.Purpose == PurposePeer {
+			newest = max(newest, r.Version)
+		}
+	}
+	pk, err := s.prepare(ctx, DirectoryID(), PurposePeer, newest+1)
+	if err != nil {
+		return 0, err
+	}
+	err = write(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if rerr := s.dir.Retire(ctx, tx, PurposePeer); rerr != nil {
+			return rerr
+		}
+		made, ierr := s.dir.Insert(ctx, tx, pk.record())
+		if ierr == nil && !made {
+			return ErrConflict
+		}
+		return ierr
+	})
+	s.cache.expire(DirectoryID())
+	if err != nil {
+		return 0, err
+	}
+	return newest + 1, nil
 }
 
 // Derived is a secret made from one version of the installation's peer key (DirectoryDerived).

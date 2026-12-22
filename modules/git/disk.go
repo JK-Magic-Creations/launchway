@@ -196,6 +196,10 @@ func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, rep
 	if err := h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch}); err != nil {
 		return err
 	}
+	// Looked at again later, in case a server of an earlier release, which ends no wait, takes the job: one such look waits at a time.
+	if _, err := h.jobs.EnqueueFor(ctx, u, KindReconcile, reconcileTask{Waiting: true}, jobs.Delay(waitLook), jobs.DedupKey(waitLookKey)); err != nil {
+		return err
+	}
 	return gitdb.New(u.Tx()).StorageWanted(ctx, gitdb.StorageWantedParams{OrgID: u.Organization(), RepositoryID: repo, At: u.Now()})
 }
 
@@ -209,6 +213,12 @@ func (h *Hosting) enqueueDisk(ctx context.Context, u *work.Unit, t diskTask) err
 func (*Hosting) noDisk() error {
 	return refuse(ErrNotAvailable, "this server keeps no repositories on disk, so it cannot make a repository on the platform's Git server; a Git server the customer runs can hold it")
 }
+
+// waitLook is how long after a repository is asked for the waited-for ones are looked at, and waitLookKey keeps it to one look waiting.
+const (
+	waitLook    = 10 * time.Minute
+	waitLookKey = "git.end-waits"
+)
 
 // reconcileRetry is how long after a creation gave up the reconciler looks again for what is missing on disk, and reconcileRetryKey
 // keeps a second give-up from queueing a second one while the first is waiting.

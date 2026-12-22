@@ -3,6 +3,7 @@ package peer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -56,7 +57,12 @@ func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log
 	mux.HandleFunc("POST "+pathPrefix+op, func(w http.ResponseWriter, r *http.Request) {
 		var in request[A]
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&in); err != nil {
-			http.Error(w, "the call cannot be read", http.StatusBadRequest)
+			status := http.StatusBadRequest
+			var large *http.MaxBytesError
+			if errors.As(err, &large) {
+				status = http.StatusRequestEntityTooLarge
+			}
+			http.Error(w, "the call cannot be read", status)
 			return
 		}
 		level := slog.LevelDebug
@@ -76,7 +82,9 @@ func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log
 			out.Result = result
 		}
 		w.Header().Set("Content-Type", "application/json")
-		if err := json.NewEncoder(w).Encode(out); err != nil {
+		enc := json.NewEncoder(w)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(out); err != nil {
 			log.Warn("the answer to a cell peer could not be sent", "operation", op, "error", err)
 		}
 	})

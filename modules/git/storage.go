@@ -51,7 +51,7 @@ func storageReason(err error) string {
 }
 
 // storageOf gives each body its repository's storage, with one read for them all.
-func (h *Hosting) storageOf(ctx context.Context, u *work.Unit, bodies []RepositoryBody) error {
+func (*Hosting) storageOf(ctx context.Context, u *work.Unit, bodies []RepositoryBody) error {
 	ids := make([]uuid.UUID, len(bodies))
 	for i := range bodies {
 		ids[i] = uuid.MustParse(bodies[i].ID)

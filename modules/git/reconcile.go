@@ -41,6 +41,9 @@ const (
 type reconcileTask struct {
 	// After is the id of the last record of the page before, empty for the first page.
 	After string `json:"after,omitempty"`
+	// Waiting asks only about the repositories that are waited for (git.repository_storage), which are few: the wait of each that is on
+	// disk ends. A creation queues it, for a repository made by a server that does not end the wait itself.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // reconcileDisk starts the reconciler for the Organization of the call, and answers that it is queued. A disk the server does not
@@ -81,7 +84,37 @@ func (h *Hosting) reconcile(_ context.Context, _ work.Ref, payload []byte) (jobs
 	if h.disk == nil {
 		return nil, ErrDiskNotReady
 	}
+	if t.Waiting {
+		return func(ctx context.Context, u *work.Unit) error { return h.endWaits(ctx, u, after) }, nil
+	}
 	return func(ctx context.Context, u *work.Unit) error { return h.reconcilePage(ctx, u, after) }, nil
+}
+
+// endWaits ends the wait of each repository of a page of those waited for that is on disk. It makes nothing: the job that makes one, or
+// its giving up, does that.
+func (h *Hosting) endWaits(ctx context.Context, u *work.Unit, after uuid.UUID) error {
+	q := gitdb.New(u.Tx())
+	org := u.Organization()
+	ids, err := q.StorageWaiting(ctx, gitdb.StorageWaitingParams{OrgID: org, After: after, PageSize: h.cfg.ReconcilePage})
+	if err != nil {
+		return err
+	}
+	var made []uuid.UUID
+	for _, id := range ids {
+		ok, eerr := h.disk.Exists(org, id)
+		if errors.Is(eerr, ErrDiskNotReady) {
+			return eerr
+		}
+		if eerr == nil && ok {
+			made = append(made, id)
+		}
+	}
+	if len(ids) == int(h.cfg.ReconcilePage) {
+		if _, err = h.jobs.EnqueueFor(ctx, u, KindReconcile, reconcileTask{Waiting: true, After: ids[len(ids)-1].String()}); err != nil {
+			return err
+		}
+	}
+	return q.StorageMadeOf(ctx, gitdb.StorageMadeOfParams{OrgID: org, Ids: made})
 }
 
 func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UUID) error {
@@ -92,6 +125,7 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 		return err
 	}
 	missing, unreadable := 0, 0
+	var made []uuid.UUID
 	for _, r := range rows {
 		ok, eerr := h.disk.Exists(org, r.ID)
 		switch {
@@ -104,7 +138,12 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 				return err
 			}
 			missing++
+		default:
+			made = append(made, r.ID)
 		}
+	}
+	if err = q.StorageMadeOf(ctx, gitdb.StorageMadeOfParams{OrgID: org, Ids: made}); err != nil {
+		return err
 	}
 	if len(rows) == int(h.cfg.ReconcilePage) {
 		next := reconcileTask{After: rows[len(rows)-1].ID.String()}

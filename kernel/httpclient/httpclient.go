@@ -139,15 +139,15 @@ func WithExtraRoots(pemText []byte) Option {
 }
 
 // WithPeer makes a client for another server of the same installation, at an address the operator set: it trusts roots and nothing
-// else (not the system's), shows the server the first of certs that it accepts, asks for a certificate made for name whatever address it dials, speaks TLS 1.3
+// else (not the system's), shows the server the certificate that cert gives for what the server accepts, asks for a certificate made for name whatever address it dials, speaks TLS 1.3
 // only and gives up on a connection that does not open within dial. It goes together with WithAllowedRange, since such a server is
 // at a private address.
-func WithPeer(roots *x509.CertPool, certs []tls.Certificate, name string, dial time.Duration) Option {
+func WithPeer(roots *x509.CertPool, cert func(*tls.CertificateRequestInfo) (*tls.Certificate, error), name string, dial time.Duration) Option {
 	return func(s *settings) error {
-		if roots == nil || len(certs) == 0 || name == "" || dial <= 0 {
+		if roots == nil || cert == nil || name == "" || dial <= 0 {
 			return fmt.Errorf("%w: a peer needs its roots, a certificate, a name and a time to connect", ErrBadOption)
 		}
-		s.peer = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, Certificates: certs, ServerName: name}
+		s.peer = &tls.Config{MinVersion: tls.VersionTLS13, RootCAs: roots, GetClientCertificate: cert, ServerName: name}
 		s.dial = dial
 		return nil
 	}

@@ -227,18 +227,8 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if tune != nil {
 		tune(h)
 	}
-	if m.Disk != nil {
-		if kit.Jobs() == nil {
-			return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
-		}
-		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
-	}
-	if m.Disk == nil && m.Peer != nil {
-		if kit.Jobs() == nil {
-			return errors.New("git: the module asks another server for repositories and the server gave it no job queue")
-		}
-		h.browse, h.jobs, h.log = m.Peer, kit.Jobs(), kit.Logger()
-		h.heldByPeer = true
+	if err = h.takeRepositories(m, kit); err != nil {
+		return err
 	}
 	h.takeFromKit(kit)
 	h.askThrough(kit)
@@ -293,6 +283,22 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		kit.Transport("/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
 		kit.TransportJudge(h.judgePush),
 	)
+}
+
+// takeRepositories gives the module the way to its repositories: the disk it keeps them on, or the server of the cell that has it.
+func (h *Hosting) takeRepositories(m Module, kit *module.Kit) error {
+	switch {
+	case m.Disk != nil && kit.Jobs() == nil:
+		return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
+	case m.Disk != nil:
+		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
+	case m.Peer != nil && kit.Jobs() == nil:
+		return errors.New("git: the module asks another server for repositories and the server gave it no job queue")
+	case m.Peer != nil:
+		h.browse, h.jobs, h.log = m.Peer, kit.Jobs(), kit.Logger()
+		h.heldByPeer = true
+	}
+	return nil
 }
 
 // takeFromKit takes what the kernel gives the module besides its queue: the signals it sends, the sealer of descriptions and the Stations.

@@ -304,7 +304,7 @@ type GitRepository struct {
 	PurgingAt *time.Time
 }
 
-// class=operational; about=the repositories the platform's Git server has not made on disk yet, removed when it has
+// class=operational; about=repositories not yet made on disk by the platform Git server, removed once made
 type GitRepositoryStorage struct {
 	// class=operational
 	OrgID uuid.UUID

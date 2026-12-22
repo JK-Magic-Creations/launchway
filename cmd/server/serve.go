@@ -102,7 +102,7 @@ var (
 	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...]... [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
 		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
 		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
-		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir -git-bundle-dir dir [-git-binary path] | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
+		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir -git-bundle-dir dir [-git-binary path] | server contract | server setup-code [host flags] | server rotate-peer-key [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
 )
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
@@ -292,6 +292,8 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		return backupMac(args[1:], out, errOut), true
 	case "storage-adopt":
 		return storageAdopt(ctx, args[1:], out, errOut, w), true
+	case "rotate-peer-key":
+		return rotatePeerKey(ctx, args[1:], out, errOut, w), true
 	case "setup-code", "recovery-code":
 		return hostCode(ctx, args[0], args[1:], out, errOut, w), true
 	case "owner-token":
@@ -776,7 +778,10 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
-func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+	if err := a.more.git.makeLinks(log); err != nil {
+		return nil, nil, nil, err
+	}
 	if err := checkNeededFiles(a.neededFiles()); err != nil {
 		return nil, nil, nil, err
 	}
@@ -796,16 +801,11 @@ func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *s
 }
 
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
-	a.more.git.makeLinks()
-	var err error
-	if a.more.git.peer, err = a.more.git.newPeer(log); err != nil {
-		return err
-	}
 	clk := w.clock
 	if clk == nil {
 		clk = clock.Real()
 	}
-	set, web, stores, err := loadInputs(a, log, clk)
+	set, web, stores, err := loadInputs(&a, log, clk)
 	if err != nil {
 		return err
 	}
@@ -828,9 +828,6 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return err
 	}
 	p.pool = pool
-	if err = connectPeer(ctx, p.access, a.more.git.peer); err != nil {
-		return err
-	}
 	if w.composed != nil {
 		w.composed(p)
 	}
@@ -892,14 +889,9 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	if err != nil {
 		return auxiliary{}, err
 	}
-	stopPeers, err := startPeerListener(ctx, base, log, a.more.git.peerListen, p.access, a.more.git.disk)
-	if err != nil {
-		grace, cancel := context.WithTimeout(base, shutdownGrace)
-		defer cancel()
-		return auxiliary{}, errors.Join(err, stopGit(grace))
+	if stopGit, err = startPeers(ctx, base, log, a.more.git, p.access, stopGit); err != nil {
+		return auxiliary{}, err
 	}
-	stopTransport := stopGit
-	stopGit = func(ctx context.Context) error { return errors.Join(stopPeers(ctx), stopTransport(ctx)) }
 	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, bundles: a.more.git.bundles.link, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
 		grace, cancel := context.WithTimeout(base, shutdownGrace)

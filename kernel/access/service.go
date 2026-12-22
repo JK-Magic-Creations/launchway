@@ -364,6 +364,12 @@ func (s *Service) PeerSecrets(ctx context.Context, label string) ([]crypt.Derive
 	return out, err
 }
 
+// RotatePeerKey makes a new version of the installation's peer key and returns it (crypt.Service.RotatePeerKey).
+func (s *Service) RotatePeerKey(ctx context.Context) (uint32, error) {
+	read, write := s.keyDoors(string(crypt.PurposePeer))
+	return s.keys.RotatePeerKey(ctx, read, write)
+}
+
 // keyDoors are the transactions a key of the directory is read and made in: the making is in the installation's trail.
 func (s *Service) keyDoors(purpose string) (read, write crypt.GlobalDoor) {
 	read = func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {

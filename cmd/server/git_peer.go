@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/cellpeer"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -61,7 +62,7 @@ func peerIdentity(ctx context.Context, ids *access.Service) (*cellpeer.Identity,
 	if err != nil {
 		return nil, fmt.Errorf("the key of the cell's peers: %w", err)
 	}
-	return cellpeer.New(secrets)
+	return cellpeer.New(secrets, clock.Real()) // the certificates are checked against the real time
 }
 
 // connectPeer gives the client of the Git server its connection.
@@ -113,4 +114,21 @@ func startPeerListener(ctx, base context.Context, log *slog.Logger, address stri
 		}
 		return errors.Join(shut, task.Wait(ctx))
 	}, nil
+}
+
+// startPeers connects the client of the Git server, for a server told where it is, and starts the listener that answers the cell's
+// peers, for one told where to listen. The stop it returns ends the listener and then what stopTransport ends; when it fails it has
+// ended both.
+func startPeers(ctx, base context.Context, log *slog.Logger, g gitArgs, ids *access.Service, stopTransport func(context.Context) error) (func(context.Context) error, error) {
+	err := connectPeer(ctx, ids, g.peer)
+	var stopPeers func(context.Context) error
+	if err == nil {
+		stopPeers, err = startPeerListener(ctx, base, log, g.peerListen, ids, g.disk)
+	}
+	if err != nil {
+		grace, cancel := context.WithTimeout(base, shutdownGrace)
+		defer cancel()
+		return nil, errors.Join(err, stopTransport(grace))
+	}
+	return func(ctx context.Context) error { return errors.Join(stopPeers(ctx), stopTransport(ctx)) }, nil
 }

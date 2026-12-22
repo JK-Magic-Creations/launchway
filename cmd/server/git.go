@@ -97,10 +97,13 @@ func (g gitArgs) newDisk() *gitmodule.DiskLink {
 
 // makeLinks makes what the parts made before the transport reach it through: the module's disk and the probe port's view of the
 // schedule of bundles.
-func (g *gitArgs) makeLinks() {
+func (g *gitArgs) makeLinks(log *slog.Logger) error {
 	g.disk = g.newDisk()
 	g.roots = &gitRootRecord{}
 	g.bundles.link = g.bundles.newLink(g.listen)
+	var err error
+	g.peer, err = g.newPeer(log)
+	return err
 }
 
 // bindDisk gives the Git module the transport's storage. It first erases what a crash left behind in it (the repositories waiting

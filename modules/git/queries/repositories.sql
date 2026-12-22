@@ -208,3 +208,11 @@ DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = @repository_i
 -- name: StorageOf :many
 -- The rows of the repositories named: one with no row is made.
 SELECT id AS repository_id, state, reason, since FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageMadeOf :exec
+-- The rows of the repositories named that are on disk after all.
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageWaiting :many
+-- A page of the repositories that are waited for, by id.
+SELECT id FROM git.repository_storage WHERE org_id = @org_id AND id > @after::uuid ORDER BY id LIMIT @page_size;
