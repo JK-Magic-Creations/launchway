@@ -54,7 +54,8 @@ func TestAPipelineIsReadAndWrittenWhenThePoolHasOneConnection(t *testing.T) {
 	}
 }
 
-// Nothing is started in an Organization that is not active, and no token starts a Flight while the start takes none: a pipeline says so.
+// What a pipeline says of a caller is what the start would decide: a token may start as a session may, by the permission its caller
+// holds, and nothing is started in an Organization that is not active.
 func TestAPipelineSaysItCannotBeRunWhenTheStartWouldBeRefusedWhateverTheCallerHolds(t *testing.T) {
 	s := newFlightServer(t)
 	s.pipeline(t, "payments", s.pool)
@@ -66,8 +67,11 @@ func TestAPipelineSaysItCannotBeRunWhenTheStartWouldBeRefusedWhateverTheCallerHo
 		}
 		return []any{asMap(one.body["can"])["run"], asMap(asMap(items(listed.body)[0])["can"])["run"]}
 	}
-	if got := canRun("apitoken"); got[0] != false || got[1] != false {
-		t.Errorf("an owner with a token is shown %v", got)
+	if got := canRun("apitoken"); got[0] != true || got[1] != true {
+		t.Errorf("a token whose caller holds the right to run is shown %v", got)
+	}
+	if got := canRun("apitoken-maintainer"); got[0] != false || got[1] != false {
+		t.Errorf("a token whose caller does not hold the right to run is shown %v", got)
 	}
 	if got := canRun("owner"); got[0] != true || got[1] != true {
 		t.Errorf("the owner with a session is shown %v", got)

@@ -20,6 +20,10 @@ func TestAnAPITokenReadsFlightsAndIsToldWhatItsStartWouldBe(t *testing.T) {
 		t.Fatalf("an owner token: %d %s", code, errOut)
 	}
 	token := strings.TrimSuffix(out, "\n")
+	// A pipeline that names no pool runs on the Organization's only one, so there is one to run on.
+	if status, body, _ := r.call("POST", "/v1/organizations/acme/station-pools", token, `{"name":"builders"}`, "Idempotency-Key", "make-the-pool-1"); status != 201 {
+		t.Fatalf("make the pool: %d %s", status, body)
+	}
 	if status, body, _ := r.call("POST", pipelinesPath, token, `{"name":"payments","repository_url":"https://git.example.com/acme/payments.git"}`, "Idempotency-Key", "make-payments-key"); status != 201 {
 		t.Fatalf("make the pipeline: %d %s", status, body)
 	}
