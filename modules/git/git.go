@@ -184,11 +184,11 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 	return errors.Join(
 		kit.Job(KindPullFollow, h.followPush, jobs.KindOptions{}),
 		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
-		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
-		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
-		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime}),
-		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
-		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{Needs: NeedsRepositories}),
+		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 	)
 }
 
@@ -242,8 +242,8 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		h.refRuleRoutes(r),
 		api.HandleOrg(r, "gitGetMirrorPush", h.heldMirrorPush),
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
-		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),
-		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{}),
+		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{Needs: NeedsRepositories}),
+		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{Needs: NeedsRepositories}),
 		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
 		api.HandleOrg(r, "gitListRefs", h.listRefs),
 		api.HandleOrg(r, "gitListCommits", h.listCommits),

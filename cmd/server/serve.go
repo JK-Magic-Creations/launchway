@@ -544,7 +544,8 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, err
 	}
-	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round}, Recorder: rec, Units: units})
+	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round, missing: &missingNeeds{clock: clk}}, Recorder: rec, Units: units,
+		Has: map[string]func() bool{git.NeedsRepositories: a.more.git.disk.Serves}})
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
 	}
