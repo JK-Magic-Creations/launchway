@@ -3,6 +3,7 @@ package pipelines
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -31,9 +32,9 @@ func TestTheValuesOfAPipelineAreChecked(t *testing.T) {
 				"git@git.example.com:acme/payments.git?private_token=x", "git@git.example.com:acme/payments.git#token",
 				"bob@git.example.com:acme/payments.git", "git:pw@git.example.com:acme/payments.git"}},
 		{"branch", validBranch,
-			[]string{"main", "release/1.2", "feature-x", "feature/x.y", "@", "a@b", "fix{1}", "a/-b", "_x", "größe", strings.Repeat("0a", 20)},
+			[]string{"main", "release/1.2", "feature-x", "feature/x.y", "@", "a@b", "fix{1}", "a/-b", "_x", strings.Repeat("0a", 20)},
 			[]string{"", "a..b", "a//b", "release/", "x.lock", "-x", "has space", "a/.b", "HEAD", "refs/heads/main", "a\x01b", "a/b.lock", "a.", "a/.",
-				"a@{b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b"}},
+				"a@{b", "a~b", "a^b", "a:b", "a?b", "a*b", "a[b", "a\\b", "a;b", "fix#12", "größe", "+x"}},
 		{"definition path", validPath,
 			[]string{".launchway/pipeline.yaml", ".launchway/pipelines/build.yaml"},
 			[]string{"", "/etc/pipeline.yaml", "../pipeline.yaml", ".launchway/../x.yaml", "a//b", "./pipeline.yaml", "has space.yaml",
@@ -48,6 +49,17 @@ func TestTheValuesOfAPipelineAreChecked(t *testing.T) {
 		for _, v := range c.bad {
 			if err := c.check(v); !errors.Is(err, ErrInvalid) {
 				t.Errorf("%s %q is accepted", c.name, v)
+			}
+		}
+	}
+}
+
+// A default branch no Flight can run at is refused with the character that is in the way, and so is a ref given at a start.
+func TestABranchNoFlightCanRunAtIsRefusedByTheCharacterInTheWay(t *testing.T) {
+	for name, c := range map[string]string{"a;b": ";", "fix#12": "#", "größe": "ö", "x/日本": "日", "a,b": ","} {
+		for what, err := range map[string]error{"the default branch": validBranch(name), "a ref": validRef(name)} {
+			if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), fmt.Sprintf("holds %q", c)) || !strings.Contains(err.Error(), what) {
+				t.Errorf("%s %q: %v", what, name, err)
 			}
 		}
 	}
