@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Failure, type Wording } from "../access/Failure.tsx";
 import { memberSession } from "../access/memberSession.ts";
-import { finishReturn } from "../access/providerReturn.ts";
+import { finishReturn, providerSaidNo } from "../access/providerReturn.ts";
 import { Icon } from "../kit/Icon.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
 import { Page } from "../kit/layout.tsx";
@@ -30,6 +30,16 @@ const wording: Wording = {
   unavailable: {
     title: "The identity provider did not answer",
     advice: "Try again, or sign in with your passkey.",
+  },
+};
+
+/** What a refused return means when the provider itself sent the person back without a sign-in. */
+const saidNoWording: Wording = {
+  ...wording,
+  unauthenticated: {
+    title: "Your identity provider did not sign you in",
+    advice:
+      "You may have cancelled there, or your account may not be allowed to use Launchway. Try again, sign in with your passkey, or ask whoever runs the provider to give your account access.",
   },
 };
 
@@ -79,7 +89,9 @@ export function ProviderReturn() {
       <p className="progress" role="status" aria-live="polite">
         {state === "working" ? "Checking the sign-in…" : ""}
       </p>
-      {typeof state === "object" ? <Failure error={state.error} wording={wording} /> : null}
+      {typeof state === "object" ? (
+        <Failure error={state.error} wording={providerSaidNo() ? saidNoWording : wording} />
+      ) : null}
       {state === "nothing" ? (
         <div className="state empty">
           <h2>Nothing to finish here</h2>

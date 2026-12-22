@@ -120,7 +120,7 @@ function Row({
         <Credentials slug={slug} connection={connection} onDone={() => onChanged(`${name} has new credentials.`)} />
       </div>
       {state === "off" ? (
-        <Button onClick={turnOn} busy={action.busy} label={`Check ${name} and turn it on`}>
+        <Button onClick={turnOn} busy={action.busy} label={`Check and turn on ${name}`}>
           Check and turn on
         </Button>
       ) : (

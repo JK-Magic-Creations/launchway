@@ -160,6 +160,7 @@ describe("the registry", () => {
       "organization Audit trail",
       "organization Deploy keys",
       "organization Stations",
+      "organization Identity providers",
       "installation Installation trail",
       "organization Your account",
       "organization SSH keys",

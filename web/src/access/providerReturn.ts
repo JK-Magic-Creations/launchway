@@ -14,6 +14,7 @@ const longest = { state: 64, code: 4096, iss: 256, error: 256 } as const;
 type Body = Schemas["ProviderReturn"];
 
 let held: Body | null = null;
+let saidNo = false;
 let sent: Promise<Schemas["ProviderDone"]> | null = null;
 
 /** bodyOf reads what the provider sent. A parameter given twice refuses the whole of it: which one is meant is not for this page to
@@ -55,6 +56,7 @@ function bodyOf(path: string, search: string): Body | null {
 export function captureReturn(): void {
   const { pathname, search, hash } = window.location;
   held = null;
+  saidNo = false;
   sent = null;
   if (!pathname.startsWith(under)) {
     return;
@@ -63,6 +65,12 @@ export function captureReturn(): void {
     window.history.replaceState(null, "", pathname);
   }
   held = bodyOf(pathname, search);
+  saidNo = held?.error !== undefined;
+}
+
+/** providerSaidNo says whether the provider sent an error in place of a code. What it wrote is known to nobody. */
+export function providerSaidNo(): boolean {
+  return saidNo;
 }
 
 /** finishReturn sends what was taken, once however often it is asked, and forgets it. It is null when there was nothing to send: the

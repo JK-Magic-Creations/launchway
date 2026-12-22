@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { memberSession } from "../access/memberSession.ts";
@@ -80,7 +80,7 @@ describe("the return from a provider", () => {
     const sent = fakeServer({ [finish]: problem(401, "unauthenticated") });
     cameBack(`${here}?error=access_denied&error_description=Call+this+number&state=st4te`);
     render(<ProviderReturn />);
-    expect((await screen.findByRole("alert")).textContent).toContain("The sign-in was not accepted");
+    expect((await screen.findByRole("alert")).textContent).toContain("Your identity provider did not sign you in");
     expect(sent[0]?.body).toEqual({ organization: orgId, connection, state: "st4te", error: "refused" });
     expect(document.body.textContent).not.toContain("Call this number");
     expect(document.body.textContent).not.toContain("access_denied");
@@ -108,7 +108,7 @@ describe("the return from a provider", () => {
     const sent = fakeServer({ [finish]: problem(401, "unauthenticated") });
     cameBack(`${here}?code=a&state=s&organization=other&connection=other`);
     render(<ProviderReturn />);
-    await screen.findByRole("alert");
+    expect((await screen.findByRole("alert")).textContent).toContain("The sign-in was not accepted");
     expect(sent[0]?.body).toEqual({ organization: orgId, connection, state: "s", code: "a" });
   });
 
@@ -240,6 +240,14 @@ describe("linked accounts", () => {
     expect(await screen.findByRole("button", { name: "Link Example ID" })).toBeTruthy();
   });
 
+  it("says in the details who confirmed the person last", async () => {
+    await signIn({ ...memberMe, proved_by: "provider" });
+    fakeServer(asMember);
+    render(<Account />);
+    expect(await screen.findByText("Last confirmed by your provider")).toBeTruthy();
+    expect(screen.queryByText("Passkey last used in this browser")).toBeNull();
+  });
+
   it("is not drawn while there is nothing to link", async () => {
     await signIn();
     const sent = fakeServer(asMember);
@@ -284,6 +292,29 @@ describe("confirming it is you after a sign-in through a provider", () => {
     await waitFor(() => expect(to).toHaveBeenCalledWith(away));
     expect(sent.at(-1)?.body).toEqual({ connection, return_to: "/account" });
     expect(screen.queryByRole("button", { name: "Continue with Old ID" })).toBeNull();
+    act(() => settleStepUp(false));
+  });
+
+  it("says why when their accounts cannot be read, or the provider does not answer", async () => {
+    const path = "/v1/access/member/identities";
+    await signIn({ ...memberMe, proved_by: "provider", passkeys: 0 });
+    fakeServer({ ...asMember, [`GET ${path}`]: problem(403, "forbidden") });
+    ask();
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Continue with/ })).toBeNull();
+    act(() => settleStepUp(false));
+    cleanup();
+
+    const to = leaves();
+    fakeServer({
+      ...asMember,
+      [`GET ${path}`]: { status: 200, body: { identities: [identity] } },
+      "POST /v1/access/member/step-up/provider/start": problem(409, "conflict"),
+    });
+    ask();
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with Example ID" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(to).not.toHaveBeenCalled();
     act(() => settleStepUp(false));
   });
 
@@ -345,7 +376,7 @@ describe("the identity providers of an Organization", () => {
       [`DELETE ${one}`]: { status: 204 },
     });
     render(<IdentityProviders />);
-    const on = await screen.findByRole("button", { name: "Check Example ID and turn it on" });
+    const on = await screen.findByRole("button", { name: "Check and turn on Example ID" });
     answerFrom(`GET ${list}`, held({ ...made, state: "on", checked_at: "2026-01-02T03:04:05Z" }));
     fireEvent.click(on);
     const off = await screen.findByRole("button", { name: "Turn off Example ID" });
