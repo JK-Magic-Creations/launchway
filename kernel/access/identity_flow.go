@@ -124,6 +124,11 @@ func (s *Service) startTrip(ctx context.Context, t trip) (ProviderTrip, error) {
 		if !on {
 			return errRefused
 		}
+		if t.session != uuid.Nil {
+			if perr = s.holdSession(ctx, tx, t.org, t.session); perr != nil {
+				return perr
+			}
+		}
 		return s.keepTrip(ctx, tx, scope, t, id, secret, nonce+pkce)
 	})
 	if err != nil {
@@ -563,6 +568,9 @@ func (s *Service) linkByProvider(ctx context.Context, tx tenancy.Tx, scope tenan
 		return tripResult{}, err
 	}
 	if row, err = s.liveMember(ctx, tx, e); err != nil {
+		return tripResult{}, err
+	}
+	if err = s.holdSession(ctx, tx, e.org, e.session); err != nil {
 		return tripResult{}, err
 	}
 	m := Member{Person: row.PersonID, Org: e.org}

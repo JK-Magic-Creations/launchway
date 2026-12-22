@@ -431,7 +431,7 @@ func TestTheStationsAMemberBroughtStayAndAreListed(t *testing.T) {
 
 	var unmade access.JoinCode
 	write(t, scope, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		unmade, err = s.svc.IssueJoinCode(entry.WithActor(ctx, entry.Actor{Kind: entry.ActorService, Ref: uuid.New(), Via: entry.ViaToken, TokenRef: uuid.New()}), tx, scope, pool.ID, nil, 1, time.Hour)
+		unmade, err = s.svc.IssueJoinCode(access.HostContext(ctx), tx, scope, pool.ID, nil, 1, time.Hour)
 		return err
 	})
 	want("with an open code nobody is recorded for", made(), false, true)

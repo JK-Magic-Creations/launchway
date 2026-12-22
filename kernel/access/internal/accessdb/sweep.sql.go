@@ -49,7 +49,8 @@ func (q *Queries) SweepFeed(ctx context.Context) (int64, error) {
 }
 
 const sweepSessions = `-- name: SweepSessions :execrows
-DELETE FROM kernel.sessions WHERE coalesce(ended_at, expires_at) < now() - make_interval(secs => 86400)
+DELETE FROM kernel.sessions
+WHERE id IN (SELECT s.id FROM kernel.sessions s WHERE coalesce(s.ended_at, s.expires_at) < now() - make_interval(secs => 86400) ORDER BY s.id FOR UPDATE SKIP LOCKED)
 `
 
 // Removes the sessions that ended or expired a day ago or more.

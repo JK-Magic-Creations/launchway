@@ -55,6 +55,23 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 	return api.Principal{ID: e.operator, Kind: entry.ActorOperator, Via: entry.ViaSession, TokenRef: id, AuthTime: e.authAt}, nil
 }
 
+// RecheckCredential is the API's CredentialRechecker: it looks the session a caller came with up again. The grant of a token is read again by
+// the Authorizer (authorizeToken), and the machines' credentials are signed for one request.
+func (s *Service) RecheckCredential(ctx context.Context, who api.Principal) error {
+	if who.Via != entry.ViaSession || who.Kind != entry.ActorPerson && who.Kind != entry.ActorOperator {
+		return nil
+	}
+	person := who.Kind == entry.ActorPerson
+	e, err := s.session(ctx, who.TokenRef, person)
+	if err == nil {
+		_, _, err = s.unended(ctx, who.TokenRef, e, person)
+	}
+	if errors.Is(err, errSessionGone) {
+		return api.ErrUnauthenticated
+	}
+	return err
+}
+
 // liveSession finds the session the cookie names, compares the secret as it does for a session that is not there, and refuses one
 // that has ended or sat idle too long (the memory may be behind another server: the database's last request decides). It returns
 // the time it was judged at.
@@ -71,12 +88,18 @@ func (s *Service) liveSession(ctx context.Context, id uuid.UUID, secret []byte, 
 	if !sameVerifier(verifier(purposeSession, secret), e.verifier) {
 		return cached{}, time.Time{}, api.ErrUnauthenticated
 	}
+	return s.unended(ctx, id, e, person)
+}
+
+// unended refuses a session that has expired or sat idle too long, and returns it with the time it was judged at.
+func (s *Service) unended(ctx context.Context, id uuid.UUID, e cached, person bool) (cached, time.Time, error) {
 	now := s.clock.Now()
 	if !now.Before(e.expiresAt) {
 		return cached{}, time.Time{}, api.ErrUnauthenticated
 	}
 	if now.Sub(e.lastSeen) >= SessionIdle {
 		s.cache.dropSessionQuiet(id)
+		var err error
 		if e, err = s.session(ctx, id, person); err != nil || now.Sub(e.lastSeen) >= SessionIdle {
 			if err != nil && !errors.Is(err, errSessionGone) {
 				return cached{}, time.Time{}, err

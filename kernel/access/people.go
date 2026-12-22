@@ -234,6 +234,9 @@ func (s *Service) IssueFirstOwnerInvitation(ctx context.Context, org uuid.UUID) 
 	defer clear(secret)
 	expires := s.clock.Now().Add(InvitationLife)
 	err = s.inOrg(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if herr := s.holdOperator(ctx, tx); herr != nil {
+			return ctx, nil, herr
+		}
 		entries, ierr := s.issueIn(ctx, tx, scope, id, secret, expires)
 		return ctx, entries, ierr
 	})
@@ -629,7 +632,14 @@ func (s *Service) verifyPerson(ctx context.Context, tx tenancy.Tx, challenge []b
 // usePersonKey moves the counter of a verified passkey on, if no other use moved it since it was read: a passkey used twice at
 // once, or removed meanwhile, is refused.
 func (s *Service) usePersonKey(ctx context.Context, tx tenancy.Tx, key personKey) error {
-	n, err := accessdb.New(tx).UsePersonKey(ctx, accessdb.UsePersonKeyParams{ID: key.id, ReadCount: key.readCount, SignCount: key.newCount, IsBackedUp: key.backedUp, UsedAt: s.clock.Now()})
+	q := accessdb.New(tx)
+	// The person before their passkey and their session, as whatever changes those takes them.
+	if _, err := q.LockPerson(ctx, key.person); tenancy.IsNoRows(err) {
+		return errRefused
+	} else if err != nil {
+		return err
+	}
+	n, err := q.UsePersonKey(ctx, accessdb.UsePersonKeyParams{ID: key.id, ReadCount: key.readCount, SignCount: key.newCount, IsBackedUp: key.backedUp, UsedAt: s.clock.Now()})
 	if err != nil {
 		return err
 	}

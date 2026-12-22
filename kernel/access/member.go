@@ -460,7 +460,7 @@ func (s *Service) memberOfCall(ctx context.Context, session uuid.UUID) (Member, 
 
 // SignOutMember ends the caller's session.
 func (s *Service) SignOutMember(ctx context.Context, m Member) error {
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		if err := s.endPersonSession(ctx, tx, m.Person, m.Session, endSignedOut); err != nil {
 			return ctx, nil, err
 		}
@@ -471,7 +471,7 @@ func (s *Service) SignOutMember(ctx context.Context, m Member) error {
 // RevokeMemberSession ends a session of the caller in the same Organization, which may be the one it calls from. A session of
 // another person, or bound to another Organization, is ErrNotFound.
 func (s *Service) RevokeMemberSession(ctx context.Context, m Member, session uuid.UUID) error {
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		row, err := accessdb.New(tx).GetPersonSession(ctx, session)
 		if tenancy.IsNoRows(err) || err == nil && (row.PersonID != m.Person || row.OrganizationID != m.Org) {
 			return ctx, nil, ErrNotFound
@@ -527,6 +527,9 @@ func (s *Service) MemberPasskeys(ctx context.Context, m Member) ([]PasskeyInfo, 
 func (s *Service) StartMemberStepUp(ctx context.Context, m Member) (Started, error) {
 	var out Started
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := s.holdSession(ctx, tx, uuid.Nil, m.Session); err != nil {
+			return err
+		}
 		allow, err := accessdb.New(tx).ListPersonKeyIDs(ctx, m.Person)
 		if err != nil {
 			return err
@@ -579,6 +582,9 @@ func (s *Service) StartMemberPasskey(ctx context.Context, m Member) (Started, er
 	}
 	var out Started
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := s.holdSession(ctx, tx, uuid.Nil, m.Session); err != nil {
+			return err
+		}
 		handle, err := s.personHandle(ctx, tx, m.Person)
 		if err != nil {
 			return err
@@ -610,10 +616,8 @@ func (s *Service) FinishMemberPasskey(ctx context.Context, m Member, ceremony uu
 		return err
 	}
 	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
-		// The person's lock keeps two first passkeys, and a membership that arrives, from passing the check beside each other.
-		if _, lerr := accessdb.New(tx).LockPerson(ctx, m.Person); lerr != nil {
-			return ctx, nil, lerr
-		}
+		// The person is locked (holdSelf), which keeps two first passkeys, and a membership that arrives, from passing the check beside each
+		// other.
 		if merr := m.mayAddWayIn(ctx, tx); merr != nil {
 			return ctx, nil, merr
 		}
@@ -634,11 +638,6 @@ func (s *Service) RemoveMemberPasskey(ctx context.Context, m Member, passkey uui
 	}
 	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := accessdb.New(tx)
-		if _, err := q.LockPerson(ctx, m.Person); tenancy.IsNoRows(err) {
-			return ctx, nil, ErrNotFound
-		} else if err != nil {
-			return ctx, nil, err
-		}
 		n, err := q.CountPersonKeys(ctx, m.Person)
 		if err != nil {
 			return ctx, nil, err
@@ -794,7 +793,7 @@ func (s *Service) Owners(ctx context.Context, org uuid.UUID) ([]uuid.UUID, error
 		return nil, err
 	}
 	n := int64(len(owners))
-	err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	err = s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		if nerr := s.Notify(ctx, tx, Notice{Org: org, Kind: KindOwnersListed, Target: entry.Ref{Kind: "organization", ID: org}, Facts: map[string]any{"owners": n}}); nerr != nil {
 			return nil, nerr
 		}
