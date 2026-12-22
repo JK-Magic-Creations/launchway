@@ -2168,7 +2168,7 @@ export interface Schemas {
     readonly allow_create: boolean;
     /** Whether a covered ref may be deleted. */
     readonly allow_delete: boolean;
-    /** Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the server makes no merge of its own yet, so no one else moves it. */
+    /** Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the merge of a pull request moves it as well. */
     readonly allow_direct: boolean;
     /** Whether a covered ref may be moved to a commit that is not a fast-forward. */
     readonly allow_force: boolean;

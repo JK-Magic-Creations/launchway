@@ -8522,7 +8522,7 @@ paths:
         - git
       operationId: gitCreateOrgRefRule
       summary: Make a rule of refs of the Organization
-      description: 'Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. A rule that forbids direct pushes leaves the merge of a pull request as the way to move its branches (gitMergePullRequest), but for those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -10877,7 +10877,7 @@ paths:
         - idempotency_key_reuse
         - not_found
       x-launchway-idempotency: optional
-      x-launchway-permission: git.pull_write
+      x-launchway-permission: git.pull_unask
       x-launchway-records:
         - git.pull_review_unasked
       x-launchway-safety: decision
@@ -11972,7 +11972,7 @@ paths:
         - git
       operationId: gitCreateRefRule
       summary: Make a rule of refs of a repository
-      description: 'Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. A rule that forbids direct pushes leaves the merge of a pull request as the way to move its branches (gitMergePullRequest), but for those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -27014,7 +27014,7 @@ components:
           description: Whether a covered ref may be deleted.
           type: boolean
         allow_direct:
-          description: Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the server makes no merge of its own yet, so no one else moves it.
+          description: Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the merge of a pull request moves it as well.
           type: boolean
         allow_force:
           description: Whether a covered ref may be moved to a commit that is not a fast-forward.
@@ -32762,14 +32762,21 @@ x-launchway-permissions:
     held: organization
     roles:
       - owner
+  git.merge:
+    description: Lets a member merge pull requests in the Organization's repositories, as far as the reviews and the rules of the target branch allow. The default branch, and a ref that may use secrets, asks for git.push_default besides, or for the approval of somebody who holds it. An agent merges nothing.
+    held: organization
+    roles:
+      - developer
+      - maintainer
+      - owner
   git.pull_admin:
     description: Lets a member change, close and reopen the pull requests of others in the Organization's repositories.
     held: organization
     roles:
       - maintainer
       - owner
-  git.merge:
-    description: Lets a member merge pull requests in the Organization's repositories, as far as the reviews and the rules of the target branch allow. The default branch, and a ref that may use secrets, asks for git.push_default besides, or for the approval of somebody who holds it. An agent merges nothing.
+  git.pull_unask:
+    description: Lets a member take somebody off the list of those asked for a review. An agent takes nobody off it.
     held: organization
     roles:
       - developer
