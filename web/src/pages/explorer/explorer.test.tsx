@@ -238,7 +238,10 @@ describe("the API explorer, try it", () => {
   it("shows the whole address in the question, the query and the values of its parts as they are sent", async () => {
     const globex = {
       ...asPerson,
-      "GET /v1/access/member/me": { status: 200, body: { ...memberMe, organization: { ...memberMe.organization, slug: "globex" } } },
+      "GET /v1/access/member/me": {
+        status: 200,
+        body: { ...memberMe, organization: { ...memberMe.organization, slug: "globex" } },
+      },
     };
     fakeServer({ ...contract, ...globex });
     await memberSession.read();
