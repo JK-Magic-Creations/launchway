@@ -162,6 +162,7 @@ export const pages = definePages([
     title: "Stations",
     component: LazyStations,
     access: "member",
+    nav: { label: "Stations", icon: "device", order: 50 },
     settings: {
       section: "organization",
       label: "Stations",
