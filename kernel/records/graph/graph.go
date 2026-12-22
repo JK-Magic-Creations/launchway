@@ -12,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -46,8 +45,9 @@ const (
 	// ErrTooManySpans means a write would begin a span of an edge that already has the most it may have (the setting MaxEdgeSpans): an
 	// edge that comes and goes too often is refused, never silently kept or dropped.
 	ErrTooManySpans Err = "graph: too many spans of one edge"
-	// ErrStillHeld means a removal of a node that an edge of a kernel part still holds in place: the register of Projects still places the
-	// resource the node stands for. Take the resource out of the register first.
+	// ErrStillHeld means a removal of a node that something still holds in place: an edge of a kernel part (the register of Projects
+	// still places the resource the node stands for: take it out of the register first), or evidence of the remover's own (a scope
+	// about the node, or one that says an edge of it: drop those scopes first, Units.DropIn).
 	ErrStillHeld Err = "graph: node still held"
 	// ErrNoCall means the write has no call (operation and request) to carry: every span names the call that recorded it.
 	ErrNoCall Err = "graph: no call"
@@ -77,6 +77,13 @@ type Settings struct {
 	// is told nothing. A kind with KeepsEveryGap is never reopened whatever this says. A negative gap, or one past an hour, is
 	// refused (ErrNotReady).
 	ReopenGap *time.Duration
+	// MaxScopeRows is the most pieces of evidence one scope holds, and MaxScopeBytes the most bytes of their text (ErrScopeFull
+	// past either). MaxScopes is the most open scopes one Organization has that said something (ErrTooManyScopes).
+	MaxScopeRows  int
+	MaxScopeBytes int64
+	MaxScopes     int
+	// KeepClosedScopes is how long a scope that holds nothing, and the node it is about, have been left before the scope's row is removed.
+	KeepClosedScopes time.Duration
 	// MaxEdgeSpans is the most spans one edge (a kind and its two ends) may have; a write past it is refused (ErrTooManySpans).
 	MaxEdgeSpans int
 	// Page is the items of a page of a read that asks for none; MaxPage the most it may ask for.
@@ -99,7 +106,7 @@ func Gap(d time.Duration) *time.Duration { return &d }
 
 // Defaults are the settings a server has unless its configuration says otherwise.
 func Defaults() Settings {
-	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000,
+	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000, MaxScopeRows: 200000, MaxScopeBytes: 100 << 20, MaxScopes: 100000, KeepClosedScopes: 7 * 24 * time.Hour,
 		Page: 100, MaxPage: 1000, WalkDepth: 8, MaxWalkDepth: 64, WalkRows: 2000, MaxWalkRows: 50000, WalkTime: 5 * time.Second, MaxWalkTime: time.Minute}
 }
 
@@ -108,7 +115,7 @@ func (s Settings) withDefaults() Settings {
 	d := Defaults()
 	for _, f := range []struct{ v, d *int }{
 		{&s.MaxBatch, &d.MaxBatch}, {&s.MaxKeyBytes, &d.MaxKeyBytes}, {&s.MaxPropsBytes, &d.MaxPropsBytes}, {&s.MaxStringBytes, &d.MaxStringBytes},
-		{&s.Page, &d.Page}, {&s.MaxPage, &d.MaxPage}, {&s.WalkDepth, &d.WalkDepth}, {&s.MaxWalkDepth, &d.MaxWalkDepth}, {&s.WalkRows, &d.WalkRows}, {&s.MaxWalkRows, &d.MaxWalkRows},
+		{&s.Page, &d.Page}, {&s.MaxScopeRows, &d.MaxScopeRows}, {&s.MaxScopes, &d.MaxScopes}, {&s.MaxPage, &d.MaxPage}, {&s.WalkDepth, &d.WalkDepth}, {&s.MaxWalkDepth, &d.MaxWalkDepth}, {&s.WalkRows, &d.WalkRows}, {&s.MaxWalkRows, &d.MaxWalkRows},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -116,6 +123,12 @@ func (s Settings) withDefaults() Settings {
 	}
 	if s.MaxEndedByRemove == 0 {
 		s.MaxEndedByRemove = d.MaxEndedByRemove
+	}
+	if s.MaxScopeBytes == 0 {
+		s.MaxScopeBytes = d.MaxScopeBytes
+	}
+	if s.KeepClosedScopes == 0 {
+		s.KeepClosedScopes = d.KeepClosedScopes
 	}
 	if s.MaxEdgeSpans == 0 {
 		s.MaxEdgeSpans = d.MaxEdgeSpans
@@ -135,13 +148,17 @@ func (s Settings) withDefaults() Settings {
 }
 
 func (s Settings) valid() bool {
-	return s.validReads() && s.validWrites()
+	return s.validReads() && s.validWrites() && s.validEvidence()
 }
 
 // validReads says whether the limits of the reads are in range: the pages and the walks.
 func (s Settings) validReads() bool {
 	return s.Page >= 1 && s.Page <= s.MaxPage && s.MaxPage <= 10000 && s.WalkDepth >= 1 && s.WalkDepth <= s.MaxWalkDepth && s.MaxWalkDepth <= 1024 &&
 		s.WalkRows >= 1 && s.WalkRows <= s.MaxWalkRows && s.MaxWalkRows <= 1000000 && s.WalkTime > 0 && s.WalkTime <= s.MaxWalkTime && s.MaxWalkTime <= 10*time.Minute
+}
+
+func (s Settings) validEvidence() bool {
+	return s.MaxScopeRows >= 1 && s.MaxScopeRows <= 1000000 && s.MaxScopeBytes >= 1 && s.MaxScopeBytes <= 1<<30 && s.MaxScopes >= 1 && s.MaxScopes <= 10000000 && s.KeepClosedScopes > 0
 }
 
 // validWrites says whether the limits of the writes are in range: the batches, the keys, the properties and the removals.
@@ -234,6 +251,8 @@ func (b Batch) size() int { return len(b.Nodes) + len(b.Edges) + len(b.Ends) + l
 type Result struct {
 	NodesBegun, NodesEnded, NodesChanged int64
 	EdgesBegun, EdgesEnded, EdgesChanged int64
+	// EdgesAtLimit are those of EdgesBegun that had the most spans they may and hold by their last again (evidenced kinds only).
+	EdgesAtLimit int64
 }
 
 // Changed says whether the write changed anything.
@@ -251,7 +270,40 @@ func (g *Graph) Write(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, w
 		return Result{}, err
 	}
 	call, _ := entry.CallFrom(ctx)
+	if err := g.direct(b); err != nil {
+		return Result{}, err
+	}
 	return g.write(ctx, tx, scope.Organization().ID(), writer, call, b)
+}
+
+// direct refuses a write of a kind that holds by evidence: only what its sources say makes it hold or end.
+func (g *Graph) direct(b Batch) error {
+	node := func(kind string) error {
+		if d, ok := g.reg.node(kind); ok && d.kind.Evidenced {
+			return fmt.Errorf("%w: kind of node %s", ErrEvidenced, kind)
+		}
+		return nil
+	}
+	edge := func(kind string) error {
+		if d, ok := g.reg.edge(kind); ok && d.kind.Evidenced {
+			return fmt.Errorf("%w: kind of edge %s", ErrEvidenced, kind)
+		}
+		return nil
+	}
+	var err error
+	for _, n := range b.Nodes {
+		err = cmp.Or(err, node(n.Kind))
+	}
+	for _, r := range b.Removes {
+		err = cmp.Or(err, node(r.Kind))
+	}
+	for _, e := range b.Edges {
+		err = cmp.Or(err, edge(e.Kind))
+	}
+	for _, e := range b.Ends {
+		err = cmp.Or(err, edge(e.Kind))
+	}
+	return err
 }
 
 // prepared is a batch checked against the catalog and turned into the arrays the statements take.
@@ -366,7 +418,7 @@ func (g *Graph) writeNodes(ctx context.Context, q *recordsdb.Queries, org uuid.U
 // writeEdges refuses a batch whose edges name a node that holds no span now, then ends the spans of the edges that change and
 // begins the spans of all the edges of the batch.
 func (g *Graph) writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
-	missing, err := q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: endsOf(p)})
+	missing, err := missingNodes(ctx, q, org, endsOf(p))
 	if err != nil {
 		return err
 	}
@@ -392,6 +444,35 @@ func (g *Graph) writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.U
 	return tenancy.RunAgain("other transactions kept writing the same edges")
 }
 
+// missingNodes are those of the nodes given that hold no span. A node changed by a transaction that committed while the statement
+// waited for it has no span the statement can see (the one it saw has ended, and the next began after it), so those missing are
+// asked for again, each time in a new statement, and only those still missing are answered.
+func missingNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ids []uuid.UUID) (missing []uuid.UUID, err error) {
+	missing = ids
+	for try := 0; try < writeTries && len(missing) > 0 && err == nil; try++ {
+		missing, err = q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: missing})
+	}
+	return missing, err
+}
+
+// lockNodes locks the span that holds of each node given. A node changed by a transaction that committed while the statement
+// waited for it has no span the statement can see, as in missingNodes, so those not locked are asked for again, each time in a
+// new statement, until a statement after the first finds no more: the rest hold nothing.
+func lockNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ids []uuid.UUID) error {
+	for try := 0; try < writeTries && len(ids) > 0; try++ {
+		got, err := q.LockNodes(ctx, recordsdb.LockNodesParams{OrgID: org, NodeIds: ids})
+		if err != nil || (len(got) == 0 && try > 0) {
+			return err
+		}
+		locked := make(map[uuid.UUID]bool, len(got))
+		for _, n := range got {
+			locked[n] = true
+		}
+		ids = slices.DeleteFunc(slices.Clone(ids), func(n uuid.UUID) bool { return locked[n] })
+	}
+	return nil
+}
+
 // writeEdgesOnce is one pass of writeEdges over the batch.
 func (g *Graph) writeEdgesOnce(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
 	changed, err := q.ChangeEdgesBegunHere(ctx, recordsdb.ChangeEdgesBegunHereParams{OrgID: org, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows, Writer: writer, Request: call.Request})
@@ -408,15 +489,17 @@ func (g *Graph) writeEdgesOnce(ctx context.Context, q *recordsdb.Queries, org uu
 			return err
 		}
 	}
-	if err = g.refuseTooManySpans(ctx, q, org, writer, p); err != nil {
+	held, err := g.holdToTheSpanLimit(ctx, q, org, writer, p)
+	if err != nil {
 		return err
 	}
+	r.EdgesAtLimit += held
 	begun, err := q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
 		Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows})
 	if err != nil {
 		return err
 	}
-	r.EdgesChanged, r.EdgesEnded, r.EdgesBegun = r.EdgesChanged+changed, r.EdgesEnded+ended, r.EdgesBegun+begun+reopened
+	r.EdgesChanged, r.EdgesEnded, r.EdgesBegun = r.EdgesChanged+changed, r.EdgesEnded+ended, r.EdgesBegun+begun+reopened+held
 	return nil
 }
 
@@ -436,42 +519,69 @@ func (g *Graph) reopen(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 	return q.ReopenEdges(ctx, a)
 }
 
-// refuseTooManySpans (and counts, logs and records it: see refuse) refuses a batch that would begin a span of an edge that already has the most spans it may: the edge is named in
-// the error, so a writer that makes an edge flap is told which, and nothing is written (the caller's transaction ends with the error).
-func (g *Graph) refuseTooManySpans(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, p *prepared) error {
-	// An edge is held to the cap of its kind when the kind says one, else to the setting: the edges of each cap are probed together.
-	type group struct {
-		from, to []uuid.UUID
-		kinds    []string
-	}
-	groups := map[int]*group{}
+// spanLimit is the edges of a batch whose kinds allow the same most spans, and whether they hold by evidence.
+type spanLimit struct {
+	most      int
+	evidenced bool
+}
+
+type edgeGroup struct {
+	from, to []uuid.UUID
+	kinds    []string
+}
+
+// bySpanLimit puts the edges of a batch with those of the same limit, to probe them together: the limit of an edge is its kind's
+// when the kind says one, else the setting's.
+func (g *Graph) bySpanLimit(p *prepared) map[spanLimit]*edgeGroup {
+	groups := map[spanLimit]*edgeGroup{}
 	for i, k := range p.edges.kinds {
-		most := g.set.MaxEdgeSpans
+		limit := spanLimit{most: g.set.MaxEdgeSpans, evidenced: g.holdsByEvidence(k)}
 		if d, ok := g.reg.edge(k); ok && d.kind.MaxSpans > 0 {
-			most = d.kind.MaxSpans
+			limit.most = d.kind.MaxSpans
 		}
-		gr := groups[most]
+		gr := groups[limit]
 		if gr == nil {
-			gr = &group{}
-			groups[most] = gr
+			gr = &edgeGroup{}
+			groups[limit] = gr
 		}
 		gr.from, gr.kinds, gr.to = append(gr.from, p.edges.from[i]), append(gr.kinds, k), append(gr.to, p.edges.to[i])
 	}
-	for most, gr := range groups {
-		limit, err := int32Of(most)
+	return groups
+}
+
+// holdToTheSpanLimit keeps every edge of a batch within the most spans it may have. A batch that would begin one more span of an
+// edge written directly is refused (and counted, logged and recorded: see refuse): the edge is named in the error, so a writer that
+// makes an edge flap is told which, and nothing is written (the caller's transaction ends with the error). An edge that evidence says
+// is never refused, or one edge would stop its whole scope from being said: its last span holds again, the gap since it ended is
+// lost from its history, and the write says how many did so.
+func (g *Graph) holdToTheSpanLimit(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, p *prepared) (held int64, err error) {
+	for limit, gr := range g.bySpanLimit(p) {
+		most, err := int32Of(limit.most)
 		if err != nil {
-			return err
+			return 0, err
 		}
-		kinds, err := q.EdgeAtTheCap(ctx, recordsdb.EdgeAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: limit})
+		if limit.evidenced {
+			n, rerr := q.ReopenEdgesAtTheCap(ctx, recordsdb.ReopenEdgesAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: most})
+			if rerr != nil {
+				return 0, rerr
+			}
+			if n > 0 {
+				held += n
+				g.log.Warn("graph: edges have had the most spans they may; their last span holds again and the gap is not kept",
+					"organization", org, "owner", writer, "edges", n)
+			}
+			continue
+		}
+		kinds, err := q.EdgeAtTheCap(ctx, recordsdb.EdgeAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: most})
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if len(kinds) > 0 {
 			g.refuse(org, writer, kinds[0])
-			return fmt.Errorf("%w: an edge of kind %s has had %d spans, the most it may", ErrTooManySpans, kinds[0], most)
+			return 0, fmt.Errorf("%w: an edge of kind %s has had %d spans, the most it may", ErrTooManySpans, kinds[0], limit.most)
 		}
 	}
-	return nil
+	return held, nil
 }
 
 // endStaleEdges ends the edges that other owners left pointing at a node that ended, when a write begins that node again: the node
@@ -491,10 +601,14 @@ func (g *Graph) endStaleEdges(ctx context.Context, q *recordsdb.Queries, org uui
 	for _, id := range again {
 		out, in := g.reg.touchingAny(kindOf[id])
 		for _, k := range out {
-			outIDs, outK = append(outIDs, id), append(outK, k)
+			if !g.holdsByEvidence(k) { // evidence still says it: it holds to the node that is back
+				outIDs, outK = append(outIDs, id), append(outK, k)
+			}
 		}
 		for _, k := range in {
-			inIDs, inK = append(inIDs, id), append(inK, k)
+			if !g.holdsByEvidence(k) {
+				inIDs, inK = append(inIDs, id), append(inK, k)
+			}
 		}
 	}
 	ids, err := g.liveEdges(ctx, q, org, outIDs, outK, inIDs, inK)
@@ -577,10 +691,13 @@ func (g *Graph) liveEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UU
 // remove ends the nodes of the batch and every edge of the writer that holds to or from them, within MaxEndedByRemove edges.
 func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
 	// Locked before the edges are looked at: an edge being written to one of the nodes is seen, or waits and is refused.
-	if _, err := q.LockNodes(ctx, recordsdb.LockNodesParams{OrgID: org, NodeIds: p.removes}); err != nil {
+	if err := lockNodes(ctx, q, org, p.removes); err != nil {
 		return err
 	}
 	if err := g.refuseHeld(ctx, q, org, p.removes); err != nil {
+		return err
+	}
+	if err := g.refuseSaid(ctx, q, org, writer, p); err != nil {
 		return err
 	}
 	ids, err := g.liveEdges(ctx, q, org, p.outIDs, p.outK, p.inIDs, p.inK)
@@ -590,11 +707,72 @@ func (g *Graph) remove(ctx context.Context, q *recordsdb.Queries, org uuid.UUID,
 	if err = endEdges(ctx, q, org, writer, call, ids, r); err != nil {
 		return err
 	}
-	gone, err := q.DeleteNodesBegunHere(ctx, recordsdb.DeleteNodesBegunHereParams{OrgID: org, NodeIds: p.removes, Writer: writer, Request: call.Request})
+	return endSpans(ctx, q, org, writer, call, p.removes, r)
+}
+
+// refuseSaid refuses the removal of a node that the remover's own evidence still speaks of: a scope about it, or an edge of it that
+// holds by evidence. Ending such an edge would leave its evidence standing, and the edge would never be begun again. What another
+// owner says stays, as its other edges do.
+func (g *Graph) refuseSaid(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, p *prepared) error {
+	said, err := q.NodesStillSaidAbout(ctx, recordsdb.NodesStillSaidAboutParams{OrgID: org, Writer: writer, NodeIds: p.removes})
 	if err != nil {
 		return err
 	}
-	ended, err := q.EndNodes(ctx, recordsdb.EndNodesParams{OrgID: org, NodeIds: p.removes, Request: call.Request})
+	if len(said) > 0 {
+		return fmt.Errorf("%w: a scope still says something about a node of the batch: drop it first", ErrStillHeld)
+	}
+	outIDs, outK := g.evidenced(p.outIDs, p.outK)
+	inIDs, inK := g.evidenced(p.inIDs, p.inK)
+	if len(outK) > 0 {
+		out, err := q.LiveEdgesFrom(ctx, recordsdb.LiveEdgesFromParams{OrgID: org, NodeIds: outIDs, Kinds: outK, Most: 1})
+		if err != nil || len(out) > 0 {
+			return cmp.Or(err, fmt.Errorf("%w: evidence still says an edge out of a node of the batch: drop its scopes first", ErrStillHeld))
+		}
+	}
+	if len(inK) > 0 {
+		in, err := q.LiveEdgesTo(ctx, recordsdb.LiveEdgesToParams{OrgID: org, NodeIds: inIDs, Kinds: inK, Most: 1})
+		if err != nil || len(in) > 0 {
+			return cmp.Or(err, fmt.Errorf("%w: evidence still says an edge into a node of the batch: drop its scopes first", ErrStillHeld))
+		}
+	}
+	return nil
+}
+
+// evidenced are the pairs of node and kind of edge, of those given, whose kind holds by evidence.
+func (g *Graph) evidenced(ids []uuid.UUID, kinds []string) (outIDs []uuid.UUID, outKinds []string) {
+	for i, k := range kinds {
+		if g.holdsByEvidence(k) {
+			outIDs, outKinds = append(outIDs, ids[i]), append(outKinds, k)
+		}
+	}
+	return outIDs, outKinds
+}
+
+func (g *Graph) holdsByEvidence(edgeKind string) bool {
+	d, ok := g.reg.edge(edgeKind)
+	return ok && d.kind.Evidenced
+}
+
+// endNodes ends nodes whose last evidence went, and nothing else: each edge to such a node is evidence of the same scope (a scope
+// that says an edge says its ends) and ends with its own, in this page or a later one.
+func endNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, ids []uuid.UUID, r *Result) error {
+	if call.Operation == "" || call.Request == "" {
+		return ErrNoCall
+	}
+	slices.SortFunc(ids, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
+	if err := lockNodes(ctx, q, org, ids); err != nil {
+		return err
+	}
+	return endSpans(ctx, q, org, writer, call, ids, r)
+}
+
+// endSpans ends the nodes given: a span begun in this transaction is deleted, any other ended now.
+func endSpans(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, ids []uuid.UUID, r *Result) error {
+	gone, err := q.DeleteNodesBegunHere(ctx, recordsdb.DeleteNodesBegunHereParams{OrgID: org, NodeIds: ids, Writer: writer, Request: call.Request})
+	if err != nil {
+		return err
+	}
+	ended, err := q.EndNodes(ctx, recordsdb.EndNodesParams{OrgID: org, NodeIds: ids, Request: call.Request})
 	if err != nil {
 		return err
 	}
@@ -843,8 +1021,8 @@ func (g *Graph) ends(d edgeDecl, from, to Ref, org uuid.UUID) (uuid.UUID, uuid.U
 }
 
 func (g *Graph) key(r Ref) error {
-	if len(r.Key) == 0 || len(r.Key) > g.set.MaxKeyBytes || !utf8.ValidString(r.Key) {
-		return fmt.Errorf("%w: the key of a %s is valid text of 1 to %d bytes", ErrBadWrite, r.Kind, g.set.MaxKeyBytes)
+	if len(r.Key) == 0 || len(r.Key) > g.set.MaxKeyBytes || !plainText(r.Key) {
+		return fmt.Errorf("%w: the key of a %s is text of 1 to %d bytes with no control character or direction mark", ErrBadWrite, r.Kind, g.set.MaxKeyBytes)
 	}
 	return nil
 }
@@ -897,8 +1075,8 @@ func (g *Graph) propValue(kind, name string, p Prop, v any) (any, error) {
 		if most == 0 {
 			most = g.set.MaxStringBytes
 		}
-		if !ok || !utf8.ValidString(s) || len(s) > most {
-			return nil, fmt.Errorf("%w of at most %d bytes", bad, most)
+		if !ok || !plainText(s) || len(s) > most {
+			return nil, fmt.Errorf("%w of at most %d bytes with no control character or direction mark", bad, most)
 		}
 		return s, nil
 	case PropInt:

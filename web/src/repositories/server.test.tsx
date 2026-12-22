@@ -159,7 +159,7 @@ describe("the header and the clone addresses", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy the HTTPS address" }));
     await waitFor(() => expect(written).toEqual([https]));
     expect(await screen.findByText("Copied.")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Pull requests" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Pull requests" })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /^(Code|Branches|Commits)$/ })).toHaveLength(3);
   });
 
@@ -486,7 +486,12 @@ describe("the commits", () => {
     expect(await screen.findByText("Because the retry was wrong.", { exact: false })).toBeTruthy();
     expect(screen.getByText(/Carries a signature, which is not checked here/)).toBeTruthy();
     expect(screen.getByText("3 lines added, 1 removed")).toBeTruthy();
-    expect(await screen.findByText("Changed · +2 −1")).toBeTruthy();
+    expect(
+      await screen.findByText((_, at) => at?.className === "muted" && at.textContent === "Changed · +2 −1"),
+    ).toBeTruthy();
+    // Each count is in the color of its lines of the difference, and keeps its sign.
+    expect(screen.getByText("+2").className).toBe("lines-added");
+    expect(screen.getByText("−1").className).toBe("lines-removed");
     expect(screen.getByText("Added · Binary file")).toBeTruthy();
     expect(screen.getByRole("link", { name: "View file src/a.go" }).getAttribute("href")).toBe(
       `/repositories/payments?ref=${sha(5)}&file=src%2Fa.go`,

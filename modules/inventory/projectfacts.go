@@ -75,6 +75,7 @@ func factsOf(row inventorydb.InventoryProjectFact, tags []string) (Facts, error)
 	if f.Tags == nil {
 		f.Tags = []string{}
 	}
+	slices.Sort(f.Tags) // the database's collation need not order as bytes, and a change of the tags is told by comparing lists
 	if f.Links == nil {
 		f.Links = []Link{}
 	}

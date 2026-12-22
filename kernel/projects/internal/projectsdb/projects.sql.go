@@ -202,6 +202,15 @@ func (q *Queries) DeleteResource(ctx context.Context, arg DeleteResourceParams) 
 	return result.RowsAffected(), nil
 }
 
+const deleteSweep = `-- name: DeleteSweep :exec
+DELETE FROM kernel.graph_sweeps WHERE name = $1
+`
+
+func (q *Queries) DeleteSweep(ctx context.Context, name string) error {
+	_, err := q.db.Exec(ctx, deleteSweep, name)
+	return err
+}
+
 const dropOldestAliases = `-- name: DropOldestAliases :many
 DELETE FROM kernel.project_aliases AS a WHERE a.org_id = $1 AND a.id = ANY (ARRAY(
     SELECT o.id FROM kernel.project_aliases AS o WHERE o.org_id = $1 ORDER BY o.created_at, o.id LIMIT $2))
@@ -1201,6 +1210,44 @@ func (q *Queries) ListTopProjects(ctx context.Context, arg ListTopProjectsParams
 	return items, nil
 }
 
+const listWaitingSweeps = `-- name: ListWaitingSweeps :many
+SELECT name, after_id FROM kernel.graph_sweeps WHERE starts_with(name, $1::text) AND name > $2 ORDER BY name LIMIT $3
+`
+
+type ListWaitingSweepsParams struct {
+	Prefix   string
+	FromName string
+	RowLimit int32
+}
+
+type ListWaitingSweepsRow struct {
+	Name    string
+	AfterID uuid.UUID
+}
+
+// The records with the prefix after a name, in the order of their names: the Organizations a look is still owed, at most
+// row_limit. The prefix is asked for as a prefix, never as a range of names: where the database's collation passes punctuation
+// by, such a range holds nothing.
+func (q *Queries) ListWaitingSweeps(ctx context.Context, arg ListWaitingSweepsParams) ([]ListWaitingSweepsRow, error) {
+	rows, err := q.db.Query(ctx, listWaitingSweeps, arg.Prefix, arg.FromName, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListWaitingSweepsRow{}
+	for rows.Next() {
+		var i ListWaitingSweepsRow
+		if err := rows.Scan(&i.Name, &i.AfterID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAncestors = `-- name: LockAncestors :many
 SELECT id, state FROM kernel.projects WHERE org_id = $1 AND id = ANY ($2::uuid[]) ORDER BY depth FOR SHARE
 `
@@ -1317,6 +1364,34 @@ func (q *Queries) LockResource(ctx context.Context, arg LockResourceParams) (Loc
 	return i, err
 }
 
+const lockSweep = `-- name: LockSweep :one
+SELECT build, after_id, is_done, has_failed, began_at, seen_at FROM kernel.graph_sweeps WHERE name = $1 FOR UPDATE
+`
+
+type LockSweepRow struct {
+	Build     string
+	AfterID   uuid.UUID
+	IsDone    bool
+	HasFailed bool
+	BeganAt   time.Time
+	SeenAt    time.Time
+}
+
+// How far a look at every Organization has come, locked until the transaction ends.
+func (q *Queries) LockSweep(ctx context.Context, name string) (LockSweepRow, error) {
+	row := q.db.QueryRow(ctx, lockSweep, name)
+	var i LockSweepRow
+	err := row.Scan(
+		&i.Build,
+		&i.AfterID,
+		&i.IsDone,
+		&i.HasFailed,
+		&i.BeganAt,
+		&i.SeenAt,
+	)
+	return i, err
+}
+
 const moveDescendants = `-- name: MoveDescendants :execrows
 UPDATE kernel.projects AS p SET path = n.path, ancestors = $1::uuid[] || p.ancestors[$2::int4 : 64],
     depth = p.depth + $3::int2, version = p.version + 1, updated_at = $4::timestamptz
@@ -1407,6 +1482,38 @@ func (q *Queries) ReopenHookMark(ctx context.Context, arg ReopenHookMarkParams) 
 		arg.Now,
 		arg.OrgID,
 		arg.Module,
+	)
+	return err
+}
+
+const saveSweep = `-- name: SaveSweep :exec
+INSERT INTO kernel.graph_sweeps (id, name, build, after_id, is_done, has_failed, began_at, seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+ON CONFLICT (name) DO UPDATE SET build = excluded.build, after_id = excluded.after_id, is_done = excluded.is_done,
+    has_failed = excluded.has_failed, began_at = excluded.began_at, seen_at = excluded.seen_at
+`
+
+type SaveSweepParams struct {
+	ID        uuid.UUID
+	Name      string
+	Build     string
+	AfterID   uuid.UUID
+	IsDone    bool
+	HasFailed bool
+	BeganAt   time.Time
+	SeenAt    time.Time
+}
+
+func (q *Queries) SaveSweep(ctx context.Context, arg SaveSweepParams) error {
+	_, err := q.db.Exec(ctx, saveSweep,
+		arg.ID,
+		arg.Name,
+		arg.Build,
+		arg.AfterID,
+		arg.IsDone,
+		arg.HasFailed,
+		arg.BeganAt,
+		arg.SeenAt,
 	)
 	return err
 }

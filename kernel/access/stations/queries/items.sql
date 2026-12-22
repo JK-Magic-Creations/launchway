@@ -39,10 +39,10 @@ RETURNING i.id, i.topic, i.subject, i.state, i.fence, i.attempts, i.lease_expire
 
 -- name: RenewLease :one
 -- Extends the lease of an item the Station holds under this fence; it never shortens one. The fence is the judge, not the time: a lease that ended and
--- that no other Station has claimed yet is still the holder's.
+-- that no other Station has claimed yet is still the holder's. It also says whether the item was stopped, which is how its Station hears of it.
 UPDATE kernel.station_items SET lease_expires_at = GREATEST(lease_expires_at, @lease_until::timestamptz), due_at = GREATEST(due_at, @lease_until::timestamptz)
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id
-RETURNING lease_expires_at;
+RETURNING lease_expires_at, (stopped_at IS NOT NULL)::boolean AS stopped;
 
 -- name: FinishItem :execrows
 -- Finishes an item the Station holds under this fence, once, with its outcome and result code.
@@ -60,6 +60,11 @@ WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND 
 -- Marks an item the Station holds under this fence as begun, once: from then on it is not handed back.
 UPDATE kernel.station_items SET begun_at = @now::timestamptz
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id AND begun_at IS NULL;
+
+-- name: StopItem :execrows
+-- Marks an item that a Station holds and its module began as stopped. The holder, its fence and its lease stay. The first time stands.
+UPDATE kernel.station_items SET stopped_at = COALESCE(stopped_at, @now::timestamptz)
+WHERE org_id = @org_id AND id = @id AND state = 'leased' AND begun_at IS NOT NULL;
 
 -- name: ReleaseStationItems :many
 -- What a Station's revocation does to the items it holds, in one statement, so no change of an item falls between two. An item that was
@@ -120,8 +125,8 @@ WHERE i.org_id = n.org_id AND i.id = n.id
 RETURNING i.id, i.topic, i.subject, i.attempts, i.fence, i.result_code;
 
 -- name: GetItemRead :one
--- What decides whether a read credential still works: the item's state, holder, fence and lease, and whether the holder is revoked (or has
--- no row, which is as good as revoked: it fails closed).
-SELECT i.topic, i.state, i.fence, i.station_id, i.lease_expires_at, (s.id IS NULL OR s.revoked_at IS NOT NULL)::boolean AS station_revoked
+-- What decides whether a read credential still works: the item's state, holder, fence and lease, whether it was stopped, and whether the
+-- holder is revoked (or has no row, which is as good as revoked: it fails closed).
+SELECT i.topic, (i.stopped_at IS NOT NULL)::boolean AS stopped, i.state, i.fence, i.station_id, i.lease_expires_at, (s.id IS NULL OR s.revoked_at IS NOT NULL)::boolean AS station_revoked
 FROM kernel.station_items i LEFT JOIN kernel.stations s ON s.org_id = i.org_id AND s.id = i.station_id
 WHERE i.org_id = @org_id AND i.id = @id;

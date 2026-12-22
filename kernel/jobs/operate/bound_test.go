@@ -30,7 +30,11 @@ func TestEveryStatementThatWritesTheRoundRefusesAnotherOrganizationsRowInABoundT
 			return err
 		},
 		"settle the row": func(ctx context.Context, tx tenancy.Tx) error {
-			_, err := jobsdb.New(tx).SettleOrganization(ctx, jobsdb.SettleOrganizationParams{OrgID: bID, HasPending: true, RunLimit: 20, Weight: 20, RecheckMs: 1000, Now: now})
+			_, err := jobsdb.New(tx).SettleOrganization(ctx, jobsdb.SettleOrganizationParams{OrgID: bID, IsReady: true, Weight: 20, RecheckMs: 1000, LookMs: 1000, Now: now})
+			return err
+		},
+		"put needs in the row": func(ctx context.Context, tx tenancy.Tx) error {
+			_, err := jobsdb.New(tx).ApplyNeeds(ctx, jobsdb.ApplyNeedsParams{OrgID: bID, Needs: []int32{7}, LookMs: 1000, Now: now})
 			return err
 		},
 		"drop the row": func(ctx context.Context, tx tenancy.Tx) error {

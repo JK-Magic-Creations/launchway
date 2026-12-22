@@ -44,6 +44,34 @@ WHERE r.is_ready AND (position(substring(r.organization_id::text from 36 for 1) 
 ORDER BY r.organization_id
 LIMIT 8;
 
+-- name: NextNeeding :many
+-- NextOrganizations for the Organizations whose ready jobs need something the server has, whichever server may run the rest: read from the
+-- index of the Organizations that have such jobs, so a server that has nothing special never reads them.
+SELECT r.organization_id, r.weight FROM kernel.job_orgs r
+WHERE r.needs IS NOT NULL AND r.needs && @has::int4[] AND r.organization_id > @after::uuid
+  AND (position(substring(r.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % @parts::int = @part::int
+ORDER BY r.organization_id
+LIMIT 8;
+
+-- name: AnyNeeding :one
+-- Has any Organization ready jobs that need something the server has? One probe of the index of the Organizations that have such jobs, nothing
+-- written. The order is what holds the planner to that index: without it a table with no statistics is read from beginning to end.
+SELECT ((SELECT r.organization_id FROM kernel.job_orgs r WHERE r.needs IS NOT NULL AND r.needs && @has::int4[] ORDER BY r.organization_id LIMIT 1) IS NOT NULL)::bool AS found;
+
+-- name: ListNeedWakes :many
+-- The next Organizations with a wake for a job that needs something the server has, after the given one, in the order of the ids: at most
+-- 256 rows of the index of such wakes. An Organization with many may be named more than once. Nothing is locked.
+SELECT w.organization_id FROM kernel.job_wakes w
+WHERE w.needs IS NOT NULL AND w.needs = ANY (@has::int4[]) AND w.organization_id > @after::uuid
+ORDER BY w.organization_id LIMIT 256;
+
+-- name: WaitingNeeds :many
+-- What ready jobs need that not every server has, and how many Organizations have such jobs, of the first 10,000 that have any.
+SELECT n.need::int4 AS need, count(*)::bigint AS organizations FROM (
+    SELECT r.needs FROM kernel.job_orgs r WHERE r.needs IS NOT NULL ORDER BY r.organization_id LIMIT 10000
+) w, unnest(w.needs) AS n (need)
+GROUP BY n.need ORDER BY n.need;
+
 -- name: ListWoken :many
 -- The next wakes of one bucket (the last hex digit of the Organization's id) after the given Organization, in the order of the ids,
 -- read from the index of the bucket: at most 256 rows are read, whatever the number of wakes waiting, and no row of another bucket.
@@ -76,13 +104,15 @@ SELECT (SELECT count(*) FROM (SELECT 1 FROM kernel.job_wakes LIMIT @cap::int) c)
 DELETE FROM kernel.job_wakes WHERE organization_id = @organization_id;
 
 -- name: RegisterServer :exec
--- The server is alive: its row says so, with the time and whether every one of its workers has been busy for a while (is_saturated).
-INSERT INTO kernel.job_servers (id, name, seen_at, is_saturated) VALUES (@id::uuid, @name::text, coalesce(sqlc.narg('now')::timestamptz, now()), @is_saturated::bool)
-ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at, is_saturated = excluded.is_saturated;
+-- The server is alive: its row says so, with the time, whether every one of its workers has been busy for a while (is_saturated) and what it
+-- has that a job may need.
+INSERT INTO kernel.job_servers (id, name, seen_at, is_saturated, has)
+VALUES (@id::uuid, @name::text, coalesce(sqlc.narg('now')::timestamptz, now()), @is_saturated::bool, @has::int4[])
+ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at, is_saturated = excluded.is_saturated, has = excluded.has;
 
 -- name: LiveServers :many
--- The servers seen within the given time, by name, and whether each is saturated.
-SELECT name, is_saturated FROM kernel.job_servers WHERE seen_at > coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @within_ms::bigint ORDER BY name;
+-- The servers seen within the given time, by name, whether each is saturated, what it has, and whether it is of a build that does not say.
+SELECT name, is_saturated, coalesce(has, '{}')::int4[] AS has, (has IS NULL)::bool AS is_silent FROM kernel.job_servers WHERE seen_at > coalesce(sqlc.narg('now')::timestamptz, now()) - interval '1 millisecond' * @within_ms::bigint ORDER BY name;
 
 -- name: ForgetServer :exec
 -- A server that stops takes its row away.
@@ -96,7 +126,7 @@ SELECT (SELECT count(*) FROM (SELECT 1 FROM kernel.job_count_changes LIMIT @cap:
 
 -- name: HoldOrganization :exec
 -- The Organization is suspended: it leaves the round and is looked at again after the given delay.
-UPDATE kernel.job_orgs SET is_ready = false, is_full = false,
+UPDATE kernel.job_orgs SET is_ready = false, is_full = false, needs = NULL,
     due_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint
 WHERE organization_id = @organization_id;
 
@@ -122,14 +152,15 @@ VALUES (@id::uuid, @name::text, @period_ms::bigint, coalesce(sqlc.narg('now')::t
 ON CONFLICT (name) DO UPDATE SET period_ms = excluded.period_ms;
 
 -- name: SchedulesDue :one
--- Is any schedule due? One probe of one index.
-SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce(sqlc.narg('now')::timestamptz, now())) AS due;
+-- Is any schedule due, other than those left to other servers? One probe of one index.
+SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce(sqlc.narg('now')::timestamptz, now()) AND name <> ALL (@leave::text[])) AS due;
 
 -- name: FireSchedules :many
 -- Fires the schedules that are due: one UPDATE, so of any number of servers asking at once each schedule is handed to one. The
 -- next time is the first whole period after now (a period missed is not run again, it is recorded). A schedule whose last
 -- run is still going is not fired again. Lateness beyond the grace is recorded with its reason: the previous run ending after
--- the time this one was due means the queue was backed up, otherwise no server was there to fire it.
+-- the time this one was due means the queue was backed up, otherwise no server was there to fire it. Those named in leave are left to
+-- other servers.
 UPDATE kernel.job_schedules SET
     fence = fence + 1,
     last_fired_at = coalesce(sqlc.narg('now')::timestamptz, now()),
@@ -145,7 +176,7 @@ UPDATE kernel.job_schedules SET
     next_at = next_at + interval '1 millisecond' * ((floor((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - next_at)) * 1000) / period_ms) + 1) * period_ms)
 WHERE id IN (
     SELECT d.id FROM kernel.job_schedules d
-    WHERE d.next_at <= coalesce(sqlc.narg('now')::timestamptz, now())
+    WHERE d.next_at <= coalesce(sqlc.narg('now')::timestamptz, now()) AND d.name <> ALL (@leave::text[])
       AND (d.running_until_at IS NULL OR d.running_until_at <= coalesce(sqlc.narg('now')::timestamptz, now()))
     ORDER BY d.next_at
     LIMIT @batch_size::int
@@ -271,7 +302,7 @@ WITH suspended AS (
     INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
     SELECT @organization_id::uuid, false, false, coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint
     WHERE EXISTS (SELECT 1 FROM suspended)
-    ON CONFLICT (organization_id) DO UPDATE SET is_ready = false, is_full = false, due_at = excluded.due_at
+    ON CONFLICT (organization_id) DO UPDATE SET is_ready = false, is_full = false, needs = NULL, due_at = excluded.due_at
     RETURNING 1
 )
 DELETE FROM kernel.job_wakes WHERE organization_id = @organization_id::uuid AND EXISTS (SELECT 1 FROM parked);

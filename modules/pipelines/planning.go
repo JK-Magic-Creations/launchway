@@ -183,6 +183,9 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return PlanWork{}, notFound(err)
 	}
+	if flight.Status(fl.Status).Final() {
+		return PlanWork{}, ErrNotHeld // it was canceled meanwhile: nothing is read for it, and no credential is given
+	}
 	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
 		return PlanWork{}, notFound(err)
@@ -230,14 +233,14 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if st.Kind != KindPlanItem {
 		return false, ErrNotHeld
 	}
+	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
+	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: st.Subject})
+	if err != nil {
+		return false, notFound(err)
+	}
 	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
 	if err != nil || done.Replayed {
 		return done.Replayed, err
-	}
-	db := pipelinesdb.New(u.Tx())
-	fl, err := db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: st.Subject})
-	if err != nil {
-		return false, notFound(err)
 	}
 	if fl.Status != string(flight.Queued) {
 		return false, nil
@@ -275,37 +278,60 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if res.Err() != nil {
 		return endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
 	}
-	if wanted, err := f.decideTrigger(ctx, u, fl, pr, res.Definition, in); err != nil || !wanted {
+	wanted, err := f.decideTrigger(ctx, u, fl, pr, res.Definition, in)
+	if err != nil || !wanted {
 		return err
 	}
-	return f.plan(ctx, u, fl, pr, res.Definition, in)
+	if err = f.plan(ctx, u, fl, pr, res.Definition, in); err != nil {
+		return err
+	}
+	return f.queueReplace(ctx, u, fl, res.Definition)
 }
 
-// planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, and
-// otherwise the ref the Flight was asked to run at.
+// planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, the commit
+// of the Flight it repeats, and otherwise the ref the Flight was asked to run at.
 func planRef(fl pipelinesdb.PipelinesFlight) string {
+	if fl.RerunOf != nil && fl.Revision != nil {
+		return *fl.Revision
+	}
 	if fl.TriggerCommit != nil {
 		return *fl.TriggerCommit
 	}
 	return fl.Ref
 }
 
-// forTrigger gives a result the kind of ref a push moved: the Station read a commit, and the Flight runs for the branch or the tag.
+// forTrigger gives a result the kind of ref a push moved, or that the repeated Flight ran for: the Station read a commit, and the Flight
+// runs for the branch or the tag.
 func forTrigger(fl pipelinesdb.PipelinesFlight, in PlanResult) PlanResult {
+	if fl.RerunOf != nil && fl.RefKind != nil {
+		in.RefKind = *fl.RefKind
+	}
 	if fl.TriggerRefKind != nil {
 		in.RefKind = *fl.TriggerRefKind
 	}
 	return in
 }
 
+// pushedKind is the kind of ref of the push that a Flight runs for, or that the Flight it repeats ran for; ok is false for one no push started.
+func pushedKind(fl pipelinesdb.PipelinesFlight) (kind string, ok bool) {
+	switch {
+	case fl.TriggerRefKind != nil:
+		return *fl.TriggerRefKind, true
+	case fl.RerunOf != nil && eventOf(fl) == EventPush:
+		return deref(fl.RefKind), true
+	}
+	return "", false
+}
+
 // decideTrigger holds a Flight that a push started to the on.push of the definition read at the pushed commit: it records the decision with its
 // reason, and when the push was not wanted it ends the Flight canceled with the cause not_triggered. It answers whether to plan; a Flight
-// no push started is always planned.
+// no push started is always planned. A repeat that reads the definition because the first Flight ended before it had one is held to it as the
+// first would have been: its steps are told that they run for a push. What the push changed is not known then, which matches any paths filter.
 func (*Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult) (bool, error) {
-	if fl.TriggerRefKind == nil {
+	kind, pushed := pushedKind(fl)
+	if !pushed {
 		return true, nil
 	}
-	kind := deref(fl.TriggerRefKind)
 	wanted, reason := decidePush(def.On.Push, kind, fl.Ref, fl.TriggerChanged, fl.TriggerChanged != nil)
 	decision := DecisionStarted
 	if !wanted {
@@ -363,33 +389,54 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	}); err != nil {
 		return notFound(err)
 	}
+	fl.Revision, fl.RefKind = &commit, &refKind
+	if err = f.makeSteps(ctx, u, fl, p, nil, nil); err != nil {
+		return err
+	}
+	return f.advance(ctx, u, fl, pr.PoolID, def, "")
+}
+
+// makeSteps makes the first attempt of each step of a planned Flight and records the plan. Of a Flight that repeats another, taken names
+// the attempts whose end is taken over, by step, and pins the digests the steps that run ran in before.
+func (*Flights) makeSteps(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, p plan.Plan, taken map[string]uuid.UUID, pins map[string]string) error {
 	steps := 0
 	for _, n := range p.Nodes {
 		if n.Step == nil {
 			continue // the clone step is not a row: its options go to every step
 		}
-		id, ierr := uuid.NewV7()
-		if ierr != nil {
-			return ierr
+		id, err := uuid.NewV7()
+		if err != nil {
+			return err
 		}
-		needs, ierr := json.Marshal(n.Step.Needs)
-		if ierr != nil {
-			return ierr
+		if source, ok := taken[n.Name]; ok {
+			err = takeOver(ctx, u, id, fl.ID, source)
+		} else {
+			err = makeStep(ctx, u, id, fl.ID, *n.Step, pins[n.Name])
 		}
-		if _, ierr = db.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
-			OrgID: u.Organization(), ID: id, FlightID: fl.ID, Step: n.Name, Attempt: 1, Status: string(flight.StepPending), Needs: needs,
-		}); ierr != nil {
-			return ierr
+		if err != nil {
+			return err
 		}
 		steps++
 	}
-	if err = u.Record(ctx, entry.Entry{Kind: KindFlightPlanned, Target: flightTarget(fl.ID), Facts: map[string]any{
-		"flight": fl.ID, "commit": commit, "definition": hex.EncodeToString(p.DefinitionDigest[:]), "steps": int64(steps),
-	}}); err != nil {
+	return u.Record(ctx, entry.Entry{Kind: KindFlightPlanned, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "commit": deref(fl.Revision), "definition": hex.EncodeToString(p.DefinitionDigest[:]), "steps": int64(steps),
+	}})
+}
+
+// makeStep makes the first attempt of a step, which waits to be decided; pin is the digest it must run in, or empty.
+func makeStep(ctx context.Context, u *work.Unit, id, flightID uuid.UUID, step definition.Step, pin string) error {
+	needs, err := json.Marshal(step.Needs)
+	if err != nil {
 		return err
 	}
-	fl.Revision, fl.RefKind = &commit, &refKind
-	return f.advance(ctx, u, fl, pr.PoolID, def, "")
+	db := pipelinesdb.New(u.Tx())
+	if _, err = db.InsertStepAttempt(ctx, pipelinesdb.InsertStepAttemptParams{
+		OrgID: u.Organization(), ID: id, FlightID: flightID, Step: step.Name, Attempt: 1, Status: string(flight.StepPending), Needs: needs,
+	}); err != nil || pin == "" {
+		return err
+	}
+	_, err = db.PinStepImage(ctx, pipelinesdb.PinStepImageParams{OrgID: u.Organization(), ID: id, ImagePin: &pin})
+	return err
 }
 
 // endFlight ends a Flight that has not ended, with the cause and the problems that say why, and records it.
@@ -479,6 +526,13 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	}
 	if att.ItemID == nil || in.Item != uuid.Nil && *att.ItemID != in.Item {
 		return nil // an item the attempt does not stand on: it is not this attempt's loss (a payload with no item is taken as the attempt's own)
+	}
+	if fl.IsCancelRequested && !flight.StepStatus(att.Status).Final() {
+		// Its Station was told to stop it and is gone: the step ends as canceled, not as failed.
+		if err = f.cancelStep(ctx, u, fl, att, CauseStationSilent); err != nil {
+			return err
+		}
+		return settle(ctx, u, fl)
 	}
 	cause := CauseStationLost
 	if in.Code == CauseStationRevoked {

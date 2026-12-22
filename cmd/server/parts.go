@@ -14,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
@@ -21,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
 // Why the parts cannot start or are not ready. Each names the part.
@@ -303,6 +305,8 @@ func report(ctx context.Context, out io.Writer, state data.SchemaState, p *parts
 type jobsLog struct {
 	log   *slog.Logger
 	round func(string)
+	// missing says when to tell what jobs wait for a server that has it; nil tells every time.
+	missing *missingNeeds
 }
 
 func (j jobsLog) Round(name string) {
@@ -312,11 +316,60 @@ func (j jobsLog) Round(name string) {
 }
 func (jobsLog) Claimed(string, time.Duration)                   {}
 func (jobsLog) Finished(string, operate.Outcome, time.Duration) {}
-func (jobsLog) Counts(operate.View)                             {}
 func (jobsLog) Backlog(int64, time.Duration, int64)             {}
 
 func (j jobsLog) Error(op string, err error) {
 	j.log.LogAttrs(context.Background(), slog.LevelError, "job queue", slog.String("op", op), slog.Any("error", err))
+}
+
+// Counts tells the operator what ready jobs wait for that no running server has, in words that say what to do.
+func (j jobsLog) Counts(v operate.View) {
+	for _, u := range v.Unserved {
+		if !j.missing.due(u) {
+			continue
+		}
+		j.log.LogAttrs(context.Background(), slog.LevelWarn, needWords(u.Need), slog.String("needs", u.Need), slog.Int64("organizations", u.Organizations), slog.Duration("for", u.For))
+	}
+}
+
+// needWords says what is missing and what to do about it.
+func needWords(need string) string {
+	if need == git.NeedsRepositories {
+		return "jobs wait for a server that has the Git repositories, and none that is running has them: new repositories are not made and pushes are not followed. The jobs keep all their attempts and run once one has them. Start the server with the Git transport (-git-listen), or read its log if it runs: it takes these jobs once it has verified its storage"
+	}
+	return "jobs wait for a server that has what they need, and none that is running has it. The jobs keep all their attempts and run once one has it"
+}
+
+const (
+	// missingAfter is how long a need goes unserved before it is told: a server that is replaced is away for less.
+	missingAfter = time.Minute
+	// missingEvery is how often it is told again.
+	missingEvery = 10 * time.Minute
+)
+
+// missingNeeds remembers when each need was last told. The queue tells the counts from one task, so nothing guards it.
+type missingNeeds struct {
+	clock clock.Clock
+	told  map[string]time.Time
+}
+
+func (m *missingNeeds) due(u operate.Unserved) bool {
+	if m == nil {
+		return true
+	}
+	if u.For < missingAfter {
+		return false
+	}
+	now := m.clock.Now()
+	// A need that was served and is missing again is told at once: what was told before began is of another time.
+	if last, ok := m.told[u.Need]; ok && last.After(now.Add(-min(missingEvery, u.For))) {
+		return false
+	}
+	if m.told == nil {
+		m.told = map[string]time.Time{}
+	}
+	m.told[u.Need] = now
+	return true
 }
 
 func (j jobsLog) Late(name string, late time.Duration, reason string) {

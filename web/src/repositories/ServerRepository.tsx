@@ -3,6 +3,7 @@ import { useOrganizationSlug } from "../access/memberSession.ts";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useParam, useQueryString } from "../app/router.ts";
 import { useRead } from "../app/useRead.ts";
+import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
@@ -12,6 +13,7 @@ import { Tabs } from "../kit/Tabs.tsx";
 import { repositoriesAddress, viewAddress, viewOf } from "./addresses.ts";
 import { orEmpty, serverCode } from "./code.ts";
 import { Failed } from "./Failed.tsx";
+import { NewMenu } from "./NewMenu.tsx";
 import { ServerBranches } from "./ServerBranches.tsx";
 import { ServerCode } from "./ServerCode.tsx";
 import { ServerCommits } from "./ServerCommits.tsx";
@@ -20,12 +22,15 @@ import type { CodeSource } from "./source.ts";
 const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;
 const tabWords = {
   code: "Code",
+  pulls: "Pull requests",
   branches: "Branches",
   commits: "Commits",
   compare: "Compare",
   settings: "Settings",
 } as const;
 
+const FileChange = lazy(() => import("../pipelines/ServerPages.tsx").then((m) => ({ default: m.FileChange })));
+const PullsScreen = lazy(() => import("./Pulls.tsx").then((m) => ({ default: m.PullsScreen })));
 const Compare = lazy(() => import("./Compare.tsx").then((m) => ({ default: m.Compare })));
 const Settings = lazy(() => import("./Manage.tsx").then((m) => ({ default: m.Settings })));
 
@@ -71,26 +76,45 @@ function Sections({
   const view = useMemo(() => viewOf(new URLSearchParams(search)), [search]);
   const tab = view.tab ?? "code";
   const clone = { https: repo.clone_https, ssh: repo.clone_ssh };
+  const mayWrite = useMayChange() && !repo.archived;
   return (
     <>
       <Tabs
         label={`${repo.name} sections`}
         current={tab}
-        tabs={(["code", "branches", "commits", "compare", "settings"] as const).map((t) => ({
+        tabs={(["code", "pulls", "branches", "commits", "compare", "settings"] as const).map((t) => ({
           id: t,
           label: tabWords[t],
           to: viewAddress(repo.name, { tab: t }),
         }))}
       />
       <Landing place={search} label={tabWords[tab]}>
-        {tab === "code" ? <ServerCode source={source} repo={repo} view={view} clone={clone} /> : null}
+        {tab === "code" && view.act === undefined ? (
+          <ServerCode source={source} repo={repo} view={view} clone={clone} mayWrite={mayWrite} />
+        ) : null}
+        {tab === "code" && view.act !== undefined ? (
+          <Suspense fallback={<Loading what="the editor" />}>
+            <FileChange key={search} slug={slug} source={source} repo={repo} view={view} mayWrite={mayWrite} />
+          </Suspense>
+        ) : null}
+        {tab === "pulls" ? (
+          <Suspense fallback={<Loading what="the pull requests" />}>
+            <PullsScreen slug={slug} source={source} repo={repo} view={view} />
+          </Suspense>
+        ) : null}
         {tab === "branches" ? <ServerBranches source={source} name={repo.name} /> : null}
         {tab === "commits" ? (
           <ServerCommits source={source} name={repo.name} defaultBranch={repo.default_branch} view={view} />
         ) : null}
         {tab === "compare" ? (
           <Suspense fallback={<Loading what="the comparison" />}>
-            <Compare source={source} repository={repo.name} defaultBranch={repo.default_branch} view={view} />
+            <Compare
+              source={source}
+              repository={repo.name}
+              defaultBranch={repo.default_branch}
+              view={view}
+              mayOpen={mayWrite}
+            />
           </Suspense>
         ) : null}
         {tab === "settings" ? (
@@ -120,6 +144,7 @@ function Loaded({
   // What the settings read after a change is newer than what the page first read.
   const [changed, setChanged] = useState<Schemas["GitRepository"] | null>(null);
   const repo = changed ?? (read.state === "done" ? read.value : null);
+  const mayChange = useMayChange();
   const title =
     read.state === "failed" && read.error.kind === "not_found" ? "Repository not found" : (repo?.name ?? name);
   return (
@@ -127,6 +152,7 @@ function Loaded({
       crumbs={[{ label: "Repositories", to: repositoriesAddress }]}
       here={title}
       title={title}
+      {...(repo === null || repo.archived || !mayChange ? {} : { actions: <NewMenu name={repo.name} /> })}
       {...(repo === null
         ? {}
         : {

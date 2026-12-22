@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -222,6 +223,10 @@ func (defaultDenied) Authorize(_ context.Context, req api.AuthzRequest) error {
 		return api.ErrDenied
 	}
 	return nil
+}
+
+func (d defaultDenied) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return d.Authorize(ctx, req)
 }
 
 // The default branch is held over SSH as it is over HTTPS: one judge answers for both.

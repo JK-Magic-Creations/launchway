@@ -41,7 +41,7 @@ type Kit struct {
 	enqueue   *Jobs
 	signals   *Signals
 	finders   *Lookups
-	authz     api.Authorizer
+	authz     api.UnitAuthorizer
 	orgs      api.Organizations
 	set       *Set
 	places    *projects.Units
@@ -211,6 +211,16 @@ func (k *Kit) Stations() *stations.Units { return k.stations }
 // when the server gives none.
 func (k *Kit) Blobs() *Blobs { return k.blobs }
 
+// Migrated says whether the database has had the module's own migration of the name, without its number and extension, such as
+// contract_reruns. What an older build would get wrong waits for a removing migration, which the operator runs once every server of that
+// build has stopped. It reads in the unit's transaction. A name that no migration of the module has is an error.
+func (k *Kit) Migrated(ctx context.Context, u *work.Unit, name string) (bool, error) {
+	if !k.declare.Migrations.has(name) {
+		return false, fmt.Errorf("module: %s has no migration named %q", k.name, name)
+	}
+	return work.Migrated(ctx, u, k.name, name)
+}
+
 // Clock is the kernel's clock.
 func (k *Kit) Clock() clock.Clock { return k.clock }
 
@@ -241,7 +251,7 @@ type Deps struct {
 	Blobs *Blobs
 	// Authorizer is the server's way to ask whether an actor holds a permission (Kit.Authorize); it may be a LateAuthorizer. Nil gives a
 	// module no way to ask.
-	Authorizer api.Authorizer
+	Authorizer api.UnitAuthorizer
 	// Organizations finds the Organization of a unit by its slug, which Kit.Authorize needs to ask the Authorizer about it.
 	Organizations api.Organizations
 	// Crypt is the key service, given to the modules that declare sealed columns; a set with such a module does not start without it.

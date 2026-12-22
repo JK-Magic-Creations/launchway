@@ -39,6 +39,8 @@ const (
 	CodeRefused      = "refused"
 	CodeSecretAbsent = "secret_unavailable"
 	CodeOther        = "other"
+	// CodeCanceled: the Station stopped the step because the server told it to. It is accepted only for a Flight that was canceled.
+	CodeCanceled = "canceled"
 )
 
 // digestPattern is an image digest as a registry names it.
@@ -97,9 +99,9 @@ func (r StepResult) check() error {
 		}
 	case stations.OutcomeFailed:
 		switch r.Code {
-		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable:
+		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable, CodeCanceled:
 		default:
-			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable or other")
+			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled or other")
 		}
 		if r.ImageDigest != "" && !digestPattern.MatchString(r.ImageDigest) {
 			return refuse(ErrInvalid, "the digest of an image is sha256: and 64 hexadecimal digits")
@@ -214,6 +216,9 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 	}
 	out, err := stepWorkOf(s, gitDefault, grants, u.Slug())
 	withholdStale(&out.Credential, &out.CredentialWithheld, stale)
+	if err == nil {
+		err = f.recheck(ctx, u, s, &out)
+	}
 	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, gitDefault) {
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
 			return StepWork{}, err
@@ -294,7 +299,7 @@ func stepWorkOf(s stepOf, gitDefault string, grants []Grant, org string) (StepWo
 	out := StepWork{
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
 		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe, gitDefault),
-		Checkout: s.def.Checkout, Image: step.Image, Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
+		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
 	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, gitDefault, grants, step.Secrets)
@@ -326,17 +331,17 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if st.Kind != KindStepItem {
 		return false, ErrNotHeld
 	}
-	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
-	if err != nil || done.Replayed {
-		return done.Replayed, err
-	}
+	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
 	s, err := loadStep(ctx, u, st.Subject)
 	if err != nil {
 		return false, err
 	}
-	// A failure may come before the read (the Station could not start the step); a success only from the Station that read it.
-	if !s.heldBy(item, u.Actor().Ref) && (in.Outcome != stations.OutcomeFailed || !s.readable(item)) {
-		return false, ErrNotHeld
+	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
+	if err != nil || done.Replayed {
+		return done.Replayed, err
+	}
+	if err = s.takes(item, u.Actor().Ref, in); err != nil {
+		return false, err
 	}
 	status, ended, err := f.endAttempt(ctx, u, s, item, in)
 	if err != nil || !ended {
@@ -349,6 +354,18 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return false, err
 	}
 	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+}
+
+// takes says whether the attempt takes the report of a Station for an item. A failure may come before the read (the Station could not start the
+// step); a success only from the Station that read it; and only a step of a Flight that was canceled was stopped.
+func (s stepOf) takes(item, station uuid.UUID, in StepResult) error {
+	switch {
+	case !s.heldBy(item, station) && (in.Outcome != stations.OutcomeFailed || !s.readable(item)):
+		return ErrNotHeld
+	case in.Code == CodeCanceled && !s.flight.IsCancelRequested:
+		return refuse(ErrInvalid, "nobody canceled the Flight of this step")
+	}
+	return nil
 }
 
 // recordFinished writes the entry of an attempt a Station finished, and says on the Flight when its repository could not be read or its
@@ -387,6 +404,9 @@ func finishParams(org, attempt uuid.UUID, in StepResult) pipelinesdb.FinishStepA
 		params.Status = string(flight.StepFailed)
 		params.Cause = &in.Code
 	}
+	if in.Code == CodeCanceled {
+		params.Status, params.Cause = string(flight.StepCanceled), nil // the Flight says who canceled it and why
+	}
 	if in.ImageDigest != "" {
 		params.ImageReference = &in.ImageDigest
 	}
@@ -415,6 +435,9 @@ func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {
 	facts := map[string]any{"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "status": status, "cause": "", "image_digest": in.ImageDigest}
 	if status == string(flight.StepFailed) {
 		facts["cause"] = in.Code
+	}
+	if status == string(flight.StepCanceled) {
+		facts["cause"] = deref(s.flight.CancelCause)
 	}
 	if in.ExitCode != nil {
 		facts["exit_code"] = int64(*in.ExitCode)

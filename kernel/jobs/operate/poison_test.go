@@ -29,7 +29,7 @@ func (w *world) poison(scope tenancy.Scope, kind string) uuid.UUID {
 			PayloadSealed: crypttest.Envelope(), Priority: 100, MaxAttempts: 5, TimeoutMs: 60000, Now: w.q.now()}); err != nil {
 			return err
 		}
-		return w.q.touch(ctx, jq, scope.Organization().ID(), options{})
+		return w.q.touch(ctx, jq, scope.Organization().ID(), "note", options{})
 	})
 	if err != nil {
 		w.t.Fatal(err)

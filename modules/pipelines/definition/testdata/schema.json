@@ -197,6 +197,17 @@
               "$ref": "#/$defs/step_list"
             }
           ]
+        },
+        "supersede": {
+          "description": "true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch is left alone unless { default_branch: true } says so too, and tags always are. Without it nothing is canceled.",
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "$ref": "#/$defs/supersede"
+            }
+          ]
         }
       },
       "required": [
@@ -212,7 +223,6 @@
         "libraries": "shared libraries are not supported yet; write the steps in this file",
         "services": "service containers are not supported yet",
         "station": "choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
-        "supersede": "canceling older Flights of the same ref is not supported yet",
         "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",
         "uses": "using a pipeline template is not supported yet; write the steps in this file",
         "with": "using a pipeline template is not supported yet",
@@ -676,6 +686,17 @@
           "$ref": "#/$defs/step_item"
         }
       ]
+    },
+    "supersede": {
+      "additionalProperties": false,
+      "description": "supersede",
+      "properties": {
+        "default_branch": {
+          "description": "true: a newer push replaces older ones on the default branch of the repository too.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
     },
     "when": {
       "additionalProperties": false,

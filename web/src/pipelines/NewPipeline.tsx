@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { memberCall } from "../access/operatorCall.ts";
 import type { Schemas } from "../api/contract.gen.ts";
+import { useQuery } from "../app/router.ts";
 import { useRead } from "../app/useRead.ts";
 import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
@@ -140,7 +141,9 @@ function Writing({
   readonly pools: readonly Pool[];
 }) {
   const pool = usePool(pools);
-  const [chosen, setChosen] = useState(repositories[0]?.id ?? "");
+  // A link from a repository names it, so that it is the one chosen.
+  const asked = useQuery().get("repository");
+  const [chosen, setChosen] = useState((repositories.find((r) => r.name === asked) ?? repositories[0])?.id ?? "");
   const start = useStart();
   const { template } = start;
   const [typed, setTyped] = useState<string | null>(null);

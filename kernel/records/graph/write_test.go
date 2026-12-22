@@ -29,10 +29,12 @@ func decls() map[string]graph.Decl {
 		"notes": {
 			Nodes: []graph.NodeKind{
 				{Name: "notes.repository", Explain: "a repository", Props: []graph.Prop{{Name: "branch", Type: graph.PropString, Max: 40}, {Name: "stars", Type: graph.PropInt}}},
+				{Name: "notes.package", Explain: "a package", Evidenced: true, Props: []graph.Prop{{Name: "license", Type: graph.PropString, Max: 40}}},
 				{Name: "notes.image", Explain: "an image by digest", Props: []graph.Prop{{Name: "built_at", Type: graph.PropTime}, {Name: "signed", Type: graph.PropBool}}},
 			},
 			Edges: []graph.EdgeKind{
 				{Name: "notes.builds", Explain: "a repository builds an image", From: []string{"notes.repository"}, To: []string{"notes.image"}, Props: []graph.Prop{{Name: "step", Type: graph.PropString}}},
+				{Name: "notes.uses", Explain: "a repository uses a package", Evidenced: true, From: []string{"notes.repository"}, To: []string{"notes.package"}},
 				{Name: "notes.depends_on", Explain: "a repository depends on another", From: []string{"notes.repository"}, To: []string{"notes.repository"}},
 				{Name: "notes.runs_in", Explain: "an image runs in an environment", From: []string{"notes.image"}, To: []string{"core.environment"}},
 			},
@@ -119,7 +121,7 @@ func (w *world) writeIn(ctx context.Context, scope tenancy.Scope, b graph.Batch)
 // span is a span of the graph's tables as a test sees it, read through Changes: every span begun since the test began.
 type span struct {
 	kind, key, how, writer, request string
-	from, to                        uuid.UUID
+	id, from, to                    uuid.UUID
 	props                           string
 	begun                           time.Time
 	ended                           *time.Time
@@ -148,7 +150,7 @@ func (w *world) spans(scope tenancy.Scope, edges bool) []span {
 				out = append(out, span{kind: n.Kind, key: n.Key, how: string(n.How), writer: n.Writer, request: n.Request, from: n.ID, to: n.ID, props: string(n.Props), begun: n.Begun, ended: n.Ended})
 			case c.Edge != nil && edges:
 				e := c.Edge
-				out = append(out, span{kind: e.Kind, how: string(e.How), writer: e.Writer, request: e.Request, from: e.From, to: e.To, props: string(e.Props), begun: e.Begun, ended: e.Ended})
+				out = append(out, span{id: e.ID, kind: e.Kind, how: string(e.How), writer: e.Writer, request: e.Request, from: e.From, to: e.To, props: string(e.Props), begun: e.Begun, ended: e.Ended})
 			}
 		}
 		if cursor = page.Next; cursor == "" {

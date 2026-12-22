@@ -111,7 +111,7 @@ func (s *Service) stateIn(ctx context.Context, q *blobdb.Queries, org, id uuid.U
 	if err != nil {
 		return Growing{}, err
 	}
-	return Growing{ID: id, Kind: o.KindName, State: GrowingComposed, Size: o.PlainSize, Final: true}, nil
+	return Growing{ID: id, Kind: o.KindName, State: GrowingComposed, Size: o.PlainSize, Final: true, ExpiresAt: o.ExpiresAt}, nil
 }
 
 // Wait waits until a growing object holds more than after bytes, or grows no more (it was committed, made an ordinary object or
@@ -302,7 +302,7 @@ func (s *Service) openSegmentWhole(ctx context.Context, spec StoreSpec, key stri
 	checked := &checkedReader{src: raw, want: seg.Checksum, size: seg.Size, sum: sha256.New()}
 	var hdr [HeaderSize]byte
 	if _, err = io.ReadFull(checked, hdr[:]); err != nil {
-		return nil, errCloseWith(checked, fmt.Errorf("%w: reading the header of a part: %w", ErrIntegrity, err))
+		return nil, errCloseWith(checked, readFailed(err, "reading the header of a part"))
 	}
 	if err = sl.checkHeader(hdr[:]); err != nil {
 		return nil, errCloseWith(checked, err)

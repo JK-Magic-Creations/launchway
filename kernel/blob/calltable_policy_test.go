@@ -55,6 +55,26 @@ func digestCalls() []call.Call[blobdb.Queries] {
 			return blobdb.FindByContentParams{OrgID: v.OrgID(), ContentScope: v.ID(), Candidates: [][]byte{make([]byte, 33)}}
 		}, func(d *[]string, p blobdb.FindByContentParams) { call.ID(d, p.OrgID) },
 			viaQ((*blobdb.Queries).FindByContent)),
+		listCall("NeighbourKeys", func(v call.Values) blobdb.NeighbourKeysParams {
+			return blobdb.NeighbourKeysParams{OrgID: v.OrgID(), KindName: "source", Store: FSStore, ID: v.ID(), Batch: 10}
+		}, func(d *[]string, p blobdb.NeighbourKeysParams) { call.ID(d, p.OrgID) },
+			viaQ((*blobdb.Queries).NeighbourKeys), func(d *[]string, key string) { call.Text(d, key) }),
+		listCall("NextQuarantinedObjects", func(v call.Values) blobdb.NextQuarantinedObjectsParams {
+			return blobdb.NextQuarantinedObjectsParams{OrgID: v.OrgID(), Batch: 10}
+		}, func(d *[]string, p blobdb.NextQuarantinedObjectsParams) { call.ID(d, p.OrgID) },
+			viaQ((*blobdb.Queries).NextQuarantinedObjects), func(d *[]string, id uuid.UUID) { call.ID(d, id) }),
+		rowsCall("ReleaseObject", func(v call.Values) blobdb.ReleaseObjectParams {
+			return blobdb.ReleaseObjectParams{OrgID: v.OrgID(), ID: v.ID()}
+		}, func(d *[]string, p blobdb.ReleaseObjectParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },
+			viaQ((*blobdb.Queries).ReleaseObject)),
+		rowsCall("DeferGrowing", func(v call.Values) blobdb.DeferGrowingParams {
+			return blobdb.DeferGrowingParams{OrgID: v.OrgID(), ID: v.ID(), Now: &at}
+		}, func(d *[]string, p blobdb.DeferGrowingParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },
+			viaQ((*blobdb.Queries).DeferGrowing)),
+		rowsCall("ReleaseGrowing", func(v call.Values) blobdb.ReleaseGrowingParams {
+			return blobdb.ReleaseGrowingParams{OrgID: v.OrgID(), ID: v.ID()}
+		}, func(d *[]string, p blobdb.ReleaseGrowingParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },
+			viaQ((*blobdb.Queries).ReleaseGrowing)),
 		rowsCall("VerifyObject", func(v call.Values) blobdb.VerifyObjectParams {
 			return blobdb.VerifyObjectParams{OrgID: v.OrgID(), ID: v.ID()}
 		}, func(d *[]string, p blobdb.VerifyObjectParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },

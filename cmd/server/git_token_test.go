@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -135,13 +137,21 @@ func (s *watchedSessions) RecheckCredential(ctx context.Context, p api.Principal
 // watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches.
 type watchedRights struct {
 	*access.Service
-	watch string
+	watch []string
 	asked chan struct{}
 }
 
 func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	err := r.Service.Authorize(ctx, req)
-	if req.OperationID == r.watch {
+	if slices.Contains(r.watch, req.OperationID) {
+		r.asked <- struct{}{}
+	}
+	return err
+}
+
+func (r *watchedRights) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
+	err := r.Service.AuthorizeIn(ctx, u, req)
+	if slices.Contains(r.watch, req.OperationID) {
 		r.asked <- struct{}{}
 	}
 	return err
@@ -173,14 +183,31 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld { return newGitTokenWorldWith
 // the extra address prefix the transport answers at, as an installation that has one sets it.
 func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitTokenWorld {
 	t.Helper()
-	return gitTokenWorldWired(t, public, wiring{}, extra...)
+	return newGitTokenWorldOn(t, newSetup(t), public, extra...)
+}
+
+// gitTokenWorldSweeping is newGitTokenWorldWith on a server that carries on deletions every so often (zero: as the server does).
+func gitTokenWorldSweeping(t *testing.T, public string, every time.Duration, extra ...string) *gitTokenWorld {
+	t.Helper()
+	return gitTokenWorldWired(t, public, wiring{sweepEvery: every}, extra...)
 }
 
 // gitTokenWorldWired is newGitTokenWorldWith on a server with the wiring given besides the world's own.
 func gitTokenWorldWired(t *testing.T, public string, wired wiring, extra ...string) *gitTokenWorld {
 	t.Helper()
+	return gitTokenWorldOf(t, newSetup(t), public, wired, extra...)
+}
+
+// newGitTokenWorldOn is newGitTokenWorldWith on a setup made by the test, such as one whose database is in the middle of a rollout.
+func newGitTokenWorldOn(t *testing.T, s setup, public string, extra ...string) *gitTokenWorld {
+	t.Helper()
+	return gitTokenWorldOf(t, s, public, wiring{}, extra...)
+}
+
+// gitTokenWorldOf is the world on the setup and with the wiring given.
+func gitTokenWorldOf(t *testing.T, s setup, public string, wired wiring, extra ...string) *gitTokenWorld {
+	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
-	s := newSetup(t)
 	w.dbURL = s.url
 	w.addr = freeAddress(t)
 	s.args = append(s.args, "-git-listen", w.addr, "-git-root", w.root, "-git-binary", w.binary, "-git-public-url", public)
@@ -200,11 +227,11 @@ func gitTokenWorldWired(t *testing.T, public string, wired wiring, extra ...stri
 		defer mu.Unlock()
 		w.p = *p
 	}
-	wired.hooksOf = func(svc *access.Service) (api.Authenticator, api.Authorizer) {
+	wired.hooksOf = func(svc *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.svc = svc
-		w.rights = &watchedRights{Service: svc, watch: "gitCommitFiles", asked: make(chan struct{}, 64)}
+		w.rights = &watchedRights{Service: svc, watch: []string{"gitCommitFiles", "pipelinesCancelFlight", "pipelinesRerunFlight"}, asked: make(chan struct{}, 64)}
 		w.recheck = &watchedSessions{Service: svc}
 		return w.recheck, w.rights
 	}

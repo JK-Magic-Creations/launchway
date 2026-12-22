@@ -206,6 +206,23 @@ func (x *Units) CancelIn(ctx context.Context, u *work.Unit, item uuid.UUID) (boo
 	return x.q.cancel(ctx, k.Tx, k.Scope, item, x.owned(u))
 }
 
+// StopIn asks the Station that works on an item of the module's kind to stop it: the item is leased and was begun (BeginIn). The Station
+// keeps the item, so it can clean up, send what it has and report the end with FinishIn; it hears of the stop when it next renews its lease
+// (Limits.RenewEvery). From now on the item's read credentials are refused. It reports false, and changes nothing, when no Station works on
+// the item: one that waits, or that was claimed and not begun, is ended with CancelIn, which is also how a module ends an item whose
+// Station does not answer the stop. A second StopIn reports true and changes nothing. An item of another kind or another Organization is
+// ErrNotFound. It records no entry.
+func (x *Units) StopIn(ctx context.Context, u *work.Unit, item uuid.UUID) (bool, error) {
+	if err := x.ready(); err != nil {
+		return false, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	return x.q.stop(ctx, k.Tx, k.Scope, item, x.owned(u))
+}
+
 // StateIn reads an item of the module's kind. An item of another kind or another Organization is ErrNotFound.
 func (x *Units) StateIn(ctx context.Context, u *work.Unit, item uuid.UUID) (State, error) {
 	if err := x.ready(); err != nil {

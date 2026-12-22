@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -52,6 +53,8 @@ type gitCensus struct {
 	log    *slog.Logger
 	// grace is how long a record must have stood before the check looks for its directory; zero is censusGrace.
 	grace time.Duration
+	// pacer gives the beat on which the search for leftovers looks again at what it found; nil is the machine's clock.
+	pacer wait.Pacer
 	// repoPage is how many repositories one transaction reads; zero is censusRepoPage (the tests make it small).
 	repoPage int32
 }

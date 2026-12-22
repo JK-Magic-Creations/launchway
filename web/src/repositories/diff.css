@@ -16,9 +16,23 @@
   margin-block-end: 0;
 }
 
+/* The head of a file stays in sight while its difference scrolls under it. */
 .diff-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r1) var(--r1) 0 0;
   background: var(--sheet-2);
+}
+
+/* One line, its words centred on it, with the button that opens and closes it at the right end. */
+.diff-head .toolbar {
+  align-items: center;
+}
+
+.diff-head .toolbar > .button {
+  margin-inline-start: auto;
 }
 
 .diff-head h3 {
@@ -71,4 +85,12 @@
 .diff td.diff-none {
   color: var(--ink-2);
   background: var(--sheet-2);
+}
+
+.lines-added {
+  color: var(--ok-ink);
+}
+
+.lines-removed {
+  color: var(--bad-ink);
 }

@@ -23,7 +23,7 @@ The tables list the exported identifiers of `kernel/module` (in `kernel/module/m
 | `ErrStart` | error | A module that did not start, or bound what it did not declare |
 | `JobKind` | struct | A declared kind of job: `Kind`, `Explain`, `Long` |
 | `Jobs` | struct | The enqueuer `Kit.Jobs` returns: `EnqueueFor(ctx, u, kind, payload, opts...)`, for the kinds the manifest declares only |
-| `Kit` | struct | What a module's `Start` binds through: `API`, `Job`, `JobLong`, `Jobs` (enqueue the jobs of the module's declared kinds in its unit of work), `Blobs` (the objects Stations write for its items and the reading of its stored objects), `Health`, `Clock`, `Logger` |
+| `Kit` | struct | What a module's `Start` binds through: `API`, `Job`, `JobLong`, `Jobs` (enqueue the jobs of the module's declared kinds in its unit of work), `Migrated(ctx, u, name)` (whether the database has had the module's own migration of that name), `Blobs` (the objects Stations write for its items and the reading of its stored objects), `Health`, `Clock`, `Logger` |
 | `Load` | function | `Load(mods ...Module) (*Set, error)`: checks the manifests and fixes the order |
 | `Manifest` | struct | `Name`, `Explain`, `Needs`, `Migrations`, `Contract`, `Records`, `Jobs`, `Blobs`, `Settings`, `Bookkeeping`, `Participant`, `Health` |
 | `NewBlobs` | function | `NewBlobs(units, written) *Blobs`: the server makes it once, for `Deps.Blobs` |
@@ -56,6 +56,7 @@ The tables list the exported identifiers of `kernel/module` (in `kernel/module/m
 | `Kernel` | struct | The unit's scope and raw transaction, for kernel parts |
 | `KernelOf` | function | `KernelOf(ctx, *Unit) (context.Context, Kernel, error)`: the `Kernel` of a unit, for kernel parts only (rule `unit-kernel`) |
 | `KernelBookkeeping` | function | The kernel's own bookkeeping tables |
+| `Migrated` | function | `Migrated(ctx, *Unit, source, name) (bool, error)`: whether the ledger of migrations holds one, read in the unit; a module asks through `Kit.Migrated` |
 | `NewChecker` | function | `NewChecker(ctx, tx, kept) (*Checker, error)` |
 | `NewRef` | function | The name of a job of the long form (rule `work-mint`) |
 | `Participant` | interface | `Refuse(ctx, *Unit) error`, `Erase(ctx, *Erasure) (bool, error)` |

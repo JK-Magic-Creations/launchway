@@ -41,3 +41,8 @@ func AppendOnlyTables() []string {
 	}
 	return out
 }
+
+// Migrated says whether the ledger of migrations holds the migration of the source with the name (without its number), read in tx.
+func Migrated(ctx context.Context, tx Tx, source, name string) (bool, error) {
+	return data.MigratedIn(ctx, tx, source, name)
+}

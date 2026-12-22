@@ -370,7 +370,7 @@ func (s *Service) ClaimInForTest(ctx context.Context, tx tenancy.Tx, scope tenan
 	return s.claimIn(ctx, tx, scope, p, want)
 }
 
-func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (time.Time, error) {
+func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (stations.Renewal, error) {
 	return s.renewIn(ctx, tx, scope, p, item, fence)
 }
 
@@ -861,3 +861,6 @@ func (s *Service) StartSessionForTest(ctx context.Context, person, org, member u
 	})
 	return token, err
 }
+
+// NotACopyForTest is what a question inside a unit that only reads makes of the answer of the database it is on.
+func NotACopyForTest(follows bool, err error) error { return notACopy(follows, err) }

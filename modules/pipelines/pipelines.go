@@ -55,6 +55,9 @@ func (Module) Manifest() module.Manifest {
 			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
 			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
+			{Kind: JobDeadline, Explain: "Cancels a Flight that has not ended at its deadline, with every step that has not ended: the Flight ends canceled with the cause deadline."},
+			{Kind: JobReplace, Explain: "Cancels the Flights that older pushes to a branch started, once a newer push has one and the pipeline's file says that it replaces them."},
+			{Kind: JobSilent, Explain: "Ends the steps of a canceled Flight whose Stations did not say within two minutes that they stopped them: each ends canceled with the cause station_silent, and the Flight with them."},
 			{Kind: JobPurge, Explain: "Removes a pipeline that is being purged a page at a time: lets go of the stored logs and artifacts of a page of its attempts, removes them and then their Flight, and queues itself until nothing is left."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
@@ -80,13 +83,13 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if units := kit.Stations(); units != nil {
 		records.WithPools(units)
 	}
-	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs()).WithLogger(kit.Logger())
-	if m.store != nil {
-		flights.blobs = m.store
-	}
 	var queue jobEnqueuer // a nil interface, not a nil queue in one: a server without a queue removes a pipeline in one unit (see startPurge)
 	if q := kit.Jobs(); q != nil {
 		queue = q
+	}
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit)
+	if m.store != nil {
+		flights.blobs = m.store
 	}
 	if kit.Blobs() != nil && queue == nil {
 		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
@@ -103,6 +106,9 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
 		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
+		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
+		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
+		kit.Job(JobSilent, h.Silent, jobs.KindOptions{}),
 		kit.Job(JobPurge, records.PurgeJob, jobs.KindOptions{}),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
@@ -119,6 +125,9 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesRestorePipeline", h.restorePipeline),
 		api.HandleOrg(r, "pipelinesPurgePipeline", h.purgePipeline),
 		api.HandleOrg(r, operationStartFlight, h.startFlight),
+		api.HandleOrg(r, "pipelinesCancelFlight", h.cancelFlight),
+		api.HandleOrg(r, "pipelinesPlanRerun", h.planRerun),
+		api.HandleOrg(r, "pipelinesRerunFlight", h.rerunFlight),
 		api.HandleOrg(r, "pipelinesSetSecretRefs", h.setSecretRefs),
 		api.HandleOrg(r, "pipelinesSetCredential", h.setCredential),
 		api.HandleOrg(r, "pipelinesCreateSecretGrant", h.createSecretGrant),

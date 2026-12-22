@@ -112,6 +112,7 @@ function Theirs({
   mine,
   busy,
   takeWords,
+  keepWords,
   onKeep,
   onTake,
 }: {
@@ -124,6 +125,8 @@ function Theirs({
   readonly mine: string;
   readonly busy: boolean;
   readonly takeWords: string;
+  /** What keeping one's own change is called; not offered when there is nothing left to apply it to. */
+  readonly keepWords: string | null;
   readonly onKeep: () => void;
   readonly onTake: () => void;
 }) {
@@ -143,14 +146,18 @@ function Theirs({
             See theirs
           </Button>
         )}
-        <Button onClick={onKeep} busy={busy}>
-          Keep mine
-        </Button>
+        {keepWords === null ? null : (
+          <Button onClick={onKeep} busy={busy}>
+            {keepWords}
+          </Button>
+        )}
         <Button kind="quiet" onClick={onTake}>
           {takeWords}
         </Button>
       </div>
-      <p className="muted">Keep mine puts your text in a new commit over theirs. Theirs stays in the history.</p>
+      {keepWords === null ? null : (
+        <p className="muted">{keepWords} puts your change in a new commit over theirs. Theirs stays in the history.</p>
+      )}
       {seeing && theirs !== null ? (
         <Stack gap="tight">
           <Difference label="What they changed" from={read} to={theirs.content} />
@@ -189,13 +196,23 @@ type Asked = {
   readonly path: string;
   readonly text: string;
   readonly version?: Version | undefined;
+  /** The commit removes the file instead of writing text to it. */
+  readonly remove?: boolean;
   readonly onMade: (c: Committed, text: string) => void;
 };
+
+/** The change one commit makes to the file: its removal, its new text over the version read, or the adding of it. */
+function editOf(path: string, text: string, blob: string | undefined, remove: boolean): NewCommit["changes"][number] {
+  if (blob === undefined) {
+    return { action: "add", path, text };
+  }
+  return remove ? { action: "delete", path, blob } : { action: "update", path, text, blob };
+}
 
 /** useCommit sends the commit of one file. A file changed since it was read is never written over unasked: the branch is looked at
  * first when the commit is to start a new branch (which the server would make from the old version without a word), and the server
  * answers a conflict for a commit on the branch itself. */
-function useCommit({ saving, branch, target, path, text, version, onMade }: Asked) {
+function useCommit({ saving, branch, target, path, text, version, remove = false, onMade }: Asked) {
   const [state, setState] = useState<State>({ at: "asking" });
   const [busy, setBusy] = useState(false);
   /** Says what a refused commit was refused for. A file that is there when it was to be added is refused as a rule, not as a
@@ -230,10 +247,7 @@ function useCommit({ saving, branch, target, path, text, version, onMade }: Aske
         return;
       }
       const base = over.base ?? (await saving.head(branch));
-      const edit =
-        over.blob === undefined
-          ? { action: "add" as const, path, text }
-          : { action: "update" as const, path, text, blob: over.blob };
+      const edit = editOf(path, text, over.blob, remove);
       const at = Date.now();
       const made = await saving.commit({
         ...destination(choices, branch, target),
@@ -293,6 +307,7 @@ export function CommitPanel({
           mine={asked.text}
           busy={sending}
           takeWords={takeWords}
+          keepWords={asked.remove === true ? (state.theirs === null ? null : "Delete it anyway") : "Keep mine"}
           onKeep={() => void commit.send(choices, state.theirs)}
           onTake={onTake}
         />
