@@ -82,7 +82,8 @@ type Config struct {
 
 // People is what the identity part does for this one: issue the first Owner's invitation; queue, in the transaction of a step, the
 // entry the Organization's ledger receives, and deliver it; tell every server, in the transaction of the step, that a deletion
-// began; and name the Owners. *access.Service is it.
+// began; name the Owners; and hold the operator and their session in the transaction of a step, refusing one whose session has ended.
+// *access.Service is it.
 type People interface {
 	IssueFirstOwnerInvitation(ctx context.Context, org uuid.UUID) (access.Invitation, error)
 	CreateHostOwner(ctx context.Context, org uuid.UUID, reason string) (uuid.UUID, error)
@@ -90,6 +91,7 @@ type People interface {
 	DeliverNotices(ctx context.Context) error
 	OrganizationGoneIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID) error
 	Owners(ctx context.Context, org uuid.UUID) ([]uuid.UUID, error)
+	HoldOperator(ctx context.Context, tx tenancy.Tx) error
 }
 
 // Service is the part.
@@ -174,6 +176,9 @@ func (s *Service) make(ctx context.Context, by uuid.UUID, slug, name, key string
 		return tenancy.Organization{}, err
 	}
 	org, err := s.cell.Create(ctx, admin.CreateParams{Slug: slug, Key: key, By: by, Also: func(ctx context.Context, tx tenancy.Tx, org tenancy.Organization) error {
+		if err := s.access.HoldOperator(ctx, tx); err != nil {
+			return err
+		}
 		return s.access.Notify(ctx, tx, access.Notice{Org: org.ID(), Kind: KindCreated, Target: orgRef(org), Facts: map[string]any{"slug": org.Slug()}})
 	}})
 	if err != nil {
@@ -184,6 +189,10 @@ func (s *Service) make(ctx context.Context, by uuid.UUID, slug, name, key string
 		return tenancy.Organization{}, err
 	}
 	if err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		// Asked here too: a create that is tried again finds the row it made and comes to this step first.
+		if herr := s.access.HoldOperator(ctx, tx); herr != nil {
+			return herr
+		}
 		return s.profiles.SetName(ctx, tx, scope, name)
 	}); err != nil {
 		return tenancy.Organization{}, err
@@ -225,6 +234,9 @@ func (s *Service) step(ctx context.Context, id uuid.UUID, reason string, kind en
 		return tenancy.Organization{}, ErrReason
 	}
 	org, err := change(ctx, id, func(ctx context.Context, tx tenancy.Tx, org tenancy.Organization) error {
+		if err := s.access.HoldOperator(ctx, tx); err != nil {
+			return err
+		}
 		return s.access.Notify(ctx, tx, access.Notice{Org: org.ID(), Kind: kind, Target: orgRef(org), Facts: map[string]any{"reason": reason}})
 	})
 	if err != nil {
@@ -253,6 +265,9 @@ func orgRef(org tenancy.Organization) entry.Ref { return entry.Ref{Kind: "organi
 // and the installation's trail keeps the step.
 func (s *Service) BeginDeletion(ctx context.Context, id uuid.UUID) (tenancy.Organization, error) {
 	return s.cell.BeginDeletionAlso(ctx, id, func(ctx context.Context, tx tenancy.Tx, org tenancy.Organization) error {
+		if err := s.access.HoldOperator(ctx, tx); err != nil {
+			return err
+		}
 		return s.access.OrganizationGoneIn(ctx, tx, org.ID())
 	})
 }

@@ -31,6 +31,9 @@ x-launchway-classes:
   ceremony:
     max-body-bytes: 65536
     timeout-ms: 10000
+  ending:
+    max-body-bytes: 65536
+    timeout-ms: 15000
   mcp:
     max-body-bytes: 1048576
     timeout-ms: 60000

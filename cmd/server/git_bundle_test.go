@@ -390,3 +390,11 @@ git_manifest_epoch "$2"; git_manifest_repos "$2"; git_manifest_files "$2"; git_c
 		t.Errorf("the scripts read %q, want %q", out, want)
 	}
 }
+
+// Each commit being put together holds a connection of the database while Git works, so all of them together are fewer than half of the
+// connections a server has.
+func TestTheCommitsMadeAtOnceLeaveMostConnectionsToOthers(t *testing.T) {
+	if role.WritesAtOnce*2 >= data.DefaultMaxConns {
+		t.Errorf("%d commits at once of %d connections", role.WritesAtOnce, data.DefaultMaxConns)
+	}
+}

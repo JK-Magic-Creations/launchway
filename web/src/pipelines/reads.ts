@@ -43,7 +43,12 @@ export function checkDefinition(organization: string, path: string, pipeline: st
     (
       await memberCall(
         "pipelinesValidateDefinition",
-        { path: { organization }, headers: csrf, body: { definition, path, pipeline } },
+        // The server refuses a key on a check, which keeps nothing.
+        {
+          path: { organization },
+          headers: { ...csrf, "Idempotency-Key": "" },
+          body: { definition, path, pipeline },
+        },
         signal,
       )
     ).data;

@@ -133,7 +133,7 @@ func calls3() []call.Call[gitdb.Queries] {
 		{Name: "RestoreRepository", Run: runRestoreRepository},
 		{Name: "SearchLive", Run: runSearchLive},
 		{Name: "ServerByID", Run: runServerByID},
-		{Name: "SetDefaultPush", Run: runSetDefaultPush, Unsupported: []string{"gitdb.SetDefaultPushParams"}},
+		{Name: "SetDefaultPush", Run: runSetDefaultPush},
 		{Name: "SetPullMergeBase", Run: runSetPullMergeBase},
 		{Name: "SetPullRequestState", Run: runSetPullRequestState},
 		{Name: "SetPullRequestTips", Run: runSetPullRequestTips},
@@ -1219,7 +1219,7 @@ func runServerByID(ctx context.Context, qr *gitdb.Queries, v call.Values, tune c
 
 func runSetDefaultPush(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	var a1 gitdb.SetDefaultPushParams
+	a1 := makegitdbSetDefaultPushParams(v)
 	call.Tune(tune, "SetDefaultPush", &a1)
 	collectgitdbSetDefaultPushParams(&out.Given, a1)
 	r0, err := qr.SetDefaultPush(ctx, a1)
@@ -2858,6 +2858,15 @@ func makegitdbServerByIDParams(v call.Values) gitdb.ServerByIDParams {
 func collectgitdbServerByIDParams(dst *[]string, v gitdb.ServerByIDParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makegitdbSetDefaultPushParams(v call.Values) gitdb.SetDefaultPushParams {
+	var out gitdb.SetDefaultPushParams
+	out.DefaultPushOpenedAt = call.Ptr(*new(time.Time))
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.Version = int64(100)
+	return out
 }
 
 func collectgitdbSetDefaultPushParams(dst *[]string, v gitdb.SetDefaultPushParams) {
