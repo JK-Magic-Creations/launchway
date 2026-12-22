@@ -63,7 +63,10 @@ check_set_files "$set_dir" || die "the set's files do not match its checksums, o
 [ "$(json_get "$set_dir/manifest.json" complete)" = true ] || [ -n "$accept_incomplete" ] ||
 	die "this set says it is incomplete; restore another, or say --accept-incomplete" 2
 
-# Everything that would refuse the restore is looked at before anything is written.
+# Everything that would refuse the restore is looked at before anything is written, in the database that is then written: it is named
+# once, from the connection itself, because libpq may take it from a service file or from the login's name.
+db=$(sql 'select current_database()') || die "the target database could not be asked its name" 2
+export PGDATABASE="$db"
 tables=$(sql "select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_toast%'")
 [ "$tables" = 0 ] || die "the target database is not empty ($tables tables): a restore goes into an empty database" 2
 others=$(sql "select count(*) from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and backend_type = 'client backend'")
@@ -112,7 +115,7 @@ done
 say "restoring the database from $(basename "$set_dir")"
 {
 	decrypt "$set_dir/db.dump.enc" || echo "$?" > "$decrc"
-} | pg_restore --single-transaction --exit-on-error --no-password --dbname="${PGDATABASE:-postgres}" || die "pg_restore failed" 1
+} | pg_restore --single-transaction --exit-on-error --no-password --dbname="$db" || die "pg_restore failed" 1
 [ ! -s "$decrc" ] || die "the dump could not be decrypted" 1
 
 # What a dump does not carry: the database's own rights and the settings of each login in it. The server prints them; the parts of its
@@ -122,7 +125,7 @@ set -- -owner-login "$RESTORE_OWNER_LOGIN" -app-login "$RESTORE_APP_LOGIN" -read
 [ -z "${RESTORE_BACKUP_LOGIN:-}" ] || set -- "$@" -backup-login "$RESTORE_BACKUP_LOGIN"
 "$server_bin" database-script "$@" > "$scratch/settings.sql" || die "the server could not print the database's settings" 1
 awk '/^-- [a-z]+\.sql$/ { keep = ($2 != "database.sql") } keep' "$scratch/settings.sql" |
-	psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --no-password --dbname="${PGDATABASE:-postgres}" > /dev/null || die "the database's settings could not be applied" 1
+	psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --no-password --dbname="$db" > /dev/null || die "the database's settings could not be applied" 1
 
 if [ -n "$blobs_to" ]; then
 	# The server reads its blobs as their owner and its group, so they are made as the store makes them.

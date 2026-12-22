@@ -228,6 +228,8 @@ check "the weekly copy is made on the weekly day" sh_in "$as_job BACKUP_WEEKLY_D
 check "the drill still passes after all of it" sh_in 'sh /opt/backup/restore-drill.sh'
 check "a backup with a keep count of zero keeps its own new set" sh_in "$as_job BACKUP_KEEP_DAILY=0 sh /opt/backup/backup.sh && test \$(ls -1 /backup/daily | wc -l) = 1"
 
+. "$root/scripts/backup/test-guards.sh"
+
 # A big store is listed and compared once, not name by name.
 sh_in "mkdir -p /blobs/objects/many && cd /blobs/objects/many && i=0 && while [ \$i -lt 20000 ]; do printf x > o\$i; i=\$((i + 1)); done"
 check "the first backup of a store of twenty thousand objects succeeds" backup
