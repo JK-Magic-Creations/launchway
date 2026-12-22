@@ -13,6 +13,8 @@ import (
 
 // ApprovalRuleBody is what a rule of refs asks of an approval of a pull request into a branch it covers.
 type ApprovalRuleBody struct {
+	// Required is how many approvals that count a merge needs, 0 for none.
+	Required int `json:"required"`
 	// FreshOnly: an approval counts only for the commit it was given for, so the next push takes it away.
 	FreshOnly bool `json:"fresh_only"`
 	// NotByAuthor: the approval of the one who opened the pull request does not count, nor of the person an agent opened it for.
@@ -22,7 +24,7 @@ type ApprovalRuleBody struct {
 }
 
 func approvalRuleBody(r pulls.ReviewRule) ApprovalRuleBody {
-	return ApprovalRuleBody{FreshOnly: r.FreshOnly, NotByAuthor: r.NotByAuthor, NotByPusher: r.NotByPusher}
+	return ApprovalRuleBody{Required: r.Required, FreshOnly: r.FreshOnly, NotByAuthor: r.NotByAuthor, NotByPusher: r.NotByPusher}
 }
 
 // RefRuleBody is a rule of refs as the API shows it.
@@ -144,7 +146,7 @@ func ruleSettingsOf(in RefRuleSettingsBody) (RefRuleSettings, error) {
 	}
 	var approvals pulls.ReviewRule
 	if a := in.Approvals; a != nil {
-		approvals = pulls.ReviewRule{FreshOnly: a.FreshOnly, NotByAuthor: a.NotByAuthor, NotByPusher: a.NotByPusher}
+		approvals = pulls.ReviewRule{Required: a.Required, FreshOnly: a.FreshOnly, NotByAuthor: a.NotByAuthor, NotByPusher: a.NotByPusher}
 	}
 	return RefRuleSettings{Approvals: approvals, Pattern: in.Pattern, AllowDelete: *in.AllowDelete, AllowForce: *in.AllowForce, AllowDirect: *in.AllowDirect, AllowCreate: *in.AllowCreate,
 		Creators: creators, Bypass: bypass, BypassReason: *in.BypassReason, RequireLinearHistory: in.RequireLinearHistory, RequireSignedCommits: in.RequireSignedCommits}, nil

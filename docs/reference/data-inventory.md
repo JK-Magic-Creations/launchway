@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-137 tables and 1354 columns.
+141 tables and 1428 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 21 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1300 |
+| operational | 1374 |
 | public | 6 |
 
 ## Tables
@@ -322,6 +322,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.commit_intents` | `is_pull_asked` | operational | clear | - | - | a pull request was asked for with the commit |
 | `git.commit_intents` | `created_at` | operational | clear | - | - | - |
 | `git.commit_intents` | `recorded_at` | operational | clear | - | - | when the commit was recorded, empty until then |
+| `git.commit_intents` | `pull_request_id` | operational | clear | - | - | the pull request the commit merges, empty for a commit of files |
+| `git.commit_intents` | `merge_method` | operational | clear | - | - | merge, squash or rebase |
+| `git.commit_intents` | `merge_head` | operational | clear | - | - | the commit of the source that is merged |
+| `git.commit_intents` | `drop_branch` | operational | clear | - | - | the source branch when the same move removes it, empty when it stays |
 | `git.pull_comments` | `org_id` | operational | clear | - | - | - |
 | `git.pull_comments` | `id` | operational | clear | - | - | - |
 | `git.pull_comments` | `repository_id` | operational | clear | - | - | - |
@@ -382,6 +386,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_reviews` | `seq` | operational | clear | - | - | the number of the review in its pull request, which orders what a reviewer said |
 | `git.pull_reviews` | `revision` | operational | clear | - | - | the revision that was reviewed |
 | `git.pull_reviews` | `head` | operational | clear | - | - | the commit that was reviewed, an approval is bound to it |
+| `git.pull_reviews` | `target_branch` | operational | clear | - | - | the branch the change was to go to when it was reviewed, whose rules the reviewer had before them |
 | `git.pull_reviews` | `verdict` | operational | clear | - | - | - |
 | `git.pull_reviews` | `body_sealed` | secret | sealed | what the reviewer wrote | `row-lifetime` | Markdown, sealed under the Organization key with the row id as the row |
 | `git.pull_reviews` | `actor_kind` | operational | clear | - | - | the kind of actor that gave it, so a review of an agent is marked (GIT-30) |
@@ -481,6 +486,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.ref_rules` | `created_at` | operational | clear | - | - | - |
 | `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted |
 | `git.ref_rules` | `approval_asks` | operational | clear | - | - | fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing |
+| `git.ref_rules` | `required_approvals` | operational | clear | - | - | how many approvals that count a pull request into a branch of the rule needs, empty for none |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |

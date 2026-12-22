@@ -42,6 +42,8 @@ import (
 // (PrepareWrite), gives it to Git as a push (PublishWrite), and says whether a branch holds a commit (Holds).
 type Writer interface {
 	PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.Write) (gitview.Prepared, error)
+	// PrepareMerge puts the commits of a merge together, as PrepareWrite does one of files.
+	PrepareMerge(ctx context.Context, c gitview.Caller, m gitview.Merge) (gitview.Prepared, error)
 	PublishWrite(ctx context.Context, c gitview.Caller, p gitview.Prepared) (gitview.Published, error)
 	Holds(ctx context.Context, c gitview.Caller, branch, commit string) (bool, error)
 }
@@ -61,7 +63,8 @@ const (
 
 	// commitSettleAfter is when the job first looks: after the longest a request may take to give the commit to Git (a minute for its class),
 	// for Git to end it (half a minute) and for the second unit (api.LaterUnitTime), so a request that is going well is never overtaken.
-	commitSettleAfter = 2 * time.Minute
+	commitSettleAfter   = commitSettleSeconds * time.Second
+	commitSettleSeconds = 120
 
 	commitTitleBound = 256
 	commitBodyBound  = 65536
@@ -156,7 +159,7 @@ func (h *Hosting) commitWanted(ctx context.Context, call *api.OrgCall, b Browser
 		return wanted{}, api.NewError("unprocessable", sentence(err))
 	}
 	if namesBehalf(in.Body) {
-		return wanted{}, api.NewError("unprocessable", "The last paragraph of the message holds a line that begins with On-behalf-of. The server writes that line, for an agent that acts for a member, so nobody else may. Take it out or put it in an earlier paragraph.")
+		return wanted{}, behalfRefused()
 	}
 	message, err := commitMessage(in.Title, in.Body)
 	if err != nil {
@@ -208,6 +211,10 @@ func (h *Hosting) pullWanted(ctx context.Context, call *api.OrgCall, b Browser, 
 
 // trailerBehalf is the line of a commit's message that the server alone writes: the member an agent acts for.
 const trailerBehalf = "On-behalf-of"
+
+func behalfRefused() error {
+	return api.NewError("unprocessable", "The last paragraph of the message holds a line that begins with On-behalf-of. The server writes that line, for an agent that acts for a member, so nobody else may. Take it out or put it in an earlier paragraph.")
+}
 
 // namesBehalf says whether the last paragraph of a message, which is where Git reads such lines, holds one of the server's own.
 func namesBehalf(body string) bool {
@@ -316,7 +323,7 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	if err != nil {
 		return CommitMadeBody{}, err
 	}
-	if err = m.intend(ctx, u, plan.Bypassed[branchRefPrefix+m.branch]); err != nil {
+	if err = m.intend(ctx, u, plan.Bypassed[branchRefPrefix+m.branch], mergeOf{}); err != nil {
 		return CommitMadeBody{}, err
 	}
 	if m.floor, err = pushFloor(ctx, u); err != nil {
@@ -378,8 +385,15 @@ func refusedCommit(ctx context.Context, call *api.OrgCall, refused *api.RefusedP
 	return nil
 }
 
+// mergeOf is what the intent of a merge says besides: its pull request, how it is merged, and the branch that goes with it.
+type mergeOf struct {
+	pull         *uuid.UUID
+	method, head *string
+	drop         *string
+}
+
 // intend writes the intent of the commit and queues the job that settles it.
-func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.RefBypass) error {
+func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.RefBypass, merge mergeOf) error {
 	by := u.Actor()
 	m.id = pushOf(m.repo.ID, u.Call().Request)
 	if bypassed == nil {
@@ -392,11 +406,12 @@ func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.Re
 	err = gitdb.New(u.Tx()).InsertCommitIntent(ctx, gitdb.InsertCommitIntentParams{
 		OrgID: u.Organization(), ID: m.id, RepositoryID: m.repo.ID, Branch: m.branch, OldCommit: m.prepared.Old, NewCommit: m.prepared.Commit, Way: by.Via,
 		ActorKind: string(by.Kind), Actor: by.Ref, Bypassed: rules, IsPullAsked: m.pull != nil, CreatedAt: u.Now(),
+		PullRequestID: merge.pull, MergeMethod: merge.method, MergeHead: merge.head, DropBranch: merge.drop,
 	})
 	if err != nil {
 		return err
 	}
-	return m.h.enqueueCommitSettle(ctx, u, commitTask{Intent: m.id.String(), Repository: m.repo.ID.String(), Branch: m.branch, Commit: m.prepared.Commit, FirstAt: u.Now()})
+	return m.h.enqueueCommitSettle(ctx, u, commitTask{Intent: m.id.String(), Repository: m.repo.ID.String(), Branch: m.branch, Commit: m.prepared.Commit, IsMerge: merge.pull != nil, FirstAt: u.Now()})
 }
 
 // ask asks what the caller may do now, with no transaction open: the right to push, the right to open the pull request that was asked for, and
@@ -421,12 +436,17 @@ func (m *madeCommit) ask(ctx context.Context) error {
 			return mayNotOpen()
 		}
 	}
+	m.askRuns(ctx)
+	return nil
+}
+
+// askRuns asks what a push asks after for the pipelines it starts.
+func (m *madeCommit) askRuns(ctx context.Context) {
 	m.held = []string{}
 	ok, err := m.h.holds(ctx, m.who, m.org, permissionRunPipelines)
 	if m.heldUnknown = err != nil; ok && err == nil {
 		m.held = []string{permissionRunPipelines}
 	}
-	return nil
 }
 
 // stillMay says whether the caller may still have the commit made, and keeps the refusal when not.
@@ -492,16 +512,7 @@ func (m *madeCommit) compare(ctx context.Context) {
 func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error) {
 	u := call.Unit
 	if m.refused != nil {
-		if err := m.h.dropIntent(ctx, u, m.id); err != nil {
-			return nil, err
-		}
-		if m.refusal != nil {
-			if err := u.Record(ctx, *m.refusal); err != nil {
-				return nil, err
-			}
-		}
-		api.KeepAndRefuse(call, m.refused)
-		return CommitMadeBody{}, nil
+		return CommitMadeBody{}, m.letGo(ctx, call)
 	}
 	ready, err := m.readyPull(ctx, u)
 	if err != nil {
@@ -529,6 +540,20 @@ func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error)
 	call.SetETag("")
 	call.SetLocation("/v1/organizations/" + u.Slug() + "/git/repositories/" + m.repo.Name + "/commits/" + m.prepared.Commit)
 	return out, nil
+}
+
+// letGo ends a commit that was refused after its intent was written: the intent goes, the refusal is put on the trail, and then it is answered.
+func (m *madeCommit) letGo(ctx context.Context, call *api.OrgCall) error {
+	if err := m.h.dropIntent(ctx, call.Unit, m.id); err != nil {
+		return err
+	}
+	if m.refusal != nil {
+		if err := call.Unit.Record(ctx, *m.refusal); err != nil {
+			return err
+		}
+	}
+	api.KeepAndRefuse(call, m.refused)
+	return nil
 }
 
 // settle ends the intent of the request and records its commit; the commit another request made at the same time is that one's to record.
@@ -720,9 +745,20 @@ func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCo
 		facts["by_kind"], facts["by"], facts["pull_not_opened"] = in.ActorKind, in.Actor, in.IsPullAsked
 	}
 	by := pusher{kind: in.ActorKind, id: in.Actor, push: in.ID, facts: facts}
-	return h.recordPush(ctx, u, in.RepositoryID, map[string]api.RefUpdate{branchRefPrefix + in.Branch: {
+	moves := map[string]api.RefUpdate{branchRefPrefix + in.Branch: {
 		Old: in.OldCommit, New: in.NewCommit, Changed: done.Changed, ChangedKnown: done.ChangedKnown, Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: bypassed,
-	}}, by)
+	}}
+	if in.PullRequestID != nil {
+		// The merge is recorded before its push is told of, so that the pull request does not follow the push that merged it.
+		if err := recordMerge(ctx, u, in, done.settled); err != nil {
+			return err
+		}
+		if in.DropBranch != nil {
+			head := valueOf(in.MergeHead)
+			moves[branchRefPrefix+*in.DropBranch] = api.RefUpdate{Old: head, New: strings.Repeat("0", len(head)), Held: done.held, HeldUnknown: done.heldUnknown}
+		}
+	}
+	return h.recordPush(ctx, u, in.RepositoryID, moves, by)
 }
 
 // commitTask names a commit whose record is to be looked after. FirstAt is when the first job of the tries was queued.
@@ -731,6 +767,7 @@ type commitTask struct {
 	Repository string    `json:"repository"`
 	Branch     string    `json:"branch"`
 	Commit     string    `json:"commit"`
+	IsMerge    bool      `json:"is_merge,omitempty"`
 	Retries    int32     `json:"retries"`
 	FirstAt    time.Time `json:"first_at"`
 }
@@ -780,6 +817,11 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 		return h.settleCommitLater(repository, id, t), nil
 	}
 	return func(ctx context.Context, u *work.Unit) error {
+		if t.IsMerge { // the order of the locks is the one of every unit: the pull lock, then the rows
+			if err := h.enterMerge(ctx, u, repository); err != nil {
+				return err
+			}
+		}
 		if done, err := h.settled(ctx, u, id, t); done || err != nil {
 			return err
 		}

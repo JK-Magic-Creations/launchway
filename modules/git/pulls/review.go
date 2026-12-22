@@ -90,8 +90,13 @@ type Change struct {
 	Pusher     Party
 }
 
+// MaxRequired is the most approvals a rule may ask for.
+const MaxRequired = 10
+
 // ReviewRule is what a repository asks of an approval.
 type ReviewRule struct {
+	// Required is how many approvals that count a merge needs, 0 for none.
+	Required int
 	// FreshOnly: an approval counts only for the commit it was given for, so it falls with the next push.
 	FreshOnly bool
 	// NotByAuthor: the one who opened the pull request does not approve it, nor the person for whom an agent opened it.
@@ -107,7 +112,7 @@ const (
 	askNotPusher = "not_by_pusher"
 )
 
-// Asks lists what the rule asks, by name; an empty list for nothing.
+// Asks lists what the rule asks of an approval, by name; an empty list for nothing.
 func (r ReviewRule) Asks() []string {
 	out := []string{}
 	for _, a := range []struct {
@@ -134,7 +139,7 @@ func RuleOf(asks []string) ReviewRule {
 
 // With is the strictest of two rules: what either asks, both do.
 func (r ReviewRule) With(o ReviewRule) ReviewRule {
-	return ReviewRule{FreshOnly: r.FreshOnly || o.FreshOnly, NotByAuthor: r.NotByAuthor || o.NotByAuthor, NotByPusher: r.NotByPusher || o.NotByPusher}
+	return ReviewRule{Required: max(r.Required, o.Required), FreshOnly: r.FreshOnly || o.FreshOnly, NotByAuthor: r.NotByAuthor || o.NotByAuthor, NotByPusher: r.NotByPusher || o.NotByPusher}
 }
 
 // Why an approval does not count.

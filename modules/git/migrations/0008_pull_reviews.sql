@@ -55,7 +55,7 @@ CREATE TABLE git.pull_reviewers (
 -- and for one the build that runs while this file does makes: such a rule asks nothing of an approval.
 ALTER TABLE git.ref_rules ADD COLUMN approval_asks text[];
 
-COMMENT ON COLUMN git.ref_rules.approval_asks IS 'class=operational; note=fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, by_maintainer is whose does, empty asks nothing';
+COMMENT ON COLUMN git.ref_rules.approval_asks IS 'class=operational; note=fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing';
 
 SELECT kernel.wall('git.pull_reviews');
 SELECT kernel.wall('git.pull_reviewers');

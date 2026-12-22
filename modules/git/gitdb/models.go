@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
@@ -54,6 +55,14 @@ type GitCommitIntent struct {
 	CreatedAt time.Time
 	// class=operational; note=when the commit was recorded, empty until then
 	RecordedAt *time.Time
+	// class=operational; note=the pull request the commit merges, empty for a commit of files
+	PullRequestID *uuid.UUID
+	// class=operational; note=merge, squash or rebase
+	MergeMethod *string
+	// class=operational; note=the commit of the source that is merged
+	MergeHead *string
+	// class=operational; note=the source branch when the same move removes it, empty when it stays
+	DropBranch *string
 }
 
 // class=secret; about=the comments of the threads of a pull request
@@ -178,6 +187,8 @@ type GitPullReview struct {
 	Revision int32
 	// class=operational; note=the commit that was reviewed, an approval is bound to it
 	Head string
+	// class=operational; note=the branch the change was to go to when it was reviewed, whose rules the reviewer had before them
+	TargetBranch string
 	// class=operational
 	Verdict string
 	// class=secret; enc=sealed; purpose=what the reviewer wrote; retention=row-lifetime; note=Markdown, sealed under the Organization key with the row id as the row
@@ -420,6 +431,8 @@ type GitRefRule struct {
 	MadeBy uuid.UUID
 	// class=operational; note=fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing
 	ApprovalAsks []string
+	// class=operational; note=how many approvals that count a pull request into a branch of the rule needs, empty for none
+	RequiredApprovals pgtype.Int4
 }
 
 // class=operational; about=the repositories of an Organization that the platform hosts

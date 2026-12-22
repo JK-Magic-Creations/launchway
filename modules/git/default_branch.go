@@ -118,9 +118,9 @@ type heldRef struct{ kind, words string }
 
 // heldFrom says what of a push is refused for the default branch and for the refs that may use secrets, by ref. The deletion of the default
 // branch is refused to everybody; the rest to one who may not move the default branch. The switch that opens the default branch opens it
-// alone. It fails when who may, or which refs may use secrets, cannot be told, and a push that cannot be judged is refused. A deploy key and
+// alone, and an approval of a merge (serverMove) that merge alone. It fails when who may, or which refs may use secrets, cannot be told, and a push that cannot be judged is refused. A deploy key and
 // a credential of an item never hold the permission.
-func (h *Hosting) heldFrom(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (map[string]heldRef, error) {
+func (h *Hosting) heldFrom(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange, merge serverMove) (map[string]heldRef, error) {
 	hold, err := defaultHoldOf(ctx, u, repo)
 	if err != nil {
 		return nil, err
@@ -136,6 +136,8 @@ func (h *Hosting) heldFrom(ctx context.Context, u *work.Unit, repo uuid.UUID, ch
 		switch {
 		case kind == kindDefaultDeleted:
 			refused[c.Ref] = heldRef{kind, deletedRefusal}
+		case merge.agreed && c.Ref == merge.ref && kind != kindBesideDefault:
+			// The default branch, or a ref that may use secrets, moved by a merge that one who may move it approved for this very commit.
 		case kind == kindDefaultBranch && !hold.open:
 			needs[c.Ref] = heldRef{kind, defaultRefusal}
 		case kind == kindBesideDefault && !hold.open:

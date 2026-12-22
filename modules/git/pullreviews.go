@@ -270,7 +270,7 @@ func (h *Hosting) makeThreads(ctx context.Context, call *api.OrgCall, seen gitdb
 func insertReview(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, id uuid.UUID, v pulls.Verdict, sealed module.Sealed) (gitdb.GitPullReview, error) {
 	q, by := gitdb.New(u.Tx()), u.Actor()
 	made, err := q.InsertPullReview(ctx, gitdb.InsertPullReviewParams{OrgID: u.Organization(), ID: id, RepositoryID: row.RepositoryID, PullRequestID: row.ID,
-		Revision: row.RevisionCount, Head: row.Head, Verdict: string(v), BodySealed: sealed, ActorKind: string(by.Kind), Actor: by.Ref, OnBehalfOf: behalfOf(by), Now: u.Now()})
+		Revision: row.RevisionCount, Head: row.Head, TargetBranch: row.TargetBranch, Verdict: string(v), BodySealed: sealed, ActorKind: string(by.Kind), Actor: by.Ref, OnBehalfOf: behalfOf(by), Now: u.Now()})
 	if err != nil {
 		return made, err
 	}
@@ -517,59 +517,65 @@ func (h *Hosting) getReviewStanding(ctx context.Context, call *api.OrgCall, _ ap
 	return h.standing(ctx, call.Unit, repo, row)
 }
 
-// standing is what the reviewers of a pull request say now, held to the rules of its target branch. It fails when a rule or the right of a
-// reviewer cannot be read: an approval is never taken to count because the question could not be asked.
+// standing is what the reviewers of a pull request say now, and who is still asked.
 func (h *Hosting) standing(ctx context.Context, u *work.Unit, repo Repository, row gitdb.GitPullRequest) (ReviewStanding, error) {
-	rule, err := h.approvalRule(ctx, u, repo.ID, row.TargetBranch)
+	read, err := h.readReviews(ctx, u, repo.ID, row)
 	if err != nil {
 		return ReviewStanding{}, err
+	}
+	asked, err := gitdb.New(u.Tx()).ListPullReviewers(ctx, gitdb.ListPullReviewersParams{OrgID: u.Organization(), PullRequestID: row.ID, Cap: maxPullReviewers + 1})
+	if err != nil {
+		return ReviewStanding{}, err
+	}
+	out := ReviewStanding{Head: row.Head, Rule: approvalRuleBody(read.rule), Standing: []StandingBody{}, Asked: make([]AskedReviewBody, 0, len(asked))}
+	out.Approvals, out.ChangesRequested = read.counts()
+	for _, a := range asked {
+		out.Asked = append(out.Asked, AskedReviewBody{Reviewer: a.Reviewer.String(), AskedBy: a.AskedBy.String(), AskedAt: a.AskedAt.UTC()})
+	}
+	for _, s := range read.standing {
+		out.add(s, read.at[s.ID])
+	}
+	return out, nil
+}
+
+// readReviews reads what the reviewers of a pull request say now, held to the rules of its target branch. It fails when a rule or the right of a
+// reviewer cannot be read: an approval is never taken to count because the question could not be asked.
+func (h *Hosting) readReviews(ctx context.Context, u *work.Unit, repo uuid.UUID, row gitdb.GitPullRequest) (reviewsRead, error) {
+	rule, err := h.approvalRule(ctx, u, repo, row.TargetBranch)
+	if err != nil {
+		return reviewsRead{}, err
 	}
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	given, err := q.StandingPullReviews(ctx, gitdb.StandingPullReviewsParams{OrgID: org, PullRequestID: row.ID})
 	if err != nil {
-		return ReviewStanding{}, err
+		return reviewsRead{}, err
 	}
 	pusher, err := q.PullHeadPusher(ctx, gitdb.PullHeadPusherParams{OrgID: org, PullRequestID: row.ID, Head: row.Head})
 	if err != nil {
-		return ReviewStanding{}, err
+		return reviewsRead{}, err
 	}
-	asked, err := q.ListPullReviewers(ctx, gitdb.ListPullReviewersParams{OrgID: org, PullRequestID: row.ID, Cap: maxPullReviewers + 1})
-	if err != nil {
-		return ReviewStanding{}, err
+	out := reviewsRead{rule: rule, at: make(map[uuid.UUID]time.Time, len(given)), change: pulls.Change{Head: row.Head, Author: pulls.Party{Kind: row.AuthorActorKind, ID: row.AuthorPrincipal},
+		OnBehalfOf: row.AuthorOnBehalfOf, Pusher: pulls.Party{Kind: pusher.ActorKind, ID: pusher.Actor}}}
+	for _, g := range ofBranch(given, row.TargetBranch) {
+		out.given = append(out.given, pulls.Given{ID: g.ID, By: pulls.Party{Kind: g.ActorKind, ID: g.Actor}, Verdict: pulls.Verdict(g.Verdict), Head: g.Head, Seq: int64(g.Seq)})
+		out.at[g.ID] = g.CreatedAt.UTC()
 	}
-	out := ReviewStanding{Head: row.Head, Rule: approvalRuleBody(rule), Standing: []StandingBody{}, Asked: make([]AskedReviewBody, 0, len(asked))}
-	for _, a := range asked {
-		out.Asked = append(out.Asked, AskedReviewBody{Reviewer: a.Reviewer.String(), AskedBy: a.AskedBy.String(), AskedAt: a.AskedAt.UTC()})
-	}
-	list, at := make([]pulls.Given, 0, len(given)), make(map[uuid.UUID]time.Time, len(given))
-	for _, g := range given {
-		list = append(list, pulls.Given{ID: g.ID, By: pulls.Party{Kind: g.ActorKind, ID: g.Actor}, Verdict: pulls.Verdict(g.Verdict), Head: g.Head, Seq: int64(g.Seq)})
-		at[g.ID] = g.CreatedAt.UTC()
-	}
-	change := pulls.Change{Head: row.Head, Author: pulls.Party{Kind: row.AuthorActorKind, ID: row.AuthorPrincipal}, OnBehalfOf: row.AuthorOnBehalfOf,
-		Pusher: pulls.Party{Kind: pusher.ActorKind, ID: pusher.Actor}}
-	for _, s := range pulls.Stand(list, change, rule) {
+	for _, s := range pulls.Stand(out.given, out.change, rule) {
 		if s.Verdict == pulls.Approve && s.NotCounted == "" {
 			ok, aerr := h.reviewsStill(ctx, u, s.By.ID)
 			if aerr != nil {
-				return ReviewStanding{}, aerr
+				return reviewsRead{}, aerr
 			}
 			if !ok {
 				s.NotCounted = reviewerGone
 			}
 		}
-		out.add(s, at[s.ID])
+		out.standing = append(out.standing, s)
 	}
 	return out, nil
 }
 
 func (out *ReviewStanding) add(s pulls.Standing, at time.Time) {
-	switch {
-	case s.Verdict == pulls.RequestChanges:
-		out.ChangesRequested++
-	case s.NotCounted == "":
-		out.Approvals++
-	}
 	out.Standing = append(out.Standing, StandingBody{Review: s.ID.String(), Reviewer: s.By.ID.String(), ReviewerKind: s.By.Kind, Verdict: string(s.Verdict), Head: s.Head,
 		ForHead: s.ForHead, Counts: s.NotCounted == "", NotCounted: s.NotCounted, CreatedAt: at})
 }

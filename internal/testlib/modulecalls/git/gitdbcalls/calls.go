@@ -14,7 +14,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "AskPullReviewer", "BeginPurge", "ChargePullRevisions", "ClaimPendingPullRevisions", "CommentsOfPullThreads", "CommitIntentOf", "CountMirrors", "CountOpenPullThreads", "CountPullComment", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeferPullRevisions", "DeleteAlias", "DeleteCommitIntent", "DeleteMirror", "DeletePullComment", "DeleteRefRule", "DisableMirror", "DismissPullReview", "EditPullComment", "EraseAliases", "EraseCommitIntents", "ErasePullComments", "ErasePullCommentsOfRepository", "ErasePullRequests", "ErasePullRequestsOfRepository", "ErasePullReviews", "ErasePullReviewsOfRepository", "ErasePullRevisions", "ErasePullRevisionsOfRepository", "ErasePullThreads", "ErasePullThreadsOfRepository", "ErasePullViewed", "ErasePullViewedOfRepository", "ErasePushCounters", "EraseRepositories", "EraseServers", "FollowPushOnPulls", "GetCommitIntent", "GetPullComment", "GetPullRequest", "GetPullRequestByID", "GetPullReview", "GetPullRevision", "GetPullThread", "InsertCommitIntent", "InsertPendingPullRevisions", "InsertPullComment", "InsertPullRequest", "InsertPullReview", "InsertPullRevision", "InsertPullThread", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRequestsByAuthor", "ListPullRequestsByAuthorInState", "ListPullRequestsBySource", "ListPullRequestsBySourceInState", "ListPullRequestsByTarget", "ListPullRequestsByTargetInState", "ListPullRequestsInState", "ListPullReviewers", "ListPullReviews", "ListPullRevisions", "ListPullThreads", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockCommitMove", "LockLive", "LockMirror", "LockOrgRefRules", "LockPullRepository", "LockPullRequestByID", "LockPurging", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkCommitRecorded", "MarkMirrorDue", "MarkMirrorsDue", "MarkPullViewed", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPullRevisionDue", "NextPushOrder", "OpenPullBetween", "PlacePullThread", "PlatformRepositoriesBefore", "PullHeadPusher", "PullThreadsToPlace", "PullViewedBy", "PullsNameBranch", "PullsPastPushElsewhere", "PullsToFollow", "PurgeRepository", "PushFloor", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "ReleasePullRevisions", "RemovePullReviewer", "RenewUnreadPullRevisions", "RepositoryExists", "RepositoryStatesOf", "ResolvePullThread", "RestoreRepository", "SearchLive", "ServerByID", "SetDefaultPush", "SetPullMergeBase", "SetPullRequestState", "SetPullRequestTips", "SetPullsToBranchTip", "SettlePullRevision", "StampPullPushFloor", "StandingPullReviews", "SuggestedPullComments", "TakePullNumber", "TrashRepository", "UnmarkPullViewed", "UpdateMirror", "UpdatePullRequestText", "UpdateRefRule", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "AskPullReviewer", "BeginPurge", "ChargePullRevisions", "ClaimPendingPullRevisions", "CommentsOfPullThreads", "CommitIntentOf", "CountMirrors", "CountOpenPullThreads", "CountPullComment", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeferPullRevisions", "DeleteAlias", "DeleteCommitIntent", "DeleteMirror", "DeletePullComment", "DeleteRefRule", "DisableMirror", "DismissPullReview", "EditPullComment", "EraseAliases", "EraseCommitIntents", "ErasePullComments", "ErasePullCommentsOfRepository", "ErasePullRequests", "ErasePullRequestsOfRepository", "ErasePullReviews", "ErasePullReviewsOfRepository", "ErasePullRevisions", "ErasePullRevisionsOfRepository", "ErasePullThreads", "ErasePullThreadsOfRepository", "ErasePullViewed", "ErasePullViewedOfRepository", "ErasePushCounters", "EraseRepositories", "EraseServers", "FollowPushOnPulls", "GetCommitIntent", "GetPullComment", "GetPullRequest", "GetPullRequestByID", "GetPullReview", "GetPullRevision", "GetPullThread", "InsertCommitIntent", "InsertPendingPullRevisions", "InsertPullComment", "InsertPullRequest", "InsertPullReview", "InsertPullRevision", "InsertPullThread", "LandPullRequest", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRequestsByAuthor", "ListPullRequestsByAuthorInState", "ListPullRequestsBySource", "ListPullRequestsBySourceInState", "ListPullRequestsByTarget", "ListPullRequestsByTargetInState", "ListPullRequestsInState", "ListPullReviewers", "ListPullReviews", "ListPullRevisions", "ListPullThreads", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockCommitMove", "LockLive", "LockMirror", "LockOrgRefRules", "LockPullRepository", "LockPullRequestByID", "LockPurging", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkCommitRecorded", "MarkMirrorDue", "MarkMirrorsDue", "MarkPullViewed", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPullRevisionDue", "NextPushOrder", "OpenPullBetween", "OtherPullsOfBranch", "PlacePullThread", "PlatformRepositoriesBefore", "PullHeadPusher", "PullThreadsToPlace", "PullViewedBy", "PullsNameBranch", "PullsPastPushElsewhere", "PullsToFollow", "PurgeRepository", "PushFloor", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "ReleasePullRevisions", "RemovePullReviewer", "RenewUnreadPullRevisions", "RepositoryExists", "RepositoryStatesOf", "ResolvePullThread", "RestoreRepository", "SearchLive", "ServerByID", "SetDefaultPush", "SetPullMergeBase", "SetPullRequestState", "SetPullRequestTips", "SetPullsToBranchTip", "SettlePullRevision", "StampPullPushFloor", "StandingPullReviews", "SuggestedPullComments", "TakePullNumber", "TrashRepository", "UnmarkPullViewed", "UpdateMirror", "UpdatePullRequestText", "UpdateRefRule", "UpdateRepository"},
 		Calls: slices.Concat(calls1(), calls2(), calls3(), calls4()),
 	}
 }
@@ -87,6 +87,7 @@ func calls2() []call.Call[gitdb.Queries] {
 		{Name: "InsertPullReview", Run: runInsertPullReview},
 		{Name: "InsertPullRevision", Run: runInsertPullRevision},
 		{Name: "InsertPullThread", Run: runInsertPullThread},
+		{Name: "LandPullRequest", Run: runLandPullRequest},
 		{Name: "ListLive", Run: runListLive},
 		{Name: "ListMirrors", Run: runListMirrors},
 		{Name: "ListPullRequests", Run: runListPullRequests},
@@ -107,13 +108,13 @@ func calls2() []call.Call[gitdb.Queries] {
 		{Name: "LiveByAlias", Run: runLiveByAlias},
 		{Name: "LiveByID", Run: runLiveByID},
 		{Name: "LiveByKey", Run: runLiveByKey},
-		{Name: "LockCommitMove", Run: runLockCommitMove},
 	}
 }
 
 // calls3 lists queries 81 to 120 of the package, in the order of their names.
 func calls3() []call.Call[gitdb.Queries] {
 	return []call.Call[gitdb.Queries]{
+		{Name: "LockCommitMove", Run: runLockCommitMove},
 		{Name: "LockLive", Run: runLockLive},
 		{Name: "LockMirror", Run: runLockMirror},
 		{Name: "LockOrgRefRules", Run: runLockOrgRefRules},
@@ -140,6 +141,7 @@ func calls3() []call.Call[gitdb.Queries] {
 		{Name: "NextPullRevisionDue", Run: runNextPullRevisionDue},
 		{Name: "NextPushOrder", Run: runNextPushOrder},
 		{Name: "OpenPullBetween", Run: runOpenPullBetween},
+		{Name: "OtherPullsOfBranch", Run: runOtherPullsOfBranch},
 		{Name: "PlacePullThread", Run: runPlacePullThread},
 		{Name: "PlatformRepositoriesBefore", Run: runPlatformRepositoriesBefore},
 		{Name: "PullHeadPusher", Run: runPullHeadPusher},
@@ -152,14 +154,14 @@ func calls3() []call.Call[gitdb.Queries] {
 		{Name: "PushFloor", Run: runPushFloor},
 		{Name: "QueueMirror", Run: runQueueMirror},
 		{Name: "ReconcilePage", Run: runReconcilePage},
-		{Name: "RefRuleByID", Run: runRefRuleByID},
-		{Name: "RefRulesOf", Run: runRefRulesOf},
 	}
 }
 
-// calls4 lists queries 121 to 146 of the package, in the order of their names.
+// calls4 lists queries 121 to 148 of the package, in the order of their names.
 func calls4() []call.Call[gitdb.Queries] {
 	return []call.Call[gitdb.Queries]{
+		{Name: "RefRuleByID", Run: runRefRuleByID},
+		{Name: "RefRulesOf", Run: runRefRulesOf},
 		{Name: "ReleaseAlias", Run: runReleaseAlias},
 		{Name: "ReleasePullRevisions", Run: runReleasePullRevisions},
 		{Name: "RemovePullReviewer", Run: runRemovePullReviewer},
@@ -828,6 +830,17 @@ func runInsertPullThread(ctx context.Context, qr *gitdb.Queries, v call.Values, 
 	return out
 }
 
+func runLandPullRequest(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbLandPullRequestParams(v)
+	call.Tune(tune, "LandPullRequest", &a1)
+	collectgitdbLandPullRequestParams(&out.Given, a1)
+	r0, err := qr.LandPullRequest(ctx, a1)
+	out.Err = err
+	collectgitdbGitPullRequest(&out.Returned, r0)
+	return out
+}
+
 func runListLive(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makegitdbListLiveParams(v)
@@ -1334,6 +1347,17 @@ func runOpenPullBetween(ctx context.Context, qr *gitdb.Queries, v call.Values, t
 	call.Tune(tune, "OpenPullBetween", &a1)
 	collectgitdbOpenPullBetweenParams(&out.Given, a1)
 	r0, err := qr.OpenPullBetween(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = int64(r0), true
+	return out
+}
+
+func runOtherPullsOfBranch(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbOtherPullsOfBranchParams(v)
+	call.Tune(tune, "OtherPullsOfBranch", &a1)
+	collectgitdbOtherPullsOfBranchParams(&out.Given, a1)
+	r0, err := qr.OtherPullsOfBranch(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = int64(r0), true
 	return out
@@ -2072,6 +2096,7 @@ func makegitdbCreateRefRuleParams(v call.Values) gitdb.CreateRefRuleParams {
 	out.BypassReason = v.Text()
 	out.MadeBy = v.ID()
 	out.ApprovalAsks = v.Texts()
+	out.RequiredApprovals = int32(100)
 	return out
 }
 
@@ -2261,6 +2286,7 @@ func collectgitdbGitPullReview(dst *[]string, v gitdb.GitPullReview) {
 	call.ID(dst, v.RepositoryID)
 	call.ID(dst, v.PullRequestID)
 	call.Text(dst, v.Head)
+	call.Text(dst, v.TargetBranch)
 	call.Text(dst, v.Verdict)
 	call.Text(dst, v.ActorKind)
 	call.ID(dst, v.Actor)
@@ -2507,6 +2533,10 @@ func collectgitdbGitCommitIntent(dst *[]string, v gitdb.GitCommitIntent) {
 	call.Text(dst, v.ActorKind)
 	call.ID(dst, v.Actor)
 	call.Bytes(dst, v.Bypassed)
+	call.IDPtr(dst, v.PullRequestID)
+	call.TextPtr(dst, v.MergeMethod)
+	call.TextPtr(dst, v.MergeHead)
+	call.TextPtr(dst, v.DropBranch)
 }
 
 func makegitdbGetPullCommentParams(v call.Values) gitdb.GetPullCommentParams {
@@ -2636,6 +2666,10 @@ func makegitdbInsertCommitIntentParams(v call.Values) gitdb.InsertCommitIntentPa
 	out.ActorKind = v.Text()
 	out.Actor = v.ID()
 	out.Bypassed = []byte(nil)
+	out.PullRequestID = call.Ptr(v.ID())
+	out.MergeMethod = call.Ptr(v.Text())
+	out.MergeHead = call.Ptr(v.Text())
+	out.DropBranch = call.Ptr(v.Text())
 	return out
 }
 
@@ -2650,6 +2684,10 @@ func collectgitdbInsertCommitIntentParams(dst *[]string, v gitdb.InsertCommitInt
 	call.Text(dst, v.ActorKind)
 	call.ID(dst, v.Actor)
 	call.Bytes(dst, v.Bypassed)
+	call.IDPtr(dst, v.PullRequestID)
+	call.TextPtr(dst, v.MergeMethod)
+	call.TextPtr(dst, v.MergeHead)
+	call.TextPtr(dst, v.DropBranch)
 }
 
 func makegitdbInsertPendingPullRevisionsParams(v call.Values) gitdb.InsertPendingPullRevisionsParams {
@@ -2751,6 +2789,7 @@ func makegitdbInsertPullReviewParams(v call.Values) gitdb.InsertPullReviewParams
 	out.PullRequestID = v.ID()
 	out.Revision = int32(100)
 	out.Head = v.Text()
+	out.TargetBranch = v.Text()
 	out.Verdict = v.Text()
 	out.BodySealed = call.Sealed()
 	out.ActorKind = v.Text()
@@ -2765,6 +2804,7 @@ func collectgitdbInsertPullReviewParams(dst *[]string, v gitdb.InsertPullReviewP
 	call.ID(dst, v.RepositoryID)
 	call.ID(dst, v.PullRequestID)
 	call.Text(dst, v.Head)
+	call.Text(dst, v.TargetBranch)
 	call.Text(dst, v.Verdict)
 	call.Text(dst, v.ActorKind)
 	call.ID(dst, v.Actor)
@@ -2820,6 +2860,24 @@ func collectgitdbInsertPullThreadParams(dst *[]string, v gitdb.InsertPullThreadP
 	call.Text(dst, v.CommitID)
 	call.Text(dst, v.Path)
 	call.Text(dst, v.Side)
+}
+
+func makegitdbLandPullRequestParams(v call.Values) gitdb.LandPullRequestParams {
+	var out gitdb.LandPullRequestParams
+	out.MergeCommit = v.Text()
+	out.MergeMethod = v.Text()
+	out.MergedBy = v.ID()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbLandPullRequestParams(dst *[]string, v gitdb.LandPullRequestParams) {
+	call.Text(dst, v.MergeCommit)
+	call.Text(dst, v.MergeMethod)
+	call.ID(dst, v.MergedBy)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makegitdbListLiveParams(v call.Values) gitdb.ListLiveParams {
@@ -3466,6 +3524,22 @@ func collectgitdbOpenPullBetweenParams(dst *[]string, v gitdb.OpenPullBetweenPar
 	call.Text(dst, v.TargetBranch)
 }
 
+func makegitdbOtherPullsOfBranchParams(v call.Values) gitdb.OtherPullsOfBranchParams {
+	var out gitdb.OtherPullsOfBranchParams
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
+	out.Branch = v.Text()
+	out.ID = v.ID()
+	return out
+}
+
+func collectgitdbOtherPullsOfBranchParams(dst *[]string, v gitdb.OtherPullsOfBranchParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
+	call.Text(dst, v.Branch)
+	call.ID(dst, v.ID)
+}
+
 func makegitdbPlacePullThreadParams(v call.Values) gitdb.PlacePullThreadParams {
 	var out gitdb.PlacePullThreadParams
 	out.SeenCommit = v.Text()
@@ -3950,6 +4024,7 @@ func collectgitdbStandingPullReviewsParams(dst *[]string, v gitdb.StandingPullRe
 func collectgitdbStandingPullReviewsRow(dst *[]string, v gitdb.StandingPullReviewsRow) {
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Head)
+	call.Text(dst, v.TargetBranch)
 	call.Text(dst, v.Verdict)
 	call.Text(dst, v.ActorKind)
 	call.ID(dst, v.Actor)
@@ -4067,6 +4142,7 @@ func makegitdbUpdateRefRuleParams(v call.Values) gitdb.UpdateRefRuleParams {
 	out.BypassIds = v.IDs()
 	out.BypassReason = v.Text()
 	out.ApprovalAsks = v.Texts()
+	out.RequiredApprovals = int32(100)
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.RepositoryID = call.Ptr(v.ID())

@@ -36,6 +36,10 @@ type fakeWriter struct {
 	holdsIt               bool
 	holdsErr              error
 	lastWrite             gitview.Write
+	// merged is what a merge is put together to, mergeErr why it cannot be, and lastMerge what was asked for.
+	merged    gitview.Prepared
+	mergeErr  error
+	lastMerge gitview.Merge
 }
 
 func (f *fakeBrowser) PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
@@ -45,6 +49,11 @@ func (f *fakeBrowser) PrepareWrite(ctx context.Context, c gitview.Caller, w gitv
 		wait(ctx)
 	}
 	return f.prepared, f.prepareErr
+}
+
+func (f *fakeBrowser) PrepareMerge(_ context.Context, c gitview.Caller, m gitview.Merge) (gitview.Prepared, error) {
+	f.note("merge", c, func() { f.lastMerge = m })
+	return f.merged, f.mergeErr
 }
 
 func (f *fakeBrowser) PublishWrite(ctx context.Context, c gitview.Caller, _ gitview.Prepared) (gitview.Published, error) {

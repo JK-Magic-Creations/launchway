@@ -18,11 +18,23 @@ import (
 // plan tells the transport to run Git with the refusal of every update that is not a fast-forward. One refusal for the whole push, with
 // a line for each ref that breaks a rule. The default branch asks for a permission of its own besides (heldFrom). Rules that cannot be read refuse the push: an error here is never an allowance.
 func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+	return h.judgeMoves(ctx, u, repo, changes, serverMove{})
+}
+
+// serverMove is the ref the server moves itself, by a merge it was asked for, and whether somebody who may move the default branch agreed to
+// this very move: then one who may not has it made. The zero value is a push, in which there is none.
+type serverMove struct {
+	ref    string
+	agreed bool
+}
+
+// judgeMoves is judgePush for a push, or for the move of a merge.
+func (h *Hosting) judgeMoves(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange, merge serverMove) (api.RefPlan, error) {
 	rules, err := h.judgedRules(ctx, u, repo)
 	if err != nil {
 		return api.RefPlan{}, err
 	}
-	held, err := h.heldFrom(ctx, u, repo, changes)
+	held, err := h.heldFrom(ctx, u, repo, changes, merge)
 	if err != nil {
 		return api.RefPlan{}, err // who may move the default branch could not be told, which is no allowance
 	}
@@ -31,7 +43,7 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	var lines []string
 	var first *refusedRef
 	for _, c := range changes {
-		v := refrule.Judge(rules, who, refrule.Change{Ref: c.Ref, Deleted: isZeroObject(c.New), Created: !isZeroObject(c.New) && isZeroObject(c.Old)})
+		v := refrule.Judge(rules, who, refrule.Change{Ref: c.Ref, Deleted: isZeroObject(c.New), Created: !isZeroObject(c.New) && isZeroObject(c.Old), ServerMove: merge.ref != "" && c.Ref == merge.ref})
 		if v.Err != nil {
 			return api.RefPlan{}, v.Err
 		}

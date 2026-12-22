@@ -1137,6 +1137,8 @@ export interface Schemas {
   };
   /** What a rule of refs asks of an approval of a pull request into a branch it covers. The strictest of the rules that cover the branch holds. */
   readonly GitApprovalRule: {
+    /** How many approvals that count a pull request needs before it is merged, 0 for none. */
+    readonly required: number;
     /** An approval counts only for the commit it was given for, so the next push takes it away. */
     readonly fresh_only: boolean;
     /** The approval of the one who opened the pull request does not count, nor that of the person an agent opened it for. */
@@ -1365,6 +1367,29 @@ export interface Schemas {
     readonly path: string;
     /** The whole new text, in UTF-8, at most 1 MiB. */
     readonly text?: string;
+  };
+  /** One reason why a pull request cannot be merged now. */
+  readonly GitMergeBlocker: {
+    /** The reason. */
+    readonly code:
+      | "draft"
+      | "wip"
+      | "conflicts"
+      | "method"
+      | "nothing_to_merge"
+      | "unrelated"
+      | "source_gone"
+      | "target_gone"
+      | "source_moved"
+      | "checking"
+      | "changes_requested"
+      | "approvals"
+      | "permission"
+      | "branch_rule";
+    /** The reason in words, and what to do about it. */
+    readonly text: string;
+    /** Whose turn it is. */
+    readonly whose: "author" | "reviewers" | "machine";
   };
   /** A push mirror of a repository and the state of its copying. */
   readonly GitMirror: {
@@ -1605,6 +1630,8 @@ export interface Schemas {
     readonly merge_method?: string;
     /** When it was merged. */
     readonly merged_at?: string;
+    /** The id of the principal that merged it. */
+    readonly merged_by?: string;
     /** Its number in the repository. */
     readonly number: number;
     /** For an agent, the id of the person it acts for. */
@@ -1707,6 +1734,58 @@ export interface Schemas {
     readonly status: string;
     /** What the file is to the caller: yes is viewed, changed is viewed and changed since, no is neither. */
     readonly viewed: "no" | "yes" | "changed";
+  };
+  /** How a pull request is merged. */
+  readonly GitPullMerge: {
+    /** The first line of the message of the commit. The server writes one from the pull request when it is left out. A rebase takes none. */
+    readonly title?: string;
+    /** The rest of the message. With a title and no body the message is the title alone. */
+    readonly body?: string;
+    /** Whether the source branch is removed in the same move. */
+    readonly delete_branch?: boolean;
+    /** The commit of the source branch that was read, and that is merged. */
+    readonly head: string;
+    /** How it lands; a merge commit when it is left out. */
+    readonly method?: "merge" | "squash" | "rebase";
+  };
+  /** Whether a pull request can be merged now, for the commits it is at. */
+  readonly GitPullMergeability: {
+    /** The commit of the target branch at the latest revision. */
+    readonly base: string;
+    /** Every reason why it cannot be merged now. */
+    readonly blockers: readonly Schemas["GitMergeBlocker"][];
+    /** Whether the caller may merge it now. */
+    readonly can_merge: boolean;
+    /** Whether the results of pipelines are looked at. They are not yet. */
+    readonly checks_judged: boolean;
+    /** The same in words, to show beside the merge. */
+    readonly checks_text: string;
+    /** The files both branches changed in ways Git cannot join. */
+    readonly conflicts: readonly string[];
+    /** Whether there are more files in conflict than are named. */
+    readonly conflicts_more: boolean;
+    /** The way that is taken when none is chosen. */
+    readonly default_method: "merge" | "squash" | "rebase";
+    /** The commit of the source branch the answer is for. */
+    readonly head: string;
+    /** The ways it can be merged. */
+    readonly methods: readonly ("merge" | "squash" | "rebase")[];
+    /** Ready when nothing holds it back, waiting for reviewers, blocked by something its author can change, or checking while the server has not said yet; merged or closed when it is over. */
+    readonly state: "ready" | "waiting" | "blocked" | "checking" | "merged" | "closed";
+  };
+  /** A pull request that was merged. */
+  readonly GitPullMerged: {
+    /** Whether the source branch was removed. */
+    readonly branch_deleted: boolean;
+    /** Why the source branch is still there although its removal was asked for. */
+    readonly branch_kept?: string;
+    /** Whether the results of pipelines were looked at. They are not yet. */
+    readonly checks_judged: boolean;
+    /** The same in words, to show beside the merge. */
+    readonly checks_text: string;
+    /** The commit the target branch is at since. */
+    readonly commit: string;
+    readonly pull_request: Schemas["GitPull"];
   };
   /** Who owns what a pull request changes, and whether the answer can be relied on. */
   readonly GitPullOwners: {
@@ -1896,6 +1975,8 @@ export interface Schemas {
     readonly merge_method?: string;
     /** When it was merged. */
     readonly merged_at?: string;
+    /** The id of the principal that merged it. */
+    readonly merged_by?: string;
     /** Its number in the repository. */
     readonly number: number;
     /** For an agent, the id of the person it acts for. */
@@ -6985,6 +7066,39 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["GitPullChanges"];
   };
+  /** Merge a pull request */
+  readonly gitMergePullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["GitPullMerge"];
+    readonly result: Schemas["GitPullMerged"];
+  };
+  /** Ask whether a pull request can be merged */
+  readonly gitGetPullMergeability: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullMergeability"];
+  };
   /** Reopen a pull request */
   readonly gitReopenPullRequest: {
     readonly path: {
@@ -11264,6 +11378,22 @@ export const operations = {
   gitGetPullFiles: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/files",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitMergePullRequest: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/merge",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 60000,
+  },
+  gitGetPullMergeability: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/mergeability",
     answer: "json",
     status: 200,
     idempotency: "none",

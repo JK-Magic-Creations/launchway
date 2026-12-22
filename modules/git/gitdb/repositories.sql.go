@@ -282,7 +282,7 @@ func (q *Queries) EraseRepositories(ctx context.Context, arg EraseRepositoriesPa
 }
 
 const getCommitIntent = `-- name: GetCommitIntent :one
-SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at FROM git.commit_intents WHERE org_id = $1 AND id = $2
+SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at, pull_request_id, merge_method, merge_head, drop_branch FROM git.commit_intents WHERE org_id = $1 AND id = $2
 `
 
 type GetCommitIntentParams struct {
@@ -308,28 +308,37 @@ func (q *Queries) GetCommitIntent(ctx context.Context, arg GetCommitIntentParams
 		&i.IsPullAsked,
 		&i.CreatedAt,
 		&i.RecordedAt,
+		&i.PullRequestID,
+		&i.MergeMethod,
+		&i.MergeHead,
+		&i.DropBranch,
 	)
 	return i, err
 }
 
 const insertCommitIntent = `-- name: InsertCommitIntent :exec
-INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, pull_request_id, merge_method, merge_head, drop_branch)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+    $13::uuid, $14::text, $15::text, $16::text)
 `
 
 type InsertCommitIntentParams struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	RepositoryID uuid.UUID
-	Branch       string
-	OldCommit    string
-	NewCommit    string
-	Way          string
-	ActorKind    string
-	Actor        uuid.UUID
-	Bypassed     []byte
-	IsPullAsked  bool
-	CreatedAt    time.Time
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	RepositoryID  uuid.UUID
+	Branch        string
+	OldCommit     string
+	NewCommit     string
+	Way           string
+	ActorKind     string
+	Actor         uuid.UUID
+	Bypassed      []byte
+	IsPullAsked   bool
+	CreatedAt     time.Time
+	PullRequestID *uuid.UUID
+	MergeMethod   *string
+	MergeHead     *string
+	DropBranch    *string
 }
 
 // A commit that was decided, before Git is asked for it.
@@ -347,6 +356,10 @@ func (q *Queries) InsertCommitIntent(ctx context.Context, arg InsertCommitIntent
 		arg.Bypassed,
 		arg.IsPullAsked,
 		arg.CreatedAt,
+		arg.PullRequestID,
+		arg.MergeMethod,
+		arg.MergeHead,
+		arg.DropBranch,
 	)
 	return err
 }
@@ -554,7 +567,7 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (GitReposi
 }
 
 const lockCommitMove = `-- name: LockCommitMove :many
-SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at FROM git.commit_intents
+SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at, pull_request_id, merge_method, merge_head, drop_branch FROM git.commit_intents
 WHERE commit_intents.org_id = $1 AND (commit_intents.repository_id, commit_intents.branch, commit_intents.old_commit, commit_intents.new_commit) = (
     SELECT mine.repository_id, mine.branch, mine.old_commit, mine.new_commit FROM git.commit_intents mine WHERE mine.org_id = $1 AND mine.id = $2)
 ORDER BY commit_intents.id
@@ -591,6 +604,10 @@ func (q *Queries) LockCommitMove(ctx context.Context, arg LockCommitMoveParams) 
 			&i.IsPullAsked,
 			&i.CreatedAt,
 			&i.RecordedAt,
+			&i.PullRequestID,
+			&i.MergeMethod,
+			&i.MergeHead,
+			&i.DropBranch,
 		); err != nil {
 			return nil, err
 		}

@@ -171,6 +171,7 @@ type PullBody struct {
 	MergeBase    string     `json:"merge_base"`
 	MergeCommit  string     `json:"merge_commit,omitempty"`
 	MergeMethod  string     `json:"merge_method,omitempty"`
+	MergedBy     string     `json:"merged_by,omitempty"`
 	Author       string     `json:"author"`
 	AuthorKind   string     `json:"author_kind"`
 	OnBehalfOf   string     `json:"on_behalf_of,omitempty"`
@@ -197,6 +198,9 @@ func pullBodyOf(row gitdb.GitPullRequest, text string) PullBody {
 	}
 	if row.AuthorOnBehalfOf != nil {
 		out.OnBehalfOf = row.AuthorOnBehalfOf.String()
+	}
+	if row.MergedBy != nil {
+		out.MergedBy = row.MergedBy.String()
 	}
 	if row.MergedAt != nil {
 		t := row.MergedAt.UTC()

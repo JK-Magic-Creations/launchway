@@ -160,8 +160,9 @@ LIMIT @page_size;
 
 -- name: InsertCommitIntent :exec
 -- A commit that was decided, before Git is asked for it.
-INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at)
-VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @bypassed, @is_pull_asked, @created_at);
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, pull_request_id, merge_method, merge_head, drop_branch)
+VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @bypassed, @is_pull_asked, @created_at,
+    sqlc.narg('pull_request_id')::uuid, sqlc.narg('merge_method')::text, sqlc.narg('merge_head')::text, sqlc.narg('drop_branch')::text);
 
 -- name: GetCommitIntent :one
 -- An intent by its id, read and not locked.

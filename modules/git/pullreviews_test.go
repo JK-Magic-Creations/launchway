@@ -312,20 +312,20 @@ func TestARuleSaysWhatAnApprovalMustBeAndAChangeDoesNotDropItInSilence(t *testin
 	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	rules := "/repositories/payments/ref-rules"
 	fresh := []string{"Idempotency-Key", key(), "X-Test-Fresh", "yes"}
-	made := w.call(t, "POST", rules, whole(`{"pattern":"refs/heads/x","approvals":{"fresh_only":true,"not_by_author":true,"not_by_pusher":false}}`), fresh...)
+	made := w.call(t, "POST", rules, whole(`{"pattern":"refs/heads/x","approvals":{"required":2,"fresh_only":true,"not_by_author":true,"not_by_pusher":false}}`), fresh...)
 	expect(t, "make", made, 201)
-	if a := object(t, made.body["approvals"]); !flag(a["fresh_only"]) || !flag(a["not_by_author"]) || flag(a["not_by_pusher"]) {
+	if a := object(t, made.body["approvals"]); !flag(a["fresh_only"]) || !flag(a["not_by_author"]) || flag(a["not_by_pusher"]) || fmt.Sprint(a["required"]) != "2" {
 		t.Errorf("the approvals: %v", a)
 	}
 	path := rules + "/" + fmt.Sprint(made.body["id"])
 	fresh[1] = key()
 	expect(t, "a change that does not say it", w.call(t, "PUT", path, whole(`{"pattern":"refs/heads/x"}`), fresh...), 422, "detail~", "give approvals too")
 	fresh[1] = key()
-	expect(t, "a change that takes it away in words", w.call(t, "PUT", path, whole(`{"pattern":"refs/heads/x","approvals":{"fresh_only":false,"not_by_author":false,"not_by_pusher":false}}`), fresh...), 200)
+	expect(t, "a change that takes it away in words", w.call(t, "PUT", path, whole(`{"pattern":"refs/heads/x","approvals":{"required":0,"fresh_only":false,"not_by_author":false,"not_by_pusher":false}}`), fresh...), 200)
 	fresh[1] = key()
 	expect(t, "a rule that asks nothing", w.call(t, "PUT", path, whole(`{"pattern":"refs/heads/x"}`), fresh...), 200)
 	for _, e := range w.rec.Entries() {
-		if e.Kind == git.KindRefRuleCreated && strings.Contains(string(e.Facts), "refs/heads/x") && !strings.Contains(string(e.Facts), `"approvals_fresh_only":true`) {
+		if e.Kind == git.KindRefRuleCreated && strings.Contains(string(e.Facts), "refs/heads/x") && (!strings.Contains(string(e.Facts), `"approvals_fresh_only":true`) || !strings.Contains(string(e.Facts), `"approvals_required":2`)) {
 			t.Errorf("the entry of the rule: %s", e.Facts)
 		}
 	}

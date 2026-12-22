@@ -47,7 +47,7 @@ func (q *Queries) AskPullReviewer(ctx context.Context, arg AskPullReviewerParams
 const dismissPullReview = `-- name: DismissPullReview :one
 UPDATE git.pull_reviews SET dismissed_at = $1::timestamptz, dismissed_by = $2::uuid, dismissed_reason_sealed = $3
 WHERE org_id = $4 AND pull_request_id = $5 AND id = $6 AND dismissed_at IS NULL
-RETURNING org_id, id, repository_id, pull_request_id, seq, revision, head, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at, dismissed_at, dismissed_by, dismissed_reason_sealed
+RETURNING org_id, id, repository_id, pull_request_id, seq, revision, head, target_branch, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at, dismissed_at, dismissed_by, dismissed_reason_sealed
 `
 
 type DismissPullReviewParams struct {
@@ -78,6 +78,7 @@ func (q *Queries) DismissPullReview(ctx context.Context, arg DismissPullReviewPa
 		&i.Seq,
 		&i.Revision,
 		&i.Head,
+		&i.TargetBranch,
 		&i.Verdict,
 		&i.BodySealed,
 		&i.ActorKind,
@@ -135,7 +136,7 @@ func (q *Queries) ErasePullReviewsOfRepository(ctx context.Context, arg ErasePul
 }
 
 const getPullReview = `-- name: GetPullReview :one
-SELECT org_id, id, repository_id, pull_request_id, seq, revision, head, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at, dismissed_at, dismissed_by, dismissed_reason_sealed FROM git.pull_reviews WHERE org_id = $1 AND pull_request_id = $2 AND id = $3
+SELECT org_id, id, repository_id, pull_request_id, seq, revision, head, target_branch, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at, dismissed_at, dismissed_by, dismissed_reason_sealed FROM git.pull_reviews WHERE org_id = $1 AND pull_request_id = $2 AND id = $3
 `
 
 type GetPullReviewParams struct {
@@ -156,6 +157,7 @@ func (q *Queries) GetPullReview(ctx context.Context, arg GetPullReviewParams) (G
 		&i.Seq,
 		&i.Revision,
 		&i.Head,
+		&i.TargetBranch,
 		&i.Verdict,
 		&i.BodySealed,
 		&i.ActorKind,
@@ -170,11 +172,11 @@ func (q *Queries) GetPullReview(ctx context.Context, arg GetPullReviewParams) (G
 }
 
 const insertPullReview = `-- name: InsertPullReview :one
-INSERT INTO git.pull_reviews (org_id, id, repository_id, pull_request_id, seq, revision, head, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at)
+INSERT INTO git.pull_reviews (org_id, id, repository_id, pull_request_id, seq, revision, head, target_branch, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at)
 SELECT $1, $2, $3, $4,
     (SELECT COALESCE(MAX(r.seq), 0) + 1 FROM git.pull_reviews r WHERE r.org_id = $1 AND r.pull_request_id = $4),
-    $5, $6, $7, $8, $9, $10, $11::uuid, $12::timestamptz
-RETURNING org_id, id, repository_id, pull_request_id, seq, revision, head, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at, dismissed_at, dismissed_by, dismissed_reason_sealed
+    $5, $6, $7, $8, $9, $10, $11, $12::uuid, $13::timestamptz
+RETURNING org_id, id, repository_id, pull_request_id, seq, revision, head, target_branch, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at, dismissed_at, dismissed_by, dismissed_reason_sealed
 `
 
 type InsertPullReviewParams struct {
@@ -184,6 +186,7 @@ type InsertPullReviewParams struct {
 	PullRequestID uuid.UUID
 	Revision      int32
 	Head          string
+	TargetBranch  string
 	Verdict       string
 	BodySealed    module.Sealed
 	ActorKind     string
@@ -201,6 +204,7 @@ func (q *Queries) InsertPullReview(ctx context.Context, arg InsertPullReviewPara
 		arg.PullRequestID,
 		arg.Revision,
 		arg.Head,
+		arg.TargetBranch,
 		arg.Verdict,
 		arg.BodySealed,
 		arg.ActorKind,
@@ -217,6 +221,7 @@ func (q *Queries) InsertPullReview(ctx context.Context, arg InsertPullReviewPara
 		&i.Seq,
 		&i.Revision,
 		&i.Head,
+		&i.TargetBranch,
 		&i.Verdict,
 		&i.BodySealed,
 		&i.ActorKind,
@@ -269,7 +274,7 @@ func (q *Queries) ListPullReviewers(ctx context.Context, arg ListPullReviewersPa
 }
 
 const listPullReviews = `-- name: ListPullReviews :many
-SELECT org_id, id, repository_id, pull_request_id, seq, revision, head, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at, dismissed_at, dismissed_by, dismissed_reason_sealed FROM git.pull_reviews WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
+SELECT org_id, id, repository_id, pull_request_id, seq, revision, head, target_branch, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at, dismissed_at, dismissed_by, dismissed_reason_sealed FROM git.pull_reviews WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
 `
 
 type ListPullReviewsParams struct {
@@ -302,6 +307,7 @@ func (q *Queries) ListPullReviews(ctx context.Context, arg ListPullReviewsParams
 			&i.Seq,
 			&i.Revision,
 			&i.Head,
+			&i.TargetBranch,
 			&i.Verdict,
 			&i.BodySealed,
 			&i.ActorKind,
@@ -368,7 +374,7 @@ func (q *Queries) RemovePullReviewer(ctx context.Context, arg RemovePullReviewer
 }
 
 const standingPullReviews = `-- name: StandingPullReviews :many
-SELECT DISTINCT ON (actor) id, seq, revision, head, verdict, actor_kind, actor, created_at FROM git.pull_reviews
+SELECT DISTINCT ON (actor) id, seq, revision, head, target_branch, verdict, actor_kind, actor, created_at FROM git.pull_reviews
 WHERE org_id = $1 AND pull_request_id = $2 AND verdict <> 'comment' AND dismissed_at IS NULL
 ORDER BY actor, seq DESC
 `
@@ -379,14 +385,15 @@ type StandingPullReviewsParams struct {
 }
 
 type StandingPullReviewsRow struct {
-	ID        uuid.UUID
-	Seq       int32
-	Revision  int32
-	Head      string
-	Verdict   string
-	ActorKind string
-	Actor     uuid.UUID
-	CreatedAt time.Time
+	ID           uuid.UUID
+	Seq          int32
+	Revision     int32
+	Head         string
+	TargetBranch string
+	Verdict      string
+	ActorKind    string
+	Actor        uuid.UUID
+	CreatedAt    time.Time
 }
 
 // The last review of each reviewer that decides and was not dismissed.
@@ -404,6 +411,7 @@ func (q *Queries) StandingPullReviews(ctx context.Context, arg StandingPullRevie
 			&i.Seq,
 			&i.Revision,
 			&i.Head,
+			&i.TargetBranch,
 			&i.Verdict,
 			&i.ActorKind,
 			&i.Actor,

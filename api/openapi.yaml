@@ -8486,6 +8486,7 @@ paths:
                     allow_direct: false
                     allow_force: false
                     approvals:
+                      required: 0
                       fresh_only: false
                       not_by_author: false
                       not_by_pusher: false
@@ -8555,6 +8556,7 @@ paths:
                 allow_direct: false
                 allow_force: false
                 approvals:
+                  required: 0
                   fresh_only: false
                   not_by_author: false
                   not_by_pusher: false
@@ -8654,6 +8656,7 @@ paths:
                 allow_direct: false
                 allow_force: false
                 approvals:
+                  required: 0
                   fresh_only: false
                   not_by_author: false
                   not_by_pusher: false
@@ -8715,6 +8718,7 @@ paths:
                 allow_direct: false
                 allow_force: false
                 approvals:
+                  required: 0
                   fresh_only: false
                   not_by_author: false
                   not_by_pusher: false
@@ -10542,6 +10546,145 @@ paths:
       x-launchway-permission: git.read
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/merge:
+    put:
+      tags:
+        - git
+      operationId: gitMergePullRequest
+      summary: Merge a pull request
+      description: 'Merges a pull request at the commit that was read: head names it, and when the pull request is at another commit by then nothing is merged (conflict), so nobody merges code they did not see. merge makes a commit with both histories, squash one commit with the changes of all, and rebase the commits again on the target, each with its author, its date and its message. The commit of a merge or a squash is by the one who merges, and a squash names the authors of the commits. A draft, a title that says work in progress, conflicts, a request for changes, too few approvals and every rule of the target branch hold it back, and the answer says which; a rule that takes no direct push takes a merge. Only maintainers and Owners move the default branch and the refs that may use secrets: anyone else merges into them once one of those approved this very commit, who is neither its author nor the one who pushed it last. The results of pipelines are not looked at yet (checks_judged is false). A push that reaches the target meanwhile is never lost: nothing is merged, and the merge can be sent again. delete_branch removes the source branch in the same move, unless it is the default branch, a rule keeps it or another pull request needs it: branch_kept then says why, and the merge is made. An agent may not merge. A second request for a pull request that is merged is refused (conflict) and changes nothing, so it takes no Idempotency-Key.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitPullMerge'
+            example:
+              delete_branch: true
+              head: 0123456789abcdef0123456789abcdef01234567
+              method: squash
+      responses:
+        "200":
+          description: The pull request, merged.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPullMerged'
+              example:
+                branch_deleted: true
+                checks_judged: false
+                checks_text: 'Pipeline results are not looked at: this server does not hold a merge to them yet, so nothing here says that they passed.'
+                commit: 456789abcdef0123456789abcdef0123456789ab
+                pull_request:
+                  title: Add the retry budget
+                  author: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  author_kind: person
+                  base: 89abcdef0123456789abcdef0123456789abcdef
+                  body: Adds a budget so a retry cannot run forever.
+                  created_at: "2026-01-02T03:04:05Z"
+                  draft: false
+                  head: 0123456789abcdef0123456789abcdef01234567
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01
+                  merge_base: 89abcdef0123456789abcdef0123456789abcdef
+                  merge_commit: 456789abcdef0123456789abcdef0123456789ab
+                  merge_method: squash
+                  merged_at: "2026-01-02T03:04:05Z"
+                  merged_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                  number: 7
+                  revisions: 1
+                  source_branch: retry-budget
+                  state: merged
+                  target_branch: main
+                  updated_at: "2026-01-02T03:04:05Z"
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: bulk
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - forbidden
+        - unavailable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: git.merge
+      x-launchway-records:
+        - git.pull_merged
+        - git.push_ref_updated
+        - git.ref_rule_bypassed
+        - git.push_refused
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/mergeability:
+    get:
+      tags:
+        - git
+      operationId: gitGetPullMergeability
+      summary: Ask whether a pull request can be merged
+      description: 'Says whether a pull request can be merged now, for the commits it is at, and names each reason why not, in words and with whose turn it is: the author''s, the reviewers'' or the server''s. The merge is tried in Git without changing anything, so conflicts are named by file. The reviews, the rules of the target branch and who may move that branch are read as the merge itself reads them. The results of pipelines are not looked at yet (checks_judged is false): a pull request that can be merged is not one whose checks passed. can_merge says besides that the caller may merge it.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+      responses:
+        "200":
+          description: Whether it can be merged, and why not.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPullMergeability'
+              example:
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                blockers:
+                  - code: approvals
+                    text: it needs 1 approval that counts, and has 0
+                    whose: reviewers
+                can_merge: false
+                checks_judged: false
+                checks_text: 'Pipeline results are not looked at: this server does not hold a merge to them yet, so nothing here says that they passed.'
+                conflicts: []
+                conflicts_more: false
+                default_method: merge
+                head: 0123456789abcdef0123456789abcdef01234567
+                methods:
+                  - merge
+                  - squash
+                  - rebase
+                state: waiting
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reopen:
     post:
       tags:
@@ -10646,6 +10789,7 @@ paths:
                 changes_requested: 0
                 head: 0123456789abcdef0123456789abcdef01234567
                 rule:
+                  required: 0
                   fresh_only: true
                   not_by_author: true
                   not_by_pusher: false
@@ -10700,6 +10844,7 @@ paths:
                 changes_requested: 0
                 head: 0123456789abcdef0123456789abcdef01234567
                 rule:
+                  required: 0
                   fresh_only: true
                   not_by_author: true
                   not_by_pusher: false
@@ -10770,6 +10915,7 @@ paths:
                 changes_requested: 0
                 head: 0123456789abcdef0123456789abcdef01234567
                 rule:
+                  required: 0
                   fresh_only: true
                   not_by_author: true
                   not_by_pusher: false
@@ -11622,6 +11768,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - unprocessable
+        - forbidden
         - organization_suspended
         - idempotency_key_reuse
         - not_found
@@ -11719,6 +11866,7 @@ paths:
                     allow_direct: false
                     allow_force: false
                     approvals:
+                      required: 0
                       fresh_only: false
                       not_by_author: false
                       not_by_pusher: false
@@ -11784,6 +11932,7 @@ paths:
                     allow_direct: false
                     allow_force: false
                     approvals:
+                      required: 0
                       fresh_only: false
                       not_by_author: false
                       not_by_pusher: false
@@ -11854,6 +12003,7 @@ paths:
                 allow_direct: false
                 allow_force: false
                 approvals:
+                  required: 0
                   fresh_only: false
                   not_by_author: false
                   not_by_pusher: false
@@ -11955,6 +12105,7 @@ paths:
                 allow_direct: false
                 allow_force: false
                 approvals:
+                  required: 0
                   fresh_only: false
                   not_by_author: false
                   not_by_pusher: false
@@ -12017,6 +12168,7 @@ paths:
                 allow_direct: false
                 allow_force: false
                 approvals:
+                  required: 0
                   fresh_only: false
                   not_by_author: false
                   not_by_pusher: false
@@ -24437,12 +24589,18 @@ components:
     GitApprovalRule:
       description: What a rule of refs asks of an approval of a pull request into a branch it covers. The strictest of the rules that cover the branch holds.
       required:
+        - required
         - fresh_only
         - not_by_author
         - not_by_pusher
       type: object
       additionalProperties: false
       properties:
+        required:
+          description: How many approvals that count a pull request needs before it is merged, 0 for none.
+          type: integer
+          maximum: 10
+          minimum: 0
         fresh_only:
           description: An approval counts only for the commit it was given for, so the next push takes it away.
           type: boolean
@@ -24931,6 +25089,44 @@ components:
           description: The whole new text, in UTF-8, at most 1 MiB.
           type: string
           maxLength: 1048576
+    GitMergeBlocker:
+      description: One reason why a pull request cannot be merged now.
+      required:
+        - code
+        - text
+        - whose
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          description: The reason.
+          type: string
+          enum:
+            - draft
+            - wip
+            - conflicts
+            - method
+            - nothing_to_merge
+            - unrelated
+            - source_gone
+            - target_gone
+            - source_moved
+            - checking
+            - changes_requested
+            - approvals
+            - permission
+            - branch_rule
+        text:
+          description: The reason in words, and what to do about it.
+          type: string
+          maxLength: 16384
+        whose:
+          description: Whose turn it is.
+          type: string
+          enum:
+            - author
+            - reviewers
+            - machine
     GitMirror:
       description: A push mirror of a repository and the state of its copying.
       required:
@@ -25499,6 +25695,11 @@ components:
           description: When it was merged.
           type: string
           format: date-time
+        merged_by:
+          description: The id of the principal that merged it.
+          type: string
+          format: uuid
+          maxLength: 36
         number:
           description: Its number in the repository.
           type: integer
@@ -25725,6 +25926,146 @@ components:
             - no
             - yes
             - changed
+    GitPullMerge:
+      description: How a pull request is merged.
+      required:
+        - head
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          description: The first line of the message of the commit. The server writes one from the pull request when it is left out. A rebase takes none.
+          type: string
+          maxLength: 256
+        body:
+          description: The rest of the message. With a title and no body the message is the title alone.
+          type: string
+          maxLength: 65536
+        delete_branch:
+          description: Whether the source branch is removed in the same move.
+          type: boolean
+        head:
+          description: The commit of the source branch that was read, and that is merged.
+          type: string
+          maxLength: 64
+          minLength: 40
+          pattern: ^[0-9a-f]+$
+        method:
+          description: How it lands; a merge commit when it is left out.
+          type: string
+          enum:
+            - merge
+            - squash
+            - rebase
+    GitPullMergeability:
+      description: Whether a pull request can be merged now, for the commits it is at.
+      required:
+        - head
+        - base
+        - state
+        - can_merge
+        - blockers
+        - conflicts
+        - conflicts_more
+        - checks_judged
+        - checks_text
+        - methods
+        - default_method
+      type: object
+      additionalProperties: false
+      properties:
+        base:
+          description: The commit of the target branch at the latest revision.
+          type: string
+          maxLength: 64
+        blockers:
+          description: Every reason why it cannot be merged now.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitMergeBlocker'
+          maxItems: 16
+        can_merge:
+          description: Whether the caller may merge it now.
+          type: boolean
+        checks_judged:
+          description: Whether the results of pipelines are looked at. They are not yet.
+          type: boolean
+        checks_text:
+          description: The same in words, to show beside the merge.
+          type: string
+          maxLength: 256
+        conflicts:
+          description: The files both branches changed in ways Git cannot join.
+          type: array
+          items:
+            type: string
+            maxLength: 4096
+          maxItems: 200
+        conflicts_more:
+          description: Whether there are more files in conflict than are named.
+          type: boolean
+        default_method:
+          description: The way that is taken when none is chosen.
+          type: string
+          enum:
+            - merge
+            - squash
+            - rebase
+        head:
+          description: The commit of the source branch the answer is for.
+          type: string
+          maxLength: 64
+        methods:
+          description: The ways it can be merged.
+          type: array
+          items:
+            type: string
+            enum:
+              - merge
+              - squash
+              - rebase
+          maxItems: 3
+        state:
+          description: Ready when nothing holds it back, waiting for reviewers, blocked by something its author can change, or checking while the server has not said yet; merged or closed when it is over.
+          type: string
+          enum:
+            - ready
+            - waiting
+            - blocked
+            - checking
+            - merged
+            - closed
+    GitPullMerged:
+      description: A pull request that was merged.
+      required:
+        - pull_request
+        - commit
+        - branch_deleted
+        - checks_judged
+        - checks_text
+      type: object
+      additionalProperties: false
+      properties:
+        branch_deleted:
+          description: Whether the source branch was removed.
+          type: boolean
+        branch_kept:
+          description: Why the source branch is still there although its removal was asked for.
+          type: string
+          maxLength: 1024
+        checks_judged:
+          description: Whether the results of pipelines were looked at. They are not yet.
+          type: boolean
+        checks_text:
+          description: The same in words, to show beside the merge.
+          type: string
+          maxLength: 256
+        commit:
+          description: The commit the target branch is at since.
+          type: string
+          maxLength: 64
+        pull_request:
+          $ref: '#/components/schemas/GitPull'
     GitPullOwners:
       description: Who owns what a pull request changes, and whether the answer can be relied on.
       required:
@@ -26191,6 +26532,11 @@ components:
           description: When it was merged.
           type: string
           format: date-time
+        merged_by:
+          description: The id of the principal that merged it.
+          type: string
+          format: uuid
+          maxLength: 36
         number:
           description: Its number in the repository.
           type: integer
@@ -32365,6 +32711,13 @@ x-launchway-permissions:
     description: 'Lets a member set who may push to the default branch of a repository: maintainers and Owners, or everyone who may push.'
     held: organization
     roles:
+      - owner
+  git.merge:
+    description: Lets a member merge pull requests in the Organization's repositories, as far as the reviews and the rules of the target branch allow. The default branch, and a ref that may use secrets, asks for git.push_default besides, or for the approval of somebody who holds it. An agent merges nothing.
+    held: organization
+    roles:
+      - developer
+      - maintainer
       - owner
   git.pull_write:
     description: Lets a member open pull requests in the Organization's repositories, and change, close and reopen them.

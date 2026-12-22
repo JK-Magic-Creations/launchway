@@ -27,9 +27,9 @@ SELECT pg_advisory_xact_lock(hashtextextended(@key::text, 0));
 -- name: CreateRefRule :one
 -- A new rule.
 INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by,
-    approval_asks, required_approvals, required_checks, merge_asks)
+    approval_asks, required_approvals)
 VALUES (@org_id, @id, sqlc.narg(repository_id)::uuid, @pattern, @allow_delete, @allow_force, @allow_direct, @allow_create, @creator_ids::uuid[], @bypass_ids::uuid[], @bypass_reason, @is_default, @now::timestamptz, @made_by,
-    @approval_asks::text[], @required_approvals::int, @required_checks::text[], @merge_asks::text[])
+    @approval_asks::text[], NULLIF(@required_approvals::int, 0))
 RETURNING *;
 
 -- name: UpdateRefRule :one
@@ -37,7 +37,7 @@ RETURNING *;
 UPDATE git.ref_rules
 SET pattern = @pattern, allow_delete = @allow_delete, allow_force = @allow_force, allow_direct = @allow_direct, allow_create = @allow_create,
     creator_ids = @creator_ids::uuid[], bypass_ids = @bypass_ids::uuid[], bypass_reason = @bypass_reason, is_default = false,
-    approval_asks = @approval_asks::text[], required_approvals = @required_approvals::int, required_checks = @required_checks::text[], merge_asks = @merge_asks::text[]
+    approval_asks = @approval_asks::text[], required_approvals = NULLIF(@required_approvals::int, 0)
 WHERE org_id = @org_id AND id = @id AND repository_id IS NOT DISTINCT FROM sqlc.narg(repository_id)::uuid
 RETURNING *;
 
