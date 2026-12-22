@@ -381,14 +381,14 @@ func TestARemovalBesideAFirstPageLeavesNoScopeBehind(t *testing.T) {
 	free := sync.OnceFunc(func() { close(release) })
 	t.Cleanup(free)
 	items := uses("one", "go.mod", "a")
-	go func() {
-		done <- w.speak(w.a, func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
-			_, err := u.SayIn(ctx, unit, graph.EvidencePage{Scope: manifests("one"), Run: 1, Commit: "c1", Total: len(items), Items: items, Last: true})
-			said <- err
-			<-release
-			return err
-		})
-	}()
+	// page says the first page and keeps its transaction open until it is released.
+	page := func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
+		_, err := u.SayIn(ctx, unit, graph.EvidencePage{Scope: manifests("one"), Run: 1, Commit: "c1", Total: len(items), Items: items, Last: true})
+		said <- err
+		<-release
+		return err
+	}
+	go func() { done <- w.speak(w.a, page) }()
 	if err := <-said; err != nil {
 		t.Fatal(err)
 	}
