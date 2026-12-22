@@ -49,6 +49,8 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // StepWork is what a Station is told of a step item it holds: everything to run, and nothing it must resolve beyond the references.
 type StepWork struct {
+	// Refused says the pool of the Station takes this work no more: the attempt has ended and the Station is given nothing.
+	Refused       bool
 	FlightID      uuid.UUID
 	Step          string
 	Attempt       int
@@ -185,6 +187,13 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if flight.Status(s.flight.Status).Final() || !s.readable(item) {
 		return StepWork{}, ErrNotHeld
 	}
+	allowed, err := f.mayStillRun(ctx, u, s)
+	if err != nil {
+		return StepWork{}, err
+	}
+	if !allowed {
+		return StepWork{Refused: true}, f.refuseStep(ctx, u, s, item, fence)
+	}
 	hold, err := f.holdOf(ctx, u, s)
 	if err != nil {
 		return StepWork{}, err
@@ -210,6 +219,33 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return StepWork{}, err
 	}
 	return f.stepWorkFor(ctx, u, s, item, fence)
+}
+
+// mayStillRun says whether the pool the attempt was queued for still takes this pipeline's work, as the Station reads it: what a pool
+// serves may have changed since. An attempt an earlier build queued names no pool: its item is on the pipeline's own.
+func (f *Flights) mayStillRun(ctx context.Context, u *work.Unit, s stepOf) (bool, error) {
+	id := poolOf(s.attempt.PoolID)
+	named, _ := s.def.StationOf(s.step())
+	own := named == "" || id == poolOf(s.pipe.PoolID)
+	if id == uuid.Nil {
+		id, own = poolOf(s.pipe.PoolID), true
+	}
+	pool, there, err := f.units.PoolIn(ctx, u, id)
+	if err != nil || !there {
+		return false, err
+	}
+	return pool.Refuses(own, eventOf(s.flight), workIDs(s.pipe)...) == "", nil
+}
+
+// refuseStep ends an attempt and its item when the pool takes the work no more, and goes on with the Flight.
+func (f *Flights) refuseStep(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, fence int64) error {
+	if _, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, fence, stations.OutcomeFailed, CodeRefused); err != nil {
+		return err
+	}
+	if _, err := f.failForPool(ctx, u, s.flight, s.attempt, s.step()); err != nil {
+		return err
+	}
+	return f.advance(ctx, u, s.flight, s.pipe, s.def, s.attempt.Step)
 }
 
 // holdOf is how long the Station of a step works on when it cannot reach the server: as long as the setting says for a step that nothing runs again

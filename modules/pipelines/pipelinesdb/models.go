@@ -313,4 +313,6 @@ type PipelinesStepAttempt struct {
 	AfterFailure *string
 	// class=operational; note=until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again
 	MayRunUntilAt *time.Time
+	// class=operational; note=the pool of Stations the attempt was queued for
+	PoolID *uuid.UUID
 }

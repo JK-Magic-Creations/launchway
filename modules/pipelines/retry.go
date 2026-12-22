@@ -129,7 +129,7 @@ func pauseBefore(r definition.Retry, attempt int32) time.Duration {
 }
 
 // tryAgain makes the attempt after one that has just failed: queued at once, or by a job when the pause is over.
-func (f *Flights) tryAgain(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pool *uuid.UUID, failed pipelinesdb.PipelinesStepAttempt, cause string, pause time.Duration) error {
+func (f *Flights) tryAgain(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, failed pipelinesdb.PipelinesStepAttempt, cause string, pause time.Duration) error {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return err
@@ -151,7 +151,16 @@ func (f *Flights) tryAgain(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if pause > 0 {
 		return f.wakeAt(ctx, u, retryJob{Flight: fl.ID, Attempt: next.ID}, *in.DueAt)
 	}
-	return f.queueStep(ctx, u, fl, next, pool)
+	return f.queueAgain(ctx, u, fl, pr, def, next)
+}
+
+// queueAgain queues an attempt that follows a failed one. A pool that takes the work no more fails it, and the Flight goes on from there.
+func (f *Flights) queueAgain(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, att pipelinesdb.PipelinesStepAttempt) error {
+	status, err := f.queueStep(ctx, u, fl, pr, def, att)
+	if err != nil || status == flight.StepQueued {
+		return err
+	}
+	return f.advance(ctx, u, fl, pr, def, att.Step)
 }
 
 // wakeAt queues the job that ends the pause of an attempt.
@@ -190,15 +199,19 @@ func (f *Flights) Retry(ctx context.Context, u *work.Unit, raw []byte) error {
 	if err != nil {
 		return fmt.Errorf("the pipeline of a Flight: %w", err)
 	}
-	return f.queueStep(ctx, u, fl, att, pr.PoolID)
+	def, err := definitionOf(ctx, u, *fl.DefinitionID)
+	if err != nil {
+		return err
+	}
+	return f.queueAgain(ctx, u, fl, pr, def, att)
 }
 
 // follow goes on after an attempt ended and was recorded: with the next attempt of the step, or with the steps that wait for it.
 func (f *Flights) follow(ctx context.Context, u *work.Unit, s stepOf, cause string, v verdict) error {
 	if v.again {
-		return f.tryAgain(ctx, u, s.flight, s.pipe.PoolID, s.attempt, cause, v.pause)
+		return f.tryAgain(ctx, u, s.flight, s.pipe, s.def, s.attempt, cause, v.pause)
 	}
-	return f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+	return f.advance(ctx, u, s.flight, s.pipe, s.def, s.attempt.Step)
 }
 
 // step is the step of the definition the attempt is of.

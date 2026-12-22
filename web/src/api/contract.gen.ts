@@ -3644,6 +3644,10 @@ export interface Schemas {
     readonly created_by?: string;
     /** The pool. */
     readonly id: string;
+    /** The pipelines and repositories whose work the pool takes, by id. None: the pool takes only the work of the pipelines that chose it as their own. */
+    readonly serves: readonly string[];
+    /** What may have started the work the pool takes (push, manual). None: anything. */
+    readonly serves_events: readonly string[];
   };
   /** A pool to make. */
   readonly StationPoolNew: {
@@ -3656,6 +3660,13 @@ export interface Schemas {
     readonly items: readonly Schemas["StationPool"][];
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
+  };
+  /** What a pool of Stations is to serve: the whole of both lists. */
+  readonly StationPoolServes: {
+    /** The pipelines and repositories whose work the pool takes, by id. Empty: the pipelines that chose it as their own. */
+    readonly serves: readonly string[];
+    /** What may have started the work the pool takes (push, manual). Empty: anything. */
+    readonly serves_events: readonly string[];
   };
   /** How an item ended. */
   readonly StationResult: {
@@ -8836,6 +8847,24 @@ export interface Operations {
     readonly body: Schemas["StationJoinCodeNew"];
     readonly result: Schemas["StationJoinCode"];
   };
+  /** Say whose work a pool of Stations takes */
+  readonly setStationPoolServes: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a pool of Stations. */
+      readonly pool: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["StationPoolServes"];
+    readonly result: Schemas["StationPool"];
+  };
   /** List the Stations of a pool */
   readonly listStations: {
     readonly path: {
@@ -11673,6 +11702,14 @@ export const operations = {
     path: "/v1/organizations/{organization}/station-pools/{pool}/join-codes",
     answer: "json",
     status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  setStationPoolServes: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-pools/{pool}/serves",
+    answer: "json",
+    status: 200,
     idempotency: "optional",
     timeoutMs: 15000,
   },

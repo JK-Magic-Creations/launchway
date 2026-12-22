@@ -1,0 +1,284 @@
+package pipelines_test
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+)
+
+// twoPools is a step on the pipeline's own pool and then one that needs it on the pool "cloud", on a Station with a GPU.
+const twoPools = head + "  build: {run: make}\n  train: {run: make train, needs: build, station: {pool: cloud, labels: [gpu]}}\n"
+
+// cloudWorld is a flight world with a second pool "cloud", a Station of it with no labels and one with gpu.
+type cloudWorld struct {
+	*flightWorld
+	cloud      uuid.UUID
+	plain, gpu stationsfix.Station
+}
+
+func newCloudWorld(t *testing.T) *cloudWorld {
+	t.Helper()
+	w := &cloudWorld{flightWorld: newFlightWorld(t)}
+	w.cloud = w.fix.NewPool(t, "cloud")
+	w.plain, w.gpu = w.fix.JoinPool(t, w.cloud), w.fix.JoinPool(t, w.cloud, "gpu", "zone=eu")
+	return w
+}
+
+// planFor makes a pipeline, lets change prepare the pools for it, starts a Flight and has the pipeline's Station report src.
+func (w *cloudWorld) planFor(t *testing.T, name, src string, change func(p pipelines.Pipeline)) (pipelines.Flight, pipelines.Pipeline) {
+	t.Helper()
+	made := w.pipeline(t, w.a, name)
+	if change != nil {
+		change(made)
+	}
+	f := w.mustStart(t, w.a, name, "")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, item, readResult(fence, src)); err != nil {
+		t.Fatal(err)
+	}
+	return f, made
+}
+
+func (w *cloudWorld) serves(t *testing.T, ids ...uuid.UUID) { w.fix.Serves(t, w.cloud, nil, ids...) }
+
+// as runs fn in a unit of the first Organization, acting as the Station.
+func (w *cloudWorld) as(t *testing.T, st stationsfix.Station, fn func(ctx context.Context, u *work.Unit) error) error {
+	t.Helper()
+	return w.units.Do(actortest.Station(t.Context(), st.ID, st.TokenRef, uuid.New()), w.a, false, fn)
+}
+
+// takeAs claims the next step item as the Station and reads it.
+func (w *cloudWorld) takeAs(t *testing.T, st stationsfix.Station) held {
+	t.Helper()
+	item, fence := w.fix.ClaimQueued(t, st)
+	h := held{item: item, fence: fence}
+	if err := w.as(t, st, func(ctx context.Context, u *work.Unit) (err error) {
+		h.work, err = w.flights.HeldStep(ctx, u, item, fence)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func (w *cloudWorld) endAs(t *testing.T, st stationsfix.Station, h held, in pipelines.StepResult) {
+	t.Helper()
+	if err := w.as(t, st, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.FinishStep(ctx, u, h.item, in)
+		return err
+	}); err != nil {
+		t.Fatalf("the report of %s: %v", h.work.Step, err)
+	}
+}
+
+func (w *cloudWorld) nothingFor(t *testing.T, sts ...stationsfix.Station) {
+	t.Helper()
+	for _, st := range sts {
+		w.fix.NothingQueued(t, st)
+	}
+}
+
+func TestAStepRunsOnThePoolAndTheLabelsItsStationAsksFor(t *testing.T) {
+	w := newCloudWorld(t)
+	f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+
+	w.nothingFor(t, w.plain, w.gpu)
+	build := w.take(t)
+	w.mustEnd(t, build, okResult(build))
+
+	w.nothingFor(t, w.station, w.plain) // another pool, and no gpu
+	train := w.takeAs(t, w.gpu)
+	if train.work.Step != "train" {
+		t.Fatalf("the cloud Station took %q", train.work.Step)
+	}
+	steps := w.stepsOf(t, f.ID)
+	if steps["build"].Pool != "builders" || steps["build"].StationID != w.station.ID || steps["train"].Pool != "cloud" ||
+		steps["train"].StationID != w.gpu.ID || !slices.Equal(steps["train"].Labels, []string{"gpu"}) {
+		t.Errorf("where the steps ran: build %+v, train %+v", steps["build"], steps["train"])
+	}
+	w.endAs(t, w.gpu, train, okResult(train))
+	if got := w.flightOf(t, f.ID).Status; got != flight.Succeeded {
+		t.Errorf("the Flight ended %s", got)
+	}
+}
+
+// The station at the top of the file is where every step goes that says nothing else.
+func TestTheStationOfTheFileIsTheDefaultOfItsSteps(t *testing.T) {
+	w := newCloudWorld(t)
+	src := "station: {pool: cloud}\n" + head + "  a: {run: make a}\n  b: {run: make b, station: {labels: [gpu]}}\n"
+	f, _ := w.planFor(t, "payments", src, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	w.wantNothingToClaim(t)
+	steps := w.stepsOf(t, f.ID)
+	if steps["a"].Pool != "cloud" || steps["b"].Pool != "cloud" || len(steps["a"].Labels) != 0 || !slices.Equal(steps["b"].Labels, []string{"gpu"}) {
+		t.Errorf("a %+v, b %+v", steps["a"], steps["b"])
+	}
+}
+
+// A file cannot send a step to a pool that does not take the pipeline's work, or to one that is not there: the Flight fails at planning
+// and names the key. Listing the repository is as good as listing the pipeline.
+func TestAFileCannotReachAPoolThatDoesNotServeItsPipeline(t *testing.T) {
+	for name, c := range map[string]struct {
+		src    string
+		events []string
+		serves func(w *cloudWorld, p pipelines.Pipeline) []uuid.UUID
+		says   string
+	}{
+		"a pool that lists nothing": {twoPools, nil, nil, "does not serve this pipeline"},
+		"a pool that lists another": {twoPools, nil, func(*cloudWorld, pipelines.Pipeline) []uuid.UUID { return []uuid.UUID{uuid.New()} }, "does not serve this pipeline"},
+		"no such pool":              {head + "  train: {run: x, station: {pool: nowhere}}\n", nil, nil, `no pool of Stations named "nowhere"`},
+		"a pool for pushes only":    {twoPools, []string{"push"}, func(_ *cloudWorld, p pipelines.Pipeline) []uuid.UUID { return []uuid.UUID{p.ID} }, "manual"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCloudWorld(t)
+			f, _ := w.planFor(t, "payments", c.src, func(p pipelines.Pipeline) {
+				var ids []uuid.UUID
+				if c.serves != nil {
+					ids = c.serves(w, p)
+				}
+				w.fix.Serves(t, w.cloud, c.events, ids...)
+			})
+			got := w.flightOf(t, f.ID)
+			if got.Status != flight.Failed || got.Cause != pipelines.CauseDefinitionInvalid || len(got.Problems) != 1 ||
+				!strings.HasPrefix(got.Problems[0].Path, "steps.train.station") || !strings.Contains(got.Problems[0].Message, c.says) || got.Problems[0].Line == 0 {
+				t.Errorf("the Flight is %s %s with %+v, want a problem saying %q", got.Status, got.Cause, got.Problems, c.says)
+			}
+			w.nothingFor(t, w.station, w.plain, w.gpu)
+		})
+	}
+}
+
+// A pool that lists others does not take the work even of the pipelines that chose it: no Flight starts.
+func TestAPoolThatListsOthersStartsNoFlightOfItsOwnPipelines(t *testing.T) {
+	w := newCloudWorld(t)
+	w.pipeline(t, w.a, "payments")
+	w.fix.Serves(t, w.pool, nil, uuid.New())
+	if _, err := w.start(t, w.a, "payments", ""); !errors.Is(err, pipelines.ErrNoPool) || !strings.Contains(err.Error(), "does not serve this pipeline") {
+		t.Fatalf("a start on a pool that serves others: %v", err)
+	}
+	w.wantNothingToClaim(t)
+}
+
+// What a pool serves is asked again when a step is queued and when a Station reads it, so a change in between holds.
+func TestAPoolThatStopsServingIsGivenNoMoreSteps(t *testing.T) {
+	t.Run("before the step is queued", func(t *testing.T) {
+		w := newCloudWorld(t)
+		f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+		build := w.take(t)
+		w.serves(t)
+		w.mustEnd(t, build, okResult(build))
+		w.nothingFor(t, w.gpu)
+		w.wantPoolRefusal(t, f.ID, "train")
+	})
+	t.Run("before the Station reads it", func(t *testing.T) {
+		w := newCloudWorld(t)
+		f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+		build := w.take(t)
+		w.mustEnd(t, build, okResult(build))
+		item, fence := w.fix.ClaimQueued(t, w.gpu)
+		w.serves(t, uuid.New())
+		var got pipelines.StepWork
+		if err := w.as(t, w.gpu, func(ctx context.Context, u *work.Unit) (err error) {
+			got, err = w.flights.HeldStep(ctx, u, item, fence)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if !got.Refused || got.Run != "" || got.CloneToken != "" || len(got.Secrets) != 0 {
+			t.Errorf("the Station was given %+v, want a refusal and nothing to run", got)
+		}
+		w.wantPoolRefusal(t, f.ID, "train")
+	})
+}
+
+func (w *cloudWorld) wantPoolRefusal(t *testing.T, id uuid.UUID, step string) {
+	t.Helper()
+	s := w.stepsOf(t, id)[step]
+	if s.Status != flight.StepFailed || s.Cause != pipelines.CausePoolNotAllowed || w.flightOf(t, id).Status != flight.Failed {
+		t.Errorf("the step is %s %s and the Flight %s", s.Status, s.Cause, w.flightOf(t, id).Status)
+	}
+}
+
+func TestAWaitingStepSaysWhichPoolOrLabelItWaitsFor(t *testing.T) {
+	w := newCloudWorld(t)
+	src := "station: {pool: cloud}\n" + head + "  gpu: {run: a, station: {labels: [gpu]}}\n  none: {run: b, station: {labels: [arm64]}}\n  both: {run: c, station: {labels: [gpu, big]}}\n  any: {run: d}\n"
+	f, _ := w.planFor(t, "payments", src, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	wait := func(step string) string { return w.stepsOf(t, f.ID)[step].Wait }
+	if got := wait("any"); got != `No Station of the pool "cloud" is connected.` {
+		t.Errorf("with no Station: %q", got)
+	}
+	w.fix.TryClaim(t, w.plain) // the Station asks for work, so it is seen
+	if got := wait("gpu"); got != `No connected Station of the pool "cloud" has the label "gpu".` {
+		t.Errorf("without the label: %q", got)
+	}
+	w.fix.JoinPool(t, w.cloud, "big")
+	for _, st := range []stationsfix.Station{w.gpu, w.fix.JoinPool(t, w.cloud, "big")} {
+		w.seen(t, st)
+	}
+	for step, want := range map[string]string{
+		"none": `No connected Station of the pool "cloud" has the label "arm64".`,
+		"both": `No one connected Station of the pool "cloud" has all of the labels "big", "gpu".`,
+	} {
+		if got := wait(step); got != want {
+			t.Errorf("%s: %q, want %q", step, got, want)
+		}
+	}
+}
+
+// seen notes that a Station was here, as its requests do.
+func (w *cloudWorld) seen(t *testing.T, st stationsfix.Station) { w.fix.Seen(t, st) }
+
+func TestTwoStationsOfAPoolDoNotBothTakeAStep(t *testing.T) {
+	w := newCloudWorld(t)
+	w.planFor(t, "payments", "station: {pool: cloud}\n"+head+"  a: {run: a}\n", func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	var wg sync.WaitGroup
+	got := make(chan bool, 2)
+	for _, st := range []stationsfix.Station{w.plain, w.gpu} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _, ok := w.fix.TryClaim(t, st)
+			got <- ok
+		}()
+	}
+	wg.Wait()
+	if a, b := <-got, <-got; a == b {
+		t.Errorf("the two claims answered %v and %v, want one of them to take the step", a, b)
+	}
+}
+
+// Running again only what failed sends the step to its own pool, and cancel reaches steps on both pools.
+func TestRunAgainAndCancelAcrossPools(t *testing.T) {
+	w := newCloudWorld(t)
+	f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	build := w.take(t)
+	w.mustEnd(t, build, okResult(build))
+	train := w.takeAs(t, w.gpu)
+	w.endAs(t, w.gpu, train, failResult(train, pipelines.CodeScriptExit))
+
+	var again pipelines.Flight
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+		again, err = w.flights.Rerun(ctx, u, f.ID, pipelines.RerunSelection{Failed: true})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.wantNothingToClaim(t)
+	if s := w.stepsOf(t, again.ID); s["train"].Status != flight.StepQueued || s["train"].Pool != "cloud" || s["build"].Pool != "builders" {
+		t.Fatalf("the repeat: %+v", s)
+	}
+	if _, err := w.cancel(t, person, again.ID, "enough"); err != nil {
+		t.Fatal(err)
+	}
+	w.nothingFor(t, w.gpu)
+}

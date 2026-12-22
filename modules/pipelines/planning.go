@@ -56,6 +56,8 @@ const (
 	CauseStepFailed = "step_failed"
 	// CauseConditionError: the condition of a step could not be decided.
 	CauseConditionError = "condition_error"
+	// CausePoolNotAllowed: the pool of Stations the step was to run on takes this pipeline's work no more.
+	CausePoolNotAllowed = "pool_not_allowed"
 )
 
 // The result a Station reports for a definition: CodeRead when it read the file, else why it could not.
@@ -109,6 +111,8 @@ type PlanWork struct {
 	// CloneToken is the run-only credential of a repository this installation hosts (see cloneToken). It is a secret: it is in the
 	// answer and nowhere else.
 	CloneToken string
+	// Refused says the pipeline's pool takes this work no more: the Flight has ended and the Station is given nothing.
+	Refused bool
 }
 
 // PlanResult is what a Station reports of a plan item: CodeRead with the commit, the kind of ref and the text of the file, or why it could not.
@@ -193,6 +197,12 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return PlanWork{}, notFound(err)
 	}
+	if why, werr := f.ownPoolRefusal(ctx, u, pr, eventOf(fl)); werr != nil || why != "" {
+		if werr != nil {
+			return PlanWork{}, werr
+		}
+		return PlanWork{Refused: true}, f.refusePlan(ctx, u, item, fence, fl.ID, why)
+	}
 	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
 	gitDefault, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil {
@@ -219,6 +229,29 @@ func notFound(err error) error {
 		return ErrNoFlight
 	}
 	return err
+}
+
+// refusePlan ends a Flight whose pipeline's pool stopped taking its work between the start and the Station's read of the plan item.
+func (f *Flights) refusePlan(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64, id uuid.UUID, why string) error {
+	// The Flight is locked before the item, as a cancel does.
+	db := pipelinesdb.New(u.Tx())
+	fl, err := db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id})
+	if err != nil {
+		return notFound(err)
+	}
+	if flight.Status(fl.Status).Final() {
+		return ErrNotHeld
+	}
+	if _, err = f.units.FinishIn(ctx, u, u.Actor().Ref, item, fence, stations.OutcomeFailed, CodeRefused); err != nil {
+		return err
+	}
+	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	if err != nil {
+		return notFound(err)
+	}
+	return endFlight(ctx, u, fl, flight.Failed, CausePoolNotAllowed, []definition.Problem{
+		{Severity: definition.SeverityError, Code: definition.CodeValue, File: pr.DefinitionPath, Message: why},
+	}, "", "")
 }
 
 // FinishPlan is a Station's report of a plan item it holds. In one unit it finishes the item and, for a Flight still queued, either
@@ -284,6 +317,13 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	wanted, err := f.decideTrigger(ctx, u, fl, pr, res.Definition, in)
 	if err != nil || !wanted {
 		return err
+	}
+	problems, err := f.poolProblems(ctx, u, fl, pr, res.Pools)
+	if err != nil {
+		return err
+	}
+	if len(problems) > 0 {
+		return endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, problems, in.Commit, in.RefKind)
 	}
 	waits, err := f.waitsForOlder(ctx, u, fl, pr, res.Definition)
 	if err != nil {
@@ -406,7 +446,7 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	if waits {
 		return nil // Replace starts it when the older Flights have ended
 	}
-	return f.advance(ctx, u, fl, pr.PoolID, def, "")
+	return f.advance(ctx, u, fl, pr, def, "")
 }
 
 // makeSteps makes the first attempt of each step of a planned Flight and records the plan. Of a Flight that repeats another, taken names

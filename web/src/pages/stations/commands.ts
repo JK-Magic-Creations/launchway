@@ -2,7 +2,7 @@
 // commands never hold the code: both read it from standard input, so it is in no shell history and no process list.
 
 /** The labels of a join code as typed: words split by commas or spaces. */
-const labelPattern = /^[a-z0-9][a-z0-9.=-]{0,62}$/;
+const labelPattern = /^[a-z0-9][a-z0-9._=-]{0,62}$/;
 const mostLabels = 32;
 
 /** The most Stations one code may let in, as the contract allows. */

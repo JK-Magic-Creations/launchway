@@ -84,7 +84,7 @@ func (q *Queries) ArtifactsOfAttempt(ctx context.Context, arg ArtifactsOfAttempt
 }
 
 const attemptOfStep = `-- name: AttemptOfStep :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at, pool_id FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
 ORDER BY attempt DESC LIMIT 1
 `
 
@@ -131,6 +131,7 @@ func (q *Queries) AttemptOfStep(ctx context.Context, arg AttemptOfStepParams) (P
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
 		&i.MayRunUntilAt,
+		&i.PoolID,
 	)
 	return i, err
 }
@@ -401,7 +402,7 @@ const keepAttemptLog = `-- name: KeepAttemptLog :one
 UPDATE pipelines.step_attempts
 SET log_object_id = $1, log_bytes = $2, artifact_count = $3
 WHERE org_id = $4 AND id = $5
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at, pool_id
 `
 
 type KeepAttemptLogParams struct {
@@ -449,6 +450,7 @@ func (q *Queries) KeepAttemptLog(ctx context.Context, arg KeepAttemptLogParams) 
 		&i.FailureAllowedAt,
 		&i.AfterFailure,
 		&i.MayRunUntilAt,
+		&i.PoolID,
 	)
 	return i, err
 }

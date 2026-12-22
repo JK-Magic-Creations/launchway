@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-136 tables and 1364 columns.
+136 tables and 1367 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1314 |
+| operational | 1317 |
 | public | 6 |
 
 ## Tables
@@ -1281,7 +1281,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `pool_id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `verifier_sealed` | secret | sealed | checking the secret of a join code | `row-lifetime` | the SHA-256 of the secret, sealed under the Organization key with the row id as the row |
-| `kernel.station_join_codes` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization |
+| `kernel.station_join_codes` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, underscores, dashes and equals signs, chosen by the Organization |
 | `kernel.station_join_codes` | `uses_left` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `expires_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
@@ -1300,6 +1300,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |
 | `kernel.station_pools` | `created_at` | operational | clear | - | - | - |
 | `kernel.station_pools` | `created_by` | operational | clear | - | - | the member who made the pool, a random id, unset when that was not recorded |
+| `kernel.station_pools` | `serves` | operational | clear | - | - | the ids of the resources whose work the pool takes, none meaning the ones that chose it as their own |
+| `kernel.station_pools` | `serves_events` | operational | clear | - | - | codes of what may have started the work the pool takes, none meaning any |
 | `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |
 | `kernel.station_seen` | `seen_at` | operational | clear | - | - | - |
@@ -1309,7 +1311,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | `join_code_id` | operational | clear | - | - | the join code the Station joined with |
 | `kernel.stations` | `public_key` | operational | clear | - | - | a public key: it proves a signature and lets nobody in |
 | `kernel.stations` | `key_version` | operational | clear | - | - | - |
-| `kernel.stations` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization |
+| `kernel.stations` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, underscores, dashes and equals signs, chosen by the Organization |
 | `kernel.stations` | `joined_at` | operational | clear | - | - | - |
 | `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
 | `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
@@ -1491,6 +1493,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `failure_allowed_at` | operational | clear | - | - | when the attempt failed for good with leave of the definition, so that the Flight goes on without it |
 | `pipelines.step_attempts` | `after_failure` | operational | clear | - | - | what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight) |
 | `pipelines.step_attempts` | `may_run_until_at` | operational | clear | - | - | until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again |
+| `pipelines.step_attempts` | `pool_id` | operational | clear | - | - | the pool of Stations the attempt was queued for |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

@@ -92,14 +92,14 @@ func (f *Fixture) Provision(t testing.TB) (uuid.UUID, Station) {
 	return pool.ID, Station{ID: joined.Station, Key: key, Pool: pool.ID, TokenRef: uuid.NewSHA1(joined.Station, []byte("1")).String()}
 }
 
-// JoinPool joins one more Station to a pool that exists, with a join code of one use.
-func (f *Fixture) JoinPool(t testing.TB, pool uuid.UUID) Station {
+// JoinPool joins one more Station to a pool that exists, with a join code of one use that gives it the labels.
+func (f *Fixture) JoinPool(t testing.TB, pool uuid.UUID, labels ...string) Station {
 	t.Helper()
 	ctx := t.Context()
 	var code access.JoinCode
 	must(t, wall.InOrg(ctx, f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		code, err = f.svc.IssueJoinCode(ctx, tx, f.scope, pool, nil, 1, 0)
+		code, err = f.svc.IssueJoinCode(ctx, tx, f.scope, pool, labels, 1, 0)
 		return err
 	}))
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
@@ -107,6 +107,48 @@ func (f *Fixture) JoinPool(t testing.TB, pool uuid.UUID) Station {
 	joined, err := f.svc.Join(ctx, "203.0.113.8", code.Code, base64.RawURLEncoding.EncodeToString(pub), proof("join", code.Code, pub, key))
 	must(t, err)
 	return Station{ID: joined.Station, Key: key, Pool: pool, TokenRef: uuid.NewSHA1(joined.Station, []byte("1")).String()}
+}
+
+// NewPool makes another pool of the Organization with the name given.
+func (f *Fixture) NewPool(t testing.TB, name string) uuid.UUID {
+	t.Helper()
+	var pool access.Pool
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		pool, err = f.svc.CreatePool(ctx, tx, f.scope, name)
+		return err
+	}))
+	return pool.ID
+}
+
+// Serves says whose work a pool takes and what may have started it, as a member who manages Stations does.
+func (f *Fixture) Serves(t testing.TB, pool uuid.UUID, events []string, ids ...uuid.UUID) {
+	t.Helper()
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.svc.SetPoolServes(ctx, tx, f.scope, pool, ids, events)
+		return err
+	}))
+}
+
+// TryClaim claims at most one item as the Station and says whether there was one.
+func (f *Fixture) TryClaim(t testing.TB, st Station) (item uuid.UUID, fence int64, got bool) {
+	t.Helper()
+	var claims []stations.Claim
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		claims, err = f.Queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.ID}, 1)
+		return err
+	}))
+	if len(claims) == 0 {
+		return uuid.Nil, 0, false
+	}
+	return claims[0].Item, claims[0].Fence, true
+}
+
+// Seen notes that the Station was here, as its requests do.
+func (f *Fixture) Seen(t testing.TB, st Station) {
+	t.Helper()
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return f.Queue.Seen(ctx, tx, f.scope, st.ID)
+	}))
 }
 
 // Release hands an item the Station holds back to the queue, as the Station's release route does.

@@ -143,6 +143,11 @@ type Step struct {
 	Cause       string
 	SkipKind    string
 	StationID   uuid.UUID
+	// Pool is the name of the pool of Stations the attempt runs or ran on, Labels what a Station must have to take it, and Wait, for a
+	// queued attempt, what it is waiting for in words.
+	Pool   string
+	Labels []string
+	Wait   string
 	// TakenFrom is the Flight the step ran in, for one that this Flight took over and did not run; nil otherwise.
 	TakenFrom *FlightRef
 	// Stopping says the Flight was canceled and the Station that runs the attempt has not yet said that it stopped.
@@ -371,6 +376,13 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	if f.units == nil {
 		return Flight{}, ErrNoQueue
 	}
+	why, err := f.ownPoolRefusal(ctx, u, row, EventManual)
+	if err != nil {
+		return Flight{}, err
+	}
+	if why != "" {
+		return Flight{}, refuse(ErrNoPool, why)
+	}
 	hours, number, err := f.admit(ctx, u, row.ID)
 	if err != nil {
 		return Flight{}, err
@@ -568,6 +580,9 @@ func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, a
 			step.Silent = &k
 		}
 		out = append(out, step)
+	}
+	if err == nil {
+		err = f.placeAttempts(ctx, u, of, rows, out)
 	}
 	return out, err
 }
