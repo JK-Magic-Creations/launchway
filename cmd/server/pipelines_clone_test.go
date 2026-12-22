@@ -256,6 +256,7 @@ func (e *watchingExecutor) Run(_ context.Context, stdout, _ io.Writer, s agent.S
 func (*watchingExecutor) Cancel(string)                                  {}
 func (*watchingExecutor) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*watchingExecutor) ForceCleanup(context.Context, agent.Step) error { return nil }
+func (*watchingExecutor) EndLeft(context.Context, string) error          { return nil }
 
 // runStation runs a Station with no secret store, as the default install does, until the test ends.
 func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, during func(agent.Step)) (logs string, stationLog *lockedBuffer) {

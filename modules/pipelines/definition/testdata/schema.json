@@ -399,7 +399,7 @@
           "type": "integer"
         },
         "on": {
-          "description": "The causes that are retried: exit, timeout, infrastructure. Default: every cause.",
+          "description": "The causes that are retried: exit, timeout, infrastructure. Default: every cause, but not a step whose Station was lost or whose end was not seen: name the cause for that.",
           "items": {
             "enum": [
               "exit",
