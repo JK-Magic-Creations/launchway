@@ -101,7 +101,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		return agent.Result{}, err
 	}
 	var work stepWork
-	if err = call(ctx, c, w.Item, "step", fenceBody{Fence: w.Fence}, &work); err != nil {
+	if err = readWork(ctx, c, w, "step", &work); err != nil {
 		return readFailed(ctx, err)
 	}
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
@@ -418,12 +418,48 @@ func resultOf(r agent.Result, err error) stepResult {
 	return out
 }
 
-// readFailed is the result of a read of the step that failed. A server that answered refused the read, so it knows what it decided and
-// nothing is written; one that could not be reached may not have heard it, and the item is handed back, which the server refuses if the
-// read did arrive and begun the step (the lease then ends it).
+// readLimit is how long the read of an item's work is sent again while the server answers that it cannot serve it now.
+const readLimit = 2 * time.Minute
+
+// readWork reads the work of an item. A server that answers 503 has begun nothing (it waits for its Git server, say, or it is stopping), so the
+// read is sent again through the item's retry, for readLimit and until the Station stops. Every other failure ends the read: one that was not
+// answered may have begun the step.
+func readWork(ctx context.Context, c Caller, w agent.Work, part string, out any) error {
+	read := func(ctx context.Context) error { return call(ctx, c, w.Item, part, fenceBody{Fence: w.Fence}, out) }
+	if w.Retry == nil {
+		return read(ctx)
+	}
+	var last error
+	again := func(ctx context.Context) error {
+		if last = read(ctx); errors.Is(last, client.ErrUnavailable) && !closed(w.Stopping) {
+			return last
+		}
+		return nil
+	}
+	waiting, cancel := context.WithTimeout(ctx, readLimit)
+	defer cancel()
+	if err := w.Retry(waiting, "the work of the item to be read", again); err != nil {
+		return err
+	}
+	return last
+}
+
+// closed says whether a channel that may be nil was closed.
+func closed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+// readFailed is the result of a read of an item's work that failed. A server that refused the read knows what it decided, and nothing is
+// written. One that could not serve it, or could not be reached, gets the item back: it takes it back unless the read did arrive and begun
+// the step (the lease then ends it).
 func readFailed(ctx context.Context, err error) (agent.Result, error) {
 	var answer *client.Error
-	if errors.As(err, &answer) {
+	if errors.As(err, &answer) && !errors.Is(err, client.ErrUnavailable) {
 		return agent.Result{Reported: true}, fmt.Errorf("flight: reading the step work: %w", err)
 	}
 	if ctx.Err() != nil {

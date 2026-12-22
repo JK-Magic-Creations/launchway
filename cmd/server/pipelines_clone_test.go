@@ -35,6 +35,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/flight"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 // cloneWorld is the real server with its Git transport behind a TLS front, as a Station reaches it: the public address of the server's
@@ -42,6 +43,8 @@ import (
 type cloneWorld struct {
 	*gitTokenWorld
 	front, caFile string
+	// secrets is what a Station that runStation starts reads secrets from; nil is none.
+	secrets *secrets.Layer
 }
 
 func newCloneWorld(t *testing.T) *cloneWorld {
@@ -276,7 +279,7 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 		}
 	})
 	log := slog.New(slog.NewTextHandler(stationLog, nil))
-	a, err := agent.New(agent.Config{Server: &programServer{Client: cl}, Client: cl, Clock: gitDoorClock{}, Slots: 1, Grace: 5 * time.Second, Log: log})
+	a, err := agent.New(agent.Config{Server: &programServer{Client: cl}, Client: cl, Secrets: w.secrets, Clock: gitDoorClock{}, Slots: 1, Grace: 5 * time.Second, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,6 +523,84 @@ func apiStatus(t *testing.T, w *gitTokenWorld, token, path string) int {
 	t.Helper()
 	status, _ := w.callAs(t, token, "GET", path, "", "")
 	return status
+}
+
+// withStore gives the Stations of the world a store with the value of one secret, and grants it to the pipeline.
+func (w *cloneWorld) withStore(t *testing.T, pipeline string) {
+	t.Helper()
+	dir := t.TempDir()
+	stores, ceiling := filepath.Join(dir, "stores.json"), filepath.Join(dir, "ceiling.json")
+	for path, text := range map[string]string{
+		stores:  `{"stores":[{"name":"local","kind":"inline","values":{"db":"test-only-not-a-secret-value"}}]}`,
+		ceiling: `{"rules":[{"stores":["local"],"keys":["db"],"uses":["env"]}]}`,
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readers, err := secrets.LoadStores(stores, secrets.StoreOptions{Clock: gitDoorClock{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits, err := secrets.LoadCeiling(ceiling)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.secrets = secrets.NewLayer(readers, limits)
+	w.session.stepUp(t, w.r)
+	grant := map[string]any{"store": "local", "key": "db", "use": "secret", "target": map[string]string{"kind": "pipeline", "id": pipeline}}
+	if status, body := w.r.browse(w.session.cookies, "POST", "/v1/organizations/acme/secret-grants", grant, "Idempotency-Key", "grant-the-secret-1"); status != 201 {
+		t.Fatalf("grant the secret: %d %s", status, body)
+	}
+}
+
+// storageOf is the directory of a repository in the Git server's storage.
+func (w *cloneWorld) storageOf(t *testing.T, repository string) (dir string) {
+	t.Helper()
+	if err := filepath.WalkDir(w.root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && strings.HasPrefix(d.Name(), repository) {
+			dir = path
+			return fs.SkipAll
+		}
+		return err
+	}); err != nil || dir == "" {
+		t.Fatalf("the repository %s is not in the storage: %v", repository, err)
+	}
+	return dir
+}
+
+// The Git server is gone for a moment, as it is while it restarts, just when the Station reads a step of a repeat that gets a secret. The step
+// has one attempt and must not lose it: the Station asks again until the server can say what the step gets, and the repeat succeeds.
+func TestAStepOfARepeatOutlastsAGitServerThatIsGoneForAMoment(t *testing.T) {
+	w := newCloneWorld(t)
+	repo := w.hosted(t, "payments", "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  deploy: {run: make deploy, needs: build, secrets: {TOKEN: {store: local, key: db}}}\n")
+	cl, _ := w.station(t, "")
+	w.withStore(t, textOf(t, w.register(t, repo), "id"))
+	storage := w.storageOf(t, repo)
+	var away atomic.Bool // what the first step of the repeat does to the Git server
+	_, stationLog := w.runStation(t, cl, &stationGit{}, func(s agent.Step) {
+		if away.CompareAndSwap(true, false) {
+			if err := os.Rename(storage, storage+"-away"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	first := w.start(t)
+	if got := w.ended(t, w.owner.Text, first); got["status"] != "succeeded" {
+		t.Fatalf("the first Flight: %v", got)
+	}
+	away.Store(true)
+	status, again := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/flights/"+first+"/rerun", "{}", "run-again-1")
+	if status != 201 {
+		t.Fatalf("run it again: %d %v", status, again)
+	}
+	eventually(t, "the read of the step to be sent again", func() bool { return strings.Contains(stationLog.String(), "the work of the item to be read") })
+	if err := os.Rename(storage+"-away", storage); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.ended(t, w.owner.Text, textOf(t, again, "id")); got["status"] != "succeeded" || got["secrets_withheld"] != nil {
+		t.Errorf("the repeat: %v", got)
+	}
 }
 
 // A Station that does not hold an item is given no credential for it: another Station of the same pool is told of a conflict.
