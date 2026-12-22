@@ -316,6 +316,7 @@ type prepared struct {
 	}
 	edges struct {
 		ids, from, to []uuid.UUID
+		outFar, inFar []uuid.UUID
 		kinds         []string
 		props         [][]byte
 		hows          []string
@@ -495,7 +496,8 @@ func (g *Graph) writeEdgesOnce(ctx context.Context, q *recordsdb.Queries, org uu
 	}
 	r.EdgesAtLimit += held
 	begun, err := q.InsertEdges(ctx, recordsdb.InsertEdgesParams{OrgID: org, Writer: writer, Operation: call.Operation, Request: call.Request,
-		Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows})
+		Ids: p.edges.ids, FromIds: p.edges.from, Kinds: p.edges.kinds, ToIds: p.edges.to, Props: p.edges.props, Hows: p.edges.hows,
+		OutFarIds: p.edges.outFar, InFarIds: p.edges.inFar})
 	if err != nil {
 		return err
 	}
@@ -889,6 +891,8 @@ func (g *Graph) prepareEdges(org uuid.UUID, writer string, b Batch, p *prepared)
 	type edgeRow struct {
 		edgeKey
 		sid   uuid.UUID
+		out   uuid.UUID
+		in    uuid.UUID
 		props []byte
 		how   string
 	}
@@ -923,13 +927,14 @@ func (g *Graph) prepareEdges(org uuid.UUID, writer string, b Batch, p *prepared)
 		if err != nil {
 			return err
 		}
-		rows = append(rows, edgeRow{edgeKey: k, sid: sid, props: props, how: string(e.How)})
+		rows = append(rows, edgeRow{edgeKey: k, sid: sid, out: FarID(e.Kind, e.To.Kind), in: FarID(e.Kind, e.From.Kind), props: props, how: string(e.How)})
 	}
 	slices.SortFunc(rows, func(a, b edgeRow) int {
 		return cmp.Or(slices.Compare(a.from[:], b.from[:]), strings.Compare(a.kind, b.kind), slices.Compare(a.to[:], b.to[:]))
 	})
 	for _, r := range rows {
 		p.edges.ids, p.edges.from, p.edges.to = append(p.edges.ids, r.sid), append(p.edges.from, r.from), append(p.edges.to, r.to)
+		p.edges.outFar, p.edges.inFar = append(p.edges.outFar, r.out), append(p.edges.inFar, r.in)
 		p.edges.kinds, p.edges.props, p.edges.hows = append(p.edges.kinds, r.kind), append(p.edges.props, r.props), append(p.edges.hows, r.how)
 	}
 	return nil

@@ -1107,6 +1107,10 @@ type KernelGraphEdge struct {
 	EndedRequest pgtype.Text
 	// class=operational; note=how many spans this edge has had, this one included, and a span with none counts one
 	Spans pgtype.Int4
+	// class=operational; note=derived from the kind of the edge and of the node it goes into
+	OutFarID pgtype.UUID
+	// class=operational; note=derived from the kind of the edge and of the node it comes out of
+	InFarID pgtype.UUID
 }
 
 // class=operational; about=what says that a node or an edge of the software graph is: which scope, at which file

@@ -343,15 +343,23 @@ func (s *Service) Resources(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 
 // resources is Resources, leaving out the private resources unless withPrivate: they are left out before the page is taken.
 func (s *Service) resources(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, kind string, after uuid.UUID, limit int, withPrivate bool) ([]Resource, error) {
-	rows, err := projectsdb.New(tx).ListResources(ctx, projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, KindName: kind, After: after, WithPrivate: withPrivate, RowLimit: s.limit(limit)})
-	if err != nil {
-		return nil, err
+	q, params := projectsdb.New(tx), projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, KindName: kind, After: after, RowLimit: s.limit(limit)}
+	if !withPrivate {
+		rows, err := q.ListVisibleResources(ctx, projectsdb.ListVisibleResourcesParams(params))
+		return resourcesOf(rows, func(r projectsdb.ListVisibleResourcesRow) projectsdb.GetResourceRow {
+			return projectsdb.GetResourceRow(r)
+		}), err
 	}
+	rows, err := q.ListResources(ctx, params)
+	return resourcesOf(rows, func(r projectsdb.ListResourcesRow) projectsdb.GetResourceRow { return projectsdb.GetResourceRow(r) }), err
+}
+
+func resourcesOf[T any](rows []T, row func(T) projectsdb.GetResourceRow) []Resource {
 	out := make([]Resource, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, resource(projectsdb.GetResourceRow(r)))
+		out = append(out, resource(row(r)))
 	}
-	return out, nil
+	return out
 }
 
 // Held returns the resources of every kind in a Project after a kind and an id, in the order of kind and id, at most limit. kind,

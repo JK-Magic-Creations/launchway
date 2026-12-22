@@ -66,7 +66,7 @@ func TestTheProbesOfTheLastSpanOfAnEdgeReadTheIndexBuiltForThem(t *testing.T) {
 	}{
 		{"reopening", "reopenEdges", []string{id(org.String()) + "::uuid", quotedIDs(from), quoted(kinds), quotedIDs(to), jsons, quoted(hows), "60"}},
 		{"the cap", "edgeAtTheCap", []string{quotedIDs(from), quoted(kinds), quotedIDs(to), id(org.String()) + "::uuid", "1000"}},
-		{"the insert", "insertEdges", []string{id(org.String()) + "::uuid", "'notes'", "'notes.write'", "'" + uuid.NewString() + "'", quotedIDs(from), quotedIDs(from), quoted(kinds), quotedIDs(to), jsons, quoted(hows)}},
+		{"the insert", "insertEdges", []string{id(org.String()) + "::uuid", "'notes'", "'notes.write'", "'" + uuid.NewString() + "'", quotedIDs(from), quotedIDs(from), quoted(kinds), quotedIDs(to), jsons, quoted(hows), quotedIDs(from), quotedIDs(from)}},
 	}
 	hold := testlib.GeneratedQuery(t, "kernel/data", "holdToIndexes")
 	for _, c := range cases {

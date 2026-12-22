@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-135 tables and 1324 columns.
+135 tables and 1326 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1274 |
+| operational | 1276 |
 | public | 6 |
 
 ## Tables
@@ -744,6 +744,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_edges` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
 | `kernel.graph_edges` | `spans` | operational | clear | - | - | how many spans this edge has had, this one included, and a span with none counts one |
+| `kernel.graph_edges` | `out_far_id` | operational | clear | - | - | derived from the kind of the edge and of the node it goes into |
+| `kernel.graph_edges` | `in_far_id` | operational | clear | - | - | derived from the kind of the edge and of the node it comes out of |
 | `kernel.graph_evidence` | `org_id` | operational | clear | - | - | - |
 | `kernel.graph_evidence` | `id` | operational | clear | - | - | - |
 | `kernel.graph_evidence` | `scope_id` | operational | clear | - | - | - |

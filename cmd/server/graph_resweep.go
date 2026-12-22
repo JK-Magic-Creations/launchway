@@ -53,6 +53,8 @@ type resweeper struct {
 	// look is what is done for each Organization, in a transaction of it; fenced refuses a server that no longer holds the lease.
 	look   func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error
 	fenced func(ctx context.Context, lease operate.Lease, tx tenancy.Tx) error
+	// fill fills one batch of what an older build wrote without, after look, each batch in a transaction of its own; none left is 0.
+	fill func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) (int, error)
 
 	mu   sync.Mutex
 	next time.Time
@@ -63,6 +65,7 @@ type resweeper struct {
 
 func newResweeper(cell *admin.Cell, places *projects.Service, clk clock.Clock, settle time.Duration, build string) *resweeper {
 	return &resweeper{cell: cell, places: places, clock: clk, settle: settle, build: build, look: places.Resweep,
+		fill:   func(context.Context, tenancy.Tx, tenancy.Scope) (int, error) { return 0, nil },
 		fenced: func(ctx context.Context, lease operate.Lease, tx tenancy.Tx) error { return lease.Fenced(ctx, tx) }}
 }
 
@@ -156,7 +159,7 @@ func (r *resweeper) page(ctx context.Context, lease operate.Lease, orgs []tenanc
 				return r.places.Owe(ctx, tx, resweepName, o.ID(), r.build, r.clock.Now())
 			})
 		} else {
-			err = r.one(ctx, admin.OrgScope(o))
+			err = r.one(ctx, lease, admin.OrgScope(o))
 		}
 		// One being deleted has nothing to fill.
 		if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) {
@@ -167,9 +170,20 @@ func (r *resweeper) page(ctx context.Context, lease operate.Lease, orgs []tenanc
 	return failed, nil
 }
 
-// one looks at an Organization, in a transaction of it.
-func (r *resweeper) one(ctx context.Context, scope tenancy.Scope) error {
-	return admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return r.look(ctx, tx, scope) })
+// one looks at an Organization and then fills what an older build left out, batch after batch.
+func (r *resweeper) one(ctx context.Context, lease operate.Lease, scope tenancy.Scope) error {
+	err := admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error { return r.look(ctx, tx, scope) })
+	for filled := 1; err == nil && filled > 0; {
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		lease.Progress()
+		err = admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (ferr error) {
+			filled, ferr = r.fill(ctx, tx, scope)
+			return ferr
+		})
+	}
+	return err
 }
 
 // payOwed tries, once a beat, the next page of the Organizations still owed a look. Nothing tells it of a resume: a resumed
@@ -209,7 +223,7 @@ func (r *resweeper) pay(ctx context.Context, lease operate.Lease, id uuid.UUID) 
 		if o.State() == tenancy.Suspended {
 			return nil
 		}
-		err = r.one(ctx, admin.OrgScope(o))
+		err = r.one(ctx, lease, admin.OrgScope(o))
 	}
 	if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) {
 		return err

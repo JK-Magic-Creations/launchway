@@ -48,11 +48,19 @@ func TestEveryReadAndWriteOfTheGraphWalksOnlyItsIndexes(t *testing.T) {
 	w.provePlans(t, small)
 }
 
+// The indexes of the reads of some kinds of node, and of the rows those have no far ids for.
+const (
+	farOut      = "graph_edges_org_id_from_id_out_far_id_ended_at_to_id_idx"
+	farIn       = "graph_edges_org_id_to_id_in_far_id_ended_at_from_id_idx"
+	unfilledOut = "graph_edges_org_id_from_id_ended_at_to_id_idx"
+	unfilledIn  = "graph_edges_org_id_to_id_ended_at_from_id_idx"
+)
+
 // provePlans writes the graph of a shape through the write path and holds every statement of every read and write of the graph to
 // its indexes, for its values and for any value.
 func (w *world) provePlans(t *testing.T, s shape) {
 	t.Helper()
-	allowed := texts("notes.repository", "notes.image")
+	allowed, farIDs := texts("notes.repository", "notes.image"), uids(graph.FarID("notes.depends_on", "notes.repository"))
 	nodesRate, edgesRate := w.seedScale(s)
 	w.history(s)
 	for _, table := range []string{"kernel.graph_nodes", "kernel.graph_edges"} {
@@ -86,19 +94,20 @@ func (w *world) provePlans(t *testing.T, s shape) {
 		{"a node now", "graphNodeHolding", []string{uid(org), uid(hub)}, []string{nodesKey}, 1},
 		{"the nodes of a batch now", "graphNodesHolding", []string{uids(hub, plain), uid(org)}, []string{nodesKey}, 2},
 		{"a node at a time", "graphNodeAt", []string{uid(org), uid(id(scaleKey(1))), ts(before)}, []string{nodesKey}, 1},
-		{"out of the hub now", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
-		{"into a node now", "graphInHolding", []string{uid(org), uid(plain), dependsOnKind, uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
-		{"out of the hub at a time", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
-		{"out of the hub, ended since a time", "graphOutEndedAfter", []string{uid(org), uid(hub), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
-		{"into a node, ended since a time", "graphInEndedAfter", []string{uid(org), uid(plain), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), "ARRAY[]::text[]", fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
-		{"a step of a walk out", "graphFrontierOut", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), "ARRAY[]::text[]", "2001"}, []string{edgesFrom, nodesKey}, 2 * 2001},
-		{"a step of a walk in", "graphFrontierIn", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), "ARRAY[]::text[]", "2001"}, []string{edgesTo, nodesKey}, 2 * 2001},
-		{"out of the hub now, to some kinds", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), allowed, fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
-		{"into a node now, from some kinds", "graphInHolding", []string{uid(org), uid(plain), dependsOnKind, uid(uuid.Nil), allowed, fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
-		{"out of the hub, ended, to some kinds", "graphOutEndedAfter", []string{uid(org), uid(hub), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), allowed, fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
-		{"into a node, ended, from some kinds", "graphInEndedAfter", []string{uid(org), uid(plain), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), allowed, fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
-		{"a step of a walk out, to some kinds", "graphFrontierOut", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), allowed, "2001"}, []string{edgesFrom, nodesKey}, 3 * 2001},
-		{"a step of a walk in, from some kinds", "graphFrontierIn", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), allowed, "2001"}, []string{edgesTo, nodesKey}, 3 * 2001},
+		{"out of the hub now", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
+		{"into a node now", "graphInHolding", []string{uid(org), uid(plain), dependsOnKind, uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
+		{"out of the hub at a time", "graphOutHolding", []string{uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
+		{"out of the hub, ended since a time", "graphOutEndedAfter", []string{uid(org), uid(hub), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesFrom, nodesKey}, 2 * page},
+		{"into a node, ended since a time", "graphInEndedAfter", []string{uid(org), uid(plain), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{edgesTo, nodesKey}, 2 * page},
+		{"a step of a walk out", "graphFrontierOut", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), "2001"}, []string{edgesFrom, nodesKey}, 2 * 2001},
+		{"a step of a walk in", "graphFrontierIn", []string{uids(frontier...), texts("notes.depends_on"), uid(org), ts(far), "2001"}, []string{edgesTo, nodesKey}, 2 * 2001},
+		{"out of the hub now, to some kinds", "graphOutHoldingAmong", []string{farIDs, uid(org), uid(hub), dependsOnKind, uid(uuid.Nil), fmt.Sprint(page), allowed}, []string{farOut, unfilledOut, nodesKey}, 2 * page},
+		{"into a node now, from some kinds", "graphInHoldingAmong", []string{farIDs, uid(org), uid(plain), dependsOnKind, uid(uuid.Nil), fmt.Sprint(page), allowed}, []string{farIn, unfilledIn, nodesKey}, 2 * page},
+		{"out of the hub, ended, to some kinds", "graphOutEndedAfterAmong", []string{farIDs, uid(org), uid(hub), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), fmt.Sprint(page), allowed}, []string{farOut, unfilledOut, nodesKey}, 2 * page},
+		{"into a node, ended, from some kinds", "graphInEndedAfterAmong", []string{farIDs, uid(org), uid(plain), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), fmt.Sprint(page), allowed}, []string{farIn, unfilledIn, nodesKey}, 2 * page},
+		{"a step of a walk out, to some kinds", "graphFrontierOutAmong", []string{uids(frontier...), farIDs, uid(org), ts(far), texts("notes.depends_on"), "2001", allowed}, []string{farOut, unfilledOut, nodesKey}, 2 * 2001},
+		{"a step of a walk in, from some kinds", "graphFrontierInAmong", []string{uids(frontier...), farIDs, uid(org), ts(far), texts("notes.depends_on"), "2001", allowed}, []string{farIn, unfilledIn, nodesKey}, 2 * 2001},
+		{"a batch of edges not filled", "unfilledEdges", []string{uid(org), "2001"}, []string{unfilledOut, nodesKey}, 2001},
 		{"the nodes of Projects that hold", "graphProjectsHolding", []string{uid(org), uid(uuid.Nil), fmt.Sprint(page)}, []string{"graph_nodes_org_id_node_id_ended_at_idx"}, page},
 		{"nodes begun", "graphNodesBegun", []string{uid(org), ts(far), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{nodesBegun}, page},
 		{"nodes ended", "graphNodesEnded", []string{uid(org), ts(far), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{nodesEnded}, page},
@@ -273,7 +282,7 @@ func writeCases(s shape, org uuid.UUID, id func(string) uuid.UUID) []planCase {
 		{"a batch of nodes begun", "insertNodes", []string{uid(org), writer, op, request, uids(fresh...), uids(nodes...), texts(nodeKinds...), texts(keys...), jsons(nodeProps), texts(hows...)}, []string{nodesKey}, most},
 		{"a batch of edges changed here", "changeEdgesBegunHere", []string{uid(org), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...), writer, request}, append([]string{"graph_edges_pkey"}, edgeProbe...), most},
 		{"a batch of edges ended", "endChangedEdges", []string{request, uid(org), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...), writer}, append(edgeProbe, edgeByID...), most},
-		{"a batch of edges begun", "insertEdges", []string{uid(org), writer, op, request, uids(edgeIDs...), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...)}, edgeProbe, most},
+		{"a batch of edges begun", "insertEdges", []string{uid(org), writer, op, request, uids(edgeIDs...), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...), uids(edgeIDs...), uids(edgeIDs...)}, edgeProbe, most},
 		{"a batch of edges reopened", "reopenEdges", []string{uid(org), uids(from...), texts(edgeKinds...), uids(to...), jsons(edgeProps), texts(hows...), "60"}, append([]string{edgesNew}, edgeByID...), most},
 		{"the edges at their most spans held again", "reopenEdgesAtTheCap", []string{uid(org), uids(from...), texts(edgeKinds...), uids(to...), "1000"}, append([]string{edgesNew}, edgeByID...), most},
 		{"the edges at their most spans", "edgeAtTheCap", []string{uids(from...), texts(edgeKinds...), uids(to...), uid(org), "1000"}, []string{edgesNew}, most},
@@ -283,6 +292,7 @@ func writeCases(s shape, org uuid.UUID, id func(string) uuid.UUID) []planCase {
 		{"the edges into removed nodes", "liveEdgesTo", []string{uids(nodes...), texts(edgeKinds...), uid(org), fmt.Sprint(most)}, []string{edgesTo}, 2 * most},
 		{"a batch of nodes ended by removal", "endNodes", []string{request, uid(org), uids(nodes...)}, append([]string{nodesKey}, nodeByID...), most},
 		{"a batch of nodes begun here deleted", "deleteNodesBegunHere", []string{uid(org), uids(nodes...), writer, request}, append([]string{nodesKey, nodesBegun}, nodeByID...), most},
+		{"a batch of edges filled", "fillEdgeFarIDs", []string{uid(org), uids(edgeIDs...), uids(edgeIDs...), uids(edgeIDs...)}, edgeByID, most},
 		{"a batch of edges ended by id", "endEdges", []string{request, uid(org), uids(edgeIDs...)}, edgeByID, most},
 		{"a batch of edges begun here deleted", "deleteEdgesBegunHere", []string{uid(org), uids(edgeIDs...), writer, request}, append([]string{edgesBegun}, edgeByID...), most},
 	}
@@ -305,7 +315,8 @@ func planProblem(plan testlib.Plan, c planCase) string {
 	if len(plan.SeqScans) != 0 {
 		out = append(out, fmt.Sprintf("scanned %v from start to end", plan.SeqScans))
 	}
-	if plan.Sorted != 0 {
+	// A read of some kinds of node merges the walks of its indexes: it sorts what they returned, which its page bounds.
+	if plan.Sorted != 0 && (!strings.HasSuffix(c.query, "Among") || plan.Sorted > c.most) {
 		out = append(out, fmt.Sprintf("sorted %d rows", plan.Sorted))
 	}
 	if plan.JIT {

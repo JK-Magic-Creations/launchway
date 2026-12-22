@@ -1094,16 +1094,15 @@ func (q *Queries) ListProjectsSinceAfterID(ctx context.Context, arg ListProjects
 
 const listResources = `-- name: ListResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 AND ($5::bool OR visibility <> 'private') ORDER BY id LIMIT $6
+WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 ORDER BY id LIMIT $5
 `
 
 type ListResourcesParams struct {
-	OrgID       uuid.UUID
-	ProjectID   uuid.UUID
-	KindName    string
-	After       uuid.UUID
-	WithPrivate bool
-	RowLimit    int32
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	KindName  string
+	After     uuid.UUID
+	RowLimit  int32
 }
 
 type ListResourcesRow struct {
@@ -1122,7 +1121,6 @@ func (q *Queries) ListResources(ctx context.Context, arg ListResourcesParams) ([
 		arg.ProjectID,
 		arg.KindName,
 		arg.After,
-		arg.WithPrivate,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -1199,6 +1197,63 @@ func (q *Queries) ListTopProjects(ctx context.Context, arg ListTopProjectsParams
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVisibleResources = `-- name: ListVisibleResources :many
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 AND visibility <> 'private' ORDER BY id LIMIT $5
+`
+
+type ListVisibleResourcesParams struct {
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	KindName  string
+	After     uuid.UUID
+	RowLimit  int32
+}
+
+type ListVisibleResourcesRow struct {
+	ID         uuid.UUID
+	KindName   string
+	ProjectID  uuid.UUID
+	Visibility string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// ListResources for a caller who may not see the private ones. The condition is written out, so the statement can read the index of
+// the resources that are not private (resources_org_id_project_id_id_idx) and none of the others.
+func (q *Queries) ListVisibleResources(ctx context.Context, arg ListVisibleResourcesParams) ([]ListVisibleResourcesRow, error) {
+	rows, err := q.db.Query(ctx, listVisibleResources,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.KindName,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListVisibleResourcesRow{}
+	for rows.Next() {
+		var i ListVisibleResourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.KindName,
+			&i.ProjectID,
+			&i.Visibility,
+			&i.CreatedAt,
+			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
 		}

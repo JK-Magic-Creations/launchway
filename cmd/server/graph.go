@@ -45,7 +45,9 @@ func registerParts(base context.Context, a serveArgs, log *slog.Logger, rec *rec
 	if err != nil {
 		return nil, nil, fmt.Errorf("the build of this server: %w", err)
 	}
-	if err = reg.Singleton(resweepName, newResweeper(cell, places, clk, places.Limits().SettleDelay, build).run); err != nil {
+	look := newResweeper(cell, places, clk, places.Limits().SettleDelay, build)
+	look.fill = softwareGraph.FillFarIDs
+	if err = reg.Singleton(resweepName, look.run); err != nil {
 		return nil, nil, fmt.Errorf("the look at every Organization's graph: %w", err)
 	}
 	return places, softwareGraph, nil

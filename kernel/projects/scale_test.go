@@ -43,6 +43,7 @@ func uuidsLit(ids ...uuid.UUID) string {
 // scaleData is what the statements of the measurement are run on: one Organization's Projects and resources.
 type scaleData struct {
 	org, top, one uuid.UUID
+	private       uuid.UUID // a Project with many resources, all of them private
 	kind          string
 	children      []uuid.UUID
 	subtree       []uuid.UUID // the top Project and its children
@@ -80,6 +81,8 @@ func fillScale(t *testing.T, w *world) scaleData {
 	}
 	projectsfix.WriteResources(t, w.cell.appURL, org, kind, children, scaleResources, scaleBatch, start())
 	projectsfix.WriteResources(t, w.cell.appURL, noise, kind, []uuid.UUID{projectsfix.IDOf(small.Child, 0)}, 10_000, 10_000, start())
+	private := projectsfix.IDOf(tree.Top, 3)
+	projectsfix.WriteResources(t, w.cell.appURL, org, kind, []uuid.UUID{private}, 200_000, scaleBatch, start())
 	projectsfix.WriteAliases(t, w.cell.appURL, org, children, scaleAliases, start())
 	projectsfix.WriteAliases(t, w.cell.appURL, noise, []uuid.UUID{projectsfix.IDOf(small.Child, 0)}, 1000, start())
 	top := projectsfix.IDOf(tree.Top, 7)
@@ -102,7 +105,7 @@ func fillScale(t *testing.T, w *world) scaleData {
 	for n := 7 * scaleChildren; n < 8*scaleChildren; n++ {
 		subtree = append(subtree, projectsfix.IDOf(tree.Child, n))
 	}
-	return scaleData{org: org, top: top, one: one, kind: kind, children: children, subtree: subtree}
+	return scaleData{org: org, private: private, top: top, one: one, kind: kind, children: children, subtree: subtree}
 }
 
 // planCases are the statements the part runs, with arguments that make each read what it reads at most.
@@ -128,9 +131,10 @@ func planCases(d scaleData) []planCase {
 		{"whether a Project has a child", "anyChildOf", 1, []string{orgArg, uuidLit(top)}},
 		{"whether a subtree holds a resource", "anyResourceIn", int64(len(subtree)), []string{orgArg, uuidsLit(subtree...)}},
 		{"read a resource", "getResource", 1, []string{orgArg, uuidLit(one)}},
-		{"list the resources of a Project", "listResources", 101, []string{orgArg, uuidLit(children[0]), "'" + kind + "'", uuidLit(uuid.Nil), "true", "100"}},
+		{"list the resources of a Project", "listResources", 101, []string{orgArg, uuidLit(children[0]), "'" + kind + "'", uuidLit(uuid.Nil), "100"}},
 		{"list the resources of every kind in a Project", "listProjectResources", 101, []string{orgArg, uuidLit(children[0]), "''", uuidLit(uuid.Nil), "true", "100"}},
-		{"list the resources of a Project that are not private", "listResources", 101, []string{orgArg, uuidLit(children[0]), "'" + kind + "'", uuidLit(uuid.Nil), "false", "100"}},
+		{"list the resources of a Project that are not private", "listVisibleResources", 101, []string{orgArg, uuidLit(children[0]), "'" + kind + "'", uuidLit(uuid.Nil), "100"}},
+		{"list the resources that are not private among 200,000 private ones", "listVisibleResources", 1, []string{orgArg, uuidLit(d.private), "'" + kind + "'", uuidLit(uuid.Nil), "100"}},
 		{"list the resources of every kind that are not private", "listProjectResources", 101, []string{orgArg, uuidLit(children[0]), "''", uuidLit(uuid.Nil), "false", "100"}},
 		{"lock a resource", "lockResource", 1, []string{orgArg, uuidLit(one)}},
 		{"list the Projects by id", "listProjectsAfterID", 101, []string{orgArg, uuidLit(uuid.Nil), "100"}},

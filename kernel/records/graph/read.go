@@ -513,30 +513,56 @@ type edgeAt struct {
 	allowed []string
 }
 
-func (*Graph) holding(ctx context.Context, q *recordsdb.Queries, e edgeAt, after uuid.UUID, n int) ([]edgeRow, error) {
+func (g *Graph) holding(ctx context.Context, q *recordsdb.Queries, e edgeAt, after uuid.UUID, n int) ([]edgeRow, error) {
 	size, serr := int32Of(n)
 	if serr != nil {
 		return nil, serr
 	}
+	if len(e.allowed) > 0 {
+		return g.holdingAmong(ctx, q, e, after, size)
+	}
 	if e.dir == In {
-		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, AfterID: after, Allowed: e.allowed, PageSize: size})
+		rows, err := q.GraphInHolding(ctx, recordsdb.GraphInHoldingParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, AfterID: after, PageSize: size})
 		return convert(rows, func(r recordsdb.GraphInHoldingRow) edgeRow { return edgeRow(r) }), err
 	}
-	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, AfterID: after, Allowed: e.allowed, PageSize: size})
+	rows, err := q.GraphOutHolding(ctx, recordsdb.GraphOutHoldingParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, AfterID: after, PageSize: size})
 	return convert(rows, func(r recordsdb.GraphOutHoldingRow) edgeRow { return edgeRow(r) }), err
 }
 
-func (*Graph) endedAfter(ctx context.Context, q *recordsdb.Queries, e edgeAt, at, afterAt time.Time, after uuid.UUID, n int) ([]edgeRow, error) {
+func (g *Graph) endedAfter(ctx context.Context, q *recordsdb.Queries, e edgeAt, at, afterAt time.Time, after uuid.UUID, n int) ([]edgeRow, error) {
 	size, serr := int32Of(n)
 	if serr != nil {
 		return nil, serr
 	}
+	if len(e.allowed) > 0 {
+		return g.endedAfterAmong(ctx, q, e, at, afterAt, after, size)
+	}
 	if e.dir == In {
-		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, Allowed: e.allowed, PageSize: size})
+		rows, err := q.GraphInEndedAfter(ctx, recordsdb.GraphInEndedAfterParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: size})
 		return convert(rows, func(r recordsdb.GraphInEndedAfterRow) edgeRow { return edgeRow(r) }), err
 	}
-	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, Allowed: e.allowed, PageSize: size})
+	rows, err := q.GraphOutEndedAfter(ctx, recordsdb.GraphOutEndedAfterParams{OrgID: e.org, NodeID: e.node, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, PageSize: size})
 	return convert(rows, func(r recordsdb.GraphOutEndedAfterRow) edgeRow { return edgeRow(r) }), err
+}
+
+func (g *Graph) holdingAmong(ctx context.Context, q *recordsdb.Queries, e edgeAt, after uuid.UUID, size int32) ([]edgeRow, error) {
+	far := g.farIDs(e.dir, []string{e.kind}, e.allowed)
+	if e.dir == In {
+		rows, err := q.GraphInHoldingAmong(ctx, recordsdb.GraphInHoldingAmongParams{OrgID: e.org, NodeID: e.node, FarIds: far, Kind: e.kind, AfterID: after, Allowed: e.allowed, PageSize: size})
+		return convert(rows, func(r recordsdb.GraphInHoldingAmongRow) edgeRow { return edgeRow(r) }), err
+	}
+	rows, err := q.GraphOutHoldingAmong(ctx, recordsdb.GraphOutHoldingAmongParams{OrgID: e.org, NodeID: e.node, FarIds: far, Kind: e.kind, AfterID: after, Allowed: e.allowed, PageSize: size})
+	return convert(rows, func(r recordsdb.GraphOutHoldingAmongRow) edgeRow { return edgeRow(r) }), err
+}
+
+func (g *Graph) endedAfterAmong(ctx context.Context, q *recordsdb.Queries, e edgeAt, at, afterAt time.Time, after uuid.UUID, size int32) ([]edgeRow, error) {
+	far := g.farIDs(e.dir, []string{e.kind}, e.allowed)
+	if e.dir == In {
+		rows, err := q.GraphInEndedAfterAmong(ctx, recordsdb.GraphInEndedAfterAmongParams{OrgID: e.org, NodeID: e.node, FarIds: far, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, Allowed: e.allowed, PageSize: size})
+		return convert(rows, func(r recordsdb.GraphInEndedAfterAmongRow) edgeRow { return edgeRow(r) }), err
+	}
+	rows, err := q.GraphOutEndedAfterAmong(ctx, recordsdb.GraphOutEndedAfterAmongParams{OrgID: e.org, NodeID: e.node, FarIds: far, Kind: e.kind, At: at, AfterAt: afterAt, AfterID: after, Allowed: e.allowed, PageSize: size})
+	return convert(rows, func(r recordsdb.GraphOutEndedAfterAmongRow) edgeRow { return edgeRow(r) }), err
 }
 
 func convert[T any](rows []T, f func(T) edgeRow) []edgeRow {
@@ -669,11 +695,25 @@ func (w *walker) step(ids []uuid.UUID, most int) ([]edgeRow, error) {
 	if serr != nil {
 		return nil, serr
 	}
+	if len(w.allowed) > 0 {
+		return w.stepAmong(ids, size)
+	}
 	if w.wq.Direction == In {
-		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, Allowed: w.allowed, At: w.at, Most: size})
+		rows, err := w.q.GraphFrontierIn(w.wctx, recordsdb.GraphFrontierInParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: size})
 		return convert(rows, func(r recordsdb.GraphFrontierInRow) edgeRow { return edgeRow(r) }), err
 	}
-	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, Allowed: w.allowed, At: w.at, Most: size})
+	return w.q.GraphFrontierOut(w.wctx, recordsdb.GraphFrontierOutParams{OrgID: w.org, NodeIds: ids, Kinds: w.wq.Kinds, At: w.at, Most: size})
+}
+
+// stepAmong is step for a walk that may reach only some kinds of node.
+func (w *walker) stepAmong(ids []uuid.UUID, size int32) ([]edgeRow, error) {
+	far := w.g.farIDs(w.wq.Direction, w.wq.Kinds, w.allowed)
+	if w.wq.Direction == In {
+		rows, err := w.q.GraphFrontierInAmong(w.wctx, recordsdb.GraphFrontierInAmongParams{OrgID: w.org, NodeIds: ids, FarIds: far, Kinds: w.wq.Kinds, Allowed: w.allowed, At: w.at, Most: size})
+		return convert(rows, func(r recordsdb.GraphFrontierInAmongRow) edgeRow { return edgeRow(r) }), err
+	}
+	rows, err := w.q.GraphFrontierOutAmong(w.wctx, recordsdb.GraphFrontierOutAmongParams{OrgID: w.org, NodeIds: ids, FarIds: far, Kinds: w.wq.Kinds, Allowed: w.allowed, At: w.at, Most: size})
+	return convert(rows, func(r recordsdb.GraphFrontierOutAmongRow) edgeRow { return edgeRow(r) }), err
 }
 
 // timedOut says whether a statement failed because the walk's time ran out, not its caller's.

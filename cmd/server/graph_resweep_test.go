@@ -207,3 +207,36 @@ func TestASuspendedOrganizationIsLookedAtWhenItIsResumed(t *testing.T) {
 	ticks()
 	w.onceEach(t, 1)
 }
+
+// After the look, the look fills what an older build left out: batch after batch, each in a transaction of its own, until a batch
+// finds nothing.
+func TestTheLookFillsBatchAfterBatchUntilNoneAreLeft(t *testing.T) {
+	w := newSweepWorld(t)
+	r := newResweeper(w.cell, w.places, clock.NewFake(time.Now()), 0, "build-a")
+	r.look = w.seen.look
+	r.fenced = func(context.Context, operate.Lease, tenancy.Tx) error { return nil }
+	left, batches, inOne := map[uuid.UUID]int{}, map[uuid.UUID]int{}, map[tenancy.Tx]int{}
+	for _, o := range w.orgs {
+		left[o.Organization().ID()] = 5
+	}
+	r.fill = func(_ context.Context, tx tenancy.Tx, scope tenancy.Scope) (int, error) {
+		id := scope.Organization().ID()
+		n := min(2, left[id])
+		left[id] -= n
+		batches[id]++
+		inOne[tx]++
+		return n, nil
+	}
+	if err := r.run(t.Context(), operate.Lease{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range w.orgs {
+		id := o.Organization().ID()
+		if left[id] != 0 || batches[id] != 4 { // 2, 2, 1 and the one that finds nothing
+			t.Errorf("%d rows are left after %d batches", left[id], batches[id])
+		}
+	}
+	if len(inOne) != 4*len(w.orgs) {
+		t.Errorf("%d transactions for %d batches", len(inOne), 4*len(w.orgs))
+	}
+}

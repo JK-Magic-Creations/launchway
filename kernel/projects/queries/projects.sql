@@ -191,7 +191,13 @@ DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind_name =
 -- name: ListResources :many
 -- The resources of a kind in a Project after an id, in the order of their ids: at most row_limit.
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND (@with_private::bool OR visibility <> 'private') ORDER BY id LIMIT @row_limit;
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: ListVisibleResources :many
+-- ListResources for a caller who may not see the private ones. The condition is written out, so the statement can read the index of
+-- the resources that are not private (resources_org_id_project_id_id_idx) and none of the others.
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND visibility <> 'private' ORDER BY id LIMIT @row_limit;
 
 -- name: ListProjectResources :many
 -- The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
