@@ -67,6 +67,10 @@ func digestCalls() []call.Call[blobdb.Queries] {
 			return blobdb.ReleaseObjectParams{OrgID: v.OrgID(), ID: v.ID()}
 		}, func(d *[]string, p blobdb.ReleaseObjectParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },
 			viaQ((*blobdb.Queries).ReleaseObject)),
+		rowsCall("DeferGrowing", func(v call.Values) blobdb.DeferGrowingParams {
+			return blobdb.DeferGrowingParams{OrgID: v.OrgID(), ID: v.ID(), Now: &at}
+		}, func(d *[]string, p blobdb.DeferGrowingParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },
+			viaQ((*blobdb.Queries).DeferGrowing)),
 		rowsCall("ReleaseGrowing", func(v call.Values) blobdb.ReleaseGrowingParams {
 			return blobdb.ReleaseGrowingParams{OrgID: v.OrgID(), ID: v.ID()}
 		}, func(d *[]string, p blobdb.ReleaseGrowingParams) { call.ID(d, p.OrgID); call.ID(d, p.ID) },

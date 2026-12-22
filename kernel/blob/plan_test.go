@@ -333,6 +333,7 @@ func growPlanCases(org, session, growing uuid.UUID, now time.Time) []planCase {
 		{"nextGrowing", "nextGrowing", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
 		{"nextQuarantinedGrowing", "nextQuarantinedGrowing", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
 		{"quarantineGrowing", "quarantineGrowing", []string{at, o, gr}, 0, 0},
+		{"deferGrowing", "deferGrowing", []string{at, o, gr}, 0, 0},
 		{"appendSegment", "appendSegment", []string{"gen_random_uuid()", "14400", "10", "74", zeros, envelope(), at, late, o, gr, "1", "100000", "1099511627776"}, 0, 5},
 		{"abandonGrowing", "abandonGrowing", []string{o, gr, "99", at}, 0, 0},
 		{"commitGrowing", "commitGrowing", []string{at, zeros, "'none'", o, gr, "99", "1"}, 0, 0},

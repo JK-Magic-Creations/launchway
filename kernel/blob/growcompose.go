@@ -494,24 +494,62 @@ func (s *Service) growSweep(ctx context.Context, scope tenancy.Scope) (bool, err
 	if err != nil {
 		return false, err
 	}
-	// Each object is worked on alone: one that fails is logged and comes again at the next sweep, and the others go on.
-	for _, id := range idle {
+	abandoned := s.eachGrowing(ctx, scope, idle, "abandoning", func(ctx context.Context, id uuid.UUID) error {
 		claimed, cerr := s.claimAbandoned(ctx, scope, id, nil)
 		if cerr == nil && claimed {
 			cerr = s.removeGrowing(ctx, scope, id)
 		}
-		s.logGrowing(ctx, scope, id, "abandoning", cerr)
-	}
-	for _, id := range committed {
-		s.logGrowing(ctx, scope, id, "making the object", s.composeOrQuarantine(ctx, scope, id))
-	}
-	for _, id := range ended {
-		s.logGrowing(ctx, scope, id, "removing the parts", s.removeGrowing(ctx, scope, id))
-	}
+		return cerr
+	})
+	made := s.eachGrowing(ctx, scope, committed, "making the object", func(ctx context.Context, id uuid.UUID) error {
+		cerr := s.composeOrQuarantine(ctx, scope, id)
+		if cerr != nil {
+			// It goes behind the others and is due again in an interval, so those that fail never keep the rest waiting.
+			cerr = errors.Join(cerr, s.deferGrowing(ctx, scope, id))
+		}
+		return cerr
+	})
+	removed := s.eachGrowing(ctx, scope, ended, "removing the parts", func(ctx context.Context, id uuid.UUID) error {
+		return s.removeGrowing(ctx, scope, id)
+	})
 	if err = s.nameQuarantined(ctx, scope); err != nil {
 		return false, err
 	}
-	return len(idle) == sweepBatch || len(committed) == sweepBatch || len(ended) == sweepBatch, nil
+	// Another round at once only after one that got somewhere: otherwise the same objects would be asked for without a pause.
+	return len(idle) == sweepBatch && abandoned > 0 || len(committed) == sweepBatch && made > 0 || len(ended) == sweepBatch && removed > 0, nil
+}
+
+// storeFailuresInARow is how many objects in a row the store may fail before a pass over growing objects ends: a store that
+// hangs would otherwise outlast the job.
+const storeFailuresInARow = 3
+
+// eachGrowing works on each object alone: one that fails is logged and comes again, and the others go on, until the store has
+// failed several in a row. It says how many were done.
+func (s *Service) eachGrowing(ctx context.Context, scope tenancy.Scope, ids []uuid.UUID, what string, do func(context.Context, uuid.UUID) error) int {
+	done, failed := 0, 0
+	for _, id := range ids {
+		err := do(ctx, id)
+		s.logGrowing(ctx, scope, id, what, err)
+		switch {
+		case err == nil:
+			done, failed = done+1, 0
+		case errors.Is(err, store.ErrTemporary), errors.Is(err, context.DeadlineExceeded), errors.Is(err, errContentMissing):
+			failed++
+		default:
+			failed = 0
+		}
+		if failed == storeFailuresInARow {
+			break
+		}
+	}
+	return done
+}
+
+func (s *Service) deferGrowing(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error {
+	return s.tx(ctx, scope, false, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
+		_, err := q.DeferGrowing(ctx, blobdb.DeferGrowingParams{OrgID: scope.Organization().ID(), ID: id, Now: ptr(s.now())})
+		return err
+	})
 }
 
 // logGrowing logs what the sweep could not do to one growing object; the next sweep tries again.
@@ -536,7 +574,7 @@ func (s *Service) composeOrQuarantine(ctx context.Context, scope tenancy.Scope, 
 	case errors.Is(err, ErrSealMode):
 		why = reasonSealedByUploader
 	case errors.Is(err, errContentMissing):
-		lost, lerr := s.lostPart(ctx, scope, id)
+		lost, lerr := s.lostPart(ctx, scope, id, err)
 		if lerr != nil || !lost {
 			return errors.Join(err, lerr)
 		}
@@ -551,12 +589,12 @@ func (s *Service) composeOrQuarantine(ctx context.Context, scope tenancy.Scope, 
 }
 
 // lostPart says whether bytes a making of the object did not find at its store are lost, and not a store that is not there.
-func (s *Service) lostPart(ctx context.Context, scope tenancy.Scope, id uuid.UUID) (bool, error) {
+func (s *Service) lostPart(ctx context.Context, scope tenancy.Scope, id uuid.UUID, cause error) (bool, error) {
 	g, f, err := s.composable(ctx, scope, id)
 	if err != nil || g == nil {
 		return false, err
 	}
-	return s.missingIsLost(ctx, scope, f.store, f.kind, id)
+	return s.missingIsLost(ctx, scope, f.store, f.kind, id, cause)
 }
 
 // quarantineGrowing sets a committed growing object apart and records why.

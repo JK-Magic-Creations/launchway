@@ -393,6 +393,25 @@ func (q *Queries) DebitSlices(ctx context.Context, arg DebitSlicesParams) (Debit
 	return i, err
 }
 
+const deferGrowing = `-- name: DeferGrowing :execrows
+UPDATE kernel.blob_growing SET committed_at = $1 WHERE org_id = $2 AND id = $3 AND state = 'committed'
+`
+
+type DeferGrowingParams struct {
+	Now   *time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A committed growing object whose making failed goes behind the others.
+func (q *Queries) DeferGrowing(ctx context.Context, arg DeferGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deferGrowing, arg.Now, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteGrowing = `-- name: DeleteGrowing :execrows
 DELETE FROM kernel.blob_growing WHERE org_id = $1 AND id = $2 AND state IN ('composed', 'abandoned')
 `

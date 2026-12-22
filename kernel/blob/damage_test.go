@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 )
@@ -17,6 +18,7 @@ var faults = []struct {
 	fault func(f *faultyStore)
 }{
 	{"one read refused", func(f *faultyStore) { f.Fail("Open", 1) }},
+	{"bytes missing for one read", func(f *faultyStore) { f.Err = store.ErrNotFound; f.Fail("Open", 1) }},
 	{"one read cut off", func(f *faultyStore) { f.Cut(1) }},
 	{"a store that is not mounted", func(f *faultyStore) { f.Err = store.ErrNotFound; f.Fail("Open", 100); f.Fail("Stat", 100) }},
 }
@@ -166,5 +168,68 @@ func TestAQuarantinedObjectIsPutBackOnlyWhenItIsWhatWasDeclared(t *testing.T) {
 	}
 	if got := rowOf(t, w.A, wrong.ID).ContentCheck; got != "mismatch" {
 		t.Errorf("content that is not what was declared was put back: %q", got)
+	}
+}
+
+// smallCommitted makes n committed growing objects of one short part each.
+func smallCommitted(w *testWorld, n int) {
+	for range n {
+		gr := w.startGrowing(w.A)
+		gr.add([]byte("a line"))
+		gr.commit()
+	}
+}
+
+func TestAStoreThatFailsEndsAPassAndTheObjectsBehindAreStillReached(t *testing.T) {
+	w := composeWorld(t, nil)
+	smallCommitted(w, 5)
+	w.Clock.Advance(blob.DefaultSweepInterval + time.Minute)
+	w.Faulty.Fail("Open", 1000)
+	before := w.Faulty.Calls("Open")
+	w.Run(w.A, blob.JobSweep, uuid.Nil)
+	if got := w.Faulty.Calls("Open") - before; got != 3 {
+		t.Fatalf("a pass over a store that fails asked it for %d objects, want 3", got)
+	}
+	w.Run(w.A, blob.JobSweep, uuid.Nil)
+	if got := w.Faulty.Calls("Open") - before; got != 5 {
+		t.Errorf("after two passes the store was asked %d times, want 5: the two behind were not reached", got)
+	}
+}
+
+func TestAFullPassThatGotNowhereDoesNotAskForAnotherAtOnce(t *testing.T) {
+	w := composeWorld(t, nil)
+	smallCommitted(w, 100)
+	w.Clock.Advance(blob.DefaultSweepInterval + time.Minute)
+	w.Faulty.Fail("Open", 1000)
+	more, err := w.Svc.GrowSweep(actortest.Job(t.Context(), blob.JobSweep, uuid.New()), w.A)
+	if err != nil || more {
+		t.Errorf("a pass that made nothing: another at once = %v (%v)", more, err)
+	}
+}
+
+// What one object of a sweep fails on keeps nothing else of the sweep from being done.
+func TestAFailedVerificationDoesNotEndTheSweep(t *testing.T) {
+	w := policyWorld(t)
+	w.PlaceAll(w.A, FSStore)
+	one, two := content(300_000), content(310_000)
+	first := uploadAsserting(t, w, w.A, blob.KindSource, one, digestOf(one), "proj")
+	second := uploadAsserting(t, w, w.A, blob.KindSource, two, digestOf(two), "proj")
+	gr := grown(w)
+	w.Clock.Advance(blob.DefaultSweepInterval + time.Minute)
+	w.Faulty.Fail("Open", 1)
+	if err := w.RunErr(w.A, blob.JobSweep, uuid.Nil); err == nil {
+		t.Error("the sweep that met the fault succeeded, so it is not tried again")
+	}
+	verified := 0
+	for _, o := range []blob.Object{first, second} {
+		if rowOf(t, w.A, o.ID).ContentCheck == "verified" {
+			verified++
+		}
+	}
+	if verified != 1 {
+		t.Errorf("%d of two objects were verified, want the one the store served", verified)
+	}
+	if _, err := w.Svc.Get(w.Ctx(), w.A, gr.g.ID); err != nil {
+		t.Errorf("the growing object was not made: %v", err)
 	}
 }

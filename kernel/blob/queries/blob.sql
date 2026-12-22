@@ -501,6 +501,10 @@ SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state = 'committed
 SELECT id FROM kernel.blob_growing WHERE org_id = @org_id AND state IN ('composed', 'abandoned') AND (state = 'abandoned' OR composed_at <= @before)
 ORDER BY composed_at, id LIMIT @batch;
 
+-- name: DeferGrowing :execrows
+-- A committed growing object whose making failed goes behind the others.
+UPDATE kernel.blob_growing SET committed_at = @now WHERE org_id = @org_id AND id = @id AND state = 'committed';
+
 -- name: QuarantineGrowing :execrows
 -- A committed growing object that cannot be made an object is set apart: it is kept, and no job removes its parts.
 UPDATE kernel.blob_growing SET state = 'quarantined', quarantined_at = @now WHERE org_id = @org_id AND id = @id AND state = 'committed';
