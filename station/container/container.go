@@ -13,6 +13,7 @@ package container
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -135,15 +136,8 @@ func New(cfg Config) (*Executor, error) {
 	case cfg.Poll < 0 || cfg.Poll >= httpclient.MaxTimeout:
 		return nil, fmt.Errorf("%w: the poll window is at least zero and less than %s", ErrConfig, httpclient.MaxTimeout)
 	}
-	if cfg.Log == nil {
-		cfg.Log = slog.New(slog.DiscardHandler)
-	}
-	if cfg.StopGrace == 0 {
-		cfg.StopGrace = stopGrace
-	}
-	if cfg.Poll == 0 {
-		cfg.Poll = httpclient.MaxTimeout / 2
-	}
+	cfg.StopGrace, cfg.Poll = cmp.Or(cfg.StopGrace, stopGrace), cmp.Or(cfg.Poll, httpclient.MaxTimeout/2)
+	cfg.Log = cmp.Or(cfg.Log, slog.New(slog.DiscardHandler))
 	// The client's own limit is the largest of any request, so it is never reached before the window: each request ends at the window.
 	hc, err := httpclient.New(httpclient.MaxTimeout, httpclient.WithUnixSocket(cfg.Socket))
 	if err != nil {
@@ -218,21 +212,9 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	logs, stopLogs := e.stream(ctx, id, stdout, stderr)
 	// Whatever way Run returns, the copy of the output is stopped and waited for before it does.
 	defer func() { err = errors.Join(err, endLogs(ctx, logs, stopLogs)) }()
-	code, werr := e.waitForExit(rctx, id)
-	stopped := false
-	if werr != nil {
-		if code, stopped, werr = e.stop(ctx, id, st, rctx.Err() != nil, werr); werr != nil {
-			return out, werr
-		}
+	if out, err = e.outcome(ctx, rctx, id, st, killed); err != nil {
+		return out, err
 	}
-	// A step that ended by itself before it was asked to has its own result, whatever was asked for meanwhile. One that was killed while its
-	// Cancel was under way (ForceCleanup) was stopped.
-	cancelled := e.cancelled(st) != ""
-	stopped = stopped || killed || cancelled && code == oomStatus
-	out.Exit = code
-	out.Canceled = stopped && cancelled
-	out.TimedOut = stopped && !cancelled
-	out.OOM = code == oomStatus && !stopped
 	drained, drainCancel := context.WithTimeout(ctx, drainWait)
 	defer drainCancel()
 	if lerr := logs.Wait(drained); lerr != nil {
@@ -259,6 +241,22 @@ func endLogs(ctx context.Context, logs *spawn.Task, stop context.CancelFunc) err
 	return nil
 }
 
+// outcome waits for the step to end, or ends it when its own context rctx does, and says how it ended. killed is set when it was killed as it
+// was started. A step that ended by itself before it was asked to has its own result, whatever was asked for meanwhile; one that was killed
+// while its Cancel was under way (ForceCleanup) was stopped.
+func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun, killed bool) (agent.Outcome, error) {
+	code, err := e.waitForExit(rctx, id)
+	stopped := false
+	if err != nil {
+		if code, stopped, err = e.stop(ctx, id, st, rctx.Err() != nil, err); err != nil {
+			return agent.Outcome{}, err
+		}
+	}
+	cancelled := e.cancelled(st) != ""
+	stopped = stopped || killed || cancelled && code == oomStatus
+	return agent.Outcome{Exit: code, Canceled: stopped && cancelled, TimedOut: stopped && !cancelled, OOM: code == oomStatus && !stopped}, nil
+}
+
 // stop handles a wait that ended before the container did. When the step's own context ended (stepEnded), the step is asked to end, and
 // the container is killed under ctx when it has not ended within the grace. stopped is false when the step had ended before it was asked:
 // what it ended with is then its own result. A wait that ended with the step still running is a failure of the runtime, and it is returned
@@ -266,8 +264,9 @@ func endLogs(ctx context.Context, logs *spawn.Task, stop context.CancelFunc) err
 func (e *Executor) stop(ctx context.Context, id string, st *stepRun, stepEnded bool, werr error) (code int, stopped bool, err error) {
 	cancelled := e.cancelled(st) != ""
 	if ctx.Err() == nil && (cancelled || stepEnded) {
-		if code, asked, ended := e.endWithinGrace(ctx, id); ended {
-			return code, asked, nil
+		ended := false
+		if code, stopped, ended = e.endWithinGrace(ctx, id); ended {
+			return code, stopped, nil
 		}
 	}
 	if kerr := e.kill(ctx, id); kerr != nil {
@@ -290,12 +289,12 @@ func (e *Executor) stop(ctx context.Context, id string, st *stepRun, stepEnded b
 func (e *Executor) endWithinGrace(ctx context.Context, id string) (code int, asked, ended bool) {
 	grace, cancel := context.WithTimeout(ctx, e.cfg.StopGrace)
 	defer cancel()
-	if code, over := e.hasEnded(grace, id); over {
+	if code, ended = e.hasEnded(grace, id); ended {
 		return code, false, true
 	}
 	asked, err := e.terminate(grace, id)
 	if err != nil {
-		if code, over := e.hasEnded(grace, id); over {
+		if code, ended = e.hasEnded(grace, id); ended {
 			return code, asked, true
 		}
 		e.cfg.Log.Warn("a step could not be asked to end; it is killed when its time to end is over", "container", id, "error", err)

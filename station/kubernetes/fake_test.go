@@ -131,18 +131,19 @@ func (h *fakeHost) exec(ctx context.Context, pod string, container string, cmd [
 	case len(cmd) == 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "{ sh -e "):
 		return h.runScript(ctx, stdout, stderr)
 	case len(cmd) == 3 && cmd[0] == "sh" && strings.Contains(cmd[2], "kill -"):
-		if h.signalStatus != 0 {
-			return errors.Join(utilexec.CodeExitError{Err: fmt.Errorf("exit %d", h.signalStatus), Code: h.signalStatus}, say(stderr, "kill: a refusal"))
-		}
-		h.signal(strings.Contains(cmd[2], "kill -KILL"))
-		return nil
+		return h.signalled(strings.Contains(cmd[2], "kill -KILL"), stderr)
 	}
 	return fmt.Errorf("fake: no such command %v", cmd)
 }
 
-func say(w io.Writer, text string) error {
-	_, err := io.WriteString(w, text)
-	return err
+// signalled is the command that sends a signal, with the status the test gives it.
+func (h *fakeHost) signalled(kill bool, stderr io.Writer) error {
+	if h.signalStatus == 0 {
+		h.signal(kill)
+		return nil
+	}
+	_, err := io.WriteString(stderr, "kill: a refusal")
+	return errors.Join(utilexec.CodeExitError{Err: fmt.Errorf("exit %d", h.signalStatus), Code: h.signalStatus}, err)
 }
 
 // runScript runs the step's script as the test gives it, and returns an exit error for a status other than zero.

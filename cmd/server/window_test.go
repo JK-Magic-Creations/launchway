@@ -65,7 +65,15 @@ func TestTheBuildStartsWhileEachRemovingMigrationIsHeld(t *testing.T) {
 	if removing == 0 {
 		t.Error("the build has no removing migration: the rule is not tried")
 	}
-	// The removing migrations at the end of every source are held together, as the run before a rollout of a release with several does.
+}
+
+// The removing migrations at the end of every source are held together, as the run before a rollout of a release with several does.
+func TestTheBuildStartsWhileTheLastRemovingMigrationsOfEverySourceAreHeld(t *testing.T) {
+	sources := moduleSources(t)
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
 	url := testlib.DatabaseURLBetweenBuilds(t, sources...)
 	if res := heldBack(t, url, files); len(res.Done) != 0 || len(res.Held) == 0 {
 		t.Errorf("the run before the rollout applied %d files and held back %d", len(res.Done), len(res.Held))
