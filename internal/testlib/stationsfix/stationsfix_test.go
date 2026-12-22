@@ -81,3 +81,33 @@ func TestAReleasedItemIsClaimedAgainAndARevokedStationReleasesWhatItHolds(t *tes
 	fx.Advance(24 * time.Hour)
 	fx.Claim2(t, second)
 }
+
+// A renewal gives a full lease from the fixture's time; what a Station drops is the pool's to claim again at once, one time; and while a
+// Station holds the pool's only item there is none for another.
+func TestARenewedItemIsHeldAndADroppedOneIsClaimable(t *testing.T) {
+	cell, _ := wall.NewCellWith(t, wall.Pool{})
+	keys := crypttest.New(t)
+	scope := wall.NewOrganization(t, cell, "acme")
+	crypttest.Provision(t, keys, scope)
+	fx := stationsfix.New(t, cell, keys, scope, nil)
+	pool, first := fx.Provision(t)
+	second := fx.JoinPool(t, pool)
+	item, fence := fx.Claim(t, first, "test.step", uuid.New(), nil)
+
+	at := time.Date(2026, 1, 1, 0, 0, 10, 0, time.UTC)
+	fx.AdvanceTo(at)
+	if got := fx.Renew(t, first, item, fence); got.Stop || got.Lease <= 0 || !got.LeaseExpires.Equal(at.Add(got.Lease)) {
+		t.Fatalf("the renewal answered %+v, want a full lease from %v and no stop", got, at)
+	}
+	fx.NothingQueued(t, second)
+
+	if n := fx.Drop(t, first, item, fence); n != 1 {
+		t.Fatalf("the Station dropped %d items, want 1", n)
+	}
+	if n := fx.Drop(t, first, item, fence); n != 0 {
+		t.Fatalf("a second drop changed %d items, want none", n)
+	}
+	if again, newer := fx.ClaimQueued(t, second); again != item || newer <= fence {
+		t.Fatalf("the dropped item came back as %v under fence %d, want %v under a fence after %d", again, newer, item, fence)
+	}
+}
