@@ -238,7 +238,11 @@ func TestOnlyAClientThatStreamsLetsABodyOutlastTheTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
 	socket := filepath.Join(dir, "s")
 	var lc net.ListenConfig
 	l, err := lc.Listen(t.Context(), "unix", socket)
@@ -251,12 +255,17 @@ func TestOnlyAClientThatStreamsLetsABodyOutlastTheTimeout(t *testing.T) {
 			<-r.Context().Done()
 			return
 		}
-		_, _ = io.WriteString(w, "first,")
-		_ = http.NewResponseController(w).Flush()
+		_, werr := io.WriteString(w, "first,")
+		if err := errors.Join(werr, http.NewResponseController(w).Flush()); err != nil {
+			t.Error(err)
+		}
 		later, stop := context.WithTimeout(r.Context(), 3*limit)
 		defer stop()
 		<-later.Done()
-		_, _ = io.WriteString(w, "last")
+		// A client that ends the request at its timeout has gone by now, and the write may say so.
+		if _, err := io.WriteString(w, "last"); err != nil && r.Context().Err() == nil {
+			t.Error(err)
+		}
 	}))
 	s.Listener = l
 	s.Start()
@@ -274,9 +283,8 @@ func TestOnlyAClientThatStreamsLetsABodyOutlastTheTimeout(t *testing.T) {
 		if err != nil {
 			return "", err
 		}
-		defer func() { _ = res.Body.Close() }()
 		body, err := io.ReadAll(res.Body)
-		return string(body), err
+		return string(body), errors.Join(err, res.Body.Close())
 	}
 	ctx, stop := context.WithCancel(t.Context())
 	defer stop()

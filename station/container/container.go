@@ -409,7 +409,7 @@ func (e *Executor) terminate(ctx context.Context, id string) (asked bool, err er
 // output nobody will see, and the task's error says so.
 func (e *Executor) attach(ctx context.Context, id string, stdout, stderr io.Writer) (*spawn.Task, context.CancelFunc, error) {
 	streamCtx, cancel := context.WithCancel(ctx)
-	resp, err := e.openWith(streamCtx, e.streams, http.MethodPost, "/containers/"+id+"/attach",
+	resp, err := openWith(streamCtx, e.streams, http.MethodPost, "/containers/"+id+"/attach",
 		url.Values{"stream": {"1"}, "stdout": {"1"}, "stderr": {"1"}}, nil)
 	if err != nil {
 		cancel()
@@ -421,8 +421,10 @@ func (e *Executor) attach(ctx context.Context, id string, stdout, stderr io.Writ
 			err = e.endedWithItsOutput(c, id)
 		}
 		closeErr := resp.Body.Close()
-		if c.Err() != nil {
+		select {
+		case <-c.Done():
 			return nil // the caller stopped the copy
+		default:
 		}
 		if err == nil {
 			return closeErr
@@ -900,11 +902,11 @@ func (e *Executor) call(ctx context.Context, method, path string, query url.Valu
 // open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
 // runtime's message, read from its answer.
 func (e *Executor) open(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
-	return e.openWith(ctx, e.http, method, path, query, body)
+	return openWith(ctx, e.http, method, path, query, body)
 }
 
 // openWith is open with the client that makes the request.
-func (e *Executor) openWith(ctx context.Context, client *httpclient.Client, method, path string, query url.Values, body any) (*http.Response, error) {
+func openWith(ctx context.Context, client *httpclient.Client, method, path string, query url.Values, body any) (*http.Response, error) {
 	target := engine + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()

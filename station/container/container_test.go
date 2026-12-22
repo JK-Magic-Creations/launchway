@@ -145,19 +145,8 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	switch {
-	case r.Method == http.MethodPost && p == "/images/create":
-		f.pulls++
-		if f.pullStatus != 0 {
-			http.Error(w, `{"message":"toomanyrequests: You have reached your pull rate limit"}`, f.pullStatus)
-			return
-		}
-		f.pull(w, r)
-	case r.Method == http.MethodGet && strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/json"):
-		if f.absent && strings.Contains(p, "@") {
-			http.Error(w, `{"message":"no such image"}`, http.StatusNotFound)
-			return
-		}
-		writeJSON(f.t, w, map[string]any{"RepoDigests": f.digests})
+	case strings.HasPrefix(p, "/images/"):
+		f.image(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
@@ -171,6 +160,28 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		f.container(w, r, id, action)
+	default:
+		http.Error(w, "no route", http.StatusNotFound)
+	}
+}
+
+// image pulls an image, or tells what the engine holds of one.
+func (f *fakeEngine) image(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	switch {
+	case r.Method == http.MethodPost && p == "/images/create":
+		f.pulls++
+		if f.pullStatus != 0 {
+			http.Error(w, `{"message":"toomanyrequests: You have reached your pull rate limit"}`, f.pullStatus)
+			return
+		}
+		f.pull(w, r)
+	case r.Method == http.MethodGet && strings.HasSuffix(p, "/json"):
+		if f.absent && strings.Contains(p, "@") {
+			http.Error(w, `{"message":"no such image"}`, http.StatusNotFound)
+			return
+		}
+		writeJSON(f.t, w, map[string]any{"RepoDigests": f.digests})
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
@@ -295,12 +306,7 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	}
 	switch {
 	case r.Method == http.MethodPost && action == "start":
-		close(c.running)
-		if f.starting != nil {
-			f.starting()
-		}
-		w.WriteHeader(http.StatusNoContent)
-		f.started <- struct{}{}
+		f.start(w, c)
 	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
 		f.signal(w, c, action)
 	case r.Method == http.MethodPost && action == "wait":
@@ -314,6 +320,16 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// start starts a container.
+func (f *fakeEngine) start(w http.ResponseWriter, c *fakeContainer) {
+	close(c.running)
+	if f.starting != nil {
+		f.starting()
+	}
+	w.WriteHeader(http.StatusNoContent)
+	f.started <- struct{}{}
 }
 
 // remove removes a container, unless the engine was told to refuse it.

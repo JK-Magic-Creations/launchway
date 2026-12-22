@@ -273,7 +273,6 @@ func TestASecondRepeatWaitsForTheFirstThatIsStopping(t *testing.T) {
 				w.wantNothingToClaim(t)
 			}
 			w.pass(until.Sub(w.clk.Now()))
-			w.wantNothingToClaim(t) // this claim finds the item of the first repeat lost
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -295,6 +294,12 @@ func TestASecondRepeatWaitsForTheFirstThatIsStopping(t *testing.T) {
 			end(w, t, h, lease.LeaseExpires)
 			w.pass(10 * time.Second)
 			w.runRetries(t)
+			if s := w.stepsOf(t, again.ID)["build"]; s.Status != flight.StepQueued {
+				t.Errorf("the step of the second repeat is %s until %v, want it queued", s.Status, s.NotBefore)
+			}
+			if name == "its lease ends" {
+				w.wantNothingToClaim(t) // this claim finds the item of the first repeat lost
+			}
 			w.runs(t, 1)
 		})
 	}
