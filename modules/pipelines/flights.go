@@ -76,7 +76,7 @@ func mayStart(kind entry.ActorKind) bool {
 	return false
 }
 
-var refPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/@+-]*$`)
+var refPattern = regexp.MustCompile(`^[A-Za-z0-9@_{}][A-Za-z0-9._/@+{}-]*$`)
 
 // Flight is a Flight as the module shows it: one run of a pipeline at a ref.
 type Flight struct {
@@ -279,7 +279,7 @@ func validRef(ref string) error {
 	case len(ref) > refBound:
 		return refuse(ErrInvalid, fmt.Sprintf("a ref is at most %d bytes", refBound))
 	case !refPattern.MatchString(ref):
-		return refuse(ErrInvalid, "a ref starts with a letter or digit and uses only letters, digits and . _ / @ + -")
+		return refuse(ErrInvalid, "a ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -")
 	case strings.Contains(ref, "..") || strings.Contains(ref, "//") || strings.Contains(ref, "@{") || strings.HasSuffix(ref, "/") ||
 		strings.HasSuffix(ref, ".") || strings.HasSuffix(ref, ".lock"):
 		return refuse(ErrInvalid, "a ref cannot hold '..', '//', '@{' or end with '/', '.' or '.lock'")
