@@ -729,12 +729,17 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 }
 
 // ownersKeepWayIn refuses (ErrLastWayIn) that an Owner gives up the role when none of the others can sign in: one whose only way in
-// is a provider that is off cannot be the last. A member who is no Owner may always change.
+// is a provider that is off cannot be the last. A member who is no Owner may always change, and so may an Owner who cannot sign in
+// either: that takes no way in away, and their tokens must be able to end.
 func ownersKeepWayIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID, owners []uuid.UUID, leaving uuid.UUID) error {
 	if !slices.Contains(owners, leaving) {
 		return nil
 	}
-	return haveWayIn(ctx, tx, org, slices.DeleteFunc(slices.Clone(owners), func(id uuid.UUID) bool { return id == leaving }))
+	err := haveWayIn(ctx, tx, org, slices.DeleteFunc(slices.Clone(owners), func(id uuid.UUID) bool { return id == leaving }))
+	if errors.Is(err, ErrLastWayIn) && errors.Is(haveWayIn(ctx, tx, org, []uuid.UUID{leaving}), ErrLastWayIn) {
+		return nil
+	}
+	return err
 }
 
 // Me is the caller's member: its id, role, Organization and when its session last proved a passkey.
