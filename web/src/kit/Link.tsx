@@ -1,4 +1,5 @@
 import type { MouseEvent, ReactNode } from "react";
+import { newBuildWaits } from "../api/newBuild.ts";
 
 /** The event the shell's router listens for when a link moves to another page of the application. */
 export const navigationEvent = "launchway:navigate";
@@ -6,6 +7,23 @@ export const navigationEvent = "launchway:navigate";
 let leaveWarning: string | null = null;
 /** The address of the page the warning is for. */
 let warnedAt = "";
+
+// What a person typed on the page shown, whether or not the page says it is unsaved.
+let typed = false;
+document.addEventListener(
+  "input",
+  (e) => {
+    const t = e.target;
+    typed ||= t instanceof HTMLTextAreaElement || (t instanceof HTMLInputElement && t.type === "text");
+  },
+  true,
+);
+window.addEventListener("popstate", () => {
+  typed = false;
+});
+
+/** unsaved says whether loading the document again could lose something the person wrote. */
+export const unsaved = (): boolean => typed || leaveWarning !== null;
 
 // The browser's back and forward ask too. This listener is added when the module loads, before the router's: a person who stays
 // is put back at the page's address and the router is not told.
@@ -27,7 +45,15 @@ export function warnBeforeLeaving(message: string | null): void {
 /** navigate moves to a page of the application without loading the document again. With replace, the page moved from is
  * not kept in the history, so going back does not return to it. */
 export function navigate(to: string, replace = false): void {
+  const held = leaveWarning !== null;
   if (leaveWarning !== null && !window.confirm(leaveWarning)) {
+    return;
+  }
+  typed = false;
+  // A newer build is taken by going there with the whole document. A page that holds changes is not asked twice: it is taken
+  // at the move after.
+  if (!held && newBuildWaits()) {
+    window.location[replace ? "replace" : "assign"](to);
     return;
   }
   if (replace) {

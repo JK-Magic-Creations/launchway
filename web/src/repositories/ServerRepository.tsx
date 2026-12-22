@@ -1,6 +1,7 @@
 import { lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import type { Schemas } from "../api/contract.gen.ts";
+import { part } from "../app/lazyPart.tsx";
 import { useParam, useQueryString } from "../app/router.ts";
 import { useRead } from "../app/useRead.ts";
 import { useMayChange } from "../app/viewer.ts";
@@ -30,10 +31,10 @@ const tabWords = {
   settings: "Settings",
 } as const;
 
-const FileChange = lazy(() => import("../pipelines/ServerPages.tsx").then((m) => ({ default: m.FileChange })));
-const PullsScreen = lazy(() => import("./Pulls.tsx").then((m) => ({ default: m.PullsScreen })));
-const Compare = lazy(() => import("./Compare.tsx").then((m) => ({ default: m.Compare })));
-const Settings = lazy(() => import("./Manage.tsx").then((m) => ({ default: m.Settings })));
+const FileChange = lazy(() => part(import("../pipelines/ServerPages.tsx")).then((m) => ({ default: m.FileChange })));
+const PullsScreen = lazy(() => part(import("./Pulls.tsx")).then((m) => ({ default: m.PullsScreen })));
+const Compare = lazy(() => part(import("./Compare.tsx")).then((m) => ({ default: m.Compare })));
+const Settings = lazy(() => part(import("./Manage.tsx")).then((m) => ({ default: m.Settings })));
 
 /** Landing is where the keyboard and a screen reader go when the screen inside a repository changes without the page changing: another
  * folder, ref or tab only changes the address's query, which the frame does not follow. It takes the focus on a change, never when the

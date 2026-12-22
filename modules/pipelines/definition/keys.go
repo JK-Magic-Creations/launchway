@@ -95,14 +95,14 @@ func (o object) supported() []string {
 
 // grammar is every kind of mapping of the file.
 type grammar struct {
-	top, on, push, pullRequest, checkout, supersede, defaults, step, when, secret, artifact              object
+	top, on, push, pullRequest, checkout, supersede, defaults, step, when, secret, artifact, output      object
 	service, ready, readyHTTP, workspace, retry, resources, station                                      object
 	cache, cacheKey, cacheVersion, reports, reportsTests, reportsCoverage, reportsFailUnder, reportsHTML object
 	kinds                                                                                                []object // the objects of the kinds of step other than a script, and the objects their keys hold
 }
 
 func (g grammar) objects() []object {
-	return append([]object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.supersede, g.defaults, g.step, g.when, g.secret, g.artifact,
+	return append([]object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.supersede, g.defaults, g.step, g.when, g.secret, g.artifact, g.output,
 		g.service, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station,
 		g.cache, g.cacheKey, g.cacheVersion, g.reports, g.reportsTests, g.reportsCoverage, g.reportsFailUnder, g.reportsHTML}, g.kinds...)
 }
@@ -124,7 +124,7 @@ var theGrammar = sync.OnceValue(func() grammar { return buildGrammar() })
 func buildGrammar() grammar {
 	return grammar{
 		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(), supersede: supersedeObject(),
-		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(),
+		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(), output: outputObject(),
 		service: ahead(serviceObject()), ready: ahead(readyObject()), readyHTTP: ahead(readyHTTPObject()), workspace: ahead(workspaceObject()),
 		retry: retryObject(), resources: ahead(resourcesObject()), station: ahead(stationObject()),
 		cache: ahead(cacheObject()), cacheKey: ahead(cacheKeyObject()), cacheVersion: ahead(cacheVersionObject()), reports: ahead(reportsObject()),
@@ -278,7 +278,6 @@ func defaultsObject() object {
 func stepObject() object {
 	return object{id: "step", title: "a step", keys: withLater(supportedStepKeys(),
 		later("named containers are not supported yet; write the image with image:", "container"),
-		later("outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }", "outputs"),
 		later("choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py", "interpreter"),
 		later("splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet", "split"),
 		later("using a template or a custom step is not supported yet; write run: and image: here", "uses"),
@@ -323,6 +322,8 @@ func supportedStepKeys() []keySpec {
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"type": "array", "maxItems": l.Artifacts, "items": ref("artifact")(l)}
 			}, example: "[{ name: report, paths: [out/] }]"},
+		{name: "outputs", doc: "Files and directories handed to the steps that need this one, by name: each finds them at the same path, on whichever Station it runs. A step that did not write one has failed.",
+			shape: outputsShape(), example: "{ dist: { type: directory, path: dist } }"},
 		{name: "retry", doc: "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
 			shape: retryShape(), example: "{ times: 2, wait: 10s, on: [timeout] }"},
 		held("caches are not supported yet",
@@ -379,7 +380,7 @@ func secretObject() object {
 
 func artifactObject() object {
 	return object{id: "artifact", title: "an artifact", keys: withLater([]keySpec{
-		{name: "name", doc: "The name later steps and people fetch the files by. Unique in the step.",
+		{name: "name", doc: "The name people fetch the files by. Unique in the step. What a later step needs is written under outputs.",
 			shape: func(Limits) map[string]any { return stringShape(artifactNamePattern, 63) }, example: "report"},
 		{name: "paths", doc: "Files and directories of the workspace, relative to its root. At least one.", shape: pathList(), example: "[out/]"},
 	}, later("choosing when files are kept (on success, on failure or always) is not supported yet", "when"),
@@ -426,7 +427,7 @@ func stepForeign() []foreignHint {
 		{[]string{"runner"}, "the key is called station, and choosing a Station for one step is not supported yet", "station"},
 		{[]string{"runs_on", "tags", "labels", "agent"}, "choosing a Station for one step is called station, and it is not supported yet", "station"},
 		{[]string{"params", "parameters"}, "what a template takes is called inputs, and inputs are not supported yet", "inputs"},
-		{[]string{"fetch"}, "files that a later step needs are handed over with outputs: { dist: { type: directory, path: dist } }, which is not supported yet; artifacts: keeps files for people to download", "outputs"},
+		{[]string{"fetch"}, "the step that makes the files hands them over with outputs: { dist: { type: directory, path: dist } }, and each step that needs it finds them at that path; artifacts: keeps files for people to download", "outputs"},
 		{[]string{"skip", "extend", "replace", "stages"}, "the steps of a template are changed with change: and added to with add:; templates are not supported yet", "change"},
 		{[]string{"shell", "language"}, "the interpreter of the commands is chosen with interpreter: python3, which is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py", "interpreter"},
 		{[]string{"working_directory", "workdir", "working_dir", "cwd"}, "there is no working directory key: start run with cd <directory>", ""},

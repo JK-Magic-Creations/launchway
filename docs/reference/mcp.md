@@ -67,10 +67,11 @@ An agent reads no secret: the platform holds only the names of most secrets, a v
 
 | Way | What holds an agent there |
 |---|---|
-| Write to a ref whose runs are given a granted secret (the default branch of a repository with a grant, and the refs named for a pipeline's secrets) | Refused through the endpoint when no rule of refs that a person made covers the ref. The answer says to push another branch and open a pull request, or to ask a person to set the rule of the ref. When it cannot be told which refs are given secrets, the write is refused. The rule a repository is made with for its default branch counts once a person has changed it: before that nobody decided it. |
+| Write to a ref whose runs are given a granted secret (the default branch of a repository with a grant, and the refs named for a pipeline's secrets) | Refused through the endpoint when no rule of refs that a person made covers the ref. The answer says to push another branch and open a pull request, or to ask a person to set the rule of the ref. When it cannot be told which refs are given secrets, the write is refused. The rule a repository is made with for its default branch counts once a person has changed it: before that nobody decided it. A rule of the Organization counts when it forbids direct pushes: one such as `refs/**` that lets everyone push decides nothing about this ref. |
 | Write to such a ref that a rule covers | The rule decides, and an agent is nobody the rule names. |
 | Change where a pipeline reads from before a person grants it a secret | The person names the address and the file they were shown, and the grant is refused when the pipeline reads something else by then. |
 | Start a run on such a ref | Allowed: the run is of code that is there already. |
+| Run again what ran before the grant | Allowed, and it is given no secret that was granted since (`granted_after_start`). A person who is signed in may run it again with the secret. |
 
 **A token on plain Git can do more.** An agent that is handed a person's API token and uses it with `git push`, or calls the plain API with it, is that person to the server: none of the rows above holds it, because nothing tells the server that an agent is at work. Give an agent an identity or a service account of its own, with the role it needs, and never a person's token.
 

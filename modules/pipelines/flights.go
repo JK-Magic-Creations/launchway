@@ -232,6 +232,13 @@ func flightKinds() []entry.Spec {
 			{Name: "failure_allowed", Type: entry.FieldBool},
 		},
 	}, {
+		Kind: KindOutputKept, Explain: "A step attempt handed a file or a directory to the steps that need it: which output, how many files and bytes, and the SHA-256 of what is stored.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
+			{Name: "name", Type: entry.FieldString, Max: 64}, {Name: "files", Type: entry.FieldInt}, {Name: "bytes", Type: entry.FieldInt},
+			{Name: "sha256", Type: entry.FieldString, Max: 64},
+		},
+	}, {
 		Kind: KindArtifactDropped, Explain: "An artifact or a log a Station sent for a step attempt was not kept, and why: it was missing, unlisted, refused, not the files listed, over a limit, or past the Flight's budget",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
@@ -401,6 +408,9 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 		params := pipelinesdb.InsertTriggeredFlightParams{
 			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
 			DeadlineAt: deadline, PlanItemID: &item, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push,
+		}
+		if !trigger.At.IsZero() {
+			params.PushedAt = &trigger.At
 		}
 		params.TriggerPushOrder.Int64, params.TriggerPushOrder.Valid = trigger.Order, true
 		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, params)

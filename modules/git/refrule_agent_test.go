@@ -101,6 +101,12 @@ func TestAnAgentWritesNothingWhereSecretsAreGivenUnlessARuleSaysSo(t *testing.T)
 	if err := judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/topic")); !errors.Is(err, failed) {
 		t.Errorf("no answer: %v", err)
 	}
+	failed = nil
+	w.rule(t, true, git.RefRuleSettings{Pattern: "refs/**", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: true})
+	if said := refused(t, judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/trunk"))); !strings.Contains(said, "no rule of this repository") {
+		t.Errorf("a rule of the Organization that lets everyone push: %s", said)
+	}
+	failed = errors.New("no answer")
 	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/tr*", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: true})
 	if err := judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/trunk")); err != nil {
 		t.Errorf("a ref a person made a rule for: %v", err)

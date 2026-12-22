@@ -1,5 +1,6 @@
 import { lazy, type ReactNode, Suspense, useCallback } from "react";
 import type { Schemas } from "../api/contract.gen.ts";
+import { part } from "../app/lazyPart.tsx";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
@@ -19,8 +20,8 @@ import { RefPicker } from "./RefPicker.tsx";
 import type { CodeSource } from "./source.ts";
 
 // How a file and a read-me are shown is loaded when the first of them is opened.
-const RepoFile = lazy(() => import("./RepoFile.tsx").then((m) => ({ default: m.RepoFile })));
-const Readme = lazy(() => import("./Readme.tsx").then((m) => ({ default: m.Readme })));
+const RepoFile = lazy(() => part(import("./RepoFile.tsx")).then((m) => ({ default: m.RepoFile })));
+const Readme = lazy(() => part(import("./Readme.tsx")).then((m) => ({ default: m.Readme })));
 
 type Repo = Schemas["GitRepository"];
 type Entry = Schemas["GitTreeEntry"];

@@ -309,7 +309,7 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	plan, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
 	var refused *api.RefusedPush
 	if errors.As(err, &refused) {
-		return CommitMadeBody{}, refusedCommit(ctx, call, refused)
+		return CommitMadeBody{}, refused // the door answers it, with its entry
 	}
 	if err != nil {
 		return CommitMadeBody{}, err
@@ -340,19 +340,6 @@ func (m *madeCommit) stillThere(ctx context.Context, u *work.Unit) error {
 
 func archivedCommit() error {
 	return api.NewError("conflict", "This repository is archived, so nothing can be committed to it. Take the repository out of the archive first.")
-}
-
-// refusedCommit keeps the entry of a refusal, which the unit of the request must commit, and answers the refusal once it has.
-func refusedCommit(ctx context.Context, call *api.OrgCall, refused *api.RefusedPush) error {
-	answer := api.NewError("unprocessable", refused.Message)
-	if refused.Record == nil {
-		return answer
-	}
-	if err := call.Unit.Record(ctx, *refused.Record); err != nil {
-		return err
-	}
-	api.KeepAndRefuse(call, answer)
-	return nil
 }
 
 // intend writes the intent of the commit and queues the job that settles it.

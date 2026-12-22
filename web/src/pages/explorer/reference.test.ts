@@ -49,6 +49,7 @@ describe("readReference, on the contract the server serves", () => {
       "pipelinesFinishStep",
       "pipelinesHeldPlan",
       "pipelinesHeldStep",
+      "pipelinesReadInput",
       "releaseStationItem",
       "renewStationItem",
       "rotateRoleKey",

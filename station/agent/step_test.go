@@ -292,22 +292,23 @@ func TestAStepThatEndedKeepsItsResultWhateverTheCleanUpDoes(t *testing.T) {
 		outcome          Outcome
 		runErr, cleanErr error
 		code             string
-		told             bool
+		told, lost       bool
 	}{
-		"not removed, exit 0": {Outcome{}, nil, errors.New("removal refused"), "exit_0", true},
-		"not removed, exit 4": {Outcome{Exit: 4}, nil, errors.New("removal refused"), "exit_4", true},
-		"output lost, exit 0": {Outcome{}, fmt.Errorf("%w: the copy did not end", ErrOutput), nil, "exit_0", false},
-		"output lost, exit 4": {Outcome{Exit: 4}, fmt.Errorf("%w: the copy did not end", ErrOutput), nil, "exit_4", false},
+		"not removed, exit 0": {Outcome{}, nil, errors.New("removal refused"), "exit_0", true, false},
+		"not removed, exit 4": {Outcome{Exit: 4}, nil, errors.New("removal refused"), "exit_4", true, false},
+		"output lost, exit 0": {Outcome{}, fmt.Errorf("%w: the copy did not end", ErrOutput), nil, "exit_0", false, true},
+		"output lost, exit 4": {Outcome{Exit: 4}, fmt.Errorf("%w: the copy did not end", ErrOutput), nil, "exit_4", false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ex := newFakeExecutor()
 			ex.outcome, ex.runErr, ex.cleanErr = c.outcome, c.runErr, c.cleanErr
 			h := stepHandler(t, ex)
-			told := false
+			told, lost := false, false
+			h.Lost = func(_ Work, why error) { lost = errors.Is(why, ErrOutput) }
 			h.Left = func(_ Work, why error) { told = errors.Is(why, c.cleanErr) || why != nil }
 			res, err := h.Handle(t.Context(), work())
-			if err != nil || res.Code != c.code || told != c.told {
-				t.Errorf("%+v, %v, told %v: want %s", res, err, told, c.code)
+			if err != nil || res.Code != c.code || told != c.told || lost != c.lost {
+				t.Errorf("%+v, %v, told %v and %v: want %s", res, err, told, lost, c.code)
 			}
 		})
 	}

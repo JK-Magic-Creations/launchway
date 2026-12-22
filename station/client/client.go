@@ -128,6 +128,8 @@ const (
 	assertionLife = 30 * time.Second
 	// maxAnswer bounds an answer that is read whole.
 	maxAnswer = 1 << 20
+	// maxPart bounds the answer to a request for a part of a file.
+	maxPart = 16 << 20
 	// maxEvent bounds an event of a claim's stream, as the contract does.
 	maxEvent = 64 << 10
 )
@@ -372,18 +374,23 @@ var ErrModulePath = errors.New("client: a module route is a path under the Organ
 // of an item it holds, and returns the body of a success. tail is the path after the Organization's, starting with a slash. The Station
 // can reach no other path with it: no query, no dot segment, no empty segment and no escaped slash. A refusal of the server is an *Error.
 func (c *Client) Module(ctx context.Context, method, tail string, body []byte) ([]byte, error) {
-	if method != http.MethodGet && method != http.MethodPut && method != http.MethodPost {
+	if method != http.MethodGet && method != http.MethodPut && method != http.MethodPost || !moduleTail(tail) {
 		return nil, ErrModulePath
 	}
+	return c.call(ctx, method, c.orgPath(tail), "", nil, body)
+}
+
+// moduleTail says whether a path is one of a module under the Organization.
+func moduleTail(tail string) bool {
 	if !strings.HasPrefix(tail, "/") || strings.ContainsAny(tail, "?#\\%") || len(tail) > 512 {
-		return nil, ErrModulePath
+		return false
 	}
 	for _, seg := range strings.Split(tail[1:], "/") {
 		if seg == "" || seg == "." || seg == ".." {
-			return nil, ErrModulePath
+			return false
 		}
 	}
-	return c.call(ctx, method, c.orgPath(tail), "", nil, body)
+	return true
 }
 
 // Lease is the answer to a renewal: when the lease ends now, whether the server asks the Station to stop the work, and when it wants the
@@ -542,7 +549,11 @@ func (c *Client) callWithTokenWithin(ctx context.Context, limit time.Duration, m
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, answerOf(resp)
 	}
-	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	most := int64(maxAnswer)
+	if headers["Range"] != "" {
+		most = maxPart
+	}
+	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, most))
 	return raw, closeWith(resp, rerr)
 }
 
@@ -586,8 +597,13 @@ func (c *Client) request(ctx context.Context, method, path, rawQuery string, bod
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Header.Set("Launchway-Station-Runs", runs)
 	return req, nil
 }
+
+// runs names what this Station runs of what was added to a step after the first release. The server gives a step that needs one of them only
+// to a Station that names it; an older server ignores the header.
+const runs = "outputs"
 
 // answerOf is the error of an answer that is not a success: an *Error when the body is a problem of the server's, and otherwise an *Unreached.
 // It reads and closes the body; a failure to read or close it is joined to the error, so the answer keeps its type.

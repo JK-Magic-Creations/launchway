@@ -79,6 +79,8 @@ func requiredKeys(id string) []string {
 		return []string{"key", "store"}
 	case "artifact":
 		return []string{"name", "paths"}
+	case "output":
+		return []string{"path", "type"}
 	}
 	return nil
 }
@@ -159,7 +161,7 @@ func dropUndefined(v any, defs map[string]any) {
 }
 
 // Keys lists the keys of each kind of mapping the parser accepts, by the name the schema gives the mapping
-// (pipeline, on, push, pull_request, checkout, defaults, step, when, secret, artifact). It is for tests and for
+// (pipeline, on, push, pull_request, checkout, defaults, step, when, secret, artifact, output). It is for tests and for
 // the reference page, which must list exactly these.
 func Keys() map[string][]string { return keysOf(theGrammar()) }
 

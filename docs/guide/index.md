@@ -18,6 +18,7 @@ Most of the product's tasks belong to parts that are planned. Their guides are w
 | [Run the server](../reference/run-the-server.md) | Prepare PostgreSQL and the secrets, run the migrations and start the server on Kubernetes. | Built |
 | [Install on Kubernetes](install-on-kubernetes.md) | Install the server, its Git role and a Station with the Helm chart: four database logins, the migrate hook, traffic rules, and TLS on the public address. | Building |
 | [Back up and restore](backup-and-restore.md) | Keep an encrypted nightly backup of the database and the blob store, prove it can be read with a weekly restore drill, and restore a set. | Built |
+| [Open an installation through Cloudflare](cloudflare.md) | Let the public reach an installation through Cloudflare, with your own client certificate, the edge proxy and the settings on both sides. | Built |
 
 ## Use the platform from a terminal
 

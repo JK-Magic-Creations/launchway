@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Failure, type Wording } from "../access/Failure.tsx";
+import { part } from "../app/lazyPart.tsx";
 import { useAction } from "../app/useAction.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
@@ -12,7 +13,7 @@ import { TextField } from "../kit/TextField.tsx";
 import type { Pulls, VersionedPull } from "./pulls.ts";
 
 // How the words are drawn is loaded when there are words to draw.
-const Markdown = lazy(() => import("./Markdown.tsx").then((m) => ({ default: m.Markdown })));
+const Markdown = lazy(() => part(import("./Markdown.tsx")).then((m) => ({ default: m.Markdown })));
 
 const changedWording: Wording = {
   precondition_failed: {
