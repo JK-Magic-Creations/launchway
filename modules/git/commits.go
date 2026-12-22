@@ -509,7 +509,7 @@ func (m *madeCommit) settle(ctx context.Context, u *work.Unit) error {
 	if m.beside {
 		return m.h.dropIntent(ctx, u, m.id)
 	}
-	return m.h.endIntent(ctx, u, m.id, moved{Published: m.published, held: m.held, heldUnknown: m.heldUnknown})
+	return m.h.endIntent(ctx, u, m.id, moved{Published: m.published, held: m.held, heldUnknown: m.heldUnknown, own: !m.prepared.Repeated})
 }
 
 // again answers a request whose commit an earlier one like it made: it records it if that is still to be done, and opens the pull request if
@@ -630,38 +630,48 @@ func upperFirst(s string) string {
 }
 
 // moved is what is known of a commit when it is recorded: what it changed, and what the one who made it held. Settled says the job records
-// it, whose unit is the system's: the entry then names who pushed, and that a pull request that was asked for was not opened.
+// it, whose unit is the system's: the entry then names who pushed, and that a pull request that was asked for was not opened. Own says that Git
+// told this very request that it moved the branch.
 type moved struct {
 	gitview.Published
 	held        []string
 	heldUnknown bool
 	settled     bool
+	own         bool
 }
 
-// endIntent records the commit of an intent, unless its move is recorded: by the job, by the request, or by another request that made the same
-// commit. The other intents of the move go with it, and its own stays, marked, until its job has looked.
+// endIntent records the commit of an intent and marks it, unless it is marked: whoever of its request and its job is second finds it so. The row
+// stays until its job has looked.
+//
+// Several intents can be for one move: a branch that goes from one commit to another. A request whom Git told that it moved the branch
+// answers for its own intent alone, whatever the others say: a branch that was put back takes the same commit once more, and both are
+// pushes. Who only finds the commit on the branch (the job, or a request that is sent again) cannot say which of the intents moved it: it
+// records none when one of them is recorded, and else one for all of them.
 func (h *Hosting) endIntent(ctx context.Context, u *work.Unit, id uuid.UUID, done moved) error {
 	q, org := gitdb.New(u.Tx()), u.Organization()
 	rows, err := q.LockCommitMove(ctx, gitdb.LockCommitMoveParams{OrgID: org, ID: id})
 	if err != nil {
 		return err
 	}
-	recorded := slices.ContainsFunc(rows, func(in gitdb.GitCommitIntent) bool { return in.RecordedAt != nil })
+	own := slices.IndexFunc(rows, func(in gitdb.GitCommitIntent) bool { return in.ID == id })
+	if own < 0 || rows[own].RecordedAt != nil {
+		return nil
+	}
+	recorded := false
 	for _, in := range rows {
 		switch {
 		case in.RecordedAt != nil:
-		case in.ID != id:
-			err = q.DeleteCommitIntent(ctx, gitdb.DeleteCommitIntentParams{OrgID: org, ID: in.ID})
-		case recorded:
-			err = h.dropIntent(ctx, u, id)
-		default:
-			err = errors.Join(q.MarkCommitRecorded(ctx, gitdb.MarkCommitRecordedParams{OrgID: org, ID: id, RecordedAt: u.Now()}), h.recordIntent(ctx, u, in, done))
-		}
-		if err != nil {
-			return err
+			recorded = recorded || !done.own
+		case in.ID == id || !done.own:
+			if err = q.MarkCommitRecorded(ctx, gitdb.MarkCommitRecordedParams{OrgID: org, ID: in.ID, RecordedAt: u.Now()}); err != nil {
+				return err
+			}
 		}
 	}
-	return nil
+	if recorded {
+		return nil
+	}
+	return h.recordIntent(ctx, u, rows[own], done)
 }
 
 // dropIntent lets an intent go whose commit is not to be recorded.
@@ -754,8 +764,8 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 	}, nil
 }
 
-// settled ends the job of a commit that is recorded, or whose intent is gone, and says whether it did. A recorded intent is removed, once no
-// other of the same move waits for its own job, which must find it.
+// settled ends the job of a commit that is recorded, or whose intent is gone, and says whether it did. A recorded intent is removed once none of
+// the same move is left to record, whose job must find it.
 func (h *Hosting) settled(ctx context.Context, u *work.Unit, id uuid.UUID, t commitTask) (bool, error) {
 	rows, err := gitdb.New(u.Tx()).LockCommitMove(ctx, gitdb.LockCommitMoveParams{OrgID: u.Organization(), ID: id})
 	if err != nil {
@@ -767,7 +777,7 @@ func (h *Hosting) settled(ctx context.Context, u *work.Unit, id uuid.UUID, t com
 		return true, nil
 	case rows[own].RecordedAt == nil:
 		return false, nil
-	case len(rows) == 1:
+	case !slices.ContainsFunc(rows, func(in gitdb.GitCommitIntent) bool { return in.RecordedAt == nil }):
 		return true, h.dropIntent(ctx, u, id)
 	}
 	t.Retries++
