@@ -85,7 +85,8 @@ export function Home() {
     // Keyed by the person, so what was read and drawn for one is never shown to the next.
     return <MemberHome key={session.me.member} />;
   }
-  if (presence === "unknown") {
+  // The operator's answer may come first: until the other one is there, the person's own Home may still be the one to draw.
+  if (session.state === "unknown" || presence === "unknown") {
     return <Loading what="your session" />;
   }
   return presence === "visitor" ? <LazyFront /> : <ServerHome />;

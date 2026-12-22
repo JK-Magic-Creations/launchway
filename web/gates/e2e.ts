@@ -252,6 +252,7 @@ async function visitorBehavior(browser: Browser, server: Awaited<ReturnType<type
     }
     await page.getByRole("banner").getByRole("link", { name: "Register", exact: true }).click();
     await arrives(page, server.url, "/register", out);
+    await settle(page);
     for (const closed of ["/api-explorer", "/installation", "/settings"]) {
       await page.goto(server.url + closed);
       await arrives(page, server.url, `/organization/sign-in?next=${encodeURIComponent(closed)}`, out);
@@ -1601,6 +1602,7 @@ try {
           "/learn",
           "/settings",
           "/account/ssh-keys",
+          "/account/tokens",
           "/deploy-keys",
           "/stations",
         ]);

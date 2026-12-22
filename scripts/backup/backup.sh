@@ -244,7 +244,9 @@ if [ -n "${BACKUP_BLOB_DIR:-}" ]; then
 	# Short of space, nothing new is copied: the dump just proven is kept, in a set that says what it lacks.
 	if [ -s "$work/new" ]; then
 		new_bytes=$(comm -23 "$work/src.index" "$work/mirror.index" | awk -F '\t' '{ s += $2 } END { printf "%.0f", s }')
-		room_for "$new_bytes" "the new blobs" || : > "$work/new"
+		if ! room_for "$new_bytes" "the new blobs"; then
+			: > "$work/new"
+		fi
 	fi
 	copied=0
 	while IFS= read -r rel; do
