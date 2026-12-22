@@ -92,6 +92,7 @@ type RequestReading struct {
 	Peer         string   `json:"peer"`
 	ForwardedFor []string `json:"forwarded_for"`
 	Rule         string   `json:"rule"`
+	Proxies      int      `json:"proxies"`
 }
 
 // SessionJSON is a session in an answer.
@@ -286,7 +287,7 @@ func (*Service) me(_ context.Context, call *api.Call, _ api.None) (Me, error) {
 func (s *Service) installation(ctx context.Context, call *api.Call, _ api.None) (InstallationState, error) {
 	st, err := s.State(ctx)
 	from := call.Reading()
-	read := RequestReading{Client: from.Client, Peer: from.Peer, ForwardedFor: from.ForwardedFor, Rule: call.ProxyRule()}
+	read := RequestReading{Client: from.Client, Peer: from.Peer, ForwardedFor: from.ForwardedFor, Rule: call.ProxyRule(), Proxies: from.Proxies}
 	return InstallationState{Cell: st.Cell, Operators: st.Operators, Request: read}, answer(err)
 }
 

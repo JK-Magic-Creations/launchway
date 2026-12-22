@@ -1,0 +1,1344 @@
+---
+# Source: launchway/templates/edge-proxy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-edge
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: edge
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "gateways"
+      ports:
+        - protocol: TCP
+          port: 8443
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "launchway"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: server
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/name: launchway
+      ports:
+        - protocol: TCP
+          port: 8080
+
+---
+# Source: launchway/templates/edge-proxy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-server-from-edge
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: server
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "launchway"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: edge
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/name: launchway
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-default-deny
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: policy
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: server
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "ingress-nginx"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-backup
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: backup
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-backup-drill
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup-drill
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: backup-drill
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
+# Source: launchway/templates/edge-proxy.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: lw-launchway-edge
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: edge
+
+---
+# Source: launchway/templates/server.yaml
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: server
+
+---
+# Source: launchway/templates/serviceaccount.yaml
+# The server's account holds no right, and no pod mounts its token (automountServiceAccountToken is false on the account and on every pod).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lw-launchway
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+automountServiceAccountToken: false
+
+---
+# Source: launchway/templates/edge-proxy.yaml
+# The edge proxy: it takes a connection only with a client certificate of the given authority, such as the one a public proxy in
+# front shows (authenticated origin pulls), and passes the request on. It ends TLS, so put it behind a passthrough listener.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lw-launchway-edge
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+data:
+  # The certificates are read through files that are watched, so a Secret that changes is taken up with no restart.
+  server.yaml: |
+    resources:
+      - "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+        name: server
+        tls_certificate:
+          certificate_chain: {filename: /etc/edge/server/tls.crt}
+          private_key: {filename: /etc/edge/server/tls.key}
+          watched_directory: {path: /etc/edge/server}
+  clients.yaml: |
+    resources:
+      - "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.Secret
+        name: clients
+        validation_context:
+          trusted_ca: {filename: /etc/edge/clients/ca.crt}
+          watched_directory: {path: /etc/edge/clients}
+  envoy.yaml: |
+    node: {id: edge, cluster: edge}
+    overload_manager:
+      resource_monitors:
+        - name: envoy.resource_monitors.global_downstream_max_connections
+          typed_config:
+            "@type": type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
+            max_active_downstream_connections: 10000
+    static_resources:
+      listeners:
+        - name: public
+          address: {socket_address: {address: 0.0.0.0, port_value: 8443}}
+          per_connection_buffer_limit_bytes: 1048576
+          filter_chains:
+            - transport_socket:
+                name: envoy.transport_sockets.tls
+                typed_config:
+                  "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.DownstreamTlsContext
+                  require_client_certificate: true
+                  common_tls_context:
+                    tls_params: {tls_minimum_protocol_version: TLSv1_2}
+                    alpn_protocols: [h2, http/1.1]
+                    tls_certificate_sds_secret_configs:
+                      - name: server
+                        sds_config: {path_config_source: {path: /etc/edge/config/server.yaml}}
+                    validation_context_sds_secret_config:
+                      name: clients
+                      sds_config: {path_config_source: {path: /etc/edge/config/clients.yaml}}
+              filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: edge
+                    # X-Forwarded-For goes on as it came: the proxy in front wrote the visitor's address, and this proxy
+                    # does not see where its own connections come from behind a passthrough listener.
+                    use_remote_address: false
+                    normalize_path: true
+                    common_http_protocol_options: {headers_with_underscores_action: REJECT_REQUEST, idle_timeout: 900s}
+                    request_headers_timeout: 20s
+                    # Long polls and log streams stay open; a request or answer that stops moving this long is ended.
+                    stream_idle_timeout: "900s"
+                    route_config:
+                      request_headers_to_add:
+                        - header: {key: x-forwarded-proto, value: https}
+                          append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                      virtual_hosts:
+                        - name: launchway
+                          domains: ["launchway.example.com", "launchway.example.com:443"]
+                          routes:
+                            - match: {prefix: /}
+                              route: {cluster: server, timeout: 0s}
+                    http_filters:
+                      - name: envoy.filters.http.router
+                        typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
+        - name: ready
+          address: {socket_address: {address: 0.0.0.0, port_value: 8089}}
+          filter_chains:
+            - filters:
+                - name: envoy.filters.network.http_connection_manager
+                  typed_config:
+                    "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                    stat_prefix: ready
+                    route_config:
+                      virtual_hosts:
+                        - name: ready
+                          domains: ["*"]
+                          routes:
+                            - match: {path: /ready}
+                              direct_response: {status: 200}
+                    http_filters:
+                      - name: envoy.filters.http.router
+                        typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
+      clusters:
+        - name: server
+          type: STRICT_DNS
+          connect_timeout: 5s
+          load_assignment:
+            cluster_name: server
+            endpoints: [{lb_endpoints: [{endpoint: {address: {socket_address: {address: lw-launchway-server, port_value: 80}}}}]}]
+
+---
+# Source: launchway/templates/backup.yaml
+# The volume the sets are kept on. helm uninstall keeps it: a backup is not removed with the release it protects.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lw-launchway-backup
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: "100Gi"
+
+---
+# Source: launchway/templates/server.yaml
+# The blob store's volume. helm uninstall keeps it: it holds the bytes of every object of the installation.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lw-launchway-blobs
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: "50Gi"
+
+---
+# Source: launchway/templates/edge-proxy.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-launchway-edge
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: edge
+  ports:
+    - {name: https, port: 443, targetPort: https, protocol: TCP}
+
+---
+# Source: launchway/templates/server.yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      protocol: TCP
+
+---
+# Source: launchway/templates/edge-proxy.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lw-launchway-edge
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: edge
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: edge
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: launchway-0.1.0
+      annotations:
+        checksum/config: f17beda5d07a5aad60e76dece476bb8bb4b219f2ab0300adefb24936449ef5f1
+    spec:
+      automountServiceAccountToken: false
+      
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: launchway
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/component: edge
+      containers:
+        - name: proxy
+          image: "registry.internal.example/launchway/envoy:v1.40.2@sha256:7777777777777777777777777777777777777777777777777777777777777777"
+          command: ["envoy", "-c", "/etc/edge/config/envoy.yaml", "--concurrency", "2", "--disable-hot-restart", "--log-level", "warning"]
+          ports:
+            - {name: https, containerPort: 8443, protocol: TCP}
+            - {name: ready, containerPort: 8089, protocol: TCP}
+          readinessProbe:
+            httpGet: {path: /ready, port: ready}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /ready, port: ready}
+            periodSeconds: 10
+            failureThreshold: 6
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - {name: edge-config, mountPath: /etc/edge/config, readOnly: true}
+            - {name: server, mountPath: /etc/edge/server, readOnly: true}
+            - {name: clients, mountPath: /etc/edge/clients, readOnly: true}
+      # The certificates are mounted into the proxy itself, not copied once, so that a changed Secret is taken up with no restart.
+      # The pod holds this one container and these two secrets, each only the keys named.
+      volumes:
+        - name: edge-config
+          configMap: {name: lw-launchway-edge}
+        - name: server
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "launchway-edge-tls"
+                  items:
+                    - {key: "tls.crt", path: tls.crt}
+                    - {key: "tls.key", path: tls.key}
+        - name: clients
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "launchway-edge-clients"
+                  items:
+                    - {key: "ca.crt", path: ca.crt}
+
+---
+# Source: launchway/templates/server.yaml
+# The programming interface and the web application. Stateless but for the blob store.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: lw-launchway-server
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  replicas: 2
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: server
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: server
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: launchway-0.1.0
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      serviceAccountName: lw-launchway
+      terminationGracePeriodSeconds: 75
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: launchway
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/component: server
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: launchway
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/component: server
+      initContainers:
+        # The server refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
+        # group: this copies the files the server needs, owner-only, into memory. The server never mounts the secret.
+        - name: secrets
+          image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+          imagePullPolicy: IfNotPresent
+          command:
+            - install
+            - -m
+            - "0600"
+            - /run/secrets/launchway/database-url
+            - /run/secrets/launchway/erase-database-url
+            - /run/secrets/launchway/cursor-key
+            - /run/secrets/launchway/keyring
+            - /run/keys/
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 100m
+              memory: 16Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+      containers:
+        - name: server
+          image: "registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-listen=0.0.0.0:8080"
+            - "-probe-listen=0.0.0.0:8081"
+            - "-cell=main"
+            - "-database-url-file=/run/keys/database-url"
+            - "-erase-database-url-file=/run/keys/erase-database-url"
+            - "-erase-login=lw_erase"
+            - "-cursor-key-file=/run/keys/cursor-key"
+            - "-keyring-file=/run/keys/keyring"
+            - "-key-ref=primary"
+            - "-public-origin=https://launchway.example.com"
+            - "-web-dir=/srv/web"
+            - "-web-headers-file=/srv/headers/security-headers.json"
+            - "-blob-dir=/var/lib/launchway/blobs"
+            - "-trusted-proxies=198.51.100.0/24"
+          lifecycle:
+            # Before the signal, the pod keeps serving while the endpoints that still name it are updated.
+            preStop:
+              sleep:
+                seconds: 5
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: probe
+              containerPort: 8081
+              protocol: TCP
+          startupProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /v1/ready
+              port: http
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 2
+          livenessProbe:
+            httpGet:
+              path: /v1/health
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "2"
+              memory: 512Mi
+            requests:
+              cpu: 250m
+              memory: 256Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: blobs
+              mountPath: /var/lib/launchway/blobs
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "launchway-app"
+                  items:
+                    - key: "database-url"
+                      path: "database-url"
+              - secret:
+                  name: "launchway-erase"
+                  items:
+                    - key: "database-url"
+                      path: "erase-database-url"
+              - secret:
+                  name: "launchway-keys"
+                  items:
+                    - key: "cursor-key"
+                      path: "cursor-key"
+              - secret:
+                  name: "launchway-keys"
+                  items:
+                    - key: "keyring"
+                      path: "keyring"
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: blobs
+          persistentVolumeClaim:
+            claimName: "lw-launchway-blobs"
+
+---
+# Source: launchway/templates/backup.yaml
+# The nightly backup: the database into an encrypted file that is proven readable, the blob store and the Git bundles copied beside it, and the whole kept as
+# one set, moved into place once it is written and checked; one that lacks something says so and fails the job. One at a time; a run that is late by more than an hour is skipped, never stacked.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lw-launchway-backup
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  schedule: "17 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: launchway
+            app.kubernetes.io/instance: lw
+            app.kubernetes.io/component: backup
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: launchway
+            helm.sh/chart: launchway-0.1.0
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          serviceAccountName: lw-launchway
+          # The image's PostgreSQL user (the drill's scratch server needs a user the image knows), in the server's group: the store writes its
+          # objects readable by that group, and a group of the job's own would have Kubernetes give the live volumes to it.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: secrets
+              image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+              imagePullPolicy: IfNotPresent
+              command:
+                - install
+                - -m
+                - "0600"
+                - /run/secrets/launchway/backup-key
+                - /run/secrets/launchway/pg_service.conf
+                - /run/keys/
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 16Mi
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+              volumeMounts:
+                - name: secrets
+                  mountPath: /run/secrets/launchway
+                  readOnly: true
+                - name: keys
+                  mountPath: /run/keys
+          containers:
+            - name: backup
+              image: "registry.internal.example/launchway/backup:v0.1.0@sha256:6666666666666666666666666666666666666666666666666666666666666666"
+              imagePullPolicy: IfNotPresent
+              command: ["sh", "/opt/backup/backup.sh"]
+              env:
+                - {name: BACKUP_DIR, value: /backup}
+                - {name: BACKUP_KEY_FILE, value: /run/keys/backup-key}
+                - {name: TMPDIR, value: /tmp}
+                # What restore needs to name the logins of the database it brings back (it makes them, without a login).
+                - {name: RESTORE_OWNER_LOGIN, value: "lw_owner"}
+                - {name: RESTORE_APP_LOGIN, value: "lw_app"}
+                - {name: RESTORE_READ_LOGIN, value: "lw_read"}
+                - {name: RESTORE_ERASE_LOGIN, value: "lw_erase"}
+                - {name: PGSERVICEFILE, value: /run/keys/pg_service.conf}
+                - {name: PGSERVICE, value: launchway}
+                - {name: BACKUP_KEEP_DAILY, value: "14"}
+                - {name: BACKUP_KEEP_WEEKLY, value: "5"}
+                - {name: BACKUP_WEEKLY_DAY, value: "7"}
+                - {name: BACKUP_MIN_FREE_MB, value: "1024"}
+                - {name: BACKUP_BLOB_DIR, value: /var/lib/launchway/blobs}
+                - {name: BACKUP_GIT, value: "off"}
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                limits:
+                  cpu: "2"
+                  memory: 1Gi
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+              volumeMounts:
+                - name: keys
+                  mountPath: /run/keys
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                - name: backup
+                  mountPath: /backup
+                - name: blobs
+                  mountPath: /var/lib/launchway/blobs
+                  readOnly: true
+          volumes:
+            - name: secrets
+              projected:
+                defaultMode: 0440
+                sources:
+                  - secret:
+                      name: "launchway-backup"
+                      items:
+                        - key: "backup-key"
+                          path: "backup-key"
+                  - secret:
+                      name: "launchway-backup"
+                      items:
+                        - key: "pg_service.conf"
+                          path: "pg_service.conf"
+            - name: keys
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            - name: tmp
+              emptyDir:
+                sizeLimit: "256Mi"
+            - name: backup
+              persistentVolumeClaim:
+                claimName: "lw-launchway-backup"
+            - name: blobs
+              persistentVolumeClaim:
+                claimName: "lw-launchway-blobs"
+                readOnly: true
+
+---
+# Source: launchway/templates/backup.yaml
+# The weekly restore drill: the newest set restored into a throwaway server inside the job, and what came back checked. It holds the
+# passphrase and the volume of the sets and nothing of the database: it has no route to it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lw-launchway-backup-drill
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup-drill
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  schedule: "23 3 * * 6"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: launchway
+            app.kubernetes.io/instance: lw
+            app.kubernetes.io/component: backup-drill
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: launchway
+            helm.sh/chart: launchway-0.1.0
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          serviceAccountName: lw-launchway
+          # The image's PostgreSQL user (the drill's scratch server needs a user the image knows), in the server's group: the store writes its
+          # objects readable by that group, and a group of the job's own would have Kubernetes give the live volumes to it.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: secrets
+              image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+              imagePullPolicy: IfNotPresent
+              command:
+                - install
+                - -m
+                - "0600"
+                - /run/secrets/launchway/backup-key
+                - /run/keys/
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 16Mi
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+              volumeMounts:
+                - name: secrets
+                  mountPath: /run/secrets/launchway
+                  readOnly: true
+                - name: keys
+                  mountPath: /run/keys
+          containers:
+            - name: drill
+              image: "registry.internal.example/launchway/backup:v0.1.0@sha256:6666666666666666666666666666666666666666666666666666666666666666"
+              imagePullPolicy: IfNotPresent
+              command: ["sh", "/opt/backup/restore-drill.sh"]
+              env:
+                - {name: BACKUP_DIR, value: /backup}
+                - {name: BACKUP_KEY_FILE, value: /run/keys/backup-key}
+                - {name: TMPDIR, value: /tmp}
+                # What restore needs to name the logins of the database it brings back (it makes them, without a login).
+                - {name: RESTORE_OWNER_LOGIN, value: "lw_owner"}
+                - {name: RESTORE_APP_LOGIN, value: "lw_app"}
+                - {name: RESTORE_READ_LOGIN, value: "lw_read"}
+                - {name: RESTORE_ERASE_LOGIN, value: "lw_erase"}
+                - {name: BACKUP_MAX_AGE_HOURS, value: "30"}
+                # The drill only reads the volume of the sets, so its record is kept in its own memory-backed scratch space.
+                - {name: BACKUP_DRILL_RECORD, value: /tmp/drill}
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                limits:
+                  cpu: "2"
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+              volumeMounts:
+                - name: keys
+                  mountPath: /run/keys
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                - name: backup
+                  mountPath: /backup
+                  readOnly: true
+          volumes:
+            - name: secrets
+              projected:
+                defaultMode: 0440
+                sources:
+                  - secret:
+                      name: "launchway-backup"
+                      items:
+                        - key: "backup-key"
+                          path: "backup-key"
+            - name: keys
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            - name: tmp
+              emptyDir:
+                sizeLimit: "5Gi"
+            - name: backup
+              persistentVolumeClaim:
+                claimName: "lw-launchway-backup"
+                readOnly: true
+---
+# Source: launchway/templates/ingress.yaml
+# The public address: HTTPS only (ingress.tls), the API and the web application on /, the Git transport on its path prefix.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: lw-launchway
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: server
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  ingressClassName: "nginx"
+  tls:
+    - hosts:
+        - "launchway.example.com"
+      secretName: "launchway-tls"
+  rules:
+    - host: "launchway.example.com"
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: lw-launchway-server
+                port:
+                  name: http
+
+---
+# Source: launchway/templates/edge-proxy.yaml
+# The passthrough listener of the Gateway must be for this name alone: the other names of the Gateway are not asked for a
+# certificate.
+apiVersion: gateway.networking.k8s.io/v1alpha2
+kind: TLSRoute
+metadata:
+  name: lw-launchway-edge
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: edge
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  parentRefs:
+    - name: public
+      namespace: gateways
+      sectionName: launchway-passthrough
+  hostnames:
+    - "launchway.example.com"
+  rules:
+    - backendRefs:
+        - name: lw-launchway-edge
+          port: 443
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-migrate
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-weight: "-5"
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: migrate
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+
+---
+# Source: launchway/templates/migrate.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: lw-launchway-migrate
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: migrate
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 86400
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: launchway
+        app.kubernetes.io/instance: lw
+        app.kubernetes.io/component: migrate
+        app.kubernetes.io/managed-by: Helm
+        app.kubernetes.io/part-of: launchway
+        helm.sh/chart: launchway-0.1.0
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      
+      initContainers:
+        # migrate refuses a secret file its group can read, and a secret volume a user that is not root can read is readable by its
+        # group: this copies the owner's address, owner-only, into memory.
+        - name: secrets
+          image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+          imagePullPolicy: IfNotPresent
+          command: ["install", "-m", "0600", "/run/secrets/launchway/owner-database-url", "/run/keys/"]
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: 100m
+              memory: 16Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets/launchway
+              readOnly: true
+            - name: keys
+              mountPath: /run/keys
+      containers:
+        - name: migrate
+          image: "registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+          imagePullPolicy: IfNotPresent
+          args:
+            - migrate
+            - "-owner-database-url-file=/run/keys/owner-database-url"
+            - "-owner-login=lw_owner"
+            - "-app-login=lw_app"
+            - "-read-login=lw_read"
+            - "-erase-login=lw_erase"
+          securityContext:
+            privileged: false
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            limits:
+              cpu: "1"
+              memory: 256Mi
+            requests:
+              cpu: 100m
+              memory: 128Mi
+          volumeMounts:
+            - name: keys
+              mountPath: /run/keys
+              readOnly: true
+      volumes:
+        - name: secrets
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: "launchway-owner"
+                  items:
+                    - key: "database-url"
+                      path: "owner-database-url"
+        - name: keys
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
+

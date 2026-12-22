@@ -186,6 +186,8 @@ func (n Network) Secure(r *http.Request) bool {
 type Reading struct {
 	Peer, Client string
 	ForwardedFor []string
+	// Proxies is how many proxies are named, the most entries one request is read past.
+	Proxies int
 }
 
 // The most of a header's entries, and of one entry, that a Reading keeps.
@@ -196,7 +198,7 @@ const (
 
 // Read says how the request is read.
 func (n Network) Read(r *http.Request) Reading {
-	out := Reading{ForwardedFor: []string{}}
+	out := Reading{ForwardedFor: []string{}, Proxies: len(n.proxies)}
 	if peer := Peer(r); peer.IsValid() {
 		out.Peer = peer.String()
 	}

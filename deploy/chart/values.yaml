@@ -332,3 +332,31 @@ global:
     dns:
       namespace: kube-system
       podLabels: {k8s-app: kube-dns}
+
+# An optional proxy in front of the server for a public address behind another company's proxy: it takes a connection only with a
+# client certificate of your authority (authenticated origin pulls) and passes the request on. Use it where the gateway accepts
+# such a setting and does not enforce it. See docs/reference/configuration.md, "Behind a public proxy".
+edgeProxy:
+  enabled: false
+  # An Envoy image by digest, like the others.
+  image: ""
+  replicas: 2
+  # The port it takes TLS on, and the port that answers its readiness probe.
+  port: 8443
+  readyPort: 8089
+  # The certificate it shows for the public name (a kubernetes.io/tls Secret has these keys), and the authority whose client
+  # certificates it accepts. Both are read again when the Secret changes, with no restart.
+  serverCertificate: {name: "", certKey: tls.crt, keyKey: tls.key}
+  clientAuthority: {name: "", key: ca.crt}
+  # Who may connect to it: the gateway that passes the public name through, such as [{namespace: ingress}].
+  from: []
+  # A TLSRoute to it, for a Gateway with a listener in passthrough mode for the public name alone. None makes no route.
+  tlsRoute:
+    apiVersion: gateway.networking.k8s.io/v1alpha2
+    parentRefs: []
+  maxConnections: 10000
+  # A request or answer that moves nothing for this long is ended; long polls and log streams beat more often.
+  idleTimeout: 900s
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: "1", memory: 256Mi}

@@ -3086,6 +3086,8 @@ export interface Schemas {
     readonly forwarded_for: readonly string[];
     /** The address that connected to the server. */
     readonly peer: string;
+    /** How many proxies are named: the most entries of X-Forwarded-For a request is read past. */
+    readonly proxies: number;
     /** How the server reads a forwarded request, in words. */
     readonly rule: string;
   };

@@ -335,6 +335,7 @@ paths:
                   peer: 10.0.0.1
                   forwarded_for: [203.0.113.5]
                   rule: "a connection from [10.0.0.0/8] is read through X-Forwarded-For, from the right; the next entry is the client and everything left of it is ignored. A connection from any other address is its own client"
+                  proxies: 1
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "403":
@@ -5877,7 +5878,7 @@ components:
       type: object
       description: "How this request's own address was read, so that a wrong setting of the proxies is seen."
       additionalProperties: false
-      required: [client, peer, forwarded_for, rule]
+      required: [client, peer, forwarded_for, rule, proxies]
       properties:
         client: {type: string, description: "The address the server took you to be.", maxLength: 64}
         peer: {type: string, description: "The address that connected to the server.", maxLength: 64}
@@ -5887,6 +5888,7 @@ components:
           maxItems: 16
           items: {type: string, maxLength: 64}
         rule: {type: string, description: "How the server reads a forwarded request, in words.", maxLength: 8192}
+        proxies: {type: integer, description: "How many proxies are named: the most entries of X-Forwarded-For a request is read past.", minimum: 0}
     SessionInfo:
       type: object
       description: "A session, never its secret."

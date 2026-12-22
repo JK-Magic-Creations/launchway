@@ -59,6 +59,7 @@ paths:
                   forwarded_for:
                     - 203.0.113.5
                   peer: 10.0.0.1
+                  proxies: 1
                   rule: a connection from [10.0.0.0/8] is read through X-Forwarded-For, from the right; the next entry is the client and everything left of it is ignored. A connection from any other address is its own client
         "401":
           $ref: '#/components/responses/Unauthenticated'
@@ -27916,6 +27917,7 @@ components:
         - peer
         - forwarded_for
         - rule
+        - proxies
       type: object
       additionalProperties: false
       properties:
@@ -27934,6 +27936,10 @@ components:
           description: The address that connected to the server.
           type: string
           maxLength: 64
+        proxies:
+          description: 'How many proxies are named: the most entries of X-Forwarded-For a request is read past.'
+          type: integer
+          minimum: 0
         rule:
           description: How the server reads a forwarded request, in words.
           type: string
