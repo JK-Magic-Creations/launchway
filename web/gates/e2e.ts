@@ -140,11 +140,12 @@ async function inspectPage(browser: Browser, origin: string, address: string, ex
     if (view.name === "wide light") {
       const all = await page.$$eval("a[href^='/']", (as) => as.map((a) => a.getAttribute("href") ?? "/"));
       links.push(...all.filter((l) => !l.startsWith("/v1/")));
-      // A link to the API is a file to keep, not a page to walk: it must be answered, and as a download.
+      // A link to the API is a file to keep, not a page to walk: it must be answered, and never as a page. That the server says to keep
+      // it is held by the tests of kernel/api; the test server here sends no such header.
       for (const file of new Set(all.filter((l) => l.startsWith("/v1/")))) {
         const answer = await context.request.get(origin + file);
-        if (!answer.ok() || !(answer.headers()["content-disposition"] ?? "").startsWith("attachment")) {
-          findings.push(`${address}: the file ${file} is answered ${answer.status()} and not as a download`);
+        if (!answer.ok() || (answer.headers()["content-type"] ?? "").startsWith("text/html")) {
+          findings.push(`${address}: the file ${file} is answered ${answer.status()} as ${answer.headers()["content-type"]}`);
         }
       }
     }
@@ -1102,7 +1103,7 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
       expected: [memberMe],
       run: async (page, server, out) => {
         server.answer({ getMemberMe: "unauthenticated" });
-        await press(page, "Sign out of the Organization");
+        await press(page, "Sign out of acme");
         await arrives(page, origin, "/organization/sign-in", out);
       },
     },
