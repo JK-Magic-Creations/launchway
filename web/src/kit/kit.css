@@ -975,8 +975,12 @@ progress.bar::-moz-progress-bar {
 /* Facts: what is known about one thing. */
 .fact-list {
   display: grid;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   margin: 0;
+}
+
+.fact-list + * {
+  margin-block-start: var(--sp-2);
 }
 
 .fact-list > div {

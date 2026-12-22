@@ -159,7 +159,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1040, 580, 364, 220],
+        "box": [1040, 580, 364, 208],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -186,7 +186,7 @@
       {
         "id": "main:Storefront",
         "kind": "main",
-        "box": [0, 60, 392, 1800],
+        "box": [0, 60, 392, 1788],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -197,7 +197,7 @@
       {
         "id": "page:Storefront",
         "kind": "page",
-        "box": [16, 76, 360, 1768],
+        "box": [16, 76, 360, 1756],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -219,7 +219,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 264, 360, 1580],
+        "box": [16, 264, 360, 1568],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 264, 360, 1580],
+        "box": [16, 264, 360, 1568],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -307,7 +307,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1332, 360, 512],
+        "box": [16, 1332, 360, 500],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -329,7 +329,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 1560, 360, 284],
+        "box": [16, 1560, 360, 272],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -499,7 +499,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1040, 580, 364, 220],
+        "box": [1040, 580, 364, 208],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -526,7 +526,7 @@
       {
         "id": "main:Storefront",
         "kind": "main",
-        "box": [0, 60, 392, 1800],
+        "box": [0, 60, 392, 1788],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -537,7 +537,7 @@
       {
         "id": "page:Storefront",
         "kind": "page",
-        "box": [16, 76, 360, 1768],
+        "box": [16, 76, 360, 1756],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -559,7 +559,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 264, 360, 1580],
+        "box": [16, 264, 360, 1568],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -570,7 +570,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 264, 360, 1580],
+        "box": [16, 264, 360, 1568],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -647,7 +647,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1332, 360, 512],
+        "box": [16, 1332, 360, 500],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -669,7 +669,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 1560, 360, 284],
+        "box": [16, 1560, 360, 272],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,

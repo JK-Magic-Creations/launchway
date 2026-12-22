@@ -27,7 +27,7 @@
       {
         "id": "page:Settings",
         "kind": "page",
-        "box": [284, 84, 1120, 676],
+        "box": [284, 84, 1120, 488],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -38,7 +38,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 180, 1120, 580],
+        "box": [284, 180, 1120, 392],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,7 +49,7 @@
       {
         "id": "card:Your Organization",
         "kind": "card",
-        "box": [284, 180, 1120, 580],
+        "box": [284, 180, 1120, 392],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -76,7 +76,7 @@
       {
         "id": "main:Settings",
         "kind": "main",
-        "box": [0, 60, 392, 900],
+        "box": [0, 60, 392, 980],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -87,7 +87,7 @@
       {
         "id": "page:Settings",
         "kind": "page",
-        "box": [16, 76, 360, 868],
+        "box": [16, 76, 360, 948],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -98,7 +98,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 200, 360, 744],
+        "box": [16, 200, 360, 824],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -109,7 +109,7 @@
       {
         "id": "card:Your Organization",
         "kind": "card",
-        "box": [16, 200, 360, 744],
+        "box": [16, 200, 360, 824],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -147,7 +147,7 @@
       {
         "id": "page:Settings",
         "kind": "page",
-        "box": [284, 84, 1120, 676],
+        "box": [284, 84, 1120, 488],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -158,7 +158,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 180, 1120, 580],
+        "box": [284, 180, 1120, 392],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -169,7 +169,7 @@
       {
         "id": "card:Your Organization",
         "kind": "card",
-        "box": [284, 180, 1120, 580],
+        "box": [284, 180, 1120, 392],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -196,7 +196,7 @@
       {
         "id": "main:Settings",
         "kind": "main",
-        "box": [0, 60, 392, 900],
+        "box": [0, 60, 392, 980],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -207,7 +207,7 @@
       {
         "id": "page:Settings",
         "kind": "page",
-        "box": [16, 76, 360, 868],
+        "box": [16, 76, 360, 948],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -218,7 +218,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 200, 360, 744],
+        "box": [16, 200, 360, 824],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -229,7 +229,7 @@
       {
         "id": "card:Your Organization",
         "kind": "card",
-        "box": [16, 200, 360, 744],
+        "box": [16, 200, 360, 824],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,

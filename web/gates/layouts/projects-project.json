@@ -16,7 +16,7 @@
       {
         "id": "main:Checkout",
         "kind": "main",
-        "box": [248, 60, 1192, 2408],
+        "box": [248, 60, 1192, 2380],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:Checkout",
         "kind": "page",
-        "box": [284, 84, 1120, 2320],
+        "box": [284, 84, 1120, 2292],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 224, 1120, 2180],
+        "box": [284, 224, 1120, 2152],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,7 +71,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 308, 1120, 2096],
+        "box": [284, 308, 1120, 2068],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -137,7 +137,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 428, 1120, 1192],
+        "box": [284, 428, 1120, 1164],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -181,7 +181,7 @@
       {
         "id": "stack #4",
         "kind": "stack",
-        "box": [1040, 428, 364, 1192],
+        "box": [1040, 428, 364, 1164],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -192,7 +192,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1040, 428, 364, 400],
+        "box": [1040, 428, 364, 372],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -203,7 +203,7 @@
       {
         "id": "card:Security",
         "kind": "card",
-        "box": [1040, 844, 364, 564],
+        "box": [1040, 816, 364, 564],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -214,7 +214,7 @@
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [1068, 896, 312, 68],
+        "box": [1068, 868, 312, 68],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -225,7 +225,7 @@
       {
         "id": "cell",
         "kind": "cell",
-        "box": [1068, 896, 68, 68],
+        "box": [1068, 868, 68, 68],
         "cols": "9-9",
         "weight": "",
         "level": 0,
@@ -236,7 +236,7 @@
       {
         "id": "cell #2",
         "kind": "cell",
-        "box": [1148, 896, 68, 68],
+        "box": [1148, 868, 68, 68],
         "cols": "10-10",
         "weight": "",
         "level": 0,
@@ -247,7 +247,7 @@
       {
         "id": "cell #3",
         "kind": "cell",
-        "box": [1232, 896, 68, 68],
+        "box": [1232, 868, 68, 68],
         "cols": "11-11",
         "weight": "",
         "level": 0,
@@ -258,7 +258,7 @@
       {
         "id": "cell #4",
         "kind": "cell",
-        "box": [1312, 896, 68, 68],
+        "box": [1312, 868, 68, 68],
         "cols": "12-12",
         "weight": "",
         "level": 0,
@@ -269,7 +269,7 @@
       {
         "id": "card:Where it is live",
         "kind": "card",
-        "box": [1040, 1424, 364, 192],
+        "box": [1040, 1396, 364, 192],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -280,7 +280,7 @@
       {
         "id": "card:Software graph",
         "kind": "card",
-        "box": [284, 1632, 1120, 268],
+        "box": [284, 1604, 1120, 268],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -291,7 +291,7 @@
       {
         "id": "card:Relationships",
         "kind": "card",
-        "box": [284, 1920, 1120, 484],
+        "box": [284, 1892, 1120, 484],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -302,7 +302,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [308, 2288, 1072, 68],
+        "box": [308, 2260, 1072, 68],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -329,7 +329,7 @@
       {
         "id": "main:Checkout",
         "kind": "main",
-        "box": [0, 60, 392, 4300],
+        "box": [0, 60, 392, 4272],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -340,7 +340,7 @@
       {
         "id": "page:Checkout",
         "kind": "page",
-        "box": [16, 76, 360, 4268],
+        "box": [16, 76, 360, 4240],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -362,7 +362,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 280, 360, 4068],
+        "box": [16, 280, 360, 4040],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -384,7 +384,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 364, 360, 3984],
+        "box": [16, 364, 360, 3956],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -450,7 +450,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 636, 360, 2496],
+        "box": [16, 636, 360, 2468],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -494,7 +494,7 @@
       {
         "id": "stack #4",
         "kind": "stack",
-        "box": [16, 1728, 360, 1408],
+        "box": [16, 1728, 360, 1380],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -505,7 +505,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 1728, 360, 512],
+        "box": [16, 1728, 360, 484],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -516,7 +516,7 @@
       {
         "id": "card:Security",
         "kind": "card",
-        "box": [16, 2252, 360, 672],
+        "box": [16, 2224, 360, 672],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -527,7 +527,7 @@
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [40, 2308, 308, 148],
+        "box": [40, 2280, 308, 148],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -538,7 +538,7 @@
       {
         "id": "cell",
         "kind": "cell",
-        "box": [40, 2308, 148, 68],
+        "box": [40, 2280, 148, 68],
         "cols": "1-6",
         "weight": "",
         "level": 0,
@@ -549,7 +549,7 @@
       {
         "id": "cell #2",
         "kind": "cell",
-        "box": [204, 2308, 148, 68],
+        "box": [204, 2280, 148, 68],
         "cols": "7-12",
         "weight": "",
         "level": 0,
@@ -560,7 +560,7 @@
       {
         "id": "cell #3",
         "kind": "cell",
-        "box": [40, 2388, 148, 68],
+        "box": [40, 2360, 148, 68],
         "cols": "1-6",
         "weight": "",
         "level": 0,
@@ -571,7 +571,7 @@
       {
         "id": "cell #4",
         "kind": "cell",
-        "box": [204, 2388, 148, 68],
+        "box": [204, 2360, 148, 68],
         "cols": "7-12",
         "weight": "",
         "level": 0,
@@ -582,7 +582,7 @@
       {
         "id": "card:Where it is live",
         "kind": "card",
-        "box": [16, 2940, 360, 192],
+        "box": [16, 2912, 360, 192],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -593,7 +593,7 @@
       {
         "id": "card:Software graph",
         "kind": "card",
-        "box": [16, 3148, 360, 228],
+        "box": [16, 3120, 360, 228],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -604,7 +604,7 @@
       {
         "id": "card:Relationships",
         "kind": "card",
-        "box": [16, 3392, 360, 952],
+        "box": [16, 3364, 360, 952],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -615,7 +615,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [40, 3964, 308, 272],
+        "box": [40, 3936, 308, 272],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -642,7 +642,7 @@
       {
         "id": "main:Checkout",
         "kind": "main",
-        "box": [248, 60, 1192, 2408],
+        "box": [248, 60, 1192, 2380],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -653,7 +653,7 @@
       {
         "id": "page:Checkout",
         "kind": "page",
-        "box": [284, 84, 1120, 2320],
+        "box": [284, 84, 1120, 2292],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -675,7 +675,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 224, 1120, 2180],
+        "box": [284, 224, 1120, 2152],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -697,7 +697,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 308, 1120, 2096],
+        "box": [284, 308, 1120, 2068],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -763,7 +763,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 428, 1120, 1192],
+        "box": [284, 428, 1120, 1164],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -807,7 +807,7 @@
       {
         "id": "stack #4",
         "kind": "stack",
-        "box": [1040, 428, 364, 1192],
+        "box": [1040, 428, 364, 1164],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -818,7 +818,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1040, 428, 364, 400],
+        "box": [1040, 428, 364, 372],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -829,7 +829,7 @@
       {
         "id": "card:Security",
         "kind": "card",
-        "box": [1040, 844, 364, 564],
+        "box": [1040, 816, 364, 564],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -840,7 +840,7 @@
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [1068, 896, 312, 68],
+        "box": [1068, 868, 312, 68],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -851,7 +851,7 @@
       {
         "id": "cell",
         "kind": "cell",
-        "box": [1068, 896, 68, 68],
+        "box": [1068, 868, 68, 68],
         "cols": "9-9",
         "weight": "",
         "level": 0,
@@ -862,7 +862,7 @@
       {
         "id": "cell #2",
         "kind": "cell",
-        "box": [1148, 896, 68, 68],
+        "box": [1148, 868, 68, 68],
         "cols": "10-10",
         "weight": "",
         "level": 0,
@@ -873,7 +873,7 @@
       {
         "id": "cell #3",
         "kind": "cell",
-        "box": [1232, 896, 68, 68],
+        "box": [1232, 868, 68, 68],
         "cols": "11-11",
         "weight": "",
         "level": 0,
@@ -884,7 +884,7 @@
       {
         "id": "cell #4",
         "kind": "cell",
-        "box": [1312, 896, 68, 68],
+        "box": [1312, 868, 68, 68],
         "cols": "12-12",
         "weight": "",
         "level": 0,
@@ -895,7 +895,7 @@
       {
         "id": "card:Where it is live",
         "kind": "card",
-        "box": [1040, 1424, 364, 192],
+        "box": [1040, 1396, 364, 192],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -906,7 +906,7 @@
       {
         "id": "card:Software graph",
         "kind": "card",
-        "box": [284, 1632, 1120, 268],
+        "box": [284, 1604, 1120, 268],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -917,7 +917,7 @@
       {
         "id": "card:Relationships",
         "kind": "card",
-        "box": [284, 1920, 1120, 484],
+        "box": [284, 1892, 1120, 484],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -928,7 +928,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [308, 2288, 1072, 68],
+        "box": [308, 2260, 1072, 68],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -955,7 +955,7 @@
       {
         "id": "main:Checkout",
         "kind": "main",
-        "box": [0, 60, 392, 4300],
+        "box": [0, 60, 392, 4272],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -966,7 +966,7 @@
       {
         "id": "page:Checkout",
         "kind": "page",
-        "box": [16, 76, 360, 4268],
+        "box": [16, 76, 360, 4240],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -988,7 +988,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 280, 360, 4068],
+        "box": [16, 280, 360, 4040],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -1010,7 +1010,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 364, 360, 3984],
+        "box": [16, 364, 360, 3956],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -1076,7 +1076,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 636, 360, 2496],
+        "box": [16, 636, 360, 2468],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -1120,7 +1120,7 @@
       {
         "id": "stack #4",
         "kind": "stack",
-        "box": [16, 1728, 360, 1408],
+        "box": [16, 1728, 360, 1380],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -1131,7 +1131,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 1728, 360, 512],
+        "box": [16, 1728, 360, 484],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -1142,7 +1142,7 @@
       {
         "id": "card:Security",
         "kind": "card",
-        "box": [16, 2252, 360, 672],
+        "box": [16, 2224, 360, 672],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -1153,7 +1153,7 @@
       {
         "id": "grid #2",
         "kind": "grid",
-        "box": [40, 2308, 308, 148],
+        "box": [40, 2280, 308, 148],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -1164,7 +1164,7 @@
       {
         "id": "cell",
         "kind": "cell",
-        "box": [40, 2308, 148, 68],
+        "box": [40, 2280, 148, 68],
         "cols": "1-6",
         "weight": "",
         "level": 0,
@@ -1175,7 +1175,7 @@
       {
         "id": "cell #2",
         "kind": "cell",
-        "box": [204, 2308, 148, 68],
+        "box": [204, 2280, 148, 68],
         "cols": "7-12",
         "weight": "",
         "level": 0,
@@ -1186,7 +1186,7 @@
       {
         "id": "cell #3",
         "kind": "cell",
-        "box": [40, 2388, 148, 68],
+        "box": [40, 2360, 148, 68],
         "cols": "1-6",
         "weight": "",
         "level": 0,
@@ -1197,7 +1197,7 @@
       {
         "id": "cell #4",
         "kind": "cell",
-        "box": [204, 2388, 148, 68],
+        "box": [204, 2360, 148, 68],
         "cols": "7-12",
         "weight": "",
         "level": 0,
@@ -1208,7 +1208,7 @@
       {
         "id": "card:Where it is live",
         "kind": "card",
-        "box": [16, 2940, 360, 192],
+        "box": [16, 2912, 360, 192],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -1219,7 +1219,7 @@
       {
         "id": "card:Software graph",
         "kind": "card",
-        "box": [16, 3148, 360, 228],
+        "box": [16, 3120, 360, 228],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -1230,7 +1230,7 @@
       {
         "id": "card:Relationships",
         "kind": "card",
-        "box": [16, 3392, 360, 952],
+        "box": [16, 3364, 360, 952],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -1241,7 +1241,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [40, 3964, 308, 272],
+        "box": [40, 3936, 308, 272],
         "cols": "1-12",
         "weight": "",
         "level": 0,

@@ -16,7 +16,7 @@
       {
         "id": "main:checkout-api",
         "kind": "main",
-        "box": [248, 60, 1192, 1912],
+        "box": [248, 60, 1192, 1896],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:checkout-api",
         "kind": "page",
-        "box": [284, 84, 1120, 1824],
+        "box": [284, 84, 1120, 1808],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 224, 1120, 1680],
+        "box": [284, 224, 1120, 1664],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,7 +71,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 308, 1120, 1596],
+        "box": [284, 308, 1120, 1580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -93,7 +93,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 564, 1120, 1344],
+        "box": [284, 564, 1120, 1328],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -104,7 +104,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [1040, 564, 364, 1344],
+        "box": [1040, 564, 364, 1328],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -148,7 +148,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1040, 1592, 364, 312],
+        "box": [1040, 1592, 364, 296],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -175,7 +175,7 @@
       {
         "id": "main:checkout-api",
         "kind": "main",
-        "box": [0, 60, 392, 3416],
+        "box": [0, 60, 392, 3400],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -186,7 +186,7 @@
       {
         "id": "page:checkout-api",
         "kind": "page",
-        "box": [16, 76, 360, 3384],
+        "box": [16, 76, 360, 3368],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -208,7 +208,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 328, 360, 3132],
+        "box": [16, 328, 360, 3116],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 412, 360, 3048],
+        "box": [16, 412, 360, 3032],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -252,7 +252,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1076, 360, 2384],
+        "box": [16, 1076, 360, 2368],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -263,7 +263,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 2048, 360, 1412],
+        "box": [16, 2048, 360, 1396],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -307,7 +307,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 3080, 360, 380],
+        "box": [16, 3080, 360, 364],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -334,7 +334,7 @@
       {
         "id": "main:checkout-api",
         "kind": "main",
-        "box": [248, 60, 1192, 1912],
+        "box": [248, 60, 1192, 1896],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -345,7 +345,7 @@
       {
         "id": "page:checkout-api",
         "kind": "page",
-        "box": [284, 84, 1120, 1824],
+        "box": [284, 84, 1120, 1808],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -367,7 +367,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 224, 1120, 1680],
+        "box": [284, 224, 1120, 1664],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -389,7 +389,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 308, 1120, 1596],
+        "box": [284, 308, 1120, 1580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -411,7 +411,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 564, 1120, 1344],
+        "box": [284, 564, 1120, 1328],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -422,7 +422,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [1040, 564, 364, 1344],
+        "box": [1040, 564, 364, 1328],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -466,7 +466,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1040, 1592, 364, 312],
+        "box": [1040, 1592, 364, 296],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -493,7 +493,7 @@
       {
         "id": "main:checkout-api",
         "kind": "main",
-        "box": [0, 60, 392, 3416],
+        "box": [0, 60, 392, 3400],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -504,7 +504,7 @@
       {
         "id": "page:checkout-api",
         "kind": "page",
-        "box": [16, 76, 360, 3384],
+        "box": [16, 76, 360, 3368],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -526,7 +526,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 328, 360, 3132],
+        "box": [16, 328, 360, 3116],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -548,7 +548,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 412, 360, 3048],
+        "box": [16, 412, 360, 3032],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -570,7 +570,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1076, 360, 2384],
+        "box": [16, 1076, 360, 2368],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -581,7 +581,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 2048, 360, 1412],
+        "box": [16, 2048, 360, 1396],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -625,7 +625,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 3080, 360, 380],
+        "box": [16, 3080, 360, 364],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
