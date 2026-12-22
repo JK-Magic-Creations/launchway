@@ -13,7 +13,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // slowAuthn takes its time over a request that asks it to, as a database that is away does.
@@ -24,7 +23,10 @@ type slowAuthn struct {
 
 func (a slowAuthn) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
 	if r.Header.Get("X-Slow") != "" {
-		if err := wait.For(ctx, "a slow database", a.wait); err != nil {
+		away, cancel := context.WithTimeout(ctx, a.wait)
+		defer cancel()
+		<-away.Done()
+		if err := ctx.Err(); err != nil {
 			return api.Principal{}, err
 		}
 	}
@@ -80,8 +82,8 @@ func TestASlowRequestLeavesItsConnectionGood(t *testing.T) {
 		"with a body":    {"POST", thingsPath, `{"name":"one"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
-			client := &http.Client{Transport: &http.Transport{}}
-			defer client.CloseIdleConnections()
+			client := w.ts.Client()
+			client.CloseIdleConnections()
 			first, _, _ := send(t, client, c.method, w.ts.URL+c.path, c.body, true)
 			if first >= 300 {
 				t.Fatalf("the slow request: %d", first)
@@ -170,7 +172,9 @@ type watching struct {
 
 func (a watching) Authenticate(ctx context.Context, _ *http.Request) (api.Principal, error) {
 	a.entered <- struct{}{}
-	err := wait.For(ctx, "the client to leave", 10*time.Second)
-	a.ended <- err
+	left, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	<-left.Done()
+	a.ended <- ctx.Err()
 	return api.Principal{}, api.ErrUnauthenticated
 }

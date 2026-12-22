@@ -1,6 +1,7 @@
 package access
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -43,11 +44,14 @@ type carried struct {
 func (s *Service) carry(id uuid.UUID, c carried, seal func(plain []byte) (crypt.Sealed, error)) (string, error) {
 	now := s.clock.Now()
 	c.Origin, c.Expires = s.rp.Origin, now.Add(CeremonyLife).UnixMilli()
-	plain, err := json.Marshal(c)
-	if err != nil {
+	// No escaping for HTML: a return path of many ampersands would otherwise be six times its length in the cookie.
+	var plain bytes.Buffer
+	enc := json.NewEncoder(&plain)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(c); err != nil {
 		return "", err
 	}
-	sealed, err := seal(plain)
+	sealed, err := seal(plain.Bytes())
 	if err != nil {
 		return "", err
 	}
@@ -80,7 +84,7 @@ func (s *Service) uncarry(cookie string, open func(id uuid.UUID, sealed crypt.Se
 		return uuid.Nil, carried{}, errRefused
 	}
 	plain, err := open(id, sealed)
-	if errors.Is(err, crypt.ErrCannotOpen) || errors.Is(err, crypt.ErrNoKey) || errors.Is(err, crypt.ErrDestroyed) {
+	if errors.Is(err, crypt.ErrCannotOpen) || errors.Is(err, crypt.ErrNoKey) || errors.Is(err, crypt.ErrDestroyed) || errors.Is(err, crypt.ErrStale) {
 		return uuid.Nil, carried{}, errors.Join(errRefused, err)
 	}
 	if err != nil {

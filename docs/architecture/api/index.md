@@ -212,6 +212,7 @@ The default `RateLimiter` is the generic cell rate algorithm with one table for 
 | Kind of key | Counted for | Rate | Burst |
 |---|---|---|---|
 | Address | A request from nobody known: a route that needs no credential, no credential, a refused credential, no route | 100 per second | 200 |
+| Site | The same requests of one IPv6 `/48` together, asked once the address is within its own limit; IPv4 has none | 500 per second | 1000 |
 | Refused credential | One address and one credential fingerprint | 0.5 per second | 10 |
 | Refused address | All refused credentials of one address | 20 per second | 500 |
 | Caller | One `Principal.ID` | 50 per second | 100 |

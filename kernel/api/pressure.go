@@ -33,10 +33,12 @@ type flight struct {
 	byOrg     map[string]int
 	maxGlobal int
 	maxOrg    int
+	// freed is closed, and a new one made, each time a request counted against the server's cap ends.
+	freed chan struct{}
 }
 
 func newFlight(maxGlobal, maxOrg int) *flight {
-	return &flight{byOrg: map[string]int{}, maxGlobal: maxGlobal, maxOrg: maxOrg}
+	return &flight{byOrg: map[string]int{}, maxGlobal: maxGlobal, maxOrg: maxOrg, freed: make(chan struct{})}
 }
 
 // enter counts a request against the cap of the server, and when org is not empty against the cap of the Organization as well.
@@ -49,7 +51,11 @@ func (f *flight) enter(org string) (release func(), ok bool) {
 			return func() {}, false
 		}
 		f.global++
-		return f.once(func() { f.global-- }), true
+		return f.once(func() {
+			f.global--
+			close(f.freed)
+			f.freed = make(chan struct{})
+		}), true
 	}
 	if f.byOrg[org] >= f.maxOrg {
 		return func() {}, false
@@ -60,6 +66,14 @@ func (f *flight) enter(org string) (release func(), ok bool) {
 			delete(f.byOrg, org)
 		}
 	}), true
+}
+
+// room is closed when a place of the server is given back after this call. A refused request gives back no place of the
+// server's, so one that waits does not wake itself.
+func (f *flight) room() <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.freed
 }
 
 func (f *flight) once(undo func()) func() {
