@@ -48,6 +48,18 @@ func (q *Queries) AcquireSingleton(ctx context.Context, arg AcquireSingletonPara
 	return fence, err
 }
 
+const anyNeeding = `-- name: AnyNeeding :one
+SELECT EXISTS (SELECT 1 FROM kernel.job_orgs r WHERE r.needs IS NOT NULL AND r.needs && $1::int4[])::bool AS found
+`
+
+// Has any Organization ready jobs that need something the server has? Nothing written.
+func (q *Queries) AnyNeeding(ctx context.Context, has []int32) (bool, error) {
+	row := q.db.QueryRow(ctx, anyNeeding, has)
+	var found bool
+	err := row.Scan(&found)
+	return found, err
+}
+
 const changedOrganizations = `-- name: ChangedOrganizations :many
 SELECT c.organization_id FROM kernel.job_count_changes c
 WHERE (position(substring(c.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) = $1::int AND c.organization_id > $2::uuid
@@ -194,10 +206,10 @@ UPDATE kernel.job_schedules SET
     next_at = next_at + interval '1 millisecond' * ((floor((extract(epoch FROM (coalesce($1::timestamptz, now()) - next_at)) * 1000) / period_ms) + 1) * period_ms)
 WHERE id IN (
     SELECT d.id FROM kernel.job_schedules d
-    WHERE d.next_at <= coalesce($1::timestamptz, now())
+    WHERE d.next_at <= coalesce($1::timestamptz, now()) AND d.name <> ALL ($5::text[])
       AND (d.running_until_at IS NULL OR d.running_until_at <= coalesce($1::timestamptz, now()))
     ORDER BY d.next_at
-    LIMIT $5::int
+    LIMIT $6::int
     FOR UPDATE SKIP LOCKED
 )
 RETURNING name, fence, late_ms, missed_periods, late_reason
@@ -208,6 +220,7 @@ type FireSchedulesParams struct {
 	FiredBy    string
 	RunLimitMs int64
 	GraceMs    int64
+	Leave      []string
 	BatchSize  int32
 }
 
@@ -222,13 +235,15 @@ type FireSchedulesRow struct {
 // Fires the schedules that are due: one UPDATE, so of any number of servers asking at once each schedule is handed to one. The
 // next time is the first whole period after now (a period missed is not run again, it is recorded). A schedule whose last
 // run is still going is not fired again. Lateness beyond the grace is recorded with its reason: the previous run ending after
-// the time this one was due means the queue was backed up, otherwise no server was there to fire it.
+// the time this one was due means the queue was backed up, otherwise no server was there to fire it. Those named in leave are left to
+// other servers.
 func (q *Queries) FireSchedules(ctx context.Context, arg FireSchedulesParams) ([]FireSchedulesRow, error) {
 	rows, err := q.db.Query(ctx, fireSchedules,
 		arg.Now,
 		arg.FiredBy,
 		arg.RunLimitMs,
 		arg.GraceMs,
+		arg.Leave,
 		arg.BatchSize,
 	)
 	if err != nil {
@@ -418,7 +433,7 @@ func (q *Queries) HasWork(ctx context.Context, now *time.Time) (bool, error) {
 }
 
 const holdOrganization = `-- name: HoldOrganization :exec
-UPDATE kernel.job_orgs SET is_ready = false, is_full = false,
+UPDATE kernel.job_orgs SET is_ready = false, is_full = false, needs = NULL,
     due_at = coalesce($1::timestamptz, now()) + interval '1 millisecond' * $2::bigint
 WHERE organization_id = $3
 `
@@ -433,6 +448,39 @@ type HoldOrganizationParams struct {
 func (q *Queries) HoldOrganization(ctx context.Context, arg HoldOrganizationParams) error {
 	_, err := q.db.Exec(ctx, holdOrganization, arg.Now, arg.DelayMs, arg.OrganizationID)
 	return err
+}
+
+const listNeedWakes = `-- name: ListNeedWakes :many
+SELECT w.organization_id FROM kernel.job_wakes w
+WHERE w.needs IS NOT NULL AND w.needs = ANY ($1::int4[]) AND w.organization_id > $2::uuid
+ORDER BY w.organization_id LIMIT 256
+`
+
+type ListNeedWakesParams struct {
+	Has   []int32
+	After uuid.UUID
+}
+
+// The next Organizations with a wake for a job that needs something the server has, after the given one, in the order of the ids: at most
+// 256 rows of the index of such wakes. An Organization with many may be named more than once. Nothing is locked.
+func (q *Queries) ListNeedWakes(ctx context.Context, arg ListNeedWakesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listNeedWakes, arg.Has, arg.After)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var organization_id uuid.UUID
+		if err := rows.Scan(&organization_id); err != nil {
+			return nil, err
+		}
+		items = append(items, organization_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listWoken = `-- name: ListWoken :many
@@ -470,7 +518,7 @@ func (q *Queries) ListWoken(ctx context.Context, arg ListWokenParams) ([]uuid.UU
 }
 
 const liveServers = `-- name: LiveServers :many
-SELECT name, is_saturated FROM kernel.job_servers WHERE seen_at > coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint ORDER BY name
+SELECT name, is_saturated, coalesce(has, '{}')::int4[] AS has, (has IS NULL)::bool AS is_silent FROM kernel.job_servers WHERE seen_at > coalesce($1::timestamptz, now()) - interval '1 millisecond' * $2::bigint ORDER BY name
 `
 
 type LiveServersParams struct {
@@ -481,9 +529,11 @@ type LiveServersParams struct {
 type LiveServersRow struct {
 	Name        string
 	IsSaturated bool
+	Has         []int32
+	IsSilent    bool
 }
 
-// The servers seen within the given time, by name, and whether each is saturated.
+// The servers seen within the given time, by name, whether each is saturated, what it has, and whether it is of a build that does not say.
 func (q *Queries) LiveServers(ctx context.Context, arg LiveServersParams) ([]LiveServersRow, error) {
 	rows, err := q.db.Query(ctx, liveServers, arg.Now, arg.WithinMs)
 	if err != nil {
@@ -493,7 +543,12 @@ func (q *Queries) LiveServers(ctx context.Context, arg LiveServersParams) ([]Liv
 	items := []LiveServersRow{}
 	for rows.Next() {
 		var i LiveServersRow
-		if err := rows.Scan(&i.Name, &i.IsSaturated); err != nil {
+		if err := rows.Scan(
+			&i.Name,
+			&i.IsSaturated,
+			&i.Has,
+			&i.IsSilent,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -515,6 +570,53 @@ func (q *Queries) LockSingleton(ctx context.Context, name string) (int64, error)
 	var fence int64
 	err := row.Scan(&fence)
 	return fence, err
+}
+
+const nextNeeding = `-- name: NextNeeding :many
+SELECT r.organization_id, r.weight FROM kernel.job_orgs r
+WHERE r.needs IS NOT NULL AND r.needs && $1::int4[] AND r.organization_id > $2::uuid
+  AND (position(substring(r.organization_id::text from 36 for 1) in '0123456789abcdef') - 1) % $3::int = $4::int
+ORDER BY r.organization_id
+LIMIT 8
+`
+
+type NextNeedingParams struct {
+	Has   []int32
+	After uuid.UUID
+	Parts int32
+	Part  int32
+}
+
+type NextNeedingRow struct {
+	OrganizationID uuid.UUID
+	Weight         int32
+}
+
+// NextOrganizations for the Organizations whose ready jobs need something the server has, whichever server may run the rest: read from the
+// index of the Organizations that have such jobs, so a server that has nothing special never reads them.
+func (q *Queries) NextNeeding(ctx context.Context, arg NextNeedingParams) ([]NextNeedingRow, error) {
+	rows, err := q.db.Query(ctx, nextNeeding,
+		arg.Has,
+		arg.After,
+		arg.Parts,
+		arg.Part,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NextNeedingRow{}
+	for rows.Next() {
+		var i NextNeedingRow
+		if err := rows.Scan(&i.OrganizationID, &i.Weight); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const nextOrganizations = `-- name: NextOrganizations :many
@@ -684,7 +786,7 @@ WITH suspended AS (
     INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, due_at)
     SELECT $1::uuid, false, false, coalesce($2::timestamptz, now()) + interval '1 millisecond' * $3::bigint
     WHERE EXISTS (SELECT 1 FROM suspended)
-    ON CONFLICT (organization_id) DO UPDATE SET is_ready = false, is_full = false, due_at = excluded.due_at
+    ON CONFLICT (organization_id) DO UPDATE SET is_ready = false, is_full = false, needs = NULL, due_at = excluded.due_at
     RETURNING 1
 )
 DELETE FROM kernel.job_wakes WHERE organization_id = $1::uuid AND EXISTS (SELECT 1 FROM parked)
@@ -757,8 +859,9 @@ func (q *Queries) RegisterSchedule(ctx context.Context, arg RegisterSchedulePara
 }
 
 const registerServer = `-- name: RegisterServer :exec
-INSERT INTO kernel.job_servers (id, name, seen_at, is_saturated) VALUES ($1::uuid, $2::text, coalesce($3::timestamptz, now()), $4::bool)
-ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at, is_saturated = excluded.is_saturated
+INSERT INTO kernel.job_servers (id, name, seen_at, is_saturated, has)
+VALUES ($1::uuid, $2::text, coalesce($3::timestamptz, now()), $4::bool, $5::int4[])
+ON CONFLICT (name) DO UPDATE SET seen_at = excluded.seen_at, is_saturated = excluded.is_saturated, has = excluded.has
 `
 
 type RegisterServerParams struct {
@@ -766,15 +869,18 @@ type RegisterServerParams struct {
 	Name        string
 	Now         *time.Time
 	IsSaturated bool
+	Has         []int32
 }
 
-// The server is alive: its row says so, with the time and whether every one of its workers has been busy for a while (is_saturated).
+// The server is alive: its row says so, with the time, whether every one of its workers has been busy for a while (is_saturated) and what it
+// has that a job may need.
 func (q *Queries) RegisterServer(ctx context.Context, arg RegisterServerParams) error {
 	_, err := q.db.Exec(ctx, registerServer,
 		arg.ID,
 		arg.Name,
 		arg.Now,
 		arg.IsSaturated,
+		arg.Has,
 	)
 	return err
 }
@@ -832,12 +938,17 @@ func (q *Queries) RenewSingleton(ctx context.Context, arg RenewSingletonParams) 
 }
 
 const schedulesDue = `-- name: SchedulesDue :one
-SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce($1::timestamptz, now())) AS due
+SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce($1::timestamptz, now()) AND name <> ALL ($2::text[])) AS due
 `
 
-// Is any schedule due? One probe of one index.
-func (q *Queries) SchedulesDue(ctx context.Context, now *time.Time) (bool, error) {
-	row := q.db.QueryRow(ctx, schedulesDue, now)
+type SchedulesDueParams struct {
+	Now   *time.Time
+	Leave []string
+}
+
+// Is any schedule due, other than those left to other servers? One probe of one index.
+func (q *Queries) SchedulesDue(ctx context.Context, arg SchedulesDueParams) (bool, error) {
+	row := q.db.QueryRow(ctx, schedulesDue, arg.Now, arg.Leave)
 	var due bool
 	err := row.Scan(&due)
 	return due, err
@@ -902,6 +1013,39 @@ func (q *Queries) StaleWoken(ctx context.Context, arg StaleWokenParams) ([]Stale
 	for rows.Next() {
 		var i StaleWokenRow
 		if err := rows.Scan(&i.OrganizationID, &i.IsStale); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const waitingNeeds = `-- name: WaitingNeeds :many
+SELECT n.need::int4 AS need, count(*)::bigint AS organizations FROM (
+    SELECT r.needs FROM kernel.job_orgs r WHERE r.needs IS NOT NULL ORDER BY r.organization_id LIMIT 10000
+) w, unnest(w.needs) AS n (need)
+GROUP BY n.need ORDER BY n.need
+`
+
+type WaitingNeedsRow struct {
+	Need          int32
+	Organizations int64
+}
+
+// What ready jobs need that not every server has, and how many Organizations have such jobs, of the first 10,000 that have any.
+func (q *Queries) WaitingNeeds(ctx context.Context) ([]WaitingNeedsRow, error) {
+	rows, err := q.db.Query(ctx, waitingNeeds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []WaitingNeedsRow{}
+	for rows.Next() {
+		var i WaitingNeedsRow
+		if err := rows.Scan(&i.Need, &i.Organizations); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

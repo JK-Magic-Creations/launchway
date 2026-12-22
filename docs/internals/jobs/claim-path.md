@@ -18,6 +18,7 @@ question: "How does a worker claim a job, statement by statement?"
 |---|---|
 | `server.go` | `Running`, `worker`, `turn`, `visit`, `remember`, `saturated`, `Stop` |
 | `claim.go` | `takeTurns`, `nextBatch`, `claimIn`, `visitOrg`, `expireLeases`, `promote`, `settle`, `turnsOf` |
+| `needs.go` | `needCode`, `has`, `nextNeeding`, `needs`, `sayNeed`, `unservedNow` |
 | `run.go` | `runOnce`, `runInTransaction`, `runLong`, `heartbeat`, `finish`, `ended` |
 | `queue.go` | `Config`, `NewQueue`, `Enqueue`, `EnqueueMany`, `Cancel`, `Retry` |
 | `kernel/jobs/queries/*.sql` | Statements bound to an Organization (package `jobsdb`) |
@@ -27,7 +28,7 @@ question: "How does a worker claim a job, statement by statement?"
 
 A worker repeats a turn until the server stops.
 
-1. `nextOrg` reserves a free slot, then takes the next Organization of the server's batch. `nextBatch` reads in a read-only global transaction: `HasDue` says whether an Organization's `due_at` has passed, and `PromoteDueOrganizations` runs, in a global transaction, only when it has. Every fourth batch (`stealEvery`) is a steal read from a random cursor of the whole Round when the server has more than one part. Otherwise the batch is `NextOrganizations` after the server's cursor, filled by `FirstOrganizations`, each Organization repeated `turnsOf(weight)` times.
+1. `nextOrg` reserves a free slot, then takes the next Organization of the server's batch. `nextBatch` reads in a read-only global transaction: `HasDue` says whether an Organization's `due_at` has passed, and `PromoteDueOrganizations` runs, in a global transaction, only when it has. Every fourth batch (`stealEvery`) is a steal read from a random cursor of the whole Round when the server has more than one part. Otherwise the batch is `NextOrganizations` after the server's cursor, filled by `FirstOrganizations`, each Organization repeated `turnsOf(weight)` times. A server that has something kinds need also reads `NextNeeding`, the Organizations with ready jobs that need it, after a cursor of its own, and takes them in turn with the others.
 2. `begin` marks the Organization as visited by this server. If another worker of the server has it, the worker puts it back and waits at most `handWait` (10 ms) for the jobs that worker hands over.
 3. The worker asks for one job. When the Organization is alone in the batch, it reserves up to 31 more free slots and asks for up to `maxClaimBatch` (32).
 4. `visit` opens the Organization's transaction (`claimIn`):
@@ -35,8 +36,8 @@ A worker repeats a turn until the server stops.
    2. `tenancy.Limit` reads the running-job limit of the Organization.
    3. Unless this visit follows an earlier visit at once (`again`), `expireLeases` and `promote` run. `expireLeases` lists up to `expiredBatch` (100) running jobs whose lease ended, `FOR UPDATE SKIP LOCKED`, and runs `ExpireJob` on each. `promote` runs `PromoteScheduled` for up to `promoteBatch` (1,000) scheduled jobs that are due.
    4. `CountRunning` counts running jobs, capped at the limit.
-   5. `ClaimJobs` claims `min(want, limit - running, 32)` jobs: `state = 'running'`, `attempts + 1`, `fence + 1`, lease end. Candidates are the first rows of `jobs_org_id_priority_run_at_id_idx`, `FOR UPDATE SKIP LOCKED`.
-   6. `settle` runs `OrganizationNeeds` (three index probes), then `DropIdleOrganization` when no job is pending, scheduled or running, and otherwise `SettleOrganization`, which writes only when a value changes and sets `weight` to the limit.
+   5. `ClaimJobs` claims `min(want, limit - running, 32)` jobs: `state = 'running'`, `attempts + 1`, `fence + 1`, lease end. Candidates are the first rows of `jobs_org_id_priority_run_at_id_any_idx`, `FOR UPDATE SKIP LOCKED`, of the jobs any server can run; those that need something the server has are read through `jobs_org_id_needs_priority_run_at_id_idx`, one probe for each need, and the two are merged by priority.
+   6. `settle` runs `OrganizationNeeds` (index probes), then `DropIdleOrganization` when no job is pending, scheduled or running, and otherwise `SettleOrganization`, which writes only when a value changes and sets `weight` to the limit.
 5. The transaction commits. `dispatch` hands the claimed jobs to free workers. `remember` records the result: an Organization at its limit is revisited by the worker that runs its job, and one with nothing to claim is skipped for the rest of the pass.
 
 ### The two forms of time
@@ -78,12 +79,14 @@ Each statement runs in one transaction at the isolation read committed. The Inde
 | `PromoteDueOrganizations` | global | read committed | `FOR UPDATE SKIP LOCKED` on the Round rows it selects | Another server, a visit | The row is skipped | `job_orgs_due_at_idx` |
 | `NextOrganizations`, `FirstOrganizations` | global, read only | read committed | none | None | Not applicable | `job_orgs_ready_organization_id_idx` |
 | `LockOrganization` | Organization | read committed | `FOR UPDATE SKIP LOCKED` on its Round row | Another visit, a wake apply | No row returns and the visit moves on | `job_orgs_pkey` |
+| `NextNeeding`, `AnyNeeding` | global, read only | read committed | none | None | Not applicable | `job_orgs_needs_organization_id_idx` |
+| `NeedJob` | Organization | read committed | the job row, by fence | None; only the holder of the fence writes | Not applicable | `jobs_pkey` |
 | `OrganizationRowExists` | Organization | read committed | none | None | Not applicable | `job_orgs_pkey` |
 | `ListExpiredLeases`, `ListExpiredLeasesAt` | Organization | read committed | `FOR UPDATE SKIP LOCKED` on job rows | A handler holding `CheckFence` | The job is skipped until a later visit | `jobs_org_id_lease_expires_at_idx` |
 | `ExpireJob` | Organization | read committed | the row already locked; `WHERE fence AND state = 'running'` | None | Not applicable | `jobs_pkey` |
 | `PromoteScheduled`, `PromoteScheduledAt` | Organization | read committed | `FOR UPDATE SKIP LOCKED` on the selected rows | A request that cancels | The job is skipped | `jobs_org_id_run_at_idx` |
 | `CountRunning` | Organization | read committed | none | None | Not applicable | the partial indexes of running jobs |
-| `ClaimJobs` | Organization | read committed | `FOR UPDATE SKIP LOCKED` on candidates | A request that cancels; a handler holding `CheckFence` | The job is skipped | `jobs_org_id_priority_run_at_id_idx` |
+| `ClaimJobs` | Organization | read committed | `FOR UPDATE SKIP LOCKED` on candidates | A request that cancels; a handler holding `CheckFence` | The job is skipped | `jobs_org_id_priority_run_at_id_any_idx`, `jobs_org_id_needs_priority_run_at_id_idx` |
 | `OrganizationNeeds` | Organization | read committed | none | None | Not applicable | the three partial indexes above |
 | `SettleOrganization`, `DropIdleOrganization` | Organization | read committed | the Round row the visit holds | None | Already held | `job_orgs_pkey` |
 | `CheckFence` | Organization | read committed | `FOR KEY SHARE` on the job row | A claim or expiry, which skip the row | The claim or expiry skips until the writer ends | `jobs_pkey` |

@@ -638,8 +638,8 @@ func fromRows(rows []gitdb.GitRepository) []Repository {
 
 // purgeDisk enqueues the removal of a purged repository from disk, when its Git server is one the platform runs.
 func (h *Hosting) purgeDisk(ctx context.Context, u *work.Unit, q *gitdb.Queries, row gitdb.GitRepository) error {
-	if h.disk == nil {
-		return nil
+	if h.jobs == nil {
+		return nil // a module with no queue has no disk either: records only
 	}
 	server, err := q.ServerByID(ctx, gitdb.ServerByIDParams{OrgID: u.Organization(), ID: row.GitServerID})
 	if err != nil {

@@ -18,3 +18,7 @@ RETURNING id;
 -- name: CountStorageRootsOfKind :one
 -- How many holders have a root of this kind: a first claim is refused when another holder has one.
 SELECT count(*)::bigint FROM kernel.storage_roots WHERE holds = @kind;
+
+-- name: StorageRootInUse :one
+-- Whether any holder of this kind has a root that data was put on.
+SELECT EXISTS (SELECT 1 FROM kernel.storage_roots WHERE holds = @kind AND has_data);
