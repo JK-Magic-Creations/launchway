@@ -5,7 +5,12 @@ import type { Choice } from "../../kit/SelectField.tsx";
 export type Role = Schemas["MemberInfo"]["role"];
 
 /** The roles a member can have, in the words the pages use. */
-export const roleWords: Readonly<Record<Role, string>> = { owner: "Owner", maintainer: "Maintainer", developer: "Developer", viewer: "Viewer" };
+export const roleWords: Readonly<Record<Role, string>> = {
+  owner: "Owner",
+  maintainer: "Maintainer",
+  developer: "Developer",
+  viewer: "Viewer",
+};
 
 /** The roles as the choices of a select. */
 export const roles: readonly Choice<Role>[] = [

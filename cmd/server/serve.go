@@ -376,6 +376,15 @@ func servedContract(set *module.Set) (*contract.Document, error) {
 	return contract.Merge(api.CoreContract(), fragments(set)...)
 }
 
+// permissionsServed are the permissions of the contract with the roles that hold each, the tools endpoint's own included.
+func permissionsServed(set *module.Set) ([]contract.Permission, error) {
+	doc, err := contract.Merge(api.CoreContract(), append(fragments(set), api.MCPContract())...)
+	if err != nil {
+		return nil, err
+	}
+	return doc.Permissions(), nil
+}
+
 func printContract(out, errOut io.Writer) int {
 	set, err := module.Load(modules(nil, "", "")...)
 	if err != nil {
@@ -591,11 +600,11 @@ func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *modu
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
 func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, w wiring) (*access.Service, *orgs.Service, error) {
-	doc, err := servedContract(set)
+	held, err := permissionsServed(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: held, queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
 	if err != nil {
 		return nil, nil, err
 	}

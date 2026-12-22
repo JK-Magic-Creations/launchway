@@ -30,21 +30,37 @@ func (q *Queries) BeginPurge(ctx context.Context, arg BeginPurgeParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
-const countGrantsOfRepository = `-- name: CountGrantsOfRepository :one
-SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = 'repository' AND target_id = $2 LIMIT 1) AS g
+const clearAccessOfRepository = `-- name: ClearAccessOfRepository :many
+UPDATE pipelines.pipelines SET credential_store = NULL, credential_key = NULL, credential_field = NULL, version = version + 1, updated_at = now()
+WHERE org_id = $1 AND repository_id = $2 AND credential_store IS NOT NULL
+RETURNING id
 `
 
-type CountGrantsOfRepositoryParams struct {
+type ClearAccessOfRepositoryParams struct {
 	OrgID        uuid.UUID
-	RepositoryID uuid.UUID
+	RepositoryID *uuid.UUID
 }
 
-// How many grants are made to a repository, counted up to one: whether there are any.
-func (q *Queries) CountGrantsOfRepository(ctx context.Context, arg CountGrantsOfRepositoryParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countGrantsOfRepository, arg.OrgID, arg.RepositoryID)
-	var held int64
-	err := row.Scan(&held)
-	return held, err
+// Takes the credential off every pipeline of the Organization linked to a hosted repository that is going, trashed ones too, and answers
+// which: another repository may be made at the address the credential was named for.
+func (q *Queries) ClearAccessOfRepository(ctx context.Context, arg ClearAccessOfRepositoryParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, clearAccessOfRepository, arg.OrgID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const createPipeline = `-- name: CreatePipeline :one
@@ -310,6 +326,44 @@ func (q *Queries) GrantsFor(ctx context.Context, arg GrantsForParams) ([]Pipelin
 	return items, nil
 }
 
+const guardedRefsOfRepository = `-- name: GuardedRefsOfRepository :many
+SELECT name, secret_refs FROM pipelines.pipelines
+WHERE org_id = $1 AND repository_id = $2::uuid AND state = 'live' AND cardinality(secret_refs) > 0
+ORDER BY id
+`
+
+type GuardedRefsOfRepositoryParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+type GuardedRefsOfRepositoryRow struct {
+	Name       string
+	SecretRefs []string
+}
+
+// What the pipelines linked to a repository name for their secrets besides its default branch, archived pipelines included: asked for each
+// push. At most as many as an Organization may hold.
+func (q *Queries) GuardedRefsOfRepository(ctx context.Context, arg GuardedRefsOfRepositoryParams) ([]GuardedRefsOfRepositoryRow, error) {
+	rows, err := q.db.Query(ctx, guardedRefsOfRepository, arg.OrgID, arg.RepositoryID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GuardedRefsOfRepositoryRow{}
+	for rows.Next() {
+		var i GuardedRefsOfRepositoryRow
+		if err := rows.Scan(&i.Name, &i.SecretRefs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertGrant = `-- name: InsertGrant :one
 INSERT INTO pipelines.secret_grants (org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, now())
@@ -441,6 +495,46 @@ func (q *Queries) ListGrants(ctx context.Context, arg ListGrantsParams) ([]Pipel
 	return items, nil
 }
 
+const listGuardedRefPipelines = `-- name: ListGuardedRefPipelines :many
+SELECT id, repository_id, secret_refs FROM pipelines.pipelines
+WHERE org_id = $1 AND id > $2 AND state = 'live' AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
+ORDER BY id LIMIT $3
+`
+
+type ListGuardedRefPipelinesParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+type ListGuardedRefPipelinesRow struct {
+	ID           uuid.UUID
+	RepositoryID *uuid.UUID
+	SecretRefs   []string
+}
+
+// The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
+// after the one given. An archived one counts, because it can be taken out of the archive; one in the trash does not.
+func (q *Queries) ListGuardedRefPipelines(ctx context.Context, arg ListGuardedRefPipelinesParams) ([]ListGuardedRefPipelinesRow, error) {
+	rows, err := q.db.Query(ctx, listGuardedRefPipelines, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGuardedRefPipelinesRow{}
+	for rows.Next() {
+		var i ListGuardedRefPipelinesRow
+		if err := rows.Scan(&i.ID, &i.RepositoryID, &i.SecretRefs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLive = `-- name: ListLive :many
 SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'live' AND name_key > $2::bytea
@@ -487,46 +581,6 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 			&i.SecretRefs,
 			&i.PurgingAt,
 		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listSecretRefPipelines = `-- name: ListSecretRefPipelines :many
-SELECT id, repository_id, secret_refs FROM pipelines.pipelines
-WHERE org_id = $1 AND id > $2 AND state = 'live' AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
-ORDER BY id LIMIT $3
-`
-
-type ListSecretRefPipelinesParams struct {
-	OrgID    uuid.UUID
-	After    uuid.UUID
-	PageSize int32
-}
-
-type ListSecretRefPipelinesRow struct {
-	ID           uuid.UUID
-	RepositoryID *uuid.UUID
-	SecretRefs   []string
-}
-
-// The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
-// after the one given. An archived one counts, because it can be taken out of the archive; one in the trash does not.
-func (q *Queries) ListSecretRefPipelines(ctx context.Context, arg ListSecretRefPipelinesParams) ([]ListSecretRefPipelinesRow, error) {
-	rows, err := q.db.Query(ctx, listSecretRefPipelines, arg.OrgID, arg.After, arg.PageSize)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListSecretRefPipelinesRow{}
-	for rows.Next() {
-		var i ListSecretRefPipelinesRow
-		if err := rows.Scan(&i.ID, &i.RepositoryID, &i.SecretRefs); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -844,44 +898,6 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 		&i.PurgingAt,
 	)
 	return i, err
-}
-
-const secretRefsOfRepository = `-- name: SecretRefsOfRepository :many
-SELECT name, secret_refs FROM pipelines.pipelines
-WHERE org_id = $1 AND repository_id = $2::uuid AND state = 'live' AND cardinality(secret_refs) > 0
-ORDER BY id
-`
-
-type SecretRefsOfRepositoryParams struct {
-	OrgID        uuid.UUID
-	RepositoryID uuid.UUID
-}
-
-type SecretRefsOfRepositoryRow struct {
-	Name       string
-	SecretRefs []string
-}
-
-// What the pipelines linked to a repository name for their secrets besides its default branch, archived pipelines included: asked for each
-// push. At most as many as an Organization may hold.
-func (q *Queries) SecretRefsOfRepository(ctx context.Context, arg SecretRefsOfRepositoryParams) ([]SecretRefsOfRepositoryRow, error) {
-	rows, err := q.db.Query(ctx, secretRefsOfRepository, arg.OrgID, arg.RepositoryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []SecretRefsOfRepositoryRow{}
-	for rows.Next() {
-		var i SecretRefsOfRepositoryRow
-		if err := rows.Scan(&i.Name, &i.SecretRefs); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const trashPipeline = `-- name: TrashPipeline :one

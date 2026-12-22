@@ -6,6 +6,13 @@ VALUES (@org_id, @id, @name, @name_key, @repository_url, sqlc.narg('credential_s
     sqlc.narg('credential_field'), @default_branch, @definition_path, @settings::jsonb, sqlc.narg('pool_id'), sqlc.narg('repository_id'), sqlc.narg('secret_refs')::text[], now(), now())
 RETURNING *;
 
+-- name: ClearAccessOfRepository :many
+-- Takes the credential off every pipeline of the Organization linked to a hosted repository that is going, trashed ones too, and answers
+-- which: another repository may be made at the address the credential was named for.
+UPDATE pipelines.pipelines SET credential_store = NULL, credential_key = NULL, credential_field = NULL, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND repository_id = @repository_id AND credential_store IS NOT NULL
+RETURNING id;
+
 -- name: UnlinkRepository :many
 -- Takes the link to a hosted repository off every pipeline of the Organization that has it, trashed ones too, and answers which.
 UPDATE pipelines.pipelines SET repository_id = NULL, version = version + 1, updated_at = now()
@@ -111,10 +118,6 @@ DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND id = @id RETURNIN
 -- Takes away the grants made to a repository or a pipeline, when it is removed for good, and answers them.
 DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = @target_kind AND target_id = @target_id RETURNING *;
 
--- name: CountGrantsOfRepository :one
--- How many grants are made to a repository, counted up to one: whether there are any.
-SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = 'repository' AND target_id = @repository_id LIMIT 1) AS g;
-
 -- name: ReserveGrantSlot :one
 -- One more grant counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved in the
 -- transaction of the creation, so two creations at once cannot both take the last place.
@@ -145,14 +148,20 @@ SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state
 -- The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
 SELECT definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id AND state = 'live' ORDER BY definition_path;
 
--- name: ListSecretRefPipelines :many
+-- name: ListNamedClonePipelines :many
+-- The live pipelines of an Organization that name what their repository is cloned with, by id after the one given.
+SELECT id, created_at FROM pipelines.pipelines
+WHERE org_id = @org_id AND id > @after AND state = 'live' AND credential_store IS NOT NULL
+ORDER BY id LIMIT @page_size;
+
+-- name: ListGuardedRefPipelines :many
 -- The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
 -- after the one given. An archived one counts, because it can be taken out of the archive; one in the trash does not.
 SELECT id, repository_id, secret_refs FROM pipelines.pipelines
 WHERE org_id = @org_id AND id > @after AND state = 'live' AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
 ORDER BY id LIMIT @page_size;
 
--- name: SecretRefsOfRepository :many
+-- name: GuardedRefsOfRepository :many
 -- What the pipelines linked to a repository name for their secrets besides its default branch, archived pipelines included: asked for each
 -- push. At most as many as an Organization may hold.
 SELECT name, secret_refs FROM pipelines.pipelines

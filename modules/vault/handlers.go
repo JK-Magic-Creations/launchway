@@ -95,7 +95,13 @@ func problem(err error) error {
 
 type handlers struct{ *Records }
 
+// stepUpWithin is how old the passkey of a decision about the vault may be, as the contract says of these operations.
+const stepUpWithin = 5 * time.Minute
+
 func (h *handlers) createEntry(ctx context.Context, call *api.OrgCall, in NewEntryBody) (EntryBody, error) {
+	if err := api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+		return EntryBody{}, err
+	}
 	e, err := h.Create(ctx, call.Unit, NewEntry{Name: in.Name, Use: rules.Use(in.Use), StoreKind: in.StoreKind, StoreName: in.StoreName, Key: in.Key,
 		Field: in.Field, Description: in.Description})
 	if err != nil {
@@ -138,6 +144,9 @@ func (h *handlers) listEntries(ctx context.Context, call *api.OrgCall, _ api.Non
 }
 
 func (h *handlers) changeEntry(ctx context.Context, call *api.OrgCall, in ChangeBody) (EntryBody, error) {
+	if err := api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+		return EntryBody{}, err
+	}
 	c := Change{StoreKind: in.StoreKind, StoreName: in.StoreName, Key: in.Key, Field: in.Field, Description: in.Description}
 	if in.Use != nil {
 		use := rules.Use(*in.Use)
@@ -151,6 +160,9 @@ func (h *handlers) changeEntry(ctx context.Context, call *api.OrgCall, in Change
 }
 
 func (h *handlers) removeEntry(ctx context.Context, call *api.OrgCall, _ api.None) (api.None, error) {
+	if err := api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+		return api.None{}, err
+	}
 	if err := h.Remove(ctx, call.Unit, call.Path("entry")); err != nil {
 		return api.None{}, problem(err)
 	}

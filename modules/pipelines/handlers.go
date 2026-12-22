@@ -35,9 +35,11 @@ type PipelineBody struct {
 	PoolID         string          `json:"pool_id,omitempty"`
 	RepositoryID   string          `json:"repository_id,omitempty"`
 	SecretRefs     []string        `json:"secret_refs,omitempty"`
-	Archived       bool            `json:"archived"`
-	CreatedAt      time.Time       `json:"created_at"`
-	UpdatedAt      time.Time       `json:"updated_at"`
+	// CredentialCleared is true in the answer of the change that took the credential off, because the pipeline now reads from elsewhere.
+	CredentialCleared bool      `json:"credential_cleared,omitempty"`
+	Archived          bool      `json:"archived"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 	// Can says what the caller may do with the pipeline, so a page can hide or explain an action before it is refused. It is absent
 	// from the answers of the trash, which is not the caller's to run.
 	Can *CanBody `json:"can,omitempty"`
@@ -160,8 +162,8 @@ func problem(err error) error {
 		return nil
 	case errors.Is(err, ErrNotFound):
 		return api.NewError("not_found", "There is no such pipeline.")
-	case errors.Is(err, ErrNeedsAdmin):
-		return api.NewError("forbidden", "A member who holds pipelines.admin must do this: the repository has grants of secrets, or the pipeline names a credential and is linked to no repository.")
+	case errors.Is(err, ErrNeedsCredentials):
+		return api.NewError("forbidden", "A person who holds pipelines.credentials must do this, and an agent may not: the pipeline would come to a secret, by a credential it names or by the grants of a repository.")
 	case errors.Is(err, ErrNoRepository):
 		return api.NewError("not_found", "There is no such repository.")
 	case errors.Is(err, ErrTaken):
@@ -217,7 +219,7 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	}
 	p, err := h.Create(ctx, call.Unit, NewPipeline{
 		Name: in.Name, RepositoryURL: in.RepositoryURL, Credential: credentialOfBody(in.Credential), DefaultBranch: in.DefaultBranch,
-		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository,
+		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository, Proof: besides(call),
 	})
 	if err != nil {
 		return PipelineBody{}, problem(err)
@@ -283,7 +285,7 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 	if err != nil {
 		return PipelineBody{}, err
 	}
-	c := Change{RepositoryURL: in.RepositoryURL, DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: in.Settings}
+	c := Change{RepositoryURL: in.RepositoryURL, DefaultBranch: in.DefaultBranch, DefinitionPath: in.DefinitionPath, Settings: in.Settings, Proof: besides(call)}
 	if in.PoolID != nil {
 		pool, perr := parsePool(*in.PoolID)
 		if perr != nil {
@@ -298,12 +300,15 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 		}
 		c.RepositoryID = &repository
 	}
+	named := p.Credential != (keys.SecretRef{})
 	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, c)
 	if err != nil {
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return pipelineBody(call, p), nil
+	body := pipelineBody(call, p)
+	body.CredentialCleared = named && body.Credential == nil
+	return body, nil
 }
 
 // setArchived is the change of the archive mark of the pipeline of the route.
@@ -418,28 +423,63 @@ func (h *handlers) listTrash(ctx context.Context, call *api.OrgCall, _ api.None)
 // SecretRefsBody is the body of pipelinesSetSecretRefs: the patterns on full ref names the pipeline's secrets may be used on besides the
 // default branch of its repository; an empty list means the default branch only.
 type SecretRefsBody struct {
-	Refs []string `json:"refs"`
+	// RepositoryURL is the address the one who decides saw (asSeen).
+	RepositoryURL string   `json:"repository_url"`
+	Refs          []string `json:"refs"`
 }
 
 // CredentialBody is the body of pipelinesSetCredential: the reference to the credential that clones the repository; an empty object clears it.
 type CredentialBody struct {
-	Credential keys.SecretRef `json:"credential"`
+	// RepositoryURL is the address the one who decides saw (asSeen).
+	RepositoryURL string         `json:"repository_url"`
+	Credential    keys.SecretRef `json:"credential"`
 }
 
 // setCredential is the change of the credential reference that clones the repository, a decision like setSecretRefs.
 func (h *handlers) setCredential(ctx context.Context, call *api.OrgCall, in CredentialBody) (PipelineBody, error) {
-	return h.changeSensitive(ctx, call, Change{Credential: &in.Credential})
-}
-
-func (h *handlers) changeSensitive(ctx context.Context, call *api.OrgCall, c Change) (PipelineBody, error) {
-	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	p, err := h.asSeen(ctx, call, in.RepositoryURL)
 	if err != nil {
-		return PipelineBody{}, problem(err)
+		return PipelineBody{}, err
 	}
-	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, c)
+	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, Change{Credential: &in.Credential, Proof: fresh(call)})
 	if err != nil {
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
 	return pipelineBody(call, p), nil
+}
+
+// stepUpWithin is how old the passkey of a decision about secrets may be, as the contract says of these operations.
+const stepUpWithin = 5 * time.Minute
+
+// fresh asks for the passkey of whoever decides about the secrets of a pipeline.
+func fresh(call *api.OrgCall) Proof {
+	return func() error { return api.FreshPasskey(call.Call, stepUpWithin) }
+}
+
+// besides asks for the passkey of whoever makes or changes a pipeline that comes to a secret by it, as the operations made for that ask. It
+// says how to go on without one, since a token never has one.
+func besides(call *api.OrgCall) Proof {
+	return func() error {
+		if fresh(call)() == nil {
+			return nil
+		}
+		return api.NewError("step_up_required", "This brings the pipeline to a secret, by a credential it names or by the grants of a repository, so it needs a passkey of the last five minutes; a token and a sign-in through an identity provider are not enough. If you have no passkey yet, add one first. Or leave the credential, or the link to the repository, out: a person adds it afterwards.")
+	}
+}
+
+// asSeen is the pipeline of the route, if it is at the version and reads from the address the one who gives it a secret saw: whoever may
+// change where the pipeline reads from, an agent among them, does not so choose where a secret goes that a person gives afterwards.
+func (h *handlers) asSeen(ctx context.Context, call *api.OrgCall, seen string) (Pipeline, error) {
+	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	if err != nil {
+		return Pipeline{}, problem(err)
+	}
+	if err = call.CheckIfMatch(etagOf(p)); err != nil {
+		return Pipeline{}, err
+	}
+	if seen != p.RepositoryURL {
+		return Pipeline{}, api.NewError("conflict", "The pipeline reads from another address than the one you were shown. Nothing was changed. Look at the pipeline again, and decide for the address it reads from now.")
+	}
+	return p, nil
 }

@@ -5,6 +5,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -53,7 +54,7 @@ func anySecretRefCovers(patterns []string, ref string) bool {
 // SecretRefsAmong says, for the server's wiring, which of the full refs may be used for the secrets of a pipeline linked to the repository,
 // in the unit of the caller, each with the name of the first such pipeline.
 func SecretRefsAmong(ctx context.Context, u *work.Unit, repository uuid.UUID, refs []string) (map[string]string, error) {
-	rows, err := pipelinesdb.New(u.Tx()).SecretRefsOfRepository(ctx, pipelinesdb.SecretRefsOfRepositoryParams{OrgID: u.Organization(), RepositoryID: repository})
+	rows, err := pipelinesdb.New(u.Tx()).GuardedRefsOfRepository(ctx, pipelinesdb.GuardedRefsOfRepositoryParams{OrgID: u.Organization(), RepositoryID: repository})
 	if err != nil {
 		return nil, err
 	}
@@ -81,12 +82,35 @@ const secretRefPage = 1000
 func SecretRefPipelines(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]SecretRefPipeline, error) {
 	var out []SecretRefPipeline
 	for after := uuid.Nil; ; {
-		rows, err := pipelinesdb.New(tx).ListSecretRefPipelines(ctx, pipelinesdb.ListSecretRefPipelinesParams{OrgID: org, After: after, PageSize: secretRefPage})
+		rows, err := pipelinesdb.New(tx).ListGuardedRefPipelines(ctx, pipelinesdb.ListGuardedRefPipelinesParams{OrgID: org, After: after, PageSize: secretRefPage})
 		if err != nil {
 			return nil, err
 		}
 		for _, r := range rows {
 			out, after = append(out, SecretRefPipeline{ID: r.ID, Repository: *r.RepositoryID, Refs: r.SecretRefs}), r.ID
+		}
+		if len(rows) < secretRefPage {
+			return out, nil
+		}
+	}
+}
+
+// CredentialPipeline is a pipeline that names the credential its repository is cloned with, and since when there is one.
+type CredentialPipeline struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+// CredentialPipelines lists them all for a report of the host, in the transaction given.
+func CredentialPipelines(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]CredentialPipeline, error) {
+	var out []CredentialPipeline
+	for after := uuid.Nil; ; {
+		rows, err := pipelinesdb.New(tx).ListNamedClonePipelines(ctx, pipelinesdb.ListNamedClonePipelinesParams{OrgID: org, After: after, PageSize: secretRefPage})
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range rows {
+			out, after = append(out, CredentialPipeline{ID: r.ID, CreatedAt: r.CreatedAt}), r.ID
 		}
 		if len(rows) < secretRefPage {
 			return out, nil
@@ -135,9 +159,9 @@ func coverOf(c CoveredRefs) *SecretRefsCover {
 // minutes, since it widens who is given secrets. What the refs cover is read first: the entry keeps the commit each was at, because the
 // secrets go to what someone pushed there before the ref was protected.
 func (h *handlers) setSecretRefs(ctx context.Context, call *api.OrgCall, in SecretRefsBody) (PipelineBody, error) {
-	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	p, err := h.asSeen(ctx, call, in.RepositoryURL)
 	if err != nil {
-		return PipelineBody{}, problem(err)
+		return PipelineBody{}, err
 	}
 	if err = validSecretRefs(in.Refs); err != nil {
 		return PipelineBody{}, problem(err)
@@ -151,7 +175,7 @@ func (h *handlers) setSecretRefs(ctx context.Context, call *api.OrgCall, in Secr
 		cover = &got
 	}
 	changed := !slices.Equal(in.Refs, p.SecretRefs)
-	if p, err = h.Update(ctx, call.Unit, p.ID, p.Version, Change{SecretRefs: &in.Refs}); err != nil {
+	if p, err = h.Update(ctx, call.Unit, p.ID, p.Version, Change{SecretRefs: &in.Refs, Proof: fresh(call)}); err != nil {
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))

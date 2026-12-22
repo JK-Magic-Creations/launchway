@@ -84,8 +84,12 @@ type Manifest struct {
 	Participant work.Participant
 	// Decisions are the permissions of the module's own contract whose use is a decision whichever operation comes to it. A module that asks
 	// for one inside other work (Kit.Authorize, Kit.AuthorizeFor) is told no for a caller driven by an agent, as the door refuses an agent
-	// the operations that are decisions.
+	// the operations that are decisions. Every operation that names one is marked decision, or the modules do not load.
 	Decisions []string
+	// Asks are the permissions the module asks for inside its work (Kit.Authorize, Kit.AuthorizeFor), its own and other modules': it is
+	// answered about no other. One that guards an operation marked decision must be in Decisions, or the modules do not load: else a tool
+	// would come to the decision by way of the question. A permission that guards both, and is asked for what is no decision, is two.
+	Asks []string
 	// Health names the module's health checks, each bound with Kit.Health.
 	Health []string
 }

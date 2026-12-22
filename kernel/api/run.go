@@ -172,10 +172,27 @@ func (p *pipe) stepUp(_ context.Context) *Error {
 	if limit == 0 {
 		return nil
 	}
-	at := p.principal.AuthTime
-	age := p.s.cfg.Clock.Now().Sub(at)
-	if at.IsZero() || age < 0 || age > time.Duration(limit)*time.Second {
+	return provedWithin(p.principal, p.s.cfg.Clock.Now(), time.Duration(limit)*time.Second)
+}
+
+// provedWithin refuses a caller who last proved who they are longer ago than the time given, or never.
+func provedWithin(p Principal, now time.Time, within time.Duration) *Error {
+	age := now.Sub(p.AuthTime)
+	if p.AuthTime.IsZero() || age < 0 || age > within {
 		return NewError("step_up_required", "Use your passkey again, then repeat the request.")
+	}
+	return nil
+}
+
+// FreshPasskey refuses (step_up_required) a caller who asserted no passkey within the time given. It is for a choice that says where a secret or
+// the content of a repository goes: x-launchway-step-up holds a whole operation to a recent proof, and takes the word of an identity
+// provider for one, which whoever runs the provider can give in a member's name.
+func FreshPasskey(call *Call, within time.Duration) error {
+	if !call.Principal.ProvedByPasskey() {
+		return NewError("step_up_required", "Use a passkey, then repeat the request: a sign-in through an identity provider is not enough to choose where a secret or a repository goes. If you have no passkey yet, add one first.")
+	}
+	if err := provedWithin(call.Principal, call.Now(), within); err != nil {
+		return err
 	}
 	return nil
 }

@@ -449,9 +449,11 @@ func (m *madeCommit) askRuns(ctx context.Context) {
 	}
 }
 
-// stillMay says whether the caller may still have the commit made, and keeps the refusal when not.
+// stillMay says whether the caller may still have the commit made, and keeps the refusal when not. One the last judgement refused is not asked for.
 func (m *madeCommit) stillMay(ctx context.Context) bool {
-	m.refused = m.ask(ctx)
+	if m.refused == nil {
+		m.refused = m.ask(ctx)
+	}
 	return m.refused == nil
 }
 
@@ -464,7 +466,7 @@ func mayNotOpen() error {
 // is not made is answered by the third step, which lets its intent go first. Only when it is not known whether it was made does the intent
 // stay, for the job that finds out.
 func (m *madeCommit) publish(ctx context.Context) error {
-	if m.refused != nil || !m.stillMay(ctx) { // refused by the last judgement, or by what the caller may do now
+	if !m.stillMay(ctx) { // refused by the last judgement, or by what the caller may do now
 		return nil
 	}
 	var err error

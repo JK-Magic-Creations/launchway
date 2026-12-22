@@ -86,7 +86,7 @@ func (l *LateAuthorizer) given() (api.UnitAuthorizer, error) {
 // connection beside the unit's. A unit whose actor is the system (a job) holds none, and the question is an error.
 func (k *Kit) Authorize(ctx context.Context, u *work.Unit, permission string) (bool, error) {
 	a := u.Actor()
-	if err := k.canAsk(a); err != nil {
+	if err := k.canAsk(a, permission); err != nil {
 		return false, err
 	}
 	org, err := work.OrganizationOf(u)
@@ -112,7 +112,7 @@ func (k *Kit) MemberHolds(ctx context.Context, u *work.Unit, member uuid.UUID, p
 // push to Git, it says what the actor holds then. Inside a unit it is refused, always and not only when the answer is in nobody's memory:
 // there Authorize is the question.
 func (k *Kit) AuthorizeFor(ctx context.Context, a entry.Actor, organization, permission string) (bool, error) {
-	if err := k.canAsk(a); err != nil {
+	if err := k.canAsk(a, permission); err != nil {
 		return false, err
 	}
 	if tenancy.Inside(ctx) {
@@ -125,10 +125,14 @@ func (k *Kit) AuthorizeFor(ctx context.Context, a entry.Actor, organization, per
 	return held(k.authz.Authorize(ctx, k.question(a, org, permission)))
 }
 
-// canAsk refuses a question of a module that was given no way to ask, and one about an actor that holds no permissions.
-func (k *Kit) canAsk(a entry.Actor) error {
+// canAsk refuses a question of a module that was given no way to ask, one its manifest does not name (Manifest.Asks), and one about an actor
+// that holds no permissions.
+func (k *Kit) canAsk(a entry.Actor, permission string) error {
 	if k.authz == nil || k.orgs == nil {
 		return fmt.Errorf("%w: the server gave module %s no way to ask", ErrAuthorize, k.name)
+	}
+	if !k.set.asks(k.name, permission) {
+		return fmt.Errorf("%w: the manifest of module %s does not say that it asks for %s", ErrAuthorize, k.name, permission)
 	}
 	if a.Kind == entry.ActorSystem || a.Ref == uuid.Nil {
 		return fmt.Errorf("%w: the actor is the system", ErrAuthorize)

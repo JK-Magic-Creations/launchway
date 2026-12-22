@@ -17,18 +17,25 @@ import (
 // secretRefs names the refs for the secrets of a pipeline in the Owner's browser, and returns what the answer says they cover.
 func (w *gitTokenWorld) secretRefs(t *testing.T, pipeline string, refs ...string) map[string]any {
 	t.Helper()
-	w.session.stepUp(t, w.r)
 	if refs == nil {
 		refs = []string{}
 	}
-	status, raw := w.r.browse(w.session.cookies, "PUT", "/v1/organizations/acme/pipelines/"+pipeline+"/secret-refs", map[string]any{"refs": refs}, "Idempotency-Key", uuid.NewString())
-	var got struct {
-		Cover map[string]any `json:"secret_refs_cover"`
-	}
+	return obj(w.decide(t, pipeline, "secret-refs", map[string]any{"refs": refs})["secret_refs_cover"])
+}
+
+// decide makes one of the decisions about the secrets of a pipeline in the Owner's browser, for the pipeline as it reads now, and returns it.
+func (w *gitTokenWorld) decide(t *testing.T, pipeline, what string, body map[string]any) map[string]any {
+	t.Helper()
+	w.session.stepUp(t, w.r)
+	path := "/v1/organizations/acme/pipelines/" + pipeline
+	_, now := w.callAs(t, w.owner.Text, http.MethodGet, path, "", "")
+	body["repository_url"] = now["repository_url"]
+	status, raw := w.r.browse(w.session.cookies, "PUT", path+"/"+what, body, "If-Match", w.etagOf(t, path), "Idempotency-Key", uuid.NewString())
+	got := map[string]any{}
 	if err := json.Unmarshal(raw, &got); status != http.StatusOK || err != nil {
-		t.Fatalf("name the refs %v: %d %s", refs, status, raw)
+		t.Fatalf("%s of %s: %d %s", what, pipeline, status, raw)
 	}
-	return got.Cover
+	return got
 }
 
 // Naming refs for the secrets of a pipeline takes them from developers, over the Git door and through the API, until they are named no more.

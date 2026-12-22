@@ -84,6 +84,15 @@ func (h *Hosting) reconcile(_ context.Context, _ work.Ref, payload []byte) (jobs
 	return func(ctx context.Context, u *work.Unit) error { return h.reconcilePage(ctx, u, after) }, nil
 }
 
+// queueHead queues the change of HEAD of a repository whose HEAD is not the default branch the record names. One that cannot be read is left
+// to the next pass: the repository is there and serves.
+func (h *Hosting) queueHead(ctx context.Context, u *work.Unit, repository uuid.UUID, branch string) error {
+	if head, err := h.disk.Head(u.Organization(), repository); err == nil && head != branch {
+		return h.enqueueDisk(ctx, u, diskTask{Repository: repository.String(), Wanted: wantHead})
+	}
+	return nil
+}
+
 func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UUID) error {
 	q := gitdb.New(u.Tx())
 	org := u.Organization()
@@ -105,11 +114,8 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 			}
 			missing++
 		default:
-			// A HEAD that cannot be read is left to the next pass: the repository is there and serves.
-			if head, herr := h.disk.Head(org, r.ID); herr == nil && head != r.DefaultBranch {
-				if err = h.enqueueDisk(ctx, u, diskTask{Repository: r.ID.String(), Wanted: wantHead}); err != nil {
-					return err
-				}
+			if err = h.queueHead(ctx, u, r.ID, r.DefaultBranch); err != nil {
+				return err
 			}
 		}
 	}

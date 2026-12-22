@@ -47,6 +47,8 @@ func (Module) Manifest() module.Manifest {
 		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
+		Decisions:     []string{PermissionCredentials},
+		Asks:          []string{PermissionCredentials, PermissionGitRead},
 		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
 		Needs:         []string{"git"},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},

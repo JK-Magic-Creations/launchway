@@ -43,6 +43,9 @@ type Principal struct {
 	Repositories *RepositoryScope
 }
 
+// ProvedByPasskey says that the last proof of the caller was no identity provider's word.
+func (p Principal) ProvedByPasskey() bool { return p.Provider == uuid.Nil }
+
 // RepositoryScope is the set of repositories a credential is limited to, by id: a rename of a repository changes no id.
 type RepositoryScope struct{ IDs []uuid.UUID }
 
@@ -374,7 +377,7 @@ func (a agentRule) MemberHolds(ctx context.Context, u *work.Unit, member uuid.UU
 
 // refuseDriven refuses a caller driven by an agent what an agent may not do.
 func refuseDriven(req AuthzRequest) error {
-	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
+	driven := req.MCP || entry.Actor{Kind: req.Principal.Kind, Via: req.Principal.Via}.DrivenByAgent()
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
 	}
