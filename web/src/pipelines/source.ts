@@ -5,9 +5,6 @@ import type { PipelinesSource } from "./model.ts";
 const sample: PipelinesSource = {
   list: async (signal) => (await import("./sample.ts")).samplePipelines.list(signal),
   get: async (name, signal) => (await import("./sample.ts")).samplePipelines.get(name, signal),
-  save: (name, text) => {
-    void import("./sample.ts").then((m) => m.samplePipelines.save(name, text));
-  },
   run: async (name, number, signal) => (await import("./sample.ts")).samplePipelines.run(name, number, signal),
 };
 

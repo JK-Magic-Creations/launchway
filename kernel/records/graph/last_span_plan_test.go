@@ -31,7 +31,7 @@ func quotedIDs(ids []uuid.UUID) string {
 }
 
 // The probes that look for the last span of an edge by its two ends (the reopening of an edge that came back, the count of spans,
-// and the insert that numbers a new span) read the index built for them, 0077, and not the whole of an edge's spans or a scan of
+// and the insert that numbers a new span) read the index built for them, 0085, and not the whole of an edge's spans or a scan of
 // the table. The scale test holds the same probes at five million edges; this one runs in every lane.
 func TestTheProbesOfTheLastSpanOfAnEdgeReadTheIndexBuiltForThem(t *testing.T) {
 	w := newWorld(t, graph.Settings{})

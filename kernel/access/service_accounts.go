@@ -80,6 +80,8 @@ type ServiceAccount struct {
 	State      string
 	CreatedAt  time.Time
 	DisabledAt *time.Time
+	// CreatedBy is the member who made it, nil when that was not recorded.
+	CreatedBy *uuid.UUID
 }
 
 // roleWithin says whether every right the role holds is held by the ceiling too, among the rights held in an Organization. A role
@@ -126,7 +128,8 @@ func (s *Service) CreateServiceAccount(ctx context.Context, tx tenancy.Tx, scope
 	if active >= MaxActiveServiceAccounts {
 		return ServiceAccount{}, ErrAccountLimit
 	}
-	made, err := q.InsertServiceAccountOnce(ctx, tokendb.InsertServiceAccountOnceParams{OrgID: org, ID: id, Kind: kind, Name: name, Role: role, Now: now})
+	maker := makerFrom(ctx)
+	made, err := q.InsertServiceAccountOnce(ctx, tokendb.InsertServiceAccountOnceParams{OrgID: org, ID: id, Kind: kind, Name: name, Role: role, Now: now, CreatedBy: maker})
 	if err != nil {
 		return ServiceAccount{}, err
 	}
@@ -136,7 +139,7 @@ func (s *Service) CreateServiceAccount(ctx context.Context, tx tenancy.Tx, scope
 	err = s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindServiceAccountCreated, Target: entry.Ref{Kind: "service_account", ID: id}, Facts: map[string]any{
 		"account": id, "name": name, "account_kind": kind, "role": role,
 	}})
-	return ServiceAccount{ID: id, Kind: kind, Name: name, Role: role, State: AccountActive, CreatedAt: now}, err
+	return ServiceAccount{ID: id, Kind: kind, Name: name, Role: role, State: AccountActive, CreatedAt: now, CreatedBy: maker}, err
 }
 
 // ListServiceAccounts lists the Organization's service accounts, disabled ones too, after an account id, in id order, at most limit.
@@ -147,7 +150,7 @@ func ListServiceAccounts(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	}
 	out := make([]ServiceAccount, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, ServiceAccount{ID: r.ID, Kind: r.Kind, Name: r.Name, Role: r.Role, State: r.State, CreatedAt: r.CreatedAt, DisabledAt: r.DisabledAt})
+		out = append(out, ServiceAccount{ID: r.ID, Kind: r.Kind, Name: r.Name, Role: r.Role, State: r.State, CreatedAt: r.CreatedAt, DisabledAt: r.DisabledAt, CreatedBy: r.CreatedBy})
 	}
 	return out, nil
 }
@@ -158,7 +161,7 @@ func GetServiceAccount(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 	if tenancy.IsNoRows(err) {
 		return ServiceAccount{}, ErrNotFound
 	}
-	return ServiceAccount{ID: r.ID, Kind: r.Kind, Name: r.Name, Role: r.Role, State: r.State, CreatedAt: r.CreatedAt, DisabledAt: r.DisabledAt}, err
+	return ServiceAccount{ID: r.ID, Kind: r.Kind, Name: r.Name, Role: r.Role, State: r.State, CreatedAt: r.CreatedAt, DisabledAt: r.DisabledAt, CreatedBy: r.CreatedBy}, err
 }
 
 // DisableServiceAccount disables a service account of the Organization and ends every token it holds, in the transaction given: from

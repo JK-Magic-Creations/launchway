@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-133 tables and 1308 columns.
+135 tables and 1324 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 16 |
-| personal | 16 |
+| secret | 17 |
+| personal | 18 |
 | customer-content | 9 |
-| operational | 1261 |
+| operational | 1274 |
 | public | 6 |
 
 ## Tables
@@ -101,6 +101,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.job_singletons` | operational | the work that exactly one server of the cell does, and who holds it |
 | `kernel.job_wakes` | operational | a note that an Organization has work or that a job at its limit ended |
 | `kernel.jobs` | customer-content | background work: what is to run, for which Organization, and how it is going |
+| `kernel.member_invitations` | secret | the invitations by which members bring other people into their Organization |
+| `kernel.member_names` | personal | the name each member of an Organization goes by there, and went by for a while after they left |
 | `kernel.members` | operational | the members of an Organization, each known to it by its own random id and role only |
 | `kernel.memberships` | operational | which member of which Organization each person is, by random ids only |
 | `kernel.module_settings` | operational | the value an operator gave one Organization for a setting of a module |
@@ -928,6 +930,18 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.jobs` | `holds` | operational | clear | - | - | - |
 | `kernel.jobs` | `first_held_at` | operational | clear | - | - | - |
 | `kernel.jobs` | `hold_reason` | operational | clear | - | - | why a job is held back, one of the kernel words |
+| `kernel.member_invitations` | `org_id` | operational | clear | - | - | - |
+| `kernel.member_invitations` | `id` | operational | clear | - | - | - |
+| `kernel.member_invitations` | `role` | operational | clear | - | - | - |
+| `kernel.member_invitations` | `name_sealed` | personal | sealed | telling the open invitations of an Organization apart, and the name the new member starts with | `row-lifetime` | what the inviter typed |
+| `kernel.member_invitations` | `verifier_sealed` | secret | sealed | checking the secret of an invitation link | `row-lifetime` | the SHA-256 of the secret, sealed under the Organization key with the row id as the row |
+| `kernel.member_invitations` | `invited_by` | operational | clear | - | - | the member who made the invitation, a random id |
+| `kernel.member_invitations` | `created_at` | operational | clear | - | - | - |
+| `kernel.member_invitations` | `expires_at` | operational | clear | - | - | - |
+| `kernel.member_names` | `org_id` | operational | clear | - | - | - |
+| `kernel.member_names` | `id` | operational | clear | - | - | the id of the member, random and of this Organization only |
+| `kernel.member_names` | `name_sealed` | personal | sealed | the name the members of the Organization know the member by, and who an id in the audit trail was | `row-lifetime` | typed by the inviter or by the member |
+| `kernel.member_names` | `left_at` | operational | clear | - | - | when the member was removed, unset while they are one: the name goes 365 days later |
 | `kernel.members` | `org_id` | operational | clear | - | - | - |
 | `kernel.members` | `id` | operational | clear | - | - | a random id of the member in this Organization only: the person has another in each Organization |
 | `kernel.members` | `role` | operational | clear | - | - | - |
@@ -1209,6 +1223,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.service_accounts` | `state` | operational | clear | - | - | - |
 | `kernel.service_accounts` | `created_at` | operational | clear | - | - | - |
 | `kernel.service_accounts` | `disabled_at` | operational | clear | - | - | - |
+| `kernel.service_accounts` | `created_by` | operational | clear | - | - | the member who made the account, a random id, unset when that was not recorded |
 | `kernel.sessions` | `id` | operational | clear | - | - | - |
 | `kernel.sessions` | `operator_id` | operational | clear | - | - | - |
 | `kernel.sessions` | `verifier_sealed` | secret | sealed | checking the secret of a session cookie | `1d` | the SHA-256 of the secret, sealed with the row id as the row |
@@ -1249,6 +1264,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `expires_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_join_codes` | `created_by` | operational | clear | - | - | the member who issued the code, a random id, unset when that was not recorded |
 | `kernel.station_objects` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_objects` | `id` | operational | clear | - | - | the id of the stored object: the growing object or the upload |
 | `kernel.station_objects` | `item_id` | operational | clear | - | - | - |
@@ -1261,6 +1277,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | `id` | operational | clear | - | - | - |
 | `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |
 | `kernel.station_pools` | `created_at` | operational | clear | - | - | - |
+| `kernel.station_pools` | `created_by` | operational | clear | - | - | the member who made the pool, a random id, unset when that was not recorded |
 | `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |
 | `kernel.station_seen` | `seen_at` | operational | clear | - | - | - |
@@ -1274,6 +1291,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | `joined_at` | operational | clear | - | - | - |
 | `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
 | `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
+| `kernel.stations` | `created_by` | operational | clear | - | - | the member who issued the code the Station joined with, a random id, unset when that was not recorded |
 | `kernel.storage_roots` | `id` | operational | clear | - | - | the id written into the marker of the root |
 | `kernel.storage_roots` | `holds` | operational | clear | - | - | what the root holds, git or a blob placement |
 | `kernel.storage_roots` | `holder` | operational | clear | - | - | the server or placement that keeps the disk |

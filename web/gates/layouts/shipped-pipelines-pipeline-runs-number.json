@@ -153,7 +153,7 @@
       {
         "id": "main:Run 7",
         "kind": "main",
-        "box": [0, 60, 392, 1312],
+        "box": [0, 60, 392, 1348],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -164,7 +164,7 @@
       {
         "id": "page:Run 7",
         "kind": "page",
-        "box": [16, 76, 360, 1280],
+        "box": [16, 76, 360, 1316],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -186,7 +186,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 204, 360, 1148],
+        "box": [16, 204, 360, 1184],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -197,7 +197,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 204, 360, 288],
+        "box": [16, 204, 360, 324],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -208,7 +208,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 508, 360, 848],
+        "box": [16, 544, 360, 848],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -219,7 +219,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 508, 360, 172],
+        "box": [16, 544, 360, 172],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "card:Log of build",
         "kind": "card",
-        "box": [16, 508, 360, 172],
+        "box": [16, 544, 360, 172],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -241,7 +241,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 700, 360, 652],
+        "box": [16, 736, 360, 652],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -252,7 +252,7 @@
       {
         "id": "card:This run",
         "kind": "card",
-        "box": [16, 700, 360, 428],
+        "box": [16, 736, 360, 428],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
@@ -263,7 +263,7 @@
       {
         "id": "card:Artifacts",
         "kind": "card",
-        "box": [16, 1152, 360, 200],
+        "box": [16, 1188, 360, 200],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
@@ -427,7 +427,7 @@
       {
         "id": "main:Run 7",
         "kind": "main",
-        "box": [0, 60, 392, 1312],
+        "box": [0, 60, 392, 1348],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -438,7 +438,7 @@
       {
         "id": "page:Run 7",
         "kind": "page",
-        "box": [16, 76, 360, 1280],
+        "box": [16, 76, 360, 1316],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -460,7 +460,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 204, 360, 1148],
+        "box": [16, 204, 360, 1184],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -471,7 +471,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 204, 360, 288],
+        "box": [16, 204, 360, 324],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -482,7 +482,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 508, 360, 848],
+        "box": [16, 544, 360, 848],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -493,7 +493,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 508, 360, 172],
+        "box": [16, 544, 360, 172],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -504,7 +504,7 @@
       {
         "id": "card:Log of build",
         "kind": "card",
-        "box": [16, 508, 360, 172],
+        "box": [16, 544, 360, 172],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -515,7 +515,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 700, 360, 652],
+        "box": [16, 736, 360, 652],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -526,7 +526,7 @@
       {
         "id": "card:This run",
         "kind": "card",
-        "box": [16, 700, 360, 428],
+        "box": [16, 736, 360, 428],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
@@ -537,7 +537,7 @@
       {
         "id": "card:Artifacts",
         "kind": "card",
-        "box": [16, 1152, 360, 200],
+        "box": [16, 1188, 360, 200],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,

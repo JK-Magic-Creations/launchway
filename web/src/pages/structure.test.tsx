@@ -8,10 +8,10 @@ import words from "../../gates/words.json";
 import { memberSession } from "../access/memberSession.ts";
 import { App } from "../app/App.tsx";
 import { Params } from "../app/router.ts";
-import { PipelinePage } from "../pipelines/PipelinePage.tsx";
 import { PipelinesList } from "../pipelines/PipelinesList.tsx";
 import { pipelineSamplePages } from "../pipelines/pages.ts";
 import { RunPage } from "../pipelines/RunPage.tsx";
+import { ServerPipeline } from "../pipelines/ServerPipeline.tsx";
 import { ProductPage } from "../projects/ProductPage.tsx";
 import { ProjectPage } from "../projects/ProjectPage.tsx";
 import { ProjectsList } from "../projects/ProjectsList.tsx";
@@ -56,7 +56,7 @@ const drawn: readonly Case[] = [
   { path: "/repositories", page: RepositoriesList },
   { path: "/repositories/:repository", page: RepositoryPage, params: { repository: "checkout-api" } },
   { path: "/pipelines", page: PipelinesList },
-  { path: "/pipelines/:pipeline", page: PipelinePage, params: { pipeline: "checkout-build" } },
+  { path: "/pipelines/:pipeline", page: ServerPipeline, params: { pipeline: "checkout-build" } },
   { path: "/pipelines/:pipeline/runs/:number", page: RunPage, params: { pipeline: "catalog-build", number: "98" } },
   { path: "/projects", page: ProjectsList },
   { path: "/projects/:project", page: ProjectPage, params: { project: "checkout" } },

@@ -17,6 +17,7 @@ import { Pill } from "../../kit/Pill.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
 import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
+import { ConfirmRevoke } from "./ConfirmRevoke.tsx";
 import { Connect } from "./Connect.tsx";
 
 type Pool = Schemas["StationPool"];
@@ -84,47 +85,6 @@ function NewPool({ slug, onMade }: { readonly slug: string; readonly onMade: (na
         </FocusHere>
       )}
     </Card>
-  );
-}
-
-function ConfirmRevoke({
-  station,
-  busy,
-  onRevoke,
-}: {
-  readonly station: string;
-  readonly busy: boolean;
-  readonly onRevoke: () => void;
-}) {
-  const [asking, setAsking] = useState(false);
-  if (!asking) {
-    return (
-      <Button kind="danger" label={`Revoke Station ${station}`} onClick={() => setAsking(true)}>
-        Revoke
-      </Button>
-    );
-  }
-  return (
-    <fieldset className="confirm quiet">
-      <legend>{`Revoke Station ${station}?`}</legend>
-      <p>
-        Every request it signs is refused at once, and the work it holds goes to another Station. It cannot be brought
-        back: to use the machine again, join a new Station with a new join code.
-      </p>
-      <div className="actions">
-        <Button
-          kind="danger"
-          onClick={() => {
-            setAsking(false);
-            onRevoke();
-          }}
-          busy={busy}
-        >
-          {`Revoke Station ${station}`}
-        </Button>
-        <Button onClick={() => setAsking(false)}>Keep it</Button>
-      </div>
-    </fieldset>
   );
 }
 

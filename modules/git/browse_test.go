@@ -52,22 +52,23 @@ type fakeBrowser struct {
 	tipReads  int
 }
 
-func (f *fakeBrowser) note(name string, c gitview.Caller) {
+func (f *fakeBrowser) note(name string, c gitview.Caller, keep ...func()) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, name)
 	f.callers = append(f.callers, c)
+	for _, k := range keep {
+		k()
+	}
 }
 
 func (f *fakeBrowser) Refs(_ context.Context, c gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error) {
-	f.note("refs", c)
-	f.lastRef = q
+	f.note("refs", c, func() { f.lastRef = q })
 	return f.refs, f.err
 }
 
 func (f *fakeBrowser) Commits(_ context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
-	f.note("commits", c)
-	f.lastLog = q
+	f.note("commits", c, func() { f.lastLog = q })
 	if f.tips != nil {
 		f.mu.Lock()
 		tip, ok := f.tips[q.Rev]
@@ -102,8 +103,7 @@ func (f *fakeBrowser) dropTip(branch string) {
 const branchRef = "refs/heads/"
 
 func (f *fakeBrowser) Commit(_ context.Context, c gitview.Caller, rev, path string) (gitview.Commit, error) {
-	f.note("commit", c)
-	f.lastRev, f.lastPth = rev, path
+	f.note("commit", c, func() { f.lastRev, f.lastPth = rev, path })
 	if f.absent[rev] {
 		return gitview.Commit{}, gitview.Missing("there is no branch, tag or commit %q", rev)
 	}
@@ -111,14 +111,12 @@ func (f *fakeBrowser) Commit(_ context.Context, c gitview.Caller, rev, path stri
 }
 
 func (f *fakeBrowser) Tree(_ context.Context, c gitview.Caller, q gitview.TreeQuery) (gitview.Tree, error) {
-	f.note("tree", c)
-	f.lastTr = q
+	f.note("tree", c, func() { f.lastTr = q })
 	return f.tree, f.err
 }
 
 func (f *fakeBrowser) Blob(_ context.Context, c gitview.Caller, rev, path string) (gitview.Blob, error) {
-	f.note("blob", c)
-	f.lastRev, f.lastPth = rev, path
+	f.note("blob", c, func() { f.lastRev, f.lastPth = rev, path })
 	if f.blobErr != nil {
 		return gitview.Blob{}, f.blobErr
 	}
@@ -126,14 +124,12 @@ func (f *fakeBrowser) Blob(_ context.Context, c gitview.Caller, rev, path string
 }
 
 func (f *fakeBrowser) Raw(_ context.Context, c gitview.Caller, rev, path string) ([]byte, error) {
-	f.note("raw", c)
-	f.lastRev, f.lastPth = rev, path
+	f.note("raw", c, func() { f.lastRev, f.lastPth = rev, path })
 	return f.raw, f.err
 }
 
 func (f *fakeBrowser) Compare(_ context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error) {
-	f.note("compare", c)
-	f.lastCmp = q
+	f.note("compare", c, func() { f.lastCmp = q })
 	if f.compareErr != nil {
 		return gitview.Compare{}, f.compareErr
 	}
@@ -141,8 +137,7 @@ func (f *fakeBrowser) Compare(_ context.Context, c gitview.Caller, q gitview.Com
 }
 
 func (f *fakeBrowser) Blame(_ context.Context, c gitview.Caller, q gitview.BlameQuery) (gitview.Blame, error) {
-	f.note("blame", c)
-	f.lastBl = q
+	f.note("blame", c, func() { f.lastBl = q })
 	return f.blame, f.err
 }
 

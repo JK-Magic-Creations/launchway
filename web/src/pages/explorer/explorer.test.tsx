@@ -365,7 +365,9 @@ describe("the API explorer, try it", () => {
   it("refuses a form that cannot be sent before sending it", async () => {
     const sent = open("/api-explorer/echo", asPerson);
     await screen.findByText(/Sent with your session in the Organization/);
-    fireEvent.change(screen.getByLabelText("organization (required)"), { target: { value: "" } });
+    const organization = screen.getByLabelText("organization (required)") as HTMLInputElement;
+    await waitFor(() => expect(organization.value).toBe("acme"));
+    fireEvent.change(organization, { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
     expect(screen.getByText("Fill this in: it is part of the address.")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();

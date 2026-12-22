@@ -290,3 +290,12 @@ SELECT person_id FROM kernel.person_ssh_keys WHERE id = @id;
 -- hour.
 UPDATE kernel.person_ssh_keys SET last_used_at = @used_at::timestamptz
 WHERE id = @id AND (last_used_at IS NULL OR last_used_at <= @before::timestamptz);
+
+-- name: EndMemberSessions :execrows
+-- Ends every session of a person that is bound to one Organization: they are removed from it.
+UPDATE kernel.person_sessions SET ended_at = @now::timestamptz, end_reason = 'revoked'
+WHERE person_id = @person_id AND organization_id = @organization_id AND ended_at IS NULL;
+
+-- name: DeleteMembership :one
+-- Unties a person from the member they are in an Organization, and says who they are.
+DELETE FROM kernel.memberships WHERE organization_id = @organization_id AND member_id = @member_id RETURNING person_id;

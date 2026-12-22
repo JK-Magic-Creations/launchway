@@ -26,6 +26,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -139,6 +140,9 @@ type wiring struct {
 	// extraModules, when set, are served besides the server's own (a test's: a module that declares what the test needs of the part
 	// it tests). They have no migrations here.
 	extraModules []module.Module
+	// providerOptions, when set, are more options of the HTTP clients that reach the identity providers: a test's certificate authority,
+	// and this machine's addresses, which no flag opens.
+	providerOptions []httpclient.Option
 	// gitRunner runs Git for the Git transport; main supplies it (gitRunner), a test a fake one.
 	gitRunner role.Runner
 }
@@ -548,7 +552,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err = queueUp(ctx, log, fwd, late, jobs.QueueOf(queue), svc); err != nil {
 		return nil, err
 	}
-	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue))
+	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue), w.providerOptions)
 	if err != nil {
 		return nil, err
 	}
@@ -579,12 +583,12 @@ func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *modu
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
-func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber) (*access.Service, *orgs.Service, error) {
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, providerOptions []httpclient.Option) (*access.Service, *orgs.Service, error) {
 	doc, err := servedContract(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: providerOptions})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -617,6 +621,9 @@ func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, 
 	}
 	if err := operate.SweepDeletions(reg, cell, every); err != nil {
 		return fmt.Errorf("the sweep of deleted Organizations: %w", err)
+	}
+	if err := operate.ReviveParked(reg, operate.DefaultReviveEvery); err != nil {
+		return fmt.Errorf("the revival of parked jobs: %w", err)
 	}
 	return reg.Every(horizonName, horizonEvery, func(ctx context.Context, _ operate.Lease) error {
 		checkHorizon(ctx, log, rec)

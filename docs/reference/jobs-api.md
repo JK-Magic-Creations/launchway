@@ -117,6 +117,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 | `Queue.Start(ctx) (*Running, error)` | Starts workers and tasks; `ErrStarted` on a second call |
 | `Running.Stop(ctx) error` | Stops claims, waits until `ctx` ends, cancels the rest, then (at most 5 seconds more, on the context given to `Start`) waits for them to end, writes that canceled schedule runs ended, hands back the leases and removes the server's row |
 | `SweepDeletions(reg, cell, period) error` | Registers the schedule `tenancy.sweep` (`SweepName`) that deletes the rows of Organizations being deleted |
+| `ReviveParked(reg, period) error` | Registers the schedule `jobs.revive` (`ReviveName`) that puts back jobs parked because no server knew their kind, once this one does |
 | `Registry.Every(name, period, run CellFunc) error` | A schedule of the cell |
 | `Registry.Singleton(name, run CellFunc) error` | Work that one server runs at a time |
 | `Queue.OperatorView(ctx) (View, error)` | The counts of the whole cell, exact, without reading `kernel.jobs` |

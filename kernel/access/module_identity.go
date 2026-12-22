@@ -9,6 +9,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 // IdentityConnectionJSON is a connected provider in an answer: never its client secret.
@@ -229,7 +230,9 @@ func (s *Service) turnOnIdentityConnection(ctx context.Context, call *api.PartCa
 			continue
 		}
 		api.Later(call.Call, func(ctx context.Context) (any, error) {
-			on, oerr := s.TurnOnIdentityConnection(ctx, org, c)
+			on, oerr := s.TurnOnIdentityConnection(ctx, org, c, func(ctx context.Context, tx tenancy.Tx) error {
+				return s.HoldCaller(ctx, tx, api.AuthzRequest{Principal: call.Principal, Permission: permissionConnections, Organization: call.Scope.Organization()})
+			})
 			if oerr != nil {
 				return nil, identityAnswer(oerr)
 			}

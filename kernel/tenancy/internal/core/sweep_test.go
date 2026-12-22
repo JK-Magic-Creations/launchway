@@ -163,7 +163,9 @@ func TestTheSweepFindsTheTablesFromTheCatalogue(t *testing.T) {
 	}
 	want := []string{"fixture.widgets", "kernel.blob_candidates", "kernel.blob_growing", "kernel.blob_growing_parts", "kernel.blob_holds", "kernel.blob_objects", "kernel.blob_parts",
 		"kernel.blob_placements", "kernel.blob_quota_changes", "kernel.blob_quota_slices", "kernel.blob_quota_totals", "kernel.blob_refs",
-		"kernel.blob_sessions", "kernel.external_identities", "kernel.graph_edges", "kernel.graph_evidence", "kernel.graph_nodes", "kernel.graph_scopes", "kernel.graph_subjects", "kernel.idempotency_keys", "kernel.identity_ceremonies", "kernel.identity_connections", "kernel.invitations", "kernel.jobs", "kernel.members", "kernel.module_settings", "kernel.org_keys", "kernel.organization_limits", "kernel.organization_profiles", "kernel.project_aliases", "kernel.project_hook_marks", "kernel.project_settings", "kernel.projects", "kernel.resources",
+		"kernel.blob_sessions", "kernel.external_identities", "kernel.graph_edges", "kernel.graph_evidence", "kernel.graph_nodes", "kernel.graph_scopes", "kernel.graph_subjects", "kernel.idempotency_keys", "kernel.identity_ceremonies", "kernel.identity_connections",
+		"kernel.invitations", "kernel.jobs", "kernel.member_invitations", "kernel.member_names", "kernel.members", "kernel.module_settings", "kernel.org_keys",
+		"kernel.organization_limits", "kernel.organization_profiles", "kernel.project_aliases", "kernel.project_hook_marks", "kernel.project_settings", "kernel.projects", "kernel.resources",
 		"kernel.service_accounts", "kernel.station_claim_assertions", "kernel.station_items", "kernel.station_join_codes",
 		"kernel.station_objects", "kernel.station_pools", "kernel.station_seen", "kernel.stations", "kernel.token_use", "kernel.tokens"}
 	if fmt.Sprint(names) != fmt.Sprint(want) {
@@ -194,7 +196,7 @@ func TestTheQueryOfTheLedgerNamesEveryErasedTable(t *testing.T) {
 var noDelete embed.FS
 
 // A table of Organizations the application login may not delete from, that is not on the list of the tables that only grow, is
-// an error the sweep stops at before it deletes anything: it could never empty the table, and must not finish a deletion that
+// an error a deletion stops at before it begins: the sweep could never empty the table, and must not finish a deletion that
 // leaves rows there.
 func TestATableTheSweepCannotEmptyStopsTheSweep(t *testing.T) {
 	url := testlib.DatabaseURL(t, fixture.Source(), data.Source{Name: "nodelete", FS: noDelete, Dir: "testdata/nodelete"})
@@ -205,12 +207,10 @@ func TestATableTheSweepCannotEmptyStopsTheSweep(t *testing.T) {
 	t.Cleanup(pool.Close)
 	c := cellOn(t, pool, "c1")
 	o := mustCreate(t, c, "stuck")
-	if _, err = c.BeginDeletion(t.Context(), o.ID()); err != nil {
-		t.Fatal(err)
-	}
-	res, err := c.Sweep(t.Context(), o.ID(), SweepOptions{})
-	if !errors.Is(err, ErrCannotSweep) || res.Done || res.Removed != 0 {
-		t.Errorf("a sweep with a table it cannot empty: %+v, %v", res, err)
+	_, err = c.BeginDeletion(t.Context(), o.ID())
+	got, gerr := c.GetByID(t.Context(), o.ID())
+	if !errors.Is(err, ErrCannotSweep) || gerr != nil || got.State() != Active {
+		t.Errorf("beginning a deletion with a table it cannot empty: %v; then %v, %v", err, got.State(), gerr)
 	}
 }
 

@@ -51,7 +51,7 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 		p.values["path:"+k] = v
 	}
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.bindBody, p.checkBody, p.asked,
+		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked,
 	}
 	if rq.route.stream != nil {
 		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}
@@ -357,23 +357,55 @@ func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bo
 	if forced {
 		err = ErrDenied
 	} else {
-		err = p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: p.rt.op.Permission, Safety: p.rt.op.Safety, Organization: org, MCP: p.mcp})
+		err = p.s.cfg.Authorizer.Authorize(ctx, p.question(org))
 	}
 	denied := errors.Is(err, ErrDenied) || (inOrg && (org.IsZero() || p.principal.boundElsewhere(org)))
 	switch {
 	case err != nil && !errors.Is(err, ErrDenied):
 		return NewError("unavailable", "The request could not be authorised. Try again.").WithCause(err).WithRetryAfter(1)
 	case denied && inOrg:
-		// A denial in an Organization that exists, of a caller the ledger can name, is recorded there; the request only queues it,
-		// so the answer comes after the same work as for an Organization that does not exist.
-		if !org.IsZero() && !p.principal.IsZero() {
-			p.s.denials.offer(denial{scope: p.s.cfg.Organizations.Scope(org), caller: *p.caller(), at: p.s.cfg.Clock.Now()})
-		}
-		return notFound()
+		return p.deniedIn(org)
 	case denied:
 		return NewError("forbidden", "You may not do this.")
 	}
 	return nil
+}
+
+// question is what the Authorizer is asked about the request in the Organization.
+func (p *pipe) question(org tenancy.Organization) AuthzRequest {
+	op := p.rt.op
+	return AuthzRequest{Principal: p.principal, OperationID: op.ID, Method: op.Method, Permission: op.Permission, Safety: op.Safety, Organization: org, MCP: p.mcp}
+}
+
+// deniedIn is the answer to a caller denied in an Organization. The denial in one that exists, of a caller the ledger can name, is
+// recorded there; the request only queues it, so the answer comes after the same work as for an Organization that does not exist.
+func (p *pipe) deniedIn(org tenancy.Organization) *Error {
+	if !org.IsZero() && !p.principal.IsZero() {
+		p.s.denials.offer(denial{scope: p.s.cfg.Organizations.Scope(org), caller: *p.caller(), at: p.s.cfg.Clock.Now()})
+	}
+	return notFound()
+}
+
+// stillAllowed asks the Authorizer again once the body has been read: whoever sends it decides how long that takes, and a caller who was
+// removed or lost the right meanwhile is refused as they would be at the start.
+func (p *pipe) stillAllowed(ctx context.Context) *Error {
+	if !p.hasBody {
+		return nil
+	}
+	return p.authorize(ctx, p.org, p.rt.op.Scope == "organization")
+}
+
+// holdCaller asks the Authorizer once more in the transaction of a change (CallerHolder), which holds the answer until the end of it.
+func (p *pipe) holdCaller(ctx context.Context, tx tenancy.Tx) error {
+	h, ok := p.s.cfg.Authorizer.(CallerHolder)
+	if !ok || p.rt.op.Safe() || p.principal.IsZero() {
+		return nil
+	}
+	err := h.HoldCaller(ctx, tx, p.question(p.org))
+	if errors.Is(err, ErrDenied) {
+		return p.deniedIn(p.org)
+	}
+	return err
 }
 
 // forbidden is the two refusals the door makes itself for a call that came through the tools endpoint, whatever the Authorizer below

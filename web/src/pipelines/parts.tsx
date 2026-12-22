@@ -3,7 +3,7 @@ import { Pill } from "../kit/Pill.tsx";
 import { Light, type LightState } from "../kit/Runway.tsx";
 import type { PipelineRow, Result } from "./model.ts";
 
-export const resultWords: Readonly<
+const resultWords: Readonly<
   Record<Result, { readonly words: string; readonly tone: "ok" | "bad" | "info" | "warn" | "neutral" }>
 > = {
   passed: { words: "Passed", tone: "ok" },
@@ -23,7 +23,7 @@ export function ResultPill({ status }: { readonly status: Result }) {
   );
 }
 
-export const lights: Readonly<Record<Result, LightState>> = {
+const lights: Readonly<Record<Result, LightState>> = {
   passed: "ok",
   failed: "failed",
   running: "running",

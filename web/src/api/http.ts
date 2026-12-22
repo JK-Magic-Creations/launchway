@@ -179,11 +179,12 @@ type Spec = (typeof operations)[OperationId];
 function request(spec: Spec, input: RawInput, signal: AbortSignal | undefined): RequestInit {
   const headers = new Headers({ Accept: "application/json, application/problem+json" });
   for (const [name, value] of Object.entries(input.headers ?? {})) {
-    if (value !== undefined) {
+    if (value !== undefined && value !== "") {
       headers.set(name, value);
     }
   }
-  if (spec.idempotency !== "none" && !headers.has("Idempotency-Key")) {
+  // A caller that names the header and gives it empty sends none: an operation that keeps nothing refuses a key.
+  if (spec.idempotency !== "none" && !("Idempotency-Key" in (input.headers ?? {}))) {
     headers.set("Idempotency-Key", crypto.randomUUID());
   }
   const limit = AbortSignal.timeout(spec.timeoutMs + graceMs);
@@ -239,11 +240,18 @@ async function fetched(spec: Spec, input: RawInput, signal: AbortSignal | undefi
   }
 }
 
+/** succeeded says whether a status is one the contract gives for success: some operations answer one document under two, as a
+ * change made now or made by an earlier request like this one. */
+function succeeded(spec: Spec, status: number): boolean {
+  const also: readonly number[] = "also" in spec ? spec.also : [];
+  return status === spec.status || also.includes(status);
+}
+
 async function send(id: OperationId, input: RawInput, signal?: AbortSignal): Promise<Answer<unknown>> {
   const spec = operations[id];
   const res = await fetched(spec, input, signal);
   const requestId = res.headers.get("X-Request-Id");
-  if (res.status !== spec.status) {
+  if (!succeeded(spec, res.status)) {
     throw await failure(res, requestId);
   }
   return document(spec, res, requestId);
@@ -280,7 +288,7 @@ export async function exchange(id: CallableId, input: RawInput, signal?: AbortSi
   const res = await fetched(spec, input, signal);
   const text = await res.text();
   const requestId = res.headers.get("X-Request-Id");
-  const ok = res.status === spec.status;
+  const ok = succeeded(spec, res.status);
   return {
     status: res.status,
     ok,

@@ -15,20 +15,18 @@ import { Loading } from "../../kit/Loading.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
 import { Notice } from "../../kit/Notice.tsx";
 import { Pill } from "../../kit/Pill.tsx";
-import { type Choice, SelectField } from "../../kit/SelectField.tsx";
+import { SelectField } from "../../kit/SelectField.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
 import { Time } from "../../kit/Time.tsx";
-import { roleWords } from "./words.ts";
+import { FormerMembers } from "./FormerMembers.tsx";
+import { Invitations } from "./Invitations.tsx";
+import { RemoveMember } from "./RemoveMember.tsx";
+import { useQuestion } from "./useQuestion.ts";
+import { called, type Role, roles, roleWords } from "./words.ts";
 
 type Member = Schemas["MemberInfo"];
-type Role = Member["role"];
 
 const pageSize = 50;
-
-const roles: readonly Choice<Role>[] = [
-  { value: "owner", label: roleWords.owner },
-  { value: "viewer", label: roleWords.viewer },
-];
 
 const originWords: Readonly<Record<Member["origin"], string>> = {
   first_owner: "Accepted the first Owner's invitation",
@@ -68,26 +66,20 @@ function ChangeRole({
   readonly member: Member;
   readonly onChanged: (role: Role) => void;
 }) {
-  const [asking, setAsking] = useState(false);
+  const { asking, ask, close, opener } = useQuestion();
   const [role, setRole] = useState<Role>(member.role);
   const action = useAction();
-  const opener = useRef<HTMLDivElement>(null);
   const choices = useRef<HTMLFieldSetElement>(null);
-  const asked = useRef(false);
   useEffect(() => {
-    // The focus goes into the question when it opens, and back to its opener when it closes.
     if (asking) {
-      asked.current = true;
       choices.current?.querySelector("select")?.focus();
-    } else if (asked.current) {
-      opener.current?.querySelector("button")?.focus();
     }
   }, [asking]);
 
   if (!asking) {
     return (
       <div ref={opener}>
-        <Button onClick={() => setAsking(true)} label={`Change role of member ${member.id}`}>
+        <Button onClick={ask} label={`Change role of member ${called(member)}`}>
           Change role
         </Button>
       </div>
@@ -104,14 +96,20 @@ function ChangeRole({
     });
   return (
     <fieldset className="confirm quiet" ref={choices}>
-      <legend>{`Role of member ${member.id}`}</legend>
+      <legend>{`Role of member ${called(member)}`}</legend>
       <SelectField label="Role" value={role} choices={roles} onChange={setRole} />
+      {member.role === "owner" && role !== "owner" ? (
+        <p>
+          Their API tokens end, and so do the open invitations they made and the join codes they issued. A new role does
+          not bring them back.
+        </p>
+      ) : null}
       <p>Every server uses the new role within two seconds. You may be asked to use your passkey first.</p>
       <div className="actions">
         <Button kind="primary" onClick={save} busy={action.busy} disabled={role === member.role}>
           Give this role
         </Button>
-        <Button onClick={() => setAsking(false)}>Keep it</Button>
+        <Button onClick={close}>Keep it</Button>
       </div>
       {action.error === null ? null : (
         <FocusHere>
@@ -128,30 +126,37 @@ function Row({
   you,
   manage,
   onChanged,
+  onRemoved,
 }: {
   readonly slug: string;
   readonly member: Member;
   readonly you: boolean;
   readonly manage: boolean;
   readonly onChanged: (role: Role) => void;
+  readonly onRemoved: () => void;
 }) {
+  const byHost = member.origin === "host";
   return (
     <li className="row">
       <div className="row-line">
         <Icon name="user" />
         <div className="row-main">
-          <h3 className="row-title">{you ? "You" : "A member"}</h3>
+          <h3 className="row-title">{member.name ?? (you ? "You" : "A member")}</h3>
           <p className="row-meta">
             Joined <Time at={member.joined_at} relative={true} />
           </p>
+          {manage && byHost ? (
+            <p className="row-meta">Made by the host's command: they cannot be removed or given another role here.</p>
+          ) : null}
         </div>
         <div className="row-pills">
           {you ? <Pill tone="info">You</Pill> : null}
           <Pill tone={member.role === "owner" ? "ok" : "neutral"}>{roleWords[member.role]}</Pill>
         </div>
-        {manage ? (
+        {manage && !byHost ? (
           <div className="row-actions">
             <ChangeRole slug={slug} member={member} onChanged={onChanged} />
+            <RemoveMember slug={slug} member={member} you={you} onRemoved={onRemoved} />
           </div>
         ) : null}
       </div>
@@ -215,7 +220,8 @@ function List({
             member={m}
             you={m.id === me.member}
             manage={manage}
-            onChanged={(role) => onChanged(`The member is ${roleWords[role]} now.`)}
+            onChanged={(role) => onChanged(`${m.name ?? "The member"} is ${roleWords[role]} now.`)}
+            onRemoved={() => onChanged(`${m.name ?? "The member"} is removed.`)}
           />
         ))}
       </ul>
@@ -231,7 +237,7 @@ function List({
 }
 
 /** Members lists the members of the Organization the person is signed in to, a page at a time, each with its role, and lets an
- * Owner give a member another role. A member is never shown as a person: only its id, role and when it joined. */
+ * Owner give a member another role, remove one and invite others. A member is shown by the name they go by in this Organization only. */
 export function Members() {
   const slug = useParam("slug");
   const session = memberSession.useSession();
@@ -247,7 +253,7 @@ export function Members() {
     <Page
       title="Members"
       lead={`The members of ${session.me.organization.slug} and their roles.`}
-      help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner gives the roles; the last Owner always keeps theirs. Each change is recorded in the Organization's ledger."
+      help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner invites people, gives the roles and removes members; the last Owner always stays. Each change is recorded in the Organization's ledger."
     >
       {notice === null ? null : (
         <Notice tone="ok" onDismiss={() => setNotice(null)} focus={true}>
@@ -278,6 +284,12 @@ export function Members() {
           )}
         </section>
       </Focal>
+      {slug === mine && session.me.role === "owner" ? (
+        <>
+          <Invitations slug={slug} />
+          <FormerMembers key={round} slug={slug} />
+        </>
+      ) : null}
     </Page>
   );
 }

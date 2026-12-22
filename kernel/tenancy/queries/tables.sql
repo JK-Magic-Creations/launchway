@@ -24,3 +24,23 @@ WHERE c.relkind IN ('r', 'p')
   AND n.nspname NOT LIKE 'pg\_%'
   AND n.nspname <> 'information_schema'
 ORDER BY n.nspname, c.relname;
+
+-- name: ListForeignKeys :many
+-- Every foreign key outside the system schemas, between the tables as ListTables names them (the copies a partitioned table gives its
+-- partitions are left out). The sweep orders its deletions by them: the rows that refer go before the rows referred to.
+SELECT
+    cn.nspname::text AS child_schema,
+    c.relname::text AS child_table,
+    pn.nspname::text AS parent_schema,
+    p.relname::text AS parent_table,
+    k.conname::text AS name,
+    k.confdeltype::text AS on_delete,
+    -- Checked at the end of its transaction unless the transaction asks otherwise.
+    k.condeferred::boolean AS is_deferred
+FROM pg_catalog.pg_constraint k
+JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
+JOIN pg_catalog.pg_namespace cn ON cn.oid = c.relnamespace
+JOIN pg_catalog.pg_class p ON p.oid = k.confrelid
+JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
+WHERE k.contype = 'f' AND k.conparentid = 0
+ORDER BY cn.nspname, c.relname, k.conname;

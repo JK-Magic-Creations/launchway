@@ -195,7 +195,22 @@ function refuseWriteOnly(schema: Obj, schemas: Obj, where: string, seen: Readonl
   }
 }
 
-type Answer = { status: number; kind: "json" | "stream" | "bytes" | "none"; type: string };
+type Answer = { status: number; kind: "json" | "stream" | "bytes" | "none"; type: string; also?: number[] };
+
+/** The other successful statuses that answer the same JSON document as the first, as a change that is new or was made before
+ * answers 201 or 200. */
+function alsoSame(responses: Obj, first: number, where: string): number[] {
+  const documentOf = (status: number): string => {
+    const content = obj(responses[String(status)], `${where}.responses.${status}`).content;
+    return isObj(content) && isObj(content["application/json"])
+      ? JSON.stringify(content["application/json"].schema)
+      : "";
+  };
+  const wanted = documentOf(first);
+  return Object.keys(responses)
+    .map(Number)
+    .filter((s) => s > first && s < 300 && wanted !== "" && documentOf(s) === wanted);
+}
 
 function answer(op: Obj, schemas: Obj, where: string): Answer {
   const responses = obj(op.responses, `${where}.responses`);
@@ -214,7 +229,13 @@ function answer(op: Obj, schemas: Obj, where: string): Answer {
   if (isObj(content["application/json"])) {
     const schema = obj(content["application/json"].schema, `${where}.responses.${ok}.schema`);
     refuseWriteOnly(schema, schemas, `${where}.responses.${ok}`);
-    return { status: ok, kind: "json", type: typeOf(schema, `${where}.responses.${ok}`, "    ") };
+    const also = alsoSame(responses, ok, where);
+    return {
+      status: ok,
+      kind: "json",
+      type: typeOf(schema, `${where}.responses.${ok}`, "    "),
+      ...(also.length === 0 ? {} : { also }),
+    };
   }
   if (isObj(content["text/event-stream"])) {
     return { status: ok, kind: "stream", type: "string" };
@@ -243,6 +264,9 @@ function body(op: Obj, where: string): string {
 }
 
 const methods = ["get", "put", "post", "delete", "patch"] as const;
+
+const statusLines = (ans: Answer): string =>
+  `    status: ${ans.status},\n${ans.also === undefined ? "" : `    also: ${JSON.stringify(ans.also)},\n`}`;
 
 /** render returns the text of the generated module for the contract given as YAML. */
 export function render(yamlText: string): string {
@@ -293,16 +317,12 @@ export function render(yamlText: string): string {
           `    readonly result: ${ans.type};\n` +
           "  };\n",
       );
-      const names = (w: Param["where"]) => JSON.stringify(params.filter((p) => p.where === w).map((p) => p.name));
       specs.push(
         `  ${id}: {\n` +
           `    method: ${JSON.stringify(method.toUpperCase())},\n` +
           `    path: ${JSON.stringify(route)},\n` +
-          `    pathParams: ${names("path")},\n` +
-          `    queryParams: ${names("query")},\n` +
-          `    headerParams: ${names("header")},\n` +
           `    answer: ${JSON.stringify(ans.kind)},\n` +
-          `    status: ${ans.status},\n` +
+          statusLines(ans) +
           `    idempotency: ${JSON.stringify(str(op["x-launchway-idempotency"], `${where}.x-launchway-idempotency`))},\n` +
           `    timeoutMs: ${timeout},\n` +
           "  },\n",

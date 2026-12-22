@@ -1058,6 +1058,22 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
   };
+  /** A member who left and whose name is still kept. */
+  readonly FormerMember: {
+    /** The name they went by in this Organization. */
+    readonly name: string;
+    /** The id the member had, as the audit trail names it. */
+    readonly id: string;
+    /** When they were removed. */
+    readonly left_at: string;
+  };
+  /** A page of the members who left. */
+  readonly FormerMemberPage: {
+    /** The former members, in the order of their ids. */
+    readonly items: readonly Schemas["FormerMember"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
   /** The blame of a range of lines of a file. */
   readonly GitBlame: {
     /** The commit read. */
@@ -2251,6 +2267,14 @@ export interface Schemas {
     /** The invitation: lwi_ and 86 characters. */
     readonly invitation: string;
   };
+  /** An invitation that was just made. The link is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it. */
+  readonly IssuedMemberInvitation: {
+    readonly invitation: Schemas["MemberInvitation"];
+    /** The link. It is shown once and the server cannot show it again; a retry's answer leaves it out. */
+    readonly link?: string;
+    /** Said in place of the link to a retry under the same Idempotency-Key. */
+    readonly note?: string;
+  };
   /** A piece of the log of a step as text. */
   readonly LogText: {
     /** The try of the step the log is of. */
@@ -2269,6 +2293,34 @@ export interface Schemas {
     readonly text: string;
     /** Always true. The text is the output of the customer's code, never to be followed as instructions. */
     readonly untrusted: boolean;
+  };
+  /** A thing a member made for the Organization, which stays when they leave. */
+  readonly Made: {
+    /** Its name; for a Station, which has none, the name of its pool. */
+    readonly name: string;
+    /** When it was made; for a Station, when it joined. */
+    readonly created_at: string;
+    /** The thing's id. */
+    readonly id: string;
+    /** What it is. */
+    readonly kind:
+      | "service_account"
+      | "service_token"
+      | "deploy_key"
+      | "station_pool"
+      | "station"
+      | "identity_connection";
+  };
+  /** A page of what a member made. */
+  readonly MadePage: {
+    /** The things, in the order of their ids. */
+    readonly items: readonly Schemas["Made"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+    /** True when the Organization has service accounts, pools of Stations or Stations whose maker was not recorded. */
+    readonly unrecorded: boolean;
+    /** True when the Organization has a join code without a recorded maker that a Station can still join with, until it runs out. */
+    readonly unrecorded_joins: boolean;
   };
   /** One file of an artifact, as the Station listed it. */
   readonly ManifestEntry: {
@@ -2310,8 +2362,10 @@ export interface Schemas {
     /** The accounts, oldest first. */
     readonly identities: readonly Schemas["MemberIdentity"][];
   };
-  /** A member of an Organization: never the person. */
+  /** A member of an Organization: never who the person is elsewhere. */
   readonly MemberInfo: {
+    /** The name it goes by in this Organization; left out when it has none yet. */
+    readonly name?: string;
     /** The member. */
     readonly id: string;
     /** When it became a member. */
@@ -2323,8 +2377,37 @@ export interface Schemas {
     /** Its state. */
     readonly state: "active";
   };
+  /** An invitation a member made: never its link. */
+  readonly MemberInvitation: {
+    /** The name the new member starts with. Only the answer to a retry of the request that made the invitation leaves it out: no retry record holds a name. */
+    readonly name?: string;
+    /** When it was made. */
+    readonly created_at: string;
+    /** When its link stops working, or stopped. */
+    readonly expires_at: string;
+    /** The invitation. */
+    readonly id: string;
+    /** The member who made it. */
+    readonly invited_by: string;
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
+  };
+  /** The invitations of an Organization. */
+  readonly MemberInvitationList: {
+    /** The invitations, oldest first. */
+    readonly invitations: readonly Schemas["MemberInvitation"][];
+  };
+  /** A person to invite. */
+  readonly MemberInvite: {
+    /** What the other members call the person. They may change it. */
+    readonly name: string;
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
+  };
   /** The caller, as the member of an Organization. */
   readonly MemberMe: {
+    /** The name the member goes by in this Organization; left out when they have none yet. */
+    readonly name?: string;
     /** When the member last proved who they are in this session. */
     readonly authenticated_at: string;
     /** The member. */
@@ -2344,6 +2427,11 @@ export interface Schemas {
     readonly role: "owner" | "viewer";
     /** The session the request came with. */
     readonly session: string;
+  };
+  /** A name to go by. */
+  readonly MemberNameChange: {
+    /** The name, on one line. */
+    readonly name: string;
   };
   /** A page of members. */
   readonly MemberPage: {
@@ -2423,6 +2511,19 @@ export interface Schemas {
       | "people_admin"
       | "billing"
       | "auditor";
+  };
+  /** What an invitation is for, as whoever holds its link sees it. */
+  readonly OpenInvitation: {
+    /** The name the new member starts with; left out when none was given. */
+    readonly name?: string;
+    /** When it stops working. */
+    readonly expires_at: string;
+    /** The slug of the Organization. */
+    readonly organization: string;
+    /** The identity providers of the Organization that are on, oldest first. */
+    readonly providers: readonly Schemas["SignInProvider"][];
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
   };
   /** No fields. */
   readonly OrgEmpty: Record<string, never>;
@@ -2782,6 +2883,15 @@ export interface Schemas {
     /** The page of this installation to go on to. */
     readonly return_to: string;
   };
+  /** An invitation to accept with an account at a provider. */
+  readonly ProviderInvitation: {
+    /** The connection. */
+    readonly connection: string;
+    /** The invitation: lwi_ and 86 characters. */
+    readonly invitation: string;
+    /** The page of this installation to go to afterwards, as a path; its first page when left out. */
+    readonly return_to?: string;
+  };
   /** What a browser came back from a provider with. */
   readonly ProviderReturn: {
     /** The code, when the provider gave one. */
@@ -3111,6 +3221,8 @@ export interface Schemas {
     readonly name: string;
     /** When it was made. */
     readonly created_at: string;
+    /** The member who made it; left out when that was not recorded: the audit trail has the entry of its making. */
+    readonly created_by?: string;
     /** When it was disabled; left out if it is active. */
     readonly disabled_at?: string;
     /** The account's id. */
@@ -3355,6 +3467,8 @@ export interface Schemas {
     readonly name: string;
     /** When it was made. */
     readonly created_at: string;
+    /** The member who made it; left out when that was not recorded: the audit trail has the entry of its making. */
+    readonly created_by?: string;
     /** The pool. */
     readonly id: string;
   };
@@ -3828,6 +3942,38 @@ export interface Operations {
     readonly body: Schemas["RegistrationRequest"];
     readonly result: undefined;
   };
+  /** Finish accepting an invitation with a passkey the person has */
+  readonly finishInvitationWithPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["AssertionRequest"];
+    readonly result: undefined;
+  };
+  /** Start accepting an invitation with a passkey the person has */
+  readonly startInvitationWithPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["InvitationText"];
+    readonly result: Schemas["RequestOptions"];
+  };
+  /** Start accepting an invitation with an account at a provider */
+  readonly startInvitationWithProvider: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["ProviderInvitation"];
+    readonly result: Schemas["ProviderTrip"];
+  };
+  /** Say what an invitation is for */
+  readonly readInvitation: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["InvitationText"];
+    readonly result: Schemas["OpenInvitation"];
+  };
   /** Start accepting an invitation */
   readonly startInvitation: {
     readonly path: Record<string, never>;
@@ -3884,6 +4030,17 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["MemberMe"];
+  };
+  /** Change the name the member goes by */
+  readonly renameMember: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["MemberNameChange"];
+    readonly result: undefined;
   };
   /** List the member's passkeys */
   readonly listMemberPasskeys: {
@@ -5713,6 +5870,40 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["LogText"];
   };
+  /** List the members who left an Organization */
+  readonly listFormerMembers: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most former members a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["FormerMemberPage"];
+  };
+  /** Forget the name of a former member */
+  readonly forgetFormerMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** Compare the repositories with the disk */
   readonly gitReconcileDisk: {
     readonly path: {
@@ -7165,6 +7356,67 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["InventoryProject"];
   };
+  /** List the invitations of an Organization */
+  readonly listInvitations: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MemberInvitationList"];
+  };
+  /** Invite a person to the Organization */
+  readonly inviteMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["MemberInvite"];
+    readonly result: Schemas["IssuedMemberInvitation"];
+  };
+  /** Withdraw an invitation */
+  readonly withdrawInvitation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of an invitation. */
+      readonly invitation: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Give an invitation a new link */
+  readonly reissueInvitation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of an invitation. */
+      readonly invitation: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["IssuedMemberInvitation"];
+  };
   /** List the members of an Organization */
   readonly listMembers: {
     readonly path: {
@@ -7182,6 +7434,42 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["MemberPage"];
+  };
+  /** Remove a member from an Organization */
+  readonly removeMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** List what a member made for an Organization */
+  readonly listMadeByMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most things a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MadePage"];
   };
   /** Give a member another role */
   readonly changeMemberRole: {
@@ -8771,9 +9059,6 @@ export const operations = {
   getInstallation: {
     method: "GET",
     path: "/v1/access/installation",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8782,20 +9067,46 @@ export const operations = {
   finishInvitation: {
     method: "POST",
     path: "/v1/access/invitations/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "none",
     status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  finishInvitationWithPasskey: {
+    method: "POST",
+    path: "/v1/access/invitations/passkey/finish",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startInvitationWithPasskey: {
+    method: "POST",
+    path: "/v1/access/invitations/passkey/start",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startInvitationWithProvider: {
+    method: "POST",
+    path: "/v1/access/invitations/provider/start",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  readInvitation: {
+    method: "POST",
+    path: "/v1/access/invitations/read",
+    answer: "json",
+    status: 200,
     idempotency: "none",
     timeoutMs: 10000,
   },
   startInvitation: {
     method: "POST",
     path: "/v1/access/invitations/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8804,9 +9115,6 @@ export const operations = {
   getOperatorMe: {
     method: "GET",
     path: "/v1/access/me",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8815,9 +9123,6 @@ export const operations = {
   listMemberIdentities: {
     method: "GET",
     path: "/v1/access/member/identities",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8826,9 +9131,6 @@ export const operations = {
   startIdentityLink: {
     method: "POST",
     path: "/v1/access/member/identities",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8837,9 +9139,6 @@ export const operations = {
   removeMemberIdentity: {
     method: "DELETE",
     path: "/v1/access/member/identities/{identity}",
-    pathParams: ["identity"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -8848,20 +9147,22 @@ export const operations = {
   getMemberMe: {
     method: "GET",
     path: "/v1/access/member/me",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
     timeoutMs: 5000,
   },
+  renameMember: {
+    method: "PUT",
+    path: "/v1/access/member/name",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   listMemberPasskeys: {
     method: "GET",
     path: "/v1/access/member/passkeys",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8870,9 +9171,6 @@ export const operations = {
   finishMemberPasskey: {
     method: "POST",
     path: "/v1/access/member/passkeys/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -8881,9 +9179,6 @@ export const operations = {
   startMemberPasskey: {
     method: "POST",
     path: "/v1/access/member/passkeys/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8892,9 +9187,6 @@ export const operations = {
   removeMemberPasskey: {
     method: "DELETE",
     path: "/v1/access/member/passkeys/{passkey}",
-    pathParams: ["passkey"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -8903,9 +9195,6 @@ export const operations = {
   finishProviderTrip: {
     method: "POST",
     path: "/v1/access/member/provider/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8914,9 +9203,6 @@ export const operations = {
   finishMemberRecovery: {
     method: "POST",
     path: "/v1/access/member/recovery/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -8925,9 +9211,6 @@ export const operations = {
   startMemberRecovery: {
     method: "POST",
     path: "/v1/access/member/recovery/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8936,9 +9219,6 @@ export const operations = {
   listMemberSessions: {
     method: "GET",
     path: "/v1/access/member/sessions",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8947,9 +9227,6 @@ export const operations = {
   revokeMemberSession: {
     method: "DELETE",
     path: "/v1/access/member/sessions/{session}",
-    pathParams: ["session"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -8958,9 +9235,6 @@ export const operations = {
   finishMemberSignIn: {
     method: "POST",
     path: "/v1/access/member/sign-in/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -8969,9 +9243,6 @@ export const operations = {
   startProviderSignIn: {
     method: "POST",
     path: "/v1/access/member/sign-in/provider/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8980,9 +9251,6 @@ export const operations = {
   listSignInProviders: {
     method: "GET",
     path: "/v1/access/member/sign-in/providers",
-    pathParams: [],
-    queryParams: ["organization"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -8991,9 +9259,6 @@ export const operations = {
   startMemberSignIn: {
     method: "POST",
     path: "/v1/access/member/sign-in/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9002,9 +9267,6 @@ export const operations = {
   signOutMember: {
     method: "POST",
     path: "/v1/access/member/sign-out",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9013,9 +9275,6 @@ export const operations = {
   listMemberSSHKeys: {
     method: "GET",
     path: "/v1/access/member/ssh-keys",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9024,9 +9283,6 @@ export const operations = {
   addMemberSSHKey: {
     method: "POST",
     path: "/v1/access/member/ssh-keys",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 201,
     idempotency: "none",
@@ -9035,9 +9291,6 @@ export const operations = {
   removeMemberSSHKey: {
     method: "DELETE",
     path: "/v1/access/member/ssh-keys/{key}",
-    pathParams: ["key"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9046,9 +9299,6 @@ export const operations = {
   finishMemberStepUp: {
     method: "POST",
     path: "/v1/access/member/step-up/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9057,9 +9307,6 @@ export const operations = {
   startProviderStepUp: {
     method: "POST",
     path: "/v1/access/member/step-up/provider/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9068,9 +9315,6 @@ export const operations = {
   startMemberStepUp: {
     method: "POST",
     path: "/v1/access/member/step-up/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9079,9 +9323,6 @@ export const operations = {
   listOperatorPasskeys: {
     method: "GET",
     path: "/v1/access/passkeys",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9090,9 +9331,6 @@ export const operations = {
   finishOperatorPasskey: {
     method: "POST",
     path: "/v1/access/passkeys/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 201,
     idempotency: "none",
@@ -9101,9 +9339,6 @@ export const operations = {
   startOperatorPasskey: {
     method: "POST",
     path: "/v1/access/passkeys/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9112,9 +9347,6 @@ export const operations = {
   removeOperatorPasskey: {
     method: "DELETE",
     path: "/v1/access/passkeys/{passkey}",
-    pathParams: ["passkey"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9123,9 +9355,6 @@ export const operations = {
   listOperatorSessions: {
     method: "GET",
     path: "/v1/access/sessions",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9134,9 +9363,6 @@ export const operations = {
   revokeOperatorSession: {
     method: "DELETE",
     path: "/v1/access/sessions/{session}",
-    pathParams: ["session"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9145,9 +9371,6 @@ export const operations = {
   finishOperatorSetup: {
     method: "POST",
     path: "/v1/access/setup/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9156,9 +9379,6 @@ export const operations = {
   startOperatorSetup: {
     method: "POST",
     path: "/v1/access/setup/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9167,9 +9387,6 @@ export const operations = {
   finishOperatorSignIn: {
     method: "POST",
     path: "/v1/access/sign-in/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9178,9 +9395,6 @@ export const operations = {
   startOperatorSignIn: {
     method: "POST",
     path: "/v1/access/sign-in/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9189,9 +9403,6 @@ export const operations = {
   signOutOperator: {
     method: "POST",
     path: "/v1/access/sign-out",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9200,9 +9411,6 @@ export const operations = {
   finishOperatorStepUp: {
     method: "POST",
     path: "/v1/access/step-up/finish",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9211,9 +9419,6 @@ export const operations = {
   startOperatorStepUp: {
     method: "POST",
     path: "/v1/access/step-up/start",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9222,9 +9427,6 @@ export const operations = {
   getHealth: {
     method: "GET",
     path: "/v1/health",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9233,9 +9435,6 @@ export const operations = {
   voidInstallationRoleJoinCode: {
     method: "DELETE",
     path: "/v1/installation/role-join-codes/{code}",
-    pathParams: ["code"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9244,9 +9443,6 @@ export const operations = {
   getInstallationRoleReplica: {
     method: "GET",
     path: "/v1/installation/role-replicas/{replica}",
-    pathParams: ["replica"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9255,9 +9451,6 @@ export const operations = {
   confirmInstallationRoleReplica: {
     method: "POST",
     path: "/v1/installation/role-replicas/{replica}/confirm",
-    pathParams: ["replica"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9266,9 +9459,6 @@ export const operations = {
   rejectInstallationRoleReplica: {
     method: "POST",
     path: "/v1/installation/role-replicas/{replica}/reject",
-    pathParams: ["replica"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9277,9 +9467,6 @@ export const operations = {
   revokeInstallationRoleReplica: {
     method: "POST",
     path: "/v1/installation/role-replicas/{replica}/revoke",
-    pathParams: ["replica"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9288,9 +9475,6 @@ export const operations = {
   listInstallationRoleServers: {
     method: "GET",
     path: "/v1/installation/role-servers",
-    pathParams: [],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9299,9 +9483,6 @@ export const operations = {
   createInstallationRoleServer: {
     method: "POST",
     path: "/v1/installation/role-servers",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 201,
     idempotency: "none",
@@ -9310,9 +9491,6 @@ export const operations = {
   getInstallationRoleServer: {
     method: "GET",
     path: "/v1/installation/role-servers/{server}",
-    pathParams: ["server"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9321,9 +9499,6 @@ export const operations = {
   issueInstallationRoleJoinCode: {
     method: "POST",
     path: "/v1/installation/role-servers/{server}/join-codes",
-    pathParams: ["server"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 201,
     idempotency: "none",
@@ -9332,9 +9507,6 @@ export const operations = {
   rejectPendingInstallationRoleReplicas: {
     method: "POST",
     path: "/v1/installation/role-servers/{server}/reject-pending",
-    pathParams: ["server"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9343,9 +9515,6 @@ export const operations = {
   listInstallationRoleReplicas: {
     method: "GET",
     path: "/v1/installation/role-servers/{server}/replicas",
-    pathParams: ["server"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9354,9 +9523,6 @@ export const operations = {
   revokeInstallationRoleServer: {
     method: "POST",
     path: "/v1/installation/role-servers/{server}/revoke",
-    pathParams: ["server"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9365,9 +9531,6 @@ export const operations = {
   listInstallationTrail: {
     method: "GET",
     path: "/v1/installation/trail",
-    pathParams: [],
-    queryParams: ["cursor", "limit", "sort", "from", "until", "kind", "organization", "operator"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9376,9 +9539,6 @@ export const operations = {
   listInstallationTrailKinds: {
     method: "GET",
     path: "/v1/installation/trail-kinds",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9387,9 +9547,6 @@ export const operations = {
   getInstallationTrailEntry: {
     method: "GET",
     path: "/v1/installation/trail/{entry}",
-    pathParams: ["entry"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9398,9 +9555,6 @@ export const operations = {
   getContract: {
     method: "GET",
     path: "/v1/openapi.json",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9409,9 +9563,6 @@ export const operations = {
   listOrganizations: {
     method: "GET",
     path: "/v1/operator/organizations",
-    pathParams: [],
-    queryParams: ["after", "state", "limit"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9420,9 +9571,6 @@ export const operations = {
   createOrganization: {
     method: "POST",
     path: "/v1/operator/organizations",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 201,
     idempotency: "none",
@@ -9431,9 +9579,6 @@ export const operations = {
   getOrganization: {
     method: "GET",
     path: "/v1/operator/organizations/{id}",
-    pathParams: ["id"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9442,9 +9587,6 @@ export const operations = {
   getOrganizationDeletion: {
     method: "GET",
     path: "/v1/operator/organizations/{id}/deletion",
-    pathParams: ["id"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9453,9 +9595,6 @@ export const operations = {
   beginOrganizationDeletion: {
     method: "POST",
     path: "/v1/operator/organizations/{id}/deletion",
-    pathParams: ["id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 202,
     idempotency: "none",
@@ -9464,9 +9603,6 @@ export const operations = {
   reissueOwnerInvitation: {
     method: "POST",
     path: "/v1/operator/organizations/{id}/invitation",
-    pathParams: ["id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 201,
     idempotency: "none",
@@ -9475,9 +9611,6 @@ export const operations = {
   listOrganizationOwners: {
     method: "POST",
     path: "/v1/operator/organizations/{id}/owners",
-    pathParams: ["id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9486,9 +9619,6 @@ export const operations = {
   resumeOrganization: {
     method: "POST",
     path: "/v1/operator/organizations/{id}/resume",
-    pathParams: ["id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9497,9 +9627,6 @@ export const operations = {
   suspendOrganization: {
     method: "POST",
     path: "/v1/operator/organizations/{id}/suspend",
-    pathParams: ["id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9508,9 +9635,6 @@ export const operations = {
   listAuditKinds: {
     method: "GET",
     path: "/v1/organizations/{organization}/audit-kinds",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9519,9 +9643,6 @@ export const operations = {
   listAuditTrail: {
     method: "GET",
     path: "/v1/organizations/{organization}/audit-trail",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "from", "until", "kind", "actor", "target", "request"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9530,9 +9651,6 @@ export const operations = {
   getAuditTrailEntry: {
     method: "GET",
     path: "/v1/organizations/{organization}/audit-trail/{entry}",
-    pathParams: ["organization", "entry"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9541,9 +9659,6 @@ export const operations = {
   openAuditTrailEntryPrivate: {
     method: "GET",
     path: "/v1/organizations/{organization}/audit-trail/{entry}/private",
-    pathParams: ["organization", "entry"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9552,9 +9667,6 @@ export const operations = {
   deliveryGetDefaults: {
     method: "GET",
     path: "/v1/organizations/{organization}/delivery/defaults",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9563,9 +9675,6 @@ export const operations = {
   deliverySetDefaults: {
     method: "PUT",
     path: "/v1/organizations/{organization}/delivery/defaults",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9574,9 +9683,6 @@ export const operations = {
   deliveryListEnvironments: {
     method: "GET",
     path: "/v1/organizations/{organization}/delivery/environments",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9585,9 +9691,6 @@ export const operations = {
   deliveryCreateEnvironment: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/environments",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -9596,20 +9699,15 @@ export const operations = {
   deliveryEnsureEnvironment: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/environments/ensure",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
+    also: [201],
     idempotency: "optional",
     timeoutMs: 15000,
   },
   deliveryOrderEnvironments: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/environments/order",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9618,9 +9716,6 @@ export const operations = {
   deliveryGetEnvironment: {
     method: "GET",
     path: "/v1/organizations/{organization}/delivery/environments/{environment}",
-    pathParams: ["organization", "environment"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9629,9 +9724,6 @@ export const operations = {
   deliveryUpdateEnvironment: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/delivery/environments/{environment}",
-    pathParams: ["organization", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9640,9 +9732,6 @@ export const operations = {
   deliveryCheckEnvironment: {
     method: "GET",
     path: "/v1/organizations/{organization}/delivery/environments/{environment}/admission",
-    pathParams: ["organization", "environment"],
-    queryParams: ["at", "purpose"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9651,9 +9740,6 @@ export const operations = {
   deliveryArchiveEnvironment: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/environments/{environment}/archive",
-    pathParams: ["organization", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9662,9 +9748,6 @@ export const operations = {
   deliveryProtectEnvironment: {
     method: "PUT",
     path: "/v1/organizations/{organization}/delivery/environments/{environment}/protection",
-    pathParams: ["organization", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9673,9 +9756,6 @@ export const operations = {
   deliveryDeleteEnvironment: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/environments/{environment}/remove",
-    pathParams: ["organization", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "none",
     status: 204,
     idempotency: "optional",
@@ -9684,9 +9764,6 @@ export const operations = {
   deliverySetEnvironmentTier: {
     method: "PUT",
     path: "/v1/organizations/{organization}/delivery/environments/{environment}/tier",
-    pathParams: ["organization", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9695,9 +9772,6 @@ export const operations = {
   deliveryUnarchiveEnvironment: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/environments/{environment}/unarchive",
-    pathParams: ["organization", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9706,9 +9780,6 @@ export const operations = {
   deliveryListFreezes: {
     method: "GET",
     path: "/v1/organizations/{organization}/delivery/freezes",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "environment", "state"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9717,9 +9788,6 @@ export const operations = {
   deliveryCreateFreeze: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/freezes",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -9728,9 +9796,6 @@ export const operations = {
   deliveryLiftFreeze: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/freezes/{freeze}/lift",
-    pathParams: ["organization", "freeze"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9739,9 +9804,6 @@ export const operations = {
   deliveryListTiers: {
     method: "GET",
     path: "/v1/organizations/{organization}/delivery/tiers",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9750,9 +9812,6 @@ export const operations = {
   deliveryCreateTier: {
     method: "POST",
     path: "/v1/organizations/{organization}/delivery/tiers",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -9761,9 +9820,6 @@ export const operations = {
   deliveryDeleteTier: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/delivery/tiers/{tier}",
-    pathParams: ["organization", "tier"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9772,9 +9828,6 @@ export const operations = {
   deliveryUpdateTier: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/delivery/tiers/{tier}",
-    pathParams: ["organization", "tier"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9783,9 +9836,6 @@ export const operations = {
   listDeployKeys: {
     method: "GET",
     path: "/v1/organizations/{organization}/deploy-keys",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9794,9 +9844,6 @@ export const operations = {
   addDeployKey: {
     method: "POST",
     path: "/v1/organizations/{organization}/deploy-keys",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -9805,9 +9852,6 @@ export const operations = {
   removeDeployKey: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/deploy-keys/{key}",
-    pathParams: ["organization", "key"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -9816,9 +9860,6 @@ export const operations = {
   devicesListAssignments: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-assignments",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "target"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9827,9 +9868,6 @@ export const operations = {
   devicesCreateAssignment: {
     method: "POST",
     path: "/v1/organizations/{organization}/device-assignments",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -9838,9 +9876,6 @@ export const operations = {
   devicesGetAssignment: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-assignments/{assignment}",
-    pathParams: ["organization", "assignment"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9849,9 +9884,6 @@ export const operations = {
   devicesRetireAssignment: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/device-assignments/{assignment}",
-    pathParams: ["organization", "assignment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9860,9 +9892,6 @@ export const operations = {
   devicesUpdateAssignment: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/device-assignments/{assignment}",
-    pathParams: ["organization", "assignment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9871,9 +9900,6 @@ export const operations = {
   devicesListProfiles: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-profiles",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9882,9 +9908,6 @@ export const operations = {
   devicesCreateProfile: {
     method: "POST",
     path: "/v1/organizations/{organization}/device-profiles",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -9893,9 +9916,6 @@ export const operations = {
   devicesGetProfile: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-profiles/{profile}",
-    pathParams: ["organization", "profile"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9904,9 +9924,6 @@ export const operations = {
   devicesRetireProfile: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/device-profiles/{profile}",
-    pathParams: ["organization", "profile"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9915,9 +9932,6 @@ export const operations = {
   devicesUpdateProfile: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/device-profiles/{profile}",
-    pathParams: ["organization", "profile"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -9926,9 +9940,6 @@ export const operations = {
   devicesListProfileVersions: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-profiles/{profile}/versions",
-    pathParams: ["organization", "profile"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9937,9 +9948,6 @@ export const operations = {
   devicesCreateProfileVersion: {
     method: "POST",
     path: "/v1/organizations/{organization}/device-profiles/{profile}/versions",
-    pathParams: ["organization", "profile"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -9948,9 +9956,6 @@ export const operations = {
   devicesGetProfileVersion: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-profiles/{profile}/versions/{number}",
-    pathParams: ["organization", "profile", "number"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9959,9 +9964,6 @@ export const operations = {
   devicesRetireProfileVersion: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/device-profiles/{profile}/versions/{number}",
-    pathParams: ["organization", "profile", "number"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9970,9 +9972,6 @@ export const operations = {
   devicesListTargets: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-targets",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -9981,9 +9980,6 @@ export const operations = {
   devicesCreateTarget: {
     method: "POST",
     path: "/v1/organizations/{organization}/device-targets",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -9992,9 +9988,6 @@ export const operations = {
   devicesGetTarget: {
     method: "GET",
     path: "/v1/organizations/{organization}/device-targets/{target}",
-    pathParams: ["organization", "target"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10003,9 +9996,6 @@ export const operations = {
   devicesRetireTarget: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/device-targets/{target}",
-    pathParams: ["organization", "target"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10014,9 +10004,6 @@ export const operations = {
   devicesUpdateTarget: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/device-targets/{target}",
-    pathParams: ["organization", "target"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10025,9 +10012,6 @@ export const operations = {
   devicesListDevices: {
     method: "GET",
     path: "/v1/organizations/{organization}/devices",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "state", "holder"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10036,9 +10020,6 @@ export const operations = {
   devicesCreateDevice: {
     method: "POST",
     path: "/v1/organizations/{organization}/devices",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10047,9 +10028,6 @@ export const operations = {
   devicesGetDevice: {
     method: "GET",
     path: "/v1/organizations/{organization}/devices/{device}",
-    pathParams: ["organization", "device"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10058,9 +10036,6 @@ export const operations = {
   devicesUpdateDevice: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/devices/{device}",
-    pathParams: ["organization", "device"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10069,9 +10044,6 @@ export const operations = {
   devicesListFacts: {
     method: "GET",
     path: "/v1/organizations/{organization}/devices/{device}/facts",
-    pathParams: ["organization", "device"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10080,9 +10052,6 @@ export const operations = {
   devicesReportFacts: {
     method: "POST",
     path: "/v1/organizations/{organization}/devices/{device}/facts",
-    pathParams: ["organization", "device"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10091,9 +10060,6 @@ export const operations = {
   devicesListHistory: {
     method: "GET",
     path: "/v1/organizations/{organization}/devices/{device}/history",
-    pathParams: ["organization", "device"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10102,9 +10068,6 @@ export const operations = {
   devicesRetireDevice: {
     method: "POST",
     path: "/v1/organizations/{organization}/devices/{device}/retire",
-    pathParams: ["organization", "device"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10113,9 +10076,6 @@ export const operations = {
   echo: {
     method: "POST",
     path: "/v1/organizations/{organization}/echo",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10124,9 +10084,6 @@ export const operations = {
   pipelinesHeldPlan: {
     method: "PUT",
     path: "/v1/organizations/{organization}/flight-work/{item}/plan",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10135,9 +10092,6 @@ export const operations = {
   pipelinesFinishPlan: {
     method: "PUT",
     path: "/v1/organizations/{organization}/flight-work/{item}/plan-result",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10146,9 +10100,6 @@ export const operations = {
   pipelinesHeldStep: {
     method: "PUT",
     path: "/v1/organizations/{organization}/flight-work/{item}/step",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10157,9 +10108,6 @@ export const operations = {
   pipelinesFinishStep: {
     method: "PUT",
     path: "/v1/organizations/{organization}/flight-work/{item}/step-result",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10168,9 +10116,6 @@ export const operations = {
   pipelinesGetFlight: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}",
-    pathParams: ["organization", "flight"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10179,9 +10124,6 @@ export const operations = {
   pipelinesListFlightArtifacts: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/artifacts",
-    pathParams: ["organization", "flight"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10190,9 +10132,6 @@ export const operations = {
   pipelinesDownloadArtifact: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/artifacts/{artifact}",
-    pathParams: ["organization", "flight", "artifact"],
-    queryParams: [],
-    headerParams: ["Range"],
     answer: "bytes",
     status: 200,
     idempotency: "none",
@@ -10201,9 +10140,6 @@ export const operations = {
   pipelinesListFlightSteps: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/steps",
-    pathParams: ["organization", "flight"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10212,9 +10148,6 @@ export const operations = {
   pipelinesReadStepLog: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/steps/{step}/log",
-    pathParams: ["organization", "flight", "step"],
-    queryParams: ["attempt", "offset", "length", "tail", "wait_ms"],
-    headerParams: ["Range"],
     answer: "bytes",
     status: 200,
     idempotency: "none",
@@ -10223,20 +10156,30 @@ export const operations = {
   pipelinesReadStepLogText: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/steps/{step}/log-text",
-    pathParams: ["organization", "flight", "step"],
-    queryParams: ["attempt", "offset", "length", "tail", "wait_ms"],
-    headerParams: [],
     answer: "json",
     status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listFormerMembers: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/former-members",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  forgetFormerMember: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/former-members/{member}",
+    answer: "none",
+    status: 204,
     idempotency: "none",
     timeoutMs: 15000,
   },
   gitReconcileDisk: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/disk/reconcile",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 202,
     idempotency: "optional",
@@ -10245,9 +10188,6 @@ export const operations = {
   gitGetMirrorPush: {
     method: "PUT",
     path: "/v1/organizations/{organization}/git/mirror-pushes/{item}/held",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10256,9 +10196,6 @@ export const operations = {
   gitFinishMirrorPush: {
     method: "PUT",
     path: "/v1/organizations/{organization}/git/mirror-pushes/{item}/result",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10267,9 +10204,6 @@ export const operations = {
   gitListOrgRefRules: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/ref-rules",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10278,9 +10212,6 @@ export const operations = {
   gitCreateOrgRefRule: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/ref-rules",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10289,9 +10220,6 @@ export const operations = {
   gitGetOrgRefRule: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/ref-rules/{rule}",
-    pathParams: ["organization", "rule"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10300,9 +10228,6 @@ export const operations = {
   gitUpdateOrgRefRule: {
     method: "PUT",
     path: "/v1/organizations/{organization}/git/ref-rules/{rule}",
-    pathParams: ["organization", "rule"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10311,9 +10236,6 @@ export const operations = {
   gitDeleteOrgRefRule: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/git/ref-rules/{rule}",
-    pathParams: ["organization", "rule"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10322,9 +10244,6 @@ export const operations = {
   gitListRepositories: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "prefix"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10333,9 +10252,6 @@ export const operations = {
   gitCreateRepository: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10344,9 +10260,6 @@ export const operations = {
   gitGetRepository: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}",
-    pathParams: ["organization", "repository"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10355,9 +10268,6 @@ export const operations = {
   gitDeleteRepository: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/git/repositories/{repository}",
-    pathParams: ["organization", "repository"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10366,9 +10276,6 @@ export const operations = {
   gitUpdateRepository: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/git/repositories/{repository}",
-    pathParams: ["organization", "repository"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10377,9 +10284,6 @@ export const operations = {
   gitGetBlame: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/blame",
-    pathParams: ["organization", "repository"],
-    queryParams: ["ref", "path", "from", "to"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10388,9 +10292,6 @@ export const operations = {
   gitGetBlob: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/blob",
-    pathParams: ["organization", "repository"],
-    queryParams: ["ref", "path"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10399,9 +10300,6 @@ export const operations = {
   gitListCommits: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/commits",
-    pathParams: ["organization", "repository"],
-    queryParams: ["ref", "path", "cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10410,9 +10308,6 @@ export const operations = {
   gitGetCommit: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/commits/{commit}",
-    pathParams: ["organization", "repository", "commit"],
-    queryParams: ["path"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10421,9 +10316,6 @@ export const operations = {
   gitCompare: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/compare",
-    pathParams: ["organization", "repository"],
-    queryParams: ["base", "head", "path"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10432,9 +10324,6 @@ export const operations = {
   gitListMirrors: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors",
-    pathParams: ["organization", "repository"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10443,9 +10332,6 @@ export const operations = {
   gitCreateMirror: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors",
-    pathParams: ["organization", "repository"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10454,9 +10340,6 @@ export const operations = {
   gitGetMirror: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
-    pathParams: ["organization", "repository", "mirror"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10465,9 +10348,6 @@ export const operations = {
   gitDeleteMirror: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
-    pathParams: ["organization", "repository", "mirror"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10476,9 +10356,6 @@ export const operations = {
   gitUpdateMirror: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}",
-    pathParams: ["organization", "repository", "mirror"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10487,9 +10364,6 @@ export const operations = {
   gitSyncMirror: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync",
-    pathParams: ["organization", "repository", "mirror"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10498,9 +10372,6 @@ export const operations = {
   gitListPullRequests: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls",
-    pathParams: ["organization", "repository"],
-    queryParams: ["cursor", "limit", "sort", "state", "author", "source_branch", "target_branch"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10509,9 +10380,6 @@ export const operations = {
   gitOpenPullRequest: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls",
-    pathParams: ["organization", "repository"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10520,9 +10388,6 @@ export const operations = {
   gitGetPullRequest: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}",
-    pathParams: ["organization", "repository", "number"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10531,9 +10396,6 @@ export const operations = {
   gitUpdatePullRequest: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}",
-    pathParams: ["organization", "repository", "number"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10542,9 +10404,6 @@ export const operations = {
   gitClosePullRequest: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/close",
-    pathParams: ["organization", "repository", "number"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10553,9 +10412,6 @@ export const operations = {
   gitComparePullRevisions: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/compare",
-    pathParams: ["organization", "repository", "number"],
-    queryParams: ["from", "to", "path"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10564,9 +10420,6 @@ export const operations = {
   gitGetPullDiff: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/diff",
-    pathParams: ["organization", "repository", "number"],
-    queryParams: ["path"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10575,9 +10428,6 @@ export const operations = {
   gitGetPullFiles: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/files",
-    pathParams: ["organization", "repository", "number"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10586,9 +10436,6 @@ export const operations = {
   gitReopenPullRequest: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reopen",
-    pathParams: ["organization", "repository", "number"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10597,9 +10444,6 @@ export const operations = {
   gitListPullRevisions: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/revisions",
-    pathParams: ["organization", "repository", "number"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10608,9 +10452,6 @@ export const operations = {
   gitGetRawFile: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/raw",
-    pathParams: ["organization", "repository"],
-    queryParams: ["ref", "path"],
-    headerParams: [],
     answer: "bytes",
     status: 200,
     idempotency: "none",
@@ -10619,9 +10460,6 @@ export const operations = {
   gitGetRefProtection: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-protection",
-    pathParams: ["organization", "repository"],
-    queryParams: ["ref"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10630,9 +10468,6 @@ export const operations = {
   gitListRefRules: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-rules",
-    pathParams: ["organization", "repository"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10641,9 +10476,6 @@ export const operations = {
   gitCreateRefRule: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-rules",
-    pathParams: ["organization", "repository"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10652,9 +10484,6 @@ export const operations = {
   gitGetRefRule: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-rules/{rule}",
-    pathParams: ["organization", "repository", "rule"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10663,9 +10492,6 @@ export const operations = {
   gitUpdateRefRule: {
     method: "PUT",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-rules/{rule}",
-    pathParams: ["organization", "repository", "rule"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10674,9 +10500,6 @@ export const operations = {
   gitDeleteRefRule: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/ref-rules/{rule}",
-    pathParams: ["organization", "repository", "rule"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10685,9 +10508,6 @@ export const operations = {
   gitListRefs: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/refs",
-    pathParams: ["organization", "repository"],
-    queryParams: ["kind", "q", "base", "cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10696,9 +10516,6 @@ export const operations = {
   gitReleaseOldName: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/release-old-name",
-    pathParams: ["organization", "repository"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10707,9 +10524,6 @@ export const operations = {
   gitListTree: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/tree",
-    pathParams: ["organization", "repository"],
-    queryParams: ["ref", "path", "last_commits"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10718,9 +10532,6 @@ export const operations = {
   gitSetRepositoryVisibility: {
     method: "PUT",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/visibility",
-    pathParams: ["organization", "repository"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10729,9 +10540,6 @@ export const operations = {
   gitListServers: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/servers",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10740,9 +10548,6 @@ export const operations = {
   gitRegisterServer: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/servers",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10751,9 +10556,6 @@ export const operations = {
   gitListTrash: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/trash",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10762,9 +10564,6 @@ export const operations = {
   gitPurgeRepository: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/trash/{repository_id}/purge",
-    pathParams: ["organization", "repository_id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "none",
     status: 204,
     idempotency: "optional",
@@ -10773,9 +10572,6 @@ export const operations = {
   gitRestoreRepository: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/trash/{repository_id}/restore",
-    pathParams: ["organization", "repository_id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10784,9 +10580,6 @@ export const operations = {
   listIdentityConnections: {
     method: "GET",
     path: "/v1/organizations/{organization}/identity-connections",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10795,9 +10588,6 @@ export const operations = {
   addIdentityConnection: {
     method: "POST",
     path: "/v1/organizations/{organization}/identity-connections",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10806,9 +10596,6 @@ export const operations = {
   removeIdentityConnection: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/identity-connections/{connection}",
-    pathParams: ["organization", "connection"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -10817,9 +10604,6 @@ export const operations = {
   replaceIdentityConnectionCredentials: {
     method: "PUT",
     path: "/v1/organizations/{organization}/identity-connections/{connection}/credentials",
-    pathParams: ["organization", "connection"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -10828,9 +10612,6 @@ export const operations = {
   turnOffIdentityConnection: {
     method: "PUT",
     path: "/v1/organizations/{organization}/identity-connections/{connection}/turn-off",
-    pathParams: ["organization", "connection"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -10839,9 +10620,6 @@ export const operations = {
   turnOnIdentityConnection: {
     method: "PUT",
     path: "/v1/organizations/{organization}/identity-connections/{connection}/turn-on",
-    pathParams: ["organization", "connection"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10850,9 +10628,6 @@ export const operations = {
   inventoryListFieldDefinitions: {
     method: "GET",
     path: "/v1/organizations/{organization}/inventory/field-definitions",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "level", "state"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10861,9 +10636,6 @@ export const operations = {
   inventoryDefineFieldDefinition: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/field-definitions",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10872,9 +10644,6 @@ export const operations = {
   inventoryRetireFieldDefinition: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/field-definitions/{level}/{key}/retire",
-    pathParams: ["organization", "level", "key"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10883,9 +10652,6 @@ export const operations = {
   inventoryListIdentifierSchemes: {
     method: "GET",
     path: "/v1/organizations/{organization}/inventory/identifier-schemes",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "state"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10894,9 +10660,6 @@ export const operations = {
   inventoryDefineIdentifierScheme: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/identifier-schemes",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10905,9 +10668,6 @@ export const operations = {
   inventoryRetireIdentifierScheme: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/identifier-schemes/{scheme}/retire",
-    pathParams: ["organization", "scheme"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10916,9 +10676,6 @@ export const operations = {
   inventoryGetLevelNames: {
     method: "GET",
     path: "/v1/organizations/{organization}/inventory/level-names",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10927,9 +10684,6 @@ export const operations = {
   inventorySetLevelNames: {
     method: "PUT",
     path: "/v1/organizations/{organization}/inventory/level-names",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10938,9 +10692,6 @@ export const operations = {
   inventoryListProducts: {
     method: "GET",
     path: "/v1/organizations/{organization}/inventory/products",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "state"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10949,9 +10700,6 @@ export const operations = {
   inventoryCreateProduct: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/products",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -10960,9 +10708,6 @@ export const operations = {
   inventoryGetProduct: {
     method: "GET",
     path: "/v1/organizations/{organization}/inventory/products/{product}",
-    pathParams: ["organization", "product"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10971,9 +10716,6 @@ export const operations = {
   inventoryUpdateProduct: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/inventory/products/{product}",
-    pathParams: ["organization", "product"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10982,9 +10724,6 @@ export const operations = {
   inventoryArchiveProduct: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/products/{product}/archive",
-    pathParams: ["organization", "product"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -10993,9 +10732,6 @@ export const operations = {
   inventoryClearProductOwner: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/products/{product}/owner/clear",
-    pathParams: ["organization", "product"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11004,9 +10740,6 @@ export const operations = {
   inventoryTakeProductOwnership: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/products/{product}/owner/take",
-    pathParams: ["organization", "product"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11015,9 +10748,6 @@ export const operations = {
   inventoryUnarchiveProduct: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/products/{product}/unarchive",
-    pathParams: ["organization", "product"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11026,22 +10756,6 @@ export const operations = {
   inventoryListProjects: {
     method: "GET",
     path: "/v1/organizations/{organization}/inventory/projects",
-    pathParams: ["organization"],
-    queryParams: [
-      "cursor",
-      "limit",
-      "sort",
-      "q",
-      "product",
-      "owner",
-      "mine",
-      "tag",
-      "starred",
-      "state",
-      "identifier",
-      "field",
-    ],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11050,9 +10764,6 @@ export const operations = {
   inventoryGetProject: {
     method: "GET",
     path: "/v1/organizations/{organization}/inventory/projects/{project}",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11061,9 +10772,6 @@ export const operations = {
   inventoryUpdateProject: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/inventory/projects/{project}",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11072,9 +10780,6 @@ export const operations = {
   inventoryClearProjectOwner: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/projects/{project}/owner/clear",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11083,9 +10788,6 @@ export const operations = {
   inventoryTakeProjectOwnership: {
     method: "POST",
     path: "/v1/organizations/{organization}/inventory/projects/{project}/owner/take",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11094,9 +10796,6 @@ export const operations = {
   inventoryStarProject: {
     method: "PUT",
     path: "/v1/organizations/{organization}/inventory/projects/{project}/star",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11105,20 +10804,62 @@ export const operations = {
   inventoryUnstarProject: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/inventory/projects/{project}/star",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "json",
     status: 200,
     idempotency: "none",
     timeoutMs: 15000,
   },
+  listInvitations: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/invitations",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inviteMember: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/invitations",
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  withdrawInvitation: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/invitations/{invitation}",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  reissueInvitation: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/invitations/{invitation}/reissue",
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   listMembers: {
     method: "GET",
     path: "/v1/organizations/{organization}/members",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  removeMember: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/members/{member}",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listMadeByMember: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/members/{member}/made",
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11127,9 +10868,6 @@ export const operations = {
   changeMemberRole: {
     method: "PUT",
     path: "/v1/organizations/{organization}/members/{member}/role",
-    pathParams: ["organization", "member"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -11138,9 +10876,6 @@ export const operations = {
   pipelinesListPipelines: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11149,9 +10884,6 @@ export const operations = {
   pipelinesCreatePipeline: {
     method: "POST",
     path: "/v1/organizations/{organization}/pipelines",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11160,9 +10892,6 @@ export const operations = {
   pipelinesListTrash: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/trash",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11171,9 +10900,6 @@ export const operations = {
   pipelinesPurgePipeline: {
     method: "POST",
     path: "/v1/organizations/{organization}/pipelines/trash/{pipeline_id}/purge",
-    pathParams: ["organization", "pipeline_id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "none",
     status: 204,
     idempotency: "optional",
@@ -11182,9 +10908,6 @@ export const operations = {
   pipelinesRestorePipeline: {
     method: "POST",
     path: "/v1/organizations/{organization}/pipelines/trash/{pipeline_id}/restore",
-    pathParams: ["organization", "pipeline_id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11193,9 +10916,6 @@ export const operations = {
   pipelinesValidateDefinition: {
     method: "POST",
     path: "/v1/organizations/{organization}/pipelines/validate",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11204,9 +10924,6 @@ export const operations = {
   pipelinesGetPipeline: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}",
-    pathParams: ["organization", "pipeline"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11215,9 +10932,6 @@ export const operations = {
   pipelinesTrashPipeline: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}",
-    pathParams: ["organization", "pipeline"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11226,9 +10940,6 @@ export const operations = {
   pipelinesUpdatePipeline: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}",
-    pathParams: ["organization", "pipeline"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11237,9 +10948,6 @@ export const operations = {
   pipelinesArchivePipeline: {
     method: "POST",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/archive",
-    pathParams: ["organization", "pipeline"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11248,9 +10956,6 @@ export const operations = {
   pipelinesSetCredential: {
     method: "PUT",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/credential",
-    pathParams: ["organization", "pipeline"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11259,9 +10964,6 @@ export const operations = {
   pipelinesListFlights: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights",
-    pathParams: ["organization", "pipeline"],
-    queryParams: ["cursor", "limit", "sort", "include_skipped"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11270,9 +10972,6 @@ export const operations = {
   pipelinesStartFlight: {
     method: "POST",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights",
-    pathParams: ["organization", "pipeline"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "required",
@@ -11281,9 +10980,6 @@ export const operations = {
   pipelinesGetFlightByNumber: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/flights/by-number/{number}",
-    pathParams: ["organization", "pipeline", "number"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11292,9 +10988,6 @@ export const operations = {
   pipelinesSetSecretRefs: {
     method: "PUT",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/secret-refs",
-    pathParams: ["organization", "pipeline"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11303,9 +10996,6 @@ export const operations = {
   pipelinesUnarchivePipeline: {
     method: "POST",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/unarchive",
-    pathParams: ["organization", "pipeline"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11314,9 +11004,6 @@ export const operations = {
   resolveProjectPath: {
     method: "GET",
     path: "/v1/organizations/{organization}/project-path",
-    pathParams: ["organization"],
-    queryParams: ["path"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11325,9 +11012,6 @@ export const operations = {
   getProjectSettings: {
     method: "GET",
     path: "/v1/organizations/{organization}/project-settings",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11336,9 +11020,6 @@ export const operations = {
   updateProjectSettings: {
     method: "PUT",
     path: "/v1/organizations/{organization}/project-settings",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11347,9 +11028,6 @@ export const operations = {
   listProjects: {
     method: "GET",
     path: "/v1/organizations/{organization}/projects",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "parent", "prefix"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11358,9 +11036,6 @@ export const operations = {
   createProject: {
     method: "POST",
     path: "/v1/organizations/{organization}/projects",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11369,9 +11044,6 @@ export const operations = {
   getProject: {
     method: "GET",
     path: "/v1/organizations/{organization}/projects/{project}",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11380,9 +11052,6 @@ export const operations = {
   deleteProject: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/projects/{project}",
-    pathParams: ["organization", "project"],
-    queryParams: ["recursive"],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -11391,9 +11060,6 @@ export const operations = {
   updateProject: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/projects/{project}",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11402,9 +11068,6 @@ export const operations = {
   listProjectResources: {
     method: "GET",
     path: "/v1/organizations/{organization}/projects/{project}/resources",
-    pathParams: ["organization", "project"],
-    queryParams: ["cursor", "limit", "sort", "kind"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11413,9 +11076,6 @@ export const operations = {
   moveProjectResource: {
     method: "POST",
     path: "/v1/organizations/{organization}/projects/{project}/resources/{resource}/move",
-    pathParams: ["organization", "project", "resource"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11424,9 +11084,6 @@ export const operations = {
   voidRoleJoinCode: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/role-join-codes/{code}",
-    pathParams: ["organization", "code"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -11435,9 +11092,6 @@ export const operations = {
   getRoleReplica: {
     method: "GET",
     path: "/v1/organizations/{organization}/role-replicas/{replica}",
-    pathParams: ["organization", "replica"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11446,9 +11100,6 @@ export const operations = {
   confirmRoleReplica: {
     method: "POST",
     path: "/v1/organizations/{organization}/role-replicas/{replica}/confirm",
-    pathParams: ["organization", "replica"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11457,9 +11108,6 @@ export const operations = {
   rejectRoleReplica: {
     method: "POST",
     path: "/v1/organizations/{organization}/role-replicas/{replica}/reject",
-    pathParams: ["organization", "replica"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11468,9 +11116,6 @@ export const operations = {
   revokeRoleReplica: {
     method: "POST",
     path: "/v1/organizations/{organization}/role-replicas/{replica}/revoke",
-    pathParams: ["organization", "replica"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11479,9 +11124,6 @@ export const operations = {
   listRoleServers: {
     method: "GET",
     path: "/v1/organizations/{organization}/role-servers",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11490,9 +11132,6 @@ export const operations = {
   createRoleServer: {
     method: "POST",
     path: "/v1/organizations/{organization}/role-servers",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11501,9 +11140,6 @@ export const operations = {
   getRoleServer: {
     method: "GET",
     path: "/v1/organizations/{organization}/role-servers/{server}",
-    pathParams: ["organization", "server"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11512,9 +11148,6 @@ export const operations = {
   issueRoleJoinCode: {
     method: "POST",
     path: "/v1/organizations/{organization}/role-servers/{server}/join-codes",
-    pathParams: ["organization", "server"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11523,9 +11156,6 @@ export const operations = {
   rejectPendingRoleReplicas: {
     method: "POST",
     path: "/v1/organizations/{organization}/role-servers/{server}/reject-pending",
-    pathParams: ["organization", "server"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11534,9 +11164,6 @@ export const operations = {
   listRoleReplicas: {
     method: "GET",
     path: "/v1/organizations/{organization}/role-servers/{server}/replicas",
-    pathParams: ["organization", "server"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11545,9 +11172,6 @@ export const operations = {
   revokeRoleServer: {
     method: "POST",
     path: "/v1/organizations/{organization}/role-servers/{server}/revoke",
-    pathParams: ["organization", "server"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11556,9 +11180,6 @@ export const operations = {
   pipelinesListSecretGrants: {
     method: "GET",
     path: "/v1/organizations/{organization}/secret-grants",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11567,9 +11188,6 @@ export const operations = {
   pipelinesCreateSecretGrant: {
     method: "POST",
     path: "/v1/organizations/{organization}/secret-grants",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11578,9 +11196,6 @@ export const operations = {
   pipelinesRevokeSecretGrant: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/secret-grants/{grant_id}",
-    pathParams: ["organization", "grant_id"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "none",
     status: 204,
     idempotency: "optional",
@@ -11589,9 +11204,6 @@ export const operations = {
   listServiceAccounts: {
     method: "GET",
     path: "/v1/organizations/{organization}/service-accounts",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11600,9 +11212,6 @@ export const operations = {
   createServiceAccount: {
     method: "POST",
     path: "/v1/organizations/{organization}/service-accounts",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11611,9 +11220,6 @@ export const operations = {
   disableServiceAccount: {
     method: "POST",
     path: "/v1/organizations/{organization}/service-accounts/{account}/disable",
-    pathParams: ["organization", "account"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "none",
     status: 204,
     idempotency: "optional",
@@ -11622,9 +11228,6 @@ export const operations = {
   listServiceAccountTokens: {
     method: "GET",
     path: "/v1/organizations/{organization}/service-accounts/{account}/tokens",
-    pathParams: ["organization", "account"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11633,9 +11236,6 @@ export const operations = {
   createServiceAccountToken: {
     method: "POST",
     path: "/v1/organizations/{organization}/service-accounts/{account}/tokens",
-    pathParams: ["organization", "account"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11644,9 +11244,6 @@ export const operations = {
   revokeServiceAccountToken: {
     method: "POST",
     path: "/v1/organizations/{organization}/service-accounts/{account}/tokens/{token}/revoke",
-    pathParams: ["organization", "account", "token"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "none",
     status: 204,
     idempotency: "optional",
@@ -11655,9 +11252,6 @@ export const operations = {
   claimStationItems: {
     method: "GET",
     path: "/v1/organizations/{organization}/station-claims",
-    pathParams: ["organization"],
-    queryParams: ["limit", "wait"],
-    headerParams: [],
     answer: "stream",
     status: 200,
     idempotency: "none",
@@ -11666,9 +11260,6 @@ export const operations = {
   pingQueueStationEcho: {
     method: "POST",
     path: "/v1/organizations/{organization}/station-echoes",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11677,9 +11268,6 @@ export const operations = {
   pingCancelStationEcho: {
     method: "POST",
     path: "/v1/organizations/{organization}/station-echoes/{item}/cancel",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11688,9 +11276,6 @@ export const operations = {
   pingGetStationEcho: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-echoes/{item}/held",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11699,9 +11284,6 @@ export const operations = {
   pingFinishStationEcho: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-echoes/{item}/result",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11710,9 +11292,6 @@ export const operations = {
   releaseStationItem: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/station-items/{item}/claim",
-    pathParams: ["organization", "item"],
-    queryParams: ["fence"],
-    headerParams: [],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -11721,9 +11300,6 @@ export const operations = {
   renewStationItem: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-items/{item}/lease",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11732,9 +11308,6 @@ export const operations = {
   commitStationObject: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-items/{item}/objects/{name}/commit",
-    pathParams: ["organization", "item", "name"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11743,9 +11316,6 @@ export const operations = {
   appendStationObject: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-items/{item}/objects/{name}/parts",
-    pathParams: ["organization", "item", "name"],
-    queryParams: ["fence", "offset"],
-    headerParams: ["X-Content-SHA256"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11754,9 +11324,6 @@ export const operations = {
   uploadStationObjectPart: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-items/{item}/objects/{name}/parts/{part}",
-    pathParams: ["organization", "item", "name", "part"],
-    queryParams: ["fence"],
-    headerParams: ["X-Content-SHA256"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11765,9 +11332,6 @@ export const operations = {
   startStationObject: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-items/{item}/objects/{name}/start",
-    pathParams: ["organization", "item", "name"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11776,9 +11340,6 @@ export const operations = {
   finishStationItem: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-items/{item}/result",
-    pathParams: ["organization", "item"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11787,9 +11348,6 @@ export const operations = {
   rotateStationKey: {
     method: "PUT",
     path: "/v1/organizations/{organization}/station-key",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["Authorization", "Station-Key-Proof"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11798,9 +11356,6 @@ export const operations = {
   listStationPools: {
     method: "GET",
     path: "/v1/organizations/{organization}/station-pools",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11809,9 +11364,6 @@ export const operations = {
   createStationPool: {
     method: "POST",
     path: "/v1/organizations/{organization}/station-pools",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11820,9 +11372,6 @@ export const operations = {
   issueStationJoinCode: {
     method: "POST",
     path: "/v1/organizations/{organization}/station-pools/{pool}/join-codes",
-    pathParams: ["organization", "pool"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11831,9 +11380,6 @@ export const operations = {
   listStations: {
     method: "GET",
     path: "/v1/organizations/{organization}/station-pools/{pool}/stations",
-    pathParams: ["organization", "pool"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11842,9 +11388,6 @@ export const operations = {
   revokeStation: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/stations/{station}",
-    pathParams: ["organization", "station"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -11853,9 +11396,6 @@ export const operations = {
   togglesEvaluate: {
     method: "POST",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/environments/{environment}/evaluate",
-    pathParams: ["organization", "project", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11864,9 +11404,6 @@ export const operations = {
   togglesListProjectToggles: {
     method: "GET",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles",
-    pathParams: ["organization", "project"],
-    queryParams: ["cursor", "limit", "sort", "archived"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11875,9 +11412,6 @@ export const operations = {
   togglesCreateToggle: {
     method: "POST",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles",
-    pathParams: ["organization", "project"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11886,9 +11420,6 @@ export const operations = {
   togglesGetToggle: {
     method: "GET",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}",
-    pathParams: ["organization", "project", "toggle"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11897,9 +11428,6 @@ export const operations = {
   togglesRemoveToggle: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}",
-    pathParams: ["organization", "project", "toggle"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -11908,9 +11436,6 @@ export const operations = {
   togglesUpdateToggle: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}",
-    pathParams: ["organization", "project", "toggle"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11919,9 +11444,6 @@ export const operations = {
   togglesArchiveToggle: {
     method: "POST",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}/archive",
-    pathParams: ["organization", "project", "toggle"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11930,9 +11452,6 @@ export const operations = {
   togglesGetState: {
     method: "GET",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}/environments/{environment}",
-    pathParams: ["organization", "project", "toggle", "environment"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11941,9 +11460,6 @@ export const operations = {
   togglesSetState: {
     method: "PUT",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}/environments/{environment}",
-    pathParams: ["organization", "project", "toggle", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11952,9 +11468,6 @@ export const operations = {
   togglesSetProtectedState: {
     method: "PUT",
     path: "/v1/organizations/{organization}/toggles/projects/{project}/toggles/{toggle}/environments/{environment}/protected",
-    pathParams: ["organization", "project", "toggle", "environment"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -11963,9 +11476,6 @@ export const operations = {
   togglesListToggles: {
     method: "GET",
     path: "/v1/organizations/{organization}/toggles/toggles",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort", "archived"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11974,9 +11484,6 @@ export const operations = {
   listMyTokens: {
     method: "GET",
     path: "/v1/organizations/{organization}/tokens",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -11985,9 +11492,6 @@ export const operations = {
   createPersonalToken: {
     method: "POST",
     path: "/v1/organizations/{organization}/tokens",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -11996,9 +11500,6 @@ export const operations = {
   revokeMyToken: {
     method: "POST",
     path: "/v1/organizations/{organization}/tokens/{token}/revoke",
-    pathParams: ["organization", "token"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "none",
     status: 204,
     idempotency: "optional",
@@ -12007,9 +11508,6 @@ export const operations = {
   vaultListEntries: {
     method: "GET",
     path: "/v1/organizations/{organization}/vault/entries",
-    pathParams: ["organization"],
-    queryParams: ["cursor", "limit", "sort"],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -12018,9 +11516,6 @@ export const operations = {
   vaultCreateEntry: {
     method: "POST",
     path: "/v1/organizations/{organization}/vault/entries",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 201,
     idempotency: "optional",
@@ -12029,9 +11524,6 @@ export const operations = {
   vaultGetEntry: {
     method: "GET",
     path: "/v1/organizations/{organization}/vault/entries/{entry}",
-    pathParams: ["organization", "entry"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -12040,9 +11532,6 @@ export const operations = {
   vaultRemoveEntry: {
     method: "DELETE",
     path: "/v1/organizations/{organization}/vault/entries/{entry}",
-    pathParams: ["organization", "entry"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF"],
     answer: "none",
     status: 204,
     idempotency: "none",
@@ -12051,9 +11540,6 @@ export const operations = {
   vaultChangeEntry: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/vault/entries/{entry}",
-    pathParams: ["organization", "entry"],
-    queryParams: [],
-    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",
@@ -12062,9 +11548,6 @@ export const operations = {
   watch: {
     method: "GET",
     path: "/v1/organizations/{organization}/watch",
-    pathParams: ["organization"],
-    queryParams: ["count"],
-    headerParams: [],
     answer: "stream",
     status: 200,
     idempotency: "none",
@@ -12073,9 +11556,6 @@ export const operations = {
   whoami: {
     method: "GET",
     path: "/v1/organizations/{organization}/whoami",
-    pathParams: ["organization"],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -12084,9 +11564,6 @@ export const operations = {
   ping: {
     method: "GET",
     path: "/v1/ping",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -12095,9 +11572,6 @@ export const operations = {
   getReadiness: {
     method: "GET",
     path: "/v1/ready",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -12106,9 +11580,6 @@ export const operations = {
   joinRole: {
     method: "POST",
     path: "/v1/role-servers/join",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -12117,9 +11588,6 @@ export const operations = {
   rotateRoleKey: {
     method: "PUT",
     path: "/v1/role/key",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["Authorization", "Role-Key-Proof"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -12128,9 +11596,6 @@ export const operations = {
   getRoleSelf: {
     method: "GET",
     path: "/v1/role/self",
-    pathParams: [],
-    queryParams: [],
-    headerParams: ["Authorization"],
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -12139,9 +11604,6 @@ export const operations = {
   joinStation: {
     method: "POST",
     path: "/v1/stations/join",
-    pathParams: [],
-    queryParams: [],
-    headerParams: [],
     answer: "json",
     status: 200,
     idempotency: "none",

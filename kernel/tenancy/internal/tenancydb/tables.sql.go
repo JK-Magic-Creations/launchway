@@ -9,6 +9,65 @@ import (
 	"context"
 )
 
+const listForeignKeys = `-- name: ListForeignKeys :many
+SELECT
+    cn.nspname::text AS child_schema,
+    c.relname::text AS child_table,
+    pn.nspname::text AS parent_schema,
+    p.relname::text AS parent_table,
+    k.conname::text AS name,
+    k.confdeltype::text AS on_delete,
+    -- Checked at the end of its transaction unless the transaction asks otherwise.
+    k.condeferred::boolean AS is_deferred
+FROM pg_catalog.pg_constraint k
+JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
+JOIN pg_catalog.pg_namespace cn ON cn.oid = c.relnamespace
+JOIN pg_catalog.pg_class p ON p.oid = k.confrelid
+JOIN pg_catalog.pg_namespace pn ON pn.oid = p.relnamespace
+WHERE k.contype = 'f' AND k.conparentid = 0
+ORDER BY cn.nspname, c.relname, k.conname
+`
+
+type ListForeignKeysRow struct {
+	ChildSchema  string
+	ChildTable   string
+	ParentSchema string
+	ParentTable  string
+	Name         string
+	OnDelete     string
+	IsDeferred   bool
+}
+
+// Every foreign key outside the system schemas, between the tables as ListTables names them (the copies a partitioned table gives its
+// partitions are left out). The sweep orders its deletions by them: the rows that refer go before the rows referred to.
+func (q *Queries) ListForeignKeys(ctx context.Context) ([]ListForeignKeysRow, error) {
+	rows, err := q.db.Query(ctx, listForeignKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListForeignKeysRow{}
+	for rows.Next() {
+		var i ListForeignKeysRow
+		if err := rows.Scan(
+			&i.ChildSchema,
+			&i.ChildTable,
+			&i.ParentSchema,
+			&i.ParentTable,
+			&i.Name,
+			&i.OnDelete,
+			&i.IsDeferred,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTables = `-- name: ListTables :many
 SELECT
     n.nspname::text AS schema_name,

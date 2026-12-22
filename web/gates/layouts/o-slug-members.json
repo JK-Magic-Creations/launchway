@@ -16,7 +16,7 @@
       {
         "id": "main:Members",
         "kind": "main",
-        "box": [248, 60, 1192, 840],
+        "box": [248, 60, 1192, 1028],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:Members",
         "kind": "page",
-        "box": [284, 84, 1120, 460],
+        "box": [284, 84, 1120, 940],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -38,7 +38,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 216, 1120, 328],
+        "box": [284, 216, 1120, 808],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -76,7 +76,7 @@
       {
         "id": "main:Members",
         "kind": "main",
-        "box": [0, 60, 392, 784],
+        "box": [0, 60, 392, 1260],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -87,7 +87,7 @@
       {
         "id": "page:Members",
         "kind": "page",
-        "box": [16, 76, 360, 552],
+        "box": [16, 76, 360, 1228],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -98,7 +98,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 208, 360, 420],
+        "box": [16, 208, 360, 1096],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -109,7 +109,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 208, 360, 420],
+        "box": [16, 208, 360, 448],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -136,7 +136,7 @@
       {
         "id": "main:Members",
         "kind": "main",
-        "box": [248, 60, 1192, 840],
+        "box": [248, 60, 1192, 1028],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -147,7 +147,7 @@
       {
         "id": "page:Members",
         "kind": "page",
-        "box": [284, 84, 1120, 460],
+        "box": [284, 84, 1120, 940],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -158,7 +158,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 216, 1120, 328],
+        "box": [284, 216, 1120, 808],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -196,7 +196,7 @@
       {
         "id": "main:Members",
         "kind": "main",
-        "box": [0, 60, 392, 784],
+        "box": [0, 60, 392, 1260],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -207,7 +207,7 @@
       {
         "id": "page:Members",
         "kind": "page",
-        "box": [16, 76, 360, 552],
+        "box": [16, 76, 360, 1228],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -218,7 +218,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 208, 360, 420],
+        "box": [16, 208, 360, 1096],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -229,7 +229,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 208, 360, 420],
+        "box": [16, 208, 360, 448],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,

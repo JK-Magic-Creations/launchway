@@ -53,6 +53,8 @@ type sshWorld struct {
 	hostKey ssh.PublicKey
 	denied  *atomic.Bool
 	binary  string
+	// overHTTP is the address of the Git transport over HTTP.
+	overHTTP string
 	// sshBinary is the OpenSSH client.
 	sshBinary string
 }
@@ -88,16 +90,22 @@ func startSSHWorld(t *testing.T) *sshWorld {
 // startSSHWorldWith is startSSHWorld with the Authorizer given: nil is the identity part's own.
 func startSSHWorldWith(t *testing.T, denied *atomic.Bool, authorizer api.Authorizer) *sshWorld {
 	t.Helper()
+	return startSSHWorldRunning(t, denied, authorizer, gitRunner{clk: gitDoorClock{}})
+}
+
+// startSSHWorldRunning is startSSHWorldWith with what runs Git for the server.
+func startSSHWorldRunning(t *testing.T, denied *atomic.Bool, authorizer api.Authorizer, runner role.Runner) *sshWorld {
+	t.Helper()
 	w := &sshWorld{t: t, cookies: map[string]string{}, denied: denied, binary: testlib.NeedTool(t, "git")}
 	w.sshBinary = testlib.NeedTool(t, "ssh")
 	w.home = t.TempDir()
 	hostFile := filepath.Join(w.home, "host_key")
-	w.address = freeAddress(t)
+	w.address, w.overHTTP = freeAddress(t), freeAddress(t)
 	ctx, stop := context.WithCancel(t.Context())
 	s := newSetup(t)
-	s.args = append(s.args, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", w.binary,
+	s.args = append(s.args, "-git-listen", w.overHTTP, "-git-root", privateRoot(t), "-git-binary", w.binary,
 		"-git-ssh-listen", w.address, "-git-ssh-host-key-file", hostFile, "-git-ssh-generate-host-key")
-	w.r = launchLogging(ctx, t, s, wiring{clock: gitDoorClock{}, gitRunner: gitRunner{clk: gitDoorClock{}}, authorizer: authorizer}, stop, testLog{t})
+	w.r = launchLogging(ctx, t, s, wiring{clock: gitDoorClock{}, gitRunner: runner, authorizer: authorizer}, stop, testLog{t})
 	t.Cleanup(func() {
 		w.r.stop()
 		<-w.r.done

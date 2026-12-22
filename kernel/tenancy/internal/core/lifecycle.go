@@ -415,6 +415,10 @@ func (c *Cell) BeginDeletion(ctx context.Context, id uuid.UUID) (Organization, e
 
 // BeginDeletionAlso is BeginDeletion with more work in its transaction, after every participant agreed (see Also).
 func (c *Cell) BeginDeletionAlso(ctx context.Context, id uuid.UUID, also Also) (Organization, error) {
+	// A deletion that could not finish never begins: deleting has no way back.
+	if _, err := c.sweptTables(ctx); err != nil {
+		return Organization{}, err
+	}
 	if len(c.participants) > 0 {
 		select {
 		case c.starting <- struct{}{}:

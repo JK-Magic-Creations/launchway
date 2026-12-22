@@ -829,6 +829,45 @@ func (q *Queries) ListExpiredLeasesAt(ctx context.Context, arg ListExpiredLeases
 	return items, nil
 }
 
+const listParkedOfKinds = `-- name: ListParkedOfKinds :many
+SELECT id FROM kernel.jobs
+WHERE org_id = $1 AND state = 'parked' AND topic = ANY($2::text[]) AND starts_with(park_reason, $3::text)
+ORDER BY id LIMIT $4
+`
+
+type ListParkedOfKindsParams struct {
+	OrgID    uuid.UUID
+	Topics   []string
+	Reason   string
+	RowLimit int32
+}
+
+// The jobs of the Organization of one of the kinds given that were parked for a reason that starts with the words given, oldest first.
+func (q *Queries) ListParkedOfKinds(ctx context.Context, arg ListParkedOfKindsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listParkedOfKinds,
+		arg.OrgID,
+		arg.Topics,
+		arg.Reason,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStuck = `-- name: ListStuck :many
 SELECT id, topic, state, attempts, last_error_sealed, park_reason, holds, first_held_at, hold_reason, updated_at FROM kernel.jobs
 WHERE org_id = $1 AND (state IN ('failed', 'parked') OR holds > 0) AND id > $2::uuid

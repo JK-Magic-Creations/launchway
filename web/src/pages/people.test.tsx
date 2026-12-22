@@ -1,5 +1,5 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { memberSession, useOrganizationSlug } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
 import { App } from "../app/App.tsx";
@@ -18,9 +18,12 @@ import {
   member,
   memberMe,
   nobody,
+  openInvitation,
   organization,
 } from "./testing.member.ts";
 import { creation, me, requestOptions } from "./testing.operator.ts";
+
+const people = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90";
 
 type Routes = Readonly<Record<string, Reply | readonly Reply[]>>;
 
@@ -193,9 +196,10 @@ describe("joining an Organization", () => {
     expect(window.location.hash).toBe("");
     expect(window.location.href).not.toContain(invitationText);
     expect(document.documentElement.outerHTML).not.toContain(invitationText);
-    fireEvent.click(screen.getByRole("button", { name: "Accept and register a passkey" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept and register a passkey" }));
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
     expect(window.localStorage.getItem("launchway.last-organization")).toBe("acme");
+    expect(sent[0]?.route).toBe("POST /v1/access/invitations/read");
     expect(sent[0]?.body).toEqual({ invitation: invitationText });
     expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain(invitationText);
   });
@@ -217,7 +221,7 @@ describe("joining an Organization", () => {
     await signedOutPerson(join);
     fakeServer({ ...accept, ...refusal });
     render(<Join />);
-    fireEvent.click(screen.getByRole("button", { name: "Accept and register a passkey" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept and register a passkey" }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(words);
     expect(alert.textContent).not.toMatch(/does not exist|no such|not found/i);
@@ -228,7 +232,7 @@ describe("joining an Organization", () => {
     fakeAuthenticator({ create: refuse("NotAllowedError") });
     fakeServer({ ...accept, "GET /v1/access/member/me": problem(401, "unauthenticated") });
     render(<Join />);
-    fireEvent.click(screen.getByRole("button", { name: "Accept and register a passkey" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Accept and register a passkey" }));
     expect((await screen.findByRole("alert")).textContent).toContain("closed or refused");
     fakeAuthenticator();
     fireEvent.click(screen.getByRole("button", { name: "Accept and register a passkey" }));
@@ -236,9 +240,89 @@ describe("joining an Organization", () => {
   });
 
   it("explains when this browser cannot use passkeys", async () => {
-    await signedOutPerson(join, {}, false);
+    await signedOutPerson(join, accept, false);
     render(<Join />);
-    expect(screen.getByText("This browser cannot use passkeys here")).toBeTruthy();
+    expect(await screen.findByText("This browser cannot use passkeys here")).toBeTruthy();
+  });
+
+  it("says which Organization it is, as what, under which name and until when, before anything is accepted", async () => {
+    await signedOutPerson(join, accept);
+    render(<Join />);
+    const said = (await screen.findByText(/You are invited to be/)).textContent;
+    expect(said).toContain("a Viewer of acme, as Sam Example");
+    expect(said).toContain("until");
+    expect(document.documentElement.outerHTML).not.toContain(invitationText);
+  });
+
+  it("offers no way to accept an invitation the server refuses", async () => {
+    await signedOutPerson(join, { ...accept, "POST /v1/access/invitations/read": problem(401, "unauthenticated") });
+    render(<Join />);
+    expect((await screen.findByRole("alert")).textContent).toContain("This invitation cannot be used");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("reads the invitation again when the server could not answer", async () => {
+    await signedOutPerson(join, {
+      ...accept,
+      "POST /v1/access/invitations/read": [
+        problem(503, "unavailable"),
+        accept["POST /v1/access/invitations/read"] as Reply,
+      ],
+    });
+    render(<Join />);
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("button", { name: "Accept and register a passkey" })).toBeTruthy();
+  });
+
+  it("accepts with a passkey the person has", async () => {
+    await signedOutPerson(join);
+    const sent = fakeServer({
+      ...accept,
+      "POST /v1/access/invitations/passkey/start": { status: 200, body: requestOptions },
+      "POST /v1/access/invitations/passkey/finish": { status: 204 },
+      "GET /v1/access/member/me": { status: 200, body: memberMe },
+    });
+    render(<Join />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use a passkey I have here" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/account"));
+    expect(sent.find((s) => s.route.endsWith("/passkey/start"))?.body).toEqual({ invitation: invitationText });
+  });
+
+  it("says a passkey of a member already is one, and that the invitation is still open", async () => {
+    await signedOutPerson(join);
+    fakeServer({
+      ...accept,
+      "POST /v1/access/invitations/passkey/start": { status: 200, body: requestOptions },
+      "POST /v1/access/invitations/passkey/finish": problem(409, "conflict"),
+    });
+    render(<Join />);
+    fireEvent.click(await screen.findByRole("button", { name: "Use a passkey I have here" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("You are a member already");
+  });
+
+  it("goes to a provider of the Organization to accept, with the invitation in the body only", async () => {
+    const left = vi.spyOn(window.location, "assign").mockImplementation(() => undefined);
+    await signedOutPerson(join);
+    const route = "POST /v1/access/invitations/provider/start";
+    const provider = { connection: people, name: "Example ID" };
+    const sent = fakeServer({
+      ...accept,
+      "POST /v1/access/invitations/read": { status: 200, body: { ...openInvitation, providers: [provider] } },
+      [route]: [
+        problem(401, "unauthenticated"),
+        { status: 200, body: { address: "https://id.example.com/authorize?state=s" } },
+      ],
+    });
+    render(<Join />);
+    fireEvent.click(await screen.findByRole("button", { name: "Continue with Example ID" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("This invitation cannot be used");
+    fireEvent.click(screen.getByRole("button", { name: "Continue with Example ID" }));
+    await waitFor(() => expect(left).toHaveBeenCalledWith("https://id.example.com/authorize?state=s"));
+    expect(sent.find((s) => s.route === route)?.body).toEqual({
+      invitation: invitationText,
+      connection: people,
+      return_to: "/account",
+    });
   });
 });
 
@@ -326,7 +410,6 @@ function asPerson(path: string, routes: Routes = {}) {
   return sent;
 }
 
-const people = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90";
 const orgId2 = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91";
 const members = (items: readonly unknown[], next?: string): Reply => ({
   status: 200,
@@ -586,8 +669,9 @@ describe("replacing a person's session", () => {
     await learn();
     window.history.replaceState(null, "", path);
     fakeAuthenticator();
+    fakeServer(accept);
     render(<Page />);
-    expect(screen.getByText(new RegExp(words))).toBeTruthy();
+    expect(await screen.findByText(new RegExp(words))).toBeTruthy();
   });
 
   it("says nothing of it for a browser with no person's session", async () => {
@@ -629,7 +713,7 @@ describe("the first run's second half", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Create the Organization" }));
     expect(await screen.findByRole("button", { name: "Show the link" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Become its Owner yourself" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Accept it now" })).toBeTruthy();
   });
 
   it("goes to the account on an installation that has an Organization", async () => {

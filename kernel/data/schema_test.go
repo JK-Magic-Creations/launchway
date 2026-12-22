@@ -142,14 +142,11 @@ func TestTheRunBeforeARolloutHoldsRemovingMigrationsBack(t *testing.T) {
 	}
 }
 
-// graphFirst and graphLast are the numbers of the first and last file of the graph's release.
-const graphFirst, graphLast = 75, 78
-
-// The graph's release adds its spans column, its hook marks and its indexes of the last span of an edge and of the nodes of Projects (graphFirst to graphLast). A server of
-// the release before it (everything before graphFirst applied, removing files included) is rolled out as the job before the rollout runs
-// with HoldRemoving: none of them may be held back, or the new build would stop at its start (ErrBehind) until an operator
-// ran the removing job with the older builds stopped, which is downtime.
-func TestTheMigrationsOfTheGraphReleaseAreAllExpandingAndTheRunBeforeARolloutHoldsNoneBack(t *testing.T) {
+// The release of the members and of the graph's spans adds twelve files (0075 to 0086). A server of the release before it (everything
+// before 0075 applied, removing files included) is rolled out as the job before the rollout runs with HoldRemoving: none of them may be
+// held back, or the new build would stop at its start (ErrBehind) until an operator ran the removing job with the older builds stopped,
+// which is downtime.
+func TestTheMigrationsOfTheMembersAndGraphReleaseAreAllExpandingAndTheRunBeforeARolloutHoldsNoneBack(t *testing.T) {
 	files, err := data.Load(data.KernelSource())
 	if err != nil {
 		t.Fatal(err)
@@ -157,14 +154,14 @@ func TestTheMigrationsOfTheGraphReleaseAreAllExpandingAndTheRunBeforeARolloutHol
 	var before, release []data.Migration
 	for _, m := range files {
 		switch {
-		case m.Version < graphFirst:
+		case m.Version <= 74:
 			before = append(before, m)
-		case m.Version <= graphLast:
+		case m.Version <= 86:
 			release = append(release, m)
 		}
 	}
-	if len(release) != graphLast-graphFirst+1 {
-		t.Fatalf("the release is the files %d to %d, got %v", graphFirst, graphLast, names(release))
+	if len(release) != 12 {
+		t.Fatalf("the release is the twelve files 0075 to 0086, got %v", names(release))
 	}
 	for _, m := range release {
 		if m.Removing() {
