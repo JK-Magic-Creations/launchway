@@ -204,6 +204,9 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
   );
 }
 
+/** tryWords says which try of a step kept something, when it was not the first. */
+const tryWords = (attempt: number) => (attempt > 1 ? `, try ${attempt}` : "");
+
 function Artifacts(props: {
   readonly source: PipelineSource;
   readonly slug: string;
@@ -262,7 +265,8 @@ function Kept({
                         <Name>{a.name}</Name>
                       </span>
                       <span className="list-detail">
-                        <Name>{a.step}</Name>, {a.files} {a.files === 1 ? "file" : "files"}, {sizeWords(a.bytes)}
+                        <Name>{a.step}</Name>
+                        {tryWords(a.attempt)}, {a.files} {a.files === 1 ? "file" : "files"}, {sizeWords(a.bytes)}
                       </span>
                     </span>
                     <span className="list-end">

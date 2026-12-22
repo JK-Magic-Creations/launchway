@@ -309,4 +309,6 @@ type PipelinesStepAttempt struct {
 	DueAt *time.Time
 	// class=operational; note=when the attempt failed for good with leave of the definition, so that the Flight goes on without it
 	FailureAllowedAt *time.Time
+	// class=operational; note=what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight)
+	AfterFailure *string
 }

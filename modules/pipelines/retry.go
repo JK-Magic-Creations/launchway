@@ -48,7 +48,17 @@ type verdict struct {
 	again   bool
 	pause   time.Duration
 	allowed bool
+	// after is what the attempt says followed it (the After constants); empty for one of a Flight that is being canceled.
+	after string
 }
+
+// What followed a failed attempt, as its row keeps it.
+const (
+	AfterAgain    = "again"     // another attempt
+	AfterUsedUp   = "used_up"   // nothing: it was the last the definition allows
+	AfterNotAsked = "not_asked" // nothing: the definition does not repeat this cause
+	AfterDeadline = "deadline"  // nothing: another could not begin before the Flight's deadline
+)
 
 // judge decides what follows the failure of an attempt with a cause. A Flight that is being canceled tries nothing again and excuses nothing,
 // and an attempt that could not begin before the Flight's deadline is not made.
@@ -56,27 +66,44 @@ func judge(fl pipelinesdb.PipelinesFlight, step definition.Step, attempt int32, 
 	if fl.IsCancelRequested {
 		return verdict{}
 	}
-	if r := step.Retry; r != nil && int(attempt) <= r.Times && retried(r.On, cause) {
-		pause := pauseBefore(*r, attempt)
-		if now.Add(pause).Before(fl.DeadlineAt) {
-			return verdict{again: true, pause: pause}
-		}
+	v := verdict{allowed: step.OnFailure == definition.OnFailureContinue}
+	r := step.Retry
+	switch {
+	case r == nil || r.Times == 0 || !retried(r.On, cause):
+		v.after = AfterNotAsked
+	case int(attempt) > r.Times:
+		v.after = AfterUsedUp
+	case !now.Add(pauseBefore(*r, attempt)).Before(fl.DeadlineAt):
+		v.after = AfterDeadline
+	default:
+		return verdict{again: true, pause: pauseBefore(*r, attempt), after: AfterAgain}
 	}
-	return verdict{allowed: step.OnFailure == definition.OnFailureContinue}
+	return v
+}
+
+// orNil is a text of a column that is null when there is none.
+func orNil(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }
 
 // retried says whether a step that is tried again for the causes named (every cause when none is) is tried again after a failure with this
-// code. A Station that refused a step, and a repository that refused the credential, answer the same the next time, so they are only tried again
-// when the definition names the infrastructure.
+// code. Some are only tried again when the definition names their cause: a Station that refused a step, and a repository that refused the
+// credential, answer the same the next time; and nobody knows how far a step got whose Station was lost, or whose end was not seen
+// (CodeOther), so whoever writes the file says that it may be repeated.
 func retried(on []string, code string) bool {
 	switch code {
-	case CodeScriptExit, CodeOther:
+	case CodeOther:
+		return slices.Contains(on, retryExit)
+	case CodeScriptExit:
 		return len(on) == 0 || slices.Contains(on, retryExit)
 	case CodeTimeout:
 		return len(on) == 0 || slices.Contains(on, retryTimeout)
-	case CodeCouldNotRun, CodeUnreachable, CodeSecretAbsent, CauseStationLost, CauseStationRevoked:
+	case CodeCouldNotRun, CodeUnreachable, CodeSecretAbsent:
 		return len(on) == 0 || slices.Contains(on, retryInfrastructure)
-	case CodeRefused, CodeAccessRefused:
+	case CodeRefused, CodeAccessRefused, CauseStationLost, CauseStationRevoked:
 		return slices.Contains(on, retryInfrastructure)
 	}
 	return false
@@ -200,5 +227,14 @@ func (s Step) lost() string {
 	default:
 		return ""
 	}
-	return how + " after the step had begun, so nobody knows how far it got. A step may have changed something before that, so it is repeated only when its definition asks for it: write retry in the step (its cause here is infrastructure), or run the failed steps of this Flight again. "
+	how += " after the step had begun, so nobody knows how far it got. "
+	switch s.AfterFailure {
+	case AfterAgain:
+		return how + "Another attempt followed, as the definition asks for one. "
+	case AfterUsedUp:
+		return how + "The attempts its definition allows are used up: run the failed steps of this Flight again. "
+	case AfterDeadline:
+		return how + "Another attempt could not begin before the Flight's deadline. "
+	}
+	return how + "A step may have changed something before that, so it is repeated only when its definition says that it may be: write retry: { times: 1, on: [infrastructure] } in the step, or run the failed steps of this Flight again. "
 }

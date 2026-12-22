@@ -97,7 +97,7 @@ Members call five operations with the permissions of their role (`stations.read`
 | `revokeStation` | `DELETE .../stations/{station}` | member, `stations.manage` | Releases the items the Station held, in the same transaction. |
 | `joinStation` | `POST /v1/stations/join` | nobody (a ceremony step, `station_join`) | The route the address's tries and the refused-credential limits of every ceremony hold. |
 | `claimStationItems` | `GET .../station-claims?limit&wait` | Station | A stream: claims, waits holding no transaction, sends `claimed` or `empty`, and closes. |
-| `renewStationItem` | `PUT .../station-items/{item}/lease` | Station | Under the fence. |
+| `renewStationItem` | `PUT .../station-items/{item}/lease` | Station | Under the fence. The answer, and the claim, give the length of the lease (`lease_seconds`), which the Station counts on its own clock (STN-61). |
 | `finishStationItem` | `PUT .../station-items/{item}/result` | Station | Once, under the fence. |
 | `releaseStationItem` | `DELETE .../station-items/{item}/claim?fence` | Station | Under the fence. |
 | `rotateStationKey` | `PUT .../station-key` | Station | The proof of the new key is in the `Station-Key-Proof` header, because the token binds the body and the proof signs the token. |

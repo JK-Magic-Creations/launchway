@@ -942,8 +942,8 @@ export interface Schemas {
   readonly Empty: Record<string, never>;
   /** One run of a pipeline at a ref. */
   readonly Flight: {
-    /** How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it. Absent when none did. */
-    readonly allowed_failures?: number;
+    /** How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one. */
+    readonly allowed_failures: number;
     /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede. Absent when it was not canceled. */
     readonly cancel_cause?: string;
     /** Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given. */
@@ -3349,6 +3349,8 @@ export interface Schemas {
   readonly StationLease: {
     /** When the lease ends unless it is renewed again. */
     readonly lease_expires_at: string;
+    /** How many seconds the lease lasts from this renewal. A Station counts them on its own clock, so that its work ends with the lease when it cannot reach the server. */
+    readonly lease_seconds: number;
     /** In how many seconds the server expects the next renewal. A stop reaches the Station with it. */
     readonly renew_in_seconds: number;
     /** Whether the Station must stop the work on the item. It ends the work, sends its log and what it made, and reports the end. */

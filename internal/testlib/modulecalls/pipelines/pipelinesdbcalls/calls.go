@@ -1157,6 +1157,7 @@ func collectpipelinesdbPipelinesStepAttempt(dst *[]string, v pipelinesdb.Pipelin
 	call.IDPtr(dst, v.StationID)
 	call.IDPtr(dst, v.TakenFrom)
 	call.TextPtr(dst, v.ImagePin)
+	call.TextPtr(dst, v.AfterFailure)
 }
 
 func makepipelinesdbAttemptsOfFlightAfterParams(v call.Values) pipelinesdb.AttemptsOfFlightAfterParams {
@@ -1500,6 +1501,7 @@ func collectpipelinesdbEraseGrantsParams(dst *[]string, v pipelinesdb.EraseGrant
 func makepipelinesdbFailStepAttemptParams(v call.Values) pipelinesdb.FailStepAttemptParams {
 	var out pipelinesdb.FailStepAttemptParams
 	out.Cause = call.Ptr(v.Text())
+	out.AfterFailure = call.Ptr(v.Text())
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out
@@ -1507,6 +1509,7 @@ func makepipelinesdbFailStepAttemptParams(v call.Values) pipelinesdb.FailStepAtt
 
 func collectpipelinesdbFailStepAttemptParams(dst *[]string, v pipelinesdb.FailStepAttemptParams) {
 	call.TextPtr(dst, v.Cause)
+	call.TextPtr(dst, v.AfterFailure)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
@@ -1515,6 +1518,7 @@ func collectpipelinesdbFinishStepAttemptParams(dst *[]string, v pipelinesdb.Fini
 	call.Text(dst, v.Status)
 	call.TextPtr(dst, v.ImageReference)
 	call.TextPtr(dst, v.Cause)
+	call.TextPtr(dst, v.AfterFailure)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

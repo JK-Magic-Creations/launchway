@@ -45,6 +45,12 @@ type Work struct {
 	// Stopped is closed when the server asks for this item to be stopped, for example because a person canceled its run. The handler ends the
 	// work and reports it; its context does not end, so that it can. Nil is never closed.
 	Stopped <-chan struct{}
+	// Lost is closed when the Station no longer holds the item: the server said so, or the lease ran out by the Station's own clock while the
+	// server could not be reached. Another Station may have the item then, so the handler ends the work and reports nothing. Nil is never closed.
+	Lost <-chan struct{}
+	// Ended is called by a handler once nothing of the item runs any more and only its report is left: a lease that cannot be renewed then no
+	// longer ends the handler, which goes on trying to report. It is false when the item was lost before. Nil when nobody asks.
+	Ended func() bool
 	// Clock is the program's clock, by which a handler bounds a wait.
 	Clock clock.Clock
 }
@@ -85,6 +91,19 @@ type Stopper interface {
 	StopAll(ctx context.Context) error
 }
 
+// ItemStopper is a handler whose work on one item runs outside the agent's own calls and can be ended there. When the Station loses the item,
+// the agent calls StopItem before it cancels the handler, and again once the handler has ended, until it works: what still runs would work
+// beside the next attempt of the item.
+type ItemStopper interface {
+	StopItem(ctx context.Context, item uuid.UUID) error
+}
+
+// Recoverer is a handler whose work can outlive the program. Before the loop claims anything it calls Recover on each registered handler that
+// is one, until it works: what an earlier run of the program left running belongs to an item that is no longer held.
+type Recoverer interface {
+	Recover(ctx context.Context) error
+}
+
 // Config is what the loop runs with. Only Server, Clock and Slots are needed; the rest default as their comments say.
 type Config struct {
 	Server Server
@@ -115,6 +134,10 @@ const (
 	unknownPause   = 5 * time.Second
 	hardStopWait   = 10 * time.Second
 	minRenewPeriod = time.Second
+	// leaseMargin is how long before the end of a lease that could not be renewed the work of its item is asked to end, at most a quarter of
+	// the lease, and killTime the part of it that is left to end by force what has not ended by then.
+	leaseMargin = 20 * time.Second
+	killTime    = 5 * time.Second
 )
 
 // codePattern is the shape of a result code, as the server accepts it.
@@ -233,6 +256,7 @@ func (r *run) fail(err error) {
 // the server is waited out with back-off, which grows and starts again after a claim that answers.
 func (r *run) claims() error {
 	ctx := r.stopCtx
+	r.recover()
 	attempt := 0
 	for ctx.Err() == nil {
 		free := cap(r.sem) - len(r.sem)
@@ -260,6 +284,24 @@ func (r *run) claims() error {
 		}
 	}
 	return nil
+}
+
+// recover ends what an earlier run of the program left running, and is tried again until it works: a Station that cannot say what runs on it
+// takes no work.
+func (r *run) recover() {
+	for kind, h := range r.a.handlers {
+		rec, ok := h.(Recoverer)
+		for attempt := 1; ok && !ended(r.stopCtx); attempt++ {
+			err := rec.Recover(r.stopCtx)
+			if err == nil {
+				break
+			}
+			r.a.cfg.Log.Warn("what an earlier run of the program left could not be ended; no work is claimed until it is", "kind", kind, "error", err, "attempt", attempt)
+			if r.a.cfg.Wait(r.stopCtx, "what an earlier run left to be ended", r.backoff(attempt)) != nil {
+				return
+			}
+		}
+	}
 }
 
 // afterFailedClaim handles a claim that did not answer. It reports whether the loop ends, and with what error: a refusal ends it with
@@ -330,6 +372,8 @@ type live struct {
 	// under a higher fence: the attempt is fenced out, so it writes nothing.
 	cancel     context.CancelFunc
 	superseded atomic.Bool
+	// lose ends the attempt when the item is no longer held; nil until the task has begun. It is read and set under the run's lock.
+	lose func()
 }
 
 // started says what start did with an item.
@@ -358,10 +402,14 @@ func (r *run) start(hard context.Context, it client.Item, claimedAt time.Time) s
 	// it cannot remove an entry that is not yet there.
 	r.mu.Lock()
 	if old, busy := r.tasks[it.Item]; busy {
+		end := func() {}
 		if it.Fence > old.fence && old.superseded.CompareAndSwap(false, true) {
-			old.cancel()
+			if end = old.lose; end == nil {
+				end = old.cancel
+			}
 		}
 		r.mu.Unlock()
+		end()
 		<-r.sem
 		r.a.cfg.Log.Warn("the item still has a running attempt on this Station; handing the claim back", "item", it.Item.String(), "fence", it.Fence, "running_fence", old.fence)
 		r.handBack(it)
@@ -408,10 +456,14 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	hctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	dropped, stopped := make(chan struct{}), make(chan struct{})
-	k := &keeper{r: r, it: it, log: log, lease: it.LeaseExpiresAt.Sub(claimedAt),
-		drop: sync.OnceFunc(func() { close(dropped); cancel() }), stop: sync.OnceFunc(func() { close(stopped) })}
+	k := &keeper{r: r, it: it, log: log, lease: leaseOf(it.LeaseSeconds, it.RenewInSeconds, it.LeaseExpiresAt, claimedAt), cancel: cancel, lost: dropped, stop: sync.OnceFunc(func() { close(stopped) })}
+	k.until = claimedAt.Add(k.lease)
+	k.outside, _ = h.(ItemStopper)
+	r.mu.Lock()
+	l.lose = k.drop
+	r.mu.Unlock()
 	renewer := spawn.Go(hctx, "renew "+it.Item.String(), k.keep)
-	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again, Stopping: r.stopCtx.Done(), Stopped: stopped, Clock: r.a.cfg.Clock}
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again, Stopping: r.stopCtx.Done(), Stopped: stopped, Lost: dropped, Ended: k.end, Clock: r.a.cfg.Clock}
 	// The handler delivers its result over fin, which it closes when it ends, so the result is never read from memory the handler may
 	// still be writing.
 	fin := make(chan handled, 1)
@@ -426,10 +478,9 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	if werr := renewer.Wait(root); werr != nil && !errors.Is(werr, context.Canceled) {
 		log.Warn("the renewals ended with an error", "error", werr)
 	}
-	select {
-	case <-dropped:
+	if k.isLost() {
+		k.stopOutside()
 		return
-	default:
 	}
 	if l.superseded.Load() {
 		log.Warn("the item was given to this Station again under a higher fence; this attempt is fenced out and writes nothing")
@@ -456,8 +507,117 @@ type keeper struct {
 	it    client.Item
 	log   *slog.Logger
 	lease time.Duration
-	// drop ends the handler of an item whose lease is lost; stop tells it to end the work and report it.
-	drop, stop func()
+	// until is when the lease the server gave last ends, by the Station's own clock: its length counted from before the renewal was asked for,
+	// so the two clocks need not agree. The reading is monotonic, so setting the machine's clock does not move it. Only the renewals write it.
+	until time.Time
+	// stop tells the handler to end the work and report it; cancel ends the handler's context.
+	stop, cancel func()
+	// outside ends what the handler runs outside its own calls; nil when there is nothing of the kind.
+	outside ItemStopper
+
+	mu sync.Mutex
+	// lost is closed, once, when the item is no longer held. over is set when nothing of the item runs any more.
+	lost           chan struct{}
+	isGone, isOver bool
+}
+
+// leaseOf is how long a lease lasts: what the server says. From a server that does not, it is what is left of it by the Station's clock, which
+// may be ahead of the server's, so it is never less than the three renewals that fit in every lease.
+func leaseOf(seconds, renew int, expires, now time.Time) time.Duration {
+	if seconds > 0 {
+		return time.Duration(seconds) * time.Second
+	}
+	return max(expires.Sub(now), 3*time.Duration(renew)*time.Second)
+}
+
+// end is the Ended of the item's Work.
+func (k *keeper) end() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.isOver = !k.isGone
+	return k.isOver
+}
+
+func (k *keeper) isLost() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.isGone
+}
+
+// lose marks the item as no longer held, which its handler hears. It is false when it was before.
+func (k *keeper) lose() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.isGone {
+		return false
+	}
+	k.isGone = true
+	close(k.lost)
+	return true
+}
+
+// drop ends the work of an item that another Station may have by now: by force and at once.
+func (k *keeper) drop() {
+	if !k.lose() {
+		return
+	}
+	if k.outside != nil {
+		if err := k.stopNow(); err != nil {
+			k.log.Warn("the work of a lost item could not be ended yet; it is tried again", "error", err)
+		}
+	}
+	k.cancel()
+}
+
+// margin is how long before the end of the lease the work is asked to end.
+func (k *keeper) margin() time.Duration { return min(leaseMargin, k.lease/4) }
+
+// lapse ends the work of an item whose lease could not be renewed and is about to end. The server may give the item to another Station then,
+// and it cannot be asked: the work is asked to end, and ended by force when the lease is nearly over. A handler with nothing left but its
+// report goes on.
+func (k *keeper) lapse(ctx context.Context) {
+	k.mu.Lock()
+	over := k.isOver
+	k.mu.Unlock()
+	if over || !k.lose() {
+		return
+	}
+	k.log.Warn("the lease could not be renewed and is about to end; the work is ended, as another Station may be given the item")
+	if k.outside == nil {
+		k.cancel()
+		return
+	}
+	k.stop()
+	left := k.until.Sub(k.r.a.cfg.Clock.Now()) - min(killTime, k.margin()/2)
+	if left > 0 && k.r.a.cfg.Wait(ctx, "the work of a lost item to end", left) != nil {
+		return // the handler ended, or the program does
+	}
+	if err := k.stopNow(); err != nil {
+		k.log.Warn("the work of a lost item could not be ended yet; it is tried again", "error", err)
+	}
+	k.cancel()
+}
+
+// stopNow ends what the handler runs outside its own calls, under the run's own context, as the handler's may have ended.
+func (k *keeper) stopNow() error {
+	ctx, cancel := context.WithTimeout(k.r.root, hardStopWait)
+	defer cancel()
+	return k.outside.StopItem(ctx, k.it.Item)
+}
+
+// stopOutside makes sure that nothing of a lost item runs on once its handler has ended, and tries until it works or the program stops: the
+// item keeps its slot meanwhile, as what runs keeps the machine busy.
+func (k *keeper) stopOutside() {
+	for attempt := 1; k.outside != nil; attempt++ {
+		err := k.stopNow()
+		if err == nil {
+			return
+		}
+		k.log.Warn("the work of a lost item could not be ended; trying again", "error", err, "attempt", attempt)
+		if !k.r.pause("the work of a lost item to end", k.r.backoff(attempt)) {
+			return
+		}
+	}
 }
 
 // keep renews as often as the server asks, which it says with the claim and again in each answer.
@@ -488,11 +648,24 @@ func (k *keeper) period(seconds int) time.Duration {
 	return min(max(time.Duration(seconds)*time.Second, minRenewPeriod), third)
 }
 
-// renew renews the lease once and answers the time to the next renewal.
+// renew renews the lease once and answers the time to the next renewal. When it fails and the next one would come too late to end the work
+// before the lease does, the work is ended now.
 func (k *keeper) renew(ctx context.Context, period time.Duration) time.Duration {
-	got, err := k.r.a.cfg.Server.Renew(ctx, k.it.Item, k.it.Fence)
+	asked := k.r.a.cfg.Clock.Now()
+	last := k.until.Add(-k.margin())
+	// An answer that comes after that is of no use, and waiting for it would let the lease run out.
+	rctx, cancel := context.WithTimeout(ctx, max(last.Sub(asked), minRenewPeriod))
+	defer cancel()
+	got, err := k.r.a.cfg.Server.Renew(rctx, k.it.Item, k.it.Fence)
 	switch {
 	case err == nil:
+		if k.isLost() {
+			return period // the answer came while the work was being ended: it is not begun again
+		}
+		if l := leaseOf(got.LeaseSeconds, got.RenewInSeconds, got.LeaseExpiresAt, asked); l > 0 {
+			k.lease = l // an answer that says nothing of the length leaves it as it was
+		}
+		k.until = asked.Add(k.lease)
 		if got.Stop {
 			k.log.Info("the server asks for the item to be stopped")
 			k.stop()
@@ -505,6 +678,9 @@ func (k *keeper) renew(ctx context.Context, period time.Duration) time.Duration 
 		k.drop()
 	default:
 		k.log.Warn("the lease was not renewed; trying again at the next renewal", "error", err)
+		if k.r.a.cfg.Clock.Now().Add(period).After(last) {
+			k.lapse(ctx)
+		}
 	}
 	return period
 }

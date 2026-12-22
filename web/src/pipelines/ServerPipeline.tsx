@@ -45,6 +45,13 @@ const runsPage = 25;
 /** How many of the newest runs the strip above the list shows. */
 const onStrip = 10;
 
+/** stateWords is the state of a run, with the failures its pipeline allowed: a run that passed with one is never shown as a plain success. */
+function stateWords(f: Flight): string {
+  return f.allowed_failures === 0
+    ? flightWords[f.status]
+    : `${flightWords[f.status]}, ${f.allowed_failures} failed (allowed)`;
+}
+
 /** RunRow is one run as a plain line: its light and number, then in words what state it is in, who started it, the ref and commit, and how
  * long it took; the time it began is at the end. Opening it opens the run. The ref and the commit come from the server, and each is
  * in a Name of its own. */
@@ -55,7 +62,7 @@ export function runRow(pipeline: string, f: Flight): ListRow {
     title: `Run ${f.number}`,
     detail: (
       <Listed>
-        {flightWords[f.status]}
+        {stateWords(f)}
         <Name>{startedBy(f).replace("S", "s")}</Name>
         <Name>{f.ref}</Name>
         {f.commit === undefined ? null : <Name>{shortCommit(f.commit)}</Name>}
@@ -139,7 +146,7 @@ function RunList({
                   .map((f) => ({
                     id: f.id,
                     state: flightLights[f.status],
-                    words: flightWords[f.status],
+                    words: stateWords(f),
                     seconds: secondsOf(f),
                   }))}
               />

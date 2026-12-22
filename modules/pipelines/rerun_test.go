@@ -602,6 +602,32 @@ func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testin
 	}
 }
 
+// A repeated attempt can begin hours after the Flight did as well: its commit is asked for again, and the first attempt's is not.
+func TestARepeatedAttemptIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testing.T) {
+	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*']}}\nsteps:\n  deploy: {run: make, retry: 2, secrets: {TOKEN: {store: vault, key: k}}}\n"
+	w := newFlightWorld(t)
+	w.pushed(t, "refs/heads/main")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.reportPushed(t, item, fence, source)
+	w.repos.asked = nil
+	h := w.take(t)
+	if len(h.work.Secrets) != 1 || len(w.repos.asked) != 0 {
+		t.Fatalf("the first attempt has %d secrets, and Git was asked %q", len(h.work.Secrets), w.repos.asked)
+	}
+	w.mustEnd(t, h, failResult(h, pipelines.CodeScriptExit))
+	h = w.take(t)
+	if h.work.Attempt != 2 || len(h.work.Secrets) != 1 || len(w.repos.asked) == 0 {
+		t.Fatalf("attempt %d has %d secrets, and Git was asked %q", h.work.Attempt, len(h.work.Secrets), w.repos.asked)
+	}
+	w.mustEnd(t, h, failResult(h, pipelines.CodeScriptExit))
+	for id := range w.repos.names {
+		w.repos.gone = map[string]bool{id.String() + " " + pushB + " refs/heads/main": true}
+	}
+	if h = w.take(t); h.work.Attempt != 3 || len(h.work.Secrets) != 0 || h.work.SecretsWithheld != pipelines.WithheldCommit {
+		t.Errorf("the commit was taken off its ref: %+v", h.work)
+	}
+}
+
 // ownLedger answers what the kit of the module answers (module.Kit.Migrated), from the database of the test.
 type ownLedger struct{}
 

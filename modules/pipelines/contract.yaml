@@ -2811,7 +2811,7 @@ components:
       type: object
       description: One run of a pipeline at a ref.
       additionalProperties: false
-      required: [id, pipeline_id, number, status, ref, started_by, trigger, cancel_requested, deadline, created_at]
+      required: [id, pipeline_id, number, status, ref, started_by, trigger, cancel_requested, allowed_failures, deadline, created_at]
       properties:
         id:
           type: string
@@ -2856,7 +2856,7 @@ components:
           maxLength: 64
         allowed_failures:
           type: integer
-          description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it. Absent when none did.
+          description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one.
         problems:
           type: array
           maxItems: 100

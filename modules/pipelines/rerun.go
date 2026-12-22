@@ -390,11 +390,14 @@ func (f *Flights) gone(ctx context.Context, u *work.Unit, repository uuid.UUID, 
 	return "", nil
 }
 
-// recheck asks again whether the commit of a repeat is on its ref when a step of it is about to be given secrets, and takes them out of its work
-// when it is not: hours can lie between the start of a Flight and its last step.
+// recheck asks again whether the commit is on its ref when a step is about to be given secrets, and takes them out of its work when it is not. It
+// asks for a repeat of a Flight, and for a repeated attempt of any: hours can lie between the start of a Flight and either.
 func (f *Flights) recheck(ctx context.Context, u *work.Unit, s stepOf, out *StepWork) error {
-	if s.flight.RerunOf == nil || len(out.Secrets) == 0 || s.pipe.RepositoryID == nil {
+	if s.flight.RerunOf == nil && s.attempt.Attempt == 1 || len(out.Secrets) == 0 || s.pipe.RepositoryID == nil {
 		return nil
+	}
+	if f.records.lookups == nil {
+		return ErrGitSilent
 	}
 	why, err := f.gone(ctx, u, *s.pipe.RepositoryID, commitOf(s.flight), fullRefOf(s.flight))
 	if err != nil || why == "" {

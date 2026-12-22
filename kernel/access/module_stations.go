@@ -59,6 +59,8 @@ type StationLease struct {
 	// Stop asks the Station to end the work, send what it has and report it. RenewInSeconds is when it renews next.
 	Stop           bool `json:"stop"`
 	RenewInSeconds int  `json:"renew_in_seconds"`
+	// LeaseSeconds is the length of the lease, which a Station counts on its own clock.
+	LeaseSeconds int `json:"lease_seconds"`
 }
 
 // StationResult is the body of a finish.
@@ -92,6 +94,7 @@ type StationItem struct {
 	Attempt        int       `json:"attempt"`
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
 	RenewInSeconds int       `json:"renew_in_seconds"`
+	LeaseSeconds   int       `json:"lease_seconds"`
 }
 
 // The events of the claim's stream, and the longest one claim waits when the request does not say (seconds).
@@ -348,7 +351,7 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 	}
 	out := StationClaimed{Items: make([]StationItem, 0, len(got))}
 	for _, c := range got {
-		out.Items = append(out.Items, StationItem{Item: c.Item, Kind: c.Kind, Subject: c.Subject, Fence: c.Fence, Attempt: c.Attempt, LeaseExpiresAt: c.LeaseExpires.UTC(), RenewInSeconds: renewSeconds(queue)})
+		out.Items = append(out.Items, StationItem{Item: c.Item, Kind: c.Kind, Subject: c.Subject, Fence: c.Fence, Attempt: c.Attempt, LeaseExpiresAt: c.LeaseExpires.UTC(), RenewInSeconds: renewSeconds(queue), LeaseSeconds: leaseSeconds(queue)})
 	}
 	return st.Send(eventClaimed, out)
 }
@@ -430,11 +433,14 @@ func (s *Service) renewItemCall(ctx context.Context, call *api.PartCall, in Stat
 	if err != nil {
 		return StationLease{}, stationAnswer(err)
 	}
-	return StationLease{LeaseExpiresAt: got.LeaseExpires.UTC(), Stop: got.Stop, RenewInSeconds: renewSeconds(queue)}, nil
+	return StationLease{LeaseExpiresAt: got.LeaseExpires.UTC(), Stop: got.Stop, RenewInSeconds: renewSeconds(queue), LeaseSeconds: leaseSeconds(queue)}, nil
 }
 
 // renewSeconds is how many seconds a Station waits before it renews the lease of an item, one at least.
 func renewSeconds(q *stations.Queue) int { return max(1, int(q.Limits().RenewEvery/time.Second)) }
+
+// leaseSeconds is how long a lease lasts, in whole seconds, rounded down so that a Station never counts on more than it has.
+func leaseSeconds(q *stations.Queue) int { return int(q.Limits().Lease / time.Second) }
 
 func (s *Service) finishItemCall(ctx context.Context, call *api.PartCall, in StationResult) (StationFinished, error) {
 	item, err := itemOf(call.Call)

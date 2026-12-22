@@ -2551,7 +2551,7 @@ paths:
               schema:
                 type: string
                 description: "Server-sent events."
-              example: "event: claimed\ndata: {\"items\":[{\"item\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74\",\"kind\":\"build\",\"subject\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75\",\"fence\":1,\"attempt\":1,\"lease_expires_at\":\"2026-01-02T03:05:35Z\",\"renew_in_seconds\":10}]}\n\n"
+              example: "event: claimed\ndata: {\"items\":[{\"item\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74\",\"kind\":\"build\",\"subject\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75\",\"fence\":1,\"attempt\":1,\"lease_expires_at\":\"2026-01-02T03:05:35Z\",\"renew_in_seconds\":10,\"lease_seconds\":90}]}\n\n"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2601,6 +2601,7 @@ paths:
                 lease_expires_at: "2026-01-02T03:06:35Z"
                 stop: false
                 renew_in_seconds: 10
+                lease_seconds: 90
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -5719,11 +5720,12 @@ components:
       type: object
       description: "The new end of a lease, and what the Station does next."
       additionalProperties: false
-      required: [lease_expires_at, stop, renew_in_seconds]
+      required: [lease_expires_at, stop, renew_in_seconds, lease_seconds]
       properties:
         lease_expires_at: {type: string, format: date-time, description: "When the lease ends unless it is renewed again."}
         stop: {type: boolean, description: "Whether the Station must stop the work on the item. It ends the work, sends its log and what it made, and reports the end."}
         renew_in_seconds: {type: integer, format: int32, description: "In how many seconds the server expects the next renewal. A stop reaches the Station with it.", minimum: 1, maximum: 86400}
+        lease_seconds: {type: integer, format: int32, description: "How many seconds the lease lasts from this renewal. A Station counts them on its own clock, so that its work ends with the lease when it cannot reach the server.", minimum: 0, maximum: 86400}
     StationResult:
       type: object
       description: "How an item ended."

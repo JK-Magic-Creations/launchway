@@ -537,7 +537,7 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 		cause = CauseStationRevoked
 	}
 	v := judge(fl, s.step(), att.Attempt, cause, u.Now())
-	if _, err = pipelinesdb.New(u.Tx()).FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause, IsFailureAllowed: v.allowed}); err != nil {
+	if _, err = pipelinesdb.New(u.Tx()).FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: att.ID, Cause: &cause, IsFailureAllowed: v.allowed, AfterFailure: orNil(v.after)}); err != nil {
 		if tenancy.IsNoRows(err) {
 			return nil // it had ended
 		}

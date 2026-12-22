@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -42,6 +43,9 @@ type fakeExecutor struct {
 	steps    []Step
 	pulled   int
 	cleanups []Step
+	// cleanErr is the error of each Cleanup; left is what EndLeft was asked for.
+	cleanErr error
+	left     []string
 	// forced records whether the context of each ForceCleanup had ended when the call was made.
 	forced []bool
 }
@@ -80,7 +84,7 @@ func (f *fakeExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s Step
 		return Outcome{}, err
 	}
 	if f.runErr != nil {
-		return Outcome{}, f.runErr
+		return f.outcome, f.runErr
 	}
 	if f.block {
 		f.started <- struct{}{}
@@ -125,6 +129,13 @@ func (f *fakeExecutor) Cleanup(_ context.Context, s Step) error {
 			return errors.New("the late write was taken")
 		}
 	}
+	return f.cleanErr
+}
+
+func (f *fakeExecutor) EndLeft(_ context.Context, workspaces string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.left = append(f.left, workspaces)
 	return nil
 }
 
@@ -239,10 +250,10 @@ func TestASecretPrintedWholeOnOneStreamIsHiddenWhateverTheOtherWritesBetween(t *
 	}
 }
 
-// TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails: a start of the secret is held when the output ends and is written as
+// TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndSaid: a start of the secret is held when the output ends and is written as
 // it is; the rest arrives late, from a copy that outlived the step, and must not be written (that would leave the whole secret in the
-// log): it is dropped, and the step fails with the result code output_lost.
-func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails(t *testing.T) {
+// log): it is dropped and the log says so. The commands ended with 0, which is the step's result: they are not to be repeated for it.
+func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndSaid(t *testing.T) {
 	const secret = "test-only-not-a-secret"
 	ex := newFakeExecutor()
 	ex.output = "x " + secret[:12]
@@ -253,8 +264,8 @@ func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails(t *testin
 	}
 	w := work()
 	res, err := h.Handle(t.Context(), w)
-	if err != nil || res.Outcome != "failed" || res.Code != CodeOutputLost {
-		t.Fatalf("result = %+v, %v: want a failed step with the code %s", res, err, CodeOutputLost)
+	if err != nil || res.Outcome != "succeeded" || res.Code != "exit_0" {
+		t.Fatalf("result = %+v, %v: want the result of the commands", res, err)
 	}
 	logged, rerr := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
 	if rerr != nil {
@@ -262,6 +273,49 @@ func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails(t *testin
 	}
 	if strings.Contains(string(logged), secret[12:]) || strings.Contains(string(logged), secret) {
 		t.Fatalf("log = %q: the late part of the secret must not be in it", logged)
+	}
+	if !strings.Contains(string(logged), "some of the step's output is missing from this log") {
+		t.Errorf("log = %q: it does not say that output is missing", logged)
+	}
+}
+
+// A step whose commands ended keeps their result when its container could not be removed, or the copy of its output did not end well: a
+// repeat would do again what they did. The Station is told what was left.
+func TestAStepThatEndedKeepsItsResultWhateverTheCleanUpDoes(t *testing.T) {
+	for name, c := range map[string]struct {
+		outcome          Outcome
+		runErr, cleanErr error
+		code             string
+		told             bool
+	}{
+		"not removed, exit 0": {Outcome{}, nil, errors.New("removal refused"), "exit_0", true},
+		"not removed, exit 4": {Outcome{Exit: 4}, nil, errors.New("removal refused"), "exit_4", true},
+		"output lost, exit 0": {Outcome{}, fmt.Errorf("%w: the copy did not end", ErrOutput), nil, "exit_0", false},
+		"output lost, exit 4": {Outcome{Exit: 4}, fmt.Errorf("%w: the copy did not end", ErrOutput), nil, "exit_4", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ex := newFakeExecutor()
+			ex.outcome, ex.runErr, ex.cleanErr = c.outcome, c.runErr, c.cleanErr
+			h := stepHandler(t, ex)
+			told := false
+			h.Left = func(_ Work, why error) { told = errors.Is(why, c.cleanErr) || why != nil }
+			res, err := h.Handle(t.Context(), work())
+			if err != nil || res.Code != c.code || told != c.told {
+				t.Errorf("%+v, %v, told %v: want %s", res, err, told, c.code)
+			}
+		})
+	}
+}
+
+// StopItem ends the containers of an item's workspace whether or not a step of it is known here, and Recover those of the whole directory.
+func TestAnItemsContainersAreFoundByItsWorkspace(t *testing.T) {
+	ex := newFakeExecutor()
+	h := stepHandler(t, ex)
+	if err := errors.Join(h.StopItem(t.Context(), work().Item), h.Recover(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if len(ex.forced) != 1 || len(ex.left) != 1 || ex.left[0] != h.Workspaces {
+		t.Errorf("ended %d items, and what was left under %v", len(ex.forced), ex.left)
 	}
 }
 

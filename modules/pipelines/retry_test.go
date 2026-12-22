@@ -1,6 +1,9 @@
 package pipelines_test
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 )
@@ -126,6 +130,8 @@ func TestTheCausesOfARetryDecideWhatIsTriedAgain(t *testing.T) {
 		{"timeout", "{times: 1, on: [timeout]}", pipelines.CodeTimeout, true},
 		{"exit-only", "{times: 1, on: [exit]}", pipelines.CodeTimeout, false},
 		{"other", "{times: 1, on: [exit]}", pipelines.CodeOther, true},
+		{"all-other", "1", pipelines.CodeOther, false},
+		{"infra-other", "{times: 1, on: [infrastructure]}", pipelines.CodeOther, false},
 		{"infra", "{times: 1, on: [infrastructure]}", pipelines.CodeCouldNotRun, true},
 		{"infra-secret", "{times: 1, on: [infrastructure]}", pipelines.CodeSecretAbsent, true},
 		{"infra-exit", "{times: 1, on: [infrastructure]}", pipelines.CodeScriptExit, false},
@@ -195,7 +201,9 @@ func TestALostStepIsRepeatedOnlyWhenItsDefinitionAsks(t *testing.T) {
 		name, src, code string
 		again           bool
 	}{
-		{"asks", flaky("1"), "", true},
+		{"asks", flaky("{times: 1, on: [exit, infrastructure]}"), "", true},
+		{"asks-for-any", flaky("1"), "", false}, // it does not say that the step may run twice
+		{"asks-for-any-revoked", flaky("1"), pipelines.CauseStationRevoked, false},
 		{"asks-revoked", flaky("{times: 1, on: [infrastructure]}"), pipelines.CauseStationRevoked, true},
 		{"asks-for-exit", flaky("{times: 1, on: [exit]}"), "", false},
 		{"silent", chain, "", false},
@@ -215,9 +223,67 @@ func TestALostStepIsRepeatedOnlyWhenItsDefinitionAsks(t *testing.T) {
 			continue
 		}
 		words := pipelines.ExplainStep(s)
-		if s.Attempt != 1 || s.Status != flight.StepFailed || !strings.Contains(words, "nobody knows how far it got") || !strings.Contains(words, "write retry in the step") {
+		if s.Attempt != 1 || s.Status != flight.StepFailed || !strings.Contains(words, "nobody knows how far it got") || !strings.Contains(words, "write retry: { times: 1, on: [infrastructure] } in the step") {
 			t.Errorf("%s: attempt %d is %s and says %q", c.name, s.Attempt, s.Status, words)
 		}
+	}
+}
+
+// An attempt that was lost says what followed it, on its own row, whatever the later ones do.
+func TestALostStepSaysWhatFollowedIt(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "payments", flaky("{times: 1, on: [infrastructure]}"))
+	for range 2 {
+		h := w.take(t)
+		if err := w.lose(t, w.lostRaw(t, w.stepsOf(t, f.ID)[h.work.Step].ID, "")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	said := map[int]string{}
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		steps, err := w.flights.FlightSteps(ctx, u, f.ID, "", 0, 100)
+		for _, s := range steps {
+			if s.Name == "flaky" {
+				said[s.Attempt] = pipelines.ExplainStep(s)
+			}
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(said[1], "Another attempt followed") || strings.Contains(said[1], "used up") || !strings.Contains(said[2], "are used up") || strings.Contains(said[2], "followed") {
+		t.Errorf("the attempts say %v", said)
+	}
+	late := w.planFlight(t, "late", flaky("{times: 1, wait: 1h, on: [infrastructure]}"))
+	h := w.take(t)
+	w.clk.Advance(23*time.Hour + time.Minute)
+	if err := w.lose(t, w.lostRaw(t, w.stepsOf(t, late.ID)[h.work.Step].ID, "")); err != nil {
+		t.Fatal(err)
+	}
+	if words := pipelines.ExplainStep(w.stepsOf(t, late.ID)["flaky"]); !strings.Contains(words, "could not begin before the Flight's deadline") {
+		t.Errorf("the attempt with no time for another says %q", words)
+	}
+}
+
+// The files of attempts that failed do not take the room of the one that works: the budget of a Flight counts the latest attempt of a step.
+func TestTheFilesOfAnEarlierAttemptTakeNoRoom(t *testing.T) {
+	b := newBytesWorldOf(t, "budget", head+"  build: {run: make, retry: 1, artifacts: [{name: dist, paths: [dist/]}]}\n")
+	if err := b.cell.SetModuleSetting(t.Context(), b.a.Organization(), pipelines.Name, pipelines.SettingArtifactMaxFlightBytes, fmt.Sprint(1<<20)); err != nil {
+		t.Fatal(err)
+	}
+	dist := pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("a")}
+	b.store.put(b.held.item, b.held.fence, "artifact-1", tarObject(manifestOf("a"), 700<<10))
+	in := failResult(b.held, pipelines.CodeScriptExit)
+	in.Artifacts = []pipelines.ArtifactResult{dist}
+	b.mustEnd(t, b.held, in)
+	h := b.take(t)
+	b.store.current[h.item] = h.fence
+	b.store.put(h.item, h.fence, "artifact-1", tarObject(manifestOf("a"), 700<<10))
+	in = okResult(h)
+	in.Artifacts = []pipelines.ArtifactResult{dist}
+	b.mustEnd(t, h, in)
+	if got := b.artifacts(t); len(got) != 2 || b.entries(pipelines.KindArtifactDropped) != 0 {
+		t.Errorf("the Flight kept %+v and dropped %d", got, b.entries(pipelines.KindArtifactDropped))
 	}
 }
 
@@ -312,6 +378,10 @@ func TestTheAPIShowsAttemptsAndAllowedFailures(t *testing.T) {
 	w.fails(t, pipelines.CodeScriptExit)
 	if ended := pipelines.StepAsShown(w.stepsOf(t, f.ID)["lint"]); !ended.FailureAllowed || ended.Explanation != "The Flight goes on without this step, because its definition says on_failure: continue." {
 		t.Errorf("the step that failed with leave: %+v", ended)
+	}
+	clean, err := json.Marshal(pipelines.FlightAsShown(pipelines.Flight{Status: flight.Succeeded}))
+	if err != nil || !strings.Contains(string(clean), `"allowed_failures":0`) {
+		t.Errorf("a Flight with no such failure does not say so: %s, %v", clean, err)
 	}
 	if got := pipelines.FlightAsShown(w.flightOf(t, f.ID)); got.AllowedFailures != 1 || got.Status != "succeeded" {
 		t.Errorf("the Flight: %+v", got)

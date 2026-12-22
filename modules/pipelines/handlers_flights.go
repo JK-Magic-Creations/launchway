@@ -39,8 +39,9 @@ type FlightBody struct {
 	DefinitionID string `json:"definition_id,omitempty"`
 	RefKind      string `json:"ref_kind,omitempty"`
 	Cause        string `json:"cause,omitempty"`
-	// AllowedFailures is how many steps failed without stopping the Flight, once it has ended.
-	AllowedFailures int           `json:"allowed_failures,omitempty"`
+	// AllowedFailures is how many steps failed without stopping the Flight, once it has ended. It is always written, so that nothing that reads
+	// a status of succeeded can miss it.
+	AllowedFailures int           `json:"allowed_failures"`
 	Problems        []ProblemBody `json:"problems,omitempty"`
 	StartedBy       PrincipalBody `json:"started_by"`
 	Trigger         string        `json:"trigger"`

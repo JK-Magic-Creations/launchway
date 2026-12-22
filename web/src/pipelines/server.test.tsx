@@ -23,7 +23,7 @@ import {
   repositoryToRead,
 } from "./reads.ts";
 import { layersOf, readRunway } from "./runway.ts";
-import { ServerPipeline } from "./ServerPipeline.tsx";
+import { runRow, ServerPipeline } from "./ServerPipeline.tsx";
 import { ServerRun } from "./ServerRun.tsx";
 
 // The page asks again every few seconds while something runs; the tests ask in tens of milliseconds, and one of them keeps the real
@@ -87,6 +87,7 @@ const flight = (n: number, extra: object = {}) => ({
   commit: sha,
   started_by: { kind: "person", id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60" },
   cancel_requested: false,
+  allowed_failures: 0,
   deadline: "2027-01-01T00:00:00Z",
   created_at: "2026-03-01T10:00:00Z",
   started_at: "2026-03-01T10:00:05Z",
@@ -404,6 +405,19 @@ describe("the page of a pipeline", () => {
     expect(rows[0]?.textContent).toContain("Failed, started by the system, release/1, 3f2a1b4c");
     expect(rows[1]?.textContent).toContain("Passed, started by a person, main, 3f2a1b4c, 2 min 5 s");
     expect(list.querySelector("svg, img, .pill")).toBeNull();
+  });
+
+  it("never lists a run that went on without a failed step as a plain success", () => {
+    const row = (extra: object) => {
+      const { container, unmount } = render(
+        <p>{runRow("payments", flight(7, extra) as Parameters<typeof runRow>[1]).detail}</p>,
+      );
+      const words = container.textContent ?? "";
+      unmount();
+      return words;
+    };
+    expect(row({ allowed_failures: 2 })).toMatch(/2 failed \(allowed\)/);
+    expect(row({})).not.toMatch(/failed/);
   });
 
   it("reads older runs by the cursor the server gave", async () => {
@@ -872,7 +886,7 @@ describe("the page of a run", () => {
         body: {
           items: [
             artifact("dist"),
-            artifact("old", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", expired: true }),
+            artifact("old", { attempt: 2, id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", expired: true }),
             artifact("odd", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab2", quarantined: true }),
           ],
           source: "step output",
@@ -888,6 +902,7 @@ describe("the page of a run", () => {
     expect(within(list).getByText("Expired")).toBeTruthy();
     expect(within(list).getByText("Set apart")).toBeTruthy();
     expect(within(list).getAllByText(/2 files, 10 KiB/)).toHaveLength(3);
+    expect(within(list).getAllByText(/, try 2, 2 files/)).toHaveLength(1);
   });
 
   it("says there are no artifacts", async () => {

@@ -29,8 +29,8 @@ const (
 
 // Run runs the step in a pod of its own and returns when the pod has ended and been removed. The pod's lifetime is the step's: the step's
 // context ends at the step's timeout, at a Cancel, or when ctx ends. A step that is stopped is asked to end with TERM, and killed with KILL
-// after the stop grace; its pod is removed under ctx before Run returns. When ctx has ended by then, the removal fails and the error says
-// so, and Cleanup removes the pod later.
+// after the stop grace; its pod is removed under ctx before Run returns. When ctx has ended by then, the removal fails, which the Station's
+// log says, and Cleanup removes the pod later.
 func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.Step) (out agent.Outcome, err error) {
 	if cerr := checkStep(s); cerr != nil {
 		return out, cerr
@@ -63,7 +63,12 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if cerr != nil {
 		return e.stoppedBeforeStart(ctx, sctx, st, out, cerr)
 	}
-	defer func() { err = errors.Join(err, e.deletePod(ctx, name, made.UID)) }()
+	defer func() {
+		// How the step ended does not depend on this: what is left is removed by Cleanup, or by the reaper.
+		if derr := e.deletePod(ctx, name, made.UID); derr != nil {
+			e.log.Warn("the pod of a step was not removed", "pod", name, "error", derr)
+		}
+	}()
 
 	// A step stopped before its script runs has no output and no exit status: it ends as a timeout, or as cancelled.
 	if werr := e.waitRunning(sctx, name, s.RoomLeft); werr != nil {
@@ -75,7 +80,11 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return e.stoppedBeforeStart(ctx, rctx, st, out, cerr)
 	}
 	code, stopped, err := e.execute(ctx, rctx, name, stdout, stderr)
-	return e.settle(ctx, name, s, st, stderr, code, stopped, err)
+	if out, err = e.settle(ctx, name, s, st, stderr, code, stopped, err); err != nil {
+		// The script had begun, so whatever went wrong since, this is not a step that could not run.
+		err = fmt.Errorf("%w: %w", agent.ErrBegun, err)
+	}
+	return out, err
 }
 
 // settle is the outcome of a step whose script ran: what it exited with, whether the executor stopped it, and whether the kernel killed it

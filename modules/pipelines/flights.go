@@ -147,9 +147,11 @@ type Step struct {
 	NotBefore *time.Time
 	// FailureAllowed says the step failed for good and the Flight goes on without it.
 	FailureAllowed bool
-	CreatedAt      time.Time
-	StartedAt      *time.Time
-	FinishedAt     *time.Time
+	// AfterFailure is what followed a failed attempt (the After constants), empty when nothing is known.
+	AfterFailure string
+	CreatedAt    time.Time
+	StartedAt    *time.Time
+	FinishedAt   *time.Time
 }
 
 // Flights is the module's work on Flights: it starts them and reads them. It holds the queue of Station work, which is nil on a server that
@@ -296,7 +298,7 @@ func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
 	if r.Cause != nil {
 		s.Cause = *r.Cause
 	}
-	s.SkipKind = deref(r.SkipKind)
+	s.SkipKind, s.AfterFailure = deref(r.SkipKind), deref(r.AfterFailure)
 	if r.TakenFrom != nil {
 		s.TakenFrom = &FlightRef{ID: *r.TakenFrom, Number: r.TakenFromNumber.Int64}
 	}

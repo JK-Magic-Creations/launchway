@@ -390,7 +390,7 @@ func (f *Flights) recordFinished(ctx context.Context, u *work.Unit, s stepOf, in
 // already (a cancel reached it first): nothing else changes, and what the Station wrote for it is let go of.
 func (f *Flights) endAttempt(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult, v verdict) (status string, ended bool, err error) {
 	params := finishParams(u.Organization(), s.attempt.ID, in)
-	params.IsFailureAllowed = v.allowed
+	params.IsFailureAllowed, params.AfterFailure = v.allowed, orNil(v.after)
 	if _, err = pipelinesdb.New(u.Tx()).FinishStepAttempt(ctx, params); err == nil {
 		return params.Status, true, nil
 	}

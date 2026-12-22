@@ -12,6 +12,7 @@ const flight = (status: Flight["status"]): Flight => ({
   trigger: "push",
   started_by: { kind: "person", id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60" },
   cancel_requested: false,
+  allowed_failures: 0,
   deadline: "2027-01-01T00:00:00Z",
   created_at: "2026-03-01T10:00:00Z",
   started_at: "2026-03-01T10:00:05Z",

@@ -195,35 +195,50 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if cerr != nil {
 		return out, cerr
 	}
-	defer func() { err = errors.Join(err, e.remove(ctx, id)) }()
+	defer func() {
+		// How the step ended does not depend on this: what is left is removed by Cleanup, or when the Station starts again.
+		if rerr := e.remove(ctx, id); rerr != nil {
+			e.cfg.Log.Warn("the container of a step was not removed", "container", id, "error", rerr)
+		}
+	}()
 	if reason := e.cancelled(st); reason != "" {
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
 	if serr := e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); serr != nil {
+		var refused *refusal
+		if ctx.Err() == nil && !errors.As(serr, &refused) {
+			serr = fmt.Errorf("%w: %w", agent.ErrBegun, serr) // the runtime did not answer, and may have started it
+		}
 		return out, serr
 	}
 	// A Cancel that came while the container was being started may have found it not yet running: it is killed, as nothing of it has run long.
 	killed := e.cancelled(st) != ""
 	if killed {
 		if kerr := e.kill(ctx, id); kerr != nil {
-			return out, kerr
+			return out, fmt.Errorf("%w: %w", agent.ErrBegun, kerr)
 		}
 	}
 	logs, stopLogs := e.stream(ctx, id, stdout, stderr)
 	// Whatever way Run returns, the copy of the output is stopped and waited for before it does.
-	defer func() { err = errors.Join(err, endLogs(ctx, logs, stopLogs)) }()
+	defer func() {
+		if lerr := endLogs(ctx, logs, stopLogs); lerr != nil && err == nil {
+			err = fmt.Errorf("%w: %w", agent.ErrOutput, lerr)
+		}
+	}()
 	if out, err = e.outcome(ctx, rctx, id, st, killed); err != nil {
-		return out, err
+		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
 	drained, drainCancel := context.WithTimeout(ctx, drainWait)
 	defer drainCancel()
 	if lerr := logs.Wait(drained); lerr != nil {
-		return out, lerr
+		return out, fmt.Errorf("%w: %w", agent.ErrOutput, lerr)
 	}
 	if out.OOM {
 		// The output has ended, so the note is the last thing written.
 		_, werr := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
-		return out, werr
+		if werr != nil {
+			return out, fmt.Errorf("%w: %w", agent.ErrOutput, werr)
+		}
 	}
 	return out, nil
 }
@@ -420,9 +435,33 @@ func (e *Executor) ForceCleanup(ctx context.Context, s agent.Step) error {
 	if err != nil {
 		return err
 	}
+	return e.endAll(ctx, ids)
+}
+
+// EndLeft ends and removes the containers that were made for the workspaces under the directory given. The program that made them is gone, so
+// nobody waits for how they end. It is called before this process runs any step.
+func (e *Executor) EndLeft(ctx context.Context, workspaces string) error {
+	list, err := e.labelled(ctx, labelWorkspace)
+	if err != nil {
+		return err
+	}
+	var ids []string
+	for _, c := range list {
+		if filepath.Dir(c.Labels[labelWorkspace]) == filepath.Clean(workspaces) {
+			ids = append(ids, c.ID)
+		}
+	}
+	if len(ids) > 0 {
+		e.cfg.Log.Warn("ending the containers of steps that an earlier run of the Station left", "containers", len(ids))
+	}
+	return e.endAll(ctx, ids)
+}
+
+// endAll kills and removes containers. One that has ended or is gone is not an error.
+func (e *Executor) endAll(ctx context.Context, ids []string) error {
 	var errs []error
 	for _, id := range ids {
-		if err := e.kill(ctx, id); err != nil {
+		if err := e.kill(ctx, id); err != nil && !isStatus(err, http.StatusNotFound) {
 			errs = append(errs, err)
 			continue
 		}
@@ -438,14 +477,8 @@ func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, er
 	if s.Workspace == "" {
 		return nil, fmt.Errorf("%w: a workspace is needed to find the step's containers", ErrStep)
 	}
-	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace + "=" + s.Workspace}})
+	list, err := e.labelled(ctx, labelWorkspace+"="+s.Workspace)
 	if err != nil {
-		return nil, err
-	}
-	var list []struct {
-		ID string `json:"Id"`
-	}
-	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
 		return nil, err
 	}
 	ids := make([]string, 0, len(list))
@@ -453,6 +486,23 @@ func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, er
 		ids = append(ids, c.ID)
 	}
 	return ids, nil
+}
+
+// listed is a container in the runtime's list.
+type listed struct {
+	ID     string            `json:"Id"`
+	Labels map[string]string `json:"Labels"`
+}
+
+// labelled lists the containers, stopped or not, with a label: its name, or its name and value.
+func (e *Executor) labelled(ctx context.Context, label string) ([]listed, error) {
+	filters, err := json.Marshal(map[string][]string{"label": {label}})
+	if err != nil {
+		return nil, err
+	}
+	var list []listed
+	err = e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list)
+	return list, err
 }
 
 // isStatus says whether err is the runtime's refusal with the status code given.

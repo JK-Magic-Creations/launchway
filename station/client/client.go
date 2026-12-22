@@ -234,6 +234,8 @@ type Item struct {
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
 	// RenewInSeconds is when the server wants the first renewal; a server that does not say gives zero.
 	RenewInSeconds int `json:"renew_in_seconds"`
+	// LeaseSeconds is how long the lease lasts from the claim on; a server that does not say gives zero.
+	LeaseSeconds int `json:"lease_seconds"`
 }
 
 // Claim takes up to limit items of the Station's pool whose labels it has, waiting up to wait seconds when there are none. It
@@ -350,6 +352,8 @@ type Lease struct {
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
 	Stop           bool      `json:"stop"`
 	RenewInSeconds int       `json:"renew_in_seconds"`
+	// LeaseSeconds is how long the lease lasts from the renewal on; a server that does not say gives zero.
+	LeaseSeconds int `json:"lease_seconds"`
 }
 
 // Renew extends the lease of an item the Station holds under the fence.

@@ -114,13 +114,26 @@ A whole number is the same as `{ times: N }`. A step without `retry` runs once.
 | `times` | whole number | required | Extra attempts after a failure, 0 to 10. |
 | `wait` | duration | none | The pause before the first retry, 1s to 1h. |
 | `backoff` | whole number | 1 | What the pause is multiplied by for each retry after the first, 1 to 10. Goes with wait. |
-| `on` | list of causes | every cause | The causes that are retried: exit, timeout, infrastructure. |
+| `on` | list of causes | every cause, but for what is said below | The causes that are retried: exit, timeout, infrastructure. |
 
 | Cause | What it covers |
 |---|---|
 | `exit` | The commands ended with a status other than 0, or were killed for using more memory than their limit. |
 | `timeout` | The attempt ran longer than `timeout`. |
-| `infrastructure` | Nothing the commands did: the image or the repository could not be read, a secret could not be read, or the Station that ran the attempt was lost. The attempt may have begun, so a retry can repeat what it did. |
+| `infrastructure` | Nothing the commands did: the image or the repository could not be read, a secret could not be read, or the Station that ran the attempt was lost. |
+
+**What is repeated only when you name its cause.** Leaving out `on`, as `retry: 2` does, repeats a step that is known to have ended or not to have begun. It does not repeat one of these, because the step may have done part of its work, or would fail the same way:
+
+| Name in `on` | To repeat also |
+|---|---|
+| `infrastructure` | a step whose Station was lost or revoked while it ran, a step the Station refused, and a repository that refused the credential |
+| `exit` | a step that was killed for memory, and one whose commands had begun and whose end the Station did not see |
+
+Name them for a step that may run twice without harm, such as a build or a test: `retry: { times: 2, on: [exit, timeout, infrastructure] }`.
+
+### `on_failure`
+
+With `continue`, a step that failed after its last attempt does not stop the Flight, whose `status` can be `succeeded` with `allowed_failures` 1 or more. **Do not write it on a security scan**, or on any other check that must hold: the pipeline would then pass with the check failed, and only the count says so. Use it for a step whose failure changes nothing for the change under test, such as a report.
 
 ### `when`
 

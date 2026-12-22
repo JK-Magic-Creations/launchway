@@ -44,7 +44,7 @@ function passed(flight: Flight, steps: readonly FlightStep[]): Said {
     return { says: "Every step passed", next: time };
   }
   const rest = count === steps.length ? "It had no steps." : `${count} of ${steps.length} steps passed.`;
-  const allowed = flight.allowed_failures ?? 0;
+  const allowed = flight.allowed_failures;
   const failures = allowed === 0 ? "" : `${allowed} failed, which the pipeline allows.`;
   return { says: "This run passed", next: [rest, failures, time].filter((w) => w !== "").join(" ") };
 }

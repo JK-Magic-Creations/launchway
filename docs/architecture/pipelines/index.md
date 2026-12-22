@@ -57,6 +57,7 @@ Every invariant is planned, but for what its row says is built. The "Will be hel
 | PIPE-14 | A server never acts on a Flight whose definition needs a newer format than it understands. It shows the Flight and leaves it alone. | A minimum format version on the Flight row, in every claim and sweep filter. | An older server during a rolling upgrade does not advance a newer Flight. | Planned |
 | PIPE-15 | A Flight that a Launch or a release refers to, or that a person kept, is never pruned. Pruning can show what it would remove before it removes anything. | A hold on the Flight's rows and objects. | Prune with a kept Flight present; it stays. | Planned |
 | PIPE-16 | A server never reaches the customer's Git host. Only a Station reads a repository outside the platform. | The server has no outbound Git client; reading a definition is a Station task. | The server process with outbound network refused still plans a Flight of an outside repository. | Planned |
+| PIPE-31 | A Flight that went on without a step that failed is never taken for a clean success. Whatever lets a change through on a Flight (a merge check, a deployment, a promotion) requires `status` `succeeded` and `allowed_failures` 0, unless its own rule names the steps that may fail. | Every Flight in the API, in a list or alone, carries `allowed_failures` always, and each step `failure_allowed`. | A gate built on a Flight with an allowed failure is refused. | Building: the fields are built (`TestTheAPIShowsAttemptsAndAllowedFailures`); no gate reads Flights yet |
 
 ## Components
 
@@ -205,10 +206,10 @@ How soon a running step hears of a cancel is how often its Station renews: every
 
 `retry` in a step gives it more attempts after a failure, with a pause (`wait`), a `backoff` that multiplies the pause each time (to an hour at most) and the causes that count (`on`). The [pipeline file reference](../../reference/pipeline-file.md) has the keys and which failure has which cause. Each attempt is a record of its own, with its log, its exit code and its cause, and runs in the image the first one ran in, by its digest.
 
-- **When it is decided.** In the transaction that ends the attempt, under the lock of the Flight. The next attempt is written there: queued at once, or `pending` with the time in `not_before`, when a job queues it. The steps that need it wait meanwhile.
+- **When it is decided.** In the transaction that ends the attempt, under the lock of the Flight. The next attempt is written there: queued at once, or `pending` with the time in `due_at`, when a job queues it. The steps that need it wait meanwhile.
 - **What ends it.** The attempts are used up; the cause is not among those named; the Flight was canceled; or the pause would end after the Flight's deadline, so the step fails now and not then.
-- **A Station that is lost.** A step that a Station claimed and did not begin changed nothing: it goes back to the queue by itself, whatever the file says. A step that had begun may have changed something, and nobody knows how far it got. It is repeated only when `retry` asks for it (its cause is `infrastructure`); without that it fails, and the step's `explanation` says what happened and how to have it repeated.
-- **An allowed failure.** With `on_failure: continue`, a step that failed after its last attempt counts as done: the steps that need it run, and the Flight can succeed. The step stays `failed` with `failure_allowed`, and the Flight counts them in `allowed_failures`. Running the failed steps again leaves them out and takes them over as they are; name such a step to run it again.
+- **A Station that is lost.** A step that a Station claimed and did not begin changed nothing: it goes back to the queue by itself, whatever the file says. A step that had begun may have changed something, and nobody knows how far it got. It is repeated only when `retry` names the cause `infrastructure` in `on`, which says that the step may be repeated; a plain `retry: 2` does not. Without that it fails, and the step's `explanation` says what happened, whether another attempt followed, and how to have it repeated.
+- **An allowed failure.** With `on_failure: continue`, a step that failed after its last attempt counts as done: the steps that need it run, and the Flight can succeed. The step stays `failed` with `failure_allowed`, and the Flight counts them in `allowed_failures`. `status` alone then says `succeeded`, so a gate reads both: see PIPE-31. Do not use it for a security scan or another check that must hold: its failure would pass unless somebody looks. Running the failed steps again leaves them out and takes them over as they are; name such a step to run it again.
 
 #### Running a Flight again
 
@@ -298,7 +299,7 @@ Queued steps are rows of the kernel queue in its remote-claim mode, deleted when
 | The definition does not parse | No Flight; the event records the problems with file, line and column. | `definition_invalid` |
 | A limit is exceeded at planning | No Flight; the limit and the value are named. | `limit_exceeded` |
 | No Station of the class exists | The step waits with the reason. | `no_station` |
-| A Station stops renewing | The lease expires. A step that had not begun goes back to the queue. One that had begun has failed: a new attempt follows when its `retry` covers `infrastructure`. A late report is refused. | `station_lost`, `lease_lost` |
+| A Station stops renewing | The lease expires. A step that had not begun goes back to the queue. One that had begun has failed: a new attempt follows when its `retry` names `infrastructure`. A Station that cannot reach the server ends the step before the lease does (STN-61). A late report is refused. | `station_lost`, `lease_lost` |
 | The server is unreachable from a Station | The step keeps running; the Station spools and delivers later. | none |
 | A secret reference cannot be resolved | Retried for a short window, then the attempt is lost (unavailable) or failed (missing or denied). | `secret_unavailable`, `secret_denied` |
 | A newer definition format during an upgrade | The older server shows the Flight and does not act on it. | `needs_newer_server` |

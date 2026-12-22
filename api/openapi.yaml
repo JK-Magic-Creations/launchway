@@ -16282,7 +16282,7 @@ paths:
                 type: string
               example: |+
                 event: claimed
-                data: {"items":[{"item":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74","kind":"build","subject":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75","fence":1,"attempt":1,"lease_expires_at":"2026-01-02T03:05:35Z","renew_in_seconds":10}]}
+                data: {"items":[{"item":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74","kind":"build","subject":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75","fence":1,"attempt":1,"lease_expires_at":"2026-01-02T03:05:35Z","renew_in_seconds":10,"lease_seconds":90}]}
 
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -16609,6 +16609,7 @@ paths:
                 $ref: '#/components/schemas/StationLease'
               example:
                 lease_expires_at: "2026-01-02T03:06:35Z"
+                lease_seconds: 90
                 renew_in_seconds: 10
                 stop: false
         "400":
@@ -21964,13 +21965,14 @@ components:
         - started_by
         - trigger
         - cancel_requested
+        - allowed_failures
         - deadline
         - created_at
       type: object
       additionalProperties: false
       properties:
         allowed_failures:
-          description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it. Absent when none did.
+          description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one.
           type: integer
         cancel_cause:
           description: 'What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline''s file says supersede. Absent when it was not canceled.'
@@ -27691,6 +27693,7 @@ components:
         - lease_expires_at
         - stop
         - renew_in_seconds
+        - lease_seconds
       type: object
       additionalProperties: false
       properties:
@@ -27698,6 +27701,12 @@ components:
           description: When the lease ends unless it is renewed again.
           type: string
           format: date-time
+        lease_seconds:
+          description: How many seconds the lease lasts from this renewal. A Station counts them on its own clock, so that its work ends with the lease when it cannot reach the server.
+          type: integer
+          format: int32
+          maximum: 86400
+          minimum: 0
         renew_in_seconds:
           description: In how many seconds the server expects the next renewal. A stop reaches the Station with it.
           type: integer

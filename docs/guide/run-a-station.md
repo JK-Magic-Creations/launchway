@@ -61,6 +61,10 @@ Press Ctrl-C, or send the process `SIGTERM`. The program stops claiming at once,
 
 A Station never runs the same item twice at once. If the server gives back an item whose earlier attempt is still running on this Station, for example after a lease was lost, the Station hands that claim back at once and the server offers the item again later. The claim is not counted as an attempt.
 
+**When the server cannot be reached.** A step keeps running through a short interruption. The server gives each step for 90 seconds at a time, and after that it may give the step to another Station, so a Station that has not reached the server for 70 seconds asks its steps to end (TERM), ends them by force at 85, and reports nothing for them. An interruption of the server longer than that therefore ends the steps that run, and they are repeated only when their `retry` names `infrastructure`. A step that had ended keeps trying to report its result. A machine that was suspended counts none of that time, so do not run a Station on one that sleeps: a step on it can go on for a short while after another Station was given it, until the first answer of the server ends it.
+
+**When the program was killed.** A Station that starts ends the containers or pods of steps that an earlier run of it left, before it takes any work; if the container runtime or the cluster does not answer, it waits for that. Run one program for each Station and work directory: a second one would end the first one's steps.
+
 ## 5. Rotate the key
 
 ```sh
@@ -165,7 +169,7 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 
 **Images are resolved to digests.** Before a step runs, the Station pulls its image and resolves it to a digest, and runs the image at that digest. The log of the item starts with the digest, `image name@sha256:…`, so the record says what ran. An image that cannot be pulled, because the machine is offline or the image does not exist, fails the item before any container starts.
 
-**Timeouts and memory.** A step that runs past its timeout is killed and reported as timed out. A step that the kernel kills for memory fails with the result `other` (there is no result of its own for it yet), and its log says it was killed for memory. Either way the step's container is removed, with its anonymous volumes, before the step ends, whether the step succeeded or not. A step that is stopped early is killed first.
+**Timeouts and memory.** A step that runs past its timeout is killed and reported as timed out. A step that the kernel kills for memory fails with the result `other` (there is no result of its own for it yet), and its log says it was killed for memory. Either way the step's container is removed, with its anonymous volumes, before the step ends, whether the step succeeded or not. A container that could not be removed does not change the step's result: the Station's log says so, and it is removed when the Station starts again. A step that is stopped early is killed first.
 
 ## Running steps in Kubernetes
 
