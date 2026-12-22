@@ -102,7 +102,7 @@ func TestAFlightIsCanceledAtItsDeadline(t *testing.T) {
 // wantNothingToClaim checks that no item is left for the Station to take.
 func (w *flightWorld) wantNothingToClaim(t *testing.T) {
 	t.Helper()
-	w.fix.Claim2(t, w.station)
+	w.fix.NothingQueued(t, w.station)
 }
 
 // A Flight whose definition no Station has read is canceled at its deadline too, and its item leaves the queue. A Station that holds the

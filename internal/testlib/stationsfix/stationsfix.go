@@ -137,6 +137,18 @@ func (f *Fixture) ReleaseStation(t testing.TB, st Station) int64 {
 	return n
 }
 
+// NothingQueued fails the test when the pool of the Station has an item for it.
+func (f *Fixture) NothingQueued(t testing.TB, st Station) {
+	t.Helper()
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		got, err := f.Queue.Claim(ctx, tx, f.scope, st.ID, 1)
+		if len(got) != 0 {
+			t.Errorf("the Station was given %d items, want none", len(got))
+		}
+		return err
+	}))
+}
+
 // Claim2 makes a claim as the Station and asks nothing of the result: the claim of a Station whose pool holds items with an ended lease
 // fails those as lost, whether or not it gets one.
 func (f *Fixture) Claim2(t testing.TB, st Station) {
