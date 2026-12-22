@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -111,11 +112,19 @@ func (k *Kit) canAsk(a entry.Actor) error {
 	return nil
 }
 
-// question is what the Authorizer is asked for the actor.
+// question is what the Authorizer is asked for the actor. One who came in through the tools endpoint is asked about as the door asks: as the
+// holder of the token the endpoint was called with (Via mcp is how the trail tells it, no credential of its own), and marked as MCP, so that
+// the rule for agents sees it.
+// A permission whose use is a decision (Manifest.Decisions, of any module) is asked for as one.
 func (k *Kit) question(a entry.Actor, org tenancy.Organization, permission string) api.AuthzRequest {
+	safety := contract.SafetyRead
+	if k.set.isDecision(permission) {
+		safety = contract.SafetyDecision
+	}
 	return api.AuthzRequest{
 		Principal:   principalOf(a, org),
-		OperationID: "module/" + k.name, Method: "UNIT", Permission: permission, Safety: "read", Organization: org,
+		OperationID: "module/" + k.name, Method: "UNIT", Permission: permission, Safety: safety, Organization: org,
+		MCP: a.Via == entry.ViaMCP,
 	}
 }
 
@@ -134,6 +143,9 @@ func held(err error) (bool, error) {
 // member's session or a token of the Organization is. An operator is bound to none.
 func principalOf(a entry.Actor, org tenancy.Organization) api.Principal {
 	p := api.Principal{ID: a.Ref, Kind: a.Kind, Via: a.Via, OnBehalfOf: a.OnBehalfOf, TokenRef: a.TokenRef}
+	if p.Via == entry.ViaMCP {
+		p.Via = entry.ViaToken
+	}
 	if a.Kind != entry.ActorOperator {
 		p.Organization = org.ID().String()
 	}
