@@ -99,7 +99,7 @@ func TestEachIdentityIsRefreshedBeforeItEnds(t *testing.T) {
 	for _, kind := range []string{awsauth.Instance, awsauth.PodIdentity, awsauth.WebIdentity} {
 		t.Run(kind, func(t *testing.T) {
 			fake := &aws{clock: clock.NewFake(start)}
-			source, err := awsauth.New(configs(t, fake)[kind])
+			source, err := awsauth.New(t.Context(), configs(t, fake)[kind])
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -156,7 +156,7 @@ func TestTheIdentityIsPickedFromTheEnvironment(t *testing.T) {
 	} {
 		cfg := awsauth.Env(func(k string) string { return c.env[k] }, clock.NewFake(start))
 		cfg.Instance = c.env["INSTANCE"] != ""
-		source, err := awsauth.New(cfg)
+		source, err := awsauth.New(t.Context(), cfg)
 		switch {
 		case c.kind == "":
 			if !errors.Is(err, awsauth.ErrConfig) {
@@ -184,7 +184,7 @@ func TestNobodyWaitsBehindAnotherForCredentials(t *testing.T) {
 		fake.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	source, err := awsauth.New(awsauth.Config{Clock: fake.clock, ContainerURI: server.URL + "/v1/credentials"})
+	source, err := awsauth.New(t.Context(), awsauth.Config{Clock: fake.clock, ContainerURI: server.URL + "/v1/credentials"})
 	if err != nil {
 		t.Fatal(err)
 	}

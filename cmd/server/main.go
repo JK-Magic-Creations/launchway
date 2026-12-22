@@ -52,12 +52,13 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/jk-magic-creations/launchway-kernel/cmd/server/awsenv"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	code := run(ctx, context.Background(), os.Args[1:], os.Stdout, os.Stderr, wiring{gitRunner: gitRunner{clk: clock.Real()}, aws: awsIdentity()})
+	code := run(ctx, context.Background(), os.Args[1:], os.Stdout, os.Stderr, wiring{gitRunner: gitRunner{clk: clock.Real()}, aws: awsenv.Identity()})
 	stop()
 	os.Exit(code)
 }

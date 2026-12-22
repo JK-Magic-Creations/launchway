@@ -106,6 +106,8 @@ type Source struct {
 	client *httpclient.Client
 	kind   string
 
+	life func() context.Context // the context asks are made under, from New
+
 	mu      sync.Mutex
 	creds   sigv4.Credentials
 	expires time.Time
@@ -121,12 +123,14 @@ type ask struct {
 }
 
 // New checks the Config and picks the identity: a web identity, then a pod's credentials endpoint, then, when the Config allows it,
-// the instance profile. Half a set of variables is refused, so a mistake never ends in another identity. It asks nothing yet.
-func New(cfg Config) (*Source, error) {
+// the instance profile. Half a set of variables is refused, so a mistake never ends in another identity. It asks nothing yet. New
+// credentials are asked for under ctx, which lasts as long as the Source is used, not under the context of whoever wants them first:
+// others wait for the same ask.
+func New(ctx context.Context, cfg Config) (*Source, error) {
 	if cfg.Clock == nil {
 		return nil, fmt.Errorf("%w: a clock", ErrConfig)
 	}
-	s := &Source{cfg: cfg}
+	s := &Source{cfg: cfg, life: func() context.Context { return ctx }}
 	allowed := append([]netip.Prefix(nil), cfg.Allowed...)
 	switch {
 	case (cfg.WebIdentityTokenFile == "") != (cfg.RoleARN == ""):
@@ -195,7 +199,7 @@ func (s *Source) Credentials(ctx context.Context) (sigv4.Credentials, error) {
 		return s.creds, nil
 	}
 	if s.asking == nil && !now.Before(s.notTill) {
-		s.asking = s.start(ctx)
+		s.asking = s.start()
 	}
 	a, creds, failed := s.asking, s.creds, s.failed
 	s.mu.Unlock()
@@ -218,10 +222,10 @@ func (s *Source) Credentials(ctx context.Context) (sigv4.Credentials, error) {
 	return s.creds, nil
 }
 
-// start makes one ask, which outlives the caller that began it: others wait for it too.
-func (s *Source) start(ctx context.Context) *ask {
+// start makes one ask.
+func (s *Source) start() *ask {
 	a := &ask{done: make(chan struct{})}
-	a.task = spawn.Go(context.WithoutCancel(ctx), "aws credentials", func(c context.Context) error {
+	a.task = spawn.Go(s.life(), "aws credentials", func(c context.Context) error {
 		defer close(a.done)
 		within, cancel := context.WithTimeout(c, askFor)
 		defer cancel()

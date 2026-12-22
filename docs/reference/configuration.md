@@ -153,7 +153,7 @@ All fields are on `main`. [Limits](limits.md#expression-language) lists the defa
 
 ## Environment variables
 
-Neither program takes configuration from the environment, with two exceptions, each in one place: the Station reads the names its ceiling file allows for secret stores (`cmd/station/env.go`), and the server, for `-blob-s3-role`, reads once at its start the variables AWS sets to hand a pod its identity (`cmd/server/env.go`): `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` and `AWS_CONTAINER_AUTHORIZATION_TOKEN`. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
+Neither program takes configuration from the environment, with two exceptions, each in one place: the Station reads the names its ceiling file allows for secret stores (`cmd/station/env.go`), and the server, for `-blob-s3-role`, reads once at its start the variables AWS sets to hand a pod its identity (`cmd/server/awsenv`): `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` and `AWS_CONTAINER_AUTHORIZATION_TOKEN`. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
 
 ## Server flags
 

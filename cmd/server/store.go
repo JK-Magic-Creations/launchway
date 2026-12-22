@@ -68,7 +68,7 @@ func roleSource(a storeArgs, log *slog.Logger, clk clock.Clock) (func(context.Co
 	if env.Region == "" {
 		env.Region = a.s3Region
 	}
-	identity, err := awsauth.New(env)
+	identity, err := awsauth.New(context.Background(), env)
 	if err != nil {
 		return nil, err
 	}
