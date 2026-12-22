@@ -284,6 +284,19 @@ func TestTheOneReadOfABurstSettlesThePushesThatCameAfterIt(t *testing.T) {
 	}
 }
 
+// A read of a branch has ten seconds and not the time of a run that reads many revisions.
+func TestAReadOfABranchHasAShortTimeOfItsOwn(t *testing.T) {
+	w := newMirrorWorld(t)
+	fb := &cmpBrowser{tip: hex("3")}
+	w.h.SetBrowserForTest(fb)
+	w.pull(t, 1, "topic", "main", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	w.readBranch(t)
+	if fb.tipTime <= 0 || fb.tipTime > 10*time.Second {
+		t.Errorf("a read of a branch was given %v", fb.tipTime)
+	}
+}
+
 // The job that takes the revisions to read waits for a unit that gave revisions and has not committed. That unit queued no job of its own when this
 // one was still waiting in the queue (one waits for a repository), so a job that looked before the commit, found nothing and ended would leave
 // the revisions with no job to read them.

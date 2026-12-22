@@ -40,6 +40,10 @@ import (
 // queue, for retipGiveUpAfter in all, and only while a live pull request names the branch.
 const KindPullBranch = "git.pull_branch"
 
+// branchReadBudget is the longest one read of a branch may take, with its wait for a place in the Git role: it asks for one commit, so one that
+// takes longer is of a storage that does not answer, and is tried again later.
+const branchReadBudget = 10 * time.Second
+
 // KindPullBranchEnded is the entry of a read of a branch that could not be made for retipGiveUpAfter and is not tried again.
 const KindPullBranchEnded entry.Kind = "git.pull_branch_ended"
 
@@ -97,7 +101,7 @@ func (h *Hosting) settleBranchFor(ctx context.Context, org uuid.UUID, raw []byte
 	if err != nil {
 		return h.branchLater(repository, t), nil
 	}
-	budget, cancel := context.WithTimeout(ctx, h.cfg.PullSettleBudget)
+	budget, cancel := context.WithTimeout(ctx, branchReadBudget)
 	defer cancel()
 	tip, err := branchTip(budget, b, gitview.Caller{Key: "pull-branch/" + org.String(), Organization: org, Repository: repository}, t.Branch)
 	if cerr := ctx.Err(); cerr != nil {

@@ -45,9 +45,14 @@ type cmpBrowser struct {
 	// tip is where every branch is, for a read of it, and tipErr what such a read answers when it is set.
 	tip    string
 	tipErr error
+	// tipTime is the time the last read of a branch was given.
+	tipTime time.Duration
 }
 
-func (c *cmpBrowser) Commits(context.Context, gitview.Caller, gitview.CommitQuery) (gitview.CommitPage, error) {
+func (c *cmpBrowser) Commits(ctx context.Context, _ gitview.Caller, _ gitview.CommitQuery) (gitview.CommitPage, error) {
+	if until, ok := ctx.Deadline(); ok {
+		c.tipTime = time.Until(until)
+	}
 	return gitview.CommitPage{Tip: c.tip}, c.tipErr
 }
 
