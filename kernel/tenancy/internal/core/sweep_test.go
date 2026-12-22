@@ -195,7 +195,7 @@ func TestTheQueryOfTheLedgerNamesEveryErasedTable(t *testing.T) {
 var noDelete embed.FS
 
 // A table of Organizations the application login may not delete from, that is not on the list of the tables that only grow, is
-// an error the sweep stops at before it deletes anything: it could never empty the table, and must not finish a deletion that
+// an error a deletion stops at before it begins: the sweep could never empty the table, and must not finish a deletion that
 // leaves rows there.
 func TestATableTheSweepCannotEmptyStopsTheSweep(t *testing.T) {
 	url := testlib.DatabaseURL(t, fixture.Source(), data.Source{Name: "nodelete", FS: noDelete, Dir: "testdata/nodelete"})
@@ -206,12 +206,10 @@ func TestATableTheSweepCannotEmptyStopsTheSweep(t *testing.T) {
 	t.Cleanup(pool.Close)
 	c := cellOn(t, pool, "c1")
 	o := mustCreate(t, c, "stuck")
-	if _, err = c.BeginDeletion(t.Context(), o.ID()); err != nil {
-		t.Fatal(err)
-	}
-	res, err := c.Sweep(t.Context(), o.ID(), SweepOptions{})
-	if !errors.Is(err, ErrCannotSweep) || res.Done || res.Removed != 0 {
-		t.Errorf("a sweep with a table it cannot empty: %+v, %v", res, err)
+	_, err = c.BeginDeletion(t.Context(), o.ID())
+	got, gerr := c.GetByID(t.Context(), o.ID())
+	if !errors.Is(err, ErrCannotSweep) || gerr != nil || got.State() != Active {
+		t.Errorf("beginning a deletion with a table it cannot empty: %v; then %v, %v", err, got.State(), gerr)
 	}
 }
 

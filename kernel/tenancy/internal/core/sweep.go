@@ -45,6 +45,9 @@ type SweepResult struct {
 // will schedule: it can be stopped (by MaxBatches or by the context) and called again, any number of times, from any process,
 // and picks up where the rows are.
 //
+// A schema it could not empty (ErrNoIDColumn, ErrCannotSweep) is refused first, with nothing destroyed, and BeginDeletion refuses
+// it before the deletion begins.
+//
 // Before it deletes a row it asks every participant of the cell, in order, to erase what it keeps of the Organization (see
 // Participant), on every call: while one has more to do the call ends there, having deleted nothing, and says who it waits
 // for (SweepResult.Waiting). The rows are what a participant reads to know what it keeps, so they are the last to go. When
@@ -88,13 +91,14 @@ func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (Swee
 	default:
 		return SweepResult{}, fmt.Errorf("%w: the Organization is %s: begin its deletion first", ErrInvalidState, org.state)
 	}
-	waiting, err := c.erased(ctx, id, row.Erasers)
-	if err != nil || waiting != "" {
-		return SweepResult{Waiting: waiting}, err
-	}
+	// The plan is made before anything is destroyed: a schema the sweep cannot empty leaves the keys and the blobs where they are.
 	plan, err := c.sweptTables(ctx)
 	if err != nil {
 		return SweepResult{}, err
+	}
+	waiting, err := c.erased(ctx, id, row.Erasers)
+	if err != nil || waiting != "" {
+		return SweepResult{Waiting: waiting}, err
 	}
 	var res SweepResult
 	if stop, perr := c.sweepPasses(ctx, c.pool, id, plan.appSteps, batch, opts.MaxBatches, &res); perr != nil || stop {
