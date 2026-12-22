@@ -181,7 +181,11 @@ function runRow(run: Run, detail: string): ListRow {
 }
 
 function runDetail(run: Run): string {
-  const parts = [`run ${run.number}`, run.ref, run.commit === null ? null : run.commit.slice(0, 7)];
+  const parts = [
+    `run ${run.number} of ${run.repository}`,
+    run.ref,
+    run.commit === null ? null : run.commit.slice(0, 7),
+  ];
   if (run.startedAt !== null && run.finishedAt !== null) {
     const s = (new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()) / 1000;
     parts.push(duration(s));

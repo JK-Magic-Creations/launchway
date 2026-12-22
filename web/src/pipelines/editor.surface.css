@@ -40,17 +40,16 @@
 
 .rw-start,
 .rw-end {
-  display: flex;
-  align-items: center;
   min-height: 40px;
   margin: 0;
-  padding-left: var(--way-text);
+  padding: var(--sp-2) 0 0 var(--way-text);
   color: var(--ink-2);
   font-weight: 600;
 }
 
 .rw-end {
   min-height: 24px;
+  padding-top: 0;
 }
 
 .rw-gap {
@@ -223,7 +222,7 @@ button.rw-marker.sel:hover {
   color: var(--ok-ink);
 }
 
-.rw-marker.hold .rw-label {
+.rw-marker.hold:not(.skipped) .rw-label {
   color: var(--warn-ink);
 }
 
@@ -297,7 +296,6 @@ button.rw-marker.sel:hover {
 
   .medium .rw-start,
   .medium .rw-end {
-    display: block;
     flex: 0 1 8rem;
     padding: calc(var(--way-bar) + var(--sp-3)) var(--sp-3) 0 0;
   }
@@ -324,6 +322,10 @@ button.rw-marker.sel:hover {
     flex: none;
     padding-inline: var(--sp-3);
     background: transparent;
+  }
+
+  .medium .rw-row > .rw-marker {
+    max-width: 18rem;
   }
 
   .medium .rw-marker.sel {
@@ -505,6 +507,7 @@ button.rw-marker.sel:hover {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
+  margin-bottom: var(--sp-4);
 }
 
 .editor-undo {

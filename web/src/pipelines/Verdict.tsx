@@ -19,13 +19,13 @@ export function Verdict({
 }) {
   return (
     <Focal>
-      <div className="verdict">
+      <section className="verdict" aria-label="How this run stands">
         <Light state={state} large={true} />
         <div>
           <h2>{says}</h2>
           <p>{next}</p>
         </div>
-      </div>
+      </section>
       {children}
     </Focal>
   );

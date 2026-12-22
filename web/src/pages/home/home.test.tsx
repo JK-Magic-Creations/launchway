@@ -197,17 +197,15 @@ describe("Home for a person in an Organization", () => {
       (await screen.findByText(name, { selector: ".tile-label" })).closest(".tile") as HTMLElement;
     await waitFor(async () => expect((await tile("Repositories")).textContent).toContain("2"));
     expect((await tile("Repositories")).textContent).toContain("1 changed today");
-    expect((await tile("Stations")).textContent).toContain("active · 1 revoked");
+    expect((await tile("Stations")).textContent).toContain("active, 1 revoked");
     expect((await tile("Members")).getAttribute("href")).toBe("/o/acme/members");
     await waitFor(async () => expect((await tile("Runs, last 7 days")).textContent).toContain("50% passed"));
     const mine = await screen.findByRole("list", { name: "My recent runs" });
     expect(within(mine).getAllByRole("listitem")).toHaveLength(2);
-    expect(within(mine).getByText("Failed")).toBeTruthy();
-    expect(within(mine).getAllByText("checkout · build", { exact: false })).toHaveLength(2);
+    expect(within(mine).getByText(/^Failed, run \d+ of checkout, /)).toBeTruthy();
+    expect(within(mine).getAllByText("build")).toHaveLength(2);
     expect(
-      within(await screen.findByRole("list", { name: "Failed runs of the last 7 days" })).getByText(
-        "checkout · build failed",
-      ),
+      within(await screen.findByRole("list", { name: "Failed runs of the last 7 days" })).getByText(/^build failed/),
     ).toBeTruthy();
     const pushed = await screen.findByRole("list", { name: "The three repositories changed most recently" });
     expect(within(pushed).getAllByRole("listitem")[0]?.textContent).toContain("checkout");

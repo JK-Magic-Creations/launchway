@@ -235,7 +235,7 @@ describe("the runway drawn from the definition", () => {
     );
     open("reports-console-build", "runway");
     const runway = await screen.findByRole("region", { name: /^Runway of/ });
-    expect(within(runway).getByText("approval").closest(".rw-name")?.textContent).toBe("Hold · approval");
+    expect(within(runway).getByText("approval").closest(".rw-name")?.textContent).toBe("Hold: approval");
     expect(within(runway).getByRole("group", { name: "Together" })).toBeTruthy();
     expect(runway.querySelector(".rw-threshold")).not.toBeNull();
     expect(within(runway).getByText("Lift-off")).toBeTruthy();

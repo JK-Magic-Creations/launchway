@@ -1,5 +1,5 @@
 import { Pill } from "../kit/Pill.tsx";
-import { type LightState, RunwayStrip } from "../kit/Runway.tsx";
+import { Light, type LightState, RunwayStrip } from "../kit/Runway.tsx";
 import type { Result } from "./model.ts";
 
 export const resultWords: Readonly<
@@ -14,7 +14,12 @@ export const resultWords: Readonly<
 };
 
 export function ResultPill({ status }: { readonly status: Result }) {
-  return <Pill tone={resultWords[status].tone}>{resultWords[status].words}</Pill>;
+  return (
+    <Pill tone={resultWords[status].tone}>
+      <Light state={lights[status]} />
+      {resultWords[status].words}
+    </Pill>
+  );
 }
 
 export const lights: Readonly<Record<Result, LightState>> = {

@@ -106,6 +106,13 @@ a {
   gap: var(--sp-3);
 }
 
+.page-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+}
+
 .page-title h1:focus {
   outline: none;
 }
@@ -409,11 +416,24 @@ tbody tr:last-child td {
   border-radius: var(--r-pill);
 }
 
+.pill:has(.light) {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.pill:has(.light)::before {
+  content: none;
+}
+
 .pill.ok {
   color: var(--ok-ink);
 }
 
 .pill.info {
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
   color: var(--signal-ink);
 }
 
@@ -762,10 +782,8 @@ a.tile:hover {
 }
 
 .list-title {
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .card.span-4 .list-title {
@@ -815,19 +833,13 @@ a.list-row:hover .list-title {
 }
 
 .list-detail {
-  overflow: hidden;
   color: var(--ink-3);
   font-size: var(--fs-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .list-detail.code {
-  overflow: visible;
   font-family: var(--mono);
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  white-space: normal;
 }
 
 .list-end {
@@ -1241,26 +1253,6 @@ svg.graph {
   list-style: none;
 }
 
-/* In a third of the page a list row has room for words, not for a line: the title wraps and the time goes under it. */
-.card.span-4 .list-row {
-  flex-wrap: wrap;
-}
-
-.card.span-4 .list-main {
-  flex: 1 1 100%;
-  order: 3;
-}
-
-.card.span-4 .list-end {
-  order: 2;
-  margin-inline-start: auto;
-}
-
-.card.span-4 .list-detail {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
 /* What stands inside paper draws no paper of its own. */
 .card .state,
 .panel .state {
@@ -1275,6 +1267,7 @@ svg.graph {
 
 /* The quiet weight has no paper: its lines are rows on the page, under a rule. */
 .card.quiet {
+  background: none;
   padding: var(--sp-3) 0 0;
   border-top: 2px solid var(--line);
   border-radius: 0;
@@ -1287,7 +1280,7 @@ svg.graph {
 /* The state of a thing as one round light, the same on a runway, in a row and beside a word. The drawing differs with the state, so
    color is never the only difference: a tick, a cross, a pause, a ring with a dot, a broken ring. */
 .light,
-.pill:not(.neutral)::before {
+.pill:not(.neutral, .info)::before {
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -1298,7 +1291,7 @@ svg.graph {
   color: var(--on-signal);
 }
 
-.pill:not(.neutral)::before {
+.pill:not(.neutral, .info)::before {
   content: "";
 }
 
@@ -1350,8 +1343,7 @@ svg.graph {
   clip-path: polygon(22% 14%, 42% 14%, 42% 86%, 22% 86%, 22% 14%, 58% 14%, 78% 14%, 78% 86%, 58% 86%, 58% 14%);
 }
 
-.light.running,
-.pill.info::before {
+.light.running {
   border: 4px solid var(--signal);
   background: var(--sheet);
 }

@@ -234,7 +234,7 @@ function whyOf(steps: readonly StepResult[]): string | null {
     skipped.length === 0
       ? ""
       : ` ${skipped.join(", ")} ${skipped.length === 1 ? "was" : "were"} skipped because they come after it.`;
-  return `${failed.name} failed: 2 tests failed and coverage is 79.4%, below the gate.${tail}`;
+  return `2 tests failed, and coverage is 79.4%, below the 80% the gate asks.${tail}`;
 }
 
 const failedTests = [

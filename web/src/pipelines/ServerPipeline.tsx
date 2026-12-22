@@ -54,7 +54,7 @@ export function runRow(pipeline: string, f: Flight): ListRow {
     detail: (
       <Listed>
         {flightWords[f.status]}
-        <Name>{startedBy(f)}</Name>
+        <Name>{startedBy(f).replace("S", "s")}</Name>
         <Name>{f.ref}</Name>
         {f.commit === undefined ? null : <Name>{shortCommit(f.commit)}</Name>}
         {flightTook(f)}
