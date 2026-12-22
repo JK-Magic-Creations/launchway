@@ -15,3 +15,8 @@ export const roles: readonly Choice<Role>[] = [
 
 /** The longest name of a member the server takes. */
 export const longestMemberName = 80;
+
+/** called is what the pages call a member: their name, or their id when they have none. */
+export function called(member: Schemas["MemberInfo"]): string {
+  return member.name ?? member.id;
+}

@@ -319,7 +319,11 @@ export const briefs: Readonly<Record<string, Brief>> = {
   "/o/:slug/members": longer(
     brief(
       "An Owner or a member.",
-      ["Who is a member, and who an Owner?", "How do I invite someone?", "Who has not joined yet?"],
+      [
+        "Who is a member, and who an Owner?",
+        "How do I invite or remove someone?",
+        "Who has not joined yet, and who left?",
+      ],
       leading,
       null,
       ["a member's details"],

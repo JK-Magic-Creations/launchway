@@ -18,8 +18,11 @@ import { Pill } from "../../kit/Pill.tsx";
 import { SelectField } from "../../kit/SelectField.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
 import { Time } from "../../kit/Time.tsx";
+import { FormerMembers } from "./FormerMembers.tsx";
 import { Invitations } from "./Invitations.tsx";
-import { type Role, roles, roleWords } from "./words.ts";
+import { RemoveMember } from "./RemoveMember.tsx";
+import { useQuestion } from "./useQuestion.ts";
+import { called, type Role, roles, roleWords } from "./words.ts";
 
 type Member = Schemas["MemberInfo"];
 
@@ -53,11 +56,6 @@ const listWording: Wording = {
   },
 };
 
-/** called is what the page calls a member: their name, or their id when they have none. */
-function called(member: Member): string {
-  return member.name ?? member.id;
-}
-
 /** ChangeRole gives a member another role, after asking which. */
 function ChangeRole({
   slug,
@@ -68,26 +66,20 @@ function ChangeRole({
   readonly member: Member;
   readonly onChanged: (role: Role) => void;
 }) {
-  const [asking, setAsking] = useState(false);
+  const { asking, ask, close, opener } = useQuestion();
   const [role, setRole] = useState<Role>(member.role);
   const action = useAction();
-  const opener = useRef<HTMLDivElement>(null);
   const choices = useRef<HTMLFieldSetElement>(null);
-  const asked = useRef(false);
   useEffect(() => {
-    // The focus goes into the question when it opens, and back to its opener when it closes.
     if (asking) {
-      asked.current = true;
       choices.current?.querySelector("select")?.focus();
-    } else if (asked.current) {
-      opener.current?.querySelector("button")?.focus();
     }
   }, [asking]);
 
   if (!asking) {
     return (
       <div ref={opener}>
-        <Button onClick={() => setAsking(true)} label={`Change role of member ${called(member)}`}>
+        <Button onClick={ask} label={`Change role of member ${called(member)}`}>
           Change role
         </Button>
       </div>
@@ -111,7 +103,7 @@ function ChangeRole({
         <Button kind="primary" onClick={save} busy={action.busy} disabled={role === member.role}>
           Give this role
         </Button>
-        <Button onClick={() => setAsking(false)}>Keep it</Button>
+        <Button onClick={close}>Keep it</Button>
       </div>
       {action.error === null ? null : (
         <FocusHere>
@@ -128,13 +120,16 @@ function Row({
   you,
   manage,
   onChanged,
+  onRemoved,
 }: {
   readonly slug: string;
   readonly member: Member;
   readonly you: boolean;
   readonly manage: boolean;
   readonly onChanged: (role: Role) => void;
+  readonly onRemoved: () => void;
 }) {
+  const byHost = member.origin === "host";
   return (
     <li className="row">
       <div className="row-line">
@@ -144,14 +139,18 @@ function Row({
           <p className="row-meta">
             Joined <Time at={member.joined_at} relative={true} />
           </p>
+          {manage && byHost ? (
+            <p className="row-meta">Made by the host's command: they cannot be removed or given another role here.</p>
+          ) : null}
         </div>
         <div className="row-pills">
           {you ? <Pill tone="info">You</Pill> : null}
           <Pill tone={member.role === "owner" ? "ok" : "neutral"}>{roleWords[member.role]}</Pill>
         </div>
-        {manage ? (
+        {manage && !byHost ? (
           <div className="row-actions">
             <ChangeRole slug={slug} member={member} onChanged={onChanged} />
+            <RemoveMember slug={slug} member={member} you={you} onRemoved={onRemoved} />
           </div>
         ) : null}
       </div>
@@ -216,6 +215,7 @@ function List({
             you={m.id === me.member}
             manage={manage}
             onChanged={(role) => onChanged(`${m.name ?? "The member"} is ${roleWords[role]} now.`)}
+            onRemoved={() => onChanged(`${m.name ?? "The member"} is removed.`)}
           />
         ))}
       </ul>
@@ -231,7 +231,7 @@ function List({
 }
 
 /** Members lists the members of the Organization the person is signed in to, a page at a time, each with its role, and lets an
- * Owner give a member another role and invite others. A member is shown by the name they go by in this Organization only. */
+ * Owner give a member another role, remove one and invite others. A member is shown by the name they go by in this Organization only. */
 export function Members() {
   const slug = useParam("slug");
   const session = memberSession.useSession();
@@ -247,7 +247,7 @@ export function Members() {
     <Page
       title="Members"
       lead={`The members of ${session.me.organization.slug} and their roles.`}
-      help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner invites people and gives the roles; the last Owner always keeps theirs. Each change is recorded in the Organization's ledger."
+      help="A member is a person's place in this Organization: the same person can be a member of several Organizations with the same passkeys, and no Organization sees the others. An Owner invites people, gives the roles and removes members; the last Owner always stays. Each change is recorded in the Organization's ledger."
     >
       {notice === null ? null : (
         <Notice tone="ok" onDismiss={() => setNotice(null)} focus={true}>
@@ -278,7 +278,12 @@ export function Members() {
           )}
         </section>
       </Focal>
-      {slug === mine && session.me.role === "owner" ? <Invitations slug={slug} /> : null}
+      {slug === mine && session.me.role === "owner" ? (
+        <>
+          <Invitations slug={slug} />
+          <FormerMembers key={round} slug={slug} />
+        </>
+      ) : null}
     </Page>
   );
 }

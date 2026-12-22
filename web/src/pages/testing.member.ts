@@ -48,6 +48,7 @@ export const asMember: Readonly<Record<string, Reply>> = {
   "GET /v1/access/member/identities": { status: 200, body: { identities: [] } },
   "GET /v1/access/member/sign-in/providers?organization=acme": { status: 200, body: { providers: [] } },
   "GET /v1/organizations/acme/invitations": { status: 200, body: { invitations: [] } },
+  "GET /v1/organizations/acme/former-members?limit=20": { status: 200, body: { items: [] } },
 };
 
 export const memberStepUp: Readonly<Record<string, Reply>> = {
