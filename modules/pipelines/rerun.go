@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -430,7 +429,7 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	}
 	if r.ReadsDefinition {
 		wait = flight.WaitDefinitionPending
-		item, qerr := f.units.EnqueueIn(ctx, u, stations.Item{Pool: *pr.PoolID, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts})
+		item, qerr := f.queueRead(ctx, u, *pr.PoolID, id)
 		if qerr != nil {
 			return Flight{}, qerr
 		}

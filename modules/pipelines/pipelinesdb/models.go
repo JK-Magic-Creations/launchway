@@ -139,6 +139,8 @@ type PipelinesFlight struct {
 	AskedAt *time.Time
 	// class=operational; note=when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none
 	RepeatedInPersonAt *time.Time
+	// class=operational; note=how many times a Station could not read the definition of the Flight because the Git server did not answer
+	FailedReads pgtype.Int4
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

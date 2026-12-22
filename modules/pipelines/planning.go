@@ -46,7 +46,8 @@ const (
 
 // The causes a Flight or a step attempt ends failed with when no step ran to a failure of its own.
 const (
-	// CauseDefinitionInvalid: the definition could not be read or planned.
+	// CauseDefinitionInvalid: the definition is not there, may not be read or could not be planned. A Git server that does not answer is
+	// CauseGitUnreachable.
 	CauseDefinitionInvalid = "definition_invalid"
 	// CauseStationLost: no Station finished the work within its attempts.
 	CauseStationLost = "station_lost"
@@ -255,12 +256,10 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return false, err
 	}
 	if in.Outcome == stations.OutcomeFailed {
-		why, werr := f.whyUnreadable(ctx, u, fl.PipelineID, in.Code)
-		if werr != nil {
-			return false, werr
+		if later, lerr := f.readLater(ctx, u, fl, in.Code); lerr != nil || later {
+			return false, lerr
 		}
-		f.logUnreadable(ctx, fl.ID, in.Code)
-		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{why}, "", "")
+		return false, f.failUnread(ctx, u, fl, in.Code)
 	}
 	in = forTrigger(fl, in)
 	return false, f.planRead(ctx, u, fl, in)

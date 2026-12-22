@@ -214,6 +214,12 @@ func flightKinds() []entry.Spec {
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "cause", Type: entry.FieldString, Max: 64}, {Name: "reason_given", Type: entry.FieldBool}, {Name: "stopping", Type: entry.FieldInt},
 		},
 	}, {
+		Kind: KindReadFailed, Explain: "A Station could not read the definition of a Flight because the Git server did not answer: how often that was so by now, and after how long it is read again.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "reads", Type: entry.FieldInt}, {Name: "again_in_seconds", Type: entry.FieldInt}},
+	}, {
+		Kind: KindReadQueued, Explain: "The definition of a Flight was given to a Station to read again, after a read that the Git server did not answer.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "item", Type: entry.FieldUUID}},
+	}, {
 		Kind: KindStopForced, Explain: "A canceled Flight was ended by force, although a Station that did not answer may still run a step of it: how many steps, and until when they may run there.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "steps", Type: entry.FieldInt}, {Name: "may_run_until", Type: entry.FieldString, Max: 32},
@@ -394,7 +400,7 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	}
 	wait := flight.WaitDefinitionPending
 	deadline := u.Now().Add(time.Duration(hours) * time.Hour)
-	item, err := f.units.EnqueueIn(ctx, u, stations.Item{Pool: pool, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts})
+	item, err := f.queueRead(ctx, u, pool, id)
 	if err != nil {
 		return Flight{}, err
 	}

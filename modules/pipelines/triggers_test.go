@@ -103,6 +103,8 @@ type recordedJobs struct {
 	starts []queuedJob
 	// retries are the jobs that end the pause of an attempt.
 	retries []queuedJob
+	// reads are the jobs that have a definition read again.
+	reads []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
 }
@@ -130,6 +132,9 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	}
 	if kind == pipelines.JobStartWaiting {
 		list = &r.starts
+	}
+	if kind == pipelines.JobReadAgain {
+		list = &r.reads
 	}
 	if kind == pipelines.JobRetry {
 		list = &r.retries

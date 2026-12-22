@@ -953,7 +953,7 @@ export interface Schemas {
     /** When the Flight was canceled, the first time. Absent when it was not. */
     readonly cancel_requested_at?: string;
     readonly canceled_by?: Schemas["FlightPrincipal"];
-    /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost, or what canceled it, such as deadline. Absent otherwise. */
+    /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid, git_unreachable or station_lost, or what canceled it, such as deadline. Absent otherwise. */
     readonly cause?: string;
     /** The commit the ref named when a Station read the definition. Absent before that. */
     readonly commit?: string;
@@ -997,7 +997,7 @@ export interface Schemas {
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
     /** A code that says why a queued Flight waits. Absent when it does not. */
-    readonly wait_reason?: "definition_pending" | "no_station" | "older_stopping";
+    readonly wait_reason?: "definition_pending" | "no_station" | "older_stopping" | "git_unreachable";
   };
   /** Why a Flight is canceled. */
   readonly FlightCancel: {

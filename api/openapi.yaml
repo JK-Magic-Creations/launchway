@@ -23160,7 +23160,7 @@ components:
         canceled_by:
           $ref: '#/components/schemas/FlightPrincipal'
         cause:
-          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost, or what canceled it, such as deadline. Absent otherwise.
+          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid, git_unreachable or station_lost, or what canceled it, such as deadline. Absent otherwise.
           type: string
           maxLength: 64
         commit:
@@ -23268,6 +23268,7 @@ components:
             - definition_pending
             - no_station
             - older_stopping
+            - git_unreachable
     FlightCancel:
       description: Why a Flight is canceled.
       type: object

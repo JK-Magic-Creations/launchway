@@ -3036,7 +3036,7 @@ components:
         wait_reason:
           type: string
           description: A code that says why a queued Flight waits. Absent when it does not.
-          enum: [definition_pending, no_station, older_stopping]
+          enum: [definition_pending, no_station, older_stopping, git_unreachable]
         wait:
           type: string
           description: The reason in words. Absent when the Flight does not wait.
@@ -3056,7 +3056,7 @@ components:
           description: What the ref named when a Station read the definition. Absent before that.
         cause:
           type: string
-          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost, or what canceled it, such as deadline. Absent otherwise.
+          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid, git_unreachable or station_lost, or what canceled it, such as deadline. Absent otherwise.
           maxLength: 64
         allowed_failures:
           type: integer

@@ -725,10 +725,11 @@ func Refused(err error) bool {
 	return anyOf(err, "authentication failed", "returned error: 401", "returned error: 403", "could not read username", "could not read password")
 }
 
-// Unreachable reports whether a command failed because the server could not be reached: its name, its address or its certificate.
+// Unreachable reports whether a command failed because the server could not be reached (its name, its address or its certificate) or stopped
+// while it answered.
 func Unreachable(err error) bool {
 	return !Refused(err) && anyOf(err, "could not resolve host", "failed to connect", "couldn't connect", "connection refused", "connection timed out",
-		"connection reset", "operation timed out", "ssl certificate problem", "ssl connect error", "returned error: 502", "returned error: 503", "returned error: 504")
+		"connection reset", "operation timed out", "empty reply from server", "early eof", "unexpected disconnect", "ssl certificate problem", "ssl connect error", "returned error: 502", "returned error: 503", "returned error: 504")
 }
 
 func anyOf(err error, words ...string) bool {

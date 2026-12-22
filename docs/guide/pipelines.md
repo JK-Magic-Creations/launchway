@@ -133,6 +133,7 @@ It does not cover another repository. With submodules on, a submodule in another
 | Symptom | Cause | Fix |
 |---|---|---|
 | The push starts no Flight. | The event does not match `on`, the pipeline is not linked to the repository, or it was linked after the push. | Adjust `on`; make the pipeline with `repository_id`; push again, or start the pipeline yourself. |
+| The Flight waits with "The Git server did not answer". | The Git server restarts, or the Station cannot reach it. | Nothing: the file is read again after 10 seconds and then after longer pauses, for about 40 minutes. A Git server that stays away fails the Flight with the cause `git_unreachable`. |
 | The Flight fails with "the Git server refused the credential". | The pipeline is linked to no hosted repository and names no credential that works. | Link it (`repository_id`), or name a credential and grant it. |
 | The Flight fails with "the Git server could not be reached". | The Station cannot reach the repository's address, or does not trust its certificate. | Open the way from the Station, or pass its authority with `--git-ca-file`. |
 | A step waits and never starts. | No Station of the pipeline's pool is connected. | Start a Station of the pool; the wait reason says so. |
