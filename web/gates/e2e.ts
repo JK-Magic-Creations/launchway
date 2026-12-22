@@ -1056,7 +1056,7 @@ function providerFlows(origin: string): Flow[] {
           page,
           origin,
           "/organization/sign-in",
-          "/repositories",
+          "/repositories/payments-api",
           async (tab) => {
             await tab.getByRole("textbox", { name: "Organization" }).fill("acme");
             await press(tab, "Use an identity provider");
