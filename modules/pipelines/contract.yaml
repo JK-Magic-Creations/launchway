@@ -2858,8 +2858,8 @@ components:
           description: How the step ended.
         code:
           type: string
-          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other, credential_refused, unreachable, canceled, output_missing, output_too_large, output_not_kept, input_unavailable]
-          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had.
+          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable]
+          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had.
         exit_code:
           type: integer
           minimum: 0
@@ -2899,7 +2899,7 @@ components:
         output:
           type: string
           maxLength: 64
-          description: The output a step failed for, with the codes output_missing, output_too_large and output_not_kept.
+          description: The output a step failed for, with the codes output_missing, output_too_large, output_unusable and output_not_kept.
         log_unfinished:
           type: boolean
           description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.

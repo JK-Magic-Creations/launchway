@@ -3683,7 +3683,7 @@ export interface Schemas {
   readonly StepResult: {
     /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
     readonly artifacts?: readonly Schemas["ArtifactResult"][];
-    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. */
+    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. */
     readonly code:
       | "ok"
       | "script_exit"
@@ -3697,6 +3697,7 @@ export interface Schemas {
       | "canceled"
       | "output_missing"
       | "output_too_large"
+      | "output_unusable"
       | "output_not_kept"
       | "input_unavailable";
     /** The exit code of the commands, when they ran. */
@@ -3709,7 +3710,7 @@ export interface Schemas {
     readonly log_unfinished?: boolean;
     /** How the step ended. */
     readonly outcome: "succeeded" | "failed";
-    /** The output a step failed for, with the codes output_missing, output_too_large and output_not_kept. */
+    /** The output a step failed for, with the codes output_missing, output_too_large, output_unusable and output_not_kept. */
     readonly output?: string;
     /** The outputs the Station wrote for a step that succeeded, by the name the definition gave each. */
     readonly outputs?: readonly {

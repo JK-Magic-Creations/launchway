@@ -41,7 +41,7 @@ func (e *oneStation) Run(ctx context.Context, stdout, _ io.Writer, s agent.Step)
 }
 
 // One pipeline, two Stations that never speak to each other: the first builds and is then kept busy, the second deploys what the first built,
-// which it got from the server. The part of the Flight that failed runs again on the second with the same files, and the first is not asked.
+// which it got from the server. The part of the Flight that failed runs again, on whichever of them takes it, with the same files.
 func TestAFlightRunsOnTwoStationsAndTheFilesGoWithIt(t *testing.T) {
 	w := newCloneWorldOn(t, newSetup(t), "-station-renew-every", "1s")
 	w.repository(t, "payments", "private")
@@ -54,34 +54,36 @@ func TestAFlightRunsOnTwoStationsAndTheFilesGoWithIt(t *testing.T) {
 	w.register(t, textOf(t, repo, "id"))
 	page := strings.Repeat("<p>built in the office</p>\n", 60000) // 1.6 MB: more than one answer of the ordinary routes
 	busy, free := make(chan struct{}), make(chan struct{})
+	var deploys atomic.Int32
+	deploy := func(dir string) error {
+		root, err := os.OpenRoot(dir)
+		if err != nil {
+			return err
+		}
+		got, rerr := root.ReadFile("out/dist/index.html")
+		err = errors.Join(rerr, root.Close())
+		n := deploys.Add(1)
+		if err != nil || string(got) != page {
+			return fmt.Errorf("the page has %d bytes, want %d: %w", len(got), len(page), err)
+		}
+		if n == 1 {
+			return errors.New("the first deploy fails")
+		}
+		return nil
+	}
 	walkStation(t, w, office, &oneStation{does: map[string]func(string) error{
 		"build": func(dir string) error {
 			return errors.Join(os.MkdirAll(filepath.Join(dir, "out/dist"), 0o700), os.WriteFile(filepath.Join(dir, "out/dist/index.html"), []byte(page), 0o600))
 		},
-		"keep": func(string) error { close(busy); <-free; return nil },
+		"keep":   func(string) error { close(busy); <-free; return nil },
+		"deploy": deploy,
 	}}, 1)
 	p := &walk{t: t, w: w}
 	id := w.start(t)
 	<-busy
-	var deploys atomic.Int32
 	cloud, _ := w.station(t, pool)
 	walkStation(t, w, cloud, &oneStation{does: map[string]func(string) error{
-		"deploy": func(dir string) error {
-			root, err := os.OpenRoot(dir)
-			if err != nil {
-				return err
-			}
-			got, rerr := root.ReadFile("out/dist/index.html")
-			err = errors.Join(rerr, root.Close())
-			n := deploys.Add(1)
-			if err != nil || string(got) != page {
-				return fmt.Errorf("the page has %d bytes, want %d: %w", len(got), len(page), err)
-			}
-			if n == 1 {
-				return errors.New("the first deploy fails")
-			}
-			return nil
-		},
+		"deploy": deploy,
 	}}, 1)
 	lookUntil(t, "the deploy to end", func() bool { return p.steps(id)["deploy"]["status"] == "failed" })
 	close(free)

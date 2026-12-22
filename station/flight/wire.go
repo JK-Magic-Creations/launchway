@@ -136,10 +136,11 @@ const (
 	stepCouldNotRun       = "could_not_run"
 	stepSecretUnavailable = "secret_unavailable"
 	stepOther             = "other"
-	// stepOutputMissing, stepOutputTooLarge and stepOutputNotKept are for commands that ended well and an output that cannot be handed on;
+	// stepOutputMissing, stepOutputTooLarge, stepOutputUnusable and stepOutputNotKept are for commands that ended well and an output that cannot be handed on;
 	// stepInputUnavailable is for a step that was not started without the files it needs.
 	stepOutputMissing    = "output_missing"
 	stepOutputTooLarge   = "output_too_large"
+	stepOutputUnusable   = "output_unusable"
 	stepOutputNotKept    = "output_not_kept"
 	stepInputUnavailable = "input_unavailable"
 	// stepCanceled: the server asked for the step to be stopped, and it did not end by itself before.

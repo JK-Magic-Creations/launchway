@@ -302,8 +302,12 @@ func outputProblem(s stepOf, in StepResult) (definition.Problem, bool) {
 		p.Suggestion = "write it there, or take the output out of the definition"
 	case CodeOutputTooLarge:
 		o, _ := outputOf(s.step(), in.Output)
-		p.Message = fmt.Sprintf("The output %[1]q of the step %[2]q cannot be handed on: it holds more bytes or files than the Organization allows (%[3]s.%[4]s, %[3]s.%[5]s, %[3]s.%[6]s), or a link that leads out of it.", o.Name, step, Name, SettingArtifactMaxBytes, SettingArtifactMaxFlightBytes, SettingArtifactMaxFiles)
-		p.Suggestion = "hand on less, or have the settings raised"
+		p.Message = fmt.Sprintf("The output %[1]q of the step %[2]q cannot be handed on: it holds more bytes or files than the Organization allows (%[3]s.%[4]s, %[3]s.%[5]s, %[3]s.%[6]s), or more than a Station packs.", o.Name, step, Name, SettingArtifactMaxBytes, SettingArtifactMaxFlightBytes, SettingArtifactMaxFiles)
+		p.Suggestion = "hand on less; raising the settings helps only up to what a Station packs, which the page of limits names"
+	case CodeOutputUnusable:
+		o, _ := outputOf(s.step(), in.Output)
+		p.Message = fmt.Sprintf("The output %q of the step %q cannot be handed on: it holds a link that leads out of it, something that is neither a file nor a directory, or a file that could not be read or changed while it was read.", o.Name, step)
+		p.Suggestion = "the last line of the step's log names it"
 	case CodeOutputNotKept:
 		o, _ := outputOf(s.step(), in.Output)
 		p.Message = fmt.Sprintf("The step %q ended with 0, and its output %q did not reach the server, so the steps that need it cannot run.", step, o.Name)

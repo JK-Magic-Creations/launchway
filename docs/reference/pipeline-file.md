@@ -188,11 +188,12 @@ steps:
 | `path` | path | required | One place in the workspace, relative to its root, with no pattern. Not the whole workspace and nothing in `.git`. |
 
 - **Who gets it.** A step that names the other in `needs`, in the same Flight, and no other step. A step further down names it in its own `needs` too. In a list, `needs` is the step above.
-- **Where it is.** At the same path. What the checkout has at that path is replaced. For that reason two outputs of one file cannot have the same path, nor one inside the other. The modes of files, their times, and links that stay inside the output are kept.
-- **All or nothing.** A step that ends with 0 and did not write its output has failed (`output_missing`), and so has one whose output is over a [limit](limits.md#bytes-of-a-step-logs-and-artifacts), holds a link that leads out of it, or holds a socket or a device (`output_too_large`). A step that failed hands nothing on, so with `on_failure: continue` the steps after it start without the files.
+- **Where it is.** At the same path. What the checkout has at that path is replaced. For that reason two outputs of one file cannot have the same path, nor one inside the other. The modes of files, their times, and links that stay inside the output are kept. No directory above the path may be a link, in the step that writes it and in the checkout it arrives in.
+- **All or nothing.** A step that ends with 0 and did not write its output has failed (`output_missing`), and so has one whose output is over a [limit](limits.md#bytes-of-a-step-logs-and-artifacts) (`output_too_large`), or that holds a link that leads out of it, a socket or a device, or a file that could not be read or changed while it was read (`output_unusable`). The last line of the step's log names the file. A step that failed hands nothing on, so with `on_failure: continue` the steps after it start without the files.
 - **Checked on arrival.** The Station that needs the files compares them with the SHA-256 kept by the server before it starts the step. When they cannot be fetched the step does not run (`input_unavailable`).
 - **Kept for 7 days**, for a [repeat](../architecture/pipelines/index.md#running-a-flight-again) of the steps that failed. After that the repeat is refused and names the step to run again as well. An output is not listed or offered for download: files for people are `artifacts`.
 - **Secrets.** The log is masked and the files are not: a step that writes a secret into its output hands the secret to the steps that need it, and it stays in the store, encrypted, for the 7 days. Do not write one there. Give the later step its own `secrets`.
+- **Trust.** Files made on a less trusted pool of Stations can reach a step that has secrets: such a step should treat them as data. An earlier step can replace a script a later step runs, so do not run a script out of an output in a step that has secrets.
 
 ## Steps as a list
 

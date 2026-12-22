@@ -29612,7 +29612,7 @@ components:
             $ref: '#/components/schemas/ArtifactResult'
           maxItems: 10
         code:
-          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had.
+          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had.
           type: string
           enum:
             - ok
@@ -29627,6 +29627,7 @@ components:
             - canceled
             - output_missing
             - output_too_large
+            - output_unusable
             - output_not_kept
             - input_unavailable
         exit_code:
@@ -29654,7 +29655,7 @@ components:
             - succeeded
             - failed
         output:
-          description: The output a step failed for, with the codes output_missing, output_too_large and output_not_kept.
+          description: The output a step failed for, with the codes output_missing, output_too_large, output_unusable and output_not_kept.
           type: string
           maxLength: 64
         outputs:

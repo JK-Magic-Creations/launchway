@@ -89,7 +89,9 @@ func outputCode(err error) string {
 	switch {
 	case errors.Is(err, errNoOutput):
 		return stepOutputMissing
-	case errors.Is(err, errLimit), errors.Is(err, errUnfit), errors.Is(err, client.ErrRejected):
+	case errors.Is(err, errUnfit):
+		return stepOutputUnusable
+	case errors.Is(err, errLimit), errors.Is(err, client.ErrRejected):
 		return stepOutputTooLarge
 	}
 	return stepOutputNotKept
@@ -111,6 +113,9 @@ func packOutput(workspace string, o outputWork, dst io.Writer, lim artifactLimit
 		return 0, err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	if err = noLinkIn(root, path.Dir(o.Path)); err != nil {
+		return 0, err
+	}
 	info, err := root.Lstat(o.Path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -217,6 +222,25 @@ func linkStays(base, name, target string) bool {
 // inside says whether a clean path is base or below it.
 func inside(base, name string) bool { return name == base || strings.HasPrefix(name, base+"/") }
 
+// noLinkIn refuses a directory that is reached through a link, or is one: what is written there would land in another place than its name says,
+// such as the .git of the checkout, where Git runs what it finds. A directory that is not there yet is none.
+func noLinkIn(root *os.Root, dir string) error {
+	at := ""
+	for _, part := range strings.Split(dir, "/") {
+		at = path.Join(at, part)
+		info, err := root.Lstat(at)
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return nil
+		case err != nil:
+			return fmt.Errorf("%w: %w", errUnfit, err)
+		case info.Mode()&fs.ModeSymlink != 0:
+			return fmt.Errorf("%w: %s, on the way to it, is a link", errUnfit, at)
+		}
+	}
+	return nil
+}
+
 // placeInputs fetches each output the step needs and puts it into the workspace. The step does not run without all of them.
 func placeInputs(ctx context.Context, c Caller, w agent.Work, workspace, dir string, set []inputWork) error {
 	for _, in := range set {
@@ -234,7 +258,7 @@ func placeInput(ctx context.Context, c Caller, w agent.Work, workspace, dir stri
 	if err = os.MkdirAll(dir, 0o700); err != nil { // a Station's first step finds no directory of logs yet
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "input-*.tar")
+	tmp, err := os.CreateTemp(dir, inputTar)
 	if err != nil {
 		return err
 	}
@@ -284,6 +308,9 @@ func fetchInput(ctx context.Context, c Caller, w agent.Work, in inputWork, dst i
 // unpackInput writes the files of the tar file into the workspace, in the place of what is there. Nothing is written outside the input's own
 // path, a link is made only when it stays inside it, and there are no more files and bytes than the server said.
 func unpackInput(root *os.Root, in inputWork, src io.Reader) error {
+	if err := noLinkIn(root, path.Dir(in.Path)); err != nil {
+		return err
+	}
 	if err := root.RemoveAll(in.Path); err != nil {
 		return err
 	}
@@ -317,6 +344,13 @@ func unpackInput(root *os.Root, in inputWork, src io.Reader) error {
 }
 
 func unpackEntry(root *os.Root, base, name string, h *tar.Header, body io.Reader) error {
+	dir := path.Dir(name)
+	if h.Typeflag == tar.TypeDir {
+		dir = name
+	}
+	if err := noLinkIn(root, dir); err != nil {
+		return err
+	}
 	if err := root.MkdirAll(path.Dir(name), 0o755); err != nil { // a tar file need not name the directories its files are in
 		return err
 	}

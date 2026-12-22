@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -142,8 +143,9 @@ func TestAStepWhoseFilesCannotBeHandedOnFails(t *testing.T) {
 	}{
 		"it was not written":          {files: map[string]string{"out/dist/a": "a"}, code: stepOutputMissing, output: "version", says: "there is nothing at version.txt"},
 		"a file and not a directory":  {files: map[string]string{"out/dist": "a", "version.txt": "1"}, code: stepOutputMissing, output: "dist", says: "out/dist is not a directory"},
-		"a link out of it":            {files: with("out/dist/up", "link:../other"), code: stepOutputTooLarge, output: "dist", says: "the link out/dist/up leads out of it"},
-		"a link to the whole machine": {files: with("out/dist/up", "link:/etc"), code: stepOutputTooLarge, output: "dist", says: "leads out of it"},
+		"a link out of it":            {files: with("out/dist/up", "link:../other"), code: stepOutputUnusable, output: "dist", says: "the link out/dist/up leads out of it"},
+		"a link to the whole machine": {files: with("out/dist/up", "link:/etc"), code: stepOutputUnusable, output: "dist", says: "leads out of it"},
+		"a link on the way to it":     {files: map[string]string{"real/dist/a": "a", "out": "link:real", "version.txt": "1"}, code: stepOutputUnusable, output: "dist", says: "out, on the way to it, is a link"},
 		"too many files":              {files: site(), change: func(r *rig, _ *fakeObjects) { r.h.ArtifactFiles = 3 }, code: stepOutputTooLarge, output: "dist", says: "more than 3 files"},
 		"too many bytes":              {files: site(), change: func(r *rig, _ *fakeObjects) { r.h.ArtifactMax = 5000 }, code: stepOutputTooLarge, output: "dist", says: "more than 5000 bytes"},
 		"the server finds it large":   {files: site(), change: refuse(http.StatusUnprocessableEntity, "unprocessable"), code: stepOutputTooLarge, output: "dist", says: "not handed on"},
@@ -202,18 +204,20 @@ func TestAStepDoesNotRunWithoutTheFilesItNeeds(t *testing.T) {
 		data   []byte
 		change func(*inputWork)
 	}{
-		"they are gone":             {},
-		"other bytes than stored":   {data: good, change: func(in *inputWork) { in.SHA256 = sumHex([]byte("another")) }},
-		"fewer bytes than said":     {data: good, change: func(in *inputWork) { in.Bytes++ }},
-		"a path out of the output":  {data: made(t, tar.Header{Name: "outside", Size: 3})},
-		"a path out of all":         {data: made(t, tar.Header{Name: "dist/../../outside", Size: 3})},
-		"a path from the root":      {data: made(t, tar.Header{Name: "/dist/a", Size: 3})},
-		"a link out of the output":  {data: made(t, tar.Header{Name: "dist/up", Typeflag: tar.TypeSymlink, Linkname: "../README"})},
-		"a file through a link":     {data: made(t, tar.Header{Name: "dist/up", Typeflag: tar.TypeSymlink, Linkname: "../.."}, tar.Header{Name: "dist/up/outside", Size: 3})},
-		"a link to another file":    {data: made(t, tar.Header{Name: "dist/hard", Typeflag: tar.TypeLink, Linkname: "README"})},
-		"a device":                  {data: made(t, tar.Header{Name: "dist/null", Typeflag: tar.TypeChar, Devmajor: 1, Devminor: 3})},
-		"more files than were said": {data: made(t, tar.Header{Name: "dist/a", Size: 3}, tar.Header{Name: "dist/b", Size: 3})},
-		"the history of the clone":  {data: good, change: func(in *inputWork) { in.Path = ".git/hooks" }},
+		"they are gone":               {},
+		"other bytes than stored":     {data: good, change: func(in *inputWork) { in.SHA256 = sumHex([]byte("another")) }},
+		"fewer bytes than said":       {data: good, change: func(in *inputWork) { in.Bytes++ }},
+		"a path out of the output":    {data: made(t, tar.Header{Name: "outside", Size: 3})},
+		"a path out of all":           {data: made(t, tar.Header{Name: "dist/../../outside", Size: 3})},
+		"a path from the root":        {data: made(t, tar.Header{Name: "/dist/a", Size: 3})},
+		"a link out of the output":    {data: made(t, tar.Header{Name: "dist/up", Typeflag: tar.TypeSymlink, Linkname: "../README"})},
+		"a file through a link":       {data: made(t, tar.Header{Name: "dist/up", Typeflag: tar.TypeSymlink, Linkname: "../.."}, tar.Header{Name: "dist/up/outside", Size: 3})},
+		"a link to another file":      {data: made(t, tar.Header{Name: "dist/hard", Typeflag: tar.TypeLink, Linkname: "README"})},
+		"a device":                    {data: made(t, tar.Header{Name: "dist/null", Typeflag: tar.TypeChar, Devmajor: 1, Devminor: 3})},
+		"more files than were said":   {data: made(t, tar.Header{Name: "dist/a", Size: 3}, tar.Header{Name: "dist/b", Size: 3})},
+		"a file through a link in it": {data: made(t, tar.Header{Name: "dist/up", Typeflag: tar.TypeSymlink, Linkname: "sub"}, tar.Header{Name: "dist/sub", Typeflag: tar.TypeDir}, tar.Header{Name: "dist/up/a", Size: 3}), change: func(in *inputWork) { in.Files = 2 }},
+		"a directory on a link":       {data: made(t, tar.Header{Name: "dist/sub", Typeflag: tar.TypeDir}, tar.Header{Name: "dist/up", Typeflag: tar.TypeSymlink, Linkname: "sub"}, tar.Header{Name: "dist/up", Typeflag: tar.TypeDir})},
+		"the history of the clone":    {data: good, change: func(in *inputWork) { in.Path = ".git/hooks" }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			in := inputWork{ID: "one", Step: "build", Name: "dist", Type: "directory", Path: "dist", Files: 1, Bytes: max(int64(len(tc.data)), 1), SHA256: sumHex(tc.data)}
@@ -261,5 +265,99 @@ func TestFilesAreReadAgainWhenTheServerDoesNotAnswer(t *testing.T) {
 	}
 	if reads != 4 {
 		t.Errorf("%d reads, want two that failed and the two parts", reads)
+	}
+}
+
+// A checkout can hold a link to its own .git, where Git runs what it finds: an output whose place is behind a link is not written there.
+func TestAnOutputIsNotWrittenThroughALinkOfTheCheckout(t *testing.T) {
+	data := made(t, tar.Header{Name: "x/hooks/post-checkout", Size: 3})
+	r := newRig(t, func(w *stepWork) {
+		w.Inputs = []inputWork{{ID: "one", Step: "build", Name: "dist", Type: "directory", Path: "x/hooks", Files: 1, Bytes: int64(len(data)), SHA256: sumHex(data)}}
+	}, nil)
+	r.m.files = map[string][]byte{"one": data}
+	w, stays := work(t, 1), false
+	r.g.cloning = func(context.Context) error {
+		writeWorkspace(t, filepath.Join(r.dirs.ws, w.Item.String()), map[string]string{".git/hooks/mine": "as it was", "x": "link:.git"})
+		return nil
+	}
+	r.h.Log = slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
+		if strings.Contains(string(p), "x, on the way to it, is a link") {
+			_, err := os.Stat(filepath.Join(r.dirs.ws, w.Item.String(), ".git/hooks/mine"))
+			stays = err == nil
+		}
+		return len(p), nil
+	}), nil))
+	if _, report, err := r.handle(w); err != nil || report.Code != stepInputUnavailable || len(r.e.steps) != 0 || !stays {
+		t.Errorf("%+v, %v; %d steps ran; the hooks of the checkout are as they were: %v", report, err, len(r.e.steps), stays)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
+// A step chooses the names of its files, and a name can hold its secret. Every message that names a file is masked: in the log of the step,
+// which people read at the server, and in the Station's own.
+func TestAFileNamedAfterASecretIsNotNamedInALog(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mutate func(*stepWork)
+		files  map[string]string
+		change func(*rig)
+		says   string
+	}{
+		"an output":   {mutate: distOutput, files: map[string]string{"out/dist/" + fakeValue: "link:/etc", "version.txt": "1"}, says: "an output of the step was not handed on"},
+		"an artifact": {mutate: func(w *stepWork) { w.Artifacts = []artifactWork{{Name: "all", Paths: []string{"out/"}}} }, files: map[string]string{"out/" + fakeValue: "too large"}, change: func(r *rig) { r.h.ArtifactFileBytes = 3 }, says: "an artifact of the step was not kept"},
+		"what arrives": {mutate: func(w *stepWork) {
+			w.Inputs = []inputWork{{ID: "one", Step: "build", Name: "dist", Type: "directory", Path: "dist"}}
+		}, says: "a step does not start without the files"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := made(t, tar.Header{Name: "dist/" + fakeValue, Typeflag: tar.TypeSymlink, Linkname: "/etc"})
+			r := newRig(t, func(w *stepWork) {
+				w.Ref, w.RefKind, w.Event = "refs/heads/main", "branch", "push"
+				w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy", Refs: []string{"refs/heads/main"}}}
+				tc.mutate(w)
+				for i := range w.Inputs {
+					w.Inputs[i].Files, w.Inputs[i].Bytes, w.Inputs[i].SHA256 = 1, int64(len(data)), sumHex(data)
+				}
+			}, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
+				writeWorkspace(t, s.Workspace, tc.files)
+				return agent.Outcome{}, nil
+			})
+			r.m.files = map[string][]byte{"one": data}
+			objs := newFakeObjects()
+			r.withObjects(objs)
+			if tc.change != nil {
+				tc.change(r)
+			}
+			var said bytes.Buffer
+			r.h.Log = slog.New(slog.NewTextHandler(&said, nil))
+			w := work(t, 4)
+			w.Secrets = r.layer()
+			if _, _, err := r.handle(w); err != nil {
+				t.Fatal(err)
+			}
+			all := said.String() + string(objs.object("log"))
+			if strings.Contains(all, fakeValue) || !strings.Contains(all, tc.says) || !strings.Contains(all, "***") {
+				t.Errorf("the logs say %q", all)
+			}
+		})
+	}
+}
+
+// A Station that was killed while it packed or fetched files left them, up to a gigabyte each. They go when it starts again, and nothing else
+// of its directory does.
+func TestTheTarFilesOfAKilledStationGoWhenItStarts(t *testing.T) {
+	r := newRig(t, nil, nil)
+	if err := r.h.Recover(t.Context()); err != nil {
+		t.Fatalf("a Station that has no directory yet: %v", err)
+	}
+	writeWorkspace(t, r.dirs.logs, map[string]string{"input-1.tar": "a", "packed-2.tar": "b", "an-item.log": "c"})
+	if err := r.h.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	left, err := filepath.Glob(filepath.Join(r.dirs.logs, "*"))
+	if err != nil || len(left) != 1 || filepath.Base(left[0]) != "an-item.log" {
+		t.Errorf("what is left: %v, %v", left, err)
 	}
 }

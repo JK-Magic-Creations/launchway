@@ -40,10 +40,12 @@ const (
 	CodeRefused      = "refused"
 	CodeSecretAbsent = "secret_unavailable"
 	CodeOther        = "other"
-	// CodeOutputMissing: the step ended with 0 and did not write an output its definition names. CodeOutputTooLarge: an output is over a limit,
-	// or holds what cannot be handed on. CodeOutputNotKept: the output did not reach the server.
+	// CodeOutputMissing: the step ended with 0 and did not write an output its definition names. CodeOutputTooLarge: an output is over a limit.
+	// CodeOutputUnusable: it holds what cannot be handed on, such as a link that leads out of it, or a file that could not be read or changed
+	// while it was. CodeOutputNotKept: the output did not reach the server.
 	CodeOutputMissing  = "output_missing"
 	CodeOutputTooLarge = "output_too_large"
+	CodeOutputUnusable = "output_unusable"
 	CodeOutputNotKept  = "output_not_kept"
 	// CodeInputUnavailable: the Station could not fetch an output of a step this one needs, or it was not what was stored. Nothing ran.
 	CodeInputUnavailable = "input_unavailable"
@@ -114,9 +116,9 @@ func (r StepResult) check() error {
 	case stations.OutcomeFailed:
 		switch r.Code {
 		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable, CodeCanceled,
-			CodeOutputMissing, CodeOutputTooLarge, CodeOutputNotKept, CodeInputUnavailable:
+			CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable, CodeOutputNotKept, CodeInputUnavailable:
 		default:
-			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled, output_missing, output_too_large, output_not_kept, input_unavailable or other")
+			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable or other")
 		}
 		if r.ImageDigest != "" && !digestPattern.MatchString(r.ImageDigest) {
 			return refuse(ErrInvalid, "the digest of an image is sha256: and 64 hexadecimal digits")

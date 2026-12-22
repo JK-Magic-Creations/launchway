@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"log/slog"
 	"os"
 	"path"
 	"slices"
@@ -61,13 +60,14 @@ type artifactLimits struct {
 	files, fileBytes, bytes int64
 }
 
-// uploadArtifacts packs and sends each artifact of the step and returns those that were kept. dir is where the tar files are made.
-func uploadArtifacts(ctx context.Context, obj Objects, w agent.Work, workspace, dir string, set []artifactWork, lim artifactLimits, log *slog.Logger) []artifactResult {
+// uploadArtifacts packs and sends each artifact of the step and returns those that were kept; lost is told of each
+// other. dir is where the tar files are made.
+func uploadArtifacts(ctx context.Context, obj Objects, w agent.Work, workspace, dir string, set []artifactWork, lim artifactLimits, lost func(name string, why error)) []artifactResult {
 	var out []artifactResult
 	for i, a := range set {
 		m, err := packAndSend(ctx, obj, w, workspace, dir, i, a, lim)
 		if err != nil {
-			log.Warn("an artifact of the step was not kept", "artifact", a.Name, "error", err)
+			lost(a.Name, err)
 			continue
 		}
 		out = append(out, artifactResult{Name: a.Name, Manifest: m})
@@ -90,10 +90,36 @@ func packAndSend(ctx context.Context, obj Objects, w agent.Work, workspace, dir 
 	return manifest, nil
 }
 
+// The names of the tar files a Station makes beside the logs, of what it sends and of what it fetched. Each is removed when it was used.
+const (
+	packedTar = "packed-*.tar"
+	inputTar  = "input-*.tar"
+)
+
+// removeTars removes the tar files of an earlier run of the program, which was killed while it used them. A new Station has no directory yet.
+func removeTars(dir string) (err error) {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	for _, pattern := range []string{packedTar, inputTar} {
+		left, gerr := fs.Glob(root.FS(), pattern)
+		err = errors.Join(err, gerr)
+		for _, name := range left {
+			err = errors.Join(err, root.Remove(name))
+		}
+	}
+	return err
+}
+
 // sendPacked has a tar file made in dir and sends it to the slot of the item with the name, and answers its SHA-256. what is the word for it
 // in the Station's log.
 func sendPacked(ctx context.Context, obj Objects, w agent.Work, dir, name, what string, fill func(dst io.Writer) error) (sum string, err error) {
-	tmp, err := os.CreateTemp(dir, "packed-*.tar")
+	tmp, err := os.CreateTemp(dir, packedTar)
 	if err != nil {
 		return "", err
 	}
