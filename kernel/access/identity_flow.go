@@ -549,6 +549,9 @@ func (s *Service) signInByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if !ok {
 		return tripResult{}, errRefused
 	}
+	if err = lockCookiePerson(ctx, tx, e.old); err != nil {
+		return tripResult{}, err
+	}
 	person, err := s.personOfLink(ctx, tx, e.org, link)
 	if err != nil {
 		return tripResult{}, err
