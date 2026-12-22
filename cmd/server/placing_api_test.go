@@ -31,11 +31,11 @@ func startPlaced(t *testing.T) *placedServer {
 	t.Helper()
 	ctx, stop := context.WithCancel(t.Context())
 	s := prepared(t, "-git-listen", freeAddress(t), "-git-root", privateRoot(t), "-git-binary", testlib.NeedTool(t, "git"))
-	reads := []string{"project.read", "git.read", "pipelines.read"}
+	reads := []string{"project.read", "git.read", "pipelines.read", "stations.read"}
 	r := launch(ctx, t, s, wiring{gitRunner: versionRunner{}, clock: gitDoorClock{}, authenticator: bearer{}, authorizer: holds{asked: new([]string), byCaller: map[string][]string{
-		developer: append([]string{"git.create", "project.place"}, reads...),
-		maker:     append([]string{"git.create"}, reads...),
-		steward:   append([]string{"git.create", "git.admin", "git.purge", "project.place", "project.create", "project.manage"}, reads...),
+		developer: append([]string{"git.create", "pipelines.create", "project.place"}, reads...),
+		maker:     append([]string{"git.create", "pipelines.create"}, reads...),
+		steward:   append([]string{"git.create", "git.admin", "git.purge", "stations.manage", "project.place", "project.create", "project.manage"}, reads...),
 		reporter:  {"project.read"},
 	}}}, stop)
 	t.Cleanup(func() {
@@ -147,5 +147,34 @@ func TestARepositoryIsMadeInAProjectMovedAndRemovedWithItsPlace(t *testing.T) {
 	p.expect(204, "POST", "/v1/organizations/acme/git/trash/"+id+"/purge", steward, `{"confirm":"ledger"}`, "If-Match", p.text(trashed, "etag"))
 	if got := p.held(home, steward); strings.Contains(got, "ledger") {
 		t.Errorf("a purged repository is still held: %q", got)
+	}
+}
+
+func TestAPipelineIsMadeInItsRepositorysProjectAndGoesWhereThatGoes(t *testing.T) {
+	p := startPlaced(t)
+	payments := p.text(p.expect(201, "POST", projectsOfAcme, steward, `{"name":"payments"}`), "id")
+	ledger := p.text(p.expect(201, "POST", projectsOfAcme, steward, `{"name":"ledger"}`), "id")
+	p.expect(201, "POST", "/v1/organizations/acme/station-pools", steward, `{"name":"builders"}`)
+	repository := p.text(p.expect(201, "POST", repos, developer, `{"name":"api","project":"`+payments+`"}`), "id")
+	const pipelinesOfAcme = "/v1/organizations/acme/pipelines"
+	body := func(name, rest string) string {
+		return `{"name":"` + name + `","repository_url":"https://git.example.com/acme/api.git"` + rest + `}`
+	}
+
+	// Naming a Project takes project.place; with none the pipeline is where its repository is.
+	p.expect(403, "POST", pipelinesOfAcme, maker, body("refused", `,"project":"`+payments+`"`))
+	p.expect(201, "POST", pipelinesOfAcme, maker, body("build", `,"repository_id":"`+repository+`"`))
+	p.expect(201, "POST", pipelinesOfAcme, developer, body("nightly", ""))
+	if got := p.held(payments, steward); got != "api build" && got != "build api" {
+		t.Errorf("the Project holds %q", got)
+	}
+
+	// The repository moves and its pipeline goes with it.
+	p.expect(200, "POST", projectsOfAcme+"/"+payments+"/resources/move", steward, `{"resources":["`+repository+`"],"to":"`+ledger+`"}`)
+	if got := p.held(ledger, steward); got != "api build" && got != "build api" {
+		t.Errorf("after the move the Project holds %q", got)
+	}
+	if got := p.held(payments, steward); got != "" {
+		t.Errorf("after the move the Project left holds %q", got)
 	}
 }
