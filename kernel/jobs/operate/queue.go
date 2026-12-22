@@ -191,6 +191,8 @@ type Queue struct {
 	needWakeAfter uuid.UUID
 	// silent says a server that is alive does not say what it has: one of an older build.
 	silent atomic.Bool
+	// elsewhere is what live servers other than this one have, of what the kinds and schedules need; guarded by cursorMu.
+	elsewhere []int32
 	// unserved is since when this server has seen ready jobs need what no server that is alive has. Used by the watch task alone.
 	unserved map[int32]time.Time
 	// foldAfter is the Organization the last fold of counts stopped at, in each bucket. Guarded by foldMu.

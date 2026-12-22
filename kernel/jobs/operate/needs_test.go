@@ -408,3 +408,50 @@ func TestNoJobWaitsLongForTheOnlyServerThatCanRunIt(t *testing.T) {
 		t.Errorf("%d jobs were tried where they could not run", n)
 	}
 }
+
+// A schedule of the cell that prefers a server with something is left to such a server while one is alive, and runs on any other when none is.
+func TestAScheduleIsLeftToTheServerItPrefersWhileOneIsAlive(t *testing.T) {
+	var runs atomic.Int64
+	w := newWorld(t, func(w *world) {
+		if err := w.reg.Every("tidy", time.Minute, func(context.Context, Lease) error { runs.Add(1); return nil }); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.reg.Prefer("tidy", "disk"); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.reg.Prefer("nothing", "disk"); !errors.Is(err, ErrInvalid) {
+			t.Errorf("a preference of a schedule there is none of: %v", err)
+		}
+	}, has(never))
+	git := w.another("git", has(always))
+	if err := w.q.registerSchedules(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	fires := func(q *Queue) bool {
+		t.Helper()
+		before := runs.Load()
+		r := w.runner(q)
+		if err := r.fireSchedules(t.Context(), t.Context(), t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		r.settle(t)
+		return runs.Load() != before
+	}
+	if err := errors.Join(git.refreshPeers(t.Context(), false), w.q.refreshPeers(t.Context(), false)); err != nil {
+		t.Fatal(err)
+	}
+	w.clock.Advance(time.Minute + time.Second)
+	if fires(w.q) {
+		t.Error("a server without the disk ran the schedule while one that has it is alive")
+	}
+	if !fires(git) {
+		t.Error("the server with the disk did not run the schedule")
+	}
+	w.clock.Advance(time.Minute + time.Second) // the server with the disk was last seen a minute ago
+	if err := w.q.refreshPeers(t.Context(), false); err != nil {
+		t.Fatal(err)
+	}
+	if !fires(w.q) {
+		t.Error("with no server that has the disk alive the schedule does not run")
+	}
+}

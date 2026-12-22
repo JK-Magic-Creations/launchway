@@ -40,6 +40,7 @@ func (q *Queue) refreshPeers(ctx context.Context, saturated bool) error {
 	}
 	q.useShare(q.placeAmong(unsaturated(live)))
 	q.useNeedShare(q.placeAmong(unsaturated(q.havingTheSame(live))))
+	q.setElsewhere(live)
 	q.silent.Store(slices.ContainsFunc(live, func(s claimdb.LiveServersRow) bool { return s.IsSilent }))
 	return nil
 }

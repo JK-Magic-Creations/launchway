@@ -151,14 +151,15 @@ VALUES (@id::uuid, @name::text, @period_ms::bigint, coalesce(sqlc.narg('now')::t
 ON CONFLICT (name) DO UPDATE SET period_ms = excluded.period_ms;
 
 -- name: SchedulesDue :one
--- Is any schedule due? One probe of one index.
-SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce(sqlc.narg('now')::timestamptz, now())) AS due;
+-- Is any schedule due, other than those left to other servers? One probe of one index.
+SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce(sqlc.narg('now')::timestamptz, now()) AND name <> ALL (@leave::text[])) AS due;
 
 -- name: FireSchedules :many
 -- Fires the schedules that are due: one UPDATE, so of any number of servers asking at once each schedule is handed to one. The
 -- next time is the first whole period after now (a period missed is not run again, it is recorded). A schedule whose last
 -- run is still going is not fired again. Lateness beyond the grace is recorded with its reason: the previous run ending after
--- the time this one was due means the queue was backed up, otherwise no server was there to fire it.
+-- the time this one was due means the queue was backed up, otherwise no server was there to fire it. Those named in leave are left to
+-- other servers.
 UPDATE kernel.job_schedules SET
     fence = fence + 1,
     last_fired_at = coalesce(sqlc.narg('now')::timestamptz, now()),
@@ -174,7 +175,7 @@ UPDATE kernel.job_schedules SET
     next_at = next_at + interval '1 millisecond' * ((floor((extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - next_at)) * 1000) / period_ms) + 1) * period_ms)
 WHERE id IN (
     SELECT d.id FROM kernel.job_schedules d
-    WHERE d.next_at <= coalesce(sqlc.narg('now')::timestamptz, now())
+    WHERE d.next_at <= coalesce(sqlc.narg('now')::timestamptz, now()) AND d.name <> ALL (@leave::text[])
       AND (d.running_until_at IS NULL OR d.running_until_at <= coalesce(sqlc.narg('now')::timestamptz, now()))
     ORDER BY d.next_at
     LIMIT @batch_size::int

@@ -27,8 +27,8 @@ import (
 const KindDiskSync = "git.disk_sync"
 
 // NeedsRepositories is what the jobs of the module that touch a repository need of the server that runs them (jobs.KindOptions.Needs): its
-// disk and a Git that reads it, which the server with the Git transport has and the others do not. They work on the disk (KindDiskSync,
-// KindReconcile, and KindRepositoryPurge, which ends with the removal from it) or read history (KindPullRead, KindPullRetip,
+// disk and a Git that reads it, which the server with the Git transport has and the others do not. They work on the disk (KindDiskSync
+// and KindReconcile) or read history (KindPullRead, KindPullRetip,
 // KindPullBranch, KindCommitSettle). The other jobs read and write the database alone, and any server runs them.
 const NeedsRepositories = "git"
 
@@ -175,10 +175,14 @@ type diskTask struct {
 // wantDisk enqueues, in the unit's transaction, the job that makes the repository of the record on disk (wantPresent) or removes
 // it (wantAbsent). It does nothing when the repository's Git server is one the customer runs; a repository on the platform's server
 // with no disk to keep it is refused (the unit that made the record is ended with it), so a record of the platform's server always has a
-// directory or a job that makes it.
+// directory or a job that makes it. A removal is never refused: the job waits for a server that has the disk.
 func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, repo uuid.UUID, wanted, branch string) error {
-	if server.RunBy != RunByPlatform {
+	if server.RunBy != RunByPlatform || (wanted == wantAbsent && h.recordsOnly) {
 		return nil
+	}
+	if wanted == wantAbsent {
+		// Any server records a removal; the job waits for the one that has the disk.
+		return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted})
 	}
 	if h.disk == nil {
 		if h.recordsOnly {

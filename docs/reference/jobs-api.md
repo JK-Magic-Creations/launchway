@@ -119,6 +119,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 | `SweepDeletions(reg, cell, period) error` | Registers the schedule `tenancy.sweep` (`SweepName`) that deletes the rows of Organizations being deleted |
 | `ReviveParked(reg, period) error` | Registers the schedule `jobs.revive` (`ReviveName`) that puts back jobs parked because no server knew their kind, once this one does |
 | `Registry.Every(name, period, run CellFunc) error` | A schedule of the cell |
+| `Registry.Prefer(schedule, need string) error` | Leaves a schedule of the cell to a live server that has the need (`Config.Has`). While none is alive any server runs it |
 | `Registry.Singleton(name, run CellFunc) error` | Work that one server runs at a time |
 | `Queue.OperatorView(ctx) (View, error)` | The counts of the whole cell, exact, without reading `kernel.jobs` |
 | `Queue.FoldCounts(ctx) (int, error)` | One batch of folds |

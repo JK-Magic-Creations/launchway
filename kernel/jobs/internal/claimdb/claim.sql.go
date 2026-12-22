@@ -206,10 +206,10 @@ UPDATE kernel.job_schedules SET
     next_at = next_at + interval '1 millisecond' * ((floor((extract(epoch FROM (coalesce($1::timestamptz, now()) - next_at)) * 1000) / period_ms) + 1) * period_ms)
 WHERE id IN (
     SELECT d.id FROM kernel.job_schedules d
-    WHERE d.next_at <= coalesce($1::timestamptz, now())
+    WHERE d.next_at <= coalesce($1::timestamptz, now()) AND d.name <> ALL ($5::text[])
       AND (d.running_until_at IS NULL OR d.running_until_at <= coalesce($1::timestamptz, now()))
     ORDER BY d.next_at
-    LIMIT $5::int
+    LIMIT $6::int
     FOR UPDATE SKIP LOCKED
 )
 RETURNING name, fence, late_ms, missed_periods, late_reason
@@ -220,6 +220,7 @@ type FireSchedulesParams struct {
 	FiredBy    string
 	RunLimitMs int64
 	GraceMs    int64
+	Leave      []string
 	BatchSize  int32
 }
 
@@ -234,13 +235,15 @@ type FireSchedulesRow struct {
 // Fires the schedules that are due: one UPDATE, so of any number of servers asking at once each schedule is handed to one. The
 // next time is the first whole period after now (a period missed is not run again, it is recorded). A schedule whose last
 // run is still going is not fired again. Lateness beyond the grace is recorded with its reason: the previous run ending after
-// the time this one was due means the queue was backed up, otherwise no server was there to fire it.
+// the time this one was due means the queue was backed up, otherwise no server was there to fire it. Those named in leave are left to
+// other servers.
 func (q *Queries) FireSchedules(ctx context.Context, arg FireSchedulesParams) ([]FireSchedulesRow, error) {
 	rows, err := q.db.Query(ctx, fireSchedules,
 		arg.Now,
 		arg.FiredBy,
 		arg.RunLimitMs,
 		arg.GraceMs,
+		arg.Leave,
 		arg.BatchSize,
 	)
 	if err != nil {
@@ -935,12 +938,17 @@ func (q *Queries) RenewSingleton(ctx context.Context, arg RenewSingletonParams) 
 }
 
 const schedulesDue = `-- name: SchedulesDue :one
-SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce($1::timestamptz, now())) AS due
+SELECT EXISTS (SELECT 1 FROM kernel.job_schedules WHERE next_at <= coalesce($1::timestamptz, now()) AND name <> ALL ($2::text[])) AS due
 `
 
-// Is any schedule due? One probe of one index.
-func (q *Queries) SchedulesDue(ctx context.Context, now *time.Time) (bool, error) {
-	row := q.db.QueryRow(ctx, schedulesDue, now)
+type SchedulesDueParams struct {
+	Now   *time.Time
+	Leave []string
+}
+
+// Is any schedule due, other than those left to other servers? One probe of one index.
+func (q *Queries) SchedulesDue(ctx context.Context, arg SchedulesDueParams) (bool, error) {
+	row := q.db.QueryRow(ctx, schedulesDue, arg.Now, arg.Leave)
 	var due bool
 	err := row.Scan(&due)
 	return due, err

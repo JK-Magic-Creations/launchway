@@ -88,6 +88,34 @@ func (q *Queue) needOf(kind string) int32 {
 	return 0
 }
 
+// setElsewhere notes what the live servers other than this one have.
+func (q *Queue) setElsewhere(live []claimdb.LiveServersRow) {
+	var out []int32
+	for _, s := range live {
+		if s.Name != q.name {
+			out = append(out, s.Has...)
+		}
+	}
+	q.cursorMu.Lock()
+	defer q.cursorMu.Unlock()
+	q.elsewhere = out
+}
+
+// leftToOthers is the schedules of the cell this server leaves to a live server that has what they prefer and this one does not. It is never
+// nil: the statements compare names with it.
+func (q *Queue) leftToOthers() []string {
+	out := []string{}
+	has := q.has()
+	q.cursorMu.Lock()
+	defer q.cursorMu.Unlock()
+	for _, s := range q.reg.schedules {
+		if s.prefers != 0 && !slices.Contains(has, s.prefers) && slices.Contains(q.elsewhere, s.prefers) {
+			out = append(out, s.name)
+		}
+	}
+	return out
+}
+
 // lookAgain is how long an Organization whose ready jobs all need something waits for a look by any server.
 func (q *Queue) lookAgain() time.Duration {
 	if q.silent.Load() {

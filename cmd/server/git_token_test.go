@@ -173,6 +173,12 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld { return newGitTokenWorldWith
 // the extra address prefix the transport answers at, as an installation that has one sets it.
 func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitTokenWorld {
 	t.Helper()
+	return gitTokenWorldSweeping(t, public, 0, extra...)
+}
+
+// gitTokenWorldSweeping is newGitTokenWorldWith on a server that carries on deletions every so often (zero: as the server does).
+func gitTokenWorldSweeping(t *testing.T, public string, every time.Duration, extra ...string) *gitTokenWorld {
+	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
 	s := newSetup(t)
 	w.dbURL = s.url
@@ -188,7 +194,7 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 			t.Logf("the server's log:\n%s", logs.String())
 		}
 	})
-	r := launchLogging(ctx, t, s, wiring{gitRunner: gitRunner{clk: gitDoorClock{}}, clock: gitDoorClock{}, composed: func(p *parts) {
+	r := launchLogging(ctx, t, s, wiring{gitRunner: gitRunner{clk: gitDoorClock{}}, clock: gitDoorClock{}, sweepEvery: every, composed: func(p *parts) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.p = *p

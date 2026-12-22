@@ -3,6 +3,7 @@ package operate
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -102,6 +103,8 @@ type cellEntry struct {
 	name   string
 	period time.Duration
 	run    CellFunc
+	// prefers is the number of what the schedule prefers of its server (Prefer), zero for nothing.
+	prefers int32
 }
 
 // Registry is what a server knows how to do: the kinds of job and their handlers, the schedules of the cell and its
@@ -260,6 +263,23 @@ func (r *Registry) Every(name string, period time.Duration, run CellFunc) error 
 	}
 	r.names["every:"+name] = true
 	r.schedules = append(r.schedules, cellEntry{name: name, period: period, run: run})
+	return nil
+}
+
+// Prefer leaves a schedule of the cell to the servers that have what it names (Config.Has) while one of them is alive: its run does more there.
+// While none is, any server runs it, so it never stops for want of one.
+func (r *Registry) Prefer(schedule, need string) error {
+	if r.sealed {
+		return ErrSealed
+	}
+	i := slices.IndexFunc(r.schedules, func(s cellEntry) bool { return s.name == schedule })
+	if i < 0 {
+		return fmt.Errorf("%w: there is no schedule %q", ErrInvalid, schedule)
+	}
+	if err := r.addNeed(need); err != nil {
+		return err
+	}
+	r.schedules[i].prefers = needCode(need)
 	return nil
 }
 

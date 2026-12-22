@@ -571,9 +571,10 @@ func (q *Queue) report(ctx context.Context) {
 func (r *Running) fireSchedules(ctx, base, work context.Context) error {
 	q := r.q
 	q.obs.Round("schedules")
+	leave := q.leftToOthers()
 	var due bool
 	if err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		due, err = claimdb.New(tx).SchedulesDue(ctx, q.now())
+		due, err = claimdb.New(tx).SchedulesDue(ctx, claimdb.SchedulesDueParams{Now: q.now(), Leave: leave})
 		return err
 	}); err != nil || !due {
 		return err
@@ -581,7 +582,7 @@ func (r *Running) fireSchedules(ctx, base, work context.Context) error {
 	var fired []claimdb.FireSchedulesRow
 	err := admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		fired, err = claimdb.New(tx).FireSchedules(ctx, claimdb.FireSchedulesParams{
-			Now: q.now(), FiredBy: q.name, RunLimitMs: scheduleRunLimit.Milliseconds(), GraceMs: q.lateGrace().Milliseconds(), BatchSize: 100})
+			Now: q.now(), FiredBy: q.name, RunLimitMs: scheduleRunLimit.Milliseconds(), GraceMs: q.lateGrace().Milliseconds(), BatchSize: 100, Leave: leave})
 		return err
 	})
 	if err != nil {

@@ -22,3 +22,11 @@ func PlatformRepositories(ctx context.Context, tx tenancy.Tx, org, after uuid.UU
 	}
 	return ids, nil
 }
+
+// endOfTime is after the making of every repository.
+var endOfTime = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// AllPlatformRepositories is PlatformRepositories with no bound on when a repository was made.
+func AllPlatformRepositories(ctx context.Context, tx tenancy.Tx, org, after uuid.UUID, size int32) ([]uuid.UUID, error) {
+	return PlatformRepositories(ctx, tx, org, after, endOfTime, size)
+}
