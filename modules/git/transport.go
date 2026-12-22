@@ -90,6 +90,8 @@ func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository 
 		names = append(names, name)
 	}
 	slices.Sort(names)
+	// The record touches no pull request and takes no pull lock (the invariant at the top of pullsync.go): the live pull requests that name a
+	// branch follow the push in the job that subscribes to the signal sent below (followPush), after this unit committed.
 	for _, name := range names {
 		ids := updates[name]
 		facts := map[string]any{"old": ids.Old, "new": ids.New, "ref_encoding": transportRefEncoding}

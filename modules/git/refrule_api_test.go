@@ -80,6 +80,8 @@ func TestRulesOfARepositoryAndOfTheOrganizationAreMadeChangedAndRemovedWithAFres
 		t.Errorf("the rules that cover a tag: %v", prot.body["rules"])
 	}
 	orgPath := "/ref-rules/" + fmt.Sprint(org.body["id"])
+	expect(t, "change the Organization's rule", w.call(t, "PUT", orgPath, whole(`{"pattern":"refs/tags/**","allow_delete":false,"allow_force":true}`), "Idempotency-Key", key(), "X-Test-Fresh", "yes"), 200, "scope", "organization", "allow_force", "true")
+	expect(t, "a disk the server does not keep cannot be reconciled", w.call(t, "POST", "/disk/reconcile", `{}`, "Idempotency-Key", key()), 422)
 	if a := w.call(t, "DELETE", orgPath, ""); a.status != 401 {
 		t.Errorf("removing an Organization rule with no fresh passkey: %d", a.status)
 	}
@@ -90,7 +92,7 @@ func TestRulesOfARepositoryAndOfTheOrganizationAreMadeChangedAndRemovedWithAFres
 	if n := kindCount(w.kinds(), git.KindRefRuleCreated); n != 3 {
 		t.Errorf("rules made on the trail: %d", n)
 	}
-	if n := kindCount(w.kinds(), git.KindRefRuleChanged); n != 1 {
+	if n := kindCount(w.kinds(), git.KindRefRuleChanged); n != 2 {
 		t.Errorf("changes on the trail: %d", n)
 	}
 	if n := kindCount(w.kinds(), git.KindRefRuleDeleted); n != 2 {

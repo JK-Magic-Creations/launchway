@@ -21,13 +21,28 @@ var (
 	ErrInvalid = errors.New("gitview: the request is not valid")
 	// ErrNotFound is a repository, a ref, a commit or a path that is not there. A repository the caller may not read is not there.
 	ErrNotFound = errors.New("gitview: not found")
+	// ErrNoRepository is a repository that is not on the server: it is being purged, or the Git storage lags the records. It is an ErrNotFound
+	// for a reader that only asks whether something is there, and something a reader that works on a pull request tells from a commit that
+	// is gone: only a missing commit says a revision can never be read, a missing repository says nothing of it.
+	ErrNoRepository = errors.New("gitview: there is no such repository")
 	// ErrBusy is a read that found the server serving as many reads as it will, or the caller with as many as one caller may.
 	ErrBusy = errors.New("gitview: the server is busy with other reads; try again in a moment")
 	// ErrTooLarge is a read that cannot be answered inside its bounds (a history too deep to page into, a file too large to blame).
 	ErrTooLarge = errors.New("gitview: the answer is larger than a read may give")
+	// ErrTooSlow is a read that took longer than one read of Git may: the role ended it. It is also an ErrTooLarge, as it always was, for the
+	// reader that only knows the read could not be answered inside its bounds.
+	ErrTooSlow = errors.New("gitview: the read took longer than a read may")
+	// ErrCommandFailed is a read whose Git command ended with an error that is not a missing commit or ref: the same read fails the same way
+	// again, so a reader that works on a revision counts it against the revision.
+	ErrCommandFailed = errors.New("gitview: a Git command of the read failed")
 	// ErrNotReady is a server whose Git storage is not there yet.
 	ErrNotReady = errors.New("gitview: the Git storage is not ready")
 )
+
+// NoRepository is ErrNoRepository with the sentence to show.
+func NoRepository() error {
+	return &Refusal{Reason: ErrNoRepository, Detail: "there is no such repository"}
+}
 
 // Refusal is an error with the sentence to show.
 type Refusal struct {
@@ -37,6 +52,9 @@ type Refusal struct {
 
 func (r *Refusal) Error() string { return r.Reason.Error() + ": " + r.Detail }
 func (r *Refusal) Unwrap() error { return r.Reason }
+
+// Is says a refusal of a missing repository is a refusal of something not found as well.
+func (r *Refusal) Is(target error) bool { return r.Reason == ErrNoRepository && target == ErrNotFound }
 
 // Invalid is ErrInvalid with the sentence to show.
 func Invalid(format string, a ...any) error {

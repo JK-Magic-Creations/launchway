@@ -44,7 +44,7 @@ SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = '
 
 -- name: LockTrashed :one
 -- The repository of an id in the trash, locked, so a restore and a purge of it run one after the other.
-SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed' FOR UPDATE;
+SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL FOR UPDATE;
 
 -- name: UpdateRepository :one
 -- The new values of a live repository, at the version that was read; no row when the version moved.
@@ -65,12 +65,22 @@ RETURNING *;
 -- without the change of visibility, which has its own permission. A name another live repository holds is refused by the unique index.
 UPDATE git.repositories
 SET state = 'live', trashed_at = NULL, name = @name, name_key = @name_key, visibility = 'private', version = version + 1, updated_at = now()
-WHERE org_id = @org_id AND id = @id AND state = 'trashed'
+WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL
 RETURNING *;
 
+-- name: BeginPurge :one
+-- A repository of the trash that is being purged: it cannot be restored or listed, and stays until its pull requests are erased.
+UPDATE git.repositories SET purging_at = now(), version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL
+RETURNING *;
+
+-- name: LockPurging :one
+-- A repository that is being purged, locked, for the next step of its purge.
+SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE;
+
 -- name: PurgeRepository :execrows
--- A repository of the trash removed for good; its old names go with it.
-DELETE FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed';
+-- A repository that is being purged, removed for good; its old names go with it.
+DELETE FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NOT NULL;
 
 -- name: AddAlias :exec
 -- An old name of a repository of the Organization, made at a time: no row when there is no such repository. An old name of
@@ -96,7 +106,7 @@ LIMIT @page_size::int;
 -- name: ListTrashed :many
 -- A page of the trash, in the order of the repositories' ids, after the id of the last one seen.
 SELECT * FROM git.repositories
-WHERE org_id = @org_id AND state = 'trashed' AND id > @after::uuid
+WHERE org_id = @org_id AND state = 'trashed' AND purging_at IS NULL AND id > @after::uuid
 ORDER BY id
 LIMIT @page_size::int;
 

@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -8,9 +9,25 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
+
+// sealerOf is what the module uses of the kernel's sealer (Kit.Sealer): it seals into the columns the manifest declared and opens from
+// them, in a unit of work. It is the kernel's own type seen through the two methods used, so the module names no kernel part off its surface.
+type sealerOf interface {
+	SealIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, plaintext []byte) ([]byte, error)
+	OpenIn(ctx context.Context, u *work.Unit, table, column string, row uuid.UUID, stored []byte) ([]byte, error)
+	// WarmIn reads the Organization's keys into memory, so that what follows in the unit seals and opens without a call to the key service.
+	WarmIn(ctx context.Context, u *work.Unit) error
+}
+
+// signalSender is what the module uses of the kernel's signals (Kit.Signals): it sends a signal of its own in a unit of work.
+type signalSender interface {
+	Send(ctx context.Context, u *work.Unit, signal string, id uuid.UUID, payload any) error
+}
 
 // The bounds the tables keep, by the checks of the migration: a setting above them is refused, so the tables never refuse what
 // the module accepted.
@@ -40,6 +57,14 @@ type Config struct {
 	EraseDiskBatch int
 	// ReconcilePage is how many repository records one job of the disk reconciler compares with the disk.
 	ReconcilePage int32
+	// PullSettleBudget is the most time one run of the job that reads the history for the revisions of pull requests spends on Git in all, whatever
+	// the number of revisions it holds: what it did not reach stays pending for the next run. From a millisecond to a minute; the default is 30 seconds.
+	PullSettleBudget time.Duration
+	// PullReadLimit is the longest one Git command of a read may run in the Git role that answers the module's reads (its Browse.Timeout; the
+	// server's role keeps the default of 10 seconds, which is this one's). It must be less than PullSettleBudget: a run that has the whole of the
+	// budget for one read could spend it on a revision that cannot be read, and leave the others for a run that does the same. The default is
+	// 10 seconds.
+	PullReadLimit time.Duration
 	// OldNameDays is how many days an old name of a renamed repository keeps leading to it and stays reserved; zero keeps it
 	// until it is released.
 	OldNameDays int
@@ -60,7 +85,7 @@ type Config struct {
 // DefaultConfig is the Config of a module made with none.
 func DefaultConfig() Config {
 	return Config{MaxNameLength: nameBound, MaxBranchLength: branchBound, EraseBatch: 500, EraseDiskBatch: 64, ReconcilePage: 200, OldNameDays: 0,
-		MaxMirrors: 16, MirrorBackoff: 30 * time.Second, MirrorBackoffMax: time.Hour}
+		MaxMirrors: 16, MirrorBackoff: 30 * time.Second, MirrorBackoffMax: time.Hour, PullSettleBudget: 30 * time.Second, PullReadLimit: 10 * time.Second}
 }
 
 // withDefaults is the Config with the default of every limit left at zero; OldNameDays has zero as its default.
@@ -83,6 +108,12 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxMirrors == 0 {
 		c.MaxMirrors = d.MaxMirrors
+	}
+	if c.PullSettleBudget == 0 {
+		c.PullSettleBudget = d.PullSettleBudget
+	}
+	if c.PullReadLimit == 0 {
+		c.PullReadLimit = d.PullReadLimit
 	}
 	if c.MirrorBackoff == 0 {
 		c.MirrorBackoff = d.MirrorBackoff
@@ -116,6 +147,18 @@ func (c Config) check() error {
 	if err := checkAddresses(c); err != nil {
 		errs = append(errs, err)
 	}
+	return errors.Join(append(errs, checkBackgroundWork(c))...)
+}
+
+// checkBackgroundWork checks the settings of the work the module does after a request: the read of pull requests and the push mirrors.
+func checkBackgroundWork(c Config) error {
+	var errs []error
+	if c.PullSettleBudget < time.Millisecond || c.PullSettleBudget > time.Minute {
+		errs = append(errs, fmt.Errorf("git: PullSettleBudget is from a millisecond to a minute, not %v", c.PullSettleBudget))
+	}
+	if c.PullReadLimit <= 0 || c.PullReadLimit >= c.PullSettleBudget {
+		errs = append(errs, fmt.Errorf("git: PullReadLimit (%v) is more than zero and less than PullSettleBudget (%v): a read of one revision may not use up a whole run", c.PullReadLimit, c.PullSettleBudget))
+	}
 	if c.MaxMirrors < 1 || c.MaxMirrors > 64 {
 		errs = append(errs, fmt.Errorf("git: MaxMirrors is from 1 to 64, not %d", c.MaxMirrors))
 	}
@@ -135,11 +178,16 @@ type Hosting struct {
 	recordsOnly bool
 	log         *slog.Logger
 	// signals sends the signals the module declares (SignalRefUpdated); nil when the server gave the module no queue.
-	signals *module.Signals
+	signals signalSender
 	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.
 	stations *stations.Units
 	// browse is a Browser given directly, which the tests of the read operations use; the server gives one through the DiskLink.
 	browse Browser
+	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.
+	sealer sealerOf
+	// maintainer says whether the actor of a unit holds the permission of a maintainer of repositories (git.admin); nil means nobody does,
+	// so a question that cannot be asked is answered no.
+	maintainer func(ctx context.Context, u *work.Unit) (bool, error)
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

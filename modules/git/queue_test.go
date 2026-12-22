@@ -2,9 +2,11 @@ package git_test
 
 import (
 	"context"
+	"encoding/json"
 	"sync"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/jobtest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -14,6 +16,8 @@ import (
 type queuedJob struct {
 	Kind    string
 	Payload any
+	// Dedup is the key the job was queued with, which the real queue folds a second job of the kind with the same key into.
+	Dedup string
 }
 
 // fakeQueue stands where the kernel's job queue stands for the module: it keeps what was added, so a test can say what a unit of
@@ -21,13 +25,34 @@ type queuedJob struct {
 type fakeQueue struct {
 	mu   sync.Mutex
 	jobs []queuedJob
+	// sealing, when set, is what the real queue does to the payload of every job it takes: it seals it in the unit that queues it, which needs
+	// the keys of the Organization (and so a call to the key provider when they are not cached).
+	sealing func(ctx context.Context, u *work.Unit) error
 }
 
-func (q *fakeQueue) EnqueueFor(_ context.Context, _ *work.Unit, kind string, payload any, _ ...jobs.Option) (jobs.JobID, error) {
+func (q *fakeQueue) EnqueueFor(ctx context.Context, u *work.Unit, kind string, payload any, opts ...jobs.Option) (jobs.JobID, error) {
+	if q.sealing != nil {
+		if err := q.sealing(ctx, u); err != nil {
+			return jobs.JobID{}, err
+		}
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.jobs = append(q.jobs, queuedJob{Kind: kind, Payload: payload})
+	q.jobs = append(q.jobs, queuedJob{Kind: kind, Payload: payload, Dedup: jobtest.DedupKeyOf(opts)})
 	return jobs.JobID{}, nil
+}
+
+// dedups lists the deduplication keys of the jobs of a kind that were queued, in order.
+func (q *fakeQueue) dedups(kind string) []string {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var out []string
+	for _, j := range q.jobs {
+		if j.Kind == kind {
+			out = append(out, j.Dedup)
+		}
+	}
+	return out
 }
 
 func (q *fakeQueue) kinds() []string {
@@ -36,6 +61,34 @@ func (q *fakeQueue) kinds() []string {
 	out := make([]string, 0, len(q.jobs))
 	for _, j := range q.jobs {
 		out = append(out, j.Kind)
+	}
+	return out
+}
+
+// rawPayloads are the payloads of the jobs of a kind that were queued, in order, as JSON.
+func (q *fakeQueue) rawPayloads(kind string) [][]byte {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	var out [][]byte
+	for _, j := range q.jobs {
+		if j.Kind != kind {
+			continue
+		}
+		raw, err := json.Marshal(j.Payload)
+		if err != nil {
+			return nil
+		}
+		out = append(out, raw)
+	}
+	return out
+}
+
+// payloads is rawPayloads for a test that stops when a payload cannot be written.
+func (q *fakeQueue) payloads(t *testing.T, kind string) [][]byte {
+	t.Helper()
+	out := q.rawPayloads(kind)
+	if want := countKind(q.kinds(), kind); len(out) != want {
+		t.Fatalf("%d of %d payloads of %s could be written", len(out), want, kind)
 	}
 	return out
 }

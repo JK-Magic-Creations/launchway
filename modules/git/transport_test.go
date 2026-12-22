@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,16 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
+// sentSignals keeps the signals the record of a push sent.
+type sentSignals struct{ refs []string }
+
+func (s *sentSignals) Send(_ context.Context, _ *work.Unit, _ string, _ uuid.UUID, payload any) error {
+	if ev, ok := payload.(RefUpdatedSignal); ok {
+		s.refs = append(s.refs, ev.Ref)
+	}
+	return nil
+}
+
 func TestRecordTransportPreservesRefBytesInLedgerOrder(t *testing.T) {
 	units, rec, scope := newTransportLedger(t)
 	repository := uuid.New()
@@ -30,7 +41,8 @@ func TestRecordTransportPreservesRefBytesInLedgerOrder(t *testing.T) {
 	longest := prefix + strings.Repeat(strings.Repeat("m", 200)+"/", 5) + strings.Repeat("x", 8)
 	ids := [2]string{strings.Repeat("0", 64), strings.Repeat("a", 64)}
 	updates := map[string]api.RefUpdate{nonUTF8: upd(ids), longest: upd(ids), multibyte: upd(ids)}
-	var h Hosting
+	sent := &sentSignals{}
+	h := Hosting{signals: sent}
 	if err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
 		return h.recordTransport(ctx, u, repository, updates)
 	}); err != nil {
@@ -46,6 +58,26 @@ func TestRecordTransportPreservesRefBytesInLedgerOrder(t *testing.T) {
 			t.Errorf("entry %d has target %+v", i, row.Target)
 		}
 		checkTransportRefFacts(t, row, want[i], ids)
+	}
+	// A branch that exists already is moved, and then deleted: each is recorded with its name's bytes, and a name that is not text is told to
+	// no one (no filter a person writes names it) and is asked after of no pull request.
+	moved := [2]string{strings.Repeat("a", 64), strings.Repeat("b", 64)}
+	gone := [2]string{strings.Repeat("b", 64), strings.Repeat("0", 64)}
+	for _, step := range [][2]string{moved, gone} {
+		if err := units.Do(t.Context(), scope, false, func(ctx context.Context, u *work.Unit) error {
+			return h.recordTransport(ctx, u, repository, map[string]api.RefUpdate{nonUTF8: upd(step)})
+		}); err != nil {
+			t.Fatalf("the push of %q from %s to %s: %v", nonUTF8, step[0][:4], step[1][:4], err)
+		}
+	}
+	rows := transportLedgerEntries(rec)
+	if len(rows) != len(want)+2 {
+		t.Fatalf("the ledger kept %d entries, want %d", len(rows), len(want)+2)
+	}
+	checkTransportRefFacts(t, rows[len(want)], nonUTF8, moved)
+	checkTransportRefFacts(t, rows[len(want)+1], nonUTF8, gone)
+	if len(sent.refs) != 2 || !slices.Contains(sent.refs, multibyte) || !slices.Contains(sent.refs, longest) {
+		t.Errorf("the refs that were told: %q, want the two that are text", sent.refs)
 	}
 }
 

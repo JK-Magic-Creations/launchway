@@ -41,6 +41,12 @@ type mirrorWorld struct {
 	repo  git.Repository
 	// poolGone makes the pool check say that no pool exists.
 	poolGone atomic.Bool
+	// events are the signals the module sent.
+	events *eventLog
+	// appURL is the address of the database, to watch the other sessions of it; keyClk and keyHold are as in serverWorld.
+	appURL  string
+	keyClk  *clock.Fake
+	keyHold *holds
 }
 
 // newMirrorServerWorld is a server whose Git has an address of its own, as one that enables mirrors has.
@@ -57,12 +63,15 @@ func newMirrorWorld(t *testing.T) *mirrorWorld {
 func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	t.Helper()
 	man := git.Module{}.Manifest()
-	k := crypttest.New(t)
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{k.Participant()}},
+	keyHold := newHolds()
+	k, keyClk := crypttest.NewHeld(t, keyHold.holdFirst)
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: []tenancy.Participant{k.Participant()}},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "git-mirrors")
 	crypttest.Provision(t, k, scope)
 	h, q := onDisk(t, cfg)
+	events := &eventLog{}
+	h.SetSignalsForTest(events)
 	rec := recordtest.Memory()
 	if err := rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)
@@ -70,7 +79,7 @@ func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	clk := clock.NewFake(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
 	fx := stationsfix.New(t, cell, k, scope, map[string]string{git.KindMirrorPush: man.Name})
 	pool, st := fx.Provision(t)
-	w := &mirrorWorld{h: h, jobs: q, scope: scope, rec: rec, clk: clk, fx: fx, pool: pool, st: st,
+	w := &mirrorWorld{h: h, jobs: q, events: events, appURL: appURL, keyClk: keyClk, keyHold: keyHold, scope: scope, rec: rec, clk: clk, fx: fx, pool: pool, st: st,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...), Clock: clk}}
 	// A test can make the pool go away: a pool is never deleted through the API, so the test says it is gone.
 	// (The kernel's check is proved in kernel/access/stations; a module does not import it, so the pool the world made is the one that exists.)
@@ -100,7 +109,12 @@ func (w *mirrorWorld) do(t *testing.T, fn func(ctx context.Context, u *work.Unit
 
 func (w *mirrorWorld) try(t *testing.T, fn func(ctx context.Context, u *work.Unit) error) error {
 	t.Helper()
-	ctx := actortest.User(t.Context(), uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), uuid.New())
+	return w.tryIn(t.Context(), fn)
+}
+
+// tryIn is try for a context given, for a unit that runs beside another from a goroutine.
+func (w *mirrorWorld) tryIn(parent context.Context, fn func(ctx context.Context, u *work.Unit) error) error {
+	ctx := actortest.User(parent, uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"), uuid.New())
 	return w.units.Do(ctx, w.scope, false, fn)
 }
 
@@ -534,7 +548,8 @@ func TestMirrorsAreListedAndGoWithTheirRepository(t *testing.T) {
 		return err
 	})
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
-		return w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+		_, err := w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+		return err
 	})
 	if err := w.try(t, func(ctx context.Context, u *work.Unit) error {
 		_, err := w.h.Mirror(ctx, u, w.repo.ID, a.ID)
@@ -965,4 +980,55 @@ func TestTheApiRefusesToEnableAMirrorWhereTheServerHasNoSourceAddress(t *testing
 	made := w.call(t, "POST", "/repositories/payments/mirrors", body(false), "Idempotency-Key", key())
 	expect(t, "a disabled mirror", made, 201, "enabled", "false")
 	expect(t, "enabling it", w.call(t, "PATCH", "/repositories/payments/mirrors/"+fmt.Sprint(made.body["id"]), body(true), "Idempotency-Key", key()), 422, "detail~", "-git-public-url")
+}
+
+// The door's decision for a name and an operation: a public repository may be fetched by anyone, a private one by who holds the permission,
+// a push needs its own permission, a person who may read but not push is told so, and anyone else is told there is no such repository.
+func TestTheTransportDecisionFollowsVisibilityAndThePermissionsOfTheCaller(t *testing.T) {
+	w := newMirrorWorld(t)
+	var public git.Repository
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		public, err = w.h.Create(ctx, u, git.NewRepository{Name: "open"})
+		if err != nil {
+			return err
+		}
+		public, err = w.h.SetVisibility(ctx, u, public.ID, public.Version, git.Public)
+		return err
+	})
+	allow := func(held ...string) func(context.Context, string) error {
+		return func(_ context.Context, permission string) error {
+			for _, h := range held {
+				if h == permission {
+					return nil
+				}
+			}
+			return api.ErrDenied
+		}
+	}
+	for _, c := range []struct {
+		name, repo, op string
+		authorize      func(context.Context, string) error
+		found, allowed bool
+		fails          bool
+	}{
+		{"a stranger fetching a public repository", "open", "fetch", allow(), true, true, false},
+		{"a stranger fetching a private one", "payments", "fetch", allow(), true, false, false},
+		{"a reader fetching a private one", "payments", "fetch", allow("git.read"), true, true, false},
+		{"a reader pushing to a private one", "payments", "receive", allow("git.read"), true, false, false},
+		{"a reader pushing to a public one", "open", "receive", allow("git.read"), true, false, false},
+		{"a stranger pushing to a public one", "open", "receive", allow(), true, false, false},
+		{"a stranger pushing to a private one", "payments", "receive", allow(), false, false, false},
+		{"a pusher", "payments", "receive", allow("git.push"), true, true, false},
+		{"a name nobody made", "nothing", "fetch", allow("git.read"), false, false, false},
+		{"an operation that is none", "payments", "delete", allow("git.read"), false, false, true},
+		{"an authorizer that fails", "payments", "fetch", func(context.Context, string) error { return errors.New("the service is down") }, false, false, true},
+	} {
+		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			id, _, allowed, err := w.h.DecideTransport(ctx, u, c.repo, c.op, c.authorize)
+			if (err != nil) != c.fails || allowed != c.allowed || (id != uuid.Nil) != c.found {
+				t.Errorf("%s: id %v, allowed %v, error %v; want found %v, allowed %v, failing %v", c.name, id, allowed, err, c.found, c.allowed, c.fails)
+			}
+			return nil
+		})
+	}
 }

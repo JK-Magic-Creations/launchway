@@ -22,6 +22,9 @@ import (
 const (
 	sealedGoType  = "github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed"
 	wrappedGoType = "github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Wrapped"
+	// moduleSealedGoType is the name a module's schema types a sealed column with: the module surface's alias of crypt.Sealed, because a
+	// module imports no part of the kernel off that surface. The kernel's own schemas keep crypt.Sealed.
+	moduleSealedGoType = "github.com/jk-magic-creations/launchway-kernel/kernel/module.Sealed"
 )
 
 func protectedName(name string) bool {
@@ -670,12 +673,16 @@ type sqlcOverride struct {
 
 // overrideProblems holds an entry whose queries touch a protected column to the two overrides that give the column its type.
 func overrideProblems(where string, overrides []sqlcOverride, use protection) []Finding {
+	sealedType := sealedGoType
+	if strings.HasPrefix(where, "modules/") {
+		sealedType = moduleSealedGoType
+	}
 	var out []Finding
 	has := func(column, goType string) bool {
 		return slices.ContainsFunc(overrides, func(o sqlcOverride) bool { return o.Column == column && o.GoType == goType })
 	}
-	if use.sealed && !has("*.*.*_sealed", sealedGoType) {
-		out = append(out, Finding{Rule: RuleSealedOverride, Where: where, Message: `queries of this entry read or write a column named *_sealed: its overrides must hold { column: "*.*.*_sealed", go_type: "` + sealedGoType + `" }, so that the generated code types every such column as crypt.Sealed`})
+	if use.sealed && !has("*.*.*_sealed", sealedType) {
+		out = append(out, Finding{Rule: RuleSealedOverride, Where: where, Message: `queries of this entry read or write a column named *_sealed: its overrides must hold { column: "*.*.*_sealed", go_type: "` + sealedType + `" }, so that the generated code types every such column as a sealed value`})
 	}
 	if use.wrapped && !has("*.*.*_wrapped", wrappedGoType) {
 		out = append(out, Finding{Rule: RuleSealedOverride, Where: where, Message: `queries of this entry read or write a column named *_wrapped: its overrides must hold { column: "*.*.*_wrapped", go_type: "` + wrappedGoType + `" }, so that the generated code types every such column as crypt.Wrapped`})

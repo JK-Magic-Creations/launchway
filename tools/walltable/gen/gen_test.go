@@ -2,6 +2,7 @@ package gen
 
 import (
 	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"os"
@@ -68,12 +69,16 @@ type Params struct {
 	When   time.Time
 	Flag   bool
 	Inner  Inner
+	Nums   []int32
+	Seen   *time.Time
+	Names  []string
 }
 
 func (q *Queries) Save(ctx context.Context, arg Params) (Row, error)  { return Row{}, nil }
 func (q *Queries) Rows(ctx context.Context, status Status) ([]Row, error) { return nil, nil }
 func (q *Queries) Count(ctx context.Context) (int64, error)            { return 0, nil }
 func (q *Queries) Drop(ctx context.Context, name string) error         { return nil }
+func (q *Queries) Has(ctx context.Context, name string) (bool, error)  { return false, nil }
 func (q *Queries) Weird(ctx context.Context, c chan int) (Row, error)  { return Row{}, nil }
 func (q *Queries) Short(ctx context.Context, n int16) error            { return nil }
 func (q *Queries) WithTx(tx int) *Queries                              { return q }
@@ -94,11 +99,12 @@ func TestTheTableCallsEveryQueryAndOnlyTheQueries(t *testing.T) {
 	}
 	text := string(out)
 	for _, want := range []string{
-		`Names: []string{"Count", "Drop", "Rows", "Save", "Short", "Weird"}`, `{Name: "Save", Run: runSave}`, `{Name: "Rows", Run: runRows}`, `{Name: "Count", Run: runCount}`, `{Name: "Drop", Run: runDrop}`,
+		`Names: []string{"Count", "Drop", "Has", "Rows", "Save", "Short", "Weird"}`, "_, err := qr.Has(ctx, a1)", `{Name: "Save", Run: runSave}`, `{Name: "Rows", Run: runRows}`, `{Name: "Count", Run: runCount}`, `{Name: "Drop", Run: runDrop}`,
 		`{Name: "Weird", Run: runWeird, Unsupported: []string{"chan int"}}`, `{Name: "Short", Run: runShort, Unsupported: []string{"int16"}}`,
 		"a1 := q.Status(v.Text())", "out.Number, out.HasNumber = r0, true", "out.Err = qr.Drop(ctx, a1)",
 		"call.Each(&out.Returned, r0, collectqRow)", "call.Deref(dst, v.Maybe, collectqInner)", "call.Bytes(dst, v.Raw)",
 		"call.TextPtr(dst, v.Note)", "call.Texts(dst, v.Tags)", "out.N = int64(100)", "out.Ratio = float64(1.0)", "call.Ptr(",
+		"out.Nums = []int32{100}", "out.Seen = call.Ptr(*new(time.Time))", "out.Names = v.Texts()",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the table lacks %q:\n%s", want, text)
@@ -191,6 +197,79 @@ func (q *Queries) Add(ctx context.Context, arg AddParams) error { return nil }
 		}
 		if !strings.Contains(body, name+".") {
 			t.Errorf("the table imports %s and never uses it:\n%s", path, out)
+		}
+	}
+}
+
+// The key service's sealed value is made by the suite like any other argument: a structure of arguments that holds one is built
+// whole and the sealed value is not collected as a text or an identifier, so a query that writes a sealed column needs no hook from
+// its module.
+func TestASealedValueInAStructureOfArgumentsIsMadeAndNotCollected(t *testing.T) {
+	for name, field := range map[string]string{"by its own name": "crypt.Sealed", "by the alias of the module surface": "module.Sealed"} {
+		t.Run(name, func(t *testing.T) { sealedValueIsMade(t, field) })
+	}
+}
+
+func sealedValueIsMade(t *testing.T, field string) {
+	root := testlib.WriteTree(t, map[string]string{
+		"go.mod":             "module github.com/jk-magic-creations/launchway-kernel\n\ngo 1.27\n",
+		"kernel/crypt/c.go":  "package crypt\n\ntype Sealed struct{ b []byte }\n",
+		"kernel/module/m.go": "package module\n\nimport \"github.com/jk-magic-creations/launchway-kernel/kernel/crypt\"\n\ntype Sealed = crypt.Sealed\n",
+		"q/q.go": strings.ReplaceAll(`package q
+
+import (
+	"context"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+)
+
+var _ crypt.Sealed
+var _ module.Sealed
+
+type Queries struct{}
+
+type SaveParams struct {
+	Name       string
+	BodySealed FIELD
+}
+
+func (q *Queries) Save(ctx context.Context, arg SaveParams) error { return nil }
+`, "FIELD", field),
+	})
+	out, err := Render(load(t, root, "q"), "qcalls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out)
+	if !strings.Contains(text, "out.BodySealed = call.Sealed()") || !strings.Contains(text, `{Name: "Save", Run: runSave}`) || strings.Contains(text, "Unsupported") {
+		t.Errorf("the table does not make the sealed value:\n%s", text)
+	}
+	if strings.Contains(text, "v.BodySealed") {
+		t.Errorf("the sealed value was collected as a text:\n%s", text)
+	}
+}
+
+// A package of many queries has its calls listed in functions of callsPerFunc entries each, joined by Calls, so no function is longer
+// than the linter's bound whatever the number of queries.
+func TestAManyQueryTableIsWrittenAsFunctionsOfAtMostFortyCalls(t *testing.T) {
+	var src strings.Builder
+	src.WriteString("package q\n\nimport \"context\"\n\ntype Queries struct{}\n")
+	for i := range callsPerFunc*2 + 5 {
+		fmt.Fprintf(&src, "\nfunc (*Queries) Q%03d(context.Context) error { return nil }\n", i)
+	}
+	root := testlib.WriteTree(t, map[string]string{"go.mod": "module fx\n\ngo 1.27\n", "q/q.go": src.String()})
+	out, err := Render(load(t, root, "q"), "qcalls")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out)
+	if !strings.Contains(text, "slices.Concat(calls1(), calls2(), calls3())") || strings.Contains(text, "calls4()") {
+		t.Errorf("the parts are not joined as three:\n%s", text[:min(len(text), 1500)])
+	}
+	for _, part := range strings.Split(text, "func calls")[1:] {
+		if n := strings.Count(strings.SplitN(part, "\n}\n", 2)[0], "{Name:"); n > callsPerFunc {
+			t.Errorf("a function lists %d calls, more than %d", n, callsPerFunc)
 		}
 	}
 }
