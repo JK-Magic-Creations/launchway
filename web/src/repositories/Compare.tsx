@@ -4,7 +4,7 @@ import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { Stack, Toolbar } from "../kit/layout.tsx";
+import { Focal, Stack, Toolbar } from "../kit/layout.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
@@ -110,9 +110,11 @@ export function Compare({
         {head === "" ? null : <Link to={to(head, base)}>Swap the two</Link>}
       </Toolbar>
       {head === "" ? (
-        <EmptyState title="Choose what to compare">
-          Pick the branch or tag with the changes. The base is what it is set against.
-        </EmptyState>
+        <Focal>
+          <EmptyState title="Choose what to compare">
+            Pick the branch or tag with the changes. The base is what it is set against.
+          </EmptyState>
+        </Focal>
       ) : (
         <Result key={`${base}\n${head}`} source={source} repository={repository} base={base} head={head} />
       )}

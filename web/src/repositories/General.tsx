@@ -50,7 +50,7 @@ export function General({ slug, repository, etag, onChanged }: Change) {
       }
     });
   return (
-    <Card title="Name and default branch">
+    <Card title="Name and default branch" focal={true}>
       <TextField
         label="Name"
         hint="The last part of the clone address. The old name keeps leading readers here until it is released."

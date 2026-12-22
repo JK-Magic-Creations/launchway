@@ -279,7 +279,7 @@ describe("the trash", () => {
 
   it("removes for good only once the name is typed", async () => {
     const sent = await trash({ [`POST ${org}/git/trash/${repoId}/purge`]: none });
-    fireEvent.click(await screen.findByLabelText("Remove old for good"));
+    fireEvent.click(await screen.findByLabelText("Remove for good: old"));
     type("Type old to confirm", "old");
     fireEvent.click(screen.getByText("Remove for good", { selector: ".confirm button" }));
     expect(await screen.findByText("old was removed for good.")).toBeTruthy();
