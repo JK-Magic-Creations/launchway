@@ -8,6 +8,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -138,16 +139,21 @@ type Module struct {
 // of an Organization.
 func (m Module) Manifest() module.Manifest {
 	return module.Manifest{
-		Name:          Name,
-		Explain:       "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
-		Migrations:    &module.Migrations{FS: migrations},
-		Contract:      contractYAML,
-		Records:       append(kinds(), pullKinds()...),
+		Name:       Name,
+		Explain:    "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
+		Migrations: &module.Migrations{FS: migrations},
+		Contract:   contractYAML,
+		Records:    append(kinds(), pullKinds()...),
+		Resources:  []projects.KindDecl{{Name: resourceRepository, Explain: "A Git repository of the Organization.", Read: PermissionRead}},
+		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: resourceKind, Explain: "A Git repository of the Organization, by its id.",
+			Props: []module.GraphProp{{Name: "name", Type: module.GraphString, Max: 100}}}}},
+		PlaceJob:      KindPlace,
 		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
 		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
 		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
+			{Kind: KindPlace, Explain: "Gives a page of the repositories that have no place in a Project one, in the default Project, and queues itself while there are more."},
 			{Kind: KindDiskSync, Long: true,
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
 			{Kind: KindReconcile, Long: true,
@@ -231,6 +237,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	return errors.Join(
 		h.pullJobs(kit),
 		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
+		kit.Job(KindPlace, h.placeJob, jobs.KindOptions{}),
 		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
 		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),
 		api.HandleOrg(r, "gitListMirrors", h.listMirrors),
@@ -273,8 +280,14 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	)
 }
 
-// takeFromKit takes what the kernel gives the module besides its queue: the signals it sends, the sealer of descriptions and the Stations.
+// takeFromKit takes what the kernel gives the module besides its queue: the signals it sends, the sealer of descriptions, the
+// Stations, and where the places and the nodes of repositories are kept.
 func (h *Hosting) takeFromKit(kit *module.Kit) {
+	h.register.places = kit.Projects()
+	if g := kit.Graph(); g != nil {
+		h.register.graph = g
+	}
+	h.mayPlace = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, permissionPlace) }
 	if sig := kit.Signals(); sig != nil {
 		h.signals = sig
 	}

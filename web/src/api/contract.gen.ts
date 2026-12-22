@@ -1503,6 +1503,8 @@ export interface Schemas {
     readonly default_branch?: string;
     /** The Git server that holds the repository's data, chosen once. The Organization's default Git server when not given; a Git server that is not the Organization's, or not ready, is refused. */
     readonly git_server?: string;
+    /** The Project the repository is made in, which takes the permission project.place. The default Project when not given. */
+    readonly project?: string;
     /** Who may read the repository. A repository is made private, the only value accepted here; gitSetRepositoryVisibility changes it afterward. */
     readonly visibility?: "private";
   };
@@ -2767,6 +2769,8 @@ export interface Schemas {
     readonly definition_path?: string;
     /** The id of the pool of Stations that run the pipeline's Flights. Leave it out only when the Organization has exactly one pool, which is then used. */
     readonly pool_id?: string;
+    /** The Project the pipeline is made in, which takes the permission project.place. Beside its repository when not given, and in the default Project when it has none. */
+    readonly project?: string;
     /** The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start. */
     readonly repository_id?: string;
     /** The address of the repository, https or ssh, kept as given. */
@@ -2980,6 +2984,18 @@ export interface Schemas {
     readonly items: readonly Schemas["ProjectResource"][];
     /** Where the next page starts; left out on the last page. */
     readonly next_cursor?: string;
+  };
+  /** Which resources go where. */
+  readonly ProjectResourcesMove: {
+    /** The ids of the resources, which their modules gave them. */
+    readonly resources: readonly string[];
+    /** The id of the Project they move to. */
+    readonly to: string;
+  };
+  /** The resources of a move of several, as they are now. */
+  readonly ProjectResourcesMoved: {
+    /** The resources. */
+    readonly items: readonly Schemas["ProjectResource"][];
   };
   /** The Organization's settings of its Projects. */
   readonly ProjectSettings: {
@@ -8126,6 +8142,24 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["ProjectResourcePage"];
   };
+  /** Move several resources to another Project */
+  readonly moveProjectResources: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["ProjectResourcesMove"];
+    readonly result: Schemas["ProjectResourcesMoved"];
+  };
   /** Move a resource to another Project */
   readonly moveProjectResource: {
     readonly path: {
@@ -11300,6 +11334,14 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  moveProjectResources: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/projects/{project}/resources/move",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   moveProjectResource: {

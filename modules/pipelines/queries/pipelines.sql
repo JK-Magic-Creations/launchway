@@ -144,3 +144,8 @@ SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state
 -- name: LinkedDefinitionPaths :many
 -- The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
 SELECT definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id AND state = 'live' ORDER BY definition_path;
+
+-- name: PipelinesToPlace :many
+-- The pipelines after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+-- row_limit.
+SELECT id, name, repository_id FROM pipelines.pipelines WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;

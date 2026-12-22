@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects/internal/projectsdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -35,6 +36,40 @@ func (p *Units) PlaceIn(ctx context.Context, u *work.Unit, kind string, id, proj
 		return Resource{}, err
 	}
 	return p.s.Place(ctx, k.Tx, k.Scope, u.Module(), kind, id, project, visibility)
+}
+
+// PlaceFollowingIn registers a resource of the module that may follow another, in the unit's transaction (see Service.PlaceFollowing).
+func (p *Units) PlaceFollowingIn(ctx context.Context, u *work.Unit, kind string, id uuid.UUID, at Placement) (Resource, error) {
+	if err := writable(u); err != nil {
+		return Resource{}, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Resource{}, err
+	}
+	return p.s.PlaceFollowing(ctx, k.Tx, k.Scope, u.Module(), kind, id, at)
+}
+
+// FollowIn changes what a resource of the module follows, in the unit's transaction (see Service.Follow).
+func (p *Units) FollowIn(ctx context.Context, u *work.Unit, kind string, id, leader uuid.UUID) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.Follow(ctx, k.Tx, k.Scope, u.Module(), kind, id, leader)
+}
+
+// UnplacedIn says which of the ids have no place in the register, for a module's job that places what was made without one
+// (module.Manifest.PlaceJob).
+func (*Units) UnplacedIn(ctx context.Context, u *work.Unit, ids []uuid.UUID) ([]uuid.UUID, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return projectsdb.New(k.Tx).UnplacedResources(ctx, projectsdb.UnplacedResourcesParams{Ids: ids, OrgID: u.Organization()})
 }
 
 // MoveIn moves a resource of the module to another Project, in the unit's transaction (see Service.MoveResource).

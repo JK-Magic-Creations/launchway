@@ -102,7 +102,10 @@ func (r *Records) resumePurge(ctx context.Context, u *work.Unit, row pipelinesdb
 }
 
 // finishPurge removes the pipeline, which has nothing left, and records the removal.
-func (*Records) finishPurge(ctx context.Context, u *work.Unit, job purgeJob) error {
+func (r *Records) finishPurge(ctx context.Context, u *work.Unit, job purgeJob) error {
+	if err := r.unplace(ctx, u, job.Pipeline); err != nil {
+		return err
+	}
 	if _, err := pipelinesdb.New(u.Tx()).PurgePipeline(ctx, pipelinesdb.PurgePipelineParams{OrgID: u.Organization(), ID: job.Pipeline}); err != nil {
 		return err
 	}

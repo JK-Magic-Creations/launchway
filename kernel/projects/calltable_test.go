@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "ReopenHookMark", "SaveSweep", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "ReopenHookMark", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "Unfollow", "UnplacedResources", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
 			{Name: "AnyProjectChangedSince", Run: runAnyProjectChangedSince},
@@ -36,7 +36,13 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "FindAliases", Run: runFindAliases},
 			{Name: "GetProject", Run: runGetProject},
 			{Name: "GetProjectByPath", Run: runGetProjectByPath},
+			{Name: "GetFollows", Run: runGetFollows},
 			{Name: "GetResource", Run: runGetResource},
+			{Name: "LeaderProject", Run: runLeaderProject},
+			{Name: "LockFollowers", Run: runLockFollowers},
+			{Name: "SetFollows", Run: runSetFollows},
+			{Name: "Unfollow", Run: runUnfollow},
+			{Name: "UnplacedResources", Run: runUnplacedResources},
 			{Name: "GetSettings", Run: runGetSettings},
 			{Name: "InsertAlias", Run: runInsertAlias},
 			{Name: "InsertDefaultProject", Run: runInsertDefaultProject},
@@ -1188,5 +1194,82 @@ func runListWaitingSweeps(ctx context.Context, qr *projectsdb.Queries, _ call.Va
 func runDeleteSweep(ctx context.Context, qr *projectsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	out.Err = qr.DeleteSweep(ctx, "wall")
+	return out
+}
+
+func runGetFollows(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.GetFollowsParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "GetFollows", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.GetFollows(ctx, a1)
+	out.Err = err
+	call.IDPtr(&out.Returned, r0.FollowsID)
+	return out
+}
+
+func runLeaderProject(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.LeaderProjectParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "LeaderProject", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.LeaderProject(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0)
+	return out
+}
+
+func runLockFollowers(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	leader := v.ID()
+	a1 := projectsdb.LockFollowersParams{OrgID: v.OrgID(), FollowsID: &leader, RowLimit: 100}
+	call.Tune(tune, "LockFollowers", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.IDPtr(&out.Given, a1.FollowsID)
+	r0, err := qr.LockFollowers(ctx, a1)
+	out.Err = err
+	for _, row := range r0 {
+		call.ID(&out.Returned, row.ID)
+		call.ID(&out.Returned, row.ProjectID)
+	}
+	return out
+}
+
+func runSetFollows(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	leader := v.ID()
+	a1 := projectsdb.SetFollowsParams{OrgID: v.OrgID(), ID: v.ID(), FollowsID: &leader, IsFollowing: true}
+	call.Tune(tune, "SetFollows", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	call.IDPtr(&out.Given, a1.FollowsID)
+	out.Err = qr.SetFollows(ctx, a1)
+	return out
+}
+
+func runUnfollow(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	leader := v.ID()
+	a1 := projectsdb.UnfollowParams{OrgID: v.OrgID(), FollowsID: &leader}
+	call.Tune(tune, "Unfollow", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.IDPtr(&out.Given, a1.FollowsID)
+	out.Err = qr.Unfollow(ctx, a1)
+	return out
+}
+
+func runUnplacedResources(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.UnplacedResourcesParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "UnplacedResources", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.IDs(&out.Given, a1.Ids)
+	r0, err := qr.UnplacedResources(ctx, a1)
+	out.Err = err
+	for _, id := range r0 {
+		call.ID(&out.Returned, id)
+	}
 	return out
 }

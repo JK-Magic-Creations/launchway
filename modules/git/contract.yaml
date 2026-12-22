@@ -116,7 +116,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: decision
       x-launchway-records: [git.repository_created]
-      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, forbidden, conflict]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -3086,6 +3086,10 @@ components:
           type: string
           format: uuid
           description: The Git server that holds the repository's data, chosen once. The Organization's default Git server when not given; a Git server that is not the Organization's, or not ready, is refused.
+        project:
+          type: string
+          format: uuid
+          description: The Project the repository is made in, which takes the permission project.place. The default Project when not given.
     GitRepositoryChange:
       type: object
       description: The changes to make; a field left out is not changed.

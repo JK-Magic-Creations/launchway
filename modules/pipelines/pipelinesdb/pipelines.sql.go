@@ -672,6 +672,44 @@ func (q *Queries) LockPurging(ctx context.Context, arg LockPurgingParams) (Pipel
 	return i, err
 }
 
+const pipelinesToPlace = `-- name: PipelinesToPlace :many
+SELECT id, name, repository_id FROM pipelines.pipelines WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
+`
+
+type PipelinesToPlaceParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type PipelinesToPlaceRow struct {
+	ID           uuid.UUID
+	Name         string
+	RepositoryID *uuid.UUID
+}
+
+// The pipelines after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+// row_limit.
+func (q *Queries) PipelinesToPlace(ctx context.Context, arg PipelinesToPlaceParams) ([]PipelinesToPlaceRow, error) {
+	rows, err := q.db.Query(ctx, pipelinesToPlace, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesToPlaceRow{}
+	for rows.Next() {
+		var i PipelinesToPlaceRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.RepositoryID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const purgePipeline = `-- name: PurgePipeline :execrows
 DELETE FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NOT NULL
 `

@@ -82,6 +82,8 @@ type NewRepository struct {
 	Visibility    Visibility
 	DefaultBranch string
 	GitServer     uuid.UUID
+	// Project is the Project it is made in; none means the default one.
+	Project uuid.UUID
 }
 
 func invalid(err error) error {
@@ -168,6 +170,10 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 		return Repository{}, taken(err, "")
 	}
 	if err = h.wantDisk(ctx, u, server, id, wantPresent, in.DefaultBranch); err != nil {
+		return Repository{}, err
+	}
+	// Before the entries of the creation, so that the last of them is still the repository's.
+	if err = h.place(ctx, u, id, in.Name, in.Project); err != nil {
 		return Repository{}, err
 	}
 	// The default branch is protected from the start (no deletion, no forced update); an administrator can change or remove the rule. Its
@@ -311,6 +317,9 @@ func (h *Hosting) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 		return Repository{}, taken(err, "")
 	}
 	if renamed {
+		if err = h.describe(ctx, u, id, updated.Name); err != nil {
+			return Repository{}, err
+		}
 		alias, aerr := uuid.NewV7()
 		if aerr != nil {
 			return Repository{}, aerr
@@ -598,6 +607,9 @@ func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepo
 		return false, err
 	}
 	if err = h.purgeDisk(ctx, u, q, row); err != nil {
+		return false, err
+	}
+	if err = h.unplace(ctx, u, row.ID); err != nil {
 		return false, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(row.ID), Facts: map[string]any{"name": row.Name, "pulls": erased}}); err != nil {

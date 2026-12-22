@@ -1,0 +1,242 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+)
+
+// placingWorld is the two modules started on a database an earlier build left and this one upgraded, with their queue.
+type placingWorld struct {
+	t      *testing.T
+	scope  tenancy.Scope
+	places *projects.Service
+	set    *module.Set
+	reg    *operate.Registry
+	cfg    operate.Config
+	queue  *operate.Queue
+	runner *operate.Running
+	runs   chan operate.Outcome
+	look   func(context.Context, tenancy.Tx, tenancy.Scope) error
+}
+
+// The rows of the earlier build: a production database's schema, with the Organization's repositories and pipelines in it.
+func newPlacingWorld(t *testing.T) *placingWorld {
+	t.Helper()
+	sources := moduleSources(t)
+	url := testlib.DatabaseURLAt(t, map[string]int32{data.KernelName: 86, git.Name: 6, pipelines.Name: 17}, sources...)
+	cell, _ := wall.NewCellWith(t, wall.Pool{Database: url})
+	keys := crypttest.New(t)
+	scope := wall.NewOrganization(t, cell, "acme")
+	crypttest.Provision(t, keys, scope)
+	seed, err := os.ReadFile("testdata/before_placing.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testlib.Seed(t, url, scope.Organization().ID(), string(seed))
+	testlib.Upgrade(t, url, sources...)
+	return startPlacing(t, cell, scope, keys)
+}
+
+func startPlacing(t *testing.T, cell *admin.Cell, scope tenancy.Scope, keys *crypt.Service) *placingWorld {
+	t.Helper()
+	set, err := module.Load(git.Module{}, pipelines.Module{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	softwareGraph, err := set.NewGraph(graph.Settings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := entry.NewRegistry()
+	if err = errors.Join(api.DeclareKinds(kinds), set.DeclareKinds(kinds), projects.DeclareKinds(kinds)); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := records.New(t.Context(), kinds, wall.Housekeep(cell), entry.WithClock(gitDoorClock{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	places, err := projects.New(projects.Config{Recorder: rec, Clock: gitDoorClock{}, Kinds: set.ResourceKinds(), Graph: softwareGraph})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, late := operate.NewRegistry(), &jobs.Late{}
+	if _, err = set.Start(t.Context(), module.Deps{Graph: softwareGraph, Jobs: jobs.RegistryOf(reg), Queue: late.Units(), Clock: gitDoorClock{},
+		Logger: slog.New(slog.DiscardHandler), Projects: places.Units(), Crypt: keys}); err != nil {
+		t.Fatal(err)
+	}
+	w := &placingWorld{t: t, scope: scope, places: places, set: set, reg: reg, runs: make(chan operate.Outcome, 64)}
+	w.cfg = operate.Config{Cell: cell, Registry: reg, Crypt: keys, Recorder: rec, Units: wall.Checker(t, cell), Clock: gitDoorClock{},
+		Observer: outcomes{runs: w.runs}, Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond, Retry: operate.Retry{Base: time.Millisecond, Limit: time.Millisecond}}
+	w.newQueue()
+	if err = late.Set(jobs.QueueOf(w.queue)); err != nil {
+		t.Fatal(err)
+	}
+	w.look = lookAndPlace(func(context.Context, tenancy.Tx, tenancy.Scope) error { return nil }, jobs.QueueOf(w.queue), set.PlaceJobs())
+	return w
+}
+
+func (w *placingWorld) newQueue() {
+	w.t.Helper()
+	queue, err := operate.NewQueue(w.cfg)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.queue = queue
+}
+
+func (w *placingWorld) start() {
+	w.t.Helper()
+	runner, err := w.queue.Start(w.t.Context())
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.runner = runner
+}
+
+func (w *placingWorld) stop() {
+	w.t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := w.runner.Stop(ctx); err != nil {
+		w.t.Error(err)
+	}
+}
+
+// queueThePass does what the server does for the Organization after a change of build.
+func (w *placingWorld) queueThePass() {
+	w.t.Helper()
+	if err := admin.Operate(w.t.Context(), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		return w.look(ctx, tx, w.scope)
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+// idle waits until no job of the Organization waits or runs, and fails the test on a job that failed.
+func (w *placingWorld) idle() {
+	w.t.Helper()
+	deadline, cancel := context.WithTimeout(w.t.Context(), 2*time.Minute)
+	defer cancel()
+	for {
+		var stats operate.Stats
+		if err := wall.InOrg(w.t.Context(), w.scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			stats, err = w.queue.Stats(ctx, tx, w.scope)
+			return err
+		}); err != nil {
+			w.t.Fatal(err)
+		}
+		if stats.Failed+stats.Parked > 0 {
+			w.t.Fatalf("jobs failed: %+v", stats)
+		}
+		if stats.Pending+stats.Running+stats.Scheduled == 0 {
+			return
+		}
+		select {
+		case <-w.runs:
+		case <-deadline.Done():
+			w.t.Fatalf("the jobs did not end: %+v", stats)
+		}
+	}
+}
+
+// held are the resources of a kind in a Project, by id.
+func (w *placingWorld) held(project uuid.UUID, kind string) map[uuid.UUID]bool {
+	w.t.Helper()
+	out := map[uuid.UUID]bool{}
+	after := uuid.Nil
+	for {
+		var page []projects.Resource
+		if err := wall.InOrg(w.t.Context(), w.scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			page, err = w.places.Resources(ctx, tx, w.scope, project, kind, after, 200)
+			return err
+		}); err != nil {
+			w.t.Fatal(err)
+		}
+		if len(page) == 0 {
+			return out
+		}
+		for _, r := range page {
+			out[r.ID], after = true, r.ID
+		}
+	}
+}
+
+func (w *placingWorld) expectHeld(project uuid.UUID, repositories, pipelinesHeld int) {
+	w.t.Helper()
+	if got := len(w.held(project, "git.repository")); got != repositories {
+		w.t.Errorf("%d repositories are held, not %d", got, repositories)
+	}
+	if got := len(w.held(project, "pipelines.pipeline")); got != pipelinesHeld {
+		w.t.Errorf("%d pipelines are held, not %d", got, pipelinesHeld)
+	}
+}
+
+func TestWhatAnEarlierBuildMadeIsGivenAPlaceOnceEvenAfterAStop(t *testing.T) {
+	w := newPlacingWorld(t)
+	home := projects.DefaultID(w.scope.Organization().ID())
+	w.expectHeld(home, 0, 0)
+
+	// The server stops after the first page of the pass, and the next one goes on.
+	w.queueThePass()
+	w.start()
+	first, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	select {
+	case <-w.runs:
+	case <-first.Done():
+		t.Fatal("no job ran")
+	}
+	w.stop()
+	w.newQueue()
+	w.start()
+	defer w.stop()
+	w.idle()
+	w.expectHeld(home, 160, 59)
+
+	// The pass runs again at the next change of build and changes nothing.
+	w.queueThePass()
+	w.idle()
+	w.expectHeld(home, 160, 59)
+
+	// Each has its node of the software graph, and a pipeline follows its repository.
+	var other projects.Project
+	repository, pipeline := uuid.MustParse("0192a3b4-0001-7000-8000-000000000001"), uuid.MustParse("0192a3b4-0002-7000-8000-000000000001")
+	if err := admin.Operate(actortest.User(t.Context(), uuid.New(), uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		if other, err = w.places.Create(ctx, tx, w.scope, uuid.Nil, "payments"); err != nil {
+			return err
+		}
+		_, err = w.places.MoveResourceOf(ctx, tx, w.scope, home, repository, other.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.expectHeld(other.ID, 1, 1)
+	if !w.held(other.ID, "pipelines.pipeline")[pipeline] {
+		t.Error("the pipeline of the repository did not go with it")
+	}
+}

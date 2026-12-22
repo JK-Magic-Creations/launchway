@@ -14,7 +14,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb.
 func Calls() call.Table[gitdb.Queries] {
 	return call.Table[gitdb.Queries]{
-		Names: []string{"AddAlias", "AliasByKey", "BeginPurge", "ChargePullRevisions", "ClaimPendingPullRevisions", "CommitIntentOf", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeferPullRevisions", "DeleteAlias", "DeleteCommitIntent", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "EraseCommitIntents", "ErasePullRequests", "ErasePullRequestsOfRepository", "ErasePullRevisions", "ErasePullRevisionsOfRepository", "ErasePushCounters", "EraseRepositories", "EraseServers", "FollowPushOnPulls", "GetCommitIntent", "GetPullRequest", "GetPullRequestByID", "GetPullRevision", "InsertCommitIntent", "InsertPendingPullRevisions", "InsertPullRequest", "InsertPullRevision", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRequestsByAuthor", "ListPullRequestsByAuthorInState", "ListPullRequestsBySource", "ListPullRequestsBySourceInState", "ListPullRequestsByTarget", "ListPullRequestsByTargetInState", "ListPullRequestsInState", "ListPullRevisions", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockCommitMove", "LockLive", "LockMirror", "LockOrgRefRules", "LockPullRepository", "LockPullRequestByID", "LockPurging", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkCommitRecorded", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPullRevisionDue", "NextPushOrder", "OpenPullBetween", "PlatformRepositoriesBefore", "PullsNameBranch", "PullsPastPushElsewhere", "PullsToFollow", "PurgeRepository", "PushFloor", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "ReleasePullRevisions", "RenewUnreadPullRevisions", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "SetPullMergeBase", "SetPullRequestState", "SetPullRequestTips", "SetPullsToBranchTip", "SettlePullRevision", "StampPullPushFloor", "TakePullNumber", "TrashRepository", "UpdateMirror", "UpdatePullRequestText", "UpdateRefRule", "UpdateRepository"},
+		Names: []string{"AddAlias", "AliasByKey", "BeginPurge", "ChargePullRevisions", "ClaimPendingPullRevisions", "CommitIntentOf", "CountMirrors", "CreateDefaultServer", "CreateMirror", "CreateMirrorState", "CreateRefRule", "CreateRepository", "CreateServer", "DefaultServer", "DeferPullRevisions", "DeleteAlias", "DeleteCommitIntent", "DeleteMirror", "DeleteRefRule", "DisableMirror", "EraseAliases", "EraseCommitIntents", "ErasePullRequests", "ErasePullRequestsOfRepository", "ErasePullRevisions", "ErasePullRevisionsOfRepository", "ErasePushCounters", "EraseRepositories", "EraseServers", "FollowPushOnPulls", "GetCommitIntent", "GetPullRequest", "GetPullRequestByID", "GetPullRevision", "InsertCommitIntent", "InsertPendingPullRevisions", "InsertPullRequest", "InsertPullRevision", "ListLive", "ListMirrors", "ListPullRequests", "ListPullRequestsByAuthor", "ListPullRequestsByAuthorInState", "ListPullRequestsBySource", "ListPullRequestsBySourceInState", "ListPullRequestsByTarget", "ListPullRequestsByTargetInState", "ListPullRequestsInState", "ListPullRevisions", "ListRefRules", "ListServers", "ListTrashed", "LiveByAlias", "LiveByID", "LiveByKey", "LockCommitMove", "LockLive", "LockMirror", "LockOrgRefRules", "LockPullRepository", "LockPullRequestByID", "LockPurging", "LockRefRules", "LockRepositoryMirrors", "LockTrashed", "MarkCommitRecorded", "MarkMirrorDue", "MarkMirrorsDue", "MirrorByID", "MirrorNewTarget", "MirrorNoPool", "MirrorNoSource", "MirrorPushFailed", "MirrorPushed", "MirrorRepositoryName", "MirrorRest", "MirrorState", "MirrorStates", "NextPullRevisionDue", "NextPushOrder", "OpenPullBetween", "PlatformRepositoriesBefore", "PullsNameBranch", "PullsPastPushElsewhere", "PullsToFollow", "PurgeRepository", "PushFloor", "QueueMirror", "ReconcilePage", "RefRuleByID", "RefRulesOf", "ReleaseAlias", "ReleasePullRevisions", "RenewUnreadPullRevisions", "RepositoriesToPlace", "RepositoryExists", "RepositoryStatesOf", "RestoreRepository", "SearchLive", "ServerByID", "SetPullMergeBase", "SetPullRequestState", "SetPullRequestTips", "SetPullsToBranchTip", "SettlePullRevision", "StampPullPushFloor", "TakePullNumber", "TrashRepository", "UpdateMirror", "UpdatePullRequestText", "UpdateRefRule", "UpdateRepository"},
 		Calls: slices.Concat(calls1(), calls2(), calls3()),
 	}
 }
@@ -111,7 +111,7 @@ func calls2() []call.Call[gitdb.Queries] {
 	}
 }
 
-// calls3 lists queries 81 to 111 of the package, in the order of their names.
+// calls3 lists queries 81 to 112 of the package, in the order of their names.
 func calls3() []call.Call[gitdb.Queries] {
 	return []call.Call[gitdb.Queries]{
 		{Name: "OpenPullBetween", Run: runOpenPullBetween},
@@ -128,6 +128,7 @@ func calls3() []call.Call[gitdb.Queries] {
 		{Name: "ReleaseAlias", Run: runReleaseAlias},
 		{Name: "ReleasePullRevisions", Run: runReleasePullRevisions},
 		{Name: "RenewUnreadPullRevisions", Run: runRenewUnreadPullRevisions},
+		{Name: "RepositoriesToPlace", Run: runRepositoriesToPlace},
 		{Name: "RepositoryExists", Run: runRepositoryExists},
 		{Name: "RepositoryStatesOf", Run: runRepositoryStatesOf},
 		{Name: "RestoreRepository", Run: runRestoreRepository},
@@ -1158,6 +1159,17 @@ func runRenewUnreadPullRevisions(ctx context.Context, qr *gitdb.Queries, v call.
 	r0, err := qr.RenewUnreadPullRevisions(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runRepositoriesToPlace(ctx context.Context, qr *gitdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makegitdbRepositoriesToPlaceParams(v)
+	call.Tune(tune, "RepositoriesToPlace", &a1)
+	collectgitdbRepositoriesToPlaceParams(&out.Given, a1)
+	r0, err := qr.RepositoriesToPlace(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectgitdbRepositoriesToPlaceRow)
 	return out
 }
 
@@ -2772,6 +2784,24 @@ func makegitdbRenewUnreadPullRevisionsParams(v call.Values) gitdb.RenewUnreadPul
 func collectgitdbRenewUnreadPullRevisionsParams(dst *[]string, v gitdb.RenewUnreadPullRevisionsParams) {
 	call.ID(dst, v.OrgID)
 	call.IDs(dst, v.PullRequestIds)
+}
+
+func makegitdbRepositoriesToPlaceParams(v call.Values) gitdb.RepositoriesToPlaceParams {
+	var out gitdb.RepositoriesToPlaceParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectgitdbRepositoriesToPlaceParams(dst *[]string, v gitdb.RepositoriesToPlaceParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
+}
+
+func collectgitdbRepositoriesToPlaceRow(dst *[]string, v gitdb.RepositoriesToPlaceRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Name)
 }
 
 func makegitdbRepositoryExistsParams(v call.Values) gitdb.RepositoryExistsParams {

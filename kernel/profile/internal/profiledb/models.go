@@ -3515,6 +3515,10 @@ type KernelResource struct {
 	CreatedAt time.Time
 	// class=operational
 	UpdatedAt time.Time
+	// class=operational; note=the id of the resource this one follows, none when it follows nothing
+	FollowsID pgtype.UUID
+	// class=operational; note=whether it goes where the one it follows is moved, and a person who moved it elsewhere stopped that
+	IsFollowing bool
 }
 
 // class=secret; about=join code verifiers for replicas of one server

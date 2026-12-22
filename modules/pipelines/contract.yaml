@@ -107,7 +107,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: change
       x-launchway-records: [pipelines.pipeline_created]
-      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, forbidden, conflict]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -2122,6 +2122,10 @@ components:
           description: The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start.
           minLength: 36
           maxLength: 36
+        project:
+          type: string
+          format: uuid
+          description: The Project the pipeline is made in, which takes the permission project.place. Beside its repository when not given, and in the default Project when it has none.
     PipelineChange:
       type: object
       description: The changes to make; a field left out is not changed.

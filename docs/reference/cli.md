@@ -252,6 +252,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `projects list-project-resources <project>` | `listProjectResources` | List what a Project holds | `project.read` |
 | `projects list-projects` | `listProjects` | List the Projects of an Organization | `project.read` |
 | `projects move-project-resource <project> <resource>` | `moveProjectResource` | Move a resource to another Project | `project.manage` |
+| `projects move-project-resources <project>` | `moveProjectResources` | Move several resources to another Project | `project.manage` |
 | `projects resolve-project-path` | `resolveProjectPath` | Find the Project at a path | `project.read` |
 | `projects update-project <project>` | `updateProject` | Rename, move, archive or restore a Project | `project.manage` |
 

@@ -846,6 +846,43 @@ func (q *Queries) ReleaseAlias(ctx context.Context, arg ReleaseAliasParams) (int
 	return result.RowsAffected(), nil
 }
 
+const repositoriesToPlace = `-- name: RepositoriesToPlace :many
+SELECT id, name FROM git.repositories WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
+`
+
+type RepositoriesToPlaceParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type RepositoriesToPlaceRow struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// The repositories after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+// row_limit.
+func (q *Queries) RepositoriesToPlace(ctx context.Context, arg RepositoriesToPlaceParams) ([]RepositoriesToPlaceRow, error) {
+	rows, err := q.db.Query(ctx, repositoriesToPlace, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []RepositoriesToPlaceRow{}
+	for rows.Next() {
+		var i RepositoriesToPlaceRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const repositoryExists = `-- name: RepositoryExists :one
 SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2
 `

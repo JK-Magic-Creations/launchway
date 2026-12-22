@@ -178,6 +178,9 @@ func checkJobs(m Manifest) error {
 		}
 		seen[j.Kind] = true
 	}
+	if m.PlaceJob != "" && !seen[m.PlaceJob] {
+		return fmt.Errorf("the job that places its resources, %q, is not one of its jobs", m.PlaceJob)
+	}
 	return nil
 }
 

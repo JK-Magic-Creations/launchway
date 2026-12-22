@@ -191,3 +191,8 @@ ORDER BY id LIMIT 1;
 -- name: EraseCommitIntents :execrows
 -- The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
 DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
+
+-- name: RepositoriesToPlace :many
+-- The repositories after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+-- row_limit.
+SELECT id, name FROM git.repositories WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit FOR UPDATE;

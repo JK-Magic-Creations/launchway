@@ -81,6 +81,8 @@ type NewPipeline struct {
 	RepositoryID uuid.UUID
 	// SecretRefs are the refs the pipeline's secrets may be used on besides the default branch (see Pipeline).
 	SecretRefs []string
+	// Project is the Project it is made in; none means beside its repository, or the default Project when it has none.
+	Project uuid.UUID
 }
 
 // Change is a change of a pipeline: each field that is not nil is the new value. A credential that is empty clears the reference.
@@ -154,6 +156,8 @@ type Records struct {
 	blobs        byteStore
 	queue        jobEnqueuer
 	releaseBatch int
+	// register holds the places of pipelines in Projects and their nodes of the software graph.
+	register register
 }
 
 // finder is how the module asks whether a repository exists (module.Lookups).
@@ -362,10 +366,18 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 		}
 		return Pipeline{}, err
 	}
-	err = u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
+	return fromRow(row), r.placeCreated(ctx, u, id, in)
+}
+
+// placeCreated places a pipeline that was just made and records it, the place first, so that the last entry of the creation is the
+// pipeline's.
+func (r *Records) placeCreated(ctx context.Context, u *work.Unit, id uuid.UUID, in NewPipeline) error {
+	if err := r.place(ctx, u, id, in.Name, in.Project, in.RepositoryID); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
 		"name": in.Name, "default_branch": in.DefaultBranch, "definition_path": in.DefinitionPath,
 	}})
-	return fromRow(row), err
 }
 
 // checkNew holds the values of a new pipeline to their rules, and its link to a hosted repository to the repository.
@@ -487,6 +499,11 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	})
 	if err != nil {
 		return Pipeline{}, err
+	}
+	if next.RepositoryID != fromRow(row).RepositoryID {
+		if err = r.follow(ctx, u, id, next.RepositoryID); err != nil {
+			return Pipeline{}, err
+		}
 	}
 	for _, e := range entries {
 		e.Target = target(id)

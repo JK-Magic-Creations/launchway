@@ -675,6 +675,9 @@ func TestAServerWithBytesAndNoQueueDoesNotStartTheModule(t *testing.T) {
 	}
 	deps := moduletest.Deps()
 	deps.Blobs = module.NewBlobs(nil, nil)
+	if err = moduletest.Register(set, &deps); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = set.Start(t.Context(), deps); err == nil {
 		t.Fatalf("a module started with bytes and no queue: %v", err)
 	}

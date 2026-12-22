@@ -1,0 +1,1 @@
+SET launchway.org = '{{.Org}}'

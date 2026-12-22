@@ -12,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 )
 
 // handlers are the module's handlers of the API: they decode, ask the records, and show what comes back.
@@ -81,6 +82,8 @@ type NewPipelineBody struct {
 	PoolID         string          `json:"pool_id,omitempty"`
 	// RepositoryID is the id of the hosted repository whose pushes start the pipeline.
 	RepositoryID string `json:"repository_id,omitempty"`
+	// Project is the id of the Project it is made in.
+	Project string `json:"project,omitempty"`
 }
 
 // ChangeBody is the body of pipelinesUpdatePipeline. The credential and the refs secrets may be used on are changed by routes of their own.
@@ -158,6 +161,10 @@ func problem(err error) error {
 		return api.NewError("not_found", "There is no such pipeline.")
 	case errors.Is(err, ErrNeedsAdmin):
 		return api.NewError("forbidden", "A member who holds pipelines.admin must do this: the repository has grants of secrets, or the pipeline names a credential and is linked to no repository.")
+	case errors.Is(err, ErrNotAllowedInProject):
+		return api.NewError("forbidden", "Making a pipeline in a Project you name takes the permission project.place.")
+	case errors.Is(err, projects.ErrArchived):
+		return api.NewError("conflict", "The Project, or one above it, is archived.")
 	case errors.Is(err, ErrNoRepository):
 		return api.NewError("not_found", "There is no such repository.")
 	case errors.Is(err, ErrTaken):
@@ -211,9 +218,15 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	if err != nil {
 		return PipelineBody{}, problem(err)
 	}
+	project := uuid.Nil
+	if in.Project != "" {
+		if project, err = uuid.Parse(in.Project); err != nil {
+			return PipelineBody{}, problem(refuse(ErrInvalid, "a Project is named by its id"))
+		}
+	}
 	p, err := h.Create(ctx, call.Unit, NewPipeline{
 		Name: in.Name, RepositoryURL: in.RepositoryURL, Credential: credentialOfBody(in.Credential), DefaultBranch: in.DefaultBranch,
-		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository,
+		DefinitionPath: in.DefinitionPath, Settings: in.Settings, PoolID: pool, RepositoryID: repository, Project: project,
 	})
 	if err != nil {
 		return PipelineBody{}, problem(err)

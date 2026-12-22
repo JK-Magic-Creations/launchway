@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 )
 
 // RepositoryBody is a live repository as the API shows it.
@@ -53,6 +54,7 @@ type NewRepositoryBody struct {
 	Visibility    string `json:"visibility,omitempty"`
 	DefaultBranch string `json:"default_branch,omitempty"`
 	GitServer     string `json:"git_server,omitempty"`
+	Project       string `json:"project,omitempty"`
 }
 
 // ServerBody is a Git server as the API shows it.
@@ -144,6 +146,10 @@ func problem(err error) error {
 		return api.NewError("already_exists", sentence(err))
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConfirm), errors.Is(err, ErrNotAvailable):
 		return api.NewError("unprocessable", sentence(err))
+	case errors.Is(err, ErrNotAllowed):
+		return api.NewError("forbidden", sentence(err))
+	case errors.Is(err, projects.ErrArchived):
+		return api.NewError("conflict", "The Project, or one above it, is archived.")
 	case errors.Is(err, ErrMoved):
 		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrStorageNotVerified):
@@ -192,8 +198,15 @@ func (h *Hosting) createRepository(ctx context.Context, call *api.OrgCall, in Ne
 			return RepositoryBody{}, problem(refuse(ErrInvalid, "a Git server is named by its id"))
 		}
 	}
+	project := uuid.Nil
+	if in.Project != "" {
+		var err error
+		if project, err = uuid.Parse(in.Project); err != nil {
+			return RepositoryBody{}, problem(refuse(ErrInvalid, "a Project is named by its id"))
+		}
+	}
 	r, err := h.Create(ctx, call.Unit, NewRepository{
-		Name: in.Name, Visibility: Visibility(in.Visibility), DefaultBranch: in.DefaultBranch, GitServer: server,
+		Name: in.Name, Visibility: Visibility(in.Visibility), DefaultBranch: in.DefaultBranch, GitServer: server, Project: project,
 	})
 	if err != nil {
 		return RepositoryBody{}, problem(err)

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-136 tables and 1352 columns.
+136 tables and 1354 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1302 |
+| operational | 1304 |
 | public | 6 |
 
 ## Tables
@@ -1174,6 +1174,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.resources` | `visibility` | operational | clear | - | - | - |
 | `kernel.resources` | `created_at` | operational | clear | - | - | - |
 | `kernel.resources` | `updated_at` | operational | clear | - | - | - |
+| `kernel.resources` | `follows_id` | operational | clear | - | - | the id of the resource this one follows, none when it follows nothing |
+| `kernel.resources` | `is_following` | operational | clear | - | - | whether it goes where the one it follows is moved, and a person who moved it elsewhere stopped that |
 | `kernel.role_join_codes` | `id` | operational | clear | - | - | the id the code text carries: a code is found by it, never by its secret |
 | `kernel.role_join_codes` | `server_id` | operational | clear | - | - | - |
 | `kernel.role_join_codes` | `verifier_sealed` | secret | sealed | checking the secret of a join code | `row-lifetime` | the SHA-256 of the secret, sealed under the installation key for a platform-run server or the owning Organization key for a customer-run one, with the row id as the row |

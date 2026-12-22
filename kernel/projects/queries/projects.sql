@@ -193,6 +193,32 @@ DELETE FROM kernel.resources WHERE org_id = @org_id AND id = @id AND kind_name =
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
 WHERE org_id = @org_id AND project_id = @project_id AND kind_name = @kind_name AND id > @after AND (@with_private::bool OR visibility <> 'private') ORDER BY id LIMIT @row_limit;
 
+-- name: GetFollows :one
+-- What a resource follows, and whether it goes where that one is moved.
+SELECT follows_id, is_following FROM kernel.resources WHERE org_id = @org_id AND id = @id;
+
+-- name: SetFollows :exec
+-- Sets what a resource follows, and whether it goes where that one is moved.
+UPDATE kernel.resources SET follows_id = sqlc.narg(follows_id), is_following = @is_following WHERE org_id = @org_id AND id = @id;
+
+-- name: LeaderProject :one
+-- The Project of the resource another follows, locked against a move for the rest of the transaction.
+SELECT project_id FROM kernel.resources WHERE org_id = @org_id AND id = @id FOR SHARE;
+
+-- name: LockFollowers :many
+-- The resources that go where one resource is moved, locked, in the order of their ids: at most row_limit.
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = @org_id AND follows_id = @follows_id AND is_following ORDER BY id LIMIT @row_limit FOR UPDATE;
+
+-- name: Unfollow :exec
+-- Lets go of every resource that followed one that is removed: each stays where it is.
+UPDATE kernel.resources SET follows_id = NULL, is_following = true WHERE org_id = @org_id AND follows_id = @follows_id;
+
+-- name: UnplacedResources :many
+-- Which of the ids named have no place in the register.
+SELECT w.id::uuid AS id FROM unnest(@ids::uuid[]) AS w (id)
+WHERE NOT EXISTS (SELECT 1 FROM kernel.resources r WHERE r.org_id = @org_id AND r.id = w.id);
+
 -- name: ListProjectResources :many
 -- The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
 -- the Organization, the Project, the kind and the id, so the walk is one range of it. A private resource is left out before the

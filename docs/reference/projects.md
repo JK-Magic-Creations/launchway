@@ -25,8 +25,9 @@ Every operation is an Organization operation under `/v1/organizations/{organizat
 | `updateProject` | `PATCH /projects/{project}` | `project.manage` | Any of `name`, `parent` (a Project) or `top: true`, and `archived`. Requires `If-Match`. A restore is made first, then the move, then an archive. |
 | `deleteProject` | `DELETE /projects/{project}` | `project.delete` | `recursive=true` deletes the empty Projects below as well. Requires `If-Match`. |
 | `resolveProjectPath` | `GET /project-path?path=` | `project.read` | The Project at a path, or the one an old path leads to. |
-| `listProjectResources` | `GET /projects/{project}/resources` | `project.read` | What the Project holds (a private resource only for a caller who holds `project.manage`; per-resource grants will refine this), of every module or of one `kind`, in the order of kind and id, with the name each module gave it in the software graph. A page of at most 200. |
-| `moveProjectResource` | `POST /projects/{project}/resources/{resource}/move` | `project.manage` | Body `to`, a Project. Moves a resource of any module out of the Project the route names. Neither Project may be archived; to the Project it is in changes nothing. `Idempotency-Key` optional. |
+| `listProjectResources` | `GET /projects/{project}/resources` | `project.read` | What the Project holds (a private resource only for a caller who holds `project.manage`, and a kind only for a caller who holds the permission to read it, such as `git.read`; per-resource grants will refine this), of every module or of one `kind`, in the order of kind and id, with the name each module gave it in the software graph. A page of at most 200. |
+| `moveProjectResource` | `POST /projects/{project}/resources/{resource}/move` | `project.manage` | Body `to`, a Project. Moves a resource of any module out of the Project the route names. Neither Project may be archived; to the Project it is in changes nothing. What follows the resource, such as the pipelines of a repository, goes with it. `Idempotency-Key` optional. |
+| `moveProjectResources` | `POST /projects/{project}/resources/move` | `project.manage` | Body `resources` (at most 200 ids) and `to`. Moves all of them or none. `Idempotency-Key` optional. |
 | `getProjectSettings` | `GET /project-settings` | `project.read` | The Organization's depth, the installation's ceiling and whether public resources are allowed. |
 | `updateProjectSettings` | `PUT /project-settings` | `project_settings.manage` | Requires `If-Match`. |
 
@@ -106,3 +107,7 @@ Every entry's thing is the Project (or the resource, or the Organization for a s
 | `projects.resource.visibility_changed` | A resource's visibility was changed. |
 | `projects.hooks.caught_up` | A module whose hooks were new was told of a page of the Projects that were there before them, or of the Projects made while it was being told (`module`, `projects`); one for each page. |
 | `projects.graph.backfilled` | A page of the Projects that were there before the software graph, or changed while an older build served, was written into it, or the nodes of Projects deleted meanwhile were ended (`projects`, `removed`); one for each page. |
+
+## Where repositories and pipelines live
+
+Every repository and every pipeline is a resource of one Project. One made with no `project` is in the default Project, which is where nothing has a Project yet. Naming another Project when making one takes `project.place`, besides the permission to make it. A pipeline is made beside its repository and goes where that is moved; a person who moves the pipeline elsewhere stops that, and moving it back starts it again. What an earlier build made is given its place in the default Project by a job the server queues for each Organization after a change of build.
