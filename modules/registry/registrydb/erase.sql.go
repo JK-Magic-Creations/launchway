@@ -79,23 +79,6 @@ func (q *Queries) EraseNeeds(ctx context.Context, arg EraseNeedsParams) (int64, 
 	return result.RowsAffected(), nil
 }
 
-const erasePullCounts = `-- name: ErasePullCounts :execrows
-DELETE FROM registry.pull_counts d WHERE d.org_id = $1 AND d.id IN (SELECT x.id FROM registry.pull_counts x WHERE x.org_id = $1 LIMIT $2::int)
-`
-
-type ErasePullCountsParams struct {
-	OrgID uuid.UUID
-	Batch int32
-}
-
-func (q *Queries) ErasePullCounts(ctx context.Context, arg ErasePullCountsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, erasePullCounts, arg.OrgID, arg.Batch)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const eraseRepositories = `-- name: EraseRepositories :execrows
 DELETE FROM registry.repositories d WHERE d.org_id = $1 AND d.id IN (SELECT x.id FROM registry.repositories x WHERE x.org_id = $1 LIMIT $2::int)
 `

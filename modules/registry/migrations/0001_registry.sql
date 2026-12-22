@@ -34,13 +34,11 @@ CREATE TABLE registry.contents (
     created_at timestamptz NOT NULL DEFAULT now(),
     touched_at timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT contents_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT contents_repository_fkey FOREIGN KEY (org_id, repository_id) REFERENCES registry.repositories (org_id, id),
     CONSTRAINT contents_kind_check CHECK (kind IN ('blob', 'manifest')),
     CONSTRAINT contents_size_check CHECK (size >= 0),
     CONSTRAINT contents_started_by_kind_check CHECK (started_by_kind IN ('person', 'service', 'agent', 'operator'))
 );
 
-CREATE INDEX contents_org_id_repository_id_idx ON registry.contents (org_id, repository_id, id);
 CREATE INDEX contents_org_id_touched_at_idx ON registry.contents (org_id, touched_at, id);
 
 SELECT kernel.wall('registry.contents');
@@ -141,20 +139,6 @@ CREATE INDEX tags_org_id_manifest_id_idx ON registry.tags (org_id, manifest_id);
 
 SELECT kernel.wall('registry.tags');
 
-CREATE TABLE registry.pull_counts (
-    org_id uuid NOT NULL,
-    id uuid NOT NULL,
-    repository_id uuid NOT NULL,
-    counted_on date NOT NULL,
-    pulls bigint NOT NULL,
-    CONSTRAINT pull_counts_pkey PRIMARY KEY (org_id, id),
-    CONSTRAINT pull_counts_org_id_repository_id_counted_on_key UNIQUE (org_id, repository_id, counted_on),
-    CONSTRAINT pull_counts_repository_fkey FOREIGN KEY (org_id, repository_id) REFERENCES registry.repositories (org_id, id),
-    CONSTRAINT pull_counts_pulls_check CHECK (pulls > 0)
-);
-
-SELECT kernel.wall('registry.pull_counts');
-
 COMMENT ON TABLE registry.repositories IS 'class=operational; about=the image repositories of an Organization';
 COMMENT ON COLUMN registry.repositories.org_id IS 'class=operational';
 COMMENT ON COLUMN registry.repositories.id IS 'class=operational';
@@ -166,7 +150,7 @@ COMMENT ON COLUMN registry.repositories.created_at IS 'class=operational';
 COMMENT ON TABLE registry.contents IS 'class=operational; about=the objects of blob storage the registry holds, and the uploads under way';
 COMMENT ON COLUMN registry.contents.org_id IS 'class=operational';
 COMMENT ON COLUMN registry.contents.id IS 'class=operational; note=what holds the object in blob storage';
-COMMENT ON COLUMN registry.contents.repository_id IS 'class=operational; note=the repository the bytes were sent to';
+COMMENT ON COLUMN registry.contents.repository_id IS 'class=operational; note=the repository the bytes were first sent to, a note with no key, as other repositories may hold them after a mount';
 COMMENT ON COLUMN registry.contents.kind IS 'class=operational';
 COMMENT ON COLUMN registry.contents.object_id IS 'class=operational';
 COMMENT ON COLUMN registry.contents.lease_token IS 'class=operational; note=the number of the writer of the upload, a fencing counter';
@@ -217,10 +201,3 @@ COMMENT ON COLUMN registry.tags.manifest_id IS 'class=operational';
 COMMENT ON COLUMN registry.tags.moved_by_kind IS 'class=operational';
 COMMENT ON COLUMN registry.tags.moved_by IS 'class=operational';
 COMMENT ON COLUMN registry.tags.moved_at IS 'class=operational';
-
-COMMENT ON TABLE registry.pull_counts IS 'class=operational; about=how many times the manifests of a repository were pulled each day';
-COMMENT ON COLUMN registry.pull_counts.org_id IS 'class=operational';
-COMMENT ON COLUMN registry.pull_counts.id IS 'class=operational';
-COMMENT ON COLUMN registry.pull_counts.repository_id IS 'class=operational';
-COMMENT ON COLUMN registry.pull_counts.counted_on IS 'class=operational';
-COMMENT ON COLUMN registry.pull_counts.pulls IS 'class=operational';

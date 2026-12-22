@@ -16,13 +16,3 @@ SELECT count(*) FROM registry.repositories WHERE org_id = @org_id;
 INSERT INTO registry.repositories (org_id, id, name, created_by_kind, created_by, created_at)
 VALUES (@org_id, @id, @name::text, @created_by_kind, @created_by, @now::timestamptz)
 ON CONFLICT (org_id, name) DO NOTHING;
-
--- name: CountPull :exec
--- One more pull of the repository on the day.
-INSERT INTO registry.pull_counts (org_id, id, repository_id, counted_on, pulls)
-VALUES (@org_id, @id, @repository_id, @counted_on::date, 1)
-ON CONFLICT (org_id, repository_id, counted_on) DO UPDATE SET pulls = registry.pull_counts.pulls + 1;
-
--- name: PullsOn :one
--- How many pulls of the repository the day has counted.
-SELECT pulls FROM registry.pull_counts WHERE org_id = @org_id AND repository_id = @repository_id AND counted_on = @counted_on::date;

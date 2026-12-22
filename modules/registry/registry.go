@@ -3,6 +3,7 @@ package registry
 import (
 	"context"
 	"embed"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -47,6 +48,11 @@ const (
 	KindTagDeleted        entry.Kind = "registry.tag_deleted"
 )
 
+// keepUnreferenced is how long what nothing refers to is left alone: an upload nobody writes, a content nothing holds, a blob no
+// manifest names before it stops being shown, and a blob that has stopped being shown before it is removed. A client asks whether
+// a blob is there before it sends the manifest that names it, so the last must be longer than the longest push.
+const keepUnreferenced = 24 * time.Hour
+
 // JobCollect is the job that lets go of what nothing in an Organization refers to.
 const JobCollect = "registry.collect"
 
@@ -57,7 +63,6 @@ const (
 	SettingMaxDescriptors   = "max_manifest_descriptors"
 	SettingMaxTags          = "max_tags"
 	SettingMaxRepositories  = "max_repositories"
-	SettingCollectGraceMins = "collect_grace_minutes"
 )
 
 // eraseBatch is how many rows one call of the module's erasure removes: the size of a statement, not a limit of anyone's.
@@ -95,7 +100,6 @@ func (Module) Manifest() module.Manifest {
 		Bookkeeping: []work.Bookkeeping{
 			{Table: "registry.contents", Reason: "An upload under way and what holds an object: blob storage records what happens to the object."},
 			{Table: "registry.links", Reason: "Which blobs a repository holds: sending a blob changes nothing a pull sees until a manifest, which is recorded, names it."},
-			{Table: "registry.pull_counts", Reason: "Counts of pulls, kept in place of an entry for each."},
 		},
 		Participant: participant{},
 	}
@@ -111,7 +115,6 @@ func settings() []module.Setting {
 		number(SettingMaxDescriptors, "The most blobs and manifests one manifest names.", "1000", 1, 10000),
 		number(SettingMaxTags, "The most tags one repository holds.", "10000", 1, 100000),
 		number(SettingMaxRepositories, "The most repositories an Organization holds.", "100000", 1, 1000000),
-		number(SettingCollectGraceMins, "How long, in minutes, a blob nothing refers to is kept before it is collected.", "60", 1, 10080),
 	}
 }
 
@@ -158,9 +161,6 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			},
 			func() (int64, error) {
 				return q.EraseContents(ctx, registrydb.EraseContentsParams{OrgID: org, Batch: eraseBatch})
-			},
-			func() (int64, error) {
-				return q.ErasePullCounts(ctx, registrydb.ErasePullCountsParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
 				return q.EraseRepositories(ctx, registrydb.EraseRepositoriesParams{OrgID: org, Batch: eraseBatch})

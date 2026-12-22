@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-135 tables and 1307 columns.
+134 tables and 1302 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 14 |
-| operational | 1255 |
+| operational | 1250 |
 | public | 6 |
 
 ## Tables
@@ -157,7 +157,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `registry.links` | customer-content | the blobs of each repository, by digest |
 | `registry.manifest_needs` | operational | what each manifest names |
 | `registry.manifests` | customer-content | the manifests of each repository |
-| `registry.pull_counts` | operational | how many times the manifests of a repository were pulled each day |
 | `registry.repositories` | operational | the image repositories of an Organization |
 | `registry.tags` | operational | the tags of each repository |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
@@ -1379,7 +1378,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
 | `registry.contents` | `org_id` | operational | clear | - | - | - |
 | `registry.contents` | `id` | operational | clear | - | - | what holds the object in blob storage |
-| `registry.contents` | `repository_id` | operational | clear | - | - | the repository the bytes were sent to |
+| `registry.contents` | `repository_id` | operational | clear | - | - | the repository the bytes were first sent to, a note with no key, as other repositories may hold them after a mount |
 | `registry.contents` | `kind` | operational | clear | - | - | - |
 | `registry.contents` | `object_id` | operational | clear | - | - | - |
 | `registry.contents` | `lease_token` | operational | clear | - | - | the number of the writer of the upload, a fencing counter |
@@ -1413,11 +1412,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `registry.manifests` | `pushed_by_kind` | operational | clear | - | - | - |
 | `registry.manifests` | `pushed_by` | operational | clear | - | - | - |
 | `registry.manifests` | `pushed_at` | operational | clear | - | - | - |
-| `registry.pull_counts` | `org_id` | operational | clear | - | - | - |
-| `registry.pull_counts` | `id` | operational | clear | - | - | - |
-| `registry.pull_counts` | `repository_id` | operational | clear | - | - | - |
-| `registry.pull_counts` | `counted_on` | operational | clear | - | - | - |
-| `registry.pull_counts` | `pulls` | operational | clear | - | - | - |
 | `registry.repositories` | `org_id` | operational | clear | - | - | - |
 | `registry.repositories` | `id` | operational | clear | - | - | - |
 | `registry.repositories` | `name` | operational | clear | - | - | an address: the path after the Organization, as a client writes it |

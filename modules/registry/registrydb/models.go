@@ -18,7 +18,7 @@ type RegistryContent struct {
 	OrgID uuid.UUID
 	// class=operational; note=what holds the object in blob storage
 	ID uuid.UUID
-	// class=operational; note=the repository the bytes were sent to
+	// class=operational; note=the repository the bytes were first sent to, a note with no key, as other repositories may hold them after a mount
 	RepositoryID uuid.UUID
 	// class=operational
 	Kind string
@@ -98,20 +98,6 @@ type RegistryManifestNeed struct {
 	LinkID *uuid.UUID
 	// class=operational
 	ChildID *uuid.UUID
-}
-
-// class=operational; about=how many times the manifests of a repository were pulled each day
-type RegistryPullCount struct {
-	// class=operational
-	OrgID uuid.UUID
-	// class=operational
-	ID uuid.UUID
-	// class=operational
-	RepositoryID uuid.UUID
-	// class=operational
-	CountedOn time.Time
-	// class=operational
-	Pulls int64
 }
 
 // class=operational; about=the image repositories of an Organization

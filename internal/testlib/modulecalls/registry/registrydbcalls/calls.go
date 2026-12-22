@@ -13,17 +13,16 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/registry/registrydb.
 func Calls() call.Table[registrydb.Queries] {
 	return call.Table[registrydb.Queries]{
-		Names: []string{"CompleteContent", "CountParents", "CountPull", "CountRepositories", "CountTags", "DeleteContent", "DeleteManifest", "DeleteTag", "EraseContents", "EraseLinks", "EraseManifests", "EraseNeeds", "ErasePullCounts", "EraseRepositories", "EraseTags", "GetLink", "GetManifest", "GetManifestByID", "GetRepository", "GetTag", "GetUpload", "InsertContent", "InsertManifest", "InsertNeed", "InsertRepository", "InsertTag", "ListManifestTags", "ListTags", "ListUnreferencedContents", "LockRepository", "MarkLinks", "MoveTag", "PullsOn", "PurgeLinks", "PutLink", "SetContentObject", "ShareLink", "TakeLink", "TouchUpload"},
+		Names: []string{"CompleteContent", "CountParents", "CountRepositories", "CountTags", "DeleteContent", "DeleteManifest", "DeleteTag", "EraseContents", "EraseLinks", "EraseManifests", "EraseNeeds", "EraseRepositories", "EraseTags", "GetLink", "GetManifest", "GetManifestByID", "GetRepository", "GetTag", "GetUpload", "InsertContent", "InsertManifest", "InsertNeed", "InsertRepository", "InsertTag", "ListManifestTags", "ListTags", "ListUnreferencedContents", "LockRepository", "MarkLinks", "MoveTag", "PurgeLinks", "PutLink", "SetContentObject", "ShareLink", "TakeLink", "TouchUpload"},
 		Calls: slices.Concat(calls1()),
 	}
 }
 
-// calls1 lists queries 1 to 39 of the package, in the order of their names.
+// calls1 lists queries 1 to 36 of the package, in the order of their names.
 func calls1() []call.Call[registrydb.Queries] {
 	return []call.Call[registrydb.Queries]{
 		{Name: "CompleteContent", Run: runCompleteContent},
 		{Name: "CountParents", Run: runCountParents},
-		{Name: "CountPull", Run: runCountPull},
 		{Name: "CountRepositories", Run: runCountRepositories},
 		{Name: "CountTags", Run: runCountTags},
 		{Name: "DeleteContent", Run: runDeleteContent},
@@ -33,7 +32,6 @@ func calls1() []call.Call[registrydb.Queries] {
 		{Name: "EraseLinks", Run: runEraseLinks},
 		{Name: "EraseManifests", Run: runEraseManifests},
 		{Name: "EraseNeeds", Run: runEraseNeeds},
-		{Name: "ErasePullCounts", Run: runErasePullCounts},
 		{Name: "EraseRepositories", Run: runEraseRepositories},
 		{Name: "EraseTags", Run: runEraseTags},
 		{Name: "GetLink", Run: runGetLink, Unsupported: []string{"registrydb.GetLinkParams"}},
@@ -53,7 +51,6 @@ func calls1() []call.Call[registrydb.Queries] {
 		{Name: "LockRepository", Run: runLockRepository},
 		{Name: "MarkLinks", Run: runMarkLinks},
 		{Name: "MoveTag", Run: runMoveTag},
-		{Name: "PullsOn", Run: runPullsOn},
 		{Name: "PurgeLinks", Run: runPurgeLinks},
 		{Name: "PutLink", Run: runPutLink},
 		{Name: "SetContentObject", Run: runSetContentObject},
@@ -82,15 +79,6 @@ func runCountParents(ctx context.Context, qr *registrydb.Queries, v call.Values,
 	r0, err := qr.CountParents(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
-	return out
-}
-
-func runCountPull(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makeregistrydbCountPullParams(v)
-	call.Tune(tune, "CountPull", &a1)
-	collectregistrydbCountPullParams(&out.Given, a1)
-	out.Err = qr.CountPull(ctx, a1)
 	return out
 }
 
@@ -188,17 +176,6 @@ func runEraseNeeds(ctx context.Context, qr *registrydb.Queries, v call.Values, t
 	call.Tune(tune, "EraseNeeds", &a1)
 	collectregistrydbEraseNeedsParams(&out.Given, a1)
 	r0, err := qr.EraseNeeds(ctx, a1)
-	out.Err = err
-	out.Number, out.HasNumber = r0, true
-	return out
-}
-
-func runErasePullCounts(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makeregistrydbErasePullCountsParams(v)
-	call.Tune(tune, "ErasePullCounts", &a1)
-	collectregistrydbErasePullCountsParams(&out.Given, a1)
-	r0, err := qr.ErasePullCounts(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -405,17 +382,6 @@ func runMoveTag(ctx context.Context, qr *registrydb.Queries, v call.Values, tune
 	return out
 }
 
-func runPullsOn(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makeregistrydbPullsOnParams(v)
-	call.Tune(tune, "PullsOn", &a1)
-	collectregistrydbPullsOnParams(&out.Given, a1)
-	r0, err := qr.PullsOn(ctx, a1)
-	out.Err = err
-	out.Number, out.HasNumber = r0, true
-	return out
-}
-
 func runPurgeLinks(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makeregistrydbPurgeLinksParams(v)
@@ -505,20 +471,6 @@ func makeregistrydbCountParentsParams(v call.Values) registrydb.CountParentsPara
 func collectregistrydbCountParentsParams(dst *[]string, v registrydb.CountParentsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ChildID)
-}
-
-func makeregistrydbCountPullParams(v call.Values) registrydb.CountPullParams {
-	var out registrydb.CountPullParams
-	out.OrgID = v.OrgID()
-	out.ID = v.ID()
-	out.RepositoryID = v.ID()
-	return out
-}
-
-func collectregistrydbCountPullParams(dst *[]string, v registrydb.CountPullParams) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-	call.ID(dst, v.RepositoryID)
 }
 
 func makeregistrydbCountTagsParams(v call.Values) registrydb.CountTagsParams {
@@ -612,17 +564,6 @@ func makeregistrydbEraseNeedsParams(v call.Values) registrydb.EraseNeedsParams {
 }
 
 func collectregistrydbEraseNeedsParams(dst *[]string, v registrydb.EraseNeedsParams) {
-	call.ID(dst, v.OrgID)
-}
-
-func makeregistrydbErasePullCountsParams(v call.Values) registrydb.ErasePullCountsParams {
-	var out registrydb.ErasePullCountsParams
-	out.OrgID = v.OrgID()
-	out.Batch = int32(100)
-	return out
-}
-
-func collectregistrydbErasePullCountsParams(dst *[]string, v registrydb.ErasePullCountsParams) {
 	call.ID(dst, v.OrgID)
 }
 
@@ -937,18 +878,6 @@ func collectregistrydbMoveTagParams(dst *[]string, v registrydb.MoveTagParams) {
 	call.ID(dst, v.MovedBy)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-}
-
-func makeregistrydbPullsOnParams(v call.Values) registrydb.PullsOnParams {
-	var out registrydb.PullsOnParams
-	out.OrgID = v.OrgID()
-	out.RepositoryID = v.ID()
-	return out
-}
-
-func collectregistrydbPullsOnParams(dst *[]string, v registrydb.PullsOnParams) {
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.RepositoryID)
 }
 
 func makeregistrydbPurgeLinksParams(v call.Values) registrydb.PurgeLinksParams {

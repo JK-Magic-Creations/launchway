@@ -12,30 +12,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const countPull = `-- name: CountPull :exec
-INSERT INTO registry.pull_counts (org_id, id, repository_id, counted_on, pulls)
-VALUES ($1, $2, $3, $4::date, 1)
-ON CONFLICT (org_id, repository_id, counted_on) DO UPDATE SET pulls = registry.pull_counts.pulls + 1
-`
-
-type CountPullParams struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	RepositoryID uuid.UUID
-	CountedOn    time.Time
-}
-
-// One more pull of the repository on the day.
-func (q *Queries) CountPull(ctx context.Context, arg CountPullParams) error {
-	_, err := q.db.Exec(ctx, countPull,
-		arg.OrgID,
-		arg.ID,
-		arg.RepositoryID,
-		arg.CountedOn,
-	)
-	return err
-}
-
 const countRepositories = `-- name: CountRepositories :one
 SELECT count(*) FROM registry.repositories WHERE org_id = $1
 `
@@ -112,22 +88,4 @@ func (q *Queries) LockRepository(ctx context.Context, arg LockRepositoryParams) 
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
-}
-
-const pullsOn = `-- name: PullsOn :one
-SELECT pulls FROM registry.pull_counts WHERE org_id = $1 AND repository_id = $2 AND counted_on = $3::date
-`
-
-type PullsOnParams struct {
-	OrgID        uuid.UUID
-	RepositoryID uuid.UUID
-	CountedOn    time.Time
-}
-
-// How many pulls of the repository the day has counted.
-func (q *Queries) PullsOn(ctx context.Context, arg PullsOnParams) (int64, error) {
-	row := q.db.QueryRow(ctx, pullsOn, arg.OrgID, arg.RepositoryID, arg.CountedOn)
-	var pulls int64
-	err := row.Scan(&pulls)
-	return pulls, err
 }

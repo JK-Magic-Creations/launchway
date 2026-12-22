@@ -13,8 +13,5 @@ DELETE FROM registry.links d WHERE d.org_id = @org_id AND d.id IN (SELECT x.id F
 -- name: EraseContents :execrows
 DELETE FROM registry.contents d WHERE d.org_id = @org_id AND d.id IN (SELECT x.id FROM registry.contents x WHERE x.org_id = @org_id LIMIT @batch::int);
 
--- name: ErasePullCounts :execrows
-DELETE FROM registry.pull_counts d WHERE d.org_id = @org_id AND d.id IN (SELECT x.id FROM registry.pull_counts x WHERE x.org_id = @org_id LIMIT @batch::int);
-
 -- name: EraseRepositories :execrows
 DELETE FROM registry.repositories d WHERE d.org_id = @org_id AND d.id IN (SELECT x.id FROM registry.repositories x WHERE x.org_id = @org_id LIMIT @batch::int);
