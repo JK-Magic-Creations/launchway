@@ -168,21 +168,10 @@ SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems =
 WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running')
 RETURNING *;
 
--- name: NoteFlightProblems :execrows
--- Adds to the problems of a Flight that has not ended: what a Station could not do for a step, such as read the repository or keep the
--- step's log. A problem it holds already is not added again, and it holds at most one hundred, the first ones (flights_problems_check).
-UPDATE pipelines.flights AS f
-SET problems = (
-    SELECT jsonb_agg(kept.problem ORDER BY kept.at)
-    FROM (
-        SELECT said.problem, min(said.at) AS at
-        FROM jsonb_array_elements(COALESCE(f.problems, '[]'::jsonb) || @problems::jsonb) WITH ORDINALITY AS said(problem, at)
-        GROUP BY said.problem
-        ORDER BY min(said.at)
-        LIMIT 100
-    ) AS kept
-)
-WHERE f.org_id = @org_id AND f.id = @id AND f.status IN ('queued', 'running');
+-- name: SetFlightProblems :execrows
+-- The problems of a Flight that has not ended. The caller holds the Flight's row lock and has read the ones it holds (noteFlight).
+UPDATE pipelines.flights SET problems = @problems::jsonb
+WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running');
 
 -- name: GetStepAttempt :one
 -- One attempt of a step, by its id.
