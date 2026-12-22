@@ -7,7 +7,7 @@ question: "How does a person add a pipeline to a repository, run it and watch it
 
 # Using pipelines
 
-This page is what works today. Templates, approvals, deployments, pull-request Flights, re-runs, canceling a Flight and checking a file from the command line are planned; see the [roadmap](../roadmap.md).
+This page is what works today. Templates, approvals, deployments, pull-request Flights and checking a file from the command line are planned; see the [roadmap](../roadmap.md).
 
 ## Goal
 
@@ -105,6 +105,16 @@ sequenceDiagram
    launchway pipelines list-flight-steps <flight-id>
    launchway pipelines read-step-log-text <flight-id> test
    ```
+
+6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over.
+
+   ```sh
+   launchway pipelines cancel-flight <flight-id> --reason "The change was withdrawn"
+   launchway pipelines plan-rerun <flight-id> --failed
+   launchway pipelines rerun-flight <flight-id> --failed
+   ```
+
+   To have a newer push to a branch stop the runs of older ones, write `supersede: true` in the pipeline file.
 
 ## What you should see
 

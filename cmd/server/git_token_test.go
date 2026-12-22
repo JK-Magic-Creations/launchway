@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -135,13 +136,13 @@ func (s *watchedSessions) RecheckCredential(ctx context.Context, p api.Principal
 // watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches.
 type watchedRights struct {
 	*access.Service
-	watch string
+	watch []string
 	asked chan struct{}
 }
 
 func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	err := r.Service.Authorize(ctx, req)
-	if req.OperationID == r.watch {
+	if slices.Contains(r.watch, req.OperationID) {
 		r.asked <- struct{}{}
 	}
 	return err
@@ -196,7 +197,7 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 		mu.Lock()
 		defer mu.Unlock()
 		w.svc = svc
-		w.rights = &watchedRights{Service: svc, watch: "gitCommitFiles", asked: make(chan struct{}, 64)}
+		w.rights = &watchedRights{Service: svc, watch: []string{"gitCommitFiles", "pipelinesCancelFlight", "pipelinesRerunFlight"}, asked: make(chan struct{}, 64)}
 		w.recheck = &watchedSessions{Service: svc}
 		return w.recheck, w.rights
 	}}, stop, logs)

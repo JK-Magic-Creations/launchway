@@ -193,7 +193,9 @@ type Artifact struct {
 	Expired bool
 	// Quarantined says the stored tar file was set apart by the blob part (its content was not what was declared): the artifact is listed, and no download works.
 	Quarantined bool
-	CreatedAt   time.Time
+	// ExpiresAt is when the stored tar file is removed; nil when it is not known yet, or gone.
+	ExpiresAt *time.Time
+	CreatedAt time.Time
 }
 
 // The reasons an artifact is not kept.
@@ -844,12 +846,16 @@ func (f *Flights) ListArtifacts(ctx context.Context, u *work.Unit, flightID uuid
 			return nil, aerr
 		}
 		if f.blobs != nil {
-			if _, rerr := f.blobs.Read(ctx, u, r.ObjectID); errors.Is(rerr, blob.ErrNotFound) {
+			rd, rerr := f.blobs.Read(ctx, u, r.ObjectID)
+			switch {
+			case errors.Is(rerr, blob.ErrNotFound):
 				a.Expired = true
-			} else if module.IsQuarantined(rerr) {
+			case module.IsQuarantined(rerr):
 				a.Quarantined = true
-			} else if rerr != nil {
+			case rerr != nil:
 				return nil, rerr
+			default:
+				a.ExpiresAt = rd.State().ExpiresAt
 			}
 		}
 		out = append(out, a)

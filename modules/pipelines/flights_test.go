@@ -81,7 +81,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	repos, queued, auth := &fakeRepos{names: map[uuid.UUID]string{}, branch: map[uuid.UUID]string{}}, &recordedJobs{}, &fakeAuth{denied: map[string]bool{}}
 	records := pipelines.New(started.Set.Settings(pipelines.Name)).WithLookups(repos).WithAuthorizer(auth)
 	return &flightWorld{
-		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
+		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }
@@ -148,7 +148,7 @@ func TestAStartedFlightWaitsForItsDefinitionWithAReason(t *testing.T) {
 	if !f.Deadline.Equal(fixedNow.Add(24*time.Hour)) || f.Commit != "" || f.DefinitionID != uuid.Nil || f.StartedAt != nil || f.FinishedAt != nil {
 		t.Errorf("the Flight's deadline and what it does not know yet: %+v", f)
 	}
-	if f.StartedByKind != entry.ActorPerson || f.StartedBy != person || f.CancelRequested {
+	if f.StartedByKind != entry.ActorPerson || f.StartedBy != person || f.Cancel != nil {
 		t.Errorf("who started it: %+v", f)
 	}
 }

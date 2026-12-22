@@ -159,6 +159,7 @@ type Records struct {
 // finder is how the module asks whether a repository exists (module.Lookups).
 type finder interface {
 	Find(ctx context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error)
+	FindByKey(ctx context.Context, u *work.Unit, kind, key string) (module.Found, bool, error)
 }
 
 // LookupRepository is the lookup of the Git module that says whether an id names a live repository of the Organization.

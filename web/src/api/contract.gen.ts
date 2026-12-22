@@ -15,6 +15,8 @@ export interface Schemas {
     readonly created_at: string;
     /** True when the stored tar file is gone, its lifetime having ended; the list of files stays. */
     readonly expired: boolean;
+    /** When the stored tar file is removed. A repeat that took the step over shows the same file, so it goes at the same time. Absent when it is gone, and shortly after the step ended. */
+    readonly expires_at?: string;
     /** How many files it holds. */
     readonly files: number;
     /** The id of the artifact. */
@@ -940,11 +942,16 @@ export interface Schemas {
   readonly Empty: Record<string, never>;
   /** One run of a pipeline at a ref. */
   readonly Flight: {
-    /** Why a cancel was asked for. Absent when none was. */
+    /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede. Absent when it was not canceled. */
+    readonly cancel_cause?: string;
+    /** Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given. */
     readonly cancel_reason?: string;
-    /** Whether a cancel was asked for. */
+    /** Whether the Flight was canceled. */
     readonly cancel_requested: boolean;
-    /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost. Absent otherwise. */
+    /** When the Flight was canceled, the first time. Absent when it was not. */
+    readonly cancel_requested_at?: string;
+    readonly canceled_by?: Schemas["FlightPrincipal"];
+    /** A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost, or what canceled it, such as deadline. Absent otherwise. */
     readonly cause?: string;
     /** The commit the ref named when a Station read the definition. Absent before that. */
     readonly commit?: string;
@@ -954,6 +961,8 @@ export interface Schemas {
     readonly deadline: string;
     /** The definition the Flight was planned from. Absent before that. */
     readonly definition_id?: string;
+    /** What the conditions of the steps read as flight.event. It is the trigger, and for a repeat what started the first Flight. */
+    readonly event?: "push" | "manual";
     /** When the Flight ended. Absent while it is open. */
     readonly finished_at?: string;
     /** The id of the Flight; it never changes. */
@@ -968,17 +977,30 @@ export interface Schemas {
     readonly ref: string;
     /** What the ref named when a Station read the definition. Absent before that. */
     readonly ref_kind?: "branch" | "tag" | "commit";
+    readonly replaced_by?: Schemas["FlightRef"];
+    readonly rerun_of?: Schemas["FlightRef"];
+    /** The Flights that repeat this one, newest first. A list of Flights leaves them out. */
+    readonly reruns?: readonly Schemas["FlightRef"][];
+    /** Why no step of a repeat is given a secret, decided when it was started. commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise. */
+    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "commit_not_on_ref";
     /** When the first step began. Absent before that. */
     readonly started_at?: string;
     readonly started_by: Schemas["FlightPrincipal"];
     /** Queued until a step begins, running while any step is open, then one of the three final statuses. */
     readonly status: "queued" | "running" | "succeeded" | "failed" | "canceled";
-    /** What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it. */
-    readonly trigger: "push" | "manual";
+    /** True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise. */
+    readonly stopping?: boolean;
+    /** What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of). */
+    readonly trigger: "push" | "manual" | "rerun";
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
     /** A code that says why a queued Flight waits. Absent when it does not. */
     readonly wait_reason?: "definition_pending" | "no_station";
+  };
+  /** Why a Flight is canceled. */
+  readonly FlightCancel: {
+    /** Why, in one line of text for the people who read the Flight. None when not given. */
+    readonly reason?: string;
   };
   /** A page of Flights, newest first. */
   readonly FlightPage: {
@@ -987,7 +1009,7 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
   };
-  /** Who started a Flight. */
+  /** Who started or canceled a Flight. The kind system is the platform itself, for a deadline. */
   readonly FlightPrincipal: {
     /** The id of the principal. */
     readonly id: string;
@@ -1011,6 +1033,34 @@ export interface Schemas {
     /** What to write instead, when that is cheap to know. */
     readonly suggestion?: string;
   };
+  /** Another Flight of the same pipeline. As rerun_of it is the Flight that was repeated; as taken_from the one a step ran in, whose end, log and artifacts this Flight shows without running the step; as replaced_by the one of a newer push, for which this Flight was canceled with the cause replaced. */
+  readonly FlightRef: {
+    /** The id of the Flight. */
+    readonly id: string;
+    /** The number of the Flight among those of its pipeline. */
+    readonly number: number;
+  };
+  /** What of a Flight runs again. Every step when it is empty; failed and steps are not given together. */
+  readonly FlightRerun: {
+    /** Run the steps that failed or were canceled, and every step that needs one of them. */
+    readonly failed?: boolean;
+    /** Run these steps, and every step that needs one of them. */
+    readonly steps?: readonly string[];
+  };
+  /** What a repeat of a Flight would do. */
+  readonly FlightRerunPlan: {
+    /** What to know before the repeat is started, in words, such as a step that ended with 0 after it was asked to stop. Absent when there is nothing. */
+    readonly notes?: readonly string[];
+    /** Whether a Station would read the definition again, at the same commit, because the Flight ended before it had steps. runs and taken are then empty. */
+    readonly reads_definition: boolean;
+    readonly rerun_of: Schemas["FlightRef"];
+    /** The steps that would run, in the order of the definition. */
+    readonly runs: readonly string[];
+    /** Why no step would be given a secret, as in the Flight. Absent when that would be decided for each step. */
+    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "commit_not_on_ref";
+    /** The steps that would be taken over, in the order of the definition. */
+    readonly taken: readonly Schemas["FlightTakenStep"][];
+  };
   /** What a Flight is started with. */
   readonly FlightStart: {
     /** The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -. */
@@ -1022,9 +1072,9 @@ export interface Schemas {
     readonly artifacts: number;
     /** Which try of the step this is, from one. */
     readonly attempt: number;
-    /** A code that says why the attempt failed. */
+    /** A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout). */
     readonly cause?: string;
-    /** The exit code of the step's script. */
+    /** The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen. */
     readonly exit_code?: number;
     /** When the attempt ended. */
     readonly finished_at?: string;
@@ -1050,6 +1100,9 @@ export interface Schemas {
     readonly status: "pending" | "queued" | "claimed" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
     /** The name of the step in the definition. */
     readonly step: string;
+    /** True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise. */
+    readonly stopping?: boolean;
+    readonly taken_from?: Schemas["FlightRef"];
   };
   /** A page of the attempts of the steps of a Flight. */
   readonly FlightStepList: {
@@ -1057,6 +1110,14 @@ export interface Schemas {
     readonly items: readonly Schemas["FlightStep"][];
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
+  };
+  /** A step a repeat takes over. */
+  readonly FlightTakenStep: {
+    /** How it ended. */
+    readonly status: "succeeded" | "skipped";
+    /** The name of the step. */
+    readonly step: string;
+    readonly taken_from: Schemas["FlightRef"];
   };
   /** A member who left and whose name is still kept. */
   readonly FormerMember: {
@@ -3471,10 +3532,14 @@ export interface Schemas {
     /** The new version of the key. */
     readonly key_version: number;
   };
-  /** The new end of a lease. */
+  /** The new end of a lease, and what the Station does next. */
   readonly StationLease: {
     /** When the lease ends unless it is renewed again. */
     readonly lease_expires_at: string;
+    /** In how many seconds the server expects the next renewal. A stop reaches the Station with it. */
+    readonly renew_in_seconds: number;
+    /** Whether the Station must stop the work on the item. It ends the work, sends its log and what it made, and reports the end. */
+    readonly stop: boolean;
   };
   /** How much an object holds. */
   readonly StationObjectAppended: {
@@ -3562,7 +3627,7 @@ export interface Schemas {
   readonly StepResult: {
     /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
     readonly artifacts?: readonly Schemas["ArtifactResult"][];
-    /** ok with the outcome succeeded; with failed, why the step did not succeed. */
+    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop. */
     readonly code:
       | "ok"
       | "script_exit"
@@ -3572,7 +3637,8 @@ export interface Schemas {
       | "secret_unavailable"
       | "other"
       | "credential_refused"
-      | "unreachable";
+      | "unreachable"
+      | "canceled";
     /** The exit code of the commands, when they ran. */
     readonly exit_code?: number;
     /** The fence of the Station's claim. */
@@ -3648,8 +3714,8 @@ export interface Schemas {
       readonly refs: readonly string[];
       readonly store: string;
     }[];
-    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline; withheld lists those it was given none of. Absent when the step was given its secrets. */
-    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "no_grant";
+    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets. */
+    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "no_grant" | "commit_not_on_ref";
     /** The name of the step. */
     readonly step: string;
     /** How long the step may run. */
@@ -5854,6 +5920,60 @@ export interface Operations {
     };
     readonly body: undefined;
     readonly result: Uint8Array;
+  };
+  /** Cancel a Flight */
+  readonly pipelinesCancelFlight: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["FlightCancel"];
+    readonly result: Schemas["Flight"];
+  };
+  /** Run a Flight again */
+  readonly pipelinesRerunFlight: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["FlightRerun"];
+    readonly result: Schemas["Flight"];
+  };
+  /** Say what running a Flight again would do */
+  readonly pipelinesPlanRerun: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+    };
+    readonly query: {
+      /** Whether to choose the steps that failed or were canceled, with every step that needs one of them. */
+      readonly failed?: boolean;
+      /** The steps to run again, by name with a comma between them. Every step that needs one of them runs too. */
+      readonly steps?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["FlightRerunPlan"];
   };
   /** List the steps of a Flight */
   readonly pipelinesListFlightSteps: {
@@ -10212,6 +10332,30 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 120000,
+  },
+  pipelinesCancelFlight: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/flights/{flight}/cancel",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesRerunFlight: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/flights/{flight}/rerun",
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesPlanRerun: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}/rerun-plan",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
   },
   pipelinesListFlightSteps: {
     method: "GET",

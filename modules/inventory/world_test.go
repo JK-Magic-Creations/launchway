@@ -6,12 +6,14 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/worktest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -68,9 +70,16 @@ func start(t *testing.T) (*module.Set, *module.Started, *projects.Service, *reco
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldOn(t, testlib.DatabaseURL)
+}
+
+// newWorldOn is newWorld on a database made as database says.
+func newWorldOn(t *testing.T, database func(testing.TB, ...data.Source) string) *world {
+	t.Helper()
 	set, _, svc, rec := start(t)
 	man := inventory.Module{}.Manifest()
-	cell, appURL := wall.NewCellWith(t, wall.Pool{Settings: set, Participants: set.Participants(clock.NewFake(moduletest.Deps().Clock.Now()))}, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	source := wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir})
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Database: database(t, source), Settings: set, Participants: set.Participants(clock.NewFake(moduletest.Deps().Clock.Now()))}, source)
 	return &world{
 		r: inventory.New(set.Settings(inventory.Name), svc.Units()), svc: svc, set: set, rec: rec, appURL: appURL, settings: cell,
 		a: wall.NewOrganization(t, cell, "inventory-a"), b: wall.NewOrganization(t, cell, "inventory-b"),

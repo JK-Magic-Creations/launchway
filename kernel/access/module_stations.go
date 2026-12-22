@@ -56,6 +56,9 @@ type StationFence struct {
 // StationLease is the answer of a renewal.
 type StationLease struct {
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	// Stop asks the Station to end the work, send what it has and report it. RenewInSeconds is when it renews next.
+	Stop           bool `json:"stop"`
+	RenewInSeconds int  `json:"renew_in_seconds"`
 }
 
 // StationResult is the body of a finish.
@@ -88,6 +91,7 @@ type StationItem struct {
 	Fence          int64     `json:"fence"`
 	Attempt        int       `json:"attempt"`
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	RenewInSeconds int       `json:"renew_in_seconds"`
 }
 
 // The events of the claim's stream, and the longest one claim waits when the request does not say (seconds).
@@ -344,7 +348,7 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 	}
 	out := StationClaimed{Items: make([]StationItem, 0, len(got))}
 	for _, c := range got {
-		out.Items = append(out.Items, StationItem{Item: c.Item, Kind: c.Kind, Subject: c.Subject, Fence: c.Fence, Attempt: c.Attempt, LeaseExpiresAt: c.LeaseExpires.UTC()})
+		out.Items = append(out.Items, StationItem{Item: c.Item, Kind: c.Kind, Subject: c.Subject, Fence: c.Fence, Attempt: c.Attempt, LeaseExpiresAt: c.LeaseExpires.UTC(), RenewInSeconds: renewSeconds(queue)})
 	}
 	return st.Send(eventClaimed, out)
 }
@@ -352,16 +356,16 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 // renewIn, finishIn, releaseIn and claimIn are what each operation of a Station does in the transaction of its unit of work: hold the
 // Station's row first (holdStation), note that it was seen, and change the item. They take the principal the request was accepted
 // for, so a Station revoked or moved to another key since is refused in this transaction, not only when it was accepted.
-func (s *Service) renewIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (time.Time, error) {
+func (s *Service) renewIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (stations.Renewal, error) {
 	queue, err := s.queueFor()
 	if err != nil {
-		return time.Time{}, err
+		return stations.Renewal{}, err
 	}
 	if err = s.holdStation(ctx, tx, scope, p); err != nil {
-		return time.Time{}, err
+		return stations.Renewal{}, err
 	}
 	if err = queue.Seen(ctx, tx, scope, p.ID); err != nil {
-		return time.Time{}, err
+		return stations.Renewal{}, err
 	}
 	return queue.Renew(ctx, tx, scope, p.ID, item, fence)
 }
@@ -418,12 +422,19 @@ func (s *Service) renewItemCall(ctx context.Context, call *api.PartCall, in Stat
 	if err != nil {
 		return StationLease{}, err
 	}
-	until, err := s.renewIn(ctx, call.Tx, call.Scope, call.Principal, item, in.Fence)
+	queue, err := s.queueFor()
+	if err != nil {
+		return StationLease{}, err
+	}
+	got, err := s.renewIn(ctx, call.Tx, call.Scope, call.Principal, item, in.Fence)
 	if err != nil {
 		return StationLease{}, stationAnswer(err)
 	}
-	return StationLease{LeaseExpiresAt: until.UTC()}, nil
+	return StationLease{LeaseExpiresAt: got.LeaseExpires.UTC(), Stop: got.Stop, RenewInSeconds: renewSeconds(queue)}, nil
 }
+
+// renewSeconds is how many seconds a Station waits before it renews the lease of an item, one at least.
+func renewSeconds(q *stations.Queue) int { return max(1, int(q.Limits().RenewEvery/time.Second)) }
 
 func (s *Service) finishItemCall(ctx context.Context, call *api.PartCall, in StationResult) (StationFinished, error) {
 	item, err := itemOf(call.Call)

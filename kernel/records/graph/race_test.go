@@ -266,3 +266,77 @@ func TestARemovalAndANewEdgeToTheNodeAreMadeOneAfterTheOther(t *testing.T) {
 		}
 	}
 }
+
+// An edge written to a node that another transaction changes waits for it and is then written: the node never stopped holding.
+func TestAnEdgeToANodeThatOnlyChangesIsNotRefused(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.mustWrite(graph.Batch{Nodes: []graph.Node{repoNode("x", "one"), repoNode("y", "one")}})
+	first := w.begin()
+	first.start(graph.Batch{Nodes: []graph.Node{repoNode("x", "two")}})
+	if err := first.written(); err != nil {
+		t.Fatal(err)
+	}
+	second := w.begin()
+	second.start(graph.Batch{Edges: []graph.Edge{{Kind: "notes.depends_on", From: repo("y"), To: repo("x"), How: graph.Declared}}})
+	w.waiting()
+	if err := first.end(); err != nil {
+		t.Fatalf("the first: %v", err)
+	}
+	if err := second.written(); err != nil {
+		t.Fatalf("an edge to a node that changed: %v", err)
+	}
+	if err := second.end(); err != nil {
+		t.Fatalf("the second: %v", err)
+	}
+}
+
+// A removal waits for a node that another transaction changes and then locks the span that holds after it, so that an edge
+// written to the node from then on waits for the removal.
+func TestARemovalLocksANodeThatChangedWhileItWaited(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.mustWrite(graph.Batch{Nodes: []graph.Node{repoNode("x", "one"), repoNode("y", "one")}})
+	change := w.begin()
+	change.start(graph.Batch{Nodes: []graph.Node{repoNode("x", "two")}})
+	if err := change.written(); err != nil {
+		t.Fatal(err)
+	}
+	org := w.a.Organization().ID()
+	locked, release, done := make(chan error, 1), make(chan struct{}), make(chan error, 1)
+	free := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(free)
+	go func() {
+		done <- w.door.InOrg(t.Context(), w.a, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			locked <- graph.LockTheNodes(ctx, tx, org, []uuid.UUID{graph.NodeID(org, "notes.repository", "x")})
+			<-release
+			return nil
+		})
+	}()
+	w.waiting()
+	if err := change.end(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-locked; err != nil {
+		t.Fatal(err)
+	}
+	edge := w.begin()
+	edge.start(graph.Batch{Edges: []graph.Edge{{Kind: "notes.depends_on", From: repo("y"), To: repo("x"), How: graph.Declared}}})
+	watch := testlib.Watch(t, w.url)
+	for !watch.LockWaiting(t.Context()) {
+		select {
+		case err := <-edge.said:
+			t.Fatalf("the edge did not wait for the node that was locked: %v", err)
+		default:
+			runtime.Gosched()
+		}
+	}
+	free()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := edge.written(); err != nil {
+		t.Fatal(err)
+	}
+	if err := edge.end(); err != nil {
+		t.Fatal(err)
+	}
+}
