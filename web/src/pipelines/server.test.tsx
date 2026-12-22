@@ -838,6 +838,8 @@ describe("the page of a run", () => {
       [`GET ${org}/flights/${fid}/steps?limit=200`]: { status: 200, body: { items: [] } },
     });
     expect(await screen.findByText("Error at line 4: needs a step")).toBeTruthy();
+    // a problem of a run is not always one of its file: a log that was not kept is listed here too
+    expect(screen.getByRole("list", { name: "Problems with this run" })).toBeTruthy();
     expect(screen.getByText("definition_invalid")).toBeTruthy();
   });
 

@@ -157,7 +157,7 @@ function About({ flight, steps }: { readonly flight: Flight; readonly steps: num
         </p>
       )}
       {flight.problems === undefined || flight.problems.length === 0 ? null : (
-        <ul aria-label="Problems with the pipeline file">
+        <ul aria-label="Problems with this run">
           {flight.problems.map((p) => (
             <li key={`${p.code}:${p.line ?? 0}:${p.column ?? 0}:${p.path ?? ""}:${p.message}`}>
               <Name>
