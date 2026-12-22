@@ -53,7 +53,7 @@ const (
 	// maxSubject is the longest subject OpenID Connect allows.
 	maxSubject = 255
 	// MaxIssuer is the longest issuer accepted.
-	MaxIssuer = 512
+	MaxIssuer = 256
 	// discoveryLife is how long a discovery document is kept, and discoveries how many are.
 	discoveryLife = 10 * time.Minute
 	discoveries   = 256

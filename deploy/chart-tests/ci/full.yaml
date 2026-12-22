@@ -51,6 +51,7 @@ server:
   replicas: 3
   autoscaling: {enabled: true, minReplicas: 3, maxReplicas: 8}
   trustedProxies: [198.51.100.0/24]
+  identityProviders: [{host: id.internal.example, cidr: 192.0.2.7/32}, {host: login.internal.example, cidr: 192.0.2.8/32, port: 8443}]
   settings: {"pipelines.max_flights": "100"}
   projects: {depth: 6, limit: 5000}
 networkPolicy:
@@ -61,6 +62,7 @@ networkPolicy:
   egress:
     database: [{cidr: 192.0.2.10/32}]
     objectStore: [{cidr: 198.51.100.20/32}]
+    identityProviders: [{cidr: 203.0.113.0/24}]
 station:
   enabled: true
   helperImage: registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555

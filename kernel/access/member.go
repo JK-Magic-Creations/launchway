@@ -359,6 +359,10 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
 	}
+	unlinked, err := s.recoverIdentities(ctx, tx, c.org, person, member)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
 	st, err := s.startPersonSession(ctx, tx, person, c.org, member, now, old)
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
@@ -367,7 +371,7 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 		return uuid.Nil, personStarted{}, nil, err
 	}
 	recovered := entry.Entry{Kind: KindMemberRecovered, Target: memberRef(member), Facts: recoveryFacts(int64(len(removed)), int64(len(sshGone)), ended[c.org])}
-	return member, st, append([]entry.Entry{recovered, withTarget(added, memberRef(member))}, st.entries...), nil
+	return member, st, append(append([]entry.Entry{recovered, withTarget(added, memberRef(member))}, unlinked...), st.entries...), nil
 }
 
 // recoveryFacts are the facts of a recovery in one Organization's ledger: the passkeys removed, which signed in to every
@@ -506,10 +510,14 @@ func (s *Service) FinishMemberStepUp(ctx context.Context, m Member, ceremony uui
 		if _, aerr := s.assertPerson(ctx, tx, c.challenge, a, m.Person); aerr != nil {
 			return ctx, nil, aerr
 		}
+		basis, berr := s.basisOfStepUp(ctx, tx, m.Session)
+		if berr != nil {
+			return ctx, nil, berr
+		}
 		if eerr := s.endPersonSession(ctx, tx, m.Person, m.Session, endRotated); eerr != nil {
 			return ctx, nil, eerr
 		}
-		st, serr := s.startPersonSession(ctx, tx, m.Person, m.Org, m.Member, s.clock.Now(), "")
+		st, serr := s.startPersonSessionOn(ctx, tx, m.Person, m.Org, m.Member, basis, "")
 		if serr != nil {
 			return ctx, nil, serr
 		}
@@ -645,6 +653,12 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	}
 	if _, err = q.SetMemberRole(ctx, memberdb.SetMemberRoleParams{OrgID: org, ID: member, Role: role}); err != nil {
 		return false, err
+	}
+	if row.Role == RoleOwner {
+		// The Owners that stay must be able to sign in: one whose only way in is a provider that is off cannot be the last.
+		if err = haveWayIn(ctx, tx, org, slices.DeleteFunc(slices.Clone(owners), func(id uuid.UUID) bool { return id == member })); err != nil {
+			return false, err
+		}
 	}
 	if err = writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedMember, OrganizationID: &org, MemberID: &member}); err != nil {
 		return false, err

@@ -295,6 +295,7 @@ type serveArgs struct {
 	keyFile, keyringFile, keyRef  string
 	origin                        string
 	trusted                       []netip.Prefix
+	providers                     map[string][]netip.Prefix
 	more                          moreArgs
 }
 
@@ -313,6 +314,7 @@ func configure(args []string) (serveArgs, error) {
 	fs.StringVar(&a.keyRef, "key-ref", "", "the reference of the key-encryption key that wraps new keys")
 	fs.StringVar(&a.origin, "public-origin", "", "the installation's public origin, https://host[:port], as browsers reach it")
 	proxies := fs.String("trusted-proxies", "", "networks (CIDR, separated by commas) whose X-Forwarded-For header is believed; empty believes none")
+	providers := fs.String("identity-provider-networks", "", "hosts inside your network that an Organization's OpenID Connect provider may be on, each with the network its address is in, host=cidr, separated by commas; empty allows public addresses only")
 	a.more.register(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
 		return serveArgs{}, errUsage
@@ -337,6 +339,9 @@ func configure(args []string) (serveArgs, error) {
 		return serveArgs{}, fmt.Errorf("the trusted proxies: %w", err)
 	}
 	a.trusted = trusted
+	if a.providers, err = parseProviderNetworks(*providers); err != nil {
+		return serveArgs{}, err
+	}
 	return a, nil
 }
 

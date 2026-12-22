@@ -192,6 +192,24 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+    - to:
+        - ipBlock:
+            cidr: "203.0.113.0/24"
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.7/32"
+      ports:
+        - protocol: TCP
+          port: 443
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.8/32"
+      ports:
+        - protocol: TCP
+          port: 8443
 
 ---
 # Source: launchway/templates/networkpolicy.yaml
@@ -641,6 +659,7 @@ spec:
             - "-blob-s3-prefix=prod/"
             - "-blob-region=eu-example-1"
             - "-trusted-proxies=198.51.100.0/24"
+            - "-identity-provider-networks=id.internal.example=192.0.2.7/32,login.internal.example=192.0.2.8/32"
             - "-setting=pipelines.max_flights=100"
             - "-project-depth=6"
             - "-project-limit=5000"
@@ -1116,6 +1135,7 @@ spec:
             - "-blob-s3-prefix=prod/"
             - "-blob-region=eu-example-1"
             - "-trusted-proxies=198.51.100.0/24"
+            - "-identity-provider-networks=id.internal.example=192.0.2.7/32,login.internal.example=192.0.2.8/32"
             - "-setting=pipelines.max_flights=100"
             - "-project-depth=6"
             - "-project-limit=5000"

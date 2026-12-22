@@ -759,3 +759,18 @@ func (s *Service) ReplayMemories() (station, role *ReplayMemory) {
 func StationKeyRefForTest(station uuid.UUID, version int32) uuid.UUID {
 	return stationKeyRef(station, version)
 }
+
+// LocalPath is the check of the page a trip to a provider comes back to.
+func LocalPath(text string) bool { return localPath(text) }
+
+// MarkRecoveredForTest marks the person of a member as recovered, as a recovery in another Organization does.
+func (s *Service) MarkRecoveredForTest(ctx context.Context, org, member uuid.UUID) error {
+	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		q := accessdb.New(tx)
+		person, err := q.GetMember(ctx, accessdb.GetMemberParams{OrganizationID: org, MemberID: member})
+		if err != nil {
+			return err
+		}
+		return q.MarkPersonRecovered(ctx, accessdb.MarkPersonRecoveredParams{ID: person, Now: s.clock.Now()})
+	})
+}
