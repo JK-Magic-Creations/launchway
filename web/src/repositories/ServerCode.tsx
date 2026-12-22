@@ -10,7 +10,7 @@ import { Split, Stack, Toolbar } from "../kit/layout.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
-import { CloneCard, CopyText } from "./Clone.tsx";
+import { type CloneAddresses, CloneCard, CopyText } from "./Clone.tsx";
 import { hasHidden, orEmpty, shellWord, sizeWords } from "./code.ts";
 import { Failed } from "./Failed.tsx";
 import { FileView } from "./FileView.tsx";
@@ -20,7 +20,6 @@ import type { CodeSource } from "./source.ts";
 
 type Repo = Schemas["GitRepository"];
 type Entry = Schemas["GitTreeEntry"];
-type Clone = { readonly https: string; readonly ssh: string };
 
 /** Where each part of a path is, as links from the root of the repository to the place shown. */
 function Path({
@@ -223,21 +222,31 @@ function Push({
   );
 }
 
-function Empty({ repo, clone }: { readonly repo: Repo; readonly clone: Clone }) {
+function Empty({ repo, clone }: { readonly repo: Repo; readonly clone: CloneAddresses }) {
   // The default branch and the address go into a shell, so each is written as one word whatever characters it holds.
   const branch = shellWord(orEmpty(repo.default_branch) || "main");
   return (
     <Card title="This repository is empty" focal={true}>
-      <p>Nothing has been pushed to it yet. In the folder of your code, run one of these:</p>
-      <Push way="SSH" url={clone.ssh} branch={branch}>
-        Needs your public key under <Link to="/account/ssh-keys">SSH keys</Link>.
-      </Push>
-      <Push way="HTTPS" url={clone.https} branch={branch}>
-        When Git asks, give any user name, and a personal access token as the password.
-      </Push>
-      <p className="muted">
-        In a folder that is a Git repository already, run only the last two commands, with your own branch name.
-      </p>
+      {clone.https === undefined && clone.ssh === undefined ? (
+        <p>Nothing has been pushed to it yet.</p>
+      ) : (
+        <>
+          <p>Nothing has been pushed to it yet. In the folder of your code, run:</p>
+          {clone.ssh === undefined ? null : (
+            <Push way="SSH" url={clone.ssh} branch={branch}>
+              Needs your public key under <Link to="/account/ssh-keys">SSH keys</Link>.
+            </Push>
+          )}
+          {clone.https === undefined ? null : (
+            <Push way="HTTPS" url={clone.https} branch={branch}>
+              When Git asks, give any user name, and a personal access token as the password.
+            </Push>
+          )}
+          <p className="muted">
+            In a folder that is a Git repository already, run only the last two commands, with your own branch name.
+          </p>
+        </>
+      )}
     </Card>
   );
 }
@@ -253,7 +262,7 @@ export function ServerCode({
   readonly source: CodeSource;
   readonly repo: Repo;
   readonly view: RepositoryView;
-  readonly clone: Clone;
+  readonly clone: CloneAddresses;
 }) {
   const explicit = view.ref !== undefined;
   // Whether the repository has a branch, and when it has none, whether it has a tag: read once, however often the ref changes.

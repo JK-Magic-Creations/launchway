@@ -36,12 +36,18 @@ function Address({ label, text }: { readonly label: string; readonly text: strin
   );
 }
 
-/** CloneCard gives the two addresses to clone from, each with a button that copies it. */
-export function CloneCard({ https, ssh }: { readonly https: string; readonly ssh: string }) {
+/** The addresses a repository is cloned from, as the server gives them: one it was not told of is not there. */
+export type CloneAddresses = { readonly https: string | undefined; readonly ssh: string | undefined };
+
+/** CloneCard gives the addresses to clone from, each with a button that copies it. */
+export function CloneCard({ https, ssh }: CloneAddresses) {
   return (
     <Card title="Clone this repository">
-      <Address label="HTTPS" text={https} />
-      <Address label="SSH" text={ssh} />
+      {https === undefined ? null : <Address label="HTTPS" text={https} />}
+      {ssh === undefined ? null : <Address label="SSH" text={ssh} />}
+      {https === undefined && ssh === undefined ? (
+        <p>This installation has not been told the address of its Git. Ask its operator to set it.</p>
+      ) : null}
     </Card>
   );
 }

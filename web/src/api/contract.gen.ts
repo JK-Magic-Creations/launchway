@@ -1494,6 +1494,10 @@ export interface Schemas {
     readonly name: string;
     /** Whether the repository is archived. */
     readonly archived: boolean;
+    /** The address to clone the repository from over HTTPS. Left out when the server has not been told its own address. */
+    readonly clone_https?: string;
+    /** The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by. */
+    readonly clone_ssh?: string;
     /** When the repository was made. */
     readonly created_at: string;
     /** The default branch, without refs/heads/. */

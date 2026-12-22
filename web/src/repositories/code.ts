@@ -74,19 +74,6 @@ export function branchOf(ref: Schemas["GitRef"]): BranchCore {
   };
 }
 
-/** The address to clone from over HTTPS and over SSH, as this installation's documentation gives them: the server's own address and
- * the Organization and name. The API names no clone address, so a server that serves Git from another address is not described. */
-export function cloneAddresses(
-  where: { readonly origin: string; readonly hostname: string },
-  organization: string,
-  name: string,
-): { readonly https: string; readonly ssh: string } {
-  return {
-    https: `${where.origin}/${organization}/${name}.git`,
-    ssh: `git@${where.hostname}:${organization}/${name}.git`,
-  };
-}
-
 const units = ["bytes", "KiB", "MiB", "GiB"] as const;
 
 /** sizeWords writes a size in bytes in the largest unit that keeps it above one. */

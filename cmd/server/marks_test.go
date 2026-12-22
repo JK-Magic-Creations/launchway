@@ -30,7 +30,7 @@ func builtDocument(t *testing.T) *contract.Document {
 // changes something writes for each call.
 func everyKind(t *testing.T, doc *contract.Document) map[string]bool {
 	t.Helper()
-	set, err := module.Load(modules(nil, "")...)
+	set, err := module.Load(modules(nil, "", "")...)
 	if err != nil {
 		t.Fatal(err)
 	}

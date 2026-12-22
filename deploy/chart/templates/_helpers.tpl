@@ -120,6 +120,9 @@ imagePullSecrets:
 {{- if $v.git.publicURL }}
 - {{ printf "-git-public-url=%s" $v.git.publicURL | quote }}
 {{- end }}
+{{- if and $v.git.enabled $v.git.ssh.enabled $v.git.ssh.publicAddress }}
+- {{ printf "-git-ssh-public-address=%s" $v.git.ssh.publicAddress | quote }}
+{{- end }}
 - "-web-dir=/srv/web"
 - "-web-headers-file=/srv/headers/security-headers.json"
 {{- if eq $v.blobs.type "pvc" }}
