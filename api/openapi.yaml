@@ -24664,9 +24664,9 @@ components:
         - name
         - visibility
         - default_branch
-        - default_branch_push
         - git_server
         - archived
+        - default_branch_push
         - created_at
         - updated_at
       type: object
@@ -24864,9 +24864,9 @@ components:
         - name
         - visibility
         - default_branch
-        - default_branch_push
         - git_server
         - archived
+        - default_branch_push
         - created_at
         - updated_at
         - trashed_at

@@ -3241,7 +3241,7 @@ components:
       type: object
       description: A live repository of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, default_branch_push, git_server, archived, created_at, updated_at]
+      required: [id, name, visibility, default_branch, git_server, archived, default_branch_push, created_at, updated_at]
       properties:
         id:
           type: string
@@ -3286,7 +3286,7 @@ components:
       type: object
       description: A repository in the trash of the Organization.
       additionalProperties: false
-      required: [id, name, visibility, default_branch, default_branch_push, git_server, archived, created_at, updated_at, trashed_at, etag]
+      required: [id, name, visibility, default_branch, git_server, archived, default_branch_push, created_at, updated_at, trashed_at, etag]
       properties:
         id:
           type: string
