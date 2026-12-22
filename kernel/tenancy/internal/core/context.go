@@ -43,6 +43,11 @@ func inside(ctx context.Context) bool {
 	return ok && v
 }
 
+// Inside says whether the context is one the door (or global work) gave to a function: a transaction is open, and opening another is
+// refused (ErrNested). A part whose answer needs a transaction of its own asks it first, so that it refuses such a call always and not
+// only when its memory has no answer.
+func Inside(ctx context.Context) bool { return inside(ctx) }
+
 // isolationKey carries the isolation level of the transaction a running door opened.
 type isolationKey struct{}
 
