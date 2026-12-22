@@ -111,6 +111,8 @@ type server struct {
 
 // world is an installation of one cell, whose servers share a database and a clock.
 type world struct {
+	// modules are served besides the identity part: a test's own.
+	modules  []api.Module
 	t        testing.TB
 	repos    *fakeRepositories
 	door     *directory.Door
@@ -172,9 +174,13 @@ func newWorldWith(t testing.TB, size wall.Pool) *world {
 }
 
 // permissions is the catalogue of the contract the servers of a world serve.
-func permissions(t testing.TB) []contract.Permission {
+func permissions(t testing.TB, modules ...api.Module) []contract.Permission {
 	t.Helper()
-	doc, err := contract.Merge(api.CoreContract(), access.Fragment())
+	fragments := []contract.Fragment{api.CoreContract(), access.Fragment()}
+	for _, m := range modules {
+		fragments = append(fragments, m.Contract())
+	}
+	doc, err := contract.Merge(fragments[0], fragments[1:]...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +217,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	svc, err := access.New(access.Config{
 		Queue: queue, Objects: objects, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Permissions: permissions(w.t),
+		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Permissions: permissions(w.t, w.modules...),
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -225,7 +231,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		authz = api.RefuseAgentDecisions(svc)
 	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
-		Identity: svc, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: authz, Organizations: w.orgs, Platform: w.platform,
+		Identity: svc, Modules: w.modules, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: authz, Organizations: w.orgs, Platform: w.platform,
 		Recorder: w.rec, Crypt: keys, Clock: w.clk, Logger: log, DenialPacer: wait.NewFakePacer(), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Pause: func(ctx context.Context, _ time.Duration) error {
 			select {

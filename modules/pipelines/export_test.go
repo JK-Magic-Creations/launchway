@@ -1,6 +1,10 @@
 package pipelines
 
-import "github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+import (
+	"context"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+)
 
 // DecidePush is decidePush, for the tests of the matching that stand outside the package.
 var DecidePush = decidePush
@@ -21,6 +25,11 @@ type (
 // ModuleWith is the module with a store of its own for the bytes of its steps.
 func ModuleWith(s ByteStore) Module { return Module{store: s} }
 
+// ModuleWithCheck is the module with a reading of definitions of its own.
+func ModuleWithCheck(check func(ctx context.Context, definition, path, pipeline string) (Checked, error)) Module {
+	return Module{check: check}
+}
+
 // UseByteStore gives the work on Flights a store of its own for the bytes of its steps.
 func (f *Flights) UseByteStore(s ByteStore) *Flights {
 	f.blobs = s
@@ -29,3 +38,10 @@ func (f *Flights) UseByteStore(s ByteStore) *Flights {
 
 // SetReleaseBatch sets how many objects one step of a removal lets go of.
 func (r *Records) SetReleaseBatch(n int) { r.releaseBatch = n }
+
+// FileBound is the longest definition file, and Check the planner's own check of the result a Station reports, for the tests of the one
+// bound the planner and the check of a text share.
+func FileBound() int { return fileBound() }
+
+// Check says whether the result is one the planner accepts.
+func (r PlanResult) Check() error { return r.check() }

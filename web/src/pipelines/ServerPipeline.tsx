@@ -282,9 +282,8 @@ function useStartAt(code: CodeSource | null, pipeline: Pipeline): StartAt {
 /** Start is the one primary action of the page: a run at the default branch, or at a branch or tag the repository has (a pipeline whose
  * repository is hosted here offers them to choose from). The button names the ref it runs at.
  *
- * It is shown to every member: the pipeline's answer does not yet say what the caller may do (another branch makes it carry the caller's
- * permissions, and the button then hides for a role that may not start a run). Until then a role without pipelines.run is refused, and
- * told which permission it lacks (StartFailed). */
+ * It is drawn only when the pipeline's answer says the caller may run it (can.run). A right can be taken away while the page is open,
+ * and the start then says which permission is lacking (StartFailed). */
 function Start({
   source,
   pipeline,
@@ -337,7 +336,8 @@ function headerOf(
 ) {
   return {
     lead: `The file ${pipeline.definition_path} on ${pipeline.default_branch}${repository === null ? "" : ` of ${repository}`}.`,
-    ...(pipeline.archived ? { badge: <Pill>Archived</Pill> } : { actions: <Start {...props} pipeline={pipeline} /> }),
+    ...(pipeline.archived ? { badge: <Pill>Archived</Pill> } : {}),
+    ...(pipeline.can?.run === true ? { actions: <Start {...props} pipeline={pipeline} /> } : {}),
   };
 }
 
@@ -363,7 +363,7 @@ function Opened({
       {...headerOf({ source, code, at, action }, pipeline, repository)}
     >
       {action.error === null ? null : <StartFailed error={action.error} />}
-      {at.ignored === null ? null : (
+      {at.ignored === null || pipeline.can?.run !== true ? null : (
         <p role="note" className="muted">
           The address asks for the ref <Name>{at.ignored}</Name>, which is not a branch or a tag this page can find in
           the repository, so a run starts at <Name>{pipeline.default_branch}</Name>.
@@ -425,14 +425,9 @@ function Reading({ slug, name }: { readonly slug: string; readonly name: string 
 export function ServerPipeline() {
   const name = useParam("pipeline");
   const slug = useOrganizationSlug();
+  // The frame draws this page only for a signed-in person, whose session names the Organization.
   if (slug === null) {
-    return (
-      <Page title={name}>
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to read its pipelines.
-        </EmptyState>
-      </Page>
-    );
+    return null;
   }
   if (!namePattern.test(name)) {
     return (

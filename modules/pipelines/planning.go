@@ -125,7 +125,7 @@ func (r PlanResult) check() error {
 			return refuse(ErrInvalid, "the commit is a full commit id in lower case")
 		case r.RefKind != RefBranch && r.RefKind != RefTag && r.RefKind != RefCommit:
 			return refuse(ErrInvalid, "the kind of the ref is branch, tag or commit")
-		case len(r.Definition) > definition.DefaultLimits().FileBytes:
+		case len(r.Definition) > fileBound():
 			return refuse(ErrInvalid, "the definition file is larger than the limit")
 		}
 	case stations.OutcomeFailed:

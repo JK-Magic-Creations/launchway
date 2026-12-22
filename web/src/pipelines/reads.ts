@@ -49,14 +49,10 @@ export const refPattern = /^[A-Za-z0-9][A-Za-z0-9._/@+-]{0,255}$/;
 
 export type PipelineSource = {
   readonly pipeline: (signal: AbortSignal) => Promise<Pipeline>;
-  /** The runs of the pipeline, newest first; with all, also those a push started that the definition did not want or that a newer push
-   * replaced, which the list leaves out. */
-  readonly flights: (
-    cursor: string | undefined,
-    limit: number,
-    signal: AbortSignal,
-    all?: boolean,
-  ) => Promise<Paged<Flight>>;
+  /** The runs of the pipeline, newest first. */
+  readonly flights: (cursor: string | undefined, limit: number, signal: AbortSignal) => Promise<Paged<Flight>>;
+  /** The run with the number a person sees, whether or not the list of runs holds it. */
+  readonly numbered: (number: number, signal: AbortSignal) => Promise<Flight>;
   readonly flight: (id: string, signal: AbortSignal) => Promise<Flight>;
   /** The latest attempt of every step: the pages of the list are read in turn, up to a bound. */
   readonly steps: (flight: string, signal: AbortSignal) => Promise<{ items: readonly FlightStep[]; more: boolean }>;
@@ -81,12 +77,12 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
   const path = { organization, pipeline };
   return {
     pipeline: async (signal) => (await memberCall("pipelinesGetPipeline", { path }, signal)).data,
-    flights: async (cursor, limit, signal, all = false) => {
+    flights: async (cursor, limit, signal) => {
       const { data } = await memberCall(
         "pipelinesListFlights",
         {
           path,
-          query: { limit, ...(cursor === undefined ? {} : { cursor }), ...(all ? { include_skipped: true } : {}) },
+          query: { limit, ...(cursor === undefined ? {} : { cursor }) },
         },
         signal,
       );
@@ -94,6 +90,8 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
     },
     flight: async (id, signal) =>
       (await memberCall("pipelinesGetFlight", { path: { organization, flight: id } }, signal)).data,
+    numbered: async (number, signal) =>
+      (await memberCall("pipelinesGetFlightByNumber", { path: { ...path, number } }, signal)).data,
     steps: async (flight, signal) => {
       const all: FlightStep[] = [];
       let cursor: string | undefined;

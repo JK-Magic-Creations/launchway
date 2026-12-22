@@ -53,6 +53,12 @@ func newFlightServer(t *testing.T) *flightServer { return newFlightServerWith(t,
 // newFlightServerWith is newFlightServer with the module as given: one with a store of bytes of its own, say.
 func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	t.Helper()
+	return newFlightServerOn(t, mod, wall.Pool{}, func(tenancy.Scope) api.Authorizer { return flightRoles })
+}
+
+// newFlightServerOn is newFlightServerWith with the pool of connections and the Authorizer as given.
+func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, authorizer func(tenancy.Scope) api.Authorizer) *flightServer {
+	t.Helper()
 	set, err := module.Load(mod, gitStub{}, identityStub{})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +66,8 @@ func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, set.Participants(clock.NewFake(fixedNow))...)
 	man := pipelines.Module{}.Manifest()
-	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: set},
+	size.Participants, size.Settings = participants, set
+	cell, _ := wall.NewCellWith(t, size,
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
@@ -68,6 +75,8 @@ func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	pool, _ := fix.Provision(t)
 	deps := moduletest.Deps()
 	deps.Stations = fix.Units()
+	authz := authorizer(scope)
+	deps.Authorizer, deps.Organizations = authz, api.CellOrganizations(cell) // the module asks what the door would answer
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +87,7 @@ func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	}
 	srv, err := api.NewServer(t.Context(), api.Config{
 		Modules: started.API(), Units: wall.Checker(t, cell), Organizations: api.CellOrganizations(cell), Authenticator: callers{now: fixedNow},
-		Authorizer: flightRoles, Clock: clock.NewFake(fixedNow),
+		Authorizer: authz, Clock: clock.NewFake(fixedNow),
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)},
 		Recorder: rec, Crypt: keys, Ready: started.Ready(),
 	})
@@ -96,6 +105,12 @@ var keyCount int
 // send sends a request as the caller to the Organization's API, with a fresh Idempotency-Key on a POST, and reads the answer.
 func (s *flightServer) send(t *testing.T, token, method, path, body string) (answer, http.Header) {
 	t.Helper()
+	return s.sendWith(t, token, method, path, body)
+}
+
+// sendWith is send with more headers (name, value, name, value, ...): an If-Match, say.
+func (s *flightServer) sendWith(t *testing.T, token, method, path, body string, headers ...string) (answer, http.Header) {
+	t.Helper()
 	var rd io.Reader
 	if body != "" {
 		rd = strings.NewReader(body)
@@ -105,10 +120,13 @@ func (s *flightServer) send(t *testing.T, token, method, path, body string) (ans
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Set(headers[i], headers[i+1])
+	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if method == http.MethodPost {
+	if method == http.MethodPost && !strings.HasSuffix(path, "/pipelines/validate") { // a check takes no key
 		keyCount++
 		req.Header.Set("Idempotency-Key", fmt.Sprintf("flight-test-%d", keyCount))
 	}

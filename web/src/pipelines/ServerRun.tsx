@@ -5,7 +5,6 @@ import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
-import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
@@ -53,61 +52,8 @@ import {
   took,
 } from "./words.ts";
 
-/** How many pages of runs are read to find a run by its number when the address does not carry its id. */
-const findPages = 5;
-/** The runs of a page of that scan. */
-const findPage = 100;
-
-function notFound(): ApiError {
-  return new ApiError({
-    kind: "not_found",
-    status: 404,
-    code: "not_found",
-    detail: null,
-    requestId: null,
-    violations: [],
-    retryAfter: null,
-  });
-}
-
-/** scanFor reads the runs of a pipeline, newest first, until it has the one with this number; "older" is that it read as far as the scan
- * goes and the run may be further back, and nothing is that the number is not among the runs the list holds. all reads the list that
- * has the skipped and replaced runs too. */
-async function scanFor(
-  source: PipelineSource,
-  number: number,
-  signal: AbortSignal,
-  all: boolean,
-): Promise<Flight | "older" | null> {
-  let cursor: string | undefined;
-  for (let page = 0; page < findPages; page += 1) {
-    const { items, next } = await source.flights(cursor, findPage, signal, all);
-    const found = items.find((f) => f.number === number);
-    if (found !== undefined) {
-      return found;
-    }
-    if (next === undefined || items.some((f) => f.number < number)) {
-      return null;
-    }
-    cursor = next;
-  }
-  return "older";
-}
-
-/** findRun finds a run by its number: in the list of runs, which is the common case and the cheapest, and when the number is not there
- * (a push that the definition did not want, or one a newer push replaced, has a number and is left out of the list) in the list that
- * has those too. The server has no operation that reads a run by its number (one is coming, and this scan is then only what a link
- * without an id falls back to), so a link that has the id goes straight to the run. */
-async function findRun(source: PipelineSource, number: number, signal: AbortSignal): Promise<Flight | "older"> {
-  const found = (await scanFor(source, number, signal, false)) ?? (await scanFor(source, number, signal, true));
-  if (found === null) {
-    throw notFound();
-  }
-  return found;
-}
-
 /** hintedRun reads the run a link names by its id, or nothing when there is no such run (the link is only a shortcut: a stale or wrong
- * id falls back to the scan). */
+ * id falls back to the number). */
 async function hintedRun(source: PipelineSource, id: string | null, signal: AbortSignal): Promise<Flight | null> {
   if (id === null) {
     return null;
@@ -301,7 +247,13 @@ function Artifacts({
   );
 }
 
-type Held = { readonly flight: Flight; readonly steps: readonly FlightStep[]; readonly more: boolean };
+type Held = {
+  readonly flight: Flight;
+  readonly steps: readonly FlightStep[];
+  readonly more: boolean;
+  /** Whether the caller may start a run of the pipeline, as the pipeline's answer says. */
+  readonly mayRun: boolean;
+};
 
 type Row = FlightStep & { readonly name: string };
 
@@ -313,7 +265,7 @@ function useRun(source: PipelineSource, first: Held) {
   const round = useCallback(
     async (signal: AbortSignal): Promise<Next> => {
       const [f, s] = await Promise.all([source.flight(id, signal), source.steps(id, signal)]);
-      setHeld({ flight: f, steps: s.items, more: s.more });
+      setHeld((was) => ({ ...was, flight: f, steps: s.items, more: s.more }));
       return flightEnded(f.status) ? "stop" : stepsEvery;
     },
     [source, id],
@@ -446,7 +398,7 @@ function Body({
           />
         )}
       </Verdict>
-      <Again source={source} pipeline={pipeline} flight={flight} />
+      {held.mayRun ? <Again source={source} pipeline={pipeline} flight={flight} /> : null}
       {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
       <Notes held={held} trouble={trouble} />
       <Split ratio="2:1">
@@ -460,7 +412,7 @@ function Body({
   );
 }
 
-/** Again starts a new run at the ref of a run that ended, for a person whose role may change things. The ref may have moved since, and
+/** Again starts a new run at the ref of a run that ended, for a person the pipeline says may run it. The ref may have moved since, and
  * the button says what it does: a new run at the ref, not this one once more. */
 function Again({
   source,
@@ -472,8 +424,7 @@ function Again({
   readonly flight: Flight;
 }) {
   const action = useAction();
-  const may = useMayChange();
-  if (!may || !flightEnded(flight.status) || !refPattern.test(flight.ref)) {
+  if (!flightEnded(flight.status) || !refPattern.test(flight.ref)) {
     return null;
   }
   const start = () =>
@@ -507,18 +458,15 @@ function Loaded({
   readonly onRetry: () => void;
 }) {
   const load = useCallback(
-    async (signal: AbortSignal): Promise<Held | "older"> => {
+    async (signal: AbortSignal): Promise<Held> => {
       const [pipeline, hinted] = await Promise.all([source.pipeline(signal), hintedRun(source, hint, signal)]);
-      // A link's id is only a shortcut: it must be a run of this pipeline with this number, or the runs are searched for the number.
+      // A link's id is only a shortcut: it must be a run of this pipeline with this number, or the run is read by its number.
       const flight =
         hinted !== null && hinted.pipeline_id === pipeline.id && hinted.number === number
           ? hinted
-          : await findRun(source, number, signal);
-      if (flight === "older") {
-        return flight;
-      }
+          : await source.numbered(number, signal);
       const steps = await source.steps(flight.id, signal);
-      return { flight, steps: steps.items, more: steps.more };
+      return { flight, steps: steps.items, more: steps.more, mayRun: pipeline.can?.run === true };
     },
     [source, number, hint],
   );
@@ -530,9 +478,7 @@ function Loaded({
       crumbs={[{ label: "Pipelines", to: pipelinesAddress }, pipelineHere]}
       here={title}
       title={title}
-      {...(read.state === "done" && read.value !== "older"
-        ? { lead: `${startedBy(read.value.flight)}, at ${read.value.flight.ref}.` }
-        : {})}
+      {...(read.state === "done" ? { lead: `${startedBy(read.value.flight)}.` } : {})}
     >
       {read.state === "loading" ? <Loading what="the run" /> : null}
       {read.state === "failed" ? (
@@ -547,14 +493,7 @@ function Loaded({
           }
         />
       ) : null}
-      {read.state === "done" && read.value === "older" ? (
-        <EmptyState title="This run is older than the page can look back">
-          The page finds a run by its number in the newest {findPages * findPage} runs of the pipeline, and run {number}{" "}
-          is not among them. It may exist: open <Link to={pipelineAddress(name)}>the runs of {name}</Link> and press
-          &ldquo;Show older runs&rdquo; to look further back.
-        </EmptyState>
-      ) : null}
-      {read.state === "done" && read.value !== "older" ? (
+      {read.state === "done" ? (
         <Body key={read.value.flight.id} source={source} slug={slug} pipeline={name} first={read.value} />
       ) : null}
     </Page>
@@ -594,14 +533,9 @@ export function ServerRun() {
   const number = useParam("number");
   const given = useQuery().get("flight");
   const slug = useOrganizationSlug();
+  // The frame draws this page only for a signed-in person, whose session names the Organization.
   if (slug === null) {
-    return (
-      <Page title={`Run ${number}`}>
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to read its runs.
-        </EmptyState>
-      </Page>
-    );
+    return null;
   }
   if (!namePattern.test(name) || !numberPattern.test(number)) {
     return (

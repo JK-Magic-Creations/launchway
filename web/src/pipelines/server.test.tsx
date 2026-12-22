@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
 import { ErrorBoundary } from "../app/ErrorBoundary.tsx";
 import { LazyPipeline, LazyRun, LazySamplePipeline, LazySampleRun } from "../app/lazyPages.tsx";
@@ -72,6 +72,7 @@ const pipeline = (extra: object = {}) => ({
   definition_path: ".launchway/pipeline.yaml",
   settings: {},
   archived: false,
+  can: { run: true },
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-02T00:00:00Z",
   ...extra,
@@ -164,7 +165,6 @@ async function openPipeline(
   window.history.replaceState(null, "", address);
   const sent = fakeServer({ ...asMember, ...pipelineRoutes, ...routes });
   await memberSession.read();
-  rememberOrganization("acme");
   render(
     <Params value={{ pipeline: name }}>
       <ServerPipeline />
@@ -207,7 +207,6 @@ async function openRun(
   window.history.replaceState(null, "", address);
   const sent = fakeServer({ ...asMember, ...runRoutes(), ...routes });
   await memberSession.read();
-  rememberOrganization("acme");
   render(
     <Params value={params}>
       <ServerRun />
@@ -265,7 +264,6 @@ describe("the registration and the contract", () => {
       [`GET ${org}/pipelines/payments/flights?limit=10`]: { status: 200, body: { items: [flight(7)] } },
     });
     await memberSession.read();
-    rememberOrganization("acme");
     render(<PipelinesList />);
     const link = await screen.findByRole("link", { name: /payments/ });
     expect(link.getAttribute("href")).toBe("/pipelines/payments");
@@ -575,6 +573,16 @@ describe("starting a run", () => {
     [`POST ${org}/pipelines/payments/flights`]: { status: 201, body: flight(9, { status: "queued" }) },
   };
 
+  it("offers no start to who the server says may not run the pipeline", async () => {
+    await openPipeline("/pipelines/payments?ref=nowhere", {
+      [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ can: { run: false } }) },
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "payments" })).toBeTruthy();
+    await screen.findByRole("link", { name: /Run 7/ });
+    expect(screen.queryByRole("button", { name: /Start a run/ })).toBeNull();
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
   it("starts at the default branch and opens the run, and the button names the ref", async () => {
     const sent = await openPipeline("/pipelines/payments", started);
     fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
@@ -621,7 +629,6 @@ describe("starting a run", () => {
         : real(url, init),
     );
     await memberSession.read();
-    rememberOrganization("acme");
     render(
       <Params value={{ pipeline: "payments" }}>
         <ServerPipeline />
@@ -747,111 +754,49 @@ describe("the page of a run", () => {
   });
 
   describe("finding a run by its number", () => {
-    const plain = `GET ${org}/pipelines/payments/flights?limit=100`;
-    const all = `${plain}&include_skipped=true`;
-    const page = (n: number, route: string) => route.replace("?limit=100", `?limit=100&cursor=p${n}`);
-    const other = { ...flight(6), pipeline_id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81" };
-    // The steps and artifacts of run 6, which the scan finds.
-    const six = {
+    const numbered = `GET ${org}/pipelines/payments/flights/by-number`;
+    const open = (address: string, number: string, routes: Record<string, Reply | readonly Reply[]> = {}) =>
+      openRun(address, routes, { pipeline: "payments", number });
+    const sixth = {
+      [`${numbered}/6`]: { status: 200, body: flight(6, { status: "failed" }) },
       [`GET ${org}/flights/${flight(6).id}/steps?limit=200`]: { status: 200, body: { items: [] } },
       [`GET ${org}/flights/${flight(6).id}/artifacts?limit=50`]: { status: 200, body: { items: [] } },
     };
-    const open = (address: string, number: string, routes: Record<string, Reply | readonly Reply[]> = {}) =>
-      openRun(address, routes, { pipeline: "payments", number });
 
-    it("scans the list of runs when the address carries no id, and asks for no more than it needs", async () => {
+    it("reads the run by its number when the address carries no id, and no list of runs", async () => {
       const sent = await open("/pipelines/payments/runs/7", "7", {
-        [plain]: { status: 200, body: { items: [flight(8), flight(7)] } },
-      });
-      expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
-      expect(requests(sent, "/flights?limit=100")).toHaveLength(1);
-      expect(requests(sent, "include_skipped")).toHaveLength(0);
-    });
-
-    it("finds a run that a newer push replaced, which the list of runs leaves out, in the list that has those too", async () => {
-      const replaced = flight(7, { status: "canceled", cause: "superseded" });
-      const sent = await open("/pipelines/payments/runs/7", "7", {
-        [plain]: { status: 200, body: { items: [flight(8), flight(6)] } },
-        [all]: { status: 200, body: { items: [flight(8), replaced, flight(6)] } },
+        [`${numbered}/7`]: { status: 200, body: flight(7, { status: "canceled", cause: "superseded" }) },
       });
       expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
       expect(await screen.findByText(/It ended because:/)).toBeTruthy();
-      expect(requests(sent, "include_skipped=true")).toHaveLength(1);
+      expect(requests(sent, "/flights/by-number/7")).toHaveLength(1);
+      expect(requests(sent, "/flights?limit=")).toHaveLength(0);
     });
 
-    it("reads the next page of the scan until it passes the number", async () => {
-      const sent = await open("/pipelines/payments/runs/7", "7", {
-        [plain]: { status: 200, body: { items: [flight(9), flight(8)], next_cursor: "p2" } },
-        [page(2, plain)]: { status: 200, body: { items: [flight(7), flight(6)] } },
-      });
-      expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
-      expect(requests(sent, "cursor=p2")).toHaveLength(1);
-    });
-
-    it("falls back to the scan when the id in the address is a run that is not there", async () => {
+    it("reads by the number when the id in the address is a run that is not there", async () => {
       const sent = await open(`/pipelines/payments/runs/7?flight=${fid}`, "7", {
         [`GET ${org}/flights/${fid}`]: problem(404, "not_found"),
-        [plain]: { status: 200, body: { items: [flight(7)] } },
+        [`${numbered}/7`]: { status: 200, body: flight(7) },
       });
       expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
-      expect(requests(sent, "/flights?limit=100")).toHaveLength(1);
+      expect(requests(sent, "/flights/by-number/7")).toHaveLength(1);
     });
 
-    it("falls back to the scan when the id in the address is another run's, or another pipeline's", async () => {
-      await open(`/pipelines/payments/runs/6?flight=${fid}`, "6", {
-        ...six,
-        [plain]: { status: 200, body: { items: [flight(7), flight(6, { status: "failed" })] } },
-      });
+    it("reads by the number when the id in the address is another run's, or another pipeline's", async () => {
+      await open(`/pipelines/payments/runs/6?flight=${fid}`, "6", sixth);
       expect(await screen.findByText("Failed. Started by a person.")).toBeTruthy();
       cleanup();
+      const other = { ...flight(6), pipeline_id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81" };
       await open(`/pipelines/payments/runs/6?flight=${fid}`, "6", {
-        ...six,
+        ...sixth,
         [`GET ${org}/flights/${fid}`]: { status: 200, body: other },
-        [plain]: { status: 200, body: { items: [flight(6, { status: "failed" })] } },
       });
       expect(await screen.findByText("Failed. Started by a person.")).toBeTruthy();
     });
 
-    it("says a run is not found when neither list has the number", async () => {
-      const sent = await open("/pipelines/payments/runs/3", "3", {
-        [plain]: { status: 200, body: { items: [flight(8), flight(7)] } },
-        [all]: { status: 200, body: { items: [flight(8), flight(7)] } },
-      });
+    it("says a run is not found when the pipeline has none with the number", async () => {
+      await open("/pipelines/payments/runs/3", "3", { [`${numbered}/3`]: problem(404, "not_found") });
       expect(await screen.findByRole("heading", { name: "This run was not found" })).toBeTruthy();
-      expect(requests(sent, "include_skipped=true")).toHaveLength(1);
-    });
-
-    it("says a run older than the scan reaches may exist, and links to the runs, never 'not found'", async () => {
-      const pages: Record<string, Reply> = {
-        [plain]: { status: 200, body: { items: [flight(900)], next_cursor: "p2" } },
-      };
-      for (let n = 2; n <= 5; n += 1) {
-        pages[page(n, plain)] = { status: 200, body: { items: [flight(900 - n)], next_cursor: `p${n + 1}` } };
-      }
-      const sent = await open("/pipelines/payments/runs/7", "7", pages);
-      expect(await screen.findByText("This run is older than the page can look back")).toBeTruthy();
-      expect(screen.queryByRole("heading", { name: "This run was not found" })).toBeNull();
-      expect(screen.getByText(/run 7 is not among them/)).toBeTruthy();
-      expect(screen.getByRole("link", { name: "the runs of payments" }).getAttribute("href")).toBe(
-        "/pipelines/payments",
-      );
-      expect(requests(sent, "/flights?limit=100")).toHaveLength(5);
-      expect(requests(sent, "cursor=p6")).toHaveLength(0);
-    });
-
-    it("says a run older than the scan reaches also in the list that has the skipped runs", async () => {
-      const pages: Record<string, Reply> = {
-        [plain]: { status: 200, body: { items: [flight(900)] } },
-        [all]: { status: 200, body: { items: [flight(900)], next_cursor: "p2" } },
-      };
-      for (let n = 2; n <= 5; n += 1) {
-        pages[page(n, all)] = {
-          status: 200,
-          body: { items: [flight(900 - n)], next_cursor: `p${n + 1}` },
-        };
-      }
-      await open("/pipelines/payments/runs/7", "7", pages);
-      expect(await screen.findByText("This run is older than the page can look back")).toBeTruthy();
     });
   });
 
@@ -966,11 +911,11 @@ describe("the page of a run", () => {
 
   it("does not use a flight id in the address that is not an id", async () => {
     const sent = await openRun("/pipelines/payments/runs/7?flight=..%2F..%2Fx", {
-      [`GET ${org}/pipelines/payments/flights?limit=100`]: { status: 200, body: { items: [flight(7)] } },
+      [`GET ${org}/pipelines/payments/flights/by-number/7`]: { status: 200, body: flight(7) },
     });
     expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
     expect(sent.some((s) => s.route.includes("flights/.."))).toBe(false);
-    expect(requests(sent, "/flights?limit=100")).toHaveLength(1);
+    expect(requests(sent, "/flights/by-number/7")).toHaveLength(1);
   });
 });
 
@@ -1207,7 +1152,6 @@ describe("the pages as they are loaded", () => {
     window.history.replaceState(null, "", "/pipelines/payments");
     fakeServer({ ...asMember, ...pipelineRoutes, ...runRoutes() });
     await memberSession.read();
-    rememberOrganization("acme");
     render(
       <Params value={{ pipeline: "payments", number: "7" }}>
         <LazyPipeline />
@@ -1227,7 +1171,6 @@ describe("the pages as they are loaded", () => {
   it("opens the sample pages when first wanted, which have nothing to show when sample data is off", async () => {
     fakeServer({ ...asMember });
     await memberSession.read();
-    rememberOrganization("acme");
     render(
       <Params value={{ pipeline: "payments", number: "7" }}>
         <LazySamplePipeline />
@@ -1241,20 +1184,6 @@ describe("the pages as they are loaded", () => {
       </Params>,
     );
     expect(await screen.findByRole("heading", { name: /Run not found|Pipeline not found/ })).toBeTruthy();
-  });
-
-  it("asks for the Organization first when none is named", async () => {
-    window.history.replaceState(null, "", "/pipelines/payments");
-    fakeServer({ ...asMember });
-    await memberSession.read();
-    rememberOrganization(null);
-    render(
-      <Params value={{ pipeline: "payments", number: "7" }}>
-        <ServerPipeline />
-        <ServerRun />
-      </Params>,
-    );
-    expect(await screen.findAllByText("Name your Organization first")).toHaveLength(2);
   });
 });
 
