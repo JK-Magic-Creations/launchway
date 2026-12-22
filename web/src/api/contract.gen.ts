@@ -1593,6 +1593,8 @@ export interface Schemas {
     readonly id: string;
     /** The address that names the provider, exactly as it shows it. */
     readonly issuer: string;
+    /** The address to register with this provider as the redirect address, exactly. Each connection has its own. */
+    readonly return_address: string;
     /** Whether members may sign in through it. */
     readonly state: "off" | "on";
   };
@@ -1611,8 +1613,6 @@ export interface Schemas {
   readonly IdentityConnectionList: {
     /** The connections, oldest first. */
     readonly connections: readonly Schemas["IdentityConnection"][];
-    /** The address to register with every provider as the redirect address, exactly. */
-    readonly return_address: string;
   };
   /** The client id and secret of a provider. */
   readonly IdentityCredentials: {
@@ -2053,7 +2053,7 @@ export interface Schemas {
   };
   /** The caller, as the member of an Organization. */
   readonly MemberMe: {
-    /** When a passkey last proved who the member is in this session. */
+    /** When the member last proved who they are in this session. */
     readonly authenticated_at: string;
     /** The member. */
     readonly member: string;
@@ -2066,6 +2066,8 @@ export interface Schemas {
     };
     /** How many passkeys the person holds. With one, losing it locks the person out: a client asks for a second before it calls the setup finished. */
     readonly passkeys: number;
+    /** How they did: with a passkey, or through an identity provider, which is not enough to change passkeys, keys and linked accounts. */
+    readonly proved_by: "passkey" | "provider";
     /** The member's role. */
     readonly role: "owner" | "viewer";
     /** The session the request came with. */
@@ -2474,6 +2476,8 @@ export interface Schemas {
   readonly ProviderReturn: {
     /** The code, when the provider gave one. */
     readonly code?: string;
+    /** The connection the page it came back to names. */
+    readonly connection: string;
     /** The error parameter, when the provider sent one: it is only known to be there. */
     readonly error?: string;
     /** The iss parameter, when the provider sent one. */
@@ -3367,6 +3371,8 @@ export interface Schemas {
   readonly TokenInfo: {
     /** What the token is called. */
     readonly name: string;
+    /** The identity provider's connection it was made on the word of and ends with; left out for one made after a passkey. */
+    readonly connection?: string;
     /** When it was made. */
     readonly created_at: string;
     /** When it stops working. */
@@ -3376,7 +3382,7 @@ export interface Schemas {
     /** When a request last used it, to the hour; left out if none has. */
     readonly last_used_at?: string;
     /** Why it ended early; left out if it did not. */
-    readonly revoke_reason?: "revoked" | "holder_disabled" | "replaced" | "role_changed";
+    readonly revoke_reason?: "revoked" | "holder_disabled" | "replaced" | "role_changed" | "connection_ended";
     /** When it was revoked; left out if it was not. */
     readonly revoked_at?: string;
     /** The most the token may do. */

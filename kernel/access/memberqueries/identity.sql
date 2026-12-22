@@ -29,7 +29,7 @@ UPDATE kernel.identity_connections SET state = @state, checked_at = coalesce(sql
 UPDATE kernel.identity_connections SET client_name = @client_name, client_secret_sealed = @client_secret_sealed WHERE org_id = @org_id AND id = @id;
 
 -- name: DeleteIdentityConnection :execrows
--- Removes a connection, once its links and ceremonies are gone.
+-- Removes a connection, once its links are gone. Its trips go with it.
 DELETE FROM kernel.identity_connections WHERE org_id = @org_id AND id = @id;
 
 -- name: InsertExternalIdentity :exec
@@ -49,6 +49,11 @@ JOIN kernel.identity_connections c ON c.org_id = e.org_id AND c.id = e.connectio
 WHERE e.org_id = @org_id AND e.member_id = @member_id
 ORDER BY e.linked_at, e.id
 LIMIT 100;
+
+-- name: ShareMemberIdentity :one
+-- The link of a member at a connection, held against its removal until the end of the transaction: a token made beside an unlinking is
+-- either refused or seen and ended.
+SELECT id, linked_at FROM kernel.external_identities WHERE org_id = @org_id AND connection_id = @connection_id AND member_id = @member_id FOR SHARE;
 
 -- name: DeleteMemberIdentity :one
 -- Removes an account of the member; another member's is not found.
@@ -84,6 +89,6 @@ SELECT id, kind, connection_id, binding_sealed, exchange_sealed, session_id, inv
 UPDATE kernel.identity_ceremonies SET used_at = @now::timestamptz WHERE org_id = @org_id AND id = @id AND used_at IS NULL;
 
 -- name: SweepIdentityCeremonies :execrows
--- Removes trips that ended before a time: at most row_limit. Each start does it, so what an Organization leaves is small.
+-- Removes trips that ended before a time: at most row_limit, skipping one another transaction holds. A trip that is swept is long refused.
 DELETE FROM kernel.identity_ceremonies
-WHERE (org_id, id) IN (SELECT c.org_id, c.id FROM kernel.identity_ceremonies c WHERE c.org_id = @org_id AND c.expires_at < @before ORDER BY c.expires_at LIMIT @row_limit);
+WHERE (org_id, id) IN (SELECT c.org_id, c.id FROM kernel.identity_ceremonies c WHERE c.org_id = @org_id AND c.expires_at < @before ORDER BY c.expires_at LIMIT @row_limit FOR UPDATE SKIP LOCKED);

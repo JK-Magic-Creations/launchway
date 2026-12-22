@@ -9,7 +9,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/netip"
 	"time"
 
 	"github.com/google/uuid"
@@ -127,17 +126,22 @@ type Config struct {
 	Objects *stations.Objects
 	Waiters *stations.Waiters
 	// Jobs, when set, starts the Organization's schedule of the sweep of the claims a server remembers (SweepKind) when its first
-	// Station joins: the job queue implements it (jobs.Queue). Without it the claims of a Station are removed by its next claim only.
+	// Station joins, and of the sweep of the trips to its identity providers (SweepTripsKind) with its first connection: the job queue
+	// implements it (jobs.Queue). Without it the claims of a Station are removed by its next claim only.
 	Jobs SweepSubscriber
 	// NoticeKinds are the kinds of the entries queued for an Organization's ledger that this part delivers (Notify): its own,
 	// which it adds itself, and those of the operators' part on Organizations.
 	NoticeKinds []entry.Spec
 	// PrivateProviders are the hosts inside the installation's network on which its operator allows an OpenID Connect provider, each with
-	// the addresses it may have. Without it every provider is on a public address.
-	PrivateProviders map[string][]netip.Prefix
+	// its port, the addresses it may have and, when not all may, the Organizations that may use it. Without it every provider is on a
+	// public address.
+	PrivateProviders []PrivateProvider
 	// ProviderOptions are more options of the HTTP clients that reach the providers: a test's certificate authority.
 	ProviderOptions []httpclient.Option
 }
+
+// PrivateProvider is a host inside the installation's network that an OpenID Connect provider may be on.
+type PrivateProvider = idprovider.Host
 
 // Recorder writes an entry in an Organization's ledger, in its transaction (the records part).
 type Recorder interface {
@@ -287,7 +291,7 @@ func New(cfg Config) (*Service, error) {
 	if err != nil {
 		return nil, errors.Join(ErrConfig, err)
 	}
-	providers, err := idprovider.New(idprovider.Config{Clock: cfg.Clock, Private: cfg.PrivateProviders, Options: cfg.ProviderOptions})
+	providers, err := idprovider.New(idprovider.Config{Clock: cfg.Clock, Log: cfg.Logger, Private: cfg.PrivateProviders, Options: cfg.ProviderOptions})
 	if err != nil {
 		return nil, errors.Join(ErrConfig, err)
 	}

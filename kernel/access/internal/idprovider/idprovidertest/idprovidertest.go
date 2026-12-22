@@ -47,6 +47,9 @@ const (
 	NoAuthTime            Fault = "no-auth-time"
 	OldAuthTime           Fault = "old-auth-time"
 	FutureAuthTime        Fault = "future-auth-time"
+	NoIssueTime           Fault = "no-issue-time"
+	OldIssueTime          Fault = "old-issue-time"
+	FutureIssueTime       Fault = "future-issue-time"
 	NoIDToken             Fault = "no-id-token"
 	WrongAnswerIssuer     Fault = "wrong-answer-issuer"
 	NoAnswerIssuer        Fault = "no-answer-issuer"
@@ -391,6 +394,12 @@ func (p *Provider) claims(fault Fault, g grant) map[string]any {
 		c["sub"] = ""
 	case LongSubject:
 		c["sub"] = strings.Repeat("s", 256)
+	case NoIssueTime:
+		delete(c, "iat")
+	case OldIssueTime:
+		c["iat"] = now.Add(-time.Hour).Unix()
+	case FutureIssueTime:
+		c["iat"] = now.Add(2 * time.Minute).Unix()
 	case NoAuthTime:
 		delete(c, "auth_time")
 	case OldAuthTime:

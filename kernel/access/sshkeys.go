@@ -138,6 +138,9 @@ func (s *Service) MemberSSHKeys(ctx context.Context, m Member) ([]SSHKeyInfo, er
 // is registered, by anyone, is ErrSSHKeyRegistered. Additions by one person run one after the other, so the bound on their number
 // holds.
 func (s *Service) AddMemberSSHKey(ctx context.Context, m Member, name, text string) (SSHKeyInfo, error) {
+	if err := m.provedByPasskey(); err != nil {
+		return SSHKeyInfo{}, err
+	}
 	key, comment, err := ParseSSHKey(text)
 	if err != nil {
 		return SSHKeyInfo{}, err
@@ -196,6 +199,9 @@ func (s *Service) AddMemberSSHKey(ctx context.Context, m Member, name, text stri
 
 // RemoveMemberSSHKey removes a key of the caller's person. A key of another person is ErrNotFound.
 func (s *Service) RemoveMemberSSHKey(ctx context.Context, m Member, key uuid.UUID) error {
+	if err := m.provedByPasskey(); err != nil {
+		return err
+	}
 	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := accessdb.New(tx)
 		fingerprint, err := q.DeleteSSHKey(ctx, accessdb.DeleteSSHKeyParams{ID: key, PersonID: m.Person})

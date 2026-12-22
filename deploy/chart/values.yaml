@@ -102,8 +102,8 @@ server:
   # The networks (CIDR) whose X-Forwarded-For header is believed: the proxy or gateway in front. None believes none.
   trustedProxies: []
   # The hosts inside your network that an Organization's OpenID Connect provider may be on, each with the network its address is in and
-  # its port: {host: id.example.internal, cidr: 192.0.2.7/32, port: 443}. The server refuses any other inside address, and the traffic
-  # rules let it reach these. Not needed for a provider on a public address: see networkPolicy.egress.identityProviders.
+  # its port: {host: id.example.internal, cidr: 192.0.2.7/32, port: 443}. Every Organization may connect it, unless organizations lists
+  # the ids of those that may. The server refuses any other inside address, and the traffic rules let it reach these. Not needed for a provider on a public address: see networkPolicy.egress.identityProviders.
   identityProviders: []
   # The cell's settings of modules, module.name: value (a change takes a rollout). They are in the pod's arguments, which anyone who can
   # read the pod can read: never a password, a key or a token here. Those go in a Secret you made, by reference (secrets).
@@ -247,8 +247,8 @@ networkPolicy:
     database: []
     objectStore: []
     # The OpenID Connect providers of the Organizations, on port 443, besides those of server.identityProviders. None: the server reaches
-    # no other. For any provider on a public address: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]}. A provider
-    # that runs in this cluster is named by its namespace, and also in server.identityProviders with the address the server sees.
+    # no other. For any provider on a public address: {cidr: 0.0.0.0/0, except: [10.0.0.0/8, 100.64.0.0/10,
+    # 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16]}. A provider that runs in this cluster is named by its namespace, and also in server.identityProviders with the address the server sees.
     identityProviders: []
 
 # The Station, a chart of its own (charts/station): see its values for every setting. Everything under this key is its values.

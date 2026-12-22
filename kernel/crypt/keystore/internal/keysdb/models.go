@@ -1783,6 +1783,8 @@ type KernelPersonSession struct {
 	EndReason pgtype.Text
 	// class=operational; note=the provider connection the session came through, unset for a session a passkey started
 	ConnectionID pgtype.UUID
+	// class=operational; note=how the person last proved who they are: passkey, or provider for the word of the connection the session came through
+	ProvedBy pgtype.Text
 }
 
 // class=operational; about=the SSH public keys of the people, by which a person reaches Git over SSH
@@ -3709,6 +3711,8 @@ type KernelToken struct {
 	CreatedByKind string
 	// class=operational; note=the member who made the token, and none for a token the host made
 	CreatedBy pgtype.UUID
+	// class=operational; note=the provider connection a member had proved who they are through when they made the token, unset for one made after a passkey
+	ConnectionID pgtype.UUID
 }
 
 // class=operational; about=the API tokens and holders whose tokens ended, read by every server of the cell to drop them from memory

@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
 	"runtime"
 	"strings"
 	"sync"
@@ -135,7 +134,7 @@ type world struct {
 	orgGone atomic.Pointer[error]
 	// idp is the OpenID Connect provider of a test that signs in through one, and idpHosts the hosts its servers allow inside.
 	idp      *idprovidertest.Provider
-	idpHosts map[string][]netip.Prefix
+	idpHosts []access.PrivateProvider
 }
 
 func (w *world) organizationByID(ctx context.Context, id uuid.UUID) (tenancy.Organization, error) {

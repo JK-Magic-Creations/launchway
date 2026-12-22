@@ -144,7 +144,11 @@ imagePullSecrets:
 {{- end }}
 {{- with $v.server.identityProviders }}
 {{- $hosts := list }}
-{{- range . }}{{ $hosts = append $hosts (printf "%s=%s" .host .cidr) }}{{ end }}
+{{- range . }}
+{{- $host := printf "%s:%d=%s" .host (int (default 443 .port)) .cidr }}
+{{- with .organizations }}{{ $host = printf "%s@%s" $host (join "+" .) }}{{ end }}
+{{- $hosts = append $hosts $host }}
+{{- end }}
 - {{ printf "-identity-provider-networks=%s" (join "," $hosts) | quote }}
 {{- end }}
 {{- range $key, $value := $v.server.settings }}

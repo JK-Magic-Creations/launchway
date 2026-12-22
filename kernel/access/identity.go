@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -29,6 +30,7 @@ const (
 	KindConnectionGone     entry.Kind = "access.identity_connection.removed"
 	KindIdentityLinked     entry.Kind = "access.member.identity_linked"
 	KindIdentityUnlinked   entry.Kind = "access.member.identity_unlinked"
+	KindTripsSwept         entry.Kind = "access.identity_trips.swept"
 	KindIdentitySignedIn   entry.Kind = "access.member.identity_signed_in"
 )
 
@@ -72,6 +74,7 @@ type IdentityConnection struct {
 	Name      string
 	Issuer    string
 	ClientID  string
+	Return    string
 	On        bool
 	CreatedAt time.Time
 	CheckedAt *time.Time
@@ -80,21 +83,22 @@ type IdentityConnection struct {
 // NewIdentityConnection is a provider to connect.
 type NewIdentityConnection struct{ Name, Issuer, ClientID, ClientSecret string }
 
-// ReturnAddress is the address the providers of the Organization send browsers back to, which each must be told exactly. It names the
-// Organization: a provider that one Organization connected can then never be made to answer in the place of another's.
-func (s *Service) ReturnAddress(org uuid.UUID) string {
-	return s.rp.Origin + "/sign-in/return/" + org.String()
+// returnAddress is the address the provider of a connection sends browsers back to, which it must be told exactly. It names the
+// Organization and the connection: a provider can then never be made to answer in the place of another, of another Organization or of
+// the same one.
+func (s *Service) returnAddress(org, connection uuid.UUID) string {
+	return s.rp.Origin + "/sign-in/return/" + org.String() + "/" + connection.String()
 }
 
 // ListIdentityConnections lists the providers of the Organization, oldest first.
-func ListIdentityConnections(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]IdentityConnection, error) {
+func (s *Service) ListIdentityConnections(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]IdentityConnection, error) {
 	rows, err := memberdb.New(tx).ListIdentityConnections(ctx, org)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]IdentityConnection, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, IdentityConnection{ID: r.ID, Name: r.Name, Issuer: r.Issuer, ClientID: r.ClientName, On: r.State == connectionOn, CreatedAt: r.CreatedAt, CheckedAt: r.CheckedAt})
+		out = append(out, IdentityConnection{ID: r.ID, Name: r.Name, Issuer: r.Issuer, ClientID: r.ClientName, Return: s.returnAddress(org, r.ID), On: r.State == connectionOn, CreatedAt: r.CreatedAt, CheckedAt: r.CheckedAt})
 	}
 	return out, nil
 }
@@ -136,7 +140,7 @@ func (s *Service) AddIdentityConnection(ctx context.Context, tx tenancy.Tx, scop
 	if _, err = q.LockOwners(ctx, org); err != nil {
 		return IdentityConnection{}, err
 	}
-	have, err := ListIdentityConnections(ctx, tx, org)
+	have, err := s.ListIdentityConnections(ctx, tx, org)
 	if err != nil {
 		return IdentityConnection{}, err
 	}
@@ -150,9 +154,14 @@ func (s *Service) AddIdentityConnection(ctx context.Context, tx tenancy.Tx, scop
 	if err != nil {
 		return IdentityConnection{}, err
 	}
-	out := IdentityConnection{ID: id, Name: in.Name, Issuer: in.Issuer, ClientID: in.ClientID, CreatedAt: s.clock.Now().UTC()}
+	out := IdentityConnection{ID: id, Name: in.Name, Issuer: in.Issuer, ClientID: in.ClientID, Return: s.returnAddress(org, id), CreatedAt: s.clock.Now().UTC()}
 	if err = q.InsertIdentityConnection(ctx, memberdb.InsertIdentityConnectionParams{OrgID: org, ID: id, Name: in.Name, Issuer: in.Issuer, ClientName: in.ClientID, ClientSecretSealed: sealed, CreatedBy: who, CreatedAt: out.CreatedAt}); err != nil {
 		return IdentityConnection{}, err
+	}
+	if s.jobs != nil {
+		if err = s.jobs.Subscribe(ctx, tx, scope, SweepTripsKind); err != nil {
+			return IdentityConnection{}, err
+		}
 	}
 	return out, s.rec.Record(ctx, tx, scope, connectionEntry(KindConnectionMade, id, map[string]any{"issuer": in.Issuer}))
 }
@@ -192,7 +201,7 @@ func connectionProblem(err error) error {
 
 // lockConnection locks a connection for a change, after the Owners: every change that may take a way in away takes the Owners' lock
 // first, so two at once see each other.
-func lockConnection(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) ([]uuid.UUID, IdentityConnection, error) {
+func (s *Service) lockConnection(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) ([]uuid.UUID, IdentityConnection, error) {
 	q := memberdb.New(tx)
 	owners, err := q.LockOwners(ctx, org)
 	if err != nil {
@@ -202,19 +211,19 @@ func lockConnection(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) ([]uu
 	if tenancy.IsNoRows(err) {
 		return nil, IdentityConnection{}, ErrNotFound
 	}
-	return owners, IdentityConnection{ID: row.ID, Name: row.Name, Issuer: row.Issuer, ClientID: row.ClientName, On: row.State == connectionOn, CreatedAt: row.CreatedAt, CheckedAt: row.CheckedAt}, err
+	return owners, IdentityConnection{ID: row.ID, Name: row.Name, Issuer: row.Issuer, ClientID: row.ClientName, Return: s.returnAddress(org, row.ID), On: row.State == connectionOn, CreatedAt: row.CreatedAt, CheckedAt: row.CheckedAt}, err
 }
 
 // TurnOnIdentityConnection asks the provider for its document and keys, in no transaction, and turns the connection on if they are as
 // they must be; otherwise it is a *ConnectionError that says what is wrong.
 func (s *Service) TurnOnIdentityConnection(ctx context.Context, org uuid.UUID, c IdentityConnection) (IdentityConnection, error) {
-	if err := s.providers.Check(ctx, c.Issuer); err != nil {
+	if err := s.providers.Check(ctx, idprovider.Party{Organization: org, Connection: c.ID, Issuer: c.Issuer}); err != nil {
 		return IdentityConnection{}, connectionProblem(err)
 	}
 	var out IdentityConnection
 	err := s.inOrg(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		var err error
-		if _, out, err = lockConnection(ctx, tx, org, c.ID); err != nil {
+		if _, out, err = s.lockConnection(ctx, tx, org, c.ID); err != nil {
 			return ctx, nil, err
 		}
 		now := s.clock.Now().UTC()
@@ -225,46 +234,52 @@ func (s *Service) TurnOnIdentityConnection(ctx context.Context, org uuid.UUID, c
 	return out, err
 }
 
-// TurnOffIdentityConnection turns a connection off: nobody signs in through it, and every session that came through it ends, on every
-// server within two seconds. It is refused (ErrLastWayIn) when no Owner would have another way in. The links stay, for when it is
+// TurnOffIdentityConnection turns a connection off: nobody signs in through it, and every session that came through it and every token
+// made on its word ends, on every server within two seconds. It is refused (ErrLastWayIn) when no Owner would have another way in. The links stay, for when it is
 // turned on again.
 func (s *Service) TurnOffIdentityConnection(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) error {
 	org := scope.Organization().ID()
-	owners, c, err := lockConnection(ctx, tx, org, id)
+	owners, c, err := s.lockConnection(ctx, tx, org, id)
 	if err != nil || !c.On {
 		return err
 	}
-	ended, err := s.closeConnection(ctx, tx, org, id, owners)
+	facts, err := s.closeConnection(ctx, tx, org, id, owners)
 	if err != nil {
 		return err
 	}
-	return s.rec.Record(ctx, tx, scope, connectionEntry(KindConnectionOff, id, map[string]any{"sessions_ended": ended}))
+	return s.rec.Record(ctx, tx, scope, connectionEntry(KindConnectionOff, id, facts))
 }
 
-// closeConnection turns a connection off and ends its sessions, unless the Owners would have no way in without it.
-func (s *Service) closeConnection(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID, owners []uuid.UUID) (int64, error) {
+// closeConnection turns a connection off and ends its sessions and tokens, unless the Owners would have no way in without it, and says
+// how many it ended as the facts of the entry.
+func (s *Service) closeConnection(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID, owners []uuid.UUID) (map[string]any, error) {
 	if err := memberdb.New(tx).SetIdentityConnectionState(ctx, memberdb.SetIdentityConnectionStateParams{OrgID: org, ID: id, State: connectionOff}); err != nil {
-		return 0, err
+		return nil, err
 	}
 	if err := haveWayIn(ctx, tx, org, owners); err != nil {
-		return 0, err
+		return nil, err
 	}
-	ended, err := accessdb.New(tx).EndConnectionSessions(ctx, accessdb.EndConnectionSessionsParams{OrganizationID: org, ConnectionID: id, Now: s.clock.Now()})
+	now := s.clock.Now()
+	sessions, err := accessdb.New(tx).EndConnectionSessions(ctx, accessdb.EndConnectionSessionsParams{OrganizationID: org, ConnectionID: id, Now: now})
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	// The row of the Organization drops every session bound to it from the memory of each server; those that live on are read again.
-	return ended, writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedOrganization, OrganizationID: &org})
+	tokens, err := tokendb.New(tx).EndConnectionAuths(ctx, tokendb.EndConnectionAuthsParams{OrgID: org, ConnectionID: id, Now: now})
+	if err != nil {
+		return nil, err
+	}
+	// The row of the Organization drops every session and token bound to it from the memory of each server; those that live on are read again.
+	return map[string]any{"sessions_ended": sessions, "tokens_ended": tokens}, writeFeed(ctx, tx, accessdb.InsertPersonFeedRowParams{Kind: feedOrganization, OrganizationID: &org})
 }
 
 // RemoveIdentityConnection turns a connection off and removes it with every link made through it.
 func (s *Service) RemoveIdentityConnection(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID) error {
 	org := scope.Organization().ID()
-	owners, _, err := lockConnection(ctx, tx, org, id)
+	owners, _, err := s.lockConnection(ctx, tx, org, id)
 	if err != nil {
 		return err
 	}
-	ended, err := s.closeConnection(ctx, tx, org, id, owners)
+	facts, err := s.closeConnection(ctx, tx, org, id, owners)
 	if err != nil {
 		return err
 	}
@@ -276,7 +291,51 @@ func (s *Service) RemoveIdentityConnection(ctx context.Context, tx tenancy.Tx, s
 	if _, err = q.DeleteIdentityConnection(ctx, memberdb.DeleteIdentityConnectionParams{OrgID: org, ID: id}); err != nil {
 		return err
 	}
-	return s.rec.Record(ctx, tx, scope, connectionEntry(KindConnectionGone, id, map[string]any{"sessions_ended": ended, "links_removed": links}))
+	facts["links_removed"] = links
+	return s.rec.Record(ctx, tx, scope, connectionEntry(KindConnectionGone, id, facts))
+}
+
+// holdLink holds the connection and the member's link to it until the end of the transaction, for a token made on its word: a removal of
+// either that comes beside it waits and then ends the token. One that is off or gone is refused. The zero connection is a passkey's
+// proof, which holds nothing.
+func holdLink(ctx context.Context, tx tenancy.Tx, org, connection, member uuid.UUID) error {
+	if connection == uuid.Nil {
+		return nil
+	}
+	if err := holdConnection(ctx, tx, org, connection); err != nil {
+		return err
+	}
+	_, err := memberdb.New(tx).ShareMemberIdentity(ctx, memberdb.ShareMemberIdentityParams{OrgID: org, ConnectionID: connection, MemberID: member})
+	if tenancy.IsNoRows(err) {
+		return errRefused
+	}
+	return err
+}
+
+// holdConnection holds a connection that is on until the end of the transaction, and refuses one that is not.
+func holdConnection(ctx context.Context, tx tenancy.Tx, org, connection uuid.UUID) error {
+	row, err := memberdb.New(tx).ShareIdentityConnection(ctx, memberdb.ShareIdentityConnectionParams{OrgID: org, ID: connection})
+	if tenancy.IsNoRows(err) || err == nil && row.State != connectionOn {
+		return errRefused
+	}
+	return err
+}
+
+// endLinkTokens ends every token the member made on the word of the connection, whoever holds it, and returns the entries to record.
+func (s *Service) endLinkTokens(ctx context.Context, tx tenancy.Tx, org, connection, member uuid.UUID) ([]entry.Entry, error) {
+	rows, err := tokendb.New(tx).EndMakerConnectionAuths(ctx, tokendb.EndMakerConnectionAuthsParams{OrgID: org, ConnectionID: connection, CreatedBy: member, Now: s.clock.Now()})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]entry.Entry, 0, len(rows))
+	for _, r := range rows {
+		if err = writeTokenFeed(ctx, tx, accessdb.InsertAuthFeedRowParams{Kind: feedTokenEnded, OrganizationID: org, TokenID: &r.ID}); err != nil {
+			return nil, err
+		}
+		s.cache.markTokenEnded(r.ID)
+		out = append(out, revokedEntry(r.ID, TokenHolder{Kind: r.HolderKind, ID: r.HolderID}, RevokedConnection))
+	}
+	return out, nil
 }
 
 // haveWayIn refuses (ErrLastWayIn) when none of the members can sign in as the transaction stands: with a passkey, or through a
@@ -323,7 +382,7 @@ func (s *Service) MemberIdentities(ctx context.Context, m Member) ([]LinkedIdent
 }
 
 // UnlinkIdentity removes an account of the caller and ends the caller's sessions that came through it, which may include the one the
-// call came with. It is refused (ErrLastWayIn) when the caller would have no other way in.
+// call came with, and the tokens the caller made on its word. It is refused (ErrLastWayIn) when the caller would have no other way in.
 func (s *Service) UnlinkIdentity(ctx context.Context, m Member, id uuid.UUID) error {
 	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := memberdb.New(tx)
@@ -355,52 +414,66 @@ func (s *Service) UnlinkIdentity(ctx context.Context, m Member, id uuid.UUID) er
 			s.cache.dropSession(session)
 			entries = append(entries, entry.Entry{Kind: KindMemberSessionEnded, Target: memberRef(m.Member), Facts: map[string]any{"session": session, "reason": endRevoked}})
 		}
-		return ctx, entries, nil
+		tokens, err := s.endLinkTokens(ctx, tx, m.Org, connection, m.Member)
+		return ctx, append(entries, tokens...), err
 	})
 }
 
 // recoverIdentities is a recovery's share: every account linked to the person before now signs in no more, in any Organization, and
-// those of this one are removed.
+// those of this one are removed with the tokens made on their word.
 func (s *Service) recoverIdentities(ctx context.Context, tx tenancy.Tx, org, person, member uuid.UUID) ([]entry.Entry, error) {
 	if err := accessdb.New(tx).MarkPersonRecovered(ctx, accessdb.MarkPersonRecoveredParams{ID: person, Now: s.clock.Now()}); err != nil {
 		return nil, err
 	}
 	rows, err := memberdb.New(tx).DeleteMemberIdentities(ctx, memberdb.DeleteMemberIdentitiesParams{OrgID: org, MemberID: member})
+	if err != nil {
+		return nil, err
+	}
 	var out []entry.Entry
 	for _, r := range rows {
-		out = append(out, entry.Entry{Kind: KindIdentityUnlinked, Target: memberRef(member), Facts: map[string]any{"connection": r.ConnectionID, "link": r.ID}})
+		tokens, terr := s.endLinkTokens(ctx, tx, org, r.ConnectionID, member)
+		if terr != nil {
+			return nil, terr
+		}
+		out = append(append(out, entry.Entry{Kind: KindIdentityUnlinked, Target: memberRef(member), Facts: map[string]any{"connection": r.ConnectionID, "link": r.ID}}), tokens...)
 	}
-	return out, err
+	return out, nil
 }
 
 // basisOfStepUp is what the session after a step-up with a passkey stands on. One that came through a provider keeps its connection and
-// its end: it goes when the connection is turned off, and never outlives what the provider's word was good for.
-func (s *Service) basisOfStepUp(ctx context.Context, tx tenancy.Tx, session uuid.UUID) (sessionBasis, error) {
+// its end: it goes when the connection is turned off, and never outlives what the provider's word was good for. The connection is held, so
+// one that is turned off beside the step-up ends the new session too, and one that is off gives none.
+func (s *Service) basisOfStepUp(ctx context.Context, tx tenancy.Tx, org, session uuid.UUID) (sessionBasis, error) {
 	now := s.clock.Now()
 	row, err := accessdb.New(tx).GetPersonSession(ctx, session)
 	if tenancy.IsNoRows(err) {
 		return sessionBasis{}, errRefused
 	}
-	b := sessionBasis{provedAt: now, expiresAt: now.Add(SessionLife)}
-	if err == nil && row.ConnectionID != nil {
-		b.expiresAt, b.connection = row.ExpiresAt, row.ConnectionID
+	if err != nil {
+		return sessionBasis{}, err
 	}
-	return b, err
+	b := sessionBasis{provedAt: now, provedBy: provedByPasskey, expiresAt: now.Add(SessionLife)}
+	if row.ConnectionID == nil {
+		return b, nil
+	}
+	b.expiresAt, b.connection = row.ExpiresAt, row.ConnectionID
+	return b, holdConnection(ctx, tx, org, *row.ConnectionID)
 }
 
 // identitySpecs are the kinds of the providers in an Organization's ledger.
 func identitySpecs() []entry.Spec {
 	connection := entry.Field{Name: "connection", Type: entry.FieldUUID}
 	issuer := entry.Field{Name: "issuer", Type: entry.FieldString, Max: idprovider.MaxIssuer}
-	ended := entry.Field{Name: "sessions_ended", Type: entry.FieldInt}
+	ended, tokens := entry.Field{Name: "sessions_ended", Type: entry.FieldInt}, entry.Field{Name: "tokens_ended", Type: entry.FieldInt}
 	id := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldUUID} }
 	return []entry.Spec{
 		{Kind: KindConnectionMade, Explain: "An OpenID Connect provider was connected to the Organization, turned off; never its client secret.", Fields: []entry.Field{connection, issuer}},
 		{Kind: KindConnectionReplaced, Explain: "The client id and secret of a connected provider were replaced; never what they are.", Fields: []entry.Field{connection}},
 		{Kind: KindConnectionOn, Explain: "A connected provider answered as it must and was turned on: members may sign in through it.", Fields: []entry.Field{connection, issuer}},
-		{Kind: KindConnectionOff, Explain: "A connected provider was turned off, and the sessions that came through it ended.", Fields: []entry.Field{connection, ended}},
-		{Kind: KindConnectionGone, Explain: "A connected provider was removed, with every link of a member's account made through it.", Fields: []entry.Field{connection, ended, {Name: "links_removed", Type: entry.FieldInt}}},
+		{Kind: KindConnectionOff, Explain: "A connected provider was turned off, and the sessions that came through it and the tokens made on its word ended.", Fields: []entry.Field{connection, ended, tokens}},
+		{Kind: KindConnectionGone, Explain: "A connected provider was removed, with every link of a member's account made through it, its sessions and its tokens.", Fields: []entry.Field{connection, ended, tokens, {Name: "links_removed", Type: entry.FieldInt}}},
 		{Kind: KindIdentityLinked, Explain: "A member linked their account at a connected provider, which signs them in from then on; never which account.", Fields: []entry.Field{connection, id("link")}},
+		{Kind: KindTripsSwept, Explain: "Trips to identity providers that ended or expired long ago were removed.", Fields: []entry.Field{{Name: "trips", Type: entry.FieldInt}}},
 		{Kind: KindIdentityUnlinked, Explain: "A member removed the link to their account at a connected provider.", Fields: []entry.Field{connection, id("link")}},
 		{Kind: KindIdentitySignedIn, Explain: "A member signed in, or proved who they are again, through a connected provider.", Fields: []entry.Field{connection, id("session")}},
 	}

@@ -119,6 +119,27 @@ func (q *Queries) DisableServiceAccount(ctx context.Context, arg DisableServiceA
 	return id, err
 }
 
+const endConnectionAuths = `-- name: EndConnectionAuths :execrows
+UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = 'connection_ended'
+WHERE org_id = $2 AND connection_id = $3::uuid AND revoked_at IS NULL AND expires_at > $1::timestamptz
+`
+
+type EndConnectionAuthsParams struct {
+	Now          time.Time
+	OrgID        uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+// Revokes every live token that members made on the word of a connection of the Organization, whoever holds it. It reads the tokens of the
+// Organization once, when a connection is turned off or removed.
+func (q *Queries) EndConnectionAuths(ctx context.Context, arg EndConnectionAuthsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endConnectionAuths, arg.Now, arg.OrgID, arg.ConnectionID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const endHolderAuths = `-- name: EndHolderAuths :many
 UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = $2::text
 WHERE org_id = $3 AND holder_kind = $4 AND holder_id = $5 AND revoked_at IS NULL AND expires_at > $1::timestamptz
@@ -156,6 +177,51 @@ func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) 
 	for rows.Next() {
 		var i EndHolderAuthsRow
 		if err := rows.Scan(&i.ID, &i.Scheme); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const endMakerConnectionAuths = `-- name: EndMakerConnectionAuths :many
+UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = 'connection_ended'
+WHERE org_id = $2 AND connection_id = $3::uuid AND created_by = $4::uuid AND revoked_at IS NULL AND expires_at > $1::timestamptz
+RETURNING id, holder_kind, holder_id
+`
+
+type EndMakerConnectionAuthsParams struct {
+	Now          time.Time
+	OrgID        uuid.UUID
+	ConnectionID uuid.UUID
+	CreatedBy    uuid.UUID
+}
+
+type EndMakerConnectionAuthsRow struct {
+	ID         uuid.UUID
+	HolderKind string
+	HolderID   uuid.UUID
+}
+
+// Revokes every live token one member made on the word of a connection, whoever holds it, and names them.
+func (q *Queries) EndMakerConnectionAuths(ctx context.Context, arg EndMakerConnectionAuthsParams) ([]EndMakerConnectionAuthsRow, error) {
+	rows, err := q.db.Query(ctx, endMakerConnectionAuths,
+		arg.Now,
+		arg.OrgID,
+		arg.ConnectionID,
+		arg.CreatedBy,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []EndMakerConnectionAuthsRow{}
+	for rows.Next() {
+		var i EndMakerConnectionAuthsRow
+		if err := rows.Scan(&i.ID, &i.HolderKind, &i.HolderID); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -329,8 +395,8 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 }
 
 const insertAuth = `-- name: InsertAuth :exec
-INSERT INTO kernel.tokens (org_id, id, holder_kind, holder_id, scheme, name, role, verifier_sealed, created_at, expires_at, created_by_kind, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, $12)
+INSERT INTO kernel.tokens (org_id, id, holder_kind, holder_id, scheme, name, role, verifier_sealed, created_at, expires_at, created_by_kind, created_by, connection_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz, $10, $11, $12, $13)
 `
 
 type InsertAuthParams struct {
@@ -346,6 +412,7 @@ type InsertAuthParams struct {
 	ExpiresAt      time.Time
 	CreatedByKind  string
 	CreatedBy      *uuid.UUID
+	ConnectionID   *uuid.UUID
 }
 
 // A new API token of the Organization: only the sealed verifier of its secret is kept.
@@ -363,6 +430,7 @@ func (q *Queries) InsertAuth(ctx context.Context, arg InsertAuthParams) error {
 		arg.ExpiresAt,
 		arg.CreatedByKind,
 		arg.CreatedBy,
+		arg.ConnectionID,
 	)
 	return err
 }
@@ -426,7 +494,7 @@ func (q *Queries) InsertServiceAccountOnce(ctx context.Context, arg InsertServic
 }
 
 const listHolderAuths = `-- name: ListHolderAuths :many
-SELECT t.id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, u.used_at AS last_used_at
+SELECT t.id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, t.connection_id, u.used_at AS last_used_at
 FROM kernel.tokens t LEFT JOIN kernel.token_use u ON u.org_id = t.org_id AND u.id = t.id
 WHERE t.org_id = $1 AND t.holder_kind = $2 AND t.holder_id = $3 AND t.id > $4
 ORDER BY t.id LIMIT $5
@@ -449,6 +517,7 @@ type ListHolderAuthsRow struct {
 	ExpiresAt    time.Time
 	RevokedAt    *time.Time
 	RevokeReason pgtype.Text
+	ConnectionID *uuid.UUID
 	LastUsedAt   *time.Time
 }
 
@@ -478,6 +547,7 @@ func (q *Queries) ListHolderAuths(ctx context.Context, arg ListHolderAuthsParams
 			&i.ExpiresAt,
 			&i.RevokedAt,
 			&i.RevokeReason,
+			&i.ConnectionID,
 			&i.LastUsedAt,
 		); err != nil {
 			return nil, err

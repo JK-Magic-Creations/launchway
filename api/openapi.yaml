@@ -259,7 +259,7 @@ paths:
         - access
       operationId: startIdentityLink
       summary: Start linking an account at a provider
-      description: Starts the link of the caller's account at a connected provider and returns the provider's address, to which the page sends the browser. Once it is finished the account signs the caller in. It needs a proof of who the caller is from the last five minutes.
+      description: Starts the link of the caller's account at a connected provider and returns the provider's address, to which the page sends the browser. The provider is asked to make the person sign in again. Once it is finished the account signs the caller in. It needs a passkey assertion of the last five minutes; a member of this one Organization who has no passkey may use a sign-in through a provider in its place.
       parameters:
         - $ref: '#/components/parameters/CSRF'
       requestBody:
@@ -307,7 +307,7 @@ paths:
         - access
       operationId: removeMemberIdentity
       summary: Remove the link to an account at a provider
-      description: 'Removes the link: the account signs the caller in no more, and the caller''s sessions that came through it end, which may include this one. It is refused when it would leave the caller no other way to sign in. It needs a proof of who the caller is from the last five minutes.'
+      description: 'Removes the link: the account signs the caller in no more, and the caller''s sessions that came through it, which may include this one, and the API tokens the caller made in them on the provider''s word end. It is refused when it would leave the caller no other way to sign in. It needs a proof of who the caller is from the last five minutes.'
       parameters:
         - $ref: '#/components/parameters/Identity'
         - $ref: '#/components/parameters/CSRF'
@@ -337,6 +337,7 @@ paths:
       x-launchway-records:
         - access.member.identity_unlinked
         - access.member.session_ended
+        - access.token.revoked
       x-launchway-safety: destructive
       x-launchway-scope: global
       x-launchway-step-up: 300
@@ -361,6 +362,7 @@ paths:
                   id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                   slug: acme
                 passkeys: 2
+                proved_by: passkey
                 role: owner
                 session: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
         "401":
@@ -417,7 +419,7 @@ paths:
         - access
       operationId: finishMemberPasskey
       summary: Finish registering another passkey of the member
-      description: Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs a passkey assertion of the last five minutes.
+      description: Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs the proof its start needed.
       parameters:
         - $ref: '#/components/parameters/CSRF'
       requestBody:
@@ -467,7 +469,7 @@ paths:
         - access
       operationId: startMemberPasskey
       summary: Start registering another passkey of the member
-      description: Starts the registration of another passkey of the caller's person, bound to the caller's session. It needs a passkey assertion of the last five minutes.
+      description: Starts the registration of another passkey of the caller's person, bound to the caller's session. It needs a passkey assertion of the last five minutes; a member of this one Organization who has no passkey may use a sign-in through an identity provider in its place, for their first.
       parameters:
         - $ref: '#/components/parameters/CSRF'
       requestBody:
@@ -572,7 +574,7 @@ paths:
         - access
       operationId: finishProviderTrip
       summary: Finish what a trip to a provider was for
-      description: 'Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider''s error. The trip is used once, whatever the outcome. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session if the provider says the person has just proved who they are. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off.'
+      description: 'Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider''s error. The trip is used once, whatever the outcome. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session. A link and a step-up need the provider to say that the person signed in there during the trip, and are unprocessable when it does not. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off.'
       parameters:
         - $ref: '#/components/parameters/ProviderCookie'
         - $ref: '#/components/parameters/PersonCookie'
@@ -584,6 +586,7 @@ paths:
               $ref: '#/components/schemas/ProviderReturn'
             example:
               code: example-code
+              connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a95
               issuer: https://id.example.com/application/o/launchway/
               organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
               state: AZChssPUfl-KmwwdLj9KkQGQobLD1H5fipsMHS4_SqE
@@ -603,6 +606,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         "409":
           $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
         "429":
           $ref: '#/components/responses/RateLimited'
       x-launchway-auth: none
@@ -612,6 +617,7 @@ paths:
       x-launchway-error-codes:
         - rate_limited
         - conflict
+        - unprocessable
       x-launchway-idempotency: none
       x-launchway-issues-credential: true
       x-launchway-records:
@@ -674,6 +680,8 @@ paths:
       x-launchway-records:
         - access.member.recovered
         - access.member.session_started
+        - access.member.identity_unlinked
+        - access.token.revoked
       x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
@@ -10152,7 +10160,7 @@ paths:
         - access
       operationId: listIdentityConnections
       summary: List the providers the Organization connected
-      description: 'Returns the OpenID Connect providers of the Organization, oldest first, at most ten: each with its issuer, its client id and whether it is on, never its client secret. return_address is the address each provider must be told to send browsers back to, exactly.'
+      description: 'Returns the OpenID Connect providers of the Organization, oldest first, at most ten: each with its issuer, its client id and whether it is on, never its client secret. The return_address of each is the address its provider must be told to send browsers back to, exactly.'
       parameters:
         - $ref: '#/components/parameters/Organization'
       responses:
@@ -10170,8 +10178,8 @@ paths:
                     created_at: "2026-01-02T03:04:05Z"
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                     issuer: https://id.example.com/application/o/launchway/
+                    return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                     state: on
-                return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -10222,6 +10230,7 @@ paths:
                 created_at: "2026-01-02T03:04:05Z"
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                 issuer: https://id.example.com/application/o/launchway/
+                return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                 state: off
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -10255,7 +10264,7 @@ paths:
         - access
       operationId: removeIdentityConnection
       summary: Remove a connected provider
-      description: Removes the connection and every link of a member's account made through it, and ends the sessions that came through it. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes.
+      description: Removes the connection and every link of a member's account made through it, and ends the sessions that came through it and the API tokens made on its word. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -10342,7 +10351,7 @@ paths:
         - access
       operationId: turnOffIdentityConnection
       summary: Turn a connected provider off
-      description: 'Turns the connection off: nobody signs in through it, and every session that came through it ends within two seconds. The links stay, for when it is turned on again. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes.'
+      description: 'Turns the connection off: nobody signs in through it, and every session that came through it and every API token made on its word ends within two seconds. The links stay, for when it is turned on again. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -10414,6 +10423,7 @@ paths:
                 created_at: "2026-01-02T03:04:05Z"
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                 issuer: https://id.example.com/application/o/launchway/
+                return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                 state: on
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -14959,7 +14969,7 @@ paths:
         - access
       operationId: createServiceAccountToken
       summary: Make an API token for a service account
-      description: 'Makes an API token for an active service account, with a role no more than the account''s (the account''s own by default) and a life of expires_in_days (the most the account''s kind allows by default: 90 days for a service, 30 for an agent). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a passkey assertion of the last five minutes and a session: a token never makes a token.'
+      description: 'Makes an API token for an active service account, with a role no more than the account''s (the account''s own by default) and a life of expires_in_days (the most the account''s kind allows by default: 90 days for a service, 30 for an agent). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a proof of who the caller is from the last five minutes and a session: a token never makes a token. A token made on the word of an identity provider ends with the maker''s link to it and with the connection.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -16959,7 +16969,7 @@ paths:
         - access
       operationId: createPersonalToken
       summary: Make a personal API token
-      description: 'Makes an API token for the caller, with a role that holds no right the caller''s own role lacks and a life of expires_in_days (90 by default, 365 at most). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a passkey assertion of the last five minutes and a session: a token never makes a token.'
+      description: 'Makes an API token for the caller, with a role that holds no right the caller''s own role lacks and a life of expires_in_days (90 by default, 365 at most). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a proof of who the caller is from the last five minutes and a session: a token never makes a token. A token made on the word of an identity provider ends with the maker''s link to it and with the connection.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -22210,6 +22220,7 @@ components:
         - name
         - issuer
         - client_id
+        - return_address
         - state
         - created_at
       type: object
@@ -22241,6 +22252,10 @@ components:
           description: The address that names the provider, exactly as it shows it.
           type: string
           maxLength: 256
+        return_address:
+          description: The address to register with this provider as the redirect address, exactly. Each connection has its own.
+          type: string
+          maxLength: 512
         state:
           description: Whether members may sign in through it.
           type: string
@@ -22272,6 +22287,7 @@ components:
           type: string
           maxLength: 1024
           minLength: 1
+          writeOnly: true
         issuer:
           description: The address that names the provider, exactly as it shows it.
           type: string
@@ -22279,7 +22295,6 @@ components:
     IdentityConnectionList:
       description: The providers of an Organization.
       required:
-        - return_address
         - connections
       type: object
       additionalProperties: false
@@ -22290,10 +22305,6 @@ components:
           items:
             $ref: '#/components/schemas/IdentityConnection'
           maxItems: 100
-        return_address:
-          description: The address to register with every provider as the redirect address, exactly.
-          type: string
-          maxLength: 512
     IdentityCredentials:
       description: The client id and secret of a provider.
       required:
@@ -22312,6 +22323,7 @@ components:
           type: string
           maxLength: 1024
           minLength: 1
+          writeOnly: true
     Installation:
       description: The state of the installation.
       required:
@@ -23423,12 +23435,13 @@ components:
         - role
         - session
         - authenticated_at
+        - proved_by
         - passkeys
       type: object
       additionalProperties: false
       properties:
         authenticated_at:
-          description: When a passkey last proved who the member is in this session.
+          description: When the member last proved who they are in this session.
           type: string
           format: date-time
         member:
@@ -23457,6 +23470,12 @@ components:
           type: integer
           maximum: 100
           minimum: 0
+        proved_by:
+          description: 'How they did: with a passkey, or through an identity provider, which is not enough to change passkeys, keys and linked accounts.'
+          type: string
+          enum:
+            - passkey
+            - provider
         role:
           description: The member's role.
           type: string
@@ -24396,6 +24415,7 @@ components:
       description: What a browser came back from a provider with.
       required:
         - organization
+        - connection
         - state
       type: object
       additionalProperties: false
@@ -24404,6 +24424,11 @@ components:
           description: The code, when the provider gave one.
           type: string
           maxLength: 4096
+          writeOnly: true
+        connection:
+          description: The connection the page it came back to names.
+          type: string
+          format: uuid
         error:
           description: 'The error parameter, when the provider sent one: it is only known to be there.'
           type: string
@@ -26628,6 +26653,10 @@ components:
           description: What the token is called.
           type: string
           maxLength: 60
+        connection:
+          description: The identity provider's connection it was made on the word of and ends with; left out for one made after a passkey.
+          type: string
+          format: uuid
         created_at:
           description: When it was made.
           type: string
@@ -26652,6 +26681,7 @@ components:
             - holder_disabled
             - replaced
             - role_changed
+            - connection_ended
         revoked_at:
           description: When it was revoked; left out if it was not.
           type: string

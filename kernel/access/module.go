@@ -182,6 +182,8 @@ func answer(err error) error {
 		return api.NewError("not_found", "There is no such object.")
 	case errors.Is(err, ErrCredentialRegistered):
 		return api.NewError("conflict", "This passkey is registered already.")
+	case errors.Is(err, ErrPasskeyProof):
+		return api.NewError("step_up_required", "Use your passkey, then repeat the request: a sign-in through an identity provider does not change passkeys, keys or linked accounts.")
 	case errors.Is(err, ErrLastPasskey):
 		return api.NewError("conflict", "The last passkey cannot be removed: register another one first.")
 	case errors.Is(err, ErrSSHKeyInvalid):

@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider/idprovidertest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
@@ -22,17 +24,24 @@ type rig struct {
 	t     *testing.T
 	p     *idprovidertest.Provider
 	c     *Client
+	clk   *clock.Fake
+	log   bytes.Buffer
 	party Party
 }
 
 // testTime is what the clock of the client and of the test provider says.
 func testTime() time.Time { return time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC) }
 
-func inside() map[string][]netip.Prefix {
-	return map[string][]netip.Prefix{"127.0.0.1": {netip.MustParsePrefix("127.0.0.1/32")}}
+// inside allows the test provider, which is on this machine, to the Organizations named, or to every one.
+func inside(orgs ...uuid.UUID) func(p *idprovidertest.Provider) []Host {
+	return func(p *idprovidertest.Provider) []Host {
+		return []Host{{Address: hostOf(p.Issuer), Networks: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, Organizations: orgs}}
+	}
 }
 
-func newRig(t *testing.T, private map[string][]netip.Prefix) *rig {
+func nowhere(*idprovidertest.Provider) []Host { return nil }
+
+func newRig(t *testing.T, private func(*idprovidertest.Provider) []Host) *rig {
 	t.Helper()
 	clk := clock.NewFake(testTime())
 	p, err := idprovidertest.New(clk.Now)
@@ -40,11 +49,13 @@ func newRig(t *testing.T, private map[string][]netip.Prefix) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.Close)
-	c, err := New(Config{Clock: clk, Private: private, Options: []httpclient.Option{httpclient.WithExtraRoots(p.Roots())}})
+	r := &rig{t: t, p: p, clk: clk}
+	r.c, err = New(Config{Clock: clk, Private: private(p), Log: slog.New(slog.NewTextHandler(&r.log, nil)), Options: []httpclient.Option{httpclient.WithExtraRoots(p.Roots())}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &rig{t: t, p: p, c: c, party: Party{Issuer: p.Issuer, ClientID: idprovidertest.ClientID, Secret: idprovidertest.ClientSecret, Return: returnAddress}}
+	r.party = Party{Organization: uuid.New(), Connection: uuid.New(), Issuer: p.Issuer, ClientID: idprovidertest.ClientID, Secret: idprovidertest.ClientSecret, Return: returnAddress}
+	return r
 }
 
 func ask() Ask {
@@ -113,6 +124,7 @@ func TestATokenThatProvesNothingIsRefused(t *testing.T) {
 		idprovidertest.WrongNonce, idprovidertest.NoNonce, idprovidertest.WrongAudience, idprovidertest.TwoAudiences, idprovidertest.WrongAuthorizedParty,
 		idprovidertest.WrongIssuer, idprovidertest.Expired, idprovidertest.NotSigned, idprovidertest.SignedWithTheSecret, idprovidertest.SignedWithAnotherKey,
 		idprovidertest.NoSubject, idprovidertest.LongSubject, idprovidertest.FutureAuthTime, idprovidertest.NoIDToken,
+		idprovidertest.NoIssueTime, idprovidertest.OldIssueTime, idprovidertest.FutureIssueTime,
 		idprovidertest.WrongAnswerIssuer, idprovidertest.NoAnswerIssuer,
 	} {
 		t.Run(string(f), func(t *testing.T) {
@@ -174,7 +186,7 @@ func TestADocumentThatCannotBeUsedIsNamed(t *testing.T) {
 		idprovidertest.PlainChallengeAllowed: ReasonChallenge,
 	} {
 		r.p.Break(f)
-		if got := reasonOf(r.c.Check(t.Context(), r.party.Issuer)); got != want {
+		if got := reasonOf(r.c.Check(t.Context(), r.party)); got != want {
 			t.Errorf("%s: %q, want %q", f, got, want)
 		}
 	}
@@ -182,7 +194,7 @@ func TestADocumentThatCannotBeUsedIsNamed(t *testing.T) {
 		t.Errorf("a redirect was followed %d times", n)
 	}
 	r.p.Break(idprovidertest.None)
-	if err := r.c.Check(t.Context(), r.party.Issuer); err != nil {
+	if err := r.c.Check(t.Context(), r.party); err != nil {
 		t.Errorf("the provider repaired: %v", err)
 	}
 }
@@ -215,18 +227,75 @@ func TestASlowProviderIsGivenUpOn(t *testing.T) {
 }
 
 func TestAnInsideAddressNeedsTheOperator(t *testing.T) {
-	r := newRig(t, nil)
-	if got := reasonOf(r.c.Check(t.Context(), r.party.Issuer)); got != ReasonInside {
-		t.Errorf("a provider on this machine: %q", got)
+	r := newRig(t, nowhere)
+	err := r.c.Check(t.Context(), r.party)
+	if reasonOf(err) != ReasonInside {
+		t.Errorf("a provider on this machine: %v", err)
 	}
 	if n := r.p.Requests("discovery"); n != 0 {
 		t.Errorf("%d requests reached it", n)
+	}
+	// The answer is that of a provider that is down, and the operator's log tells them apart.
+	var inner, down *Problem
+	if !errors.As(err, &inner) || !errors.As(errUnreachable(), &down) || inner.Text != down.Text {
+		t.Errorf("an inside address: %v, a provider that is down: %v", inner, down)
+	}
+	if !strings.Contains(r.log.String(), "reason="+ReasonInside) || !strings.Contains(r.log.String(), r.party.Connection.String()) {
+		t.Errorf("the log says %s", r.log.String())
 	}
 	// A host the operator allowed gives no other host the way in, even one with the same address.
 	r = newRig(t, inside())
 	r.p.Break(idprovidertest.InsideTokenEndpoint)
 	if _, err := r.signIn(ask()); reasonOf(err) != ReasonInside || r.p.Inside() != 0 {
 		t.Errorf("a token endpoint on another inside host: %v, %d requests", err, r.p.Inside())
+	}
+}
+
+// The operator allows a host and port to the Organizations it names: to no other Organization, and at no other port.
+func TestAnInsideProviderIsForItsPortAndItsOrganizations(t *testing.T) {
+	mine := uuid.New()
+	r := newRig(t, inside(mine))
+	if got := reasonOf(r.c.Check(t.Context(), r.party)); got != ReasonInside {
+		t.Errorf("an Organization that is not named: %q", got)
+	}
+	theirs := r.party
+	r.party.Organization = mine
+	if _, err := r.signIn(ask()); err != nil {
+		t.Fatalf("the Organization that is named: %v", err)
+	}
+	// What was read for the one that may is not served to the one that may not.
+	if _, err := r.c.Address(t.Context(), theirs, ask()); reasonOf(err) != ReasonInside {
+		t.Errorf("a document read for another Organization: %v", err)
+	}
+	r = newRig(t, func(p *idprovidertest.Provider) []Host {
+		h := inside()(p)
+		h[0].Address = "127.0.0.1:443"
+		return h
+	})
+	if got := reasonOf(r.c.Check(t.Context(), r.party)); got != ReasonInside {
+		t.Errorf("another port: %q", got)
+	}
+}
+
+// A provider on a public address cannot send this server to a host inside, not even to one the operator allowed as a provider.
+func TestAPublicProviderPointsNowhereInside(t *testing.T) {
+	r := newRig(t, inside())
+	document, err := r.c.document(t.Context(), r.c.reach(r.party))
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := r.party
+	public.Issuer = "https://id.example.com/"
+	document.Issuer = public.Issuer
+	r.c.kept[source{issuer: public.Issuer}] = kept{doc: document, at: testTime()}
+	if _, err = r.c.Exchange(t.Context(), public, Answer{Code: "code", Issuer: public.Issuer, Nonce: "nonce", Verifier: "verifier"}); reasonOf(err) != ReasonInside {
+		t.Errorf("the token endpoint: %v", err)
+	}
+	if _, err = r.c.keys(t.Context(), r.c.reach(public), document); reasonOf(err) != ReasonInside {
+		t.Errorf("the keys: %v", err)
+	}
+	if n := r.p.Requests("token") + r.p.Requests("keys"); n != 0 {
+		t.Errorf("%d requests reached the inside host", n)
 	}
 }
 
@@ -256,22 +325,66 @@ func TestADocumentIsKeptAndKeysAreReadEachTime(t *testing.T) {
 	}
 }
 
-func TestOneProviderCannotTakeEveryPlace(t *testing.T) {
+// A provider that is down is asked again after a few seconds and not by every sign-in, and a browser that goes away does not make it so.
+func TestAFailureIsRememberedForSeconds(t *testing.T) {
 	r := newRig(t, inside())
-	for range placesEach {
-		if !r.c.enter(r.party.Issuer) {
-			t.Fatal("no place")
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := r.c.Address(gone, r.party, ask()); err == nil {
+		t.Error("a request nobody waits for was answered")
+	}
+	r.visit(ask())
+	r.clk.Advance(discoveryLife)
+	r.p.Break(idprovidertest.Down)
+	before := r.p.Requests("discovery")
+	for range 3 {
+		if _, err := r.c.Address(t.Context(), r.party, ask()); reasonOf(err) != ReasonUnreachable {
+			t.Errorf("a provider that is down: %v", err)
 		}
 	}
-	if got := reasonOf(r.c.Check(t.Context(), r.party.Issuer)); got != ReasonBusy {
+	if n := r.p.Requests("discovery") - before; n != 1 {
+		t.Errorf("asked %d times", n)
+	}
+	r.p.Break(idprovidertest.None)
+	r.clk.Advance(failureLife)
+	r.visit(ask())
+}
+
+// fill takes places for the party until there is none, and says how many it got.
+func (r *rig) fill(p Party) int {
+	n := 0
+	for r.c.enter(p) {
+		n++
+	}
+	return n
+}
+
+// Places are an Organization's, whatever issuers it types: one with eight issuers on one host, or with another's issuer, fills its own.
+func TestAnOrganizationFillsOnlyItsOwnPlaces(t *testing.T) {
+	r := newRig(t, inside())
+	if n := r.fill(r.party); n != placesConnection {
+		t.Errorf("one connection has %d places", n)
+	}
+	if got := reasonOf(r.c.Check(t.Context(), r.party)); got != ReasonBusy {
 		t.Errorf("one more: %q", got)
 	}
-	if !r.c.enter("https://another.example.com") {
-		t.Error("another provider has no place")
+	many := Party{Organization: uuid.New()}
+	taken := 0
+	for i := range 8 {
+		many.Connection, many.Issuer = uuid.New(), "https://id.example.com/"+string(rune('a'+i))
+		taken += r.fill(many)
 	}
-	r.c.leave(r.party.Issuer)
-	if err := r.c.Check(t.Context(), r.party.Issuer); err != nil {
-		t.Error(err)
+	if taken != placesOrganization {
+		t.Errorf("eight issuers on one host have %d places", taken)
+	}
+	victim := r.party
+	victim.Organization, victim.Connection = uuid.New(), uuid.New()
+	if err := r.c.Check(t.Context(), victim); err != nil {
+		t.Errorf("another Organization with the issuer of the first: %v", err)
+	}
+	r.c.leave(r.party)
+	if err := r.c.Check(t.Context(), r.party); err != nil {
+		t.Errorf("a place that was left: %v", err)
 	}
 }
 

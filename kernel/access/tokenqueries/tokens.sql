@@ -27,7 +27,7 @@ SELECT id, kind, name, role, state, created_at, disabled_at FROM kernel.service_
 -- name: ListHolderAuths :many
 -- The tokens a member or a service account of the Organization holds, live or ended, after a token id, in id order: at most
 -- row_limit, each with when it was last used. Read by the index on the holder, and by the primary key of the use.
-SELECT t.id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, u.used_at AS last_used_at
+SELECT t.id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, t.connection_id, u.used_at AS last_used_at
 FROM kernel.tokens t LEFT JOIN kernel.token_use u ON u.org_id = t.org_id AND u.id = t.id
 WHERE t.org_id = @org_id AND t.holder_kind = @holder_kind AND t.holder_id = @holder_id AND t.id > @after
 ORDER BY t.id LIMIT @row_limit;
@@ -55,8 +55,8 @@ SELECT count(*)::int8 FROM (
 
 -- name: InsertAuth :exec
 -- A new API token of the Organization: only the sealed verifier of its secret is kept.
-INSERT INTO kernel.tokens (org_id, id, holder_kind, holder_id, scheme, name, role, verifier_sealed, created_at, expires_at, created_by_kind, created_by)
-VALUES (@org_id, @id, @holder_kind, @holder_id, @scheme, @name, @role, @verifier_sealed, @now::timestamptz, @expires_at, @created_by_kind, @created_by);
+INSERT INTO kernel.tokens (org_id, id, holder_kind, holder_id, scheme, name, role, verifier_sealed, created_at, expires_at, created_by_kind, created_by, connection_id)
+VALUES (@org_id, @id, @holder_kind, @holder_id, @scheme, @name, @role, @verifier_sealed, @now::timestamptz, @expires_at, @created_by_kind, @created_by, @connection_id);
 
 -- name: GetAuth :one
 -- A token of the Organization by the id its text carries: the holder, grant and sealed verifier every request that carries it is
@@ -77,6 +77,18 @@ RETURNING holder_kind, holder_id, scheme;
 UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = @reason::text
 WHERE org_id = @org_id AND holder_kind = @holder_kind AND holder_id = @holder_id AND revoked_at IS NULL AND expires_at > @now::timestamptz
 RETURNING id, scheme;
+
+-- name: EndConnectionAuths :execrows
+-- Revokes every live token that members made on the word of a connection of the Organization, whoever holds it. It reads the tokens of the
+-- Organization once, when a connection is turned off or removed.
+UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = 'connection_ended'
+WHERE org_id = @org_id AND connection_id = @connection_id::uuid AND revoked_at IS NULL AND expires_at > @now::timestamptz;
+
+-- name: EndMakerConnectionAuths :many
+-- Revokes every live token one member made on the word of a connection, whoever holds it, and names them.
+UPDATE kernel.tokens SET revoked_at = @now::timestamptz, revoke_reason = 'connection_ended'
+WHERE org_id = @org_id AND connection_id = @connection_id::uuid AND created_by = @created_by::uuid AND revoked_at IS NULL AND expires_at > @now::timestamptz
+RETURNING id, holder_kind, holder_id;
 
 -- name: DisableServiceAccount :one
 -- Disables an active service account of the Organization, and says it did; no row when it is disabled already or not there. The

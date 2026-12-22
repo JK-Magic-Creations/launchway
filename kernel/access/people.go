@@ -478,17 +478,14 @@ func memberRef(member uuid.UUID) entry.Ref { return entry.Ref{Kind: "member", ID
 // StartMemberSignIn starts a sign-in to the Organization with the slug, with a passkey the browser picks. The answer is the same
 // whether the Organization exists or not, and no name is asked.
 func (s *Service) StartMemberSignIn(ctx context.Context, slug string) (Started, error) {
-	org := s.orgOf(ctx, slug)
-	if org == uuid.Nil {
-		// An Organization that does not exist gets a ceremony like any other, for an id no Organization has: its end is refused
-		// as a wrong passkey is.
-		var err error
-		if org, err = uuid.NewRandom(); err != nil {
-			return Started{}, err
-		}
+	// An Organization that does not exist gets a ceremony like any other, for an id no Organization has: its end is refused as a wrong
+	// passkey is.
+	org, err := s.orgOrNone(ctx, slug)
+	if err != nil {
+		return Started{}, err
 	}
 	var out Started
-	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+	err = s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		id, challenge, cookie, err := s.newPersonCeremony(ctx, tx, personCeremony{kind: personSignIn, org: org})
 		if err != nil {
 			return err
@@ -703,13 +700,21 @@ type personStarted struct {
 // whatever Organization it was bound to (one browser holds one person's session), and is recorded in that Organization's ledger
 // only when it is this one.
 func (s *Service) startPersonSession(ctx context.Context, tx tenancy.Tx, person, org, member uuid.UUID, now time.Time, old string) (personStarted, error) {
-	return s.startPersonSessionOn(ctx, tx, person, org, member, sessionBasis{provedAt: now, expiresAt: now.Add(SessionLife)}, old)
+	return s.startPersonSessionOn(ctx, tx, person, org, member, sessionBasis{provedAt: now, provedBy: provedByPasskey, expiresAt: now.Add(SessionLife)}, old)
 }
 
-// sessionBasis is what a session stands on: when the person last proved who they are, when it ends whatever happens, and the
-// connection it came through, nil for a passkey.
+// The two ways a person proves who they are, as a session's row says it: a passkey, or the word of the connection it came through.
+const (
+	provedByPasskey  = "passkey"
+	provedByProvider = "provider"
+)
+
+// sessionBasis is what a session stands on: when the person last proved who they are and how, when it ends whatever happens, and the
+// connection it came through, nil when it began with a passkey. A session that began at a provider and was stepped up with a passkey
+// has a connection and a passkey's proof.
 type sessionBasis struct {
 	provedAt, expiresAt time.Time
+	provedBy            string
 	connection          *uuid.UUID
 }
 
@@ -750,7 +755,7 @@ func (s *Service) startPersonSessionOn(ctx context.Context, tx tenancy.Tx, perso
 		return personStarted{}, err
 	}
 	err = accessdb.New(tx).InsertPersonSession(ctx, accessdb.InsertPersonSessionParams{
-		ID: id, PersonID: person, OrganizationID: org, MemberID: member, VerifierSealed: sealed, AuthenticatedAt: b.provedAt, CreatedAt: s.clock.Now(), ExpiresAt: b.expiresAt, ConnectionID: b.connection,
+		ID: id, PersonID: person, OrganizationID: org, MemberID: member, VerifierSealed: sealed, AuthenticatedAt: b.provedAt, CreatedAt: s.clock.Now(), ExpiresAt: b.expiresAt, ConnectionID: b.connection, ProvedBy: b.provedBy,
 	})
 	if err != nil {
 		return personStarted{}, err

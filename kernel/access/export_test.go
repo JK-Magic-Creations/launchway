@@ -763,6 +763,14 @@ func StationKeyRefForTest(station uuid.UUID, version int32) uuid.UUID {
 // LocalPath is the check of the page a trip to a provider comes back to.
 func LocalPath(text string) bool { return localPath(text) }
 
+// TripsForTest says how many trips to its providers the Organization has kept.
+func (s *Service) TripsForTest(ctx context.Context, org uuid.UUID) (n int64, err error) {
+	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		return tx.QueryRow(ctx, "SELECT count(*) FROM kernel.identity_ceremonies WHERE org_id = $1", org).Scan(&n)
+	})
+	return n, err
+}
+
 // MarkRecoveredForTest marks the person of a member as recovered, as a recovery in another Organization does.
 func (s *Service) MarkRecoveredForTest(ctx context.Context, org, member uuid.UUID) error {
 	return s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {

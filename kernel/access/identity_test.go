@@ -3,8 +3,10 @@ package access_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -32,7 +34,11 @@ func newProviderWorld(t *testing.T) (*world, *server) {
 		t.Fatal(err)
 	}
 	t.Cleanup(p.Close)
-	w.idp, w.idpHosts = p, map[string][]netip.Prefix{"127.0.0.1": {netip.MustParsePrefix("127.0.0.1/32")}}
+	u, err := url.Parse(p.Issuer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.idp, w.idpHosts = p, []access.PrivateProvider{{Address: u.Host, Networks: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}}
 	return w, w.server()
 }
 
@@ -80,11 +86,12 @@ func (w *world) trip(s *server, b *browser, path string, body map[string]string)
 	if !ok {
 		w.t.Fatal("the provider refused the request")
 	}
-	org, found := strings.CutPrefix(got.Address, origin+"/sign-in/return/")
-	if !found {
+	rest, found := strings.CutPrefix(got.Address, origin+"/sign-in/return/")
+	org, connection, both := strings.Cut(rest, "/")
+	if !found || !both {
 		w.t.Fatalf("the provider sent the browser to %s", got.Address)
 	}
-	out := back{"organization": org, "state": got.State}
+	out := back{"organization": org, "connection": connection, "state": got.State}
 	for k, v := range map[string]string{"code": got.Code, "issuer": got.Issuer, "error": got.Error} {
 		if v != "" {
 			out[k] = v
@@ -199,8 +206,11 @@ func TestATripIsEndedOnceByTheBrowserThatStartedIt(t *testing.T) {
 	must(t, s.finish(newBrowser("192.0.2.23"), in), 401) // no cookie
 	w.signInTrip(s, theirs, c)
 	must(t, s.finish(theirs, in), 401) // the cookie of another trip
-	elsewhere := back{"organization": other.Organization().ID().String(), "state": in["state"], "code": in["code"], "issuer": in["issuer"]}
-	must(t, s.finish(mine, elsewhere), 401) // the page of another Organization
+	for field, id := range map[string]string{"organization": other.Organization().ID().String(), "connection": uuid.NewString()} {
+		elsewhere := maps.Clone(in)
+		elsewhere[field] = id
+		must(t, s.finish(mine, elsewhere), 401) // the page of another Organization, and of another connection
+	}
 	held := mine.cookies[access.ProviderCookie]
 	must(t, s.finish(mine, in), 200) // none of them used it up
 	again := newBrowser("192.0.2.24")
@@ -293,6 +303,7 @@ func TestAProviderThatIsDownStopsNoPasskey(t *testing.T) {
 		t.Errorf("a provider that is down: %d %s", r.status, r.body)
 	}
 	w.idp.Break(idprovidertest.None)
+	w.clk.Advance(5 * time.Second) // it is remembered that long that the provider was down
 	for range access.CodeTriesFree + 1 {
 		in := w.signInTrip(s, b, c)
 		w.idp.Break(idprovidertest.RedirectedToken)
@@ -393,7 +404,7 @@ func (w *world) acceptByProvider(s *server, subject string) (tenancy.Scope, *bro
 	if !ok {
 		w.t.Fatal("the provider refused the request")
 	}
-	in := back{"organization": scope.Organization().ID().String(), "state": got.State, "code": got.Code, "issuer": got.Issuer}
+	in := back{"organization": scope.Organization().ID().String(), "connection": c.ID.String(), "state": got.State, "code": got.Code, "issuer": got.Issuer}
 	if done := read[access.ProviderDoneJSON](w.t, must(w.t, s.finish(b, in), 200)); done.Kind != "accept" {
 		w.t.Fatalf("done %+v", done)
 	}
@@ -504,7 +515,9 @@ func TestAProviderProvesWhoSomeoneIsAgainOnlyIfItSaysWhen(t *testing.T) {
 	}
 	for _, f := range []idprovidertest.Fault{idprovidertest.NoAuthTime, idprovidertest.OldAuthTime} {
 		w.idp.Break(f)
-		must(t, s.finish(b, up()), 401)
+		if r := s.finish(b, up()); r.status != 422 || !strings.Contains(string(r.body), "auth_time") {
+			t.Errorf("%s: %d %s", f, r.status, r.body)
+		}
 	}
 	w.idp.Break(idprovidertest.None)
 	w.idp.SignInAs("sub-robin")
@@ -613,7 +626,7 @@ func TestOnlyAnOwnersSessionManagesConnections(t *testing.T) {
 	}](t, made).Token
 	program, bearer := newBrowser("192.0.2.44"), "Bearer "+token
 	listed := must(t, s.do(program, "GET", connections, nil, "Authorization", bearer), 200)
-	if strings.Contains(string(listed.body), idprovidertest.ClientSecret) || !strings.Contains(string(listed.body), origin+"/sign-in/return/"+scope.Organization().ID().String()) {
+	if strings.Contains(string(listed.body), idprovidertest.ClientSecret) || !strings.Contains(string(listed.body), origin+"/sign-in/return/"+scope.Organization().ID().String()+"/"+c.String()) {
 		t.Errorf("listed %s", listed.body)
 	}
 	for _, r := range []reply{
@@ -662,7 +675,7 @@ func TestNoAnswerAboutAConnectionSaysAnythingOfItsSecret(t *testing.T) {
 	}
 	for what, c := range map[string]map[string]any{"add": read[map[string]any](t, made), "list": listed[0], "turn on": read[map[string]any](t, answers["turn on"])} {
 		for field := range c {
-			if !slices.Contains([]string{"id", "name", "issuer", "client_id", "state", "created_at", "checked_at"}, field) {
+			if !slices.Contains([]string{"id", "name", "issuer", "client_id", "return_address", "state", "created_at", "checked_at"}, field) {
 				t.Errorf("%s answers with the field %q", what, field)
 			}
 		}
@@ -686,6 +699,7 @@ func TestAConnectionThatCannotWorkIsRefusedInWords(t *testing.T) {
 		t.Errorf("a provider that signs with the secret: %d %s", r.status, r.body)
 	}
 	w.idp.Break(idprovidertest.None)
+	w.clk.Advance(5 * time.Second) // it is remembered that long that the provider cannot be used
 	must(t, s.do(newBrowser("192.0.2.45"), "POST", "/v1/access/member/sign-in/provider/start", map[string]string{"organization": "acme", "connection": strings.TrimPrefix(at, connections+"/")}), 401)
 
 	// New credentials are used by the next sign-in.
@@ -749,4 +763,15 @@ func TestAnOrganizationThatDoesNotExistShowsNoProviders(t *testing.T) {
 	if none.status != 200 || other.status != 200 || string(none.body) != string(other.body) {
 		t.Errorf("%d %s, %d %s", none.status, none.body, other.status, other.body)
 	}
+	// Starting a sign-in is refused the same way, and leaves the same trace.
+	refused := func(slug string) reply {
+		before := w.kinds()[access.KindSignInRefused]
+		r := s.do(b, "POST", "/v1/access/member/sign-in/provider/start", map[string]string{"organization": slug, "connection": uuid.NewString()})
+		if n := w.kinds()[access.KindSignInRefused] - before; r.status != 401 || n != 1 {
+			t.Errorf("%s: %d %s, %d in the trail", slug, r.status, r.body, n)
+		}
+		return r
+	}
+	refused("nobody")
+	refused("other")
 }

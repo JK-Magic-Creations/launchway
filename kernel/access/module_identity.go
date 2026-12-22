@@ -17,6 +17,7 @@ type IdentityConnectionJSON struct {
 	Name      string     `json:"name"`
 	Issuer    string     `json:"issuer"`
 	ClientID  string     `json:"client_id"`
+	Return    string     `json:"return_address"`
 	State     string     `json:"state"`
 	CreatedAt time.Time  `json:"created_at"`
 	CheckedAt *time.Time `json:"checked_at,omitempty"`
@@ -24,8 +25,7 @@ type IdentityConnectionJSON struct {
 
 // IdentityConnectionList is the answer of the list of connected providers.
 type IdentityConnectionList struct {
-	ReturnAddress string                   `json:"return_address"`
-	Connections   []IdentityConnectionJSON `json:"connections"`
+	Connections []IdentityConnectionJSON `json:"connections"`
 }
 
 // IdentityConnectionAdd is the body of the connection of a provider.
@@ -74,6 +74,7 @@ type ProviderTripJSON struct {
 // ProviderReturnRequest is the body of the end of a trip to a provider.
 type ProviderReturnRequest struct {
 	Organization uuid.UUID `json:"organization"`
+	Connection   uuid.UUID `json:"connection"`
 	State        string    `json:"state"`
 	Code         string    `json:"code,omitempty"`
 	Issuer       string    `json:"issuer,omitempty"`
@@ -130,6 +131,8 @@ func identityAnswer(err error) error {
 		return api.NewError("unprocessable", bad.Reason)
 	case errors.As(err, &down):
 		return api.NewError("unavailable", "The identity provider cannot be used now. Try again, or sign in with your passkey.").WithRetryAfter(5).WithCause(err)
+	case errors.Is(err, ErrNotFresh):
+		return api.NewError("unprocessable", "The provider did not say that you have just signed in there, so this proves nothing. Sign out at the provider and try again, or use your passkey. If it stays so, the provider does not send auth_time.")
 	case errors.Is(err, ErrLastWayIn):
 		return api.NewError("conflict", "This would remove the last way to sign in: add a passkey first.")
 	case errors.Is(err, ErrIdentityTaken):
@@ -148,16 +151,16 @@ func stateOf(on bool) string {
 }
 
 func connectionJSON(c IdentityConnection) IdentityConnectionJSON {
-	return IdentityConnectionJSON{ID: c.ID, Name: c.Name, Issuer: c.Issuer, ClientID: c.ClientID, State: stateOf(c.On), CreatedAt: c.CreatedAt.UTC(), CheckedAt: utcOf(c.CheckedAt)}
+	return IdentityConnectionJSON{ID: c.ID, Name: c.Name, Issuer: c.Issuer, ClientID: c.ClientID, Return: c.Return, State: stateOf(c.On), CreatedAt: c.CreatedAt.UTC(), CheckedAt: utcOf(c.CheckedAt)}
 }
 
 func (s *Service) listIdentityConnections(ctx context.Context, call *api.PartCall, _ api.None) (IdentityConnectionList, error) {
 	org := call.Scope.Organization().ID()
-	rows, err := ListIdentityConnections(ctx, call.Tx, org)
+	rows, err := s.ListIdentityConnections(ctx, call.Tx, org)
 	if err != nil {
 		return IdentityConnectionList{}, identityAnswer(err)
 	}
-	out := IdentityConnectionList{ReturnAddress: s.ReturnAddress(org), Connections: make([]IdentityConnectionJSON, 0, len(rows))}
+	out := IdentityConnectionList{Connections: make([]IdentityConnectionJSON, 0, len(rows))}
 	for _, c := range rows {
 		out.Connections = append(out.Connections, connectionJSON(c))
 	}
@@ -217,7 +220,7 @@ func (s *Service) turnOnIdentityConnection(ctx context.Context, call *api.PartCa
 		return IdentityConnectionJSON{}, answer(ErrNotFound)
 	}
 	org := call.Scope.Organization().ID()
-	rows, err := ListIdentityConnections(ctx, call.Tx, org)
+	rows, err := s.ListIdentityConnections(ctx, call.Tx, org)
 	if err != nil {
 		return IdentityConnectionJSON{}, err
 	}

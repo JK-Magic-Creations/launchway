@@ -903,7 +903,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [access.member.recovered, access.member.session_started]
+      x-launchway-records: [access.member.recovered, access.member.session_started, access.member.identity_unlinked, access.token.revoked]
       x-launchway-ceremony: member_recovery_finish
       x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_person_ceremony]
       x-launchway-error-codes: [rate_limited, conflict]
@@ -995,6 +995,7 @@ paths:
                 role: owner
                 session: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
                 authenticated_at: "2026-01-02T03:04:05Z"
+                proved_by: passkey
                 passkeys: 2
         "401":
           $ref: "#/components/responses/Unauthenticated"
@@ -1233,7 +1234,7 @@ paths:
     post:
       operationId: finishProviderTrip
       summary: Finish what a trip to a provider was for
-      description: "Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider's error. The trip is used once, whatever the outcome. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session if the provider says the person has just proved who they are. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off."
+      description: "Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider's error. The trip is used once, whatever the outcome. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session. A link and a step-up need the provider to say that the person signed in there during the trip, and are unprocessable when it does not. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off."
       tags: [access]
       x-launchway-class: ceremony
       x-launchway-scope: global
@@ -1245,7 +1246,7 @@ paths:
       x-launchway-records: [access.member.identity_signed_in, access.member.identity_linked, access.member.stepped_up, access.member.session_started, access.member.session_ended, access.member.created, access.invitation.accepted]
       x-launchway-ceremony: provider_finish
       x-launchway-sets-cookies: [__Host-lw_session, __Host-lw_provider]
-      x-launchway-error-codes: [rate_limited, conflict]
+      x-launchway-error-codes: [rate_limited, conflict, unprocessable]
       parameters:
         - $ref: "#/components/parameters/ProviderCookie"
         - $ref: "#/components/parameters/PersonCookie"
@@ -1257,6 +1258,7 @@ paths:
               $ref: "#/components/schemas/ProviderReturn"
             example:
               organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+              connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a95
               state: AZChssPUfl-KmwwdLj9KkQGQobLD1H5fipsMHS4_SqE
               code: example-code
               issuer: https://id.example.com/application/o/launchway/
@@ -1276,6 +1278,8 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "409":
           $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
         "429":
           $ref: "#/components/responses/RateLimited"
   /v1/access/member/step-up/provider/start:
@@ -1357,7 +1361,7 @@ paths:
     post:
       operationId: startIdentityLink
       summary: Start linking an account at a provider
-      description: "Starts the link of the caller's account at a connected provider and returns the provider's address, to which the page sends the browser. Once it is finished the account signs the caller in. It needs a proof of who the caller is from the last five minutes."
+      description: "Starts the link of the caller's account at a connected provider and returns the provider's address, to which the page sends the browser. The provider is asked to make the person sign in again. Once it is finished the account signs the caller in. It needs a passkey assertion of the last five minutes; a member of this one Organization who has no passkey may use a sign-in through a provider in its place."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: global
@@ -1401,7 +1405,7 @@ paths:
     delete:
       operationId: removeMemberIdentity
       summary: Remove the link to an account at a provider
-      description: "Removes the link: the account signs the caller in no more, and the caller's sessions that came through it end, which may include this one. It is refused when it would leave the caller no other way to sign in. It needs a proof of who the caller is from the last five minutes."
+      description: "Removes the link: the account signs the caller in no more, and the caller's sessions that came through it, which may include this one, and the API tokens the caller made in them on the provider's word end. It is refused when it would leave the caller no other way to sign in. It needs a proof of who the caller is from the last five minutes."
       tags: [access]
       x-launchway-class: quick
       x-launchway-scope: global
@@ -1410,7 +1414,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
-      x-launchway-records: [access.member.identity_unlinked, access.member.session_ended]
+      x-launchway-records: [access.member.identity_unlinked, access.member.session_ended, access.token.revoked]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
@@ -1466,7 +1470,7 @@ paths:
     post:
       operationId: startMemberPasskey
       summary: Start registering another passkey of the member
-      description: "Starts the registration of another passkey of the caller's person, bound to the caller's session. It needs a passkey assertion of the last five minutes."
+      description: "Starts the registration of another passkey of the caller's person, bound to the caller's session. It needs a passkey assertion of the last five minutes; a member of this one Organization who has no passkey may use a sign-in through an identity provider in its place, for their first."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: global
@@ -1517,7 +1521,7 @@ paths:
     post:
       operationId: finishMemberPasskey
       summary: Finish registering another passkey of the member
-      description: "Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs a passkey assertion of the last five minutes."
+      description: "Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs the proof its start needed."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: global
@@ -1829,7 +1833,7 @@ paths:
     get:
       operationId: listIdentityConnections
       summary: List the providers the Organization connected
-      description: "Returns the OpenID Connect providers of the Organization, oldest first, at most ten: each with its issuer, its client id and whether it is on, never its client secret. return_address is the address each provider must be told to send browsers back to, exactly."
+      description: "Returns the OpenID Connect providers of the Organization, oldest first, at most ten: each with its issuer, its client id and whether it is on, never its client secret. The return_address of each is the address its provider must be told to send browsers back to, exactly."
       tags: [access]
       x-launchway-class: quick
       x-launchway-scope: organization
@@ -1850,12 +1854,12 @@ paths:
               schema:
                 $ref: "#/components/schemas/IdentityConnectionList"
               example:
-                return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
                 connections:
                   - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                     name: Example ID
                     issuer: https://id.example.com/application/o/launchway/
                     client_id: launchway
+                    return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                     state: "on"
                     created_at: "2026-01-02T03:04:05Z"
                     checked_at: "2026-01-02T03:05:05Z"
@@ -1907,6 +1911,7 @@ paths:
                 name: Example ID
                 issuer: https://id.example.com/application/o/launchway/
                 client_id: launchway
+                return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                 state: "off"
                 created_at: "2026-01-02T03:04:05Z"
         "400":
@@ -1923,7 +1928,7 @@ paths:
     delete:
       operationId: removeIdentityConnection
       summary: Remove a connected provider
-      description: "Removes the connection and every link of a member's account made through it, and ends the sessions that came through it. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes."
+      description: "Removes the connection and every link of a member's account made through it, and ends the sessions that came through it and the API tokens made on its word. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2033,6 +2038,7 @@ paths:
                 name: Example ID
                 issuer: https://id.example.com/application/o/launchway/
                 client_id: launchway
+                return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
                 state: "on"
                 created_at: "2026-01-02T03:04:05Z"
                 checked_at: "2026-01-02T03:05:05Z"
@@ -2050,7 +2056,7 @@ paths:
     put:
       operationId: turnOffIdentityConnection
       summary: Turn a connected provider off
-      description: "Turns the connection off: nobody signs in through it, and every session that came through it ends within two seconds. The links stay, for when it is turned on again. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes."
+      description: "Turns the connection off: nobody signs in through it, and every session that came through it and every API token made on its word ends within two seconds. The links stay, for when it is turned on again. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -4385,7 +4391,7 @@ paths:
     post:
       operationId: createPersonalToken
       summary: Make a personal API token
-      description: "Makes an API token for the caller, with a role that holds no right the caller's own role lacks and a life of expires_in_days (90 by default, 365 at most). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a passkey assertion of the last five minutes and a session: a token never makes a token."
+      description: "Makes an API token for the caller, with a role that holds no right the caller's own role lacks and a life of expires_in_days (90 by default, 365 at most). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a proof of who the caller is from the last five minutes and a session: a token never makes a token. A token made on the word of an identity provider ends with the maker's link to it and with the connection."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -4690,7 +4696,7 @@ paths:
     post:
       operationId: createServiceAccountToken
       summary: Make an API token for a service account
-      description: "Makes an API token for an active service account, with a role no more than the account's (the account's own by default) and a life of expires_in_days (the most the account's kind allows by default: 90 days for a service, 30 for an agent). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a passkey assertion of the last five minutes and a session: a token never makes a token."
+      description: "Makes an API token for an active service account, with a role no more than the account's (the account's own by default) and a life of expires_in_days (the most the account's kind allows by default: 90 days for a service, 30 for an agent). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a proof of who the caller is from the last five minutes and a session: a token never makes a token. A token made on the word of an identity provider ends with the maker's link to it and with the connection."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -5307,12 +5313,13 @@ components:
       type: object
       description: "An OpenID Connect provider an Organization connected: never its client secret."
       additionalProperties: false
-      required: [id, name, issuer, client_id, state, created_at]
+      required: [id, name, issuer, client_id, return_address, state, created_at]
       properties:
         id: {type: string, format: uuid, description: "The connection."}
         name: {type: string, description: "What the Organization called the provider.", minLength: 1, maxLength: 60}
         issuer: {type: string, description: "The address that names the provider, exactly as it shows it.", maxLength: 256}
         client_id: {type: string, description: "The client id the provider gave this installation.", minLength: 1, maxLength: 255}
+        return_address: {type: string, description: "The address to register with this provider as the redirect address, exactly. Each connection has its own.", maxLength: 512}
         state: {type: string, description: "Whether members may sign in through it.", enum: ["off", "on"]}
         created_at: {type: string, format: date-time, description: "When it was connected."}
         checked_at: {type: string, format: date-time, description: "When the provider last answered as it must; left out before it has."}
@@ -5320,9 +5327,8 @@ components:
       type: object
       description: "The providers of an Organization."
       additionalProperties: false
-      required: [return_address, connections]
+      required: [connections]
       properties:
-        return_address: {type: string, description: "The address to register with every provider as the redirect address, exactly.", maxLength: 512}
         connections:
           type: array
           description: "The connections, oldest first."
@@ -5337,7 +5343,7 @@ components:
         name: {type: string, description: "What the Organization called the provider.", minLength: 1, maxLength: 60}
         issuer: {type: string, description: "The address that names the provider, exactly as it shows it.", maxLength: 256}
         client_id: {type: string, description: "The client id the provider gave this installation.", minLength: 1, maxLength: 255}
-        client_secret: {type: string, description: "The client secret the provider gave this installation. It is never returned.", minLength: 1, maxLength: 1024}
+        client_secret: {type: string, writeOnly: true, description: "The client secret the provider gave this installation. It is never returned.", minLength: 1, maxLength: 1024}
     IdentityCredentials:
       type: object
       description: "The client id and secret of a provider."
@@ -5345,7 +5351,7 @@ components:
       required: [client_id, client_secret]
       properties:
         client_id: {type: string, description: "The client id the provider gave this installation.", minLength: 1, maxLength: 255}
-        client_secret: {type: string, description: "The client secret the provider gave this installation. It is never returned.", minLength: 1, maxLength: 1024}
+        client_secret: {type: string, writeOnly: true, description: "The client secret the provider gave this installation. It is never returned.", minLength: 1, maxLength: 1024}
     SignInProvider:
       type: object
       description: "A provider members sign in through."
@@ -5393,11 +5399,12 @@ components:
       type: object
       description: "What a browser came back from a provider with."
       additionalProperties: false
-      required: [organization, state]
+      required: [organization, connection, state]
       properties:
         organization: {type: string, format: uuid, description: "The Organization the page it came back to names."}
+        connection: {type: string, format: uuid, description: "The connection the page it came back to names."}
         state: {type: string, description: "The state, as it came back.", maxLength: 64}
-        code: {type: string, description: "The code, when the provider gave one.", maxLength: 4096}
+        code: {type: string, writeOnly: true, description: "The code, when the provider gave one.", maxLength: 4096}
         issuer: {type: string, description: "The iss parameter, when the provider sent one.", maxLength: 256}
         error: {type: string, description: "The error parameter, when the provider sent one: it is only known to be there.", maxLength: 256}
     ProviderDone:
@@ -5523,7 +5530,7 @@ components:
       type: object
       description: "The caller, as the member of an Organization."
       additionalProperties: false
-      required: [member, organization, role, session, authenticated_at, passkeys]
+      required: [member, organization, role, session, authenticated_at, proved_by, passkeys]
       properties:
         member: {type: string, format: uuid, description: "The member."}
         organization:
@@ -5536,7 +5543,8 @@ components:
             slug: {type: string, description: "The slug its routes take: a signed-in person never types it.", pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", maxLength: 40}
         role: {type: string, description: "The member's role.", enum: [owner, viewer]}
         session: {type: string, format: uuid, description: "The session the request came with."}
-        authenticated_at: {type: string, format: date-time, description: "When a passkey last proved who the member is in this session."}
+        authenticated_at: {type: string, format: date-time, description: "When the member last proved who they are in this session."}
+        proved_by: {type: string, description: "How they did: with a passkey, or through an identity provider, which is not enough to change passkeys, keys and linked accounts.", enum: [passkey, provider]}
         passkeys: {type: integer, minimum: 0, maximum: 100, description: "How many passkeys the person holds. With one, losing it locks the person out: a client asks for a second before it calls the setup finished."}
     MemberInfo:
       type: object
@@ -5954,7 +5962,8 @@ components:
         expires_at: {type: string, format: date-time, description: "When it stops working."}
         last_used_at: {type: string, format: date-time, description: "When a request last used it, to the hour; left out if none has."}
         revoked_at: {type: string, format: date-time, description: "When it was revoked; left out if it was not."}
-        revoke_reason: {type: string, description: "Why it ended early; left out if it did not.", enum: [revoked, holder_disabled, replaced, role_changed]}
+        revoke_reason: {type: string, description: "Why it ended early; left out if it did not.", enum: [revoked, holder_disabled, replaced, role_changed, connection_ended]}
+        connection: {type: string, format: uuid, description: "The identity provider's connection it was made on the word of and ends with; left out for one made after a passkey."}
     TokenPage:
       type: object
       description: "A page of API tokens."

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-125 tables and 1193 columns.
+125 tables and 1195 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 15 |
 | personal | 16 |
 | customer-content | 9 |
-| operational | 1147 |
+| operational | 1149 |
 | public | 6 |
 
 ## Tables
@@ -955,6 +955,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.person_sessions` | `ended_at` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `end_reason` | operational | clear | - | - | - |
 | `kernel.person_sessions` | `connection_id` | operational | clear | - | - | the provider connection the session came through, unset for a session a passkey started |
+| `kernel.person_sessions` | `proved_by` | operational | clear | - | - | how the person last proved who they are: passkey, or provider for the word of the connection the session came through |
 | `kernel.person_ssh_keys` | `id` | operational | clear | - | - | - |
 | `kernel.person_ssh_keys` | `person_id` | operational | clear | - | - | a pseudonymous reference to a person: a random id, never a name or an address: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.person_ssh_keys` | `name` | operational | clear | - | - | what the person called the key to tell their computers apart, such as the computer it is on, and a name for a computer is all it is asked for |
@@ -1185,6 +1186,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.tokens` | `revoke_reason` | operational | clear | - | - | - |
 | `kernel.tokens` | `created_by_kind` | operational | clear | - | - | - |
 | `kernel.tokens` | `created_by` | operational | clear | - | - | the member who made the token, and none for a token the host made |
+| `kernel.tokens` | `connection_id` | operational | clear | - | - | the provider connection a member had proved who they are through when they made the token, unset for one made after a passkey |
 | `ping.echoes` | `org_id` | operational | clear | - | - | - |
 | `ping.echoes` | `id` | operational | clear | - | - | - |
 | `ping.echoes` | `message_length` | operational | clear | - | - | the length of the message in characters, not the message |

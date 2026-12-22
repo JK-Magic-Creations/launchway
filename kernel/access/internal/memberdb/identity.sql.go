@@ -41,7 +41,7 @@ type DeleteIdentityConnectionParams struct {
 	ID    uuid.UUID
 }
 
-// Removes a connection, once its links and ceremonies are gone.
+// Removes a connection, once its links are gone. Its trips go with it.
 func (q *Queries) DeleteIdentityConnection(ctx context.Context, arg DeleteIdentityConnectionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteIdentityConnection, arg.OrgID, arg.ID)
 	if err != nil {
@@ -542,9 +542,33 @@ func (q *Queries) ShareIdentityConnection(ctx context.Context, arg ShareIdentity
 	return i, err
 }
 
+const shareMemberIdentity = `-- name: ShareMemberIdentity :one
+SELECT id, linked_at FROM kernel.external_identities WHERE org_id = $1 AND connection_id = $2 AND member_id = $3 FOR SHARE
+`
+
+type ShareMemberIdentityParams struct {
+	OrgID        uuid.UUID
+	ConnectionID uuid.UUID
+	MemberID     uuid.UUID
+}
+
+type ShareMemberIdentityRow struct {
+	ID       uuid.UUID
+	LinkedAt time.Time
+}
+
+// The link of a member at a connection, held against its removal until the end of the transaction: a token made beside an unlinking is
+// either refused or seen and ended.
+func (q *Queries) ShareMemberIdentity(ctx context.Context, arg ShareMemberIdentityParams) (ShareMemberIdentityRow, error) {
+	row := q.db.QueryRow(ctx, shareMemberIdentity, arg.OrgID, arg.ConnectionID, arg.MemberID)
+	var i ShareMemberIdentityRow
+	err := row.Scan(&i.ID, &i.LinkedAt)
+	return i, err
+}
+
 const sweepIdentityCeremonies = `-- name: SweepIdentityCeremonies :execrows
 DELETE FROM kernel.identity_ceremonies
-WHERE (org_id, id) IN (SELECT c.org_id, c.id FROM kernel.identity_ceremonies c WHERE c.org_id = $1 AND c.expires_at < $2 ORDER BY c.expires_at LIMIT $3)
+WHERE (org_id, id) IN (SELECT c.org_id, c.id FROM kernel.identity_ceremonies c WHERE c.org_id = $1 AND c.expires_at < $2 ORDER BY c.expires_at LIMIT $3 FOR UPDATE SKIP LOCKED)
 `
 
 type SweepIdentityCeremoniesParams struct {
@@ -553,7 +577,7 @@ type SweepIdentityCeremoniesParams struct {
 	RowLimit int32
 }
 
-// Removes trips that ended before a time: at most row_limit. Each start does it, so what an Organization leaves is small.
+// Removes trips that ended before a time: at most row_limit, skipping one another transaction holds. A trip that is swept is long refused.
 func (q *Queries) SweepIdentityCeremonies(ctx context.Context, arg SweepIdentityCeremoniesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, sweepIdentityCeremonies, arg.OrgID, arg.Before, arg.RowLimit)
 	if err != nil {

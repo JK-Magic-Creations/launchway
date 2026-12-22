@@ -29,8 +29,6 @@ const (
 	unproven = 24 * time.Hour
 	// maxReturnPath is the longest page a trip may come back to.
 	maxReturnPath = 512
-	// ceremonySweep is how many ended trips one start removes.
-	ceremonySweep = 100
 	purposeTrip   = "identity ceremony"
 )
 
@@ -60,10 +58,10 @@ type takenTrip struct {
 // ProviderTrip is a trip that started: the cookie that binds it to the browser and the provider's address the browser goes to.
 type ProviderTrip struct{ Cookie, Address string }
 
-// ProviderReturn is what a browser brings back from a provider: the Organization the page it came back to names, the state, and the
-// code or the provider's error.
+// ProviderReturn is what a browser brings back from a provider: the Organization and the connection the page it came back to names, the
+// state, and the code or the provider's error.
 type ProviderReturn struct {
-	Organization               uuid.UUID
+	Organization, Connection   uuid.UUID
 	State, Code, Issuer, Error string
 }
 
@@ -131,9 +129,13 @@ func (s *Service) startTrip(ctx context.Context, t trip) (ProviderTrip, error) {
 	if err != nil {
 		return ProviderTrip{}, gone(err)
 	}
-	address, err := s.providers.Address(ctx, party, idprovider.Ask{State: stateText(t.org, id), Nonce: nonce, Verifier: pkce, Fresh: t.kind == tripStepUp})
+	address, err := s.providers.Address(ctx, party, idprovider.Ask{State: stateText(t.org, id), Nonce: nonce, Verifier: pkce, Fresh: t.fresh()})
 	return ProviderTrip{Cookie: cookie, Address: address}, err
 }
+
+// fresh says the person must prove who they are at the provider during the trip: a session someone left open there is no proof for a step-up,
+// and would link the account of whoever used the browser last.
+func (t trip) fresh() bool { return t.kind == tripStepUp || t.kind == tripLink }
 
 // exchangeSecrets makes the nonce and the PKCE verifier of a trip: 256 random bits each, as 43 characters.
 func exchangeSecrets() (nonce, pkce string, err error) {
@@ -150,9 +152,6 @@ func exchangeSecrets() (nonce, pkce string, err error) {
 
 func (s *Service) keepTrip(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, t trip, id uuid.UUID, secret []byte, exchange string) error {
 	q, now := memberdb.New(tx), s.clock.Now()
-	if _, err := q.SweepIdentityCeremonies(ctx, memberdb.SweepIdentityCeremoniesParams{OrgID: t.org, Before: now.Add(-CeremonyLife), RowLimit: ceremonySweep}); err != nil {
-		return err
-	}
 	binding, err := s.keys.Seal(ctx, tx, scope, s.cols.tripBinding, id, verifier(purposeTrip, secret))
 	if err != nil {
 		return err
@@ -182,7 +181,7 @@ func (s *Service) partyIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err != nil {
 		return idprovider.Party{}, false, err
 	}
-	out := idprovider.Party{Issuer: row.Issuer, ClientID: row.ClientName, Return: s.ReturnAddress(org)}
+	out := idprovider.Party{Organization: org, Connection: id, Issuer: row.Issuer, ClientID: row.ClientName, Return: s.returnAddress(org, id)}
 	if withSecret {
 		plain, oerr := s.keys.Open(ctx, tx, scope, s.cols.clientSecret, row.ID, row.ClientSecretSealed)
 		if oerr != nil {
@@ -204,7 +203,7 @@ func (s *Service) takeTrip(ctx context.Context, cookie string, back ProviderRetu
 	var out takenTrip
 	err := s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 		var terr error
-		out, terr = s.takeTripIn(ctx, tx, scope, id, secret)
+		out, terr = s.takeTripIn(ctx, tx, scope, id, back.Connection, secret)
 		return terr
 	})
 	if err == nil && out.kind == "" {
@@ -215,7 +214,7 @@ func (s *Service) takeTrip(ctx context.Context, cookie string, back ProviderRetu
 
 // takeTripIn uses the trip in the transaction of its Organization. One that is too late, or whose connection is off, is used and comes
 // back empty, so that its use commits.
-func (s *Service) takeTripIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, secret []byte) (takenTrip, error) {
+func (s *Service) takeTripIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id, connection uuid.UUID, secret []byte) (takenTrip, error) {
 	org, q, now := scope.Organization().ID(), memberdb.New(tx), s.clock.Now()
 	row, err := q.GetIdentityCeremony(ctx, memberdb.GetIdentityCeremonyParams{OrgID: org, ID: id})
 	if tenancy.IsNoRows(err) {
@@ -228,7 +227,7 @@ func (s *Service) takeTripIn(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	if err != nil {
 		return takenTrip{}, err
 	}
-	if !sameVerifier(verifier(purposeTrip, secret), binding) {
+	if !sameVerifier(verifier(purposeTrip, secret), binding) || row.ConnectionID != connection {
 		return takenTrip{}, errRefused
 	}
 	used, err := q.UseIdentityCeremony(ctx, memberdb.UseIdentityCeremonyParams{OrgID: org, ID: id, Now: now})
@@ -269,12 +268,12 @@ type SignInProvider struct {
 // connected none.
 func (s *Service) SignInProviders(ctx context.Context, slug string) ([]SignInProvider, error) {
 	out := []SignInProvider{}
-	org := s.orgOf(ctx, slug)
-	if org == uuid.Nil {
-		return out, nil
+	org, err := s.orgOrNone(ctx, slug)
+	if err != nil {
+		return nil, err
 	}
-	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
-		rows, err := ListIdentityConnections(ctx, tx, org)
+	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
+		rows, err := s.ListIdentityConnections(ctx, tx, org)
 		for _, r := range rows {
 			if r.On {
 				out = append(out, SignInProvider{Connection: r.ID, Name: r.Name})
@@ -300,9 +299,22 @@ func (s *Service) orgOf(ctx context.Context, slug string) uuid.UUID {
 	return o.ID()
 }
 
+// orgOrNone is orgOf with an id no Organization has in place of none, so that what is done for a slug nobody has is what is done for one
+// that somebody has: the database is asked either way.
+func (s *Service) orgOrNone(ctx context.Context, slug string) (uuid.UUID, error) {
+	if org := s.orgOf(ctx, slug); org != uuid.Nil {
+		return org, nil
+	}
+	return uuid.NewV7()
+}
+
 // StartProviderSignIn starts a sign-in to the Organization with the slug through one of its connections.
 func (s *Service) StartProviderSignIn(ctx context.Context, slug string, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
-	return s.startAudited(ctx, "provider_sign_in_start", trip{kind: tripSignIn, org: s.orgOf(ctx, slug), connection: connection, returnTo: returnTo})
+	org, err := s.orgOrNone(ctx, slug)
+	if err != nil {
+		return ProviderTrip{}, err
+	}
+	return s.startAudited(ctx, "provider_sign_in_start", trip{kind: tripSignIn, org: org, connection: connection, returnTo: returnTo})
 }
 
 // startAudited starts a trip and counts a refusal in the installation's trail.
@@ -314,8 +326,12 @@ func (s *Service) startAudited(ctx context.Context, step string, t trip) (Provid
 	return out, err
 }
 
-// StartIdentityLink starts the link of an account at a provider to the caller.
+// StartIdentityLink starts the link of an account at a provider to the caller. An account is a way in like a passkey, and is added on the
+// same proof.
 func (s *Service) StartIdentityLink(ctx context.Context, m Member, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
+	if err := s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error { return m.mayAddWayIn(ctx, tx) }); err != nil {
+		return ProviderTrip{}, err
+	}
 	return s.startAudited(ctx, "provider_link_start", trip{kind: tripLink, org: m.Org, connection: connection, session: m.Session, returnTo: returnTo})
 }
 
@@ -358,7 +374,7 @@ func (s *Service) FinishProviderTrip(ctx context.Context, address, cookie string
 	case errors.As(err, &down):
 		// A provider that is down is not the address's doing, and its tries are those of the passkeys too.
 		s.signInTries.give(address, s.clock.Now())
-	case isRefusal(err):
+	case isRefusal(err), errors.Is(err, ErrNotFresh):
 		s.refuse(ctx, "provider_finish")
 	}
 	return done, err
@@ -398,6 +414,17 @@ func (s *Service) finishTrip(ctx context.Context, cookie string, back ProviderRe
 		return ProviderDone{}, err
 	}
 	return done, nil
+}
+
+// ErrNotFresh: the provider did not show that the person proved who they are during the trip, which a link and a step-up ask for.
+var ErrNotFresh = errors.New("access: the provider did not say that the person has just signed in")
+
+// proveFresh refuses (ErrNotFresh) a proof that is older than the trip, or that says nothing of its age.
+func (e tripEnd) proveFresh() error {
+	if e.proof.At == nil || e.proof.At.Before(e.startedAt.Add(-idprovider.Leeway)) {
+		return ErrNotFresh
+	}
+	return nil
 }
 
 // tripEnd is a trip with the provider's proof, tripResult what came of it: who acted, in which session, and the entries to record.
@@ -475,7 +502,7 @@ func (*Service) personOfLink(ctx context.Context, tx tenancy.Tx, org uuid.UUID, 
 // so nothing that needs a recent proof takes it for one.
 func (s *Service) basis(e tripEnd) sessionBasis {
 	now := s.clock.Now()
-	b := sessionBasis{provedAt: now.Add(-unproven), expiresAt: now.Add(ProviderSessionLife), connection: &e.connection}
+	b := sessionBasis{provedAt: now.Add(-unproven), provedBy: provedByProvider, expiresAt: now.Add(ProviderSessionLife), connection: &e.connection}
 	if e.proof.At != nil {
 		b.provedAt = *e.proof.At
 	}
@@ -525,8 +552,11 @@ func (s *Service) liveMember(ctx context.Context, tx tenancy.Tx, e tripEnd) (acc
 	return row, err
 }
 
-// linkByProvider links the account to the member whose session started the trip.
+// linkByProvider links the account to the member whose session started the trip, once the person has signed in at the provider for it.
 func (s *Service) linkByProvider(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e tripEnd) (tripResult, error) {
+	if err := e.proveFresh(); err != nil {
+		return tripResult{}, err
+	}
 	row, err := s.liveMember(ctx, tx, e)
 	if err != nil {
 		return tripResult{}, err
@@ -536,6 +566,13 @@ func (s *Service) linkByProvider(ctx context.Context, tx tenancy.Tx, scope tenan
 		return tripResult{}, err
 	}
 	if row, err = s.liveMember(ctx, tx, e); err != nil {
+		return tripResult{}, err
+	}
+	m := Member{Person: row.PersonID, Org: e.org}
+	if row.ProvedBy != provedByPasskey {
+		m.Provider = valueOf(row.ConnectionID)
+	}
+	if err = m.mayAddWayIn(ctx, tx); err != nil {
 		return tripResult{}, err
 	}
 	linked, err := s.linkIn(ctx, tx, scope, e, row.MemberID)
@@ -587,8 +624,8 @@ func (s *Service) stepUpByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if err != nil {
 		return tripResult{}, err
 	}
-	if e.proof.At == nil || e.proof.At.Before(e.startedAt.Add(-idprovider.Leeway)) {
-		return tripResult{}, errRefused
+	if err = e.proveFresh(); err != nil {
+		return tripResult{}, err
 	}
 	if err = s.endPersonSession(ctx, tx, person, row.ID, endRotated); err != nil {
 		return tripResult{}, err

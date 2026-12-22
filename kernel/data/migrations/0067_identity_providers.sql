@@ -87,6 +87,7 @@ CREATE TABLE kernel.identity_ceremonies (
     expires_at timestamptz NOT NULL,
     used_at timestamptz,
     CONSTRAINT identity_ceremonies_pkey PRIMARY KEY (org_id, id),
+    CONSTRAINT identity_ceremonies_connection_id_fkey FOREIGN KEY (org_id, connection_id) REFERENCES kernel.identity_connections (org_id, id) ON DELETE CASCADE,
     CONSTRAINT identity_ceremonies_kind_check CHECK (kind IN ('sign_in', 'link', 'accept', 'step_up')),
     CONSTRAINT identity_ceremonies_session_check CHECK ((kind IN ('link', 'step_up')) = (session_id IS NOT NULL)),
     CONSTRAINT identity_ceremonies_invitation_check CHECK ((kind = 'accept') = (invitation_id IS NOT NULL)),
@@ -95,6 +96,7 @@ CREATE TABLE kernel.identity_ceremonies (
     CONSTRAINT identity_ceremonies_exchange_sealed_check CHECK (octet_length(exchange_sealed) >= 62 AND get_byte(exchange_sealed, 0) = 1)
 );
 
+CREATE INDEX identity_ceremonies_org_id_connection_id_idx ON kernel.identity_ceremonies (org_id, connection_id);
 CREATE INDEX identity_ceremonies_org_id_expires_at_idx ON kernel.identity_ceremonies (org_id, expires_at);
 
 SELECT kernel.wall('kernel.identity_ceremonies');
@@ -117,6 +119,17 @@ COMMENT ON COLUMN kernel.identity_ceremonies.used_at IS 'class=operational';
 -- column is no reference: the session is the installation's row and the connection an Organization's.
 ALTER TABLE kernel.person_sessions ADD COLUMN connection_id uuid;
 COMMENT ON COLUMN kernel.person_sessions.connection_id IS 'class=operational; note=the provider connection the session came through, unset for a session a passkey started';
+
+-- How the person of a session last proved who they are. What a provider says is good for this session and never makes what outlives the
+-- connection: a passkey and an SSH key are the person's in every Organization, and ask for a passkey's proof. Every session there was
+-- before this file, and every one an older build starts, stands on a passkey. The file after this one adds the check of the two words.
+ALTER TABLE kernel.person_sessions ADD COLUMN proved_by text DEFAULT 'passkey';
+COMMENT ON COLUMN kernel.person_sessions.proved_by IS 'class=operational; note=how the person last proved who they are: passkey, or provider for the word of the connection the session came through';
+
+-- The connection whose word stood behind the member who made a token: the token ends with the member's link and with the connection.
+-- The column is no reference, because the row outlives the connection and says why the token ended.
+ALTER TABLE kernel.tokens ADD COLUMN connection_id uuid;
+COMMENT ON COLUMN kernel.tokens.connection_id IS 'class=operational; note=the provider connection a member had proved who they are through when they made the token, unset for one made after a passkey';
 
 -- When the host last recovered the person. A recovery is for a person who lost control of their sign-in, so an account linked before
 -- it signs in no more, in any Organization: a recovery runs in one Organization and cannot reach the links of the others.
