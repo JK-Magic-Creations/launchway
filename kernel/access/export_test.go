@@ -320,7 +320,7 @@ func (s *Service) ClaimInForTest(ctx context.Context, tx tenancy.Tx, scope tenan
 	return s.claimIn(ctx, tx, scope, p, want)
 }
 
-func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (time.Time, error) {
+func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (stations.Renewal, error) {
 	return s.renewIn(ctx, tx, scope, p, item, fence)
 }
 

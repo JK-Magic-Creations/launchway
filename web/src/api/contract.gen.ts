@@ -3276,10 +3276,14 @@ export interface Schemas {
     /** The new version of the key. */
     readonly key_version: number;
   };
-  /** The new end of a lease. */
+  /** The new end of a lease, and what the Station does next. */
   readonly StationLease: {
     /** When the lease ends unless it is renewed again. */
     readonly lease_expires_at: string;
+    /** In how many seconds the server expects the next renewal. A stop reaches the Station with it. */
+    readonly renew_in_seconds: number;
+    /** Whether the Station must stop the work on the item. It ends the work, sends its log and what it made, and reports the end. */
+    readonly stop: boolean;
   };
   /** How much an object holds. */
   readonly StationObjectAppended: {

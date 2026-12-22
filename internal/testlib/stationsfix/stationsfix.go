@@ -147,6 +147,17 @@ func (f *Fixture) Claim2(t testing.TB, st Station) {
 	}))
 }
 
+// Renew extends the lease of an item the Station holds, and answers what the Station is told: the end of the lease, and whether to stop.
+func (f *Fixture) Renew(t testing.TB, st Station, item uuid.UUID, fence int64) stations.Renewal {
+	t.Helper()
+	var out stations.Renewal
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		out, err = f.Queue.Renew(ctx, tx, f.scope, st.ID, item, fence)
+		return err
+	}))
+	return out
+}
+
 // Advance moves the fixture's clock on, which ends the leases that have run out.
 func (f *Fixture) Advance(d time.Duration) { f.clk.Advance(d) }
 

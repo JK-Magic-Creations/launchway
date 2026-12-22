@@ -270,7 +270,7 @@ func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (GetItemRow, e
 }
 
 const getItemRead = `-- name: GetItemRead :one
-SELECT i.topic, i.state, i.fence, i.station_id, i.lease_expires_at, (s.id IS NULL OR s.revoked_at IS NOT NULL)::boolean AS station_revoked
+SELECT i.topic, (i.stopped_at IS NOT NULL)::boolean AS stopped, i.state, i.fence, i.station_id, i.lease_expires_at, (s.id IS NULL OR s.revoked_at IS NOT NULL)::boolean AS station_revoked
 FROM kernel.station_items i LEFT JOIN kernel.stations s ON s.org_id = i.org_id AND s.id = i.station_id
 WHERE i.org_id = $1 AND i.id = $2
 `
@@ -282,6 +282,7 @@ type GetItemReadParams struct {
 
 type GetItemReadRow struct {
 	Topic          string
+	Stopped        bool
 	State          string
 	Fence          int64
 	StationID      *uuid.UUID
@@ -289,13 +290,14 @@ type GetItemReadRow struct {
 	StationRevoked bool
 }
 
-// What decides whether a read credential still works: the item's state, holder, fence and lease, and whether the holder is revoked (or has
-// no row, which is as good as revoked: it fails closed).
+// What decides whether a read credential still works: the item's state, holder, fence and lease, whether it was stopped, and whether the
+// holder is revoked (or has no row, which is as good as revoked: it fails closed).
 func (q *Queries) GetItemRead(ctx context.Context, arg GetItemReadParams) (GetItemReadRow, error) {
 	row := q.db.QueryRow(ctx, getItemRead, arg.OrgID, arg.ID)
 	var i GetItemReadRow
 	err := row.Scan(
 		&i.Topic,
+		&i.Stopped,
 		&i.State,
 		&i.Fence,
 		&i.StationID,
@@ -448,7 +450,7 @@ func (q *Queries) ReleaseStationItems(ctx context.Context, arg ReleaseStationIte
 const renewLease = `-- name: RenewLease :one
 UPDATE kernel.station_items SET lease_expires_at = GREATEST(lease_expires_at, $1::timestamptz), due_at = GREATEST(due_at, $1::timestamptz)
 WHERE org_id = $2 AND id = $3 AND fence = $4 AND state = 'leased' AND station_id = $5
-RETURNING lease_expires_at
+RETURNING lease_expires_at, (stopped_at IS NOT NULL)::boolean AS stopped
 `
 
 type RenewLeaseParams struct {
@@ -459,9 +461,14 @@ type RenewLeaseParams struct {
 	StationID  *uuid.UUID
 }
 
+type RenewLeaseRow struct {
+	LeaseExpiresAt *time.Time
+	Stopped        bool
+}
+
 // Extends the lease of an item the Station holds under this fence; it never shortens one. The fence is the judge, not the time: a lease that ended and
-// that no other Station has claimed yet is still the holder's.
-func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (*time.Time, error) {
+// that no other Station has claimed yet is still the holder's. It also says whether the item was stopped, which is how its Station hears of it.
+func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (RenewLeaseRow, error) {
 	row := q.db.QueryRow(ctx, renewLease,
 		arg.LeaseUntil,
 		arg.OrgID,
@@ -469,9 +476,29 @@ func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (*time.T
 		arg.Fence,
 		arg.StationID,
 	)
-	var lease_expires_at *time.Time
-	err := row.Scan(&lease_expires_at)
-	return lease_expires_at, err
+	var i RenewLeaseRow
+	err := row.Scan(&i.LeaseExpiresAt, &i.Stopped)
+	return i, err
+}
+
+const stopItem = `-- name: StopItem :execrows
+UPDATE kernel.station_items SET stopped_at = COALESCE(stopped_at, $1::timestamptz)
+WHERE org_id = $2 AND id = $3 AND state = 'leased' AND begun_at IS NOT NULL
+`
+
+type StopItemParams struct {
+	Now   time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Marks an item that a Station holds and its module began as stopped. The holder, its fence and its lease stay. The first time stands.
+func (q *Queries) StopItem(ctx context.Context, arg StopItemParams) (int64, error) {
+	result, err := q.db.Exec(ctx, stopItem, arg.Now, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const sweepFinished = `-- name: SweepFinished :many

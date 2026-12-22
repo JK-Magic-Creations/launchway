@@ -30,8 +30,12 @@ import (
 
 // Limits are the settings of the queue. A zero field takes its default.
 type Limits struct {
-	// Lease is how long a claim holds without a renewal (default 90 seconds). A Station renews past half of it.
+	// Lease is how long a claim holds without a renewal (default 90 seconds).
 	Lease time.Duration
+	// RenewEvery is how often a Station is told to renew the lease of an item it works on (default 10 seconds, at most a third of Lease). A
+	// Station hears that its work was stopped in the answer, so this is also the longest a stop takes to reach it. Each step that runs
+	// costs one renewal in every such time: 10,000 of them are 1,000 requests a second, each with one update of one row.
+	RenewEvery time.Duration
 	// MaxClaim is the most items one claim takes (default 32).
 	MaxClaim int
 	// MaxAttempts is how many claims an item may have before a lease that ends fails it as lost (default 3), unless the code that
@@ -49,7 +53,7 @@ type Limits struct {
 
 // Defaults are the settings a zero Limits takes.
 func Defaults() Limits {
-	return Limits{Lease: 90 * time.Second, MaxClaim: 32, MaxAttempts: 3, Retention: 7 * 24 * time.Hour, SweepBatch: 500, SeenEvery: time.Minute, MaxLabels: 32}
+	return Limits{Lease: 90 * time.Second, RenewEvery: 10 * time.Second, MaxClaim: 32, MaxAttempts: 3, Retention: 7 * 24 * time.Hour, SweepBatch: 500, SeenEvery: time.Minute, MaxLabels: 32}
 }
 
 func (l Limits) withDefaults() Limits {
@@ -57,6 +61,10 @@ func (l Limits) withDefaults() Limits {
 	if l.Lease <= 0 {
 		l.Lease = d.Lease
 	}
+	if l.RenewEvery <= 0 {
+		l.RenewEvery = d.RenewEvery
+	}
+	l.RenewEvery = min(l.RenewEvery, l.Lease/3) // two renewals may fail before the lease ends
 	if l.MaxClaim <= 0 {
 		l.MaxClaim = d.MaxClaim
 	}
@@ -321,18 +329,25 @@ func (q *Queue) Claim(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, s
 	return out, nil
 }
 
-// Renew extends the lease of an item the Station holds under fence, to a full lease from now, and returns its new end.
-func (q *Queue) Renew(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64) (time.Time, error) {
-	until, err := itemdb.New(tx).RenewLease(ctx, itemdb.RenewLeaseParams{
+// Renewal is the answer to a renewal of a lease: when it ends now, and whether the Station must stop the work (Units.StopIn).
+type Renewal struct {
+	LeaseExpires time.Time
+	Stop         bool
+}
+
+// Renew extends the lease of an item the Station holds under fence, to a full lease from now. The item may have been stopped: the Station
+// then ends the work, and still holds the item to report it.
+func (q *Queue) Renew(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, item uuid.UUID, fence int64) (Renewal, error) {
+	row, err := itemdb.New(tx).RenewLease(ctx, itemdb.RenewLeaseParams{
 		OrgID: scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, LeaseUntil: q.clock.Now().Add(q.limits.Lease),
 	})
 	if tenancy.IsNoRows(err) {
-		return time.Time{}, ErrFence
+		return Renewal{}, ErrFence
 	}
-	if err != nil || until == nil {
-		return time.Time{}, errors.Join(err, ErrFence)
+	if err != nil || row.LeaseExpiresAt == nil {
+		return Renewal{}, errors.Join(err, ErrFence)
 	}
-	return *until, nil
+	return Renewal{LeaseExpires: *row.LeaseExpiresAt, Stop: row.Stopped}, nil
 }
 
 // The outcomes a Station reports.
@@ -502,6 +517,21 @@ func (q *Queue) cancel(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, 
 	}
 	code := CodeCanceled
 	n, err := db.CancelItem(ctx, itemdb.CancelItemParams{OrgID: org, ID: item, ResultCode: &code, Now: q.clock.Now()})
+	return n == 1, err
+}
+
+// stop marks an item that a Station works on as stopped, and says whether it is one. An item of a kind owned does not accept is ErrNotFound.
+func (q *Queue) stop(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, item uuid.UUID, owned func(kind string) bool) (bool, error) {
+	org := scope.Organization().ID()
+	db := itemdb.New(tx)
+	row, err := db.GetItem(ctx, itemdb.GetItemParams{OrgID: org, ID: item})
+	if tenancy.IsNoRows(err) || err == nil && !owned(row.Topic) {
+		return false, ErrNotFound
+	}
+	if err != nil {
+		return false, err
+	}
+	n, err := db.StopItem(ctx, itemdb.StopItemParams{OrgID: org, ID: item, Now: q.clock.Now()})
 	return n == 1, err
 }
 
