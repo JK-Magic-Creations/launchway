@@ -148,7 +148,7 @@ func TestDeepNestingIsSkipped(t *testing.T) {
 }
 
 func TestHugeStringsAreCut(t *testing.T) {
-	big := strings.Repeat("ab€ ", 5<<20/4)
+	big := strings.Repeat("ab€ ", raceSize(5<<20/4, 1<<18))
 	in := doc(`"`+big+`"`,
 		`{"id":"`+big+`","name":"`+big+`","shortDescription":{"text":"`+big+`"},"help":{"text":"`+big+`"},"helpUri":"https://x.example/`+strings.Repeat("a", 1<<20)+`","properties":{"tags":["`+big+`"]}}`,
 		`{"ruleIndex":0,"message":{"text":"`+big+`"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"`+big+`"}}}],"partialFingerprints":{"`+big+`":"`+big+`"}}`)
@@ -191,10 +191,7 @@ func manyResults(n int) []byte {
 }
 
 func TestManyResultsRespectMaxFindings(t *testing.T) {
-	n := 1_000_000
-	if raceEnabled {
-		n = 100_000
-	}
+	n := raceSize(1_000_000, 20_000)
 	data := manyResults(n)
 	lim := FindingsLimits{MaxFindings: 1000, Timeout: 10 * time.Minute}
 	start := time.Now()
@@ -218,10 +215,7 @@ func TestManyResultsRespectMaxFindings(t *testing.T) {
 }
 
 func TestManyRules(t *testing.T) {
-	n := 1_000_000
-	if raceEnabled {
-		n = 100_000
-	}
+	n := raceSize(1_000_000, 20_000)
 	var b bytes.Buffer
 	b.WriteString(`{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"x","rules":[`)
 	for i := range n {
@@ -491,6 +485,16 @@ func memoryUsed(fn func()) uint64 {
 	return after.TotalAlloc - before.TotalAlloc
 }
 
+// raceSize is how much hostile input a test makes: plain in a normal build,
+// less under the race detector with coverage, which parses some fifty times
+// slower. Both are far past every bound the test is about.
+func raceSize(plain, underRace int) int {
+	if raceEnabled {
+		return underRace
+	}
+	return plain
+}
+
 // allocationLimit is what a parse of input bytes may allocate: three times
 // the input, and a third more under the race detector, which allocates for
 // itself.
@@ -502,7 +506,7 @@ func allocationLimit(input int) uint64 {
 }
 
 func TestMemoryIsBounded(t *testing.T) {
-	const size = 20 << 20
+	size := raceSize(20<<20, 4<<20)
 	var huge, many, deep bytes.Buffer
 	// One result whose message is the whole file.
 	huge.WriteString(`{"version":"2.1.0","runs":[{"results":[{"ruleId":"r","message":{"text":"`)

@@ -163,10 +163,7 @@ func manyComponents(n, licences int) []byte {
 }
 
 func TestManyComponents(t *testing.T) {
-	n := 1_000_000
-	if raceEnabled {
-		n = 100_000
-	}
+	n := raceSize(1_000_000, 20_000)
 	data := manyComponents(n, 1000)
 	start := time.Now()
 	r := parsePartsBytes(t, data, PartsLimits{MaxComponents: 500, Timeout: 10 * time.Minute})
@@ -244,7 +241,7 @@ func TestTimeout(t *testing.T) {
 }
 
 func TestPartsListMemoryIsBounded(t *testing.T) {
-	const size = 20 << 20
+	size := raceSize(20<<20, 4<<20)
 	var huge, many bytes.Buffer
 	huge.WriteString(`{"bomFormat":"CycloneDX","components":[{"name":"`)
 	for huge.Len() < size {
