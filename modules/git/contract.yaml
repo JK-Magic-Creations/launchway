@@ -4564,7 +4564,7 @@ components:
           description: Whether a covered ref may be moved to a commit that is not a fast-forward.
         allow_direct:
           type: boolean
-          description: Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the server makes no merge of its own yet, so no one else moves it.
+          description: Whether anyone may push to a covered ref. False means a push moves it only for those who may bypass the rule; the merge of a pull request moves it as well.
         allow_create:
           type: boolean
           description: Whether a covered ref that does not exist may be made.
