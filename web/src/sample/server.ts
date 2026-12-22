@@ -207,7 +207,7 @@ function answer(method: string, path: string): Response | null {
     [`${base}/git/repositories`]: { items: repositories },
     [`${base}/pipelines`]: { items: pipelines },
     [`${base}/members`]: { items: members },
-    [`${base}/station-pools`]: { items: [{ id: id(310), name: "main", created_at: ago(30_000) }] },
+    [`${base}/station-pools`]: { items: [{ id: id(310), name: "main", created_at: ago(30_000), serves: [], serves_events: [] }] },
     [`${base}/station-pools/${id(310)}/stations`]: { items: stations },
   };
   pipelines.forEach((p, i) => {

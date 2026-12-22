@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -102,6 +103,57 @@ func (f *Flights) poolProblems(ctx context.Context, u *work.Unit, fl pipelinesdb
 
 func poolProblem(file string, n definition.PoolUse, why string) definition.Problem {
 	return definition.Problem{Severity: definition.SeverityError, Code: definition.CodeValue, File: file, Path: n.Path, Line: n.Line, Column: n.Column, Message: why}
+}
+
+// checkedPools are the pools a text being checked names that are not there, or, when the check says which pipeline the text is of, that
+// do not serve it. A text of no pipeline that exists can only be held to the pool being there.
+func (f *Flights) checkedPools(ctx context.Context, u *work.Unit, in CheckBody) ([]definition.Problem, error) {
+	if f.units == nil || len(in.Definition) > fileBound() || !strings.Contains(in.Definition, "station") {
+		return nil, nil
+	}
+	path := in.Path
+	if path == "" {
+		path = definition.DefaultPath
+	}
+	named := definition.Parse([]byte(in.Definition), definition.Options{File: path, Limits: definition.Limits{FileBytes: fileBound()}}).Pools
+	if len(named) == 0 {
+		return nil, nil
+	}
+	var pr pipelinesdb.PipelinesPipeline
+	known := false
+	if in.Pipeline != "" {
+		row, err := pipelinesdb.New(u.Tx()).LiveByKey(ctx, pipelinesdb.LiveByKeyParams{OrgID: u.Organization(), NameKey: nameKey(in.Pipeline)})
+		switch {
+		case tenancy.IsNoRows(err):
+		case err != nil:
+			return nil, err
+		default:
+			pr, known = row, true
+		}
+	}
+	var out []definition.Problem
+	for _, n := range named {
+		pool, there, err := f.units.PoolByNameIn(ctx, u, n.Pool)
+		if err != nil {
+			return nil, err
+		}
+		why := ""
+		switch {
+		case !there:
+			why = fmt.Sprintf("there is no pool of Stations named %q", n.Pool)
+		case known:
+			// What may start a Flight is not known of a text, so only who the pool serves is asked.
+			event := ""
+			if len(pool.Events) > 0 {
+				event = pool.Events[0]
+			}
+			why = refusalWords(pool, pool.Refuses(pool.ID == poolOf(pr.PoolID), event, workIDs(pr)...), event)
+		}
+		if why != "" {
+			out = append(out, poolProblem(path, n, why))
+		}
+	}
+	return out, nil
 }
 
 // failForPool ends a pending or queued attempt whose pool takes the work no more, and answers its status.

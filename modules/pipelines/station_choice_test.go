@@ -3,6 +3,7 @@ package pipelines_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -281,4 +282,23 @@ func TestRunAgainAndCancelAcrossPools(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.nothingFor(t, w.gpu)
+}
+
+// The check of a text says what a Flight would: a pool that is not there, and, for a pipeline named, a pool that does not serve it.
+func TestACheckNamesThePoolsAFileMayNotUse(t *testing.T) {
+	s := newFlightServer(t)
+	check := func(body string) (bool, string) {
+		t.Helper()
+		got, _ := s.send(t, "owner", "POST", "/pipelines/validate", body)
+		if got.status != 200 {
+			t.Fatalf("the check: %d %v", got.status, got.body)
+		}
+		return got.body["valid"] == true, fmt.Sprint(got.body["problems"])
+	}
+	if ok, said := check(`{"definition":` + jsonString("steps:\n  a: {image: registry.example.com/i:1, run: x, station: {pool: nowhere}}\n") + `}`); ok || !strings.Contains(said, `no pool of Stations named "nowhere"`) {
+		t.Errorf("an unknown pool: %v %s", ok, said)
+	}
+	if ok, said := check(`{"definition":` + jsonString("steps:\n  a: {image: registry.example.com/i:1, run: x}\n") + `}`); !ok {
+		t.Errorf("a file with no station: %s", said)
+	}
 }

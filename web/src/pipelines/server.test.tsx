@@ -1567,3 +1567,24 @@ describe("more of what the server answers", () => {
     expect(within(runway).getByText("Together")).toBeTruthy();
   });
 });
+
+describe("where a step runs", () => {
+  it("names the pool, the labels and the Station, and says what a queued step waits for", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: {
+          items: [
+            step("test", "queued", {
+              pool: "cloud",
+              labels: ["gpu"],
+              wait: 'No connected Station of the pool "cloud" has the label "gpu".',
+            }),
+          ],
+        },
+      },
+    });
+    expect(await screen.findByText('No connected Station of the pool "cloud" has the label "gpu".')).toBeTruthy();
+    expect(screen.getByText(/labels gpu/).textContent).toContain("cloud");
+  });
+});

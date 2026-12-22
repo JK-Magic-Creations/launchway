@@ -2,8 +2,10 @@ package pipelines
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 )
 
 // checker reads a definition and says what is wrong with it, or what a Flight of it would run (Check).
@@ -45,7 +47,7 @@ type CheckedBody struct {
 	Graph    *GraphBody    `json:"graph,omitempty"`
 }
 
-func (h *handlers) validateDefinition(_ context.Context, call *api.OrgCall, in CheckBody) (CheckedBody, error) {
+func (h *handlers) validateDefinition(ctx context.Context, call *api.OrgCall, in CheckBody) (CheckedBody, error) {
 	if _, has := call.Header("Idempotency-Key"); has {
 		return CheckedBody{}, api.NewError("unprocessable", "A check takes no Idempotency-Key: it changes nothing, and a stored answer would be replayed after the rules changed.")
 	}
@@ -59,19 +61,24 @@ func (h *handlers) validateDefinition(_ context.Context, call *api.OrgCall, in C
 			return CheckedBody{}, problem(err)
 		}
 	}
+	// The pools the file names are asked while the unit of the request is open, and only of a file that writes a station at all.
+	pools, err := h.checkedPools(ctx, call.Unit, in)
+	if err != nil {
+		return CheckedBody{}, flightProblem(err)
+	}
 	// The definition is read after the unit of the request has ended: a check changes nothing, and reading a long file is no reason to
 	// hold a transaction and its connection open.
-	api.Later(call.Call, func(ctx context.Context) (any, error) { return checkedBody(ctx, h.check, in) })
+	api.Later(call.Call, func(ctx context.Context) (any, error) { return checkedBody(ctx, h.check, in, pools) })
 	return CheckedBody{}, nil
 }
 
-func checkedBody(ctx context.Context, check checker, in CheckBody) (CheckedBody, error) {
+func checkedBody(ctx context.Context, check checker, in CheckBody, pools []definition.Problem) (CheckedBody, error) {
 	checked, err := check(ctx, in.Definition, in.Path, in.Pipeline)
 	if err != nil {
 		return CheckedBody{}, err
 	}
-	out := CheckedBody{Valid: checked.Valid, Name: checked.Name, Problems: problemsOf(checked.Problems)}
-	if checked.Valid {
+	out := CheckedBody{Valid: checked.Valid && len(pools) == 0, Name: checked.Name, Problems: problemsOf(slices.Concat(checked.Problems, pools))}
+	if out.Valid {
 		g := &GraphBody{StartsOn: nonNil(checked.StartsOn), Steps: make([]GraphStepBody, 0, len(checked.Steps)), Stages: checked.Stages}
 		for _, s := range checked.Steps {
 			g.Steps = append(g.Steps, GraphStepBody(s))

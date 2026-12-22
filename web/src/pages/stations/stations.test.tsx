@@ -20,7 +20,7 @@ const org = "/v1/organizations/acme";
 const poolId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72";
 const stationId = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70";
 const secret = "lwj_SECRETCODE0123456789";
-const pool = { id: poolId, name: "builders", created_at: "2026-01-02T03:04:05Z" };
+const pool = { id: poolId, name: "builders", created_at: "2026-01-02T03:04:05Z", serves: [], serves_events: [] };
 const station = (id: string, extra: object = {}) => ({
   id,
   pool: poolId,
@@ -313,5 +313,36 @@ describe("commands", () => {
     expect(parseLabels("a, b a")).toEqual({ labels: ["a", "b"] });
     expect(parseLabels("")).toEqual({ labels: [] });
     expect(parseLabels(Array.from({ length: 33 }, (_, i) => `l${i}`).join(" "))).toHaveProperty("error");
+  });
+});
+
+describe("what a pool serves", () => {
+  const pipeline = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80";
+  const repository = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81";
+
+  it("says it, and saves the pipelines and starts ticked, keeping what was listed by id", async () => {
+    const sent = await open({
+      ...withPool([]),
+      [`GET ${org}/station-pools?limit=50`]: {
+        status: 200,
+        body: { items: [{ ...pool, serves: [repository], serves_events: [] }] },
+      },
+      [`GET ${org}/pipelines?limit=100`]: { status: 200, body: { items: [{ id: pipeline, name: "payments" }] } },
+      [`PUT ${org}/station-pools/${poolId}/serves`]: { status: 200, body: pool },
+    });
+    expect(await screen.findByText(/of the 1 listed here and of no other/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change what it serves" }));
+    fireEvent.click(await screen.findByLabelText("payments"));
+    fireEvent.click(screen.getByLabelText("A push"));
+    fireEvent.click(screen.getByRole("button", { name: "Save what the pool serves" }));
+    expect(await screen.findByText("What the pool builders serves was saved.")).toBeTruthy();
+    const put = sent.find((s) => s.route === `PUT ${org}/station-pools/${poolId}/serves`);
+    expect(put?.body).toEqual({ serves: [repository, pipeline], serves_events: ["push"] });
+  });
+
+  it("is told to a viewer without a way to change it", async () => {
+    await open({ ...withPool([]), ...viewer });
+    expect(await screen.findByText(/No pipeline file can send a step here/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Change what it serves" })).toBeNull();
   });
 });

@@ -1092,6 +1092,8 @@ export interface Schemas {
     readonly id: string;
     /** The digest of the image the step ran in, as the Station pulled it. */
     readonly image_digest?: string;
+    /** The labels a Station must have to take the step, as its file asks for them. Absent when it asks for none. */
+    readonly labels?: readonly string[];
     /** How long the attempt's log is, once its result was accepted; zero before, and while it runs the log is read to see how far it has come. */
     readonly log_bytes: number;
     /** True when the Station ended the log; false when it did not and the log is kept as far as it went. */
@@ -1102,6 +1104,8 @@ export interface Schemas {
     readonly needs: readonly string[];
     /** When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued. */
     readonly not_before?: string;
+    /** The name of the pool of Stations the attempt runs or ran on, or is to run on. */
+    readonly pool?: string;
     /** Why a step was skipped. */
     readonly skip_kind?: "condition" | "upstream";
     /** When the attempt began. */
@@ -1117,6 +1121,8 @@ export interface Schemas {
     /** True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise. */
     readonly stopping?: boolean;
     readonly taken_from?: Schemas["FlightRef"];
+    /** What a queued attempt is waiting for, in words: no Station of its pool is connected, or none has a label it asks for. Absent once a Station takes it. */
+    readonly wait?: string;
   };
   /** A page of the attempts of the steps of a Flight. */
   readonly FlightStepList: {

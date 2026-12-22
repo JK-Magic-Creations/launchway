@@ -86,12 +86,13 @@ The longest a waiting Station waits for an item it may claim, from the commit of
 
 ### API
 
-Members call five operations with the permissions of their role (`stations.read`, `stations.manage`, held by roles of an Organization), a Station calls the rest with `stations.work`, which only Stations hold (`held: station` in the catalog; no role holds it).
+Members call six operations with the permissions of their role (`stations.read`, `stations.manage`, held by roles of an Organization), a Station calls the rest with `stations.work`, which only Stations hold (`held: station` in the catalog; no role holds it).
 
 | Operation | Route | Who | Notes |
 |---|---|---|---|
 | `createStationPool` | `POST /v1/organizations/{organization}/station-pools` | member, `stations.manage` | A name of lower-case words and dashes, unique in the Organization. |
 | `listStationPools` | `GET .../station-pools` | member, `stations.read` | A page, in the order of ids. |
+| `setStationPoolServes` | `PUT .../station-pools/{pool}/serves` | member, `stations.manage`, a recent passkey | Whose work the pool takes: ids of pipelines or repositories (empty: the pipelines that chose it) and which starts (`push`, `manual`; empty: any). `PoolInfo.Refuses` is the one rule; [Pipeline file](../../reference/pipeline-file.md#station). |
 | `issueStationJoinCode` | `POST .../station-pools/{pool}/join-codes` | member, `stations.manage` | The code is in the answer once. |
 | `listStations` | `GET .../station-pools/{pool}/stations` | member, `stations.read` | Revoked Stations stay in the list. |
 | `revokeStation` | `DELETE .../stations/{station}` | member, `stations.manage` | Releases the items the Station held, in the same transaction. |

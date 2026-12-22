@@ -52,7 +52,7 @@ type Definition struct {
 	Workspace *Workspace `json:"workspace,omitempty"`
 	// Services are the service containers by name.
 	Services map[string]Service `json:"services,omitempty"`
-	// Station says which Stations may run the pipeline; nil means any Station of the Project's pools.
+	// Station is where the steps run that say nothing else (see StationOf); nil means the pipeline's own pool.
 	Station *Station `json:"station,omitempty"`
 	// Steps are the steps in the order the file wrote them.
 	Steps []Step `json:"steps"`

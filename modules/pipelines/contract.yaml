@@ -3228,6 +3228,19 @@ components:
           type: string
           format: uuid
           description: The Station that ran the attempt.
+        pool:
+          type: string
+          description: The name of the pool of Stations the attempt runs or ran on, or is to run on.
+        labels:
+          type: array
+          maxItems: 16
+          description: The labels a Station must have to take the step, as its file asks for them. Absent when it asks for none.
+          items:
+            type: string
+            maxLength: 63
+        wait:
+          type: string
+          description: "What a queued attempt is waiting for, in words: no Station of its pool is connected, or none has a label it asks for. Absent once a Station takes it."
         log_bytes:
           type: integer
           format: int64

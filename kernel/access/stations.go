@@ -102,7 +102,7 @@ func stationSpecs() []entry.Spec {
 	id := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldUUID} }
 	return []entry.Spec{
 		{Kind: KindStationPoolServes, Explain: "What a pool of Stations takes was changed: the pipelines and repositories it serves and what may have started their work.",
-			Fields: []entry.Field{id("pool"), {Name: "serves", Type: entry.FieldInt}, {Name: "events", Type: entry.FieldString, Max: 300}, {Name: "ids", Type: entry.FieldString, Max: maxServesText}}},
+			Fields: []entry.Field{id("pool"), {Name: "serves", Type: entry.FieldInt}, {Name: "events", Type: entry.FieldString, Max: entry.MaxStringMax}, {Name: "ids", Type: entry.FieldString, Max: entry.MaxStringMax}}},
 		{Kind: KindStationPoolCreated, Explain: "A pool of Stations was made.", Fields: []entry.Field{id("pool"), {Name: "name", Type: entry.FieldString, Max: 40}}},
 		{Kind: KindStationCodeIssued, Explain: "A join code for a pool of Stations was issued: how many Stations may join with it, with which labels, and until when.", Fields: []entry.Field{id("code"), id("pool"), {Name: "uses", Type: entry.FieldInt}, {Name: "labels", Type: entry.FieldInt}, {Name: "expires_at", Type: entry.FieldTime}}},
 		{Kind: KindStationCodeVoided, Explain: "A join code for a pool of Stations was voided before it was used up.", Fields: []entry.Field{id("code")}},
@@ -195,7 +195,9 @@ type Pool struct {
 // The most a pool may list: the resources whose work it takes, and what may have started it.
 const (
 	maxPoolServes = 500
-	maxPoolEvents = 8
+	maxPoolEvents = 7
+	// idsPerEntry ids, with their commas, fit the longest field of a ledger entry.
+	idsPerEntry = 6
 )
 
 var eventCode = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
@@ -233,28 +235,16 @@ func (s *Service) SetPoolServes(ctx context.Context, tx tenancy.Tx, scope tenanc
 	for i, id := range ids {
 		listed[i] = id.String()
 	}
-	// The entry names as many of the ids as its field holds, with the count of them all.
-	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesEvents), s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolServes,
-		Target: entry.Ref{Kind: "station_pool", ID: pool}, Facts: map[string]any{
-			"pool": pool, "serves": int64(len(ids)), "events": strings.Join(codes, ","), "ids": clipList(listed, maxServesText),
-		}})
-}
-
-const maxServesText = 4000
-
-// clipList joins the items with commas, as many whole ones as fit in limit bytes.
-func clipList(items []string, limit int) string {
-	out := ""
-	for _, it := range items {
-		if len(out)+len(it)+1 > limit {
-			break
+	// Every id is named: as many entries as the list needs, each with the count of them all, and one for a list that was emptied.
+	for first := 0; first == 0 || first < len(listed); first += idsPerEntry {
+		if err = s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolServes, Target: entry.Ref{Kind: "station_pool", ID: pool}, Facts: map[string]any{
+			"pool": pool, "serves": int64(len(ids)), "events": strings.Join(codes, ","),
+			"ids": strings.Join(listed[first:min(first+idsPerEntry, len(listed))], ","),
+		}}); err != nil {
+			return Pool{}, err
 		}
-		if out != "" {
-			out += ","
-		}
-		out += it
 	}
-	return out
+	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesEvents), nil
 }
 
 // CreatePool makes a pool of the Organization's Stations, recorded in its ledger in the transaction given.

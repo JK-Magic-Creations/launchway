@@ -119,6 +119,10 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 				p.PublicKey = make([]byte, 32)
 			case *stationdb.TakeClaimAssertionParams:
 				p.ExpiresAt = wallStart.Add(time.Hour)
+			case *stationdb.PoolPresenceParams:
+				p.PoolID, p.SeenSince, p.Now, p.RowLimit = pools[p.OrgID], wallStart.Add(-time.Hour), wallStart, 100
+			case *stationdb.SetPoolServesParams:
+				p.ID = pools[p.OrgID]
 			case *stationdb.ListPoolsParams:
 				p.RowLimit = 100
 			case *stationdb.ListStationsParams:

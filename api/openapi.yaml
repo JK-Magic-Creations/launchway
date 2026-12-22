@@ -5451,8 +5451,6 @@ paths:
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
                     repositories:
                       - 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a92
-                    serves: []
-                    serves_events: []
                     trashed_repositories: []
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -16853,8 +16851,6 @@ paths:
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
                     kind: service
                     role: developer
-                    serves: []
-                    serves_events: []
                     state: active
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -23372,6 +23368,13 @@ components:
         image_digest:
           description: The digest of the image the step ran in, as the Station pulled it.
           type: string
+        labels:
+          description: The labels a Station must have to take the step, as its file asks for them. Absent when it asks for none.
+          type: array
+          items:
+            type: string
+            maxLength: 63
+          maxItems: 16
         log_bytes:
           description: How long the attempt's log is, once its result was accepted; zero before, and while it runs the log is read to see how far it has come.
           type: integer
@@ -23392,6 +23395,9 @@ components:
           description: 'When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued.'
           type: string
           format: date-time
+        pool:
+          description: The name of the pool of Stations the attempt runs or ran on, or is to run on.
+          type: string
         skip_kind:
           description: Why a step was skipped.
           type: string
@@ -23430,6 +23436,9 @@ components:
           type: boolean
         taken_from:
           $ref: '#/components/schemas/FlightRef'
+        wait:
+          description: 'What a queued attempt is waiting for, in words: no Station of its pool is connected, or none has a label it asks for. Absent once a Station takes it.'
+          type: string
     FlightStepList:
       description: A page of the attempts of the steps of a Flight.
       required:
@@ -29523,7 +29532,7 @@ components:
             type: string
             maxLength: 32
             pattern: ^[a-z][a-z_]{0,31}$
-          maxItems: 8
+          maxItems: 7
     StationResult:
       description: How an item ended.
       required:

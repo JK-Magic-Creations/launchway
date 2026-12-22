@@ -25,7 +25,7 @@ export function parseLabels(text: string): { readonly labels: readonly string[] 
   const bad = labels.find((l) => !labelPattern.test(l));
   if (bad !== undefined) {
     return {
-      error: `"${bad}" is not a label: lower-case letters, digits, dots, dashes and equals signs, at most 63 characters.`,
+      error: `"${bad}" is not a label: lower-case letters, digits, dots, underscores, dashes and equals signs, at most 63 characters.`,
     };
   }
   return { labels };
