@@ -1,11 +1,15 @@
 package httpclient_test
 
 import (
+	"context"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -219,6 +223,75 @@ func TestSurfaceIsPinned(t *testing.T) {
 	testlib.PinSurface(t, ".", []string{
 		"Client", "Client.Do", "Client.Get", "Client.HTTPClient", "Client.Post", "ErrBadOption", "ErrBlockedAddress", "ErrNoTimeout",
 		"ErrRedirect", "ErrTimeoutTooLong", "Guard", "MaxRedirects", "MaxTimeout", "New", "Option", "Range", "Range.Name", "Range.Prefix",
-		"WithAllowedRange", "WithExtraRoots", "WithGuard", "WithMaxRedirects", "WithRedirectHosts", "WithUnixSocket",
+		"WithAllowedRange", "WithExtraRoots", "WithGuard", "WithMaxRedirects", "WithRedirectHosts", "WithStreams", "WithUnixSocket",
 	})
+}
+
+// A client that streams lets a body outlast its timeout, over a unix socket alone and with a context that ends; every other client
+// still ends the whole request at its timeout, and the headers are bounded for both.
+func TestOnlyAClientThatStreamsLetsABodyOutlastTheTimeout(t *testing.T) {
+	if _, err := httpclient.New(time.Second, httpclient.WithStreams()); !errors.Is(err, httpclient.ErrBadOption) {
+		t.Fatalf("a client of the network was let stream: %v", err)
+	}
+	// A unix socket's path is short, which a test's temporary directory may not be.
+	dir, err := os.MkdirTemp("", "hc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s")
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limit = 200 * time.Millisecond
+	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/silent" {
+			<-r.Context().Done()
+			return
+		}
+		_, _ = io.WriteString(w, "first,")
+		_ = http.NewResponseController(w).Flush()
+		later, stop := context.WithTimeout(r.Context(), 3*limit)
+		defer stop()
+		<-later.Done()
+		_, _ = io.WriteString(w, "last")
+	}))
+	s.Listener = l
+	s.Start()
+	t.Cleanup(s.Close)
+	plain, err := httpclient.New(limit, httpclient.WithUnixSocket(socket))
+	if err != nil {
+		t.Fatal(err)
+	}
+	streaming, err := httpclient.New(limit, httpclient.WithUnixSocket(socket), httpclient.WithStreams())
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(c *httpclient.Client, ctx context.Context, path string) (string, error) {
+		res, err := c.Get(ctx, "http://socket"+path)
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = res.Body.Close() }()
+		body, err := io.ReadAll(res.Body)
+		return string(body), err
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	if body, err := read(streaming, ctx, "/"); err != nil || body != "first,last" {
+		t.Errorf("a stream: %q, %v", body, err)
+	}
+	if body, err := read(plain, ctx, "/"); err == nil {
+		t.Errorf("a client that does not stream read past its timeout: %q", body)
+	}
+	for name, c := range map[string]*httpclient.Client{"plain": plain, "streaming": streaming} {
+		if _, err := read(c, ctx, "/silent"); err == nil {
+			t.Errorf("%s: an answer with no headers was waited for", name)
+		}
+	}
+	if _, err := read(streaming, context.Background(), "/"); !errors.Is(err, httpclient.ErrBadOption) {
+		t.Errorf("a context that never ends was taken: %v", err)
+	}
 }

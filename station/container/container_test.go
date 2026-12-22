@@ -17,10 +17,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -68,28 +68,23 @@ type fakeEngine struct {
 	termStatus int
 	// endsUnasked, when set, is the status a container ends with by itself at the moment it is looked at before a TERM.
 	endsUnasked *int
-	// out, when set, is the output of the next container, and follows how many lines of it a followed read gives (fakeContainer).
-	out     []frameOut
-	follows int
+	// out, when set, is what the attach to the next container gives, byte for byte, and cutOutput ends that stream at once, whether or
+	// not the container has ended: what a runtime does whose stream breaks.
+	out       []byte
+	cutOutput bool
 }
 
 // frameOut is one frame of a container's output.
-type frameOut struct {
-	stream byte
-	at     time.Time
-	text   string
-}
-
 type fakeContainer struct {
-	id      string
-	labels  map[string]string
-	exit    int
-	hang    bool
-	later   bool
-	out     []frameOut
-	// follows, when more than zero, is how many lines a followed read gives before it ends, whatever the container has written: what a
-	// runtime does that ends its stream early.
-	follows int
+	id     string
+	labels map[string]string
+	exit   int
+	hang   bool
+	later  bool
+	out    []byte
+	cut    bool
+	// running is closed when the container is started.
+	running chan struct{}
 	done    chan struct{}
 	code    int
 	deleted bool
@@ -216,13 +211,15 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 			labels[k] = s
 		}
 	}
-	// The output is stamped a millisecond apart, so the order of the frames is the order of their times.
-	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := &fakeContainer{id: id, labels: labels, exit: f.exit, hang: f.hang, later: f.later, done: make(chan struct{})}
-	c.out = []frameOut{{stream: 1, at: base, text: f.stdout}, {stream: 2, at: base.Add(time.Millisecond), text: f.stderr}}
+	c := &fakeContainer{id: id, labels: labels, exit: f.exit, hang: f.hang, later: f.later, done: make(chan struct{}), running: make(chan struct{})}
+	var said bytes.Buffer
+	frame(f.t, &said, 1, f.stdout)
+	frame(f.t, &said, 2, f.stderr)
+	c.out = said.Bytes()
 	if f.out != nil {
-		c.out, c.follows = f.out, f.follows
+		c.out = f.out
 	}
+	c.cut = f.cutOutput
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
@@ -233,15 +230,15 @@ func (f *fakeEngine) list(w http.ResponseWriter, r *http.Request) {
 	if err := json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters); err != nil {
 		f.t.Error(err)
 	}
-	out := []map[string]string{}
+	out := []map[string]any{}
 	for _, c := range f.containers {
 		if c.deleted {
 			continue
 		}
 		for _, want := range filters["label"] {
-			k, v, _ := strings.Cut(want, "=")
-			if c.labels[k] == v {
-				out = append(out, map[string]string{"Id": c.id})
+			k, v, valued := strings.Cut(want, "=")
+			if got, has := c.labels[k]; has && (!valued || got == v) {
+				out = append(out, map[string]any{"Id": c.id, "Labels": c.labels})
 			}
 		}
 	}
@@ -275,6 +272,7 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	}
 	switch {
 	case r.Method == http.MethodPost && action == "start":
+		close(c.running)
 		w.WriteHeader(http.StatusNoContent)
 		f.started <- struct{}{}
 	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
@@ -283,8 +281,8 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 		f.wait(w, r, c)
 	case r.Method == http.MethodGet && action == "json":
 		f.inspect(w, c)
-	case r.Method == http.MethodGet && action == "logs":
-		f.logs(w, r, c)
+	case r.Method == http.MethodPost && action == "attach":
+		f.attach(w, r, c)
 	case r.Method == http.MethodDelete && action == "":
 		f.remove(w, r, c)
 	default:
@@ -351,46 +349,34 @@ func (f *fakeEngine) wait(w http.ResponseWriter, r *http.Request, c *fakeContain
 	writeJSON(f.t, w, map[string]any{"StatusCode": c.code, "Error": nil})
 }
 
-// logs writes the frames after the time asked for, and then, while the container runs, holds the answer until it ends or the client
-// gives up, as the runtime does for a followed log.
-func (f *fakeEngine) logs(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
-	var since time.Time
-	if s := r.URL.Query().Get("since"); s != "" {
-		// The runtimes take a unix time with its fraction, as the executor sends it.
-		sec, frac, _ := strings.Cut(s, ".")
-		n, err1 := strconv.ParseInt(sec, 10, 64)
-		ns, err2 := strconv.ParseInt(frac, 10, 64)
-		if err1 != nil || err2 != nil {
-			http.Error(w, "bad since", http.StatusBadRequest)
-			return
-		}
-		since = time.Unix(n, ns)
-	}
-	follow := r.URL.Query().Get("follow") == "1"
-	var buf bytes.Buffer
-	for i, o := range c.out {
-		if follow && c.follows > 0 && i >= c.follows {
-			break
-		}
-		if !o.at.Before(since) {
-			frame(f.t, &buf, o.stream, o.at.Format(time.RFC3339Nano)+" "+o.text)
-		}
-	}
-	if _, err := w.Write(buf.Bytes()); err != nil {
-		f.t.Error(err)
-	}
-	if flusher, ok := w.(http.Flusher); ok {
-		flusher.Flush()
-	}
-	if !follow || c.follows > 0 {
+// attach answers at once, writes the container's output when it is started, and holds the answer until it ends or the client gives
+// up, as the runtime does for an attached stream.
+func (f *fakeEngine) attach(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		f.t.Error("the answer cannot be flushed")
 		return
 	}
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
 	f.mu.Unlock()
+	defer f.mu.Lock()
+	select {
+	case <-c.running:
+	case <-r.Context().Done():
+		return
+	}
+	if _, err := w.Write(c.out); err != nil {
+		return // the client took no more
+	}
+	flusher.Flush()
+	if c.cut {
+		return
+	}
 	select {
 	case <-c.done:
 	case <-r.Context().Done():
 	}
-	f.mu.Lock()
 }
 
 // oomStatus is the exit status the fake engine reports for a container killed for memory, as the runtime does.
@@ -474,26 +460,57 @@ func TestRunStreamsOutputAndGivesTheExitStatus(t *testing.T) {
 	}
 }
 
-// A runtime may end a followed read before the last lines, and may give many lines the same time. Every line reaches the step's
-// writers, once.
-func TestNoLineIsLostWhenTheFollowedReadEndsEarly(t *testing.T) {
-	early := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	late := early.Add(time.Second)
-	out := []frameOut{
-		{stream: 1, at: early, text: "one\n"}, {stream: 1, at: early, text: "two\n"}, {stream: 2, at: early, text: "warn\n"},
-		{stream: 1, at: early, text: "three\n"}, {stream: 1, at: late, text: "four\n"}, {stream: 1, at: late, text: "step a ended\n"},
-	}
-	// Where the followed read stops: nowhere, after the first line, inside the lines of one time, and between two times.
-	for _, follows := range []int{0, 1, 2, 4, 5} {
+// A stream that breaks, between two writes or inside one, or that the Station cannot take, ends the step with an error: a log is never
+// cut in silence.
+func TestAnOutputThatIsNotWholeFailsTheStep(t *testing.T) {
+	var whole bytes.Buffer
+	frame(t, &whole, 1, "one\n")
+	for name, tc := range map[string]struct {
+		out []byte
+		cut bool
+		to  io.Writer
+	}{
+		"between two writes":      {out: whole.Bytes(), cut: true, to: &bytes.Buffer{}},
+		"inside a write":          {out: whole.Bytes()[:10], cut: true, to: &bytes.Buffer{}},
+		"an error of the runtime": {out: []byte{3, 0, 0, 0, 0, 0, 0, 2, 'n', 'o'}, to: &bytes.Buffer{}},
+		"a full disk":             {out: whole.Bytes(), to: noRoom{}},
+	} {
 		f := newFakeEngine(t)
-		f.out, f.follows = out, follows
-		var stdout, stderr bytes.Buffer
-		if _, err := executor(t, f).Run(t.Context(), &stdout, &stderr, step(t, 0)); err != nil {
-			t.Fatal(err)
+		f.out, f.cutOutput, f.hang = tc.out, tc.cut, true
+		out, err := executor(t, f).Run(t.Context(), tc.to, &bytes.Buffer{}, step(t, 0))
+		var kills int
+		f.locked(func() { kills = f.kills })
+		if err == nil || out.OOM || kills == 0 {
+			t.Errorf("%s: outcome %+v, error %v, %d kills", name, out, err, kills)
 		}
-		if got, want := stdout.String(), "one\ntwo\nthree\nfour\nstep a ended\n"; got != want || stderr.String() != "warn\n" {
-			t.Errorf("followed read ended after %d lines: stdout %q, stderr %q", follows, got, stderr.String())
+	}
+}
+
+type noRoom struct{}
+
+func (noRoom) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+// What an earlier run of this Station left is removed; a container of another Station is not.
+func TestSweepRemovesOnlyThisStationsContainers(t *testing.T) {
+	f := newFakeEngine(t)
+	workspaces := filepath.Join(t.TempDir(), "workspaces")
+	f.locked(func() {
+		for id, workspace := range map[string]string{"mine": filepath.Join(workspaces, "a"), "theirs": "/elsewhere/workspaces/a", "near": workspaces + "-2/a"} {
+			f.containers[id] = &fakeContainer{id: id, labels: map[string]string{"launchway.station.workspace": workspace}, done: make(chan struct{}), running: make(chan struct{})}
 		}
+	})
+	e := executor(t, f)
+	removed, err := e.Sweep(t.Context(), workspaces)
+	if err != nil || removed != 1 {
+		t.Fatalf("removed %d, %v", removed, err)
+	}
+	f.locked(func() {
+		if !f.containers["mine"].deleted || f.containers["theirs"].deleted || f.containers["near"].deleted {
+			t.Error("the wrong containers were removed")
+		}
+	})
+	if _, err := e.Sweep(t.Context(), "workspaces"); err == nil {
+		t.Error("a relative directory was taken")
 	}
 }
 
@@ -540,9 +557,9 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	if !slices.Equal(anyStrings(body["Env"]), []string{"STEP=one"}) {
 		t.Fatalf("env = %v, want the step's own", body["Env"])
 	}
-	// The output is kept in a file that goes with the container, never in the machine's journal, which would hold it unmasked.
-	if logs, isObject := host["LogConfig"].(map[string]any); !isObject || logs["Type"] != "json-file" {
-		t.Fatalf("log config = %v, want json-file", host["LogConfig"])
+	// The runtime keeps no copy of the output, which would hold it unmasked.
+	if logs, isObject := host["LogConfig"].(map[string]any); !isObject || logs["Type"] != "none" {
+		t.Fatalf("log config = %v, want none", host["LogConfig"])
 	}
 	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
 }
