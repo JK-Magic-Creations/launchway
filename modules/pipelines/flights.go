@@ -338,16 +338,20 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	}
 	wait := flight.WaitDefinitionPending
 	deadline := u.Now().Add(time.Duration(hours) * time.Hour)
+	item, err := f.units.EnqueueIn(ctx, u, stations.Item{Pool: pool, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts})
+	if err != nil {
+		return Flight{}, err
+	}
 	var inserted pipelinesdb.PipelinesFlight
 	if trigger == nil {
 		inserted, err = pipelinesdb.New(u.Tx()).InsertFlight(ctx, pipelinesdb.InsertFlightParams{
 			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
-			DeadlineAt: deadline,
+			DeadlineAt: deadline, PlanItemID: &item,
 		})
 	} else {
 		params := pipelinesdb.InsertTriggeredFlightParams{
 			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
-			DeadlineAt: deadline, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push,
+			DeadlineAt: deadline, PlanItemID: &item, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push,
 		}
 		params.TriggerPushOrder.Int64, params.TriggerPushOrder.Valid = trigger.Order, true
 		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, params)
@@ -358,7 +362,7 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	if err != nil {
 		return Flight{}, err
 	}
-	if _, err = f.units.EnqueueIn(ctx, u, stations.Item{Pool: pool, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts}); err != nil {
+	if err = f.watchDeadline(ctx, u, inserted); err != nil {
 		return Flight{}, err
 	}
 	err = u.Record(ctx, entry.Entry{Kind: KindFlightStarted, Target: flightTarget(id), Facts: map[string]any{
@@ -409,6 +413,9 @@ func (f *Flights) admit(ctx context.Context, u *work.Unit, pipeline uuid.UUID) (
 		return 0, 0, ErrNotFound
 	}
 	if err != nil {
+		return 0, 0, err
+	}
+	if err = f.endOverdue(ctx, u, pipeline); err != nil {
 		return 0, 0, err
 	}
 	open, err := q.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: org, PipelineID: pipeline, Most: clampInt32(most)})

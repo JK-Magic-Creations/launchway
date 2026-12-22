@@ -37,17 +37,17 @@ FOR UPDATE;
 
 -- name: InsertFlight :one
 -- A new Flight, queued and waiting for its definition: no row when there is no such pipeline.
-INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, started_by_kind, started_by, deadline_at, created_at)
-SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @started_by_kind, @started_by, @deadline_at, now()
+INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, started_by_kind, started_by, deadline_at, plan_item_id, created_at)
+SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @started_by_kind, @started_by, @deadline_at, @plan_item_id, now()
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
 
 -- name: InsertTriggeredFlight :one
 -- A new Flight that a push started, queued and waiting for its definition, with what the push told: the event, the commit, the kind of
 -- the ref and the changed paths (null when unknown). No row when there is no such pipeline; the one event starts one Flight of a pipeline.
-INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, created_at,
+INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, plan_item_id, created_at,
     trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order)
-SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_kind::text, @started_by_kind, @started_by, @deadline_at, now(),
+SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_kind::text, @started_by_kind, @started_by, @deadline_at, @plan_item_id, now(),
     @trigger_event, @trigger_commit, @trigger_ref_kind::text, sqlc.narg('trigger_changed')::text[], @trigger_push, @trigger_push_order
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
@@ -150,6 +150,14 @@ SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id;
 -- A Flight of an id, locked for a change: the plan result, the end of a step and a cancel of one Flight run one after the other.
 SELECT * FROM pipelines.flights WHERE org_id = @org_id AND id = @id FOR UPDATE;
 
+-- name: LockOverdueFlights :many
+-- The open Flights of a pipeline that are past their deadline, locked, at most most of them; one another unit works on is left to it.
+SELECT * FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND status IN ('queued', 'running') AND deadline_at <= @now::timestamptz
+ORDER BY number
+LIMIT @most::int
+FOR UPDATE SKIP LOCKED;
+
 -- name: PlanFlight :one
 -- The commit, the kind of ref and the definition a queued Flight was planned from; it then waits for a Station to claim a step. No row when
 -- the Flight is no longer queued.
@@ -202,6 +210,11 @@ RETURNING *;
 UPDATE pipelines.step_attempts SET status = 'failed', cause = @cause, finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running')
 RETURNING *;
+
+-- name: CancelStepAttempt :execrows
+-- An attempt that has not ended, ended canceled. No row changes when it had ended.
+UPDATE pipelines.step_attempts SET status = 'canceled', finished_at = now()
+WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running');
 
 -- name: GetDefinition :one
 -- The normalized definition of an id.

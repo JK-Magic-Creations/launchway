@@ -111,6 +111,8 @@ type PipelinesFlight struct {
 	TriggerPush *uuid.UUID
 	// class=operational; note=the number the push was given in its Organization, which orders it against another push to the same ref
 	TriggerPushOrder pgtype.Int8
+	// class=operational; note=the queue item that reads the definition of the Flight, empty for one an earlier build started
+	PlanItemID *uuid.UUID
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

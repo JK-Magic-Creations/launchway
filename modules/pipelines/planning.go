@@ -183,6 +183,9 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return PlanWork{}, notFound(err)
 	}
+	if flight.Status(fl.Status).Final() {
+		return PlanWork{}, ErrNotHeld // it was canceled meanwhile: nothing is read for it, and no credential is given
+	}
 	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
 		return PlanWork{}, notFound(err)
@@ -230,14 +233,14 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if st.Kind != KindPlanItem {
 		return false, ErrNotHeld
 	}
+	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
+	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: st.Subject})
+	if err != nil {
+		return false, notFound(err)
+	}
 	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
 	if err != nil || done.Replayed {
 		return done.Replayed, err
-	}
-	db := pipelinesdb.New(u.Tx())
-	fl, err := db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: st.Subject})
-	if err != nil {
-		return false, notFound(err)
 	}
 	if fl.Status != string(flight.Queued) {
 		return false, nil

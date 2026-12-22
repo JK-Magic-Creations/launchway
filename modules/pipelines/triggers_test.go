@@ -74,6 +74,8 @@ func (a *fakeAuth) Authorize(_ context.Context, _ *work.Unit, permission string)
 type recordedJobs struct {
 	mu   sync.Mutex
 	jobs []queuedJob
+	// deadlines are the jobs that end a Flight at its deadline, which every start queues: kept apart from what a test looks for.
+	deadlines []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
 }
@@ -89,7 +91,11 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	raw, err := json.Marshal(payload)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.jobs = append(r.jobs, queuedJob{kind, raw, len(opts)})
+	list := &r.jobs
+	if kind == pipelines.JobDeadline {
+		list = &r.deadlines
+	}
+	*list = append(*list, queuedJob{kind, raw, len(opts)})
 	return jobs.JobID{}, err
 }
 

@@ -326,13 +326,14 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if st.Kind != KindStepItem {
 		return false, ErrNotHeld
 	}
-	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
-	if err != nil || done.Replayed {
-		return done.Replayed, err
-	}
+	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
 	s, err := loadStep(ctx, u, st.Subject)
 	if err != nil {
 		return false, err
+	}
+	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
+	if err != nil || done.Replayed {
+		return done.Replayed, err
 	}
 	// A failure may come before the read (the Station could not start the step); a success only from the Station that read it.
 	if !s.heldBy(item, u.Actor().Ref) && (in.Outcome != stations.OutcomeFailed || !s.readable(item)) {
