@@ -2,10 +2,10 @@ package cellpeer_test
 
 import (
 	"crypto/tls"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"time"
 
@@ -68,12 +68,13 @@ func TestOnlyAHolderOfTheCellsKeyIsAnsweredOrBelieved(t *testing.T) {
 	if err := ask(t, identity(t, 1), url); err != nil {
 		t.Errorf("a server of the cell: %v", err)
 	}
+	var unproven *tls.CertificateVerificationError
 	// Another key: it neither believes the server, nor is it answered.
-	if err := ask(t, identity(t, 9), url); err == nil || !strings.Contains(err.Error(), "certificate") {
+	if err := ask(t, identity(t, 9), url); !errors.As(err, &unproven) {
 		t.Errorf("a stranger: %v", err)
 	}
 	// A server that does not prove the cell's key is not believed.
-	if err := ask(t, ours, answering(t, identity(t, 9).ServerTLS())); err == nil || !strings.Contains(err.Error(), "certificate") {
+	if err := ask(t, ours, answering(t, identity(t, 9).ServerTLS())); !errors.As(err, &unproven) {
 		t.Errorf("an impostor: %v", err)
 	}
 	// No certificate at all, even from one that trusts whatever it is shown.

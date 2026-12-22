@@ -42,7 +42,7 @@ var (
 	ErrNotReady = errors.New("gitview: the Git storage is not ready")
 	// ErrUnreachable is a server that keeps no repositories and could not ask the one that does. It is an ErrNotReady: the same
 	// request works once that server answers.
-	ErrUnreachable = fmt.Errorf("gitview: the Git server cannot be reached: %w", ErrNotReady)
+	ErrUnreachable = errors.New("gitview: the Git server cannot be reached")
 )
 
 // NoRepository is ErrNoRepository with the sentence to show.

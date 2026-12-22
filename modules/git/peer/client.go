@@ -30,13 +30,16 @@ type Holder func(c gitview.Caller) string
 
 // Client is git.Browser answered by another server.
 type Client struct {
-	http   atomic.Pointer[http.Client]
+	peers  atomic.Pointer[connected]
 	holder Holder
 	// inFlight bounds the calls of this server that are waiting at once. A caller of the API holds a connection of the database while it
 	// waits, so a Git server that stops answering must not take them all.
 	inFlight chan struct{}
 	log      *slog.Logger
 }
+
+// connected is what Connect gave.
+type connected struct{ http *http.Client }
 
 // NewClient makes a client with no connection yet (Connect). At most inFlight calls wait at once; one more is answered
 // gitview.ErrBusy at once.
@@ -49,14 +52,14 @@ func NewClient(holder Holder, inFlight int, log *slog.Logger) (*Client, error) {
 
 // Connect gives the client the cell's peer HTTP client (cellpeer), which the server can make only after its modules started. Until
 // then a call is answered gitview.ErrNotReady.
-func (c *Client) Connect(httpClient *http.Client) { c.http.Store(httpClient) }
+func (c *Client) Connect(httpClient *http.Client) { c.peers.Store(&connected{http: httpClient}) }
 
 // call makes one call. The error is the other server's (as the sentinels of gitview), or gitview.ErrBusy or gitview.ErrUnreachable;
 // publishing says the call moves a branch, so a failure after it may have been sent is gitview.ErrUnknown.
 func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Caller, args A, limit time.Duration, publishing bool) (R, error) {
 	var out answer[R]
-	httpClient := c.http.Load()
-	if httpClient == nil {
+	peers := c.peers.Load()
+	if peers == nil {
 		return out.Result, gitview.ErrNotReady
 	}
 	select {
@@ -76,7 +79,7 @@ func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Ca
 		return out.Result, fmt.Errorf("peer: the address of the Git server: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := httpClient.Do(req)
+	resp, err := peers.http.Do(req)
 	if err != nil {
 		return out.Result, c.lost(ctx, op, publishing && !notSent(err), err)
 	}
@@ -110,7 +113,7 @@ func (c *Client) lost(ctx context.Context, op string, maybeDone bool, err error)
 	case ctx.Err() != nil:
 		return ctx.Err()
 	}
-	return fmt.Errorf("%w: %w", gitview.ErrUnreachable, err)
+	return fmt.Errorf("%w: %w: %w", gitview.ErrUnreachable, gitview.ErrNotReady, err)
 }
 
 // Refs is git.Browser.

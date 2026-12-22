@@ -6,12 +6,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
-	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/cellpeer"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
@@ -32,32 +28,17 @@ func (f failing) PublishWrite(context.Context, gitview.Caller, gitview.Prepared)
 	return gitview.Published{}, f.err
 }
 
-func identity(t *testing.T) *cellpeer.Identity {
-	t.Helper()
-	id, err := cellpeer.New([]crypt.Derived{{Version: 1, Secret: [32]byte{7}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
-
-// serve starts handler behind the cell's TLS and returns a client of it that waits on at most inFlight calls.
+// serve starts handler behind TLS and returns a client of it that waits on at most inFlight calls. Who may connect is kernel/cellpeer's
+// business and is tested there.
 func serve(t *testing.T, handler http.Handler, inFlight int) (*peer.Client, *httptest.Server) {
 	t.Helper()
-	id := identity(t)
-	s := httptest.NewUnstartedServer(handler)
-	s.TLS, s.EnableHTTP2 = id.ServerTLS(), true
-	s.StartTLS()
+	s := httptest.NewTLSServer(handler)
 	t.Cleanup(s.Close)
 	c, err := peer.NewClient(func(gitview.Caller) string { return s.Listener.Addr().String() }, inFlight, slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpClient, err := id.Client(time.Minute)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c.Connect(httpClient)
+	c.Connect(s.Client())
 	return c, s
 }
 
@@ -140,13 +121,21 @@ func TestASilentGitServerHoldsNoMoreThanTheBound(t *testing.T) {
 	defer close(release)
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, bound)
-	for range bound {
-		spawn.Go(ctx, "a caller", func(ctx context.Context) error {
+	callers := make([]*spawn.Task, bound)
+	for i := range callers {
+		callers[i] = spawn.Go(ctx, "a caller", func(ctx context.Context) error {
 			_, err := c.Raw(ctx, gitview.Caller{}, "main", "a")
 			done <- err
 			return nil
 		})
 	}
+	defer func() {
+		for _, caller := range callers {
+			if err := caller.Wait(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
 	for range bound {
 		<-arrived
 	}
@@ -155,7 +144,7 @@ func TestASilentGitServerHoldsNoMoreThanTheBound(t *testing.T) {
 	}
 	stop()
 	for range bound {
-		if err := <-done; !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "reached") {
+		if err := <-done; !errors.Is(err, context.Canceled) || errors.Is(err, gitview.ErrUnreachable) {
 			t.Errorf("a call whose caller gave up: %v", err)
 		}
 	}

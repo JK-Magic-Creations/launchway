@@ -8,8 +8,10 @@
 package peer
 
 import (
+	"cmp"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -64,9 +66,10 @@ type answer[R any] struct {
 type failure struct {
 	// Kinds are the names of the sentinels the error matches.
 	Kinds []string `json:"kinds,omitempty"`
-	// Refused says the error is a gitview.Refusal, whose Detail is the sentence to show; otherwise Detail is the whole message, for the log.
+	// Refused says the error is a gitview.Refusal, whose Detail is the sentence to show. No other error's words cross: the server that had
+	// it logs them.
 	Refused bool   `json:"refused,omitempty"`
-	Detail  string `json:"detail"`
+	Detail  string `json:"detail,omitempty"`
 	// Conflict is the gitview.Conflict of a commit that was not made.
 	Conflict *gitview.Conflict `json:"conflict,omitempty"`
 }
@@ -94,7 +97,7 @@ func sentinels() []sentinel {
 }
 
 func encodeError(err error) *failure {
-	f := &failure{Detail: err.Error()}
+	f := &failure{}
 	for _, s := range sentinels() {
 		if errors.Is(err, s.err) {
 			f.Kinds = append(f.Kinds, s.name)
@@ -113,11 +116,13 @@ func encodeError(err error) *failure {
 
 // remoteError is an error the other server had that is neither a refusal nor a conflict.
 type remoteError struct {
-	message string
+	kinds   []string
 	matches []error
 }
 
-func (e *remoteError) Error() string   { return e.message }
+func (e *remoteError) Error() string {
+	return "the Git server had an error: " + cmp.Or(strings.Join(e.kinds, ", "), "see its log")
+}
 func (e *remoteError) Unwrap() []error { return e.matches }
 
 func (f *failure) decode() error {
@@ -133,5 +138,5 @@ func (f *failure) decode() error {
 	if f.Refused && len(matches) > 0 {
 		return &gitview.Refusal{Reason: matches[0], Detail: f.Detail}
 	}
-	return &remoteError{message: f.Detail, matches: matches}
+	return &remoteError{kinds: f.Kinds, matches: matches}
 }

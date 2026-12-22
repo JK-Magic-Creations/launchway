@@ -70,6 +70,7 @@ func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log
 		if !ready {
 			out.Error = encodeError(gitview.ErrNotReady)
 		} else if result, err := run(r.Context(), b, in.Caller, in.Args); err != nil {
+			log.Debug("a call of a cell peer failed", "operation", op, "error", err)
 			out.Error = encodeError(err)
 		} else {
 			out.Result = result
