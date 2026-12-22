@@ -177,7 +177,8 @@ func TestAStepIsEndedBeforeALeaseThatCannotBeRenewed(t *testing.T) {
 	for name, c := range map[string]struct {
 		ignores bool
 		first   string
-	}{"it ends when asked": {false, "ended when asked"}, "it must be killed": {true, "StopItem"}} {
+		notes   int // with the last StopItem, which comes once the handler has ended
+	}{"it ends when asked": {false, "ended when asked", 3}, "it must be killed": {true, "StopItem", 4}} {
 		t.Run(name, func(t *testing.T) {
 			h := newOutside()
 			h.ignoresStop = c.ignores
@@ -191,7 +192,7 @@ func TestAStepIsEndedBeforeALeaseThatCannotBeRenewed(t *testing.T) {
 				t.Fatalf("60 seconds after the last renewal: %v, want work that runs on", got)
 			}
 			r.beat()
-			until(t, "the work to end", func() bool { return len(h.noted()) >= 3 })
+			until(t, "the work to end", func() bool { return len(h.noted()) >= c.notes })
 			r.end()
 			got := h.noted()
 			if got[1] != c.first || slices.Contains(got, "reported") || !slices.Contains(got, "StopItem") || slices.Contains(got, "StopItem under a context that had ended") {
