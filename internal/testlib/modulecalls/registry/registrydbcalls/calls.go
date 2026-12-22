@@ -13,14 +13,15 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/registry/registrydb.
 func Calls() call.Table[registrydb.Queries] {
 	return call.Table[registrydb.Queries]{
-		Names: []string{"CompleteContent", "CountParents", "CountRepositories", "CountTags", "DeleteContent", "DeleteManifest", "DeleteTag", "EraseContents", "EraseLinks", "EraseManifests", "EraseNeeds", "EraseRepositories", "EraseTags", "GetLink", "GetManifest", "GetManifestByID", "GetRepository", "GetTag", "GetUpload", "InsertContent", "InsertManifest", "InsertNeed", "InsertRepository", "InsertTag", "ListManifestTags", "ListTags", "ListUnreferencedContents", "LockRepository", "MarkLinks", "MoveTag", "PurgeLinks", "PutLink", "SetContentObject", "ShareLink", "TakeLink", "TouchUpload"},
+		Names: []string{"AnyLeft", "CompleteContent", "CountParents", "CountRepositories", "CountTags", "DeleteContent", "DeleteManifest", "DeleteTag", "EraseContents", "EraseLinks", "EraseManifests", "EraseNeeds", "EraseRepositories", "EraseTags", "GetLink", "GetManifest", "GetManifestByID", "GetRepository", "GetTag", "GetUpload", "InsertContent", "InsertManifest", "InsertNeed", "InsertRepository", "InsertTag", "ListManifestTags", "ListTags", "ListUnreferencedContents", "LockRepository", "MarkLinks", "MoveTag", "PurgeLinks", "PutLink", "SetContentObject", "ShareLink", "TakeLink", "TouchContent", "TouchUpload"},
 		Calls: slices.Concat(calls1()),
 	}
 }
 
-// calls1 lists queries 1 to 36 of the package, in the order of their names.
+// calls1 lists queries 1 to 38 of the package, in the order of their names.
 func calls1() []call.Call[registrydb.Queries] {
 	return []call.Call[registrydb.Queries]{
+		{Name: "AnyLeft", Run: runAnyLeft},
 		{Name: "CompleteContent", Run: runCompleteContent},
 		{Name: "CountParents", Run: runCountParents},
 		{Name: "CountRepositories", Run: runCountRepositories},
@@ -56,8 +57,19 @@ func calls1() []call.Call[registrydb.Queries] {
 		{Name: "SetContentObject", Run: runSetContentObject},
 		{Name: "ShareLink", Run: runShareLink, Unsupported: []string{"registrydb.ShareLinkParams"}},
 		{Name: "TakeLink", Run: runTakeLink, Unsupported: []string{"registrydb.TakeLinkParams"}},
+		{Name: "TouchContent", Run: runTouchContent},
 		{Name: "TouchUpload", Run: runTouchUpload},
 	}
+}
+
+func runAnyLeft(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "AnyLeft", &a1)
+	call.ID(&out.Given, a1)
+	_, err := qr.AnyLeft(ctx, a1)
+	out.Err = err
+	return out
 }
 
 func runCompleteContent(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
@@ -434,6 +446,17 @@ func runTakeLink(ctx context.Context, qr *registrydb.Queries, v call.Values, tun
 	r0, err := qr.TakeLink(ctx, a1)
 	out.Err = err
 	collectregistrydbTakeLinkRow(&out.Returned, r0)
+	return out
+}
+
+func runTouchContent(ctx context.Context, qr *registrydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeregistrydbTouchContentParams(v)
+	call.Tune(tune, "TouchContent", &a1)
+	collectregistrydbTouchContentParams(&out.Given, a1)
+	r0, err := qr.TouchContent(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -941,6 +964,18 @@ func collectregistrydbTakeLinkParams(dst *[]string, v registrydb.TakeLinkParams)
 }
 
 func collectregistrydbTakeLinkRow(dst *[]string, v registrydb.TakeLinkRow) {
+	call.ID(dst, v.ID)
+}
+
+func makeregistrydbTouchContentParams(v call.Values) registrydb.TouchContentParams {
+	var out registrydb.TouchContentParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectregistrydbTouchContentParams(dst *[]string, v registrydb.TouchContentParams) {
+	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
 

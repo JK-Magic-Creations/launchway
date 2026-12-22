@@ -12,6 +12,23 @@ import (
 	"github.com/google/uuid"
 )
 
+const anyLeft = `-- name: AnyLeft :one
+SELECT (EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = $1
+          AND NOT EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = l.org_id AND n.link_id = l.id))
+     OR EXISTS (SELECT 1 FROM registry.contents c WHERE c.org_id = $1
+          AND NOT EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = c.org_id AND l.content_id = c.id)
+          AND NOT EXISTS (SELECT 1 FROM registry.manifests m WHERE m.org_id = c.org_id AND m.content_id = c.id)))::boolean
+`
+
+// Whether anything of the Organization is left for the collection to do in time: a link no manifest needs, or a content nothing
+// refers to.
+func (q *Queries) AnyLeft(ctx context.Context, orgID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, anyLeft, orgID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const completeContent = `-- name: CompleteContent :execrows
 UPDATE registry.contents SET size = $1::bigint, touched_at = $2::timestamptz WHERE org_id = $3 AND id = $4 AND size IS NULL
 `
@@ -189,6 +206,25 @@ func (q *Queries) SetContentObject(ctx context.Context, arg SetContentObjectPara
 		arg.OrgID,
 		arg.ID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const touchContent = `-- name: TouchContent :execrows
+UPDATE registry.contents SET touched_at = $1::timestamptz WHERE org_id = $2 AND id = $3
+`
+
+type TouchContentParams struct {
+	Now   time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The content is looked at again later.
+func (q *Queries) TouchContent(ctx context.Context, arg TouchContentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, touchContent, arg.Now, arg.OrgID, arg.ID)
 	if err != nil {
 		return 0, err
 	}

@@ -38,3 +38,16 @@ DELETE FROM registry.contents c
 WHERE c.org_id = @org_id AND c.id = @id
   AND NOT EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = c.org_id AND l.content_id = c.id)
   AND NOT EXISTS (SELECT 1 FROM registry.manifests m WHERE m.org_id = c.org_id AND m.content_id = c.id);
+
+-- name: TouchContent :execrows
+-- The content is looked at again later.
+UPDATE registry.contents SET touched_at = @now::timestamptz WHERE org_id = @org_id AND id = @id;
+
+-- name: AnyLeft :one
+-- Whether anything of the Organization is left for the collection to do in time: a link no manifest needs, or a content nothing
+-- refers to.
+SELECT (EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = @org_id
+          AND NOT EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = l.org_id AND n.link_id = l.id))
+     OR EXISTS (SELECT 1 FROM registry.contents c WHERE c.org_id = @org_id
+          AND NOT EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = c.org_id AND l.content_id = c.id)
+          AND NOT EXISTS (SELECT 1 FROM registry.manifests m WHERE m.org_id = c.org_id AND m.content_id = c.id)))::boolean;

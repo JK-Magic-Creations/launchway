@@ -1,0 +1,427 @@
+package registry
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/registry/oci"
+	"github.com/jk-magic-creations/launchway-kernel/modules/registry/registrydb"
+)
+
+// reference is what a manifest is asked for by: a digest, or a tag.
+type reference struct{ digest, tag string }
+
+func readReference(s string) (reference, error) {
+	if _, ok := oci.ParseDigest(s); ok {
+		return reference{digest: s}, nil
+	}
+	if oci.ValidTag(s) {
+		return reference{tag: s}, nil
+	}
+	return reference{}, refused(http.StatusBadRequest, codeManifestInvalid, "a manifest is named by a tag or by its sha256 digest")
+}
+
+// held is a manifest of a repository.
+type held struct {
+	id                uuid.UUID
+	object            uuid.UUID
+	mediaType, digest string
+	size              int64
+}
+
+// lookUp is the manifest of the repository that the reference names; errNoManifest when there is none.
+func (h *registry) lookUp(ctx context.Context, u *work.Unit, repo uuid.UUID, ref reference) (held, error) {
+	q := registrydb.New(u.Tx())
+	org := u.Organization()
+	if ref.tag != "" {
+		tag, err := q.GetTag(ctx, registrydb.GetTagParams{OrgID: org, RepositoryID: repo, NameKey: []byte(ref.tag)})
+		if tenancy.IsNoRows(err) {
+			return held{}, errNoManifest
+		}
+		if err != nil {
+			return held{}, err
+		}
+		return h.byID(ctx, u, repo, tag.ManifestID)
+	}
+	candidates, err := h.candidates(ctx, u, manifestsTable, ref.digest)
+	if err != nil {
+		return held{}, err
+	}
+	row, err := q.GetManifest(ctx, registrydb.GetManifestParams{OrgID: org, RepositoryID: repo, DigestBidx: candidates})
+	if tenancy.IsNoRows(err) || (err == nil && row.ObjectID == nil) {
+		return held{}, errNoManifest
+	}
+	if err != nil {
+		return held{}, err
+	}
+	return held{id: row.ID, object: *row.ObjectID, mediaType: row.MediaType, digest: ref.digest, size: row.Size}, nil
+}
+
+// byID is a manifest of the repository by its id, with its digest.
+func (h *registry) byID(ctx context.Context, u *work.Unit, repo, id uuid.UUID) (held, error) {
+	row, err := registrydb.New(u.Tx()).GetManifestByID(ctx, registrydb.GetManifestByIDParams{OrgID: u.Organization(), RepositoryID: repo, ID: id})
+	if tenancy.IsNoRows(err) || (err == nil && row.ObjectID == nil) {
+		return held{}, errNoManifest
+	}
+	if err != nil {
+		return held{}, err
+	}
+	digest, err := h.unseal(ctx, u, manifestsTable, row.ID, row.DigestSealed)
+	return held{id: row.ID, object: *row.ObjectID, mediaType: row.MediaType, digest: digest, size: row.Size}, err
+}
+
+// readManifest serves a manifest, by tag or digest, as the bytes and the media type it was pushed as.
+func (q *request) readManifest() error {
+	ref, err := readReference(q.call.Param("reference"))
+	if err != nil {
+		return err
+	}
+	var m held
+	var read blob.Read
+	if err = q.read(func(ctx context.Context, u *work.Unit) error {
+		repo, err := find(ctx, u, q.name)
+		if err != nil {
+			return err
+		}
+		if m, err = q.lookUp(ctx, u, repo, ref); err != nil {
+			return err
+		}
+		read, err = q.blobs.Read(ctx, u, m.object)
+		return err
+	}); err != nil {
+		return err
+	}
+	return q.serveContent(read, m.mediaType, m.digest, 0, m.size, http.StatusOK)
+}
+
+// manifestPush is a manifest being pushed.
+type manifestPush struct {
+	ref    reference
+	body   []byte
+	sum    []byte
+	digest string
+	read   oci.Manifest
+	// content is the object the bytes were written to, for a manifest the repository did not hold.
+	content *upload
+}
+
+// errGone means a manifest the repository held when the push began was deleted before its end.
+var errGone = errors.New("registry: the manifest was deleted while it was pushed")
+
+// pushManifest stores a manifest after checking that the repository holds everything it names, and sets its tag.
+func (q *request) pushManifest() error {
+	m, err := q.receive()
+	if err != nil {
+		return err
+	}
+	// The first try may find the manifest there already and write no bytes; if it is deleted meanwhile, the second writes them.
+	for attempt := 0; ; attempt++ {
+		var there bool
+		if there, err = q.checkNamed(m, attempt > 0); err != nil {
+			return err
+		}
+		if !there {
+			if err = q.writeManifest(m); err != nil {
+				return err
+			}
+		}
+		err = q.record(m)
+		if !errors.Is(err, errGone) || attempt > 0 {
+			break
+		}
+	}
+	if err != nil {
+		return err
+	}
+	q.stored("manifests/"+m.digest, m.digest)
+	return nil
+}
+
+// receive reads the manifest of the request: at most the limit, under the reference's digest when it has one, and parsed.
+func (q *request) receive() (*manifestPush, error) {
+	if err := q.must(PermissionPush); err != nil {
+		return nil, err
+	}
+	ref, err := readReference(q.call.Param("reference"))
+	if err != nil {
+		return nil, err
+	}
+	var most, named int64
+	if err = q.read(func(ctx context.Context, u *work.Unit) (err error) {
+		if most, err = q.settings.Int(ctx, u, SettingMaxManifestBytes); err != nil {
+			return err
+		}
+		named, err = q.settings.Int(ctx, u, SettingMaxDescriptors)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	body, err := io.ReadAll(io.LimitReader(q.r.Body, most+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(body)) > most {
+		return nil, refused(http.StatusRequestEntityTooLarge, codeSizeInvalid, "the manifest is larger than a manifest may be")
+	}
+	sum := sha256.Sum256(body)
+	m := &manifestPush{ref: ref, body: body, sum: sum[:], digest: oci.Digest(sum[:])}
+	if ref.digest != "" && ref.digest != m.digest {
+		return nil, refused(http.StatusBadRequest, codeDigestInvalid, "the manifest is not the digest it was sent under")
+	}
+	mediaType, _, err := mime.ParseMediaType(q.r.Header.Get("Content-Type"))
+	if err != nil {
+		mediaType = ""
+	}
+	if m.read, err = oci.ParseManifest(body, mediaType, int(named)); err != nil {
+		return nil, refused(http.StatusBadRequest, codeManifestInvalid, "not an OCI or Docker version 2 image manifest or index, or it names more than a manifest may")
+	}
+	return m, nil
+}
+
+// errMissing is the refusal of a manifest that names something the repository does not hold.
+func errMissing(digest string) error {
+	return refused(http.StatusBadRequest, codeManifestMissing, "the repository holds no "+digest+" of the size the manifest says")
+}
+
+// checkNamed refuses, before any byte is kept, a manifest that names what the repository does not hold, and says whether the
+// repository holds the manifest already (again: write it all the same).
+func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error) {
+	err = q.read(func(ctx context.Context, u *work.Unit) error {
+		repo, err := find(ctx, u, q.name)
+		if errors.Is(err, errNameUnknown) {
+			if len(m.read.Blobs) > 0 {
+				return errMissing(m.read.Blobs[0].Digest)
+			}
+			if len(m.read.Children) > 0 {
+				return errMissing(m.read.Children[0].Digest)
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, d := range m.read.Blobs {
+			row, err := q.linked(ctx, u, repo, d.Digest)
+			if errors.Is(err, errBlobUnknown) {
+				// A link the collection has marked is taken back when the manifest is recorded.
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if *row.Size != d.Size {
+				return errMissing(d.Digest)
+			}
+		}
+		_, err = q.lookUp(ctx, u, repo, reference{digest: m.digest})
+		if errors.Is(err, errNoManifest) {
+			return nil
+		}
+		there = err == nil && !again
+		return err
+	})
+	return there, err
+}
+
+// writeManifest keeps the manifest's bytes in blob storage.
+func (q *request) writeManifest(m *manifestPush) error {
+	up, err := q.begin(KindManifest)
+	if err != nil {
+		return err
+	}
+	if _, err = up.blob.Stream(q.r.Context(), blob.StreamParams{Token: up.token, Body: bytes.NewReader(m.body), Max: int64(len(m.body))}); err != nil {
+		return err
+	}
+	if _, err = up.blob.Commit(q.r.Context(), up.token, int64(len(m.body)), m.sum); err != nil {
+		return err
+	}
+	m.content = &up
+	return nil
+}
+
+// record writes the manifest, what it names and its tag in one unit, so a reader sees the tag on the old manifest or on the new
+// one. The repository's row is locked first: the changes of a repository's manifests and tags run one after the other.
+func (q *request) record(m *manifestPush) error {
+	return q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
+		repo, err := q.ensure(ctx, u, q.name)
+		if err != nil {
+			return err
+		}
+		db := registrydb.New(u.Tx())
+		if _, err = db.LockRepository(ctx, registrydb.LockRepositoryParams{OrgID: u.Organization(), ID: repo}); err != nil {
+			return err
+		}
+		links, children, total, err := q.take(ctx, u, repo, m.read)
+		if err != nil {
+			return err
+		}
+		id, total2, err := q.keep(ctx, u, repo, m, links, children, total)
+		if err != nil {
+			return err
+		}
+		if m.ref.tag != "" {
+			if err = q.setTag(ctx, u, repo, q.name, m.ref.tag, id, m.digest); err != nil {
+				return err
+			}
+		}
+		return u.Record(ctx, entry.Entry{Kind: KindManifestPushed, Target: entry.Ref{Kind: targetRepository, ID: repo},
+			Facts: map[string]any{"repository": q.name, "digest": m.digest, "media_type": m.read.MediaType, "total_size": total2}})
+	})
+}
+
+// take locks what the manifest names: the links of its blobs, taking back any the collection had marked, and the manifests of its
+// children. It answers their ids and the sizes added up.
+func (q *request) take(ctx context.Context, u *work.Unit, repo uuid.UUID, m oci.Manifest) (links, children []uuid.UUID, total int64, err error) {
+	db := registrydb.New(u.Tx())
+	for _, d := range m.Blobs {
+		candidates, err := q.candidates(ctx, u, linksTable, d.Digest)
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		row, err := db.TakeLink(ctx, registrydb.TakeLinkParams{OrgID: u.Organization(), RepositoryID: repo, DigestBidx: candidates, Now: u.Now()})
+		if tenancy.IsNoRows(err) || (err == nil && (row.Size == nil || *row.Size != d.Size)) {
+			return nil, nil, 0, errMissing(d.Digest)
+		}
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		links, total = append(links, row.ID), total+d.Size
+	}
+	for _, d := range m.Children {
+		child, err := q.lookUp(ctx, u, repo, reference{digest: d.Digest})
+		if errors.Is(err, errNoManifest) || (err == nil && child.size != d.Size) {
+			return nil, nil, 0, errMissing(d.Digest)
+		}
+		if err != nil {
+			return nil, nil, 0, err
+		}
+		children, total = append(children, child.id), total+d.Size
+	}
+	return links, children, total, nil
+}
+
+// keep is the manifest's row: the one the repository holds, or a new one with what it names. errGone means it holds none and the
+// bytes were not written.
+func (q *request) keep(ctx context.Context, u *work.Unit, repo uuid.UUID, m *manifestPush, links, children []uuid.UUID, total int64) (uuid.UUID, int64, error) {
+	there, err := q.lookUp(ctx, u, repo, reference{digest: m.digest})
+	switch {
+	case err == nil:
+		return there.id, total, nil
+	case !errors.Is(err, errNoManifest):
+		return uuid.Nil, 0, err
+	case m.content == nil:
+		return uuid.Nil, 0, errGone
+	}
+	id, err := newID()
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
+	sealed, err := q.seal(ctx, u, manifestsTable, id, m.digest)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
+	index, err := q.index(ctx, u, manifestsTable, m.digest)
+	if err != nil {
+		return uuid.Nil, 0, err
+	}
+	db := registrydb.New(u.Tx())
+	org := u.Organization()
+	if _, err = db.CompleteContent(ctx, registrydb.CompleteContentParams{OrgID: org, ID: m.content.content, Size: int64(len(m.body)), Now: u.Now()}); err != nil {
+		return uuid.Nil, 0, err
+	}
+	if err = db.InsertManifest(ctx, registrydb.InsertManifestParams{OrgID: org, ID: id, RepositoryID: repo, ContentID: m.content.content, DigestSealed: sealed, DigestBidx: index,
+		MediaType: m.read.MediaType, Size: int64(len(m.body)), TotalSize: total, PushedByKind: string(u.Actor().Kind), PushedBy: u.Actor().Ref, Now: u.Now()}); err != nil {
+		return uuid.Nil, 0, err
+	}
+	need := func(link, child *uuid.UUID) error {
+		needID, err := newID()
+		if err != nil {
+			return err
+		}
+		return db.InsertNeed(ctx, registrydb.InsertNeedParams{OrgID: org, ID: needID, ManifestID: id, LinkID: link, ChildID: child})
+	}
+	for i := range links {
+		if err = need(&links[i], nil); err != nil {
+			return uuid.Nil, 0, err
+		}
+	}
+	for i := range children {
+		if err = need(nil, &children[i]); err != nil {
+			return uuid.Nil, 0, err
+		}
+	}
+	return id, total, nil
+}
+
+// deleteManifest removes a tag, or a manifest with every tag that names it. A manifest an index names is not removed.
+func (q *request) deleteManifest() error {
+	ref, err := readReference(q.call.Param("reference"))
+	if err != nil {
+		return err
+	}
+	if err = q.write(PermissionDelete, func(ctx context.Context, u *work.Unit) error {
+		repo, err := find(ctx, u, q.name)
+		if err != nil {
+			return err
+		}
+		db := registrydb.New(u.Tx())
+		org := u.Organization()
+		if _, err = db.LockRepository(ctx, registrydb.LockRepositoryParams{OrgID: org, ID: repo}); err != nil {
+			return err
+		}
+		m, err := q.lookUp(ctx, u, repo, ref)
+		if err != nil {
+			return err
+		}
+		if ref.tag != "" {
+			tag, err := db.GetTag(ctx, registrydb.GetTagParams{OrgID: org, RepositoryID: repo, NameKey: []byte(ref.tag)})
+			if err != nil {
+				return err
+			}
+			return q.dropTag(ctx, u, repo, tag.ID, ref.tag, m.digest)
+		}
+		parents, err := db.CountParents(ctx, registrydb.CountParentsParams{OrgID: org, ChildID: m.id})
+		if err != nil {
+			return err
+		}
+		if parents > 0 {
+			return refused(http.StatusForbidden, codeDenied, "an index of the repository names this manifest: delete the index first")
+		}
+		most, err := q.settings.Int(ctx, u, SettingMaxTags)
+		if err != nil {
+			return err
+		}
+		tags, err := db.ListManifestTags(ctx, registrydb.ListManifestTagsParams{OrgID: org, ManifestID: m.id, PageSize: int32(min(most, 100000))})
+		if err != nil {
+			return err
+		}
+		for _, t := range tags {
+			if err = q.dropTag(ctx, u, repo, t.ID, t.Name, m.digest); err != nil {
+				return err
+			}
+		}
+		if _, err = db.DeleteManifest(ctx, registrydb.DeleteManifestParams{OrgID: org, RepositoryID: repo, ID: m.id}); err != nil {
+			return err
+		}
+		if err = q.collectLater(ctx, u); err != nil {
+			return err
+		}
+		return u.Record(ctx, entry.Entry{Kind: KindManifestDeleted, Target: entry.Ref{Kind: targetRepository, ID: repo},
+			Facts: map[string]any{"repository": q.name, "digest": m.digest}})
+	}); err != nil {
+		return err
+	}
+	q.w.WriteHeader(http.StatusAccepted)
+	return nil
+}

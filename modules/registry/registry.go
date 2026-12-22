@@ -3,9 +3,13 @@ package registry
 import (
 	"context"
 	"embed"
+	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/sealer"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -47,6 +51,9 @@ const (
 	KindTagMoved          entry.Kind = "registry.tag_moved"
 	KindTagDeleted        entry.Kind = "registry.tag_deleted"
 )
+
+// collectSlack puts the collection after the time it waits for, not at it.
+const collectSlack = time.Hour
 
 // keepUnreferenced is how long what nothing refers to is left alone: an upload nobody writes, a content nothing holds, a blob no
 // manifest names before it stops being shown, and a blob that has stopped being shown before it is removed. A client asks whether
@@ -133,8 +140,24 @@ func kinds() []entry.Spec {
 	}
 }
 
-// Start binds the module's door and job.
-func (Module) Start(context.Context, *module.Kit) error { return nil }
+// Start binds the module's door and its job.
+func (Module) Start(_ context.Context, kit *module.Kit) error {
+	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), jobs: kit.Jobs(), log: kit.Logger()}
+	return errors.Join(
+		kit.Protocol(h.decl()),
+		kit.Job(JobCollect, h.collect, jobs.KindOptions{}),
+	)
+}
+
+// registry is the module as it runs: the parts of the kernel it stands on. It keeps nothing between requests.
+type registry struct {
+	blobs    *module.Blobs
+	sealer   *sealer.Units
+	settings *module.Settings
+	places   *projects.Units
+	jobs     *module.Jobs
+	log      *slog.Logger
+}
 
 // participant is the module's part in the deletion of an Organization.
 type participant struct{}
