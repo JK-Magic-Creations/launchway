@@ -424,7 +424,9 @@ function LogCard({
       {onFrom === undefined ? null : (
         <div className="actions">
           <Button onClick={() => onFrom(step.step)}>
-            Run again from <Name>{step.step}</Name>
+            <span>
+              Run again from <Name>{step.step}</Name>
+            </span>
           </Button>
         </div>
       )}
@@ -538,7 +540,9 @@ function Again({
     });
   return (
     <Button kind={plain ? "secondary" : "primary"} onClick={start} busy={action.busy}>
-      Start a new run at <Name>{flight.ref}</Name>
+      <span>
+        Start a new run at <Name>{flight.ref}</Name>
+      </span>
     </Button>
   );
 }
