@@ -59,7 +59,7 @@ type StepWork struct {
 	// or EventManual). A rule of a Station that is limited by branch or event reads them.
 	Ref, RefKind, Event string
 	// SecretRefs are the patterns on full ref names the secrets may be used on; SecretsWithheld says why the step is given none of the
-	// secrets it names (WithheldUnlinked, WithheldRef), or is empty.
+	// secrets it names (WithheldUnlinked, WithheldRef, WithheldNoGrant, WithheldLateGrant), or is empty.
 	SecretRefs      []string
 	SecretsWithheld string
 	// CredentialWithheld says the pipeline names a credential for the clone and no grant of the use git covers it, so none is given.
@@ -320,8 +320,11 @@ func stepWorkOf(s stepOf, gitDefault string, grants []Grant, org string) (StepWo
 	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, gitDefault, grants, step.Secrets)
-		if out.SecretsWithheld == WithheldNoGrant {
+		switch out.SecretsWithheld {
+		case WithheldNoGrant:
 			out.GrantHint = grantHint(org, s.pipe, out.Withheld)
+		case WithheldLateGrant:
+			out.GrantHint = lateHint(out.Withheld)
 		}
 	}
 	if ref, named := namedCredential(s.pipe); named {
@@ -469,27 +472,47 @@ func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {
 }
 
 // secretsGiven decides which of a step's secrets it is given: none when the pipeline file was read where its secrets may not be used (the
-// ref rule: unlinked, ref_not_allowed), and otherwise those a grant covers for the pipeline; the others are withheld with no_grant. It
-// answers what was given, why anything was withheld, and what was.
+// ref rule: unlinked, ref_not_allowed), and otherwise those a grant covers for the pipeline that was made before what the Flight runs was asked
+// for; the others are withheld with no_grant, or with granted_after_start when only later grants cover them. It answers what was given, why
+// anything was withheld, and what was.
 func secretsGiven(s stepOf, gitDefault string, grants []Grant, named map[string]keys.SecretRef) (map[string]keys.SecretRef, string, []WithheldSecret) {
 	why := secretsWithheldFor(s.pipe, s.flight, gitDefault)
 	given := map[string]keys.SecretRef{}
-	var withheld []WithheldSecret
+	var withheld, late []WithheldSecret
+	inTime := grantedBefore(grants, askedAt(s.flight))
 	for _, name := range slices.Sorted(maps.Keys(named)) {
 		ref := named[name]
 		if why != "" || !covered(grants, UseSecret, ref) {
 			withheld = append(withheld, WithheldSecret{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
 			continue
 		}
+		if !covered(inTime, UseSecret, ref) {
+			late = append(late, WithheldSecret{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
+			continue
+		}
 		given[name] = ref
 	}
-	if why == "" && len(withheld) > 0 {
+	switch {
+	case why != "":
+	case len(withheld) > 0:
 		why = WithheldNoGrant
+	case len(late) > 0:
+		why = WithheldLateGrant
 	}
+	withheld = append(withheld, late...)
 	if len(given) == 0 {
 		given = nil
 	}
 	return given, why, withheld
+}
+
+// lateHint says, for a step that was given no secret because it was granted too late for its Flight, what to do.
+func lateHint(withheld []WithheldSecret) string {
+	if len(withheld) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The secret %s/%s was granted after what this Flight runs was asked for, so it is not given to it: the person who granted it had not seen this run. Start a new Flight, or have a person who is signed in run this one again; a repeat by a token or an agent is given none.",
+		withheld[0].Store, withheld[0].Key)
 }
 
 // grantHint says, for a step that was given no secret for want of a grant, exactly which grant is missing and how to make it.

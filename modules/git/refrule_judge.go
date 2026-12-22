@@ -74,22 +74,22 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 const kindSecretRef = "secret_ref"
 
 // writtenByAgent is what an agent is told then: what to do instead.
-const writtenByAgent = "runs of it are given secrets and nobody has set a rule for it (the rule a repository is made with counts once a person has changed it), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
+const writtenByAgent = "runs of it are given secrets and no rule of this repository that a person set covers it (the one a repository is made with counts once a person has changed it, and one of the Organization when it forbids direct pushes), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
 
 // SecretsReach says which of the full refs of a repository have runs that a granted secret can reach, in the unit given and with the default
 // branch the repository has.
 type SecretsReach func(ctx context.Context, u *work.Unit, repository uuid.UUID, defaultBranch string, refs []string) (map[string]bool, error)
 
 // secretRefsForAgent are the refs of a push that an agent may not make or move: their runs can reach a granted secret, and no rule that a
-// person made covers them. The rule every repository is made with for its default branch is nobody's decision about it, so it does not
-// count until a person changes it. Whoever asks for a deletion writes nothing there. When it cannot be told, the push is refused.
+// person made for this repository, or that forbids direct pushes, covers them. A rule of the Organization that lets everyone push says nothing
+// about this ref, and the rule every repository is made with for its default branch is nobody's decision until a person changes it. Whoever asks for a deletion writes nothing there. When it cannot be told, the push is refused.
 func (h *Hosting) secretRefsForAgent(ctx context.Context, u *work.Unit, repo uuid.UUID, all []RefRule, rules []refrule.Rule, changes []api.RefChange) (map[string]bool, error) {
 	if !u.Actor().DrivenByAgent() {
 		return nil, nil
 	}
 	made := make([]refrule.Rule, 0, len(rules))
 	for i, r := range all {
-		if !r.Default {
+		if !r.Default && (r.Repository != uuid.Nil || !r.AllowDirect) {
 			made = append(made, rules[i])
 		}
 	}
