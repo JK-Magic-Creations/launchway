@@ -214,14 +214,10 @@ The default `RateLimiter` is the generic cell rate algorithm with one table for 
 | Address | A request from nobody known: a route that needs no credential, no credential, a refused credential, no route | 100 per second | 200 |
 | Refused credential | One address and one credential fingerprint | 0.5 per second | 10 |
 | Refused address | All refused credentials of one address | 20 per second | 500 |
-| Start of a ceremony | One address, beside Address | 2 per second | 60 |
-| Starts of one site | One IPv6 `/48` | 5 per second | 200 |
-| Starts of all | The server: bounds the ceremonies open at once | 20 per second | 1000 |
-| Operator's ceremony | One address, every step of the operator's setup and sign-in | 0.1 per second | 20 |
 | Caller | One `Principal.ID` | 50 per second | 100 |
 | Organization | All callers of one Organization | 200 per second | 400 |
 
-An accepted credential is never counted against its address, because callers behind one address often share it, and one accepted in the last ten minutes is still looked at when its address has had too many others refused. Past `MaxKeys` (100,000 for each kind, rounded up to the shards) the limiter forgets only a key that owes nothing, looking at no more than eight least recently used keys of the full shard. A shard that holds only keys that still owe time refuses a key it has not seen. The refusal lasts as long as the soonest of the looked-at keys still owes: at least one interval of the new key and never longer than its window. Caps on requests in flight, `MaxInFlight` (4096) and `MaxInFlightPerOrganization` (256), answer `503` with `Retry-After` at once. Requests that need no credential, health, readiness and the contract apart, have a cap of their own, `MaxAnonymousInFlight` (the server program sets it below the database pool), of which one address may have two thirds. A place is taken once the body is in, just before the handler, and waited for up to 100 ms; bodies being read have a cap of their own (256, 32 of one address), so a body that comes slowly stops nobody.
+An accepted credential is never counted against its address, because callers behind one address often share it, and one accepted in the last ten minutes is still looked at when its address has had too many others refused. Past `MaxKeys` (100,000 for each kind, rounded up to the shards) the limiter forgets only a key that owes nothing, looking at no more than eight least recently used keys of the full shard. A shard that holds only keys that still owe time refuses a key it has not seen. The refusal lasts as long as the soonest of the looked-at keys still owes: at least one interval of the new key and never longer than its window. Caps on requests in flight, `MaxInFlight` (4096) and `MaxInFlightPerOrganization` (256), answer `503` with `Retry-After` at once. Requests that need no credential, health, readiness and the contract apart, have a cap of their own, `MaxAnonymousInFlight` (the server program sets it below the database pool), of which one address may have two thirds. A place is taken once the body is in, just before the handler, and waited for up to 100 ms; bodies being read are held apart (4096, 64 of one address, 256 of one IPv6 `/48`) and given 2 seconds; where there is no room, the body that has waited longest of whoever holds the most is dropped, so a newcomer is never refused because of what others send.
 
 ### Timeouts
 
@@ -238,7 +234,7 @@ An accepted credential is never counted against its address, because callers beh
 
 ### Trusted proxies
 
-The client address is the peer of the connection. The header `X-Forwarded-For` is read only when the peer is the first proxy of `Config.TrustedProxies`: from the right, one entry is read past for each further proxy named, when it is in that proxy's networks, and the next is the client (`forwarded.Network`). Credentials read at the database are few at a time, below the pool, with half the places kept for ids lately found good, and a code of the host or a recovery carries its row's id, so only tries that name it count against it.
+The client address is the peer of the connection. The header `X-Forwarded-For` is read only when the peer is the first proxy of `Config.TrustedProxies`: from the right, one entry is read past for each further proxy named, when it is in that proxy's networks, and the next is the client (`forwarded.Network`). Credentials read at the database are few at a time, below the pool, with half the places kept for ids lately found good, and a code of the host or a recovery carries its row's id, so only tries that name it count against it. A ceremony started before anybody is signed in keeps nothing on the server, so there is no count of ceremonies for anybody to fill.
 
 ## Data model
 

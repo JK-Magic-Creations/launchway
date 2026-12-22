@@ -45,6 +45,8 @@ type reqState struct {
 	hold *slotHold
 	// flight holds what the request is counted against in the caps on requests being served.
 	flight *slotHold
+	// readBy gives the connection the time by which what is left of the request must have arrived.
+	readBy func(time.Time)
 	// addr is the network address of the client.
 	addr string
 	// client is the client's own address as the server believes it, and peer the proxy it came through; both for the log.
@@ -122,7 +124,7 @@ type originKey struct{}
 // serveWeb hands a request to the web application, which writes its own log line: the context says where the request came from.
 func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
 	from := s.network.Read(r)
-	s.warnUnnamed(r)
+	s.warnProxies(r)
 	s.cfg.Web.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), originKey{}, from)))
 }
 
@@ -132,10 +134,10 @@ func RequestOrigin(ctx context.Context) (forwarded.Reading, bool) {
 	return from, ok
 }
 
-// warnUnnamed says, now and then, that requests come through a proxy that was not named.
-func (s *Server) warnUnnamed(r *http.Request) {
-	if s.unnamed.Warn(s.network, r, s.cfg.Clock.Now()) {
-		s.cfg.Logger.LogAttrs(r.Context(), slog.LevelWarn, forwarded.UnnamedWarning)
+// warnProxies says, now and then, that requests do not come the way the proxies named say they should.
+func (s *Server) warnProxies(r *http.Request) {
+	if say := s.watch.Warning(s.network, r, s.cfg.Clock.Now()); say != "" {
+		s.cfg.Logger.LogAttrs(r.Context(), slog.LevelWarn, say)
 	}
 }
 
@@ -146,6 +148,11 @@ func apiPath(p string) bool { return p == "/v1" || strings.HasPrefix(p, "/v1/") 
 func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *response {
 	defer rq.flight.Release()
 	rc := http.NewResponseController(w)
+	rq.readBy = func(at time.Time) {
+		if err := rc.SetReadDeadline(at); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			s.cfg.Logger.LogAttrs(r.Context(), slog.LevelDebug, "read deadline", slog.Any("error", err))
+		}
+	}
 	rt, values, refusal := s.admit(rc, r, rq)
 	if refusal != nil {
 		return refusal
@@ -185,7 +192,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqState) (*route, map[string]string, *response) {
 	rq.from(s.network.Client(r), forwarded.Peer(r))
 	rq.reading = s.network.Read(r)
-	s.warnUnnamed(r)
+	s.warnProxies(r)
 	if f, inner := innerFactOf(r.Context()); inner {
 		// A request the endpoint made for a tool is counted against the address of the call that made it.
 		rq.addr = f.address
@@ -239,12 +246,10 @@ func (s *Server) enterAnonymous(rq *reqState) bool {
 	return true
 }
 
-// The caps on the bodies being read of requests that need no credential, and the longest one waits for a place to run in.
+// The longest a request that needs no credential waits for a place to run in.
 const (
-	anonymousBodies           = 256
-	anonymousBodiesPerAddress = 32
-	anonymousWait             = 100 * time.Millisecond
-	anonymousWaitStep         = 5 * time.Millisecond
+	anonymousWait     = 100 * time.Millisecond
+	anonymousWaitStep = 5 * time.Millisecond
 )
 
 // takesAnonymousSlot says whether a request of the route runs in the places of those that need no credential: all of them but
@@ -271,18 +276,24 @@ func (s *Server) waitAnonymous(ctx context.Context, rq *reqState) bool {
 	return true
 }
 
-// holdBody counts a body about to be read against the caps of those of requests that need no credential.
-func (s *Server) holdBody(rq *reqState) (release func(), ok bool) {
-	mine, ok := s.bodies.enter(rq.addr)
-	if !ok {
-		return nil, false
+// holdBody takes in a body about to be read of a request that needs no credential: it gets a short time to arrive, and is
+// dropped when the pool is full and its sender holds most. done gives its place back and the connection the route's own time.
+// It is given back also when the request ends.
+func (s *Server) holdBody(ctx context.Context, rt *route, rq *reqState) (done func()) {
+	if rq.readBy == nil {
+		return func() {}
 	}
-	all, ok := s.bodies.enter("")
-	if !ok {
-		mine()
-		return nil, false
+	if dl, ok := deadlineIn(ctx, anonymousBodyTime); ok {
+		rq.readBy(dl)
 	}
-	return func() { mine(); all() }, true
+	release := s.bodies.enter(rq.addr, func() { rq.readBy(time.Unix(1, 0)) })
+	rq.flight.add(release)
+	return func() {
+		release()
+		if dl, ok := ctx.Deadline(); ok {
+			rq.readBy(dl.Add(-rt.timeout / 4))
+		}
+	}
 }
 
 // from notes where a request came from: the address it is counted against, and for the log the client's own and, when a proxy

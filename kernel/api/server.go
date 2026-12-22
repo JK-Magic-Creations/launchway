@@ -167,13 +167,13 @@ type Server struct {
 	flight *flight
 	// anonymous counts the requests that need no credential; accepted remembers the credentials lately accepted.
 	anonymous *flight
-	// bodies caps the bodies being read of requests that need no credential, apart from anonymous and much higher: a body that
+	// bodies holds the bodies being read of requests that need no credential, apart from anonymous and much higher: a body that
 	// comes slowly holds a place here and none of the places a handler runs in.
-	bodies *flight
+	bodies *bodyPool
 	// credentialCookies are the cookies the Authenticator reads credentials from (CredentialCookies).
 	credentialCookies []string
 	// unnamed notices a proxy nobody named.
-	unnamed  forwarded.Watch
+	watch    forwarded.Watch
 	accepted accepted
 	// grace waits for the handler of a stream that has ended to return, for at most Config.StreamGrace, and says whether it did. It
 	// is made when the server is, from the life of the server, because the wait outlives the request it is for.
@@ -229,7 +229,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	life, stop := context.WithCancel(ctx)
-	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), anonymous: newFlight(cfg.MaxAnonymousInFlight, max(1, cfg.MaxAnonymousInFlight-cfg.MaxAnonymousInFlight/3)), answerCol: answerCol, version: versionOf(doc), bodies: newFlight(anonymousBodies, anonymousBodiesPerAddress)}
+	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), anonymous: newFlight(cfg.MaxAnonymousInFlight, max(1, cfg.MaxAnonymousInFlight-cfg.MaxAnonymousInFlight/3)), answerCol: answerCol, version: versionOf(doc), bodies: newBodyPool(anonymousBodies, anonymousBodiesPerAddress, anonymousBodiesPerSite)}
 	if c, ok := cfg.Authenticator.(interface{ CredentialCookies() []string }); ok {
 		s.credentialCookies = c.CredentialCookies()
 	}

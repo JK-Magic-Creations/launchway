@@ -25,16 +25,6 @@ func addressOfPeer(addr netip.Addr) string {
 	return addr.String()
 }
 
-// siteOf is the /48 of an address counted as an IPv6 /64.
-func siteOf(address string) (string, bool) {
-	p, err := netip.ParsePrefix(address)
-	if err != nil || !p.Addr().Is6() {
-		return "", false
-	}
-	site, err := p.Addr().Prefix(48)
-	return site.String(), err == nil
-}
-
 // flight counts the requests being served, so that the server sheds work it cannot do instead of queueing it: past the cap of
 // the server, or of one Organization, a request is answered at once as unavailable with Retry-After.
 type flight struct {

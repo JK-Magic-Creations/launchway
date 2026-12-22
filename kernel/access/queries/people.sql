@@ -171,6 +171,12 @@ FOR UPDATE;
 -- Uses a ceremony of a person, once.
 UPDATE kernel.person_ceremonies SET used_at = @now::timestamptz WHERE id = @id AND used_at IS NULL;
 
+-- name: SpendPersonCeremony :execrows
+-- The row of a person's ceremony that was held in its cookie, written at its end and already used: no row means it was used before.
+INSERT INTO kernel.person_ceremonies (id, kind, challenge, binding_sealed, handle_sealed, organization_id, invitation_id, code_id, expires_at, used_at)
+VALUES (@id, @kind, @challenge, @binding_sealed, @handle_sealed, @organization_id, @invitation_id, @code_id, @expires_at, @used_at)
+ON CONFLICT (id) DO NOTHING;
+
 -- name: InsertPersonSession :exec
 -- A session of a person that has started, bound to one Organization and member.
 INSERT INTO kernel.person_sessions (id, person_id, organization_id, member_id, verifier_sealed, authenticated_at, created_at, expires_at, last_seen_at, connection_id, proved_by)
@@ -244,7 +250,7 @@ DELETE FROM kernel.person_feed WHERE txn_at < now() - make_interval(secs => 3600
 
 -- name: SweepPersonCeremonies :execrows
 -- Removes the ceremonies of people that have expired.
-DELETE FROM kernel.person_ceremonies WHERE expires_at < now();
+DELETE FROM kernel.person_ceremonies WHERE expires_at < now() - interval '1 hour';
 
 -- name: SweepPersonCodes :execrows
 -- Removes the codes to recover people that were made a day ago or more.

@@ -768,6 +768,7 @@ func (s *Service) startPersonSessionOn(ctx context.Context, tx tenancy.Tx, perso
 	if err != nil {
 		return personStarted{}, err
 	}
+	s.fallback.good(id) // a new session is read before a stranger's guess
 	out.session, out.token = id, token
 	out.entries = append(out.entries, entry.Entry{Kind: KindMemberSession, Target: memberRef(member), Facts: map[string]any{"session": id}})
 	return out, nil

@@ -163,9 +163,9 @@ var ErrCookie = errors.New("api: the operation does not set this cookie, or its 
 // SetCookie sets a cookie the operation declares, for life (zero or less removes it). The server chooses every attribute: the
 // cookie is sent only over a secure connection (Secure), is out of reach of scripts (HttpOnly), is sent only with requests that
 // start on this site (SameSite=Strict), and is the origin's alone (the __Host- name the contract holds it to, the whole path,
-// no Domain). The value is URL-safe base64 text of at most 512 characters.
+// no Domain). The value is URL-safe base64 text of at most 2048 characters: a sealed ceremony is longer than a session's token.
 func (c *Call) SetCookie(name, value string, life time.Duration) error {
-	if !slices.Contains(c.op.SetsCookies, name) || !cookieValue().MatchString(value) {
+	if !slices.Contains(c.op.SetsCookies, name) || len(value) > maxCookieValue || !cookieValue().MatchString(value) {
 		return ErrCookie
 	}
 	seconds := int64(max(life, 0) / time.Second)
@@ -176,5 +176,8 @@ func (c *Call) SetCookie(name, value string, life time.Duration) error {
 	return nil
 }
 
+// maxCookieValue is the longest value SetCookie sets.
+const maxCookieValue = 2048
+
 // cookieValue is the grammar of a value SetCookie sets: URL-safe base64 and dots.
-func cookieValue() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9_.-]{0,512}$`) }
+func cookieValue() *regexp.Regexp { return regexp.MustCompile(`^[A-Za-z0-9_.-]*$`) }

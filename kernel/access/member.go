@@ -34,23 +34,21 @@ type personCeremonyRow struct {
 // newPersonCeremony starts a person's ceremony in the caller's transaction and returns its id, its challenge and, for one bound
 // to a browser, the cookie's token.
 func (s *Service) newPersonCeremony(ctx context.Context, tx tenancy.Tx, c personCeremony) (uuid.UUID, []byte, string, error) {
-	id, secret, token, err := newToken()
+	id, err := newRowID()
 	if err != nil {
 		return uuid.Nil, nil, "", err
 	}
-	defer clear(secret)
 	challenge, err := newSecret(challengeBytes)
 	if err != nil {
 		return uuid.Nil, nil, "", err
 	}
-	p := accessdb.InsertPersonCeremonyParams{ID: id, Kind: c.kind, Challenge: challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife)}
 	if c.session == uuid.Nil {
-		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.personCeremony, id, verifier(purposeCeremony, secret)); err != nil {
-			return uuid.Nil, nil, "", err
-		}
-	} else {
-		p.SessionID, token = &c.session, ""
+		// Nobody is signed in: the cookie holds the ceremony and no row is written.
+		cookie, cerr := s.carry(id, carried{Kind: c.kind, Challenge: challenge, Handle: c.handle, Org: c.org, Invite: c.invitation, Code: c.code},
+			func(plain []byte) (crypt.Sealed, error) { return s.seal(ctx, tx, s.cols.personCeremony, id, plain) })
+		return id, challenge, cookie, cerr
 	}
+	p := accessdb.InsertPersonCeremonyParams{ID: id, Kind: c.kind, Challenge: challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife), SessionID: &c.session}
 	if c.handle != nil {
 		if p.HandleSealed, err = s.seal(ctx, tx, s.cols.personCeremonyHandle, id, c.handle); err != nil {
 			return uuid.Nil, nil, "", err
@@ -64,12 +62,15 @@ func (s *Service) newPersonCeremony(ctx context.Context, tx tenancy.Tx, c person
 			*v.to = v.id
 		}
 	}
-	return id, challenge, token, accessdb.New(tx).InsertPersonCeremony(ctx, p)
+	return id, challenge, "", accessdb.New(tx).InsertPersonCeremony(ctx, p)
 }
 
 // takePersonCeremony finds the ceremony the browser's cookie (or the session) names, checks its binding, kind and time, and uses
 // it in a transaction of its own: whatever happens after, it is never used again. Any failure is errRefused.
 func (s *Service) takePersonCeremony(ctx context.Context, kind, cookie string, session uuid.UUID, ceremony ...uuid.UUID) (personCeremonyRow, error) {
+	if isCarried(cookie) {
+		return s.spendPersonCeremony(ctx, kind, cookie)
+	}
 	var id uuid.UUID
 	var secret []byte
 	if cookie != "" {
@@ -85,6 +86,56 @@ func (s *Service) takePersonCeremony(ctx context.Context, kind, cookie string, s
 		var terr error
 		out, terr = s.takeIn(ctx, tx, kind, id, cookie != "", secret, session)
 		return terr
+	})
+	if errors.Is(err, errUsed) {
+		return personCeremonyRow{}, errRefused
+	}
+	return out, err
+}
+
+// spendPersonCeremony ends a person's ceremony its cookie holds, as spendCeremony ends an operator's.
+func (s *Service) spendPersonCeremony(ctx context.Context, kind, cookie string) (personCeremonyRow, error) {
+	var out personCeremonyRow
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		id, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+			return s.open(ctx, tx, s.cols.personCeremony, id, sealed)
+		})
+		if err != nil {
+			return err
+		}
+		now := s.clock.Now()
+		p := accessdb.SpendPersonCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: time.UnixMilli(c.Expires), UsedAt: &now}
+		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.personCeremony, id, verifier(purposeCeremony, []byte(cookie))); err != nil {
+			return err
+		}
+		if c.Handle != nil {
+			if p.HandleSealed, err = s.seal(ctx, tx, s.cols.personCeremonyHandle, id, c.Handle); err != nil {
+				return err
+			}
+		}
+		for _, v := range []struct {
+			id *uuid.UUID
+			to **uuid.UUID
+		}{{&c.Org, &p.OrganizationID}, {&c.Invite, &p.InvitationID}, {&c.Code, &p.CodeID}} {
+			if *v.id != uuid.Nil {
+				*v.to = v.id
+			}
+		}
+		n, err := accessdb.New(tx).SpendPersonCeremony(ctx, p)
+		if tenancy.IsViolation(err) {
+			return errors.Join(errRefused, err)
+		}
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errRefused
+		}
+		if c.Kind != kind {
+			return errUsed
+		}
+		out = personCeremonyRow{id: id, challenge: c.Challenge, handle: c.Handle, org: c.Org, invitation: c.Invite, code: c.Code}
+		return nil
 	})
 	if errors.Is(err, errUsed) {
 		return personCeremonyRow{}, errRefused

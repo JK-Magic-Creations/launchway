@@ -5484,8 +5484,8 @@ components:
       description: "The cookie that binds an operator's ceremony to the browser that started it."
       schema:
         type: string
-        pattern: "^[A-Za-z0-9_-]{64}$"
-        maxLength: 64
+        pattern: "^[A-Za-z0-9_-]+$"
+        maxLength: 2048
     PersonCeremonyCookie:
       name: __Host-lw_person_ceremony
       in: cookie
@@ -5493,8 +5493,8 @@ components:
       description: "The cookie that binds a person's ceremony to the browser that started it, apart from an operator's, so one never cancels the other."
       schema:
         type: string
-        pattern: "^[A-Za-z0-9_-]{64}$"
-        maxLength: 64
+        pattern: "^[A-Za-z0-9_-]+$"
+        maxLength: 2048
     SessionCookie:
       name: __Host-lw_operator
       in: cookie
@@ -5560,8 +5560,8 @@ components:
       description: "The cookie that binds a trip to a provider to the browser that started it."
       schema:
         type: string
-        pattern: "^[A-Za-z0-9_-]{64}$"
-        maxLength: 64
+        pattern: "^[A-Za-z0-9_-]+$"
+        maxLength: 2048
     Identity:
       name: identity
       in: path

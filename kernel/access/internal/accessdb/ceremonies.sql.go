@@ -84,6 +84,43 @@ func (q *Queries) InsertCeremony(ctx context.Context, arg InsertCeremonyParams) 
 	return err
 }
 
+const spendCeremony = `-- name: SpendCeremony :execrows
+INSERT INTO kernel.ceremonies (id, kind, challenge, binding_sealed, handle_sealed, host_code_id, operator_id, expires_at, used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (id) DO NOTHING
+`
+
+type SpendCeremonyParams struct {
+	ID            uuid.UUID
+	Kind          string
+	Challenge     []byte
+	BindingSealed crypt.Sealed
+	HandleSealed  crypt.Sealed
+	HostCodeID    *uuid.UUID
+	OperatorID    *uuid.UUID
+	ExpiresAt     time.Time
+	UsedAt        *time.Time
+}
+
+// The row of a ceremony that was held in its cookie, written at its end and already used: no row means it was used before.
+func (q *Queries) SpendCeremony(ctx context.Context, arg SpendCeremonyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, spendCeremony,
+		arg.ID,
+		arg.Kind,
+		arg.Challenge,
+		arg.BindingSealed,
+		arg.HandleSealed,
+		arg.HostCodeID,
+		arg.OperatorID,
+		arg.ExpiresAt,
+		arg.UsedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const useCeremony = `-- name: UseCeremony :execrows
 UPDATE kernel.ceremonies SET used_at = $1::timestamptz WHERE id = $2 AND used_at IS NULL
 `

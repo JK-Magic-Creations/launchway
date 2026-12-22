@@ -350,10 +350,22 @@ func TestACeremonyIsBoundToItsBrowserUsedOnceOfOneKindAndShortLived(t *testing.T
 		t.Errorf("no ceremony: %d", got.status)
 	}
 	ceremony := b.cookies[access.CeremonyCookie]
-	forged := newBrowser("192.0.2.47")
-	forged.cookies[access.CeremonyCookie] = ceremony[:40] + strings.Repeat(map[bool]string{true: "B", false: "A"}[ceremony[40] == 'A'], 24)
-	if got := s.do(forged, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": as}); got.status != 401 {
-		t.Errorf("the ceremony's id with another secret: %d", got.status)
+	otherByte := func(at int) string {
+		return ceremony[:at] + map[bool]string{true: "B", false: "A"}[ceremony[at] == 'A'] + ceremony[at+1:]
+	}
+	elsewhere, err := s.svc.CarriedOfOrigin(t.Context(), ceremony, "https://other.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		"another id": otherByte(4), "a changed envelope": otherByte(len(ceremony) / 2), "cut short": ceremony[:len(ceremony)-8],
+		"of another origin": elsewhere,
+	} {
+		forged := newBrowser("192.0.2.47")
+		forged.cookies[access.CeremonyCookie] = value
+		if got := s.do(forged, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": as}); got.status != 401 {
+			t.Errorf("%s: %d %s", name, got.status, got.body)
+		}
 	}
 	if got := s.do(b, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": as}); got.status != 204 {
 		t.Fatalf("the browser's own: %d %s", got.status, got.body)

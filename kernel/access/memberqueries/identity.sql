@@ -80,6 +80,12 @@ LIMIT 1000;
 INSERT INTO kernel.identity_ceremonies (org_id, id, kind, connection_id, binding_sealed, exchange_sealed, session_id, invitation_id, return_path, created_at, expires_at)
 VALUES (@org_id, @id, @kind, @connection_id, @binding_sealed, @exchange_sealed, @session_id, @invitation_id, @return_path, @created_at, @expires_at);
 
+-- name: SpendIdentityCeremony :execrows
+-- The row of a trip that was held in its cookie, written at its end and already used: no row means it was used before.
+INSERT INTO kernel.identity_ceremonies (org_id, id, kind, connection_id, binding_sealed, exchange_sealed, session_id, invitation_id, return_path, created_at, expires_at, used_at)
+VALUES (@org_id, @id, @kind, @connection_id, @binding_sealed, @exchange_sealed, @session_id, @invitation_id, @return_path, @created_at, @expires_at, @used_at)
+ON CONFLICT (org_id, id) DO NOTHING;
+
 -- name: GetIdentityCeremony :one
 -- A trip to a provider, to be ended.
 SELECT id, kind, connection_id, binding_sealed, exchange_sealed, session_id, invitation_id, return_path, created_at, expires_at FROM kernel.identity_ceremonies WHERE org_id = @org_id AND id = @id;

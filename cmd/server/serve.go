@@ -451,7 +451,6 @@ func readSecret(path string) ([]byte, error) {
 	return []byte(strings.TrimSpace(string(text))), nil
 }
 
-// parseProxies reads the list of networks whose forwarded-for header is believed.
 // parseProxyChain reads each proxy's networks, in the order they were given.
 func parseProxyChain(lists []string) ([][]netip.Prefix, error) {
 	var out [][]netip.Prefix
@@ -467,6 +466,7 @@ func parseProxyChain(lists []string) ([][]netip.Prefix, error) {
 	return out, nil
 }
 
+// parseProxies reads the list of networks whose forwarded-for header is believed.
 func parseProxies(list string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, part := range strings.Split(list, ",") {

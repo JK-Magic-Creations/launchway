@@ -19833,8 +19833,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     ContentSHA256:
       description: 'The SHA-256 of the bytes of the body, in lower-case hexadecimal: the server refuses a body that is not these bytes.'
       name: X-Content-SHA256
@@ -20126,8 +20126,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     PersonCookie:
       description: A person's session the browser already holds, which ends when a new one starts.
       name: __Host-lw_session
@@ -20180,8 +20180,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     ResourceID:
       description: The id of the resource, which its module gave it.
       name: resource

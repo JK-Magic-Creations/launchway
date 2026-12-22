@@ -10,7 +10,7 @@ import (
 )
 
 const sweepCeremonies = `-- name: SweepCeremonies :execrows
-DELETE FROM kernel.ceremonies WHERE expires_at < now()
+DELETE FROM kernel.ceremonies WHERE expires_at < now() - interval '1 hour'
 `
 
 // Removes the ceremonies that expired: one that did can no longer be finished, and anybody may start them.

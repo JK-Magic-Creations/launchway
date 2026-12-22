@@ -212,29 +212,57 @@ func (n Network) Read(r *http.Request) Reading {
 	return out
 }
 
-// unnamedEvery is how often a server says that requests come through a proxy nobody named.
-const unnamedEvery = time.Minute
-
-// Watch notices requests that carry X-Forwarded-For at a server with no proxy named: a proxy is then in front and every caller
-// looks like it, which the limits by address and the logs cannot work with. The zero value is ready.
-type Watch struct {
-	mu   sync.Mutex
-	last time.Time
+// Short says a request came through the first proxy and not through all the further ones named: the entry one of them would
+// have added is not where it is expected. It is what every request shows when a proxy is named that adds nothing there.
+func (n Network) Short(r *http.Request) bool {
+	if len(n.proxies) < 2 || !n.has(0, Peer(r)) {
+		return false
+	}
+	hops, next := Hops(r), 1
+	for i := len(hops) - 1; i > 0 && next < len(n.proxies); i-- {
+		hop, err := netip.ParseAddr(hops[i])
+		if err != nil || !n.has(next, hop.Unmap()) {
+			break
+		}
+		next++
+	}
+	return next < len(n.proxies)
 }
 
-// Warn says whether to say so now, at most once a minute.
-func (w *Watch) Warn(n Network, r *http.Request, now time.Time) bool {
-	if n.Named() || r.Header.Get("X-Forwarded-For") == "" {
-		return false
+// warnEvery is how often a server says one thing that is wrong about how requests reach it.
+const warnEvery = time.Minute
+
+// Watch notices requests that do not come the way the proxies named say they should. The zero value is ready.
+type Watch struct {
+	mu            sync.Mutex
+	unnamed, part time.Time
+}
+
+// Warning is what to log about this request, at most once a minute for each thing: that it carries X-Forwarded-For and no proxy
+// is named (a proxy is then in front and every caller looks like it), or that it did not come through a further proxy that is
+// named. It is empty when there is nothing to say.
+func (w *Watch) Warning(n Network, r *http.Request, now time.Time) string {
+	var last *time.Time
+	var say string
+	switch {
+	case !n.Named() && r.Header.Get("X-Forwarded-For") != "":
+		last, say = &w.unnamed, UnnamedWarning
+	case n.Short(r):
+		last, say = &w.part, ShortWarning
+	default:
+		return ""
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !w.last.IsZero() && now.Sub(w.last) < unnamedEvery {
-		return false
+	if !last.IsZero() && now.Sub(*last) < warnEvery {
+		return ""
 	}
-	w.last = now
-	return true
+	*last = now
+	return say
 }
 
-// UnnamedWarning is what a server logs then.
-const UnnamedWarning = "a request came with X-Forwarded-For and no proxy is named: every caller through that proxy counts as one address. Name the proxies (-trusted-proxies)"
+// What a server logs then.
+const (
+	UnnamedWarning = "a request came with X-Forwarded-For and no proxy is named: every caller through that proxy counts as one address. Name the proxies (-trusted-proxies)"
+	ShortWarning   = "a request did not come through a further proxy that is named: its entry is not in X-Forwarded-For where expected. If requests from the public address do this, a proxy is named that adds nothing there, and someone on that proxy's platform can name their own address: see the operator's page (-trusted-proxies)"
+)

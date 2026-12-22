@@ -872,3 +872,56 @@ func (s *Service) HoldOpenReads() func() {
 		}
 	}
 }
+
+// AsRowCeremony makes of a sealed ceremony the one a server of an earlier version would have started: a row with the same
+// challenge, and the cookie that binds it.
+func (s *Service) AsRowCeremony(ctx context.Context, cookie string) (string, error) {
+	var out string
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		_, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+			return s.open(ctx, tx, s.cols.ceremony, id, sealed)
+		})
+		if err != nil {
+			return err
+		}
+		id, secret, token, err := newToken()
+		if err != nil {
+			return err
+		}
+		p := accessdb.InsertCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife)}
+		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.ceremony, id, verifier(purposeCeremony, secret)); err != nil {
+			return err
+		}
+		out = token
+		return accessdb.New(tx).InsertCeremony(ctx, p)
+	})
+	return out, err
+}
+
+// CarriedOfOrigin is the ceremony of the cookie sealed again as a server of another origin would have sealed it.
+func (s *Service) CarriedOfOrigin(ctx context.Context, cookie, origin string) (string, error) {
+	var out string
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		id, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+			return s.open(ctx, tx, s.cols.ceremony, id, sealed)
+		})
+		if err != nil {
+			return err
+		}
+		own := s.rp.Origin
+		s.rp.Origin = origin
+		defer func() { s.rp.Origin = own }()
+		out, err = s.carry(id, c, func(plain []byte) (crypt.Sealed, error) { return s.seal(ctx, tx, s.cols.ceremony, id, plain) })
+		return err
+	})
+	return out, err
+}
+
+// CountCeremonies is how many ceremonies are kept.
+func (s *Service) CountCeremonies(ctx context.Context) (int, error) {
+	var n int
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		return tx.QueryRow(ctx, "SELECT (SELECT count(*) FROM kernel.ceremonies) + (SELECT count(*) FROM kernel.person_ceremonies)").Scan(&n)
+	})
+	return n, err
+}

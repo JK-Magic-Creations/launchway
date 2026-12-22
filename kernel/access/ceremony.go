@@ -8,11 +8,13 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 )
@@ -146,6 +148,9 @@ type ceremonyRow struct {
 // the kind asked, and not expired, and uses it, in a transaction of its own: whatever happens after, it is never used again. Any
 // failure is errRefused.
 func (s *Service) takeCeremony(ctx context.Context, kind, cookie string, ceremony, session uuid.UUID) (ceremonyRow, error) {
+	if isCarried(cookie) {
+		return s.spendCeremony(ctx, kind, cookie)
+	}
 	if cookie != "" {
 		id, _, ok := parseToken(cookie)
 		if !ok {
@@ -194,6 +199,55 @@ func (s *Service) takeCeremony(ctx context.Context, kind, cookie string, ceremon
 	return out, err
 }
 
+// spendCeremony ends a ceremony its cookie holds: its row is written, used, in a transaction of its own, so that whatever
+// happens after it is never used again. A row that is there already is one that was used.
+func (s *Service) spendCeremony(ctx context.Context, kind, cookie string) (ceremonyRow, error) {
+	var out ceremonyRow
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		id, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+			return s.open(ctx, tx, s.cols.ceremony, id, sealed)
+		})
+		if err != nil {
+			return err
+		}
+		now := s.clock.Now()
+		p := accessdb.SpendCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: time.UnixMilli(c.Expires), UsedAt: &now}
+		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.ceremony, id, verifier(purposeCeremony, []byte(cookie))); err != nil {
+			return err
+		}
+		if c.Handle != nil {
+			if p.HandleSealed, err = s.seal(ctx, tx, s.cols.ceremonyHandle, id, c.Handle); err != nil {
+				return err
+			}
+		}
+		if c.Operator != uuid.Nil {
+			p.OperatorID = &c.Operator
+		}
+		if c.HostCode != uuid.Nil {
+			p.HostCodeID = &c.HostCode
+		}
+		n, err := accessdb.New(tx).SpendCeremony(ctx, p)
+		if tenancy.IsViolation(err) {
+			return errors.Join(errRefused, err)
+		}
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return errRefused
+		}
+		if c.Kind != kind {
+			return errUsed
+		}
+		out = ceremonyRow{id: id, kind: c.Kind, challenge: c.Challenge, handle: c.Handle, operator: c.Operator, hostCode: c.HostCode}
+		return nil
+	})
+	if errors.Is(err, errUsed) {
+		return ceremonyRow{}, errRefused
+	}
+	return out, err
+}
+
 // errUsed ends the transaction that took a ceremony of another kind or past its time: the use commits, the ceremony is refused.
 var errUsed = errors.New("access: the ceremony is used and refused")
 
@@ -219,10 +273,10 @@ func (s *Service) boundTo(ctx context.Context, tx tenancy.Tx, row accessdb.GetCe
 	return nil
 }
 
-// newCeremony starts a ceremony in the caller's transaction and returns its challenge and, for one bound to a browser, the
-// cookie's token.
+// newCeremony starts a ceremony in the caller's transaction and returns its id, its challenge and, for one bound to a browser,
+// the value of its cookie.
 func (s *Service) newCeremony(ctx context.Context, tx tenancy.Tx, kind string, session, operator, hostCode uuid.UUID, handle []byte) (uuid.UUID, []byte, string, error) {
-	id, secret, token, err := newToken()
+	id, err := newRowID()
 	if err != nil {
 		return uuid.Nil, nil, "", err
 	}
@@ -230,14 +284,13 @@ func (s *Service) newCeremony(ctx context.Context, tx tenancy.Tx, kind string, s
 	if err != nil {
 		return uuid.Nil, nil, "", err
 	}
-	p := accessdb.InsertCeremonyParams{ID: id, Kind: kind, Challenge: challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife)}
 	if session == uuid.Nil {
-		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.ceremony, id, verifier(purposeCeremony, secret)); err != nil {
-			return uuid.Nil, nil, "", err
-		}
-	} else {
-		p.SessionID, token = &session, ""
+		// Nobody is signed in: the cookie holds the ceremony and no row is written.
+		cookie, cerr := s.carry(id, carried{Kind: kind, Challenge: challenge, Handle: handle, Operator: operator, HostCode: hostCode},
+			func(plain []byte) (crypt.Sealed, error) { return s.seal(ctx, tx, s.cols.ceremony, id, plain) })
+		return id, challenge, cookie, cerr
 	}
+	p := accessdb.InsertCeremonyParams{ID: id, Kind: kind, Challenge: challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife), SessionID: &session}
 	if handle != nil {
 		if p.HandleSealed, err = s.seal(ctx, tx, s.cols.ceremonyHandle, id, handle); err != nil {
 			return uuid.Nil, nil, "", err
@@ -249,8 +302,7 @@ func (s *Service) newCeremony(ctx context.Context, tx tenancy.Tx, kind string, s
 	if hostCode != uuid.Nil {
 		p.HostCodeID = &hostCode
 	}
-	clear(secret)
-	return id, challenge, token, accessdb.New(tx).InsertCeremony(ctx, p)
+	return id, challenge, "", accessdb.New(tx).InsertCeremony(ctx, p)
 }
 
 // Started is a ceremony that started: its id (for one bound to a session), the browser's cookie (for one that is not) and the

@@ -2,6 +2,7 @@ package access
 
 import (
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 )
@@ -13,6 +14,9 @@ const codeAddresses = 4096
 // familyShare is how many times the allowance of one address an IPv6 /48 has: one site may hold many /64s, and without a
 // limit of the /48 one holder would have the free tries of each.
 const familyShare = 10
+
+// sitePlace marks the key of a /48's count.
+const sitePlace = "site "
 
 // addressTries slows the tries of typed and pasted codes, in the memory of one server. A try is counted against the address
 // and the code it names (what of the code is not secret), so that people behind one address cannot shut each other out: an
@@ -42,12 +46,13 @@ type place struct {
 	every time.Duration
 }
 
-// placesOf are the counts of a try from address at the code named of: the address's own and, for IPv6, its /48's.
+// placesOf are the counts of a try from address at the code named of: the address's own and, for IPv6, its /48's. Both are of
+// that code alone, so that tries at something else never refuse the right one.
 func placesOf(address, of string) []place {
 	out := []place{{key: address + " " + of, free: CodeTriesFree, every: CodeAddressEvery}}
 	if p, err := netip.ParsePrefix(address); err == nil && p.Addr().Is6() {
 		if family, err := p.Addr().Prefix(48); err == nil {
-			out = append(out, place{key: family.String(), free: CodeTriesFree * familyShare, every: CodeAddressEvery / familyShare})
+			out = append(out, place{key: sitePlace + family.String() + " " + of, free: CodeTriesFree * familyShare, every: CodeAddressEvery / familyShare})
 		}
 	}
 	return out
@@ -102,7 +107,7 @@ func (a *addressTries) makeRoomLocked(now time.Time) {
 	oldest, when := "", now
 	for key, b := range a.tries {
 		p := place{free: CodeTriesFree, every: CodeAddressEvery}
-		if _, err := netip.ParsePrefix(key); err == nil {
+		if strings.HasPrefix(key, sitePlace) {
 			p = place{free: CodeTriesFree * familyShare, every: CodeAddressEvery / familyShare}
 		}
 		switch {
