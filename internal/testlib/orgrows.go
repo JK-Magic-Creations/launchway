@@ -33,7 +33,9 @@ type orgColumn struct {
 }
 
 type orgTable struct {
-	name    string
+	name string
+	// forced is true when the wall holds the table's owner too.
+	forced  bool
 	columns []orgColumn
 }
 
@@ -67,13 +69,14 @@ func NewOrgRows(t testing.TB, appURL, prefix string) *OrgRows {
 	})
 	r := &OrgRows{db: db}
 	var table string
+	var forced bool
 	var c orgColumn
-	r.each(t, "columns", []any{&table, &c.name, &c.kind, &c.label, &c.needed}, func() {
+	r.each(t, "columns", []any{&table, &c.name, &c.kind, &c.label, &c.needed, &forced}, func() {
 		if !strings.HasPrefix(table, prefix) {
 			return
 		}
 		if len(r.tables) == 0 || r.tables[len(r.tables)-1].name != table {
-			r.tables = append(r.tables, orgTable{name: table})
+			r.tables = append(r.tables, orgTable{name: table, forced: forced})
 		}
 		r.tables[len(r.tables)-1].columns = append(r.tables[len(r.tables)-1].columns, c)
 	})
@@ -107,9 +110,10 @@ type emptied struct{ table, column, value string }
 // whose rows may name each other: the row that is named has the lower id. The triggers are off while it writes.
 func (r *OrgRows) Fill(t testing.TB, org uuid.UUID) {
 	t.Helper()
+	r.wall(t, "unforce")
+	defer r.wall(t, "force")
 	r.triggers(t, "triggersoff")
 	defer r.triggers(t, "triggerson")
-	r.run(t, "bind", []any{org.String()})
 	done := map[string]bool{}
 	var later []emptied
 	for circle := false; len(done) < len(r.tables); {
@@ -144,7 +148,7 @@ func (o orgTable) waits(done map[string]bool, circle bool) bool {
 func (r *OrgRows) fillTable(t testing.TB, org uuid.UUID, table orgTable, done map[string]bool) []emptied {
 	t.Helper()
 	self := slices.ContainsFunc(table.columns, func(c orgColumn) bool { return c.referTable == table.name })
-	if r.Count(t, org)[table.name] == 0 {
+	if r.count(t, org, table.name) == 0 {
 		r.insert(t, org, table, done, self, false)
 	}
 	if self {
@@ -201,22 +205,43 @@ func madeValue(t testing.TB, table string, c orgColumn) string {
 // Count is the number of the Organization's rows in each table.
 func (r *OrgRows) Count(t testing.TB, org uuid.UUID) map[string]int {
 	t.Helper()
-	r.run(t, "bind", []any{org.String()})
+	r.wall(t, "unforce")
+	defer r.wall(t, "force")
 	out := map[string]int{}
 	for _, table := range r.tables {
-		var n int
-		if err := r.db.QueryRow(t.Context(), orgStatement(t, "count", table.name), org).Scan(&n); err != nil {
-			t.Fatalf("count %s: %v", table.name, err)
-		}
-		out[table.name] = n
+		out[table.name] = r.count(t, org, table.name)
 	}
 	return out
+}
+
+func (r *OrgRows) count(t testing.TB, org uuid.UUID, table string) int {
+	t.Helper()
+	var n int
+	if err := r.db.QueryRow(t.Context(), orgStatement(t, "count", table), org).Scan(&n); err != nil {
+		t.Fatalf("count %s: %v", table, err)
+	}
+	return n
+}
+
+// wall lifts the wall for the owner on the tables it holds the owner to, or puts it back: the owner then sees every Organization's
+// rows, and each statement names the one it means.
+func (r *OrgRows) wall(t testing.TB, which string) {
+	t.Helper()
+	for _, table := range r.tables {
+		if !table.forced {
+			continue
+		}
+		if _, err := r.db.Exec(t.Context(), explainStatement(t, which, table.name)); err != nil {
+			t.Fatalf("%s the wall of %s: %v", which, table.name, err)
+		}
+	}
 }
 
 // Delete removes the Organization's rows from the tables whose names it picks, in the order of the names, with their triggers off.
 func (r *OrgRows) Delete(t testing.TB, org uuid.UUID, pick func(table string) bool) {
 	t.Helper()
-	r.run(t, "bind", []any{org.String()})
+	r.wall(t, "unforce")
+	defer r.wall(t, "force")
 	for _, table := range r.tables {
 		if pick(table.name) {
 			r.run(t, "triggersoff", nil, table.name)
