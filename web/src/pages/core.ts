@@ -8,6 +8,7 @@ import {
   LazyOperatorAccount,
   LazyOperatorOrganization,
   LazyOrganizationTrail,
+  LazyRegister,
   LazyStations,
 } from "../app/lazyPages.tsx";
 import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "../pipelines/pages.ts";
@@ -31,7 +32,7 @@ import { SignIn } from "./SignIn.tsx";
 /** The pages of the application. The Projects pages are in it only when the build shows sample data: no operation of the server
  * gives their content yet. */
 export const pages = definePages([
-  { path: "/", title: "Home", component: Home, nav: { label: "Home", icon: "home", order: 10 } },
+  { path: "/", title: "Home", component: Home, visitor: true, nav: { label: "Home", icon: "home", order: 10 } },
   // The test of the flag is written out in each place, not called, so that a build without it can see the sample pages are never
   // there and leaves them, and what only they use (the editor, the YAML reader), out of the bundle.
   ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? projectSamplePages : []),
@@ -70,11 +71,12 @@ export const pages = definePages([
       order: 10,
     },
   },
-  { path: "/sign-in", title: "Sign in", component: SignIn },
-  { path: "/setup", title: "Set up with a host code", component: Setup },
-  { path: "/organization/sign-in", title: "Sign in to an Organization", component: OrganizationSignIn },
-  { path: "/join", title: "Join an Organization", component: Join },
-  { path: "/recover", title: "Recover access with a host code", component: Recover },
+  { path: "/register", title: "Register", component: LazyRegister, visitor: true },
+  { path: "/sign-in", title: "Sign in", component: SignIn, visitor: true },
+  { path: "/setup", title: "Set up with a host code", component: Setup, visitor: true },
+  { path: "/organization/sign-in", title: "Sign in to an Organization", component: OrganizationSignIn, visitor: true },
+  { path: "/join", title: "Join an Organization", component: Join, visitor: true },
+  { path: "/recover", title: "Recover access with a host code", component: Recover, visitor: true },
   {
     path: "/operator/organizations",
     title: "Organizations",

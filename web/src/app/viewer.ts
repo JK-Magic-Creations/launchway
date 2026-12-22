@@ -5,6 +5,18 @@ import { operatorSession } from "../access/session.ts";
  * Organization as the session names it. The sidebar, Settings and the search show only what the viewer may open. */
 export type Viewer = { readonly operator: boolean; readonly member: boolean; readonly slug: string | null };
 
+/** What is known of whether anyone is signed in: someone is; nobody is, which the server has said of both sessions (or could not
+ * say); or the server has not answered yet. */
+export type Presence = "signed-in" | "visitor" | "unknown";
+
+export function usePresence(): Presence {
+  const states = [operatorSession.useSession().state, memberSession.useSession().state];
+  if (states.includes("signed-in")) {
+    return "signed-in";
+  }
+  return states.includes("unknown") ? "unknown" : "visitor";
+}
+
 export function useViewer(): Viewer {
   return {
     operator: operatorSession.useSession().state === "signed-in",

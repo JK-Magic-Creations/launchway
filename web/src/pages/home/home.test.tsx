@@ -274,6 +274,7 @@ describe("the frame for a person in an Organization", () => {
 
   it("opens the search with Ctrl K and goes to a page of Settings", async () => {
     await openHome(full);
+    await screen.findByRole("button", { name: /Search or jump to/ });
     fireEvent.keyDown(document, { key: "k", ctrlKey: true });
     const box = (await screen.findAllByRole("combobox"))[0] as HTMLElement;
     fireEvent.change(box, { target: { value: "audit" } });

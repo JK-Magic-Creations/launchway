@@ -8,6 +8,12 @@
   min-height: 100vh;
 }
 
+.frame.bare {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: "top" "main";
+  grid-template-rows: auto 1fr;
+}
+
 .skip {
   position: absolute;
   left: var(--sp-2);
@@ -190,6 +196,11 @@ main {
 
 main:focus {
   outline: none;
+}
+
+.frame.bare main {
+  width: 100%;
+  margin-inline: auto;
 }
 
 .section {

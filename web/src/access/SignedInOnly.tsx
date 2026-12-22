@@ -12,6 +12,23 @@ import { operatorSession } from "./session.ts";
 const sessionOf = { operator: operatorSession, member: memberSession } as const;
 const signInPage: Readonly<Record<Who, string>> = { operator: "/sign-in", member: "/organization/sign-in" };
 
+/** SignInFirst stands in for a page that no visitor may open: once the server has said nobody is signed in, it goes to the sign-in
+ * page of an Organization, which comes back here afterwards. */
+export function SignInFirst({ title, visitor }: { readonly title: string; readonly visitor: boolean }) {
+  useEffect(() => {
+    if (visitor) {
+      const { pathname, search, hash } = window.location;
+      navigate(signInAddress(`${pathname}${search}${hash}`, signInPage.member), true);
+    }
+  }, [visitor]);
+  return (
+    <>
+      <Page title={title} />
+      <Loading what="your session" />
+    </>
+  );
+}
+
 /** SignedInOnly draws a page only for who may open it: a signed-in operator, or a person signed in to an Organization. A browser
  * that is signed out that way, or whose session the server stops accepting on any call, goes to the matching sign-in page,
  * which comes back here afterwards. Going there replaces this address in the history, so the back button does not return to a
