@@ -548,7 +548,9 @@ func TestPercent(t *testing.T) {
 func TestLargeInputParsesQuickly(t *testing.T) {
 	data := genLCOV(100000) // about 9 MB
 	start := time.Now()
-	r, err := Parse(context.Background(), data, Limits{})
+	// The default time limit is for a plain build; the race detector on a
+	// busy machine parses many times slower.
+	r, err := Parse(context.Background(), data, Limits{Timeout: 5 * time.Minute})
 	if err != nil || r.Warning != "" {
 		t.Fatalf("%v %q", err, r.Warning)
 	}

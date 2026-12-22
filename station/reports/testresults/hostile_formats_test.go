@@ -412,7 +412,8 @@ func TestHugeStringsInEveryFormat(t *testing.T) {
 		"not ok 1 - " + strings.Repeat("n", 900<<10) + "\n  ---\n  message: " + strings.Repeat("m", 900<<10) + "\n  ...\n",
 		`<TestRun><Results><UnitTestResult testName="` + big + `" outcome="Failed"><Output><StdOut>` + big + `</StdOut><ErrorInfo><Message>` + big + `</Message></ErrorInfo></Output></UnitTestResult></Results></TestRun>`,
 	} {
-		r := mustParse(t, in, Limits{})
+		// The bounds are under test, not the time limit.
+		r := mustParse(t, in, Limits{Timeout: slow(time.Minute)})
 		if r.Counts.Total != 1 || len(r.Cases[0].Name) != 1000 {
 			t.Errorf("%.30q: counts %+v, name %d bytes", in, r.Counts, len(r.Cases[0].Name))
 		}

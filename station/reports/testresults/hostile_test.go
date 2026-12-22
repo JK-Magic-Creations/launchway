@@ -362,7 +362,7 @@ func TestHugeSystemOut(t *testing.T) {
 	b.WriteString("the last line before the failure</system-out></testcase><testcase name=\"quiet\"><system-out>")
 	b.WriteString(strings.Repeat("x", 5<<20))
 	b.WriteString("</system-out></testcase></testsuite>")
-	r, err := Parse(context.Background(), b.Bytes(), Limits{})
+	r, err := Parse(context.Background(), b.Bytes(), Limits{Timeout: slow(time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -546,7 +546,7 @@ func TestTimeoutStopsParsing(t *testing.T) {
 	start := time.Now()
 	r, err := Parse(context.Background(), data, Limits{Timeout: 20 * time.Millisecond})
 	d := time.Since(start)
-	if d > time.Second {
+	if d > slow(time.Second) {
 		t.Errorf("took %s", d)
 	}
 	if err != nil {

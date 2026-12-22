@@ -24,7 +24,7 @@ func mustParse(t testing.TB, s string, lim FindingsLimits) *FindingsReport {
 
 // slow scales a time limit for the race detector and busy CI machines.
 func slow(d time.Duration) time.Duration {
-	if raceEnabled {
+	if raceEnabled() {
 		return 10 * d
 	}
 	return d
@@ -354,8 +354,8 @@ func TestSmallLimits(t *testing.T) {
 }
 
 func TestFileCutShort(t *testing.T) {
-	full := readSample(t, "trivy-image.sarif")
-	whole := parseSample(t, "trivy-image.sarif")
+	full := readSample(t, "image-scan.sarif")
+	whole := parseSample(t, "image-scan.sarif")
 	start := bytes.Index(full, []byte(`"results"`))
 	prev := 0
 	for cut := start + 12; cut < len(full)-1; cut += 997 {
@@ -385,7 +385,7 @@ func TestFileCutShort(t *testing.T) {
 }
 
 func TestFileCutInsideTheToolOrBroken(t *testing.T) {
-	full := readSample(t, "trivy-image.sarif")
+	full := readSample(t, "image-scan.sarif")
 	// Results before the tool: a cut inside the tool keeps every result
 	// but loses the tool's name and rules.
 	h := readSample(t, "hadolint.sarif")
@@ -492,7 +492,7 @@ func memoryUsed(fn func()) uint64 {
 // less under the race detector with coverage, which parses some fifty times
 // slower. Both are far past every bound the test is about.
 func raceSize(plain, underRace int) int {
-	if raceEnabled {
+	if raceEnabled() {
 		return underRace
 	}
 	return plain
@@ -502,7 +502,7 @@ func raceSize(plain, underRace int) int {
 // the input, and a third more under the race detector, which allocates for
 // itself.
 func allocationLimit(input int) uint64 {
-	if raceEnabled {
+	if raceEnabled() {
 		return 4 * uint64(max(input, 0))
 	}
 	return 3 * uint64(max(input, 0))

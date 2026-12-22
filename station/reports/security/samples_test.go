@@ -322,7 +322,7 @@ func TestBanditRules(t *testing.T) {
 func TestFixedRunsKeepFingerprints(t *testing.T) {
 	for _, tc := range []struct{ before, after string }{
 		{"bandit.sarif", "bandit-fixed.sarif"},
-		{"gitleaks.sarif", "gitleaks-fixed.sarif"},
+		{"leaks.sarif", "leaks-fixed.sarif"},
 		{"govulncheck.sarif", "govulncheck-small.sarif"},
 	} {
 		t.Run(tc.after, func(t *testing.T) {
@@ -384,7 +384,7 @@ func dropResults(t testing.TB, data []byte, drop ...int) []byte {
 }
 
 func TestFingerprintsSurviveOtherFixes(t *testing.T) {
-	for _, name := range []string{"trivy-image.sarif", "trivy-config.sarif", "semgrep.sarif", "hadolint.sarif", "codeql.sarif", "bandit.sarif"} {
+	for _, name := range []string{"image-scan.sarif", "config-scan.sarif", "semgrep.sarif", "hadolint.sarif", "codeql.sarif", "bandit.sarif"} {
 		t.Run(name, func(t *testing.T) {
 			data := readSample(t, name)
 			all := parseSample(t, name)
@@ -454,7 +454,7 @@ func TestSemgrepPlaceholderIsNotAFingerprint(t *testing.T) {
 }
 
 func TestTrivyImage(t *testing.T) {
-	r := parseSample(t, "trivy-image.sarif")
+	r := parseSample(t, "image-scan.sarif")
 	wantCounts(t, r, Counts{Total: 49, Critical: 3, High: 6, Medium: 26, Low: 14})
 	var same []Finding
 	for _, f := range r.Findings {
@@ -480,7 +480,7 @@ func TestTrivyImage(t *testing.T) {
 }
 
 func TestTrivyImageRule(t *testing.T) {
-	r := parseSample(t, "trivy-image.sarif")
+	r := parseSample(t, "image-scan.sarif")
 	ru := findRule(t, r, "CVE-2022-48174")
 	if ru.HelpURI != "https://avd.aquasec.com/nvd/cve-2022-48174" || ru.Name != "OsPackageVulnerability" || !slices.Contains(ru.Tags, "CRITICAL") {
 		t.Errorf("rule = %+v", ru)
@@ -493,7 +493,7 @@ func TestTrivyImageRule(t *testing.T) {
 }
 
 func TestTrivyConfig(t *testing.T) {
-	r := parseSample(t, "trivy-config.sarif")
+	r := parseSample(t, "config-scan.sarif")
 	wantCounts(t, r, Counts{Total: 24, Critical: 1, High: 6, Medium: 5, Low: 12})
 	f := findOne(t, r, "DS-0010", "Dockerfile", 4)
 	if f.Severity != Critical || f.Level != "error" {
@@ -534,7 +534,7 @@ func TestGovulncheck(t *testing.T) {
 }
 
 func TestGitleaks(t *testing.T) {
-	r := parseSample(t, "gitleaks.sarif")
+	r := parseSample(t, "leaks.sarif")
 	wantCounts(t, r, Counts{Total: 1, High: 1})
 	f := r.Findings[0]
 	if !f.Secret || f.RuleID != "github-pat" || f.File != "app.py" || f.StartLine != 5 || f.Level != "warning" {
