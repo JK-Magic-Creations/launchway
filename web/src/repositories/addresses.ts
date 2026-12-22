@@ -20,7 +20,14 @@ export function repositoryAddress(name: string, tab: RepositoryTab = "code", bra
 /** The parts of a repository's address on real data: which screen, the ref (a branch, a tag or a commit id) and the directory or file
  * at it, and the commit read. A part left out is the default: the Code screen, the default branch, the root. */
 export type RepositoryView = {
-  readonly tab?: "code" | "branches" | "commits" | "compare" | "settings";
+  readonly tab?: "code" | "pulls" | "branches" | "commits" | "compare" | "settings";
+  /** One pull request, by its number, and which part of it is shown. */
+  readonly pull?: string;
+  readonly show?: "commits" | "files" | "runs";
+  /** Which pull requests the list shows, when not the open ones. */
+  readonly which?: "mine" | "merged" | "closed";
+  /** What is being written: a new pull request or file, a change to the file shown, or its removal. */
+  readonly act?: "new" | "edit" | "delete";
   readonly ref?: string;
   readonly path?: string;
   readonly file?: string;
@@ -48,6 +55,10 @@ export function viewAddress(name: string, view: RepositoryView = {}): string {
     ["base", view.base],
     ["head", view.head],
     ["as", view.as],
+    ["pull", view.pull],
+    ["show", view.show],
+    ["which", view.which],
+    ["do", view.act],
   ] as const) {
     if (value !== undefined && value !== "") {
       query.set(key, value);
@@ -56,6 +67,10 @@ export function viewAddress(name: string, view: RepositoryView = {}): string {
   const text = query.toString();
   return text === "" ? base : `${base}?${text}`;
 }
+
+const tabs = ["code", "pulls", "branches", "commits", "compare", "settings"] as const;
+/** A pull request's number as an address may name it: anything else is never sent to the server. */
+const pullNumber = /^[1-9][0-9]{0,8}$/;
 
 /** viewOf reads the address's query back into a view; a tab it does not know is the Code screen. */
 export function viewOf(query: URLSearchParams): RepositoryView {
@@ -68,8 +83,17 @@ export function viewOf(query: URLSearchParams): RepositoryView {
   const as = part("as");
   const base = part("base");
   const head = part("head");
+  const pull = part("pull");
+  const one = <T extends string>(key: string, of: readonly T[]): T | undefined => of.find((v) => v === query.get(key));
+  const show = one("show", ["commits", "files", "runs"] as const);
+  const which = one("which", ["mine", "merged", "closed"] as const);
+  const act = one("do", ["new", "edit", "delete"] as const);
   return {
-    tab: tab === "branches" || tab === "commits" || tab === "compare" || tab === "settings" ? tab : "code",
+    tab: tabs.find((t) => t === tab) ?? "code",
+    ...(pull === undefined || !pullNumber.test(pull) ? {} : { pull }),
+    ...(show === undefined ? {} : { show }),
+    ...(which === undefined ? {} : { which }),
+    ...(act === undefined ? {} : { act }),
     ...(ref === undefined ? {} : { ref }),
     ...(path === undefined ? {} : { path }),
     ...(file === undefined ? {} : { file }),

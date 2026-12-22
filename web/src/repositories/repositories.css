@@ -295,3 +295,26 @@
   font-size: var(--fs-small);
   overflow-wrap: anywhere;
 }
+
+.new-menu {
+  position: relative;
+}
+
+.menu-panel {
+  margin: 0;
+  list-style: none;
+}
+
+.menu-panel a {
+  display: block;
+  padding: var(--sp-2) 0;
+}
+
+.pull-meta {
+  margin: var(--sp-1) 0 0;
+}
+
+.pull-heading {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

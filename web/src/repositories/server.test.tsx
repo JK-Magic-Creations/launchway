@@ -159,7 +159,7 @@ describe("the header and the clone addresses", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy the HTTPS address" }));
     await waitFor(() => expect(written).toEqual([https]));
     expect(await screen.findByText("Copied.")).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "Pull requests" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Pull requests" })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: /^(Code|Branches|Commits)$/ })).toHaveLength(3);
   });
 

@@ -92,6 +92,9 @@ export const shippedTargets: readonly Target[] = [
       ],
       ["/repositories/:repository", "/repositories/payments?tab=compare", "compare"],
       ["/repositories/:repository", "/repositories/payments?tab=settings", "settings"],
+      ["/repositories/:repository", "/repositories/payments?tab=pulls", "pulls"],
+      ["/repositories/:repository", "/repositories/payments?tab=pulls&pull=7", "pull"],
+      ["/repositories/:repository", "/repositories/payments?do=new", "new-file"],
       ["/repositories", "/repositories?view=trash", "trash"],
     ].map(([path, address, screen]) => ({
       path: path as string,
