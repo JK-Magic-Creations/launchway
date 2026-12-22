@@ -416,7 +416,7 @@ describe("one run", () => {
     expect(why.textContent).toContain("2 tests failed");
     expect(why.textContent).toContain("were skipped because they come after it");
     expect(await screen.findAllByText('skipped: "test" failed')).toHaveLength(3);
-    expect(screen.getByLabelText("Log of test").textContent).toContain("--- FAIL: TestImportReadsACouponFile");
+    expect(screen.getByLabelText("Output of test").textContent).toContain("--- FAIL: TestImportReadsACouponFile");
     expect(screen.getByRole("region", { name: "Tests" }).textContent).toContain("1,284 passed");
     expect(screen.getByRole("region", { name: "Coverage" }).textContent).toContain("Below the gate");
     expect(screen.getByRole("region", { name: "About this run" }).textContent).toContain(

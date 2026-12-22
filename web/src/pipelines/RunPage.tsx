@@ -31,7 +31,7 @@ function Log({ run }: { readonly run: RunDetail }) {
       {run.log === null ? (
         <p className="empty-line">Nothing failed, so there is no log to look at first. Open a step to read its log.</p>
       ) : (
-        <section aria-label={`Log of ${run.log.step}`}>
+        <section aria-label={`Output of ${run.log.step}`}>
           <pre className="log-text">
             {keyed.map((l) => (
               <span key={l.id} className={`log-${l.tone}`}>

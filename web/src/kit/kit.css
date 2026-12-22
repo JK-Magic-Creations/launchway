@@ -416,16 +416,6 @@ tbody tr:last-child td {
   border-radius: var(--r-pill);
 }
 
-.pill:has(.light) {
-  padding: 0;
-  border: 0;
-  background: none;
-}
-
-.pill:has(.light)::before {
-  content: none;
-}
-
 .pill.ok {
   color: var(--ok-ink);
 }
@@ -443,6 +433,12 @@ tbody tr:last-child td {
 
 .pill.bad {
   color: var(--bad-ink);
+}
+
+.pill:has(.light) {
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .section-head p {
@@ -1280,7 +1276,7 @@ svg.graph {
 /* The state of a thing as one round light, the same on a runway, in a row and beside a word. The drawing differs with the state, so
    color is never the only difference: a tick, a cross, a pause, a ring with a dot, a broken ring. */
 .light,
-.pill:not(.neutral, .info)::before {
+.pill:not(.neutral, .info, :has(.light))::before {
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -1291,7 +1287,7 @@ svg.graph {
   color: var(--on-signal);
 }
 
-.pill:not(.neutral, .info)::before {
+.pill:not(.neutral, .info, :has(.light))::before {
   content: "";
 }
 

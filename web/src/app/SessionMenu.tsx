@@ -100,6 +100,7 @@ function Identity() {
   }
   return (
     <div className="side-identity">
+      {operator && slug !== null ? <SignOut who={["operator", "member"]} label="Sign out of both" /> : null}
       {member.state === "signed-in" ? (
         <>
           <p className="side-who">
@@ -120,7 +121,6 @@ function Identity() {
           <SignOut who={["operator"]} label={slug === null ? "Sign out" : "Sign out as the operator"} />
         </>
       ) : null}
-      {operator && slug !== null ? <SignOut who={["operator", "member"]} label="Sign out of both" /> : null}
     </div>
   );
 }
