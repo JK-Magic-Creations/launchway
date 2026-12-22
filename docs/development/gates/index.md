@@ -89,11 +89,7 @@ sequenceDiagram
 5. A gate may write `skipped` into `GATE_RESULT_FILE`; the table then shows `skipped` instead of `ok`. A gate that fails is never shown as skipped.
 6. After the last gate the script prints one table and exits 1 when any gate failed, naming the failed gates on standard error.
 
-The gates are, in run order: `fmt`, `vet`, `tidy`, `generated`, `arch`, `lint`, `lint-shell`, `docs`, `vulncheck`, `licenses`, `secrets`, the web gates, `test`. The daily gates `judge-e2e` and `real-store` are in their own list (`DAILY_GATES`) and run once a day on `main` through `make daily`, not on a change (`TestTheDailyGateIsNotInThePerChangeList`). Before `test` come the nine [web gates](web-gates.md) `web-format`, `web-lint`, `web-types`, `web-unused`, `web-design`, `web-test`, `web-build`, `web-dependencies` and `web-audit`. The browser gate `web-e2e` is in its own list (`BROWSER_GATES`): the pipeline runs it on every change in a step of its own image, and `make check-browser` runs it locally. In development, the `docs-current` gate follows `docs`.
-
-| Gate in development | Branch | Refuses |
-|---|---|---|
-| `docs-current` | `docs-current` | A change to the code of an area that changes none of the area's pages in content; a maturity that differs between the status page, the other tables and the tree; an identifier in a code span of an internals page that does not occur in the repository; a roadmap row that differs from the status page. |
+The gates are, in run order: `fmt`, `vet`, `tidy`, `generated`, `arch`, `lint`, `lint-shell`, `docs`, `vulncheck`, `licenses`, `secrets`, the web gates, `test`. The daily gates `judge-e2e` and `real-store` are in their own list (`DAILY_GATES`) and run once a day on `main` through `make daily`, not on a change (`TestTheDailyGateIsNotInThePerChangeList`). Before `test` come the nine [web gates](web-gates.md) `web-format`, `web-lint`, `web-types`, `web-unused`, `web-design`, `web-test`, `web-build`, `web-dependencies` and `web-audit`. The browser gate `web-e2e` is in its own list (`BROWSER_GATES`): the pipeline runs it on every change in a step of its own image, and `make check-browser` runs it locally.
 
 ## Data model
 
