@@ -123,7 +123,7 @@ stateDiagram-v2
 
 *Figure: an object becomes a tombstone by collection or by expiry, and its bytes are removed only after its undo window.*
 
-The sweep (`blob.sweep`, each Organization, at most 12 hours apart) does what the event jobs would have done: it ends sessions, removes due tombstones (one that cannot be ended or removed does not stop the others; the job then fails with its error), expires objects, writes the last use of caches, verifies digests, collects and folds. The last use of a cache is noted in memory when it is read and written by the sweep in one statement, so a read writes no row.
+The sweep (`blob.sweep`, each Organization, at most 12 hours apart) does what the event jobs would have done: it ends sessions, removes due tombstones (one that cannot be ended or removed does not stop the others; the job then fails with its error, and its retry is the next sweep), expires objects, writes the last use of caches, verifies digests, collects and folds. The last use of a cache is noted in memory when it is read and written by the sweep in one statement, so a read writes no row.
 
 | Kind | Lifetime | Undo window |
 |---|---|---|
@@ -255,6 +255,8 @@ The gates that hold this page true are `arch` (the home of each construct, the m
 
 - **Open: age is judged by two clocks.** A segment of a growing object is written to its store before its row, and the reconciliation tells such bytes from an orphan only by their age (`ReconcileMinAge`, two hours), measured between the server's clock and the store's. A server ahead of a filesystem store by more than that can remove a segment between its write and its row; the append is then accepted and the data is lost while success is reported. Judging age by the store's own clock would close it. S3 refuses requests from a clock that far out.
 - **Open: an object that stays committed is not reported.** A growing object whose making keeps failing stays `committed`; its parts are read all the same, but nothing raises an alert after hours without it being composed.
+- **Open: a session that cannot be ended holds back an erasure.** While one remains, the objects of an Organization being erased are not reached, so their bytes stay until it ends. Going on to the objects when only failed sessions are left would close it.
+- **Open: a store that hangs outlasts the sweep.** A hundred sessions that each wait 30 seconds for the store are more than the sweep's ten minutes.
 - While servers of two releases run, a making that one begins and the other continues can fail until its session expires; the session then ends, the upload is aborted under both keys, and the next making succeeds. After a rollback, the second looks queued for keys of the newer form fail on the older release. No data is lost in either.
 - Objects written in parts while they are read, and invariants BLOB-22 to BLOB-30, are on [Growing objects](growing.md).
 - **Not built:** a scrub that reads stored bytes on a schedule; a lock enforced by the store (planned as opt-in, governance mode only); store credentials scoped to one Organization; the registry formats on top of objects; moving a placement (`RequestMove` says `ErrNotImplemented`).
