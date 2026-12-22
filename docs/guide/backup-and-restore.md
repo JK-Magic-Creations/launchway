@@ -19,6 +19,7 @@ A backup is a **set**: an encrypted dump of the database, a copy of the blob sto
 |---|---|---|
 | The database | Yes | A `pg_dump` in custom format, encrypted as it is written, so the plain dump never lands on a disk. |
 | The blob store | Yes, when it is a directory or volume | The store never rewrites an object, so each backup copies only what is new and records an index of the objects the set needs. An object is deleted from the copy only when no kept set names it. |
+| The encryption of the blob copy | None by the backup | The objects are copied as the store holds them. What the server sealed stays sealed; anything it stored as it is, is readable by whoever reads the volume of the sets. Keep that volume on storage that is encrypted. |
 | The blob store, when it is a bucket | No | A bucket is yours to replicate and version. A restore needs the bucket as it was when the dump was taken. The manifest says the blob store was external. |
 | The Git repositories | Yes, as bundles | The Git server writes a bundle of every ref of every repository, checked, and a manifest of them; the job encrypts and keeps them. A bundle does not hold where a ref pointed before, nor objects no ref reaches. |
 | The keyring and the cursor key | No | They are secrets you made. Keep your own copy of them where the cluster is not. A restored database that has lost its keyring cannot open what it sealed. |
@@ -33,7 +34,7 @@ The disk of the Git server belongs to one process, so that process writes what i
 
 ## Before you start
 
-- A volume for the sets, on other storage than the database and the blobs. The chart makes one when you do not name a claim.
+- A volume for the sets, on other storage than the database and the blobs. The chart makes one when you do not name a claim. One volume in the same cluster is **not an off-site copy**: copy the sets, `blobs` and `git` somewhere that a lost cluster does not take with it.
 - A passphrase for the backups, in a Secret you make: one line of 32 to 1000 printable ASCII characters. `openssl rand -hex 32 > backup-key` makes one. Keep a second copy where the cluster is not: a set that nobody can decrypt is no backup.
 - A database login for the job: a fifth login, besides the four of the installation. It reads every table and sees every row of the tables the wall guards (`BYPASSRLS`, which `pg_dump` needs on a table whose policy is forced even on its owner), and it can write nothing. As the database's administrator, make the login (`CREATE ROLE backup_reader LOGIN PASSWORD '...'`), then run the script that the server prints for it, which gives it the right to connect, read all data and bypass the wall, and nothing more:
 
@@ -41,7 +42,15 @@ The disk of the Git server belongs to one process, so that process writes what i
 server database-script -owner-login OWNER -app-login APP -read-login READ -erase-login ERASE -backup-login backup_reader
 ```
 
-  The printout holds the two scripts of the four logins and then `backup.sql`. Without `BYPASSRLS` the dump of a walled table fails, and the backup says so instead of keeping a set with rows missing.
+  The printout holds the two scripts of the four logins and then `backup.sql`. On an installation that is already set up, run `backup.sql` alone, as the database's administrator on the platform's database:
+
+```sh
+server database-script -owner-login OWNER -app-login APP -read-login READ -erase-login ERASE -backup-login backup_reader |
+  awk '/^-- [a-z]+\.sql$/ { keep = ($2 == "backup.sql") } keep' |
+  psql --set ON_ERROR_STOP=1 --dbname launchway
+```
+
+  Without `BYPASSRLS` the dump of a walled table fails, and the backup says so instead of keeping a set with rows missing.
 - The job reads that login from a PostgreSQL service file, so no password is in a command line. Put this in a Secret under the key `pg_service.conf`:
 
 ```ini
@@ -89,6 +98,48 @@ The encryption is OpenSSL's `aes-256-cbc` with a key derived from the passphrase
 
 ## Restore a set
 
+In a cluster the chart denies traffic by default, and a pod reaches the database only when a policy selects it. Give the restore pod the labels of the backup job, so that the backup's policy covers it (put your release's name for `RELEASE`; the database you restore into must be one that `networkPolicy.egress.database` names):
+
+```yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: restore
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: RELEASE
+    app.kubernetes.io/component: backup
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+  containers:
+    - name: restore
+      image: registry.example.com/launchway/backup:v1@sha256:…
+      # The key must be a file only its owner reads, which a mounted Secret is not.
+      command: [sh, -c, "install -m 0600 /secret/backup-key /keys/backup-key && sleep 86400"]
+      env:
+        - {name: BACKUP_DIR, value: /backup}
+        - {name: BACKUP_KEY_FILE, value: /keys/backup-key}
+      securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+      volumeMounts:
+        - {name: backup, mountPath: /backup, readOnly: true}
+        - {name: secret, mountPath: /secret, readOnly: true}
+        - {name: keys, mountPath: /keys}
+        - {name: restored, mountPath: /restored}
+  volumes:
+    - name: backup
+      persistentVolumeClaim: {claimName: RELEASE-launchway-backup, readOnly: true}
+    - name: secret
+      secret: {secretName: launchway-backup}
+    - name: keys
+      emptyDir: {medium: Memory, sizeLimit: 1Mi}
+    - name: restored
+      persistentVolumeClaim: {claimName: the-new-blob-claim}
+```
+
+Open a shell in it (`kubectl exec -it restore -- sh`), and give the superuser's password without putting it in a command line: `read -rs PGPASSWORD; export PGPASSWORD`.
+
 1. Make an empty database on a PostgreSQL server of the same major release, and a **superuser** login to restore with: the event trigger that guards the database against schema changes can be owned only by one, and the script refuses any other login. Stop the servers that use the target first: `restore.sh` refuses a database that has tables or that another client is connected to, and a blob directory that holds an object, and it has no option to write over either.
 2. Run the script from the image, as the user and group the server runs as (10001 in the chart) so that the server can read the restored blobs, with `BACKUP_DIR`, `BACKUP_KEY_FILE`, the PostgreSQL connection settings of the superuser and the volume of the sets:
 
@@ -101,6 +152,7 @@ sh /opt/backup/restore.sh /backup/daily/SET --blobs-to /restored/blobs
 ```sql
 ALTER ROLE app_login LOGIN PASSWORD 'a-new-password';
 ```
+   **If the script fails after `pg_restore` has committed** (at the settings, the blobs or the bundles), the targets are half restored and the script will not write over them. Drop the database and make it again, empty the blob and bundle directories, and start over.
 3. Make the Git disk. Add `--git-bundles-to /restored/bundles` to the command of step 2 (or run it in that step), then, with the Git server stopped and an empty volume for its disk, run the server program of the Git server's image on that volume:
 
 ```sh
@@ -119,6 +171,8 @@ server storage-adopt -owner-database-url-file FILE -owner-login OWNER -git-root 
 ## What the drill checks
 
 The drill starts a PostgreSQL server of its own inside the job, with no route to your database, and restores the newest set into it. It fails when the newest set is older than `backup.drill.maxAgeHours` (the nightly backup has stopped), when the dump does not decrypt to the bytes the backup recorded, when the restore does not run clean, when the restored database has fewer tables than the dump lists or a different count of applied migrations than the manifest, when the set says it is incomplete, when an object of the set's blob index is missing from the copy or does not have the size and SHA-256 recorded, when the restored database calls an object live that the set does not hold, when the newest set is named for a time well ahead of the clock, when a Git bundle of the set does not decrypt, verify or unpack, or does not hold the refs the manifest lists, or the restored database lists a repository the set does not hold, and when the restored database is open to everyone, lacks a login's settings, or lacks the guard against schema changes. It reads the volume of the sets and never writes to it.
+
+Two things to know about where the drill runs. **It writes the decrypted database to the node's disk:** its scratch server lives in the pod's `emptyDir` (`backup.drill.scratchSize`), removed when the drill ends. Run it on nodes whose disks are encrypted (`backup.nodeSelector`). And **its record goes with its pod:** the `drill` file is in that same scratch space, so the lasting result is the Job's status and log. Alert on a failed Job, and keep the logs.
 
 ## What can go wrong
 

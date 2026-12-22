@@ -103,7 +103,8 @@ backup:
     storageClass: ""
     accessModes: [ReadWriteOnce]
   persistence:
-    # A claim you made. Empty makes one that helm uninstall keeps. It should be on other storage than the database and the blobs.
+    # A claim you made. Empty makes one that helm uninstall keeps. It should be on other storage than the database and the blobs. It is
+    # one volume and no off-site copy, and the blob copy on it is not encrypted by the backup: put it on encrypted storage and copy it away.
     existingClaim: ""
     size: 100Gi
     storageClass: ""
@@ -120,7 +121,8 @@ backup:
     activeDeadlineSeconds: 14400
     # How old the newest set may be before the drill fails for it: the nightly backup has stopped.
     maxAgeHours: 30
-    # The space the throwaway server gets: about the size of the database.
+    # The space the throwaway server gets: about the size of the database. It is the node's disk and holds the decrypted database
+    # while the drill runs: run the jobs (nodeSelector) on nodes whose disks are encrypted.
     scratchSize: 20Gi
     resources:
       requests: {cpu: 250m, memory: 512Mi}

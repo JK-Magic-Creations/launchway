@@ -64,3 +64,15 @@ check "neither the incomplete set nor the future one took the place of the compl
 sh_in 'rm -rf /backup/daily/29990101T000000Z'
 
 check "the backup login may hold only a few connections" sh_in "test \$(psql --no-psqlrc -Atc \"select rolconnlimit from pg_roles where rolname = 'lw_backup'\" postgres) = 4"
+
+# The guide: what an operator is told that the scripts cannot do for them, and the command it gives for an installation already set up.
+guide="$root/docs/guide/backup-and-restore.md"
+says() { check "the guide says: $1" grep -qF -- "$2" "$guide"; }
+says "the blob copy is not encrypted by the backup" 'None by the backup'
+says "one volume is no off-site copy" 'not an off-site copy'
+says "the drill writes the decrypted database to disk" "writes the decrypted database to the node's disk"
+says "the drill's record goes with its pod" 'record goes with its pod'
+says "both targets are dropped after a failure past the commit" 'fails after `pg_restore` has committed'
+says "a restore pod the network rules allow" 'app.kubernetes.io/component: backup'
+alone=$(grep -F 'keep = ($2 == "backup.sql")' "$guide" | sed 's/ |$//')
+check "the guide's command takes backup.sql alone from the printout, and it runs on an installation already set up" sh_in "/opt/backup/server database-script $logins -backup-login lw_backup | $alone > /work/backup-only.sql && grep -q 'BYPASSRLS' /work/backup-only.sql && ! grep -q 'event_trigger\\|EVENT TRIGGER' /work/backup-only.sql && psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --dbname app --file /work/backup-only.sql"
