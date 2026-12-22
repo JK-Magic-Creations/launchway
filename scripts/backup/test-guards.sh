@@ -34,3 +34,13 @@ renamed=/backup/daily/$(sh_in 'date -u -d "@$(($(date +%s) + 30))" +%Y%m%dT%H%M%
 sh_in "cp -a $(newest) $renamed"
 refuse_for "the drill refuses a set that was given a fresher name than its manifest's" "its manifest says" sh_in 'sh /opt/backup/restore-drill.sh'
 sh_in "rm -rf $renamed"
+
+# The passphrase is one printable line of 32 or more characters, for openssl and for the server's HMAC alike.
+badkey() { # badkey SENTENCE PRINTF-ARGUMENT
+	sh_in "printf '$2' > /work/badkey; chmod 600 /work/badkey"
+	check "$1" sh_in "got=0; BACKUP_KEY_FILE=/work/badkey sh /opt/backup/restore-drill.sh || got=\$?; test \$got = 2"
+	refuse "and the server makes no HMAC with it" sh_in "/opt/backup/server backup-mac -key-file /work/badkey -file $(newest)/SHA256SUMS"
+}
+badkey "a passphrase of 31 characters is refused" 'abcdefghijabcdefghijabcdefghija'
+badkey "a passphrase of two lines is refused" 'abcdefghijabcdefghijabcdefghijab\nsecond'
+badkey "a passphrase with a byte that does not print is refused" 'abcdefghijabcdefghijabcdefghijab\001'

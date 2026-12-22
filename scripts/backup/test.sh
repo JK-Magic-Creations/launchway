@@ -68,7 +68,7 @@ out=$(mktemp)
 # The installation, made the way an administrator makes one: the five logins, the scripts the server prints, and the server's own
 # migrations.
 sql 'create database app' > /dev/null
-sh_in "printf 'a passphrase for the test only' > /run/secrets/key; chmod 600 /run/secrets/key"
+sh_in "printf 'a passphrase for the test only, long enough' > /run/secrets/key; chmod 600 /run/secrets/key"
 sql 'create role lw_owner login; create role lw_app login; create role lw_read login; create role lw_erase login; create role lw_backup login' > /dev/null
 logins='-owner-login lw_owner -app-login lw_app -read-login lw_read -erase-login lw_erase'
 sh_in "cd /work && /opt/backup/server database-script $logins -backup-login lw_backup > setup.sql && psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --dbname app --file setup.sql > /dev/null"
@@ -190,7 +190,7 @@ refuse_for "the drill refuses a set whose dump changed" "do not match its checks
 sql 'create database changed' > /dev/null
 refuse_for "a restore refuses a set whose dump changed" "do not match its checksums" sh_in "PGDATABASE=changed sh /opt/backup/restore.sh $set2"
 sh_in "cp /work/good.enc $set2/db.dump.enc"
-sh_in "printf 'a different passphrase' > /work/otherkey; chmod 600 /work/otherkey"
+sh_in "printf 'a different passphrase, as long as the first' > /work/otherkey; chmod 600 /work/otherkey"
 refuse_for "the drill refuses a set made with another passphrase" "not the ones the passphrase made" sh_in 'BACKUP_KEY_FILE=/work/otherkey sh /opt/backup/restore-drill.sh'
 sh_in "cp $set2/manifest.json /work/manifest.good; cp $set2/SHA256SUMS /work/sums.good; sed -i 's/\"schema\": \"[^\"]*\"/\"schema\": \"99 migrations, newest 99\"/' $set2/manifest.json; (cd $set2 && sha256sum -- \$(ls | grep -v SHA256SUMS) > SHA256SUMS)"
 refuse_for "a set whose manifest and checksums were both rewritten is refused: the HMAC of the sums does not fit" "not the ones the passphrase made" sh_in "PGDATABASE=changed sh /opt/backup/restore.sh $set2"

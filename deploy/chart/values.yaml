@@ -54,7 +54,8 @@ secrets:
   ownerDatabaseUrl: {name: "", key: owner-database-url}
   # The object store's access key as JSON: needed with blobs.type s3.
   blobCredentials: {name: "", key: credentials}
-  # The passphrase that encrypts every backup: a file of its own. Needed with backup.enabled. Keep a copy where the cluster is not: a
+  # The passphrase that encrypts every backup: a file of its own, one line of 32 or more printable characters (openssl rand -hex 32).
+  # Needed with backup.enabled. Keep a copy where the cluster is not: a
   # backup nobody can decrypt is no backup.
   backupKey: {name: "", key: backup-key}
   # How the backup job logs in to the database: a libpq service file (the key holds the text of a pg_service.conf) with one service

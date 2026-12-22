@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/sha256"
@@ -23,15 +24,39 @@ import (
 // errBackupMacUsage: the command line of backup-mac is not one the server reads.
 var errBackupMacUsage = errors.New("usage: server backup-mac -key-file file -file file")
 
-// errBackupKeyEmpty: the passphrase file holds no passphrase.
-var errBackupKeyEmpty = errors.New("server: the backup's passphrase file is empty")
+// errBackupKey: the passphrase file does not hold a passphrase the scripts would accept.
+var errBackupKey = errors.New("server: the backup's passphrase file must hold one line of 32 to 1000 printable ASCII characters")
 
 const (
 	// backupMacSalt separates this key from every other key made from the passphrase (the dump's encryption takes a random salt).
 	backupMacSalt = "launchway-backup-sums-v1"
 	// backupMacIterations is the cost of the derivation, the same as the encryption's.
 	backupMacIterations = 200_000
+	// The bounds of a passphrase, the same as the scripts' (check_passphrase in scripts/backup/lib.sh).
+	backupKeyMin, backupKeyMax = 32, 1000
 )
+
+// readPassphrase reads the passphrase as openssl does: the one line of the file, without its newline and otherwise untouched.
+func readPassphrase(path string) ([]byte, error) {
+	// readSecret refuses a file that others can read.
+	if _, err := readSecret(path); err != nil {
+		return nil, err
+	}
+	text, err := os.ReadFile(filepath.Clean(path))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", path, err)
+	}
+	pass := bytes.TrimSuffix(text, []byte("\n"))
+	if len(pass) < backupKeyMin || len(pass) > backupKeyMax {
+		return nil, errBackupKey
+	}
+	for _, c := range pass {
+		if c < ' ' || c > '~' {
+			return nil, errBackupKey
+		}
+	}
+	return pass, nil
+}
 
 func backupMac(args []string, out, errOut io.Writer) int {
 	var keyFile, file string
@@ -53,14 +78,11 @@ func backupMac(args []string, out, errOut io.Writer) int {
 }
 
 func macFile(keyFile, file string) (sum string, err error) {
-	pass, err := readSecret(keyFile)
+	pass, err := readPassphrase(keyFile)
 	if err != nil {
 		return "", err
 	}
 	defer clear(pass)
-	if len(pass) == 0 {
-		return "", errBackupKeyEmpty
-	}
 	key, err := pbkdf2.Key(sha256.New, string(pass), []byte(backupMacSalt), backupMacIterations, sha256.Size)
 	if err != nil {
 		return "", fmt.Errorf("derive the key: %w", err)

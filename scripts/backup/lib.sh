@@ -60,7 +60,15 @@ require_settings() {
 	[ -n "${BACKUP_KEY_FILE:-}" ] || die "BACKUP_KEY_FILE is not set" 2
 	[ -s "$BACKUP_KEY_FILE" ] || die "BACKUP_KEY_FILE is missing or empty" 2
 	[ -x "$server_bin" ] || die "the server program $server_bin is not here" 2
-	need openssl sha256sum
+	need openssl sha256sum awk tr wc
+	check_passphrase || die "BACKUP_KEY_FILE must hold one line of 32 to 1000 printable ASCII characters" 2
+}
+
+# check_passphrase holds the passphrase to what openssl and the server read the same way: one line (openssl takes only the first),
+# of printable ASCII, 32 to 1000 characters, with at most the one newline that ends it.
+check_passphrase() {
+	[ "$(tr -d ' -~\n' < "$BACKUP_KEY_FILE" | wc -c | tr -d ' ')" = 0 ] &&
+		awk 'length($0) < 32 || length($0) > 1000 { bad = 1 } END { exit bad || NR != 1 }' "$BACKUP_KEY_FILE"
 }
 
 keep_daily=${BACKUP_KEEP_DAILY:-7}

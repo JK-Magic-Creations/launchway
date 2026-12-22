@@ -28,17 +28,18 @@ func macOf(t *testing.T, key, file string) string {
 }
 
 func TestTheBackupMacChangesWithTheFileAndWithThePassphraseAndNothingElse(t *testing.T) {
-	key := keyOrSums(t, "a passphrase\n", 0o600)
+	const pass = "a passphrase of the backup, long enough"
+	key := keyOrSums(t, pass+"\n", 0o600)
 	file := keyOrSums(t, "one\n", 0o600)
 	first := macOf(t, key, file)
 	if len(first) != 64 || first != macOf(t, key, file) {
 		t.Fatalf("the mac is %q and does not repeat", first)
 	}
 	// The newline a secret store adds is not part of the passphrase.
-	if macOf(t, keyOrSums(t, "a passphrase", 0o600), file) != first {
+	if macOf(t, keyOrSums(t, pass, 0o600), file) != first {
 		t.Error("a final newline of the passphrase changed the mac")
 	}
-	if macOf(t, keyOrSums(t, "another passphrase", 0o600), file) == first {
+	if macOf(t, keyOrSums(t, "another passphrase of the same length!!", 0o600), file) == first {
 		t.Error("another passphrase made the same mac")
 	}
 	if macOf(t, key, keyOrSums(t, "two\n", 0o600)) == first {
@@ -48,12 +49,17 @@ func TestTheBackupMacChangesWithTheFileAndWithThePassphraseAndNothingElse(t *tes
 
 func TestTheBackupMacRefusesAKeyOthersCanReadAnEmptyKeyAndAMissingFile(t *testing.T) {
 	file := keyOrSums(t, "one\n", 0o600)
-	good := keyOrSums(t, "x", 0o600)
+	long := strings.Repeat("x", 32)
+	good := keyOrSums(t, long, 0o600)
 	for name, args := range map[string][]string{
 		"no arguments":       nil,
 		"no file":            {"-key-file", good},
 		"an extra argument":  {"-key-file", good, "-file", file, "more"},
-		"a shared key":       {"-key-file", keyOrSums(t, "x", 0o644), "-file", file},
+		"a shared key":       {"-key-file", keyOrSums(t, long, 0o644), "-file", file},
+		"a short key":        {"-key-file", keyOrSums(t, long[1:], 0o600), "-file", file},
+		"a key of two lines": {"-key-file", keyOrSums(t, long+"\n"+long, 0o600), "-file", file},
+		"a key of bytes":     {"-key-file", keyOrSums(t, long+"\x01", 0o600), "-file", file},
+		"a key too long":     {"-key-file", keyOrSums(t, strings.Repeat("x", 1001), 0o600), "-file", file},
 		"an empty key":       {"-key-file", keyOrSums(t, "\n", 0o600), "-file", file},
 		"a file not there":   {"-key-file", good, "-file", file + ".gone"},
 		"a key not there":    {"-key-file", file + ".gone", "-file", file},

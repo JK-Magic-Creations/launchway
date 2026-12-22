@@ -34,7 +34,7 @@ The disk of the Git server belongs to one process, so that process writes what i
 ## Before you start
 
 - A volume for the sets, on other storage than the database and the blobs. The chart makes one when you do not name a claim.
-- A passphrase for the backups, in a Secret you make. Keep a second copy where the cluster is not: a set that nobody can decrypt is no backup.
+- A passphrase for the backups, in a Secret you make: one line of 32 to 1000 printable ASCII characters. `openssl rand -hex 32 > backup-key` makes one. Keep a second copy where the cluster is not: a set that nobody can decrypt is no backup.
 - A database login for the job: a fifth login, besides the four of the installation. It reads every table and sees every row of the tables the wall guards (`BYPASSRLS`, which `pg_dump` needs on a table whose policy is forced even on its owner), and it can write nothing. As the database's administrator, make the login (`CREATE ROLE backup_reader LOGIN PASSWORD '...'`), then run the script that the server prints for it, which gives it the right to connect, read all data and bypass the wall, and nothing more:
 
 ```sh
