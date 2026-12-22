@@ -46,6 +46,7 @@ func (p *pipe) newCall() *Call {
 // something the door ends the call in it with one entry of the ledger when the end of the handler's unit of work found a change.
 func (p *pipe) execute(ctx context.Context) *response {
 	call := p.newCall()
+	ctx = p.withProof(ctx)
 	if p.rt.op.NoUnit {
 		return p.unitless(ctx, call)
 	}

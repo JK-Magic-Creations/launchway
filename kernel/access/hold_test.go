@@ -87,7 +87,7 @@ func TestTheHoldKnowsADemotionAndARemoval(t *testing.T) {
 	scope, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
 	sam, _, _, me := s.invited(owner, "Sam Example", "owner")
 	who := heldPrincipal(sam, scope, me)
-	wants := func(when string, allowed func(roles []string) bool) {
+	wants := func(when string, refusal error, allowed func(roles []string) bool) {
 		t.Helper()
 		for _, p := range permissions(t) {
 			if p.Held != "organization" {
@@ -96,7 +96,7 @@ func TestTheHoldKnowsADemotionAndARemoval(t *testing.T) {
 			err := wall.InOrg(asMemberOf(t), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 				return s.svc.HoldCaller(ctx, tx, api.AuthzRequest{Principal: who, Permission: p.Name, Organization: scope.Organization()})
 			})
-			if want := allowed(p.Roles); want && err != nil || !want && !errors.Is(err, api.ErrDenied) {
+			if want := allowed(p.Roles); want && err != nil || !want && !errors.Is(err, refusal) {
 				t.Errorf("%s, %s: %v", when, p.Name, err)
 			}
 		}
@@ -104,11 +104,12 @@ func TestTheHoldKnowsADemotionAndARemoval(t *testing.T) {
 	holds := func(role string) func([]string) bool {
 		return func(roles []string) bool { return strings.Contains(" "+strings.Join(roles, " ")+" ", " "+role+" ") }
 	}
-	wants("an Owner", holds("owner"))
+	wants("an Owner", api.ErrDenied, holds("owner"))
 	must(t, s.do(owner, "PUT", members+"/"+me.Member.String()+"/role", map[string]string{"role": "viewer"}), http.StatusNoContent)
-	wants("a viewer", holds("viewer"))
+	wants("a viewer", api.ErrDenied, holds("viewer"))
 	must(t, s.remove(owner, me.Member), http.StatusNoContent)
-	wants("nobody", func([]string) bool { return false })
+	// Their session ended with the membership, and is asked about too: they are told what a new request would be told.
+	wants("nobody", api.ErrUnauthenticated, func([]string) bool { return false })
 }
 
 // The hold refuses a caller whose session or token ended after the request was let in, though the member is an Owner still.
@@ -134,7 +135,7 @@ func TestTheHoldKnowsTheEndOfASessionAndOfAToken(t *testing.T) {
 		t.Errorf("a revoked token: %v", err)
 	}
 	must(t, s.do(sam, "POST", "/v1/access/member/sign-out", map[string]any{}), http.StatusNoContent)
-	if err := hold(session); !errors.Is(err, api.ErrDenied) {
+	if err := hold(session); !errors.Is(err, api.ErrUnauthenticated) {
 		t.Errorf("a session that ended: %v", err)
 	}
 }

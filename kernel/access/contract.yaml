@@ -246,7 +246,7 @@ paths:
       summary: Sign out
       description: "Ends the caller's session on every server within two seconds and clears its cookie."
       tags: [access]
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: operator
@@ -380,7 +380,7 @@ paths:
       summary: Revoke one of the caller's sessions
       description: "Ends a session of the caller, which may be the one it calls from, on every server within two seconds. A session of another operator is not found."
       tags: [access]
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: operator
@@ -1114,7 +1114,7 @@ paths:
       summary: Sign a member out
       description: "Ends the caller's session on every server within two seconds and clears its cookie."
       tags: [access]
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: person
@@ -1251,7 +1251,7 @@ paths:
       summary: Revoke one of the member's sessions
       description: "Ends a session of the caller in this Organization, which may be the one it calls from, on every server within two seconds. Any other session is not found."
       tags: [access]
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: person

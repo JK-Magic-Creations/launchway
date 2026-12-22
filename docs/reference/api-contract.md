@@ -73,6 +73,7 @@ A safe method is a read, with one named exception: `claimStationItems` is a `GET
 | `quick` | 0 | 5000 | A route that takes no body and answers from memory or one cheap check | `kernel/api/core.yaml`, `x-launchway-classes` |
 | `default` | 1048576 | 15000 | An ordinary operation. The class every document must declare | `kernel/api/core.yaml`, `x-launchway-classes` |
 | `bulk` | 8388608 | 60000 | An operation with a larger body or more work | `kernel/api/core.yaml`, `x-launchway-classes` |
+| `ending` | 65536 | 15000 | An operation that ends a session. Its requests have a limit of their own, apart from the caller's others | `kernel/api/core.yaml`, `x-launchway-classes` |
 | `mcp` | 1048576 | 60000 | The [tools endpoint](mcp.md): one message in, one answer out; the time covers the operation a tool runs | `kernel/api/core.yaml`, `x-launchway-classes` |
 | `bytes` | 16777216 | 120000 | An operation that takes or gives a file (`x-launchway-body: bytes`, `x-launchway-answer: bytes`): the bytes are read or written whole within the time. A part of a log or an artifact is at most 16 MiB | `kernel/api/core.yaml`, `x-launchway-classes` |
 | `stream` | 0 | 5000 | A [stream](../architecture/api/streams.md); the time is the time to accept | `kernel/api/core.yaml`, `x-launchway-classes` |

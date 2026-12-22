@@ -15,7 +15,8 @@ import (
 )
 
 const endOperatorSessions = `-- name: EndOperatorSessions :execrows
-UPDATE kernel.sessions SET ended_at = $1::timestamptz, end_reason = $2::text WHERE operator_id = $3 AND ended_at IS NULL AND id <> $4
+UPDATE kernel.sessions SET ended_at = $1::timestamptz, end_reason = $2::text
+WHERE id IN (SELECT s.id FROM kernel.sessions s WHERE s.operator_id = $3 AND s.ended_at IS NULL AND s.id <> $4 ORDER BY s.id FOR UPDATE)
 `
 
 type EndOperatorSessionsParams struct {
@@ -40,7 +41,8 @@ func (q *Queries) EndOperatorSessions(ctx context.Context, arg EndOperatorSessio
 }
 
 const endSession = `-- name: EndSession :execrows
-UPDATE kernel.sessions SET ended_at = $1::timestamptz, end_reason = $2::text WHERE id = $3 AND operator_id = $4 AND ended_at IS NULL
+UPDATE kernel.sessions SET ended_at = $1::timestamptz, end_reason = $2::text
+WHERE id IN (SELECT s.id FROM kernel.sessions s WHERE s.id = $3 AND s.operator_id = $4 AND s.ended_at IS NULL FOR UPDATE)
 `
 
 type EndSessionParams struct {
@@ -50,7 +52,8 @@ type EndSessionParams struct {
 	OperatorID uuid.UUID
 }
 
-// Ends a session of the operator; a session that has ended, or is another operator's, is not found.
+// Ends a session of the operator; a session that has ended, or is another operator's, is not found. The row is taken FOR UPDATE: a change
+// the session is making is waited for (HoldSession).
 func (q *Queries) EndSession(ctx context.Context, arg EndSessionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, endSession,
 		arg.Now,
@@ -99,6 +102,28 @@ func (q *Queries) GetSession(ctx context.Context, id uuid.UUID) (GetSessionRow, 
 		&i.OperatorState,
 	)
 	return i, err
+}
+
+const holdSession = `-- name: HoldSession :one
+SELECT s.id FROM kernel.sessions s
+WHERE s.id = $1 AND s.operator_id = $2 AND s.ended_at IS NULL AND s.expires_at > $3
+  AND EXISTS (SELECT 1 FROM kernel.operators o WHERE o.id = s.operator_id AND o.state = 'active')
+FOR KEY SHARE
+`
+
+type HoldSessionParams struct {
+	ID         uuid.UUID
+	OperatorID uuid.UUID
+	Now        time.Time
+}
+
+// The session an operator makes a change with, while it stands, held until the end of the transaction (FOR KEY SHARE), as
+// HoldPersonSession holds a person's.
+func (q *Queries) HoldSession(ctx context.Context, arg HoldSessionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, holdSession, arg.ID, arg.OperatorID, arg.Now)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertSession = `-- name: InsertSession :exec

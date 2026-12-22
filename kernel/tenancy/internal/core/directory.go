@@ -96,8 +96,8 @@ func (c *Cell) DirectoryRead(ctx context.Context, fn func(ctx context.Context, t
 // global tables of people in the same transaction. A read (readOnly) is served while the Organization is active or suspended; a
 // write too, as the operator's work is (modeOperate), so a member of a suspended Organization can still sign in and out; an
 // Organization being deleted or deleted is refused (ErrGone), one that does not exist ErrNotFound. fn is given the Scope of the
-// Organization for the ledger and the keys.
-func (c *Cell) DirectoryOrg(ctx context.Context, id uuid.UUID, readOnly bool, fn func(ctx context.Context, tx data.DBTX, scope Scope) error) error {
+// Organization for the ledger and the keys. again is how many more times fn may be run after a deadlock (Options.RerunUpTo).
+func (c *Cell) DirectoryOrg(ctx context.Context, id uuid.UUID, readOnly bool, again int, fn func(ctx context.Context, tx data.DBTX, scope Scope) error) error {
 	if c == nil {
 		return ErrNoCell
 	}
@@ -105,7 +105,7 @@ func (c *Cell) DirectoryOrg(ctx context.Context, id uuid.UUID, readOnly bool, fn
 		return ErrNoScope
 	}
 	scope := OrgScope(Organization{cell: c, id: id})
-	opts := Options{ReadOnly: readOnly, maxDuration: DirectoryMaxDuration}
+	opts := Options{ReadOnly: readOnly, RerunUpTo: again, maxDuration: DirectoryMaxDuration}
 	return c.inOrg(ctx, id, opts, modeOperate, func(ctx context.Context, tx Tx) error {
 		return fn(ctx, tx, scope)
 	})
