@@ -102,7 +102,7 @@ func TestEveryOperationOfTheBuiltContractCarriesItsMarks(t *testing.T) {
 // policy, and purging. A new decision, or one made a lesser kind of call, changes this list and so is seen by whoever reviews it.
 func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
-		"addDeployKey", "addMemberSSHKey", "beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
+		"addDeployKey", "addIdentityConnection", "addMemberSSHKey", "beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
 		"createInstallationRoleServer", "createOrganization", "createPersonalToken", "createRoleServer", "createServiceAccount",
 		"createServiceAccountToken", "deliveryArchiveEnvironment", "deliveryCreateEnvironment", "deliveryDeleteEnvironment", "deliveryLiftFreeze", "deliveryOrderEnvironments", "deliveryProtectEnvironment", "deliverySetDefaults", "deliverySetEnvironmentTier", "deliveryUpdateTier", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
 		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",
@@ -112,9 +112,9 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 		"issueRoleJoinCode", "issueStationJoinCode", "pipelinesCreateSecretGrant", "pipelinesPurgePipeline", "pipelinesSetCredential",
 		"pipelinesSetSecretRefs", "reissueOwnerInvitation",
 		"rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas", "rejectPendingRoleReplicas", "rejectRoleReplica",
-		"removeMemberPasskey", "removeOperatorPasskey", "resumeOrganization", "revokeInstallationRoleReplica",
+		"removeIdentityConnection", "removeMemberIdentity", "removeMemberPasskey", "removeOperatorPasskey", "replaceIdentityConnectionCredentials", "resumeOrganization", "revokeInstallationRoleReplica",
 		"revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession", "revokeRoleReplica", "revokeRoleServer",
-		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "togglesSetProtectedState", "updateProjectSettings", "vaultChangeEntry", "vaultCreateEntry", "vaultRemoveEntry",
+		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "togglesSetProtectedState", "turnOffIdentityConnection", "turnOnIdentityConnection", "updateProjectSettings", "vaultChangeEntry", "vaultCreateEntry", "vaultRemoveEntry",
 		"voidInstallationRoleJoinCode", "voidRoleJoinCode",
 	}
 	var got []string

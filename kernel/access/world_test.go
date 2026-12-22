@@ -24,6 +24,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/objectblob"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider/idprovidertest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
@@ -31,6 +32,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt/keystore"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -132,6 +134,9 @@ type world struct {
 	refuseAgents bool
 	// orgGone, when set, is what finding an Organization by its id answers: one removed between two reads of the same request.
 	orgGone atomic.Pointer[error]
+	// idp is the OpenID Connect provider of a test that signs in through one, and idpHosts the hosts its servers allow inside.
+	idp      *idprovidertest.Provider
+	idpHosts []access.PrivateProvider
 }
 
 func (w *world) organizationByID(ctx context.Context, id uuid.UUID) (tenancy.Organization, error) {
@@ -214,7 +219,12 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	if err != nil {
 		w.t.Fatal(err)
 	}
+	var trust []httpclient.Option
+	if w.idp != nil {
+		trust = append(trust, httpclient.WithExtraRoots(w.idp.Roots()))
+	}
 	svc, err := access.New(access.Config{
+		PrivateProviders: w.idpHosts, ProviderOptions: trust,
 		Queue: queue, Objects: objects, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
 		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Permissions: permissions(w.t, w.modules...),

@@ -219,6 +219,135 @@ paths:
       x-launchway-permission: operator.account
       x-launchway-safety: read
       x-launchway-scope: global
+  /v1/access/member/identities:
+    get:
+      tags:
+        - access
+      operationId: listMemberIdentities
+      summary: List the member's accounts at providers
+      description: 'Returns the accounts at connected providers that sign the caller in, oldest first: the provider and when it was linked, never which account.'
+      responses:
+        "200":
+          description: The accounts.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberIdentityList'
+              examples:
+                default:
+                  summary: An account at one provider
+                  value:
+                    identities:
+                      - name: Example ID
+                        connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                        id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1
+                        issuer: https://id.example.com/application/o/launchway/
+                        linked_at: "2026-01-02T03:04:05Z"
+                        state: on
+                none:
+                  summary: No account linked yet
+                  value:
+                    identities: []
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-safety: read
+      x-launchway-scope: global
+    post:
+      tags:
+        - access
+      operationId: startIdentityLink
+      summary: Start linking an account at a provider
+      description: Starts the link of the caller's account at a connected provider and returns the provider's address, to which the page sends the browser. The provider is asked to make the person sign in again. Once it is finished the account signs the caller in. It needs a passkey assertion of the last five minutes; a member of this one Organization who has no passkey may use a sign-in through a provider in its place.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderTripStart'
+            example:
+              connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+              return_to: /settings
+      responses:
+        "200":
+          description: The link started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderTrip'
+              example:
+                address: https://id.example.com/authorize?client_id=launchway&response_type=code
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a secret of its own and writes no entry; the finish records what happened'
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_provider
+      x-launchway-step-up: 300
+  /v1/access/member/identities/{identity}:
+    delete:
+      tags:
+        - access
+      operationId: removeMemberIdentity
+      summary: Remove the link to an account at a provider
+      description: 'Removes the link: the account signs the caller in no more, and the caller''s sessions that came through it, which may include this one, and the API tokens the caller made in them on the provider''s word end. It is refused when it would leave the caller no other way to sign in. It needs a proof of who the caller is from the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/Identity'
+        - $ref: '#/components/parameters/CSRF'
+      responses:
+        "204":
+          description: The link is removed.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+        - not_found
+        - conflict
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-records:
+        - access.member.identity_unlinked
+        - access.member.session_ended
+        - access.token.revoked
+      x-launchway-safety: decision
+      x-launchway-scope: global
+      x-launchway-step-up: 300
   /v1/access/member/me:
     get:
       tags:
@@ -240,6 +369,7 @@ paths:
                   id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
                   slug: acme
                 passkeys: 2
+                proved_by: passkey
                 role: owner
                 session: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
         "401":
@@ -296,7 +426,7 @@ paths:
         - access
       operationId: finishMemberPasskey
       summary: Finish registering another passkey of the member
-      description: Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs a passkey assertion of the last five minutes.
+      description: Verifies the registration of the ceremony the caller's session started and stores the passkey. It needs the proof its start needed.
       parameters:
         - $ref: '#/components/parameters/CSRF'
       requestBody:
@@ -346,7 +476,7 @@ paths:
         - access
       operationId: startMemberPasskey
       summary: Start registering another passkey of the member
-      description: Starts the registration of another passkey of the caller's person, bound to the caller's session. It needs a passkey assertion of the last five minutes.
+      description: Starts the registration of another passkey of the caller's person, bound to the caller's session. It needs a passkey assertion of the last five minutes; a member of this one Organization who has no passkey may use a sign-in through an identity provider in its place, for their first.
       parameters:
         - $ref: '#/components/parameters/CSRF'
       requestBody:
@@ -445,6 +575,79 @@ paths:
       x-launchway-safety: decision
       x-launchway-scope: global
       x-launchway-step-up: 300
+  /v1/access/member/provider/finish:
+    post:
+      tags:
+        - access
+      operationId: finishProviderTrip
+      summary: Finish what a trip to a provider was for
+      description: 'Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider''s error. The trip is used once, whatever the outcome. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session. A link and a step-up need the provider to say that the person signed in there during the trip, and are unprocessable when it does not. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off.'
+      parameters:
+        - $ref: '#/components/parameters/ProviderCookie'
+        - $ref: '#/components/parameters/PersonCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderReturn'
+            example:
+              code: example-code
+              connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a95
+              issuer: https://id.example.com/application/o/launchway/
+              organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+              state: AZChssPUfl-KmwwdLj9KkQGQobLD1H5fipsMHS4_SqE
+      responses:
+        "200":
+          description: The trip did what it was for.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderDone'
+              examples:
+                default:
+                  summary: A sign-in
+                  value:
+                    kind: sign_in
+                    return_to: /repositories
+                link:
+                  summary: An account linked
+                  value:
+                    kind: link
+                    return_to: /account
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: provider_finish
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+        - conflict
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.member.identity_signed_in
+        - access.member.identity_linked
+        - access.member.stepped_up
+        - access.member.session_started
+        - access.member.session_ended
+        - access.member.created
+        - access.invitation.accepted
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_session
+        - __Host-lw_provider
   /v1/access/member/recovery/finish:
     post:
       tags:
@@ -492,6 +695,8 @@ paths:
       x-launchway-records:
         - access.member.recovered
         - access.member.session_started
+        - access.member.identity_unlinked
+        - access.token.revoked
       x-launchway-safety: change
       x-launchway-scope: global
       x-launchway-sets-cookies:
@@ -682,6 +887,90 @@ paths:
       x-launchway-sets-cookies:
         - __Host-lw_session
         - __Host-lw_person_ceremony
+  /v1/access/member/sign-in/provider/start:
+    post:
+      tags:
+        - access
+      operationId: startProviderSignIn
+      summary: Start a sign-in through a provider
+      description: Starts a sign-in to the Organization through one of its connected providers and returns the provider's address, to which the page sends the browser. It sets the cookie that binds the sign-in to this browser, for five minutes. A connection that is off, or is not the Organization's, is refused. When the provider cannot be reached the answer is unavailable, and a passkey still signs in.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderSignIn'
+            example:
+              connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+              organization: acme
+              return_to: /projects
+      responses:
+        "200":
+          description: The sign-in started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderTrip'
+              example:
+                address: https://id.example.com/authorize?client_id=launchway&response_type=code
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: provider_sign_in_start
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a secret of its own and writes no entry; the finish records what happened'
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_provider
+  /v1/access/member/sign-in/providers:
+    get:
+      tags:
+        - access
+      operationId: listSignInProviders
+      summary: List the providers an Organization's members sign in through
+      description: 'Returns the id and name of each OpenID Connect provider the Organization with the slug has turned on, for its sign-in page. It needs no authentication: a person who signs in is not known yet. An Organization that does not exist has none, like one that connected none.'
+      parameters:
+        - description: The slug of the Organization.
+          name: organization
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 40
+            pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+      responses:
+        "200":
+          description: The providers, which may be none.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignInProviderList'
+              example:
+                providers:
+                  - name: Example ID
+                    connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-safety: read
+      x-launchway-scope: global
   /v1/access/member/sign-in/start:
     post:
       tags:
@@ -942,6 +1231,52 @@ paths:
       x-launchway-scope: global
       x-launchway-sets-cookies:
         - __Host-lw_session
+  /v1/access/member/step-up/provider/start:
+    post:
+      tags:
+        - access
+      operationId: startProviderStepUp
+      summary: Start proving who the member is again at a provider
+      description: Starts a proof of who the caller is at a provider they have a linked account at, for an operation that asks for a recent proof. The provider is asked to make the person sign in again; if it does not say when they did, the proof is refused and a passkey is the other way.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderTripStart'
+            example:
+              connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+              return_to: /settings
+      responses:
+        "200":
+          description: The proof started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderTrip'
+              example:
+                address: https://id.example.com/authorize?client_id=launchway&response_type=code
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a secret of its own and writes no entry; the finish records what happened'
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_provider
   /v1/access/member/step-up/start:
     post:
       tags:
@@ -9848,6 +10183,302 @@ paths:
         - git.repository_restored
       x-launchway-safety: decision
       x-launchway-scope: organization
+  /v1/organizations/{organization}/identity-connections:
+    get:
+      tags:
+        - access
+      operationId: listIdentityConnections
+      summary: List the providers the Organization connected
+      description: 'Returns the OpenID Connect providers of the Organization, oldest first, at most ten: each with its issuer, its client id and whether it is on, never its client secret. The return_address of each is the address its provider must be told to send browsers back to, exactly.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      responses:
+        "200":
+          description: The connections.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityConnectionList'
+              example:
+                connections:
+                  - name: Example ID
+                    checked_at: "2026-01-02T03:05:05Z"
+                    client_id: launchway
+                    created_at: "2026-01-02T03:04:05Z"
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                    issuer: https://id.example.com/application/o/launchway/
+                    return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                    state: on
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: quick
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: identity_connections.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - access
+      operationId: addIdentityConnection
+      summary: Connect an OpenID Connect provider
+      description: 'Connects a provider to the Organization, turned off: nothing is asked of the provider yet. The issuer is https and exactly as the provider shows it, and it never changes: another issuer is another connection. The client secret is kept sealed and never returned. It needs a session and a proof of who the caller is from the last five minutes: a token never connects a provider.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityConnectionAdd'
+            example:
+              name: Example ID
+              client_id: launchway
+              client_secret: example-client-secret
+              issuer: https://id.example.com/application/o/launchway/
+      responses:
+        "201":
+          description: The provider is connected, and off.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityConnection'
+              example:
+                name: Example ID
+                client_id: launchway
+                created_at: "2026-01-02T03:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                issuer: https://id.example.com/application/o/launchway/
+                return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                state: off
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - already_exists
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: identity_connections.manage
+      x-launchway-records:
+        - access.identity_connection.created
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/identity-connections/{connection}:
+    delete:
+      tags:
+        - access
+      operationId: removeIdentityConnection
+      summary: Remove a connected provider
+      description: Removes the connection and every link of a member's account made through it, and ends the sessions that came through it and the API tokens made on its word. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdentityConnection'
+      responses:
+        "204":
+          description: The connection is removed.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - conflict
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: identity_connections.manage
+      x-launchway-records:
+        - access.identity_connection.removed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/identity-connections/{connection}/credentials:
+    put:
+      tags:
+        - access
+      operationId: replaceIdentityConnectionCredentials
+      summary: Replace the client id and secret of a connected provider
+      description: Gives the connection another client id and secret, as when the provider's secret ends. Neither is checked until the next sign-in. It needs a session and a proof of who the caller is from the last five minutes.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdentityConnection'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityCredentials'
+            example:
+              client_id: launchway
+              client_secret: example-client-secret
+      responses:
+        "204":
+          description: The credentials are replaced.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: identity_connections.manage
+      x-launchway-records:
+        - access.identity_connection.credentials_replaced
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/identity-connections/{connection}/turn-off:
+    put:
+      tags:
+        - access
+      operationId: turnOffIdentityConnection
+      summary: Turn a connected provider off
+      description: 'Turns the connection off: nobody signs in through it, and every session that came through it and every API token made on its word ends within two seconds. The links stay, for when it is turned on again. It is refused when no Owner would have another way to sign in. It needs a session and a proof of who the caller is from the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdentityConnection'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "204":
+          description: The connection is off.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - conflict
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: identity_connections.manage
+      x-launchway-records:
+        - access.identity_connection.turned_off
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/identity-connections/{connection}/turn-on:
+    put:
+      tags:
+        - access
+      operationId: turnOnIdentityConnection
+      summary: Check a connected provider and turn it on
+      description: 'Reads the provider''s document and signing keys and turns the connection on if they are as they must be: members may then link their accounts and sign in through it. Otherwise it stays as it was and the answer says what is wrong. The client secret is checked by the first sign-in, since a provider offers no other way. It needs a session and a proof of who the caller is from the last five minutes.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdentityConnection'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: The provider answered as it must, and the connection is on.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityConnection'
+              example:
+                name: Example ID
+                checked_at: "2026-01-02T03:05:05Z"
+                client_id: launchway
+                created_at: "2026-01-02T03:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                issuer: https://id.example.com/application/o/launchway/
+                return_address: https://launchway.example.com/sign-in/return/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91/0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                state: on
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: identity_connections.manage
+      x-launchway-records:
+        - access.identity_connection.turned_on
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/inventory/field-definitions:
     get:
       tags:
@@ -13468,7 +14099,7 @@ paths:
         - access
       operationId: confirmRoleReplica
       summary: Confirm a replica
-      description: 'Confirms the fingerprint of a pending replica key, as the person who compared it with the one the role server shows: the replica is active and the entry names the person. The request carries the fingerprint the person read; one that is not the replica key is refused and nothing changes. A replica that is active is left as it is. Only a member of the Organization confirms a replica of its own server. It needs a passkey assertion of the last five minutes.'
+      description: 'Confirms the fingerprint of a pending replica key, as the person who compared it with the one the role server shows: the replica is active and the entry names the person. The request carries the fingerprint the person read; one that is not the replica key is refused and nothing changes. A replica that is active is left as it is. Only a member of the Organization confirms a replica of its own server. It needs a passkey assertion of the last five minutes. A sign-in through an identity provider is not enough: it answers step_up_required until the caller uses a passkey.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -13842,7 +14473,7 @@ paths:
         - access
       operationId: issueRoleJoinCode
       summary: Issue a join code for a role server
-      description: 'Issues a join code that lets at most the number of uses of replicas join the server, until it expires (an hour when the request says nothing, a week at most). The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can enroll a replica of their own, which still waits for a person to confirm its fingerprint, so the code is handed on only to the people who set the server up. A server holds at most 64 codes that can still join, and 1024 rows of codes. It needs a passkey assertion of the last five minutes.'
+      description: 'Issues a join code that lets at most the number of uses of replicas join the server, until it expires (an hour when the request says nothing, a week at most). The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can enroll a replica of their own, which still waits for a person to confirm its fingerprint, so the code is handed on only to the people who set the server up. A server holds at most 64 codes that can still join, and 1024 rows of codes. It needs a passkey assertion of the last five minutes. A sign-in through an identity provider is not enough: it answers step_up_required until the caller uses a passkey.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -14509,7 +15140,7 @@ paths:
         - access
       operationId: createServiceAccountToken
       summary: Make an API token for a service account
-      description: 'Makes an API token for an active service account, with a role no more than the account''s (the account''s own by default) and a life of expires_in_days (the most the account''s kind allows by default: 90 days for a service, 30 for an agent). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a passkey assertion of the last five minutes and a session: a token never makes a token.'
+      description: 'Makes an API token for an active service account, with a role no more than the account''s (the account''s own by default) and a life of expires_in_days (the most the account''s kind allows by default: 90 days for a service, 30 for an agent). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a proof of who the caller is from the last five minutes and a session: a token never makes a token. A token made on the word of an identity provider ends with the maker''s link to it and with the connection.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -15491,7 +16122,7 @@ paths:
         - access
       operationId: issueStationJoinCode
       summary: Issue a join code for a pool of Stations
-      description: 'Issues a join code that lets at most the number of uses of Stations join the pool, each with the labels given, until it expires. The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can join a Station of their own, so it is handed on only to the people who set up Stations.'
+      description: 'Issues a join code that lets at most the number of uses of Stations join the pool, each with the labels given, until it expires. The code is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it and cannot read it again. Whoever has the code can join a Station of their own, so it is handed on only to the people who set up Stations. A sign-in through an identity provider is not enough: it answers step_up_required until the caller uses a passkey.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -15538,6 +16169,7 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - step_up_required
       x-launchway-idempotency: optional
       x-launchway-issues-credential: true
       x-launchway-permission: stations.manage
@@ -16509,7 +17141,7 @@ paths:
         - access
       operationId: createPersonalToken
       summary: Make a personal API token
-      description: 'Makes an API token for the caller, with a role that holds no right the caller''s own role lacks and a life of expires_in_days (90 by default, 365 at most). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a passkey assertion of the last five minutes and a session: a token never makes a token.'
+      description: 'Makes an API token for the caller, with a role that holds no right the caller''s own role lacks and a life of expires_in_days (90 by default, 365 at most). The text of the token is in the first answer only and is never kept: the server holds only a sealed check of it, and the retry record of an Idempotency-Key does not hold it either, so a retry is answered without it. It needs a proof of who the caller is from the last five minutes and a session: a token never makes a token. A token made on the word of an identity provider ends with the maker''s link to it and with the connection.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -17480,6 +18112,22 @@ components:
         minLength: 8
         pattern: ^[A-Za-z0-9._~-]+$
       example: 0b6c1f0e-4f43-4c3f-9c8e-2f6f8d1f2a11
+    Identity:
+      description: The id of a linked account.
+      name: identity
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdentityConnection:
+      description: The id of a connected provider.
+      name: connection
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     IfMatch:
       description: The ETag of the version the caller read. The change is made only if it is still the current one.
       name: If-Match
@@ -17603,6 +18251,15 @@ components:
         type: string
         format: uuid
         maxLength: 36
+    ProviderCookie:
+      description: The cookie that binds a trip to a provider to the browser that started it.
+      name: __Host-lw_provider
+      in: cookie
+      required: false
+      schema:
+        type: string
+        maxLength: 64
+        pattern: ^[A-Za-z0-9_-]{64}$
     RoleJoinCodeId:
       description: The id of a join code of a role server.
       name: code
@@ -21856,6 +22513,117 @@ components:
           type: string
           enum:
             - ok
+    IdentityConnection:
+      description: 'An OpenID Connect provider an Organization connected: never its client secret.'
+      required:
+        - id
+        - name
+        - issuer
+        - client_id
+        - return_address
+        - state
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: What the Organization called the provider.
+          type: string
+          maxLength: 60
+          minLength: 1
+        checked_at:
+          description: When the provider last answered as it must; left out before it has.
+          type: string
+          format: date-time
+        client_id:
+          description: The client id the provider gave this installation.
+          type: string
+          maxLength: 255
+          minLength: 1
+        created_at:
+          description: When it was connected.
+          type: string
+          format: date-time
+        id:
+          description: The connection.
+          type: string
+          format: uuid
+        issuer:
+          description: The address that names the provider, exactly as it shows it.
+          type: string
+          maxLength: 256
+        return_address:
+          description: The address to register with this provider as the redirect address, exactly. Each connection has its own.
+          type: string
+          maxLength: 512
+        state:
+          description: Whether members may sign in through it.
+          type: string
+          enum:
+            - off
+            - on
+    IdentityConnectionAdd:
+      description: A provider to connect.
+      required:
+        - name
+        - issuer
+        - client_id
+        - client_secret
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: What the Organization called the provider.
+          type: string
+          maxLength: 60
+          minLength: 1
+        client_id:
+          description: The client id the provider gave this installation.
+          type: string
+          maxLength: 255
+          minLength: 1
+        client_secret:
+          description: The client secret the provider gave this installation. It is never returned.
+          type: string
+          maxLength: 1024
+          minLength: 1
+          writeOnly: true
+        issuer:
+          description: The address that names the provider, exactly as it shows it.
+          type: string
+          maxLength: 256
+    IdentityConnectionList:
+      description: The providers of an Organization.
+      required:
+        - connections
+      type: object
+      additionalProperties: false
+      properties:
+        connections:
+          description: The connections, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/IdentityConnection'
+          maxItems: 100
+    IdentityCredentials:
+      description: The client id and secret of a provider.
+      required:
+        - client_id
+        - client_secret
+      type: object
+      additionalProperties: false
+      properties:
+        client_id:
+          description: The client id the provider gave this installation.
+          type: string
+          maxLength: 255
+          minLength: 1
+        client_secret:
+          description: The client secret the provider gave this installation. It is never returned.
+          type: string
+          maxLength: 1024
+          minLength: 1
+          writeOnly: true
     Installation:
       description: The state of the installation.
       required:
@@ -22871,6 +23639,58 @@ components:
           description: The session the request came with.
           type: string
           format: uuid
+    MemberIdentity:
+      description: 'An account of a member at a provider: never which account.'
+      required:
+        - id
+        - connection
+        - name
+        - issuer
+        - state
+        - linked_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: What the Organization called the provider.
+          type: string
+          maxLength: 60
+          minLength: 1
+        connection:
+          description: The connection.
+          type: string
+          format: uuid
+        id:
+          description: The link.
+          type: string
+          format: uuid
+        issuer:
+          description: The address that names the provider, exactly as it shows it.
+          type: string
+          maxLength: 256
+        linked_at:
+          description: When it was linked.
+          type: string
+          format: date-time
+        state:
+          description: Whether members may sign in through it.
+          type: string
+          enum:
+            - off
+            - on
+    MemberIdentityList:
+      description: The accounts of a member.
+      required:
+        - identities
+      type: object
+      additionalProperties: false
+      properties:
+        identities:
+          description: The accounts, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberIdentity'
+          maxItems: 100
     MemberInfo:
       description: 'A member of an Organization: never the person.'
       required:
@@ -22915,12 +23735,13 @@ components:
         - role
         - session
         - authenticated_at
+        - proved_by
         - passkeys
       type: object
       additionalProperties: false
       properties:
         authenticated_at:
-          description: When a passkey last proved who the member is in this session.
+          description: When the member last proved who they are in this session.
           type: string
           format: date-time
         member:
@@ -22949,6 +23770,12 @@ components:
           type: integer
           maximum: 100
           minimum: 0
+        proved_by:
+          description: 'How they did: with a passkey, or through an identity provider, which is not enough to change passkeys, keys and linked accounts.'
+          type: string
+          enum:
+            - passkey
+            - provider
         role:
           description: The member's role.
           type: string
@@ -23880,6 +24707,110 @@ components:
           type: integer
           maximum: 64
           minimum: 1
+    ProviderDone:
+      description: What a trip to a provider did.
+      required:
+        - kind
+        - return_to
+      type: object
+      additionalProperties: false
+      properties:
+        kind:
+          description: What the trip was for.
+          type: string
+          enum:
+            - sign_in
+            - link
+            - accept
+            - step_up
+        return_to:
+          description: The page of this installation to go on to.
+          type: string
+          maxLength: 512
+          pattern: ^/[A-Za-z0-9._~%/?=&,:+#-]*$
+    ProviderReturn:
+      description: What a browser came back from a provider with.
+      required:
+        - organization
+        - connection
+        - state
+      type: object
+      additionalProperties: false
+      properties:
+        code:
+          description: The code, when the provider gave one.
+          type: string
+          maxLength: 4096
+          writeOnly: true
+        connection:
+          description: The connection the page it came back to names.
+          type: string
+          format: uuid
+        error:
+          description: 'The error parameter, when the provider sent one: it is only known to be there.'
+          type: string
+          maxLength: 256
+        issuer:
+          description: The iss parameter, when the provider sent one.
+          type: string
+          maxLength: 256
+        organization:
+          description: The Organization the page it came back to names.
+          type: string
+          format: uuid
+        state:
+          description: The state, as it came back.
+          type: string
+          maxLength: 64
+    ProviderSignIn:
+      description: A sign-in through a provider.
+      required:
+        - organization
+        - connection
+      type: object
+      additionalProperties: false
+      properties:
+        connection:
+          description: The connection.
+          type: string
+          format: uuid
+        organization:
+          description: The slug of the Organization.
+          type: string
+          maxLength: 40
+          pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+        return_to:
+          description: The page of this installation to go to afterwards, as a path; its first page when left out.
+          type: string
+          maxLength: 512
+          pattern: ^/[A-Za-z0-9._~%/?=&,:+#-]*$
+    ProviderTrip:
+      description: A trip to a provider that started.
+      required:
+        - address
+      type: object
+      additionalProperties: false
+      properties:
+        address:
+          description: 'Where the page sends the browser: the provider, with what this sign-in asks of it.'
+          type: string
+          maxLength: 4096
+    ProviderTripStart:
+      description: A trip to a provider for the caller.
+      required:
+        - connection
+      type: object
+      additionalProperties: false
+      properties:
+        connection:
+          description: The connection.
+          type: string
+          format: uuid
+        return_to:
+          description: The page of this installation to go to afterwards, as a path; its first page when left out.
+          type: string
+          maxLength: 512
+          pattern: ^/[A-Za-z0-9._~%/?=&,:+#-]*$
     RegistrationCredential:
       description: What navigator.credentials.create returned, in the JSON form of WebAuthn.
       required:
@@ -24729,6 +25660,36 @@ components:
           type: string
           maxLength: 80
           minLength: 1
+    SignInProvider:
+      description: A provider members sign in through.
+      required:
+        - connection
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: What the Organization called the provider.
+          type: string
+          maxLength: 60
+          minLength: 1
+        connection:
+          description: The connection.
+          type: string
+          format: uuid
+    SignInProviderList:
+      description: The providers members sign in through.
+      required:
+        - providers
+      type: object
+      additionalProperties: false
+      properties:
+        providers:
+          description: The providers, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/SignInProvider'
+          maxItems: 100
     StartedCreation:
       description: A registration that started, bound to the caller's session.
       required:
@@ -26017,6 +26978,10 @@ components:
           description: What the token is called.
           type: string
           maxLength: 60
+        connection:
+          description: The identity provider's connection it was made on the word of and ends with; left out for one made after a passkey.
+          type: string
+          format: uuid
         created_at:
           description: When it was made.
           type: string
@@ -26577,6 +27542,17 @@ x-launchway-permissions:
     held: organization
     roles:
       - owner
+  identity_connections.manage:
+    description: Lets a member connect an OpenID Connect provider, replace its credentials, turn it on and off, and remove it.
+    held: organization
+    roles:
+      - owner
+  identity_connections.read:
+    description: 'Lets a member list the OpenID Connect providers the Organization connected: never a client secret.'
+    held: organization
+    roles:
+      - owner
+      - auditor
   installation.read:
     description: 'Lets an operator read the state of the installation: its cell and how many operators it has.'
     held: installation

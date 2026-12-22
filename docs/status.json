@@ -145,7 +145,7 @@
       "name": "Identity and access",
       "page": "concepts/next/identity-and-access.md",
       "status": "building",
-      "sentence": "People with passkeys, SSH keys and deploy keys, API tokens, service accounts and Stations are principals under one permission check; sign-in through an outside identity provider and groups are planned.",
+      "sentence": "People with passkeys, SSH keys and deploy keys, API tokens, service accounts and Stations are principals under one permission check; members can sign in through an outside identity provider (OpenID Connect); groups are planned.",
       "provides": "Passkeys, SSH and deploy keys, API tokens, service accounts and Station identity under one permission check."
     },
     {
@@ -274,7 +274,7 @@
     {
       "area": "6. Vault, registry and outside sign-in",
       "scope": "Vault entries and bindings; the registry's first push and pull, after its three kernel seams; sign-in through an outside identity provider (OpenID Connect) with group-to-role mapping.",
-      "state": "Today a pipeline names a secret reference that a Station resolves from its own files or Kubernetes Secrets, and an administrator grants references to pipelines. The registry has a written design with invariants and nothing of it is built. Sign-in is by passkey; an outside identity provider is not built. See [Vault and secrets](concepts/next/vault.md), [Registry and packages](concepts/next/registry.md) and [Identity and access](concepts/next/identity-and-access.md).",
+      "state": "Today a pipeline names a secret reference that a Station resolves from its own files or Kubernetes Secrets, and an administrator grants references to pipelines. The registry has a written design with invariants and nothing of it is built. Sign-in is by passkey; members can also sign in through an outside identity provider, and mapping its groups to roles is not built. See [Vault and secrets](concepts/next/vault.md), [Registry and packages](concepts/next/registry.md) and [Identity and access](concepts/next/identity-and-access.md).",
       "status": "planned"
     },
     {

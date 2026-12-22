@@ -145,6 +145,15 @@ imagePullSecrets:
 {{- with $v.server.trustedProxies }}
 - {{ printf "-trusted-proxies=%s" (join "," .) | quote }}
 {{- end }}
+{{- with $v.server.identityProviders }}
+{{- $hosts := list }}
+{{- range . }}
+{{- $host := printf "%s:%d=%s" .host (int (default 443 .port)) .cidr }}
+{{- with .organizations }}{{ $host = printf "%s@%s" $host (join "+" .) }}{{ end }}
+{{- $hosts = append $hosts $host }}
+{{- end }}
+- {{ printf "-identity-provider-networks=%s" (join "," $hosts) | quote }}
+{{- end }}
 {{- range $key, $value := $v.server.settings }}
 - {{ printf "-setting=%s=%s" $key (toString $value) | quote }}
 {{- end }}

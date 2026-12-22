@@ -1,6 +1,7 @@
 // web-types: the strict type check of everything web/tsconfig.json includes: the application, its tests, the gates and the build
 // configuration. Every strict option is on; nothing is checked loosely. Its fixtures also prove the client generator: a cookie
-// parameter is left to the browser, and a parameter in an unknown place is refused.
+// parameter is left to the browser, a parameter in an unknown place is refused, and a value that
+// is only ever sent (writeOnly) is a field of a body and never of an answer.
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { render } from "./contract.ts";
@@ -43,6 +44,12 @@ await gate(
       name: "a cookie parameter, which the generated client leaves to the browser",
       findings: () => generated("types/cookie-parameter"),
       want: null,
+    },
+    { name: "a secret in a body", findings: () => generated("types/secret-body"), want: null },
+    {
+      name: "a secret in an answer, which the client generator refuses",
+      findings: () => generated("types/secret-answer"),
+      want: /Connection\.client_secret is writeOnly and is in an answer/,
     },
   ],
   () => findings(webRoot),

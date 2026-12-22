@@ -207,6 +207,8 @@ type TokenInfo struct {
 	RevokedAt    *time.Time
 	RevokeReason string
 	LastUsedAt   *time.Time
+	// Connection is the provider connection the token ends with, nil for one made after a passkey.
+	Connection *uuid.UUID
 }
 
 // ListHolderTokens lists the tokens a holder has in the Organization, live or ended, after a token id, in id order, at most limit.
@@ -217,7 +219,7 @@ func ListHolderTokens(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, h
 	}
 	out := make([]TokenInfo, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, TokenInfo{ID: r.ID, Prefix: r.Scheme, Name: r.Name, Role: r.Role, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, RevokedAt: r.RevokedAt, RevokeReason: r.RevokeReason.String, LastUsedAt: r.LastUsedAt})
+		out = append(out, TokenInfo{ID: r.ID, Prefix: r.Scheme, Name: r.Name, Role: r.Role, CreatedAt: r.CreatedAt, ExpiresAt: r.ExpiresAt, RevokedAt: r.RevokedAt, RevokeReason: r.RevokeReason.String, LastUsedAt: r.LastUsedAt, Connection: r.ConnectionID})
 	}
 	return out, nil
 }

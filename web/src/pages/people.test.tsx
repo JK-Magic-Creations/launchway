@@ -165,7 +165,8 @@ describe("signing in to an Organization", () => {
     const { unmount } = render(<OrganizationSignIn />);
     expect(screen.getByText(/Your session ended/)).toBeTruthy();
     expect(screen.getByText("This browser cannot use passkeys here")).toBeTruthy();
-    expect(screen.queryByLabelText("Organization")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign in with a passkey" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Use an identity provider" })).toBeTruthy();
     unmount();
     fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
     await memberSession.read();

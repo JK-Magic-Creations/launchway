@@ -13,11 +13,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
@@ -124,12 +126,22 @@ type Config struct {
 	Objects *stations.Objects
 	Waiters *stations.Waiters
 	// Jobs, when set, starts the Organization's schedule of the sweep of the claims a server remembers (SweepKind) when its first
-	// Station joins: the job queue implements it (jobs.Queue). Without it the claims of a Station are removed by its next claim only.
+	// Station joins, and of the sweep of the trips to its identity providers (SweepTripsKind) with its first connection: the job queue
+	// implements it (jobs.Queue). Without it the claims of a Station are removed by its next claim only.
 	Jobs SweepSubscriber
 	// NoticeKinds are the kinds of the entries queued for an Organization's ledger that this part delivers (Notify): its own,
 	// which it adds itself, and those of the operators' part on Organizations.
 	NoticeKinds []entry.Spec
+	// PrivateProviders are the hosts inside the installation's network on which its operator allows an OpenID Connect provider, each with
+	// its port, the addresses it may have and, when not all may, the Organizations that may use it. Without it every provider is on a
+	// public address.
+	PrivateProviders []PrivateProvider
+	// ProviderOptions are more options of the HTTP clients that reach the providers: a test's certificate authority.
+	ProviderOptions []httpclient.Option
 }
+
+// PrivateProvider is a host inside the installation's network that an OpenID Connect provider may be on.
+type PrivateProvider = idprovider.Host
 
 // Recorder writes an entry in an Organization's ledger, in its transaction (the records part).
 type Recorder interface {
@@ -197,6 +209,8 @@ type Service struct {
 	objects              *stations.Objects
 	waiters              *stations.Waiters
 	jobs                 SweepSubscriber
+	// providers talks to the OpenID Connect providers of the Organizations.
+	providers *idprovider.Client
 	// beforeAdmission is a test's: told, with the stage, after an assertion was verified ("verified") and again just before its
 	// record is made in the database ("recording"): the gaps in which time passes.
 	beforeAdmission func(stage string)
@@ -213,6 +227,9 @@ type columns struct {
 	session, code, ceremony, handle, ceremonyHandle                                                           crypt.Column
 	personSession, personCode, personCeremony, personHandle, personCeremonyHandle, invitation, personCodeNote crypt.Column
 	joinCode, apiToken, roleCode, tokenUse                                                                    crypt.Column
+	clientSecret, subject, tripBinding, tripExchange                                                          crypt.Column
+	// subjectIndex is the blind index of the accounts at providers.
+	subjectIndex crypt.Column
 }
 
 // RepositoryState is what a repository is to an Organization.
@@ -232,16 +249,10 @@ type RepositoryDirectory interface {
 	States(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]RepositoryState, error)
 }
 
-// New makes the identity part.
-func New(cfg Config) (*Service, error) {
-	if cfg.Door == nil || cfg.Keys == nil || cfg.Clock == nil || cfg.Pacer == nil || cfg.Logger == nil {
-		return nil, ErrConfig
-	}
-	rp, err := webauthn.NewRelyingParty(cfg.Origin)
-	if err != nil {
-		return nil, errors.Join(ErrConfig, err)
-	}
+// newColumns names every sealed and blind column of the identity part.
+func newColumns() (columns, error) {
 	var cols columns
+	var err error
 	for _, c := range []struct {
 		to            *crypt.Column
 		table, column string
@@ -254,10 +265,35 @@ func New(cfg Config) (*Service, error) {
 		{&cols.personCeremonyHandle, "kernel.person_ceremonies", "handle_sealed"}, {&cols.invitation, "kernel.invitations", "verifier_sealed"},
 		{&cols.joinCode, "kernel.station_join_codes", "verifier_sealed"}, {&cols.apiToken, "kernel.tokens", "verifier_sealed"}, {&cols.tokenUse, "kernel.token_use", "last_addr_sealed"},
 		{&cols.roleCode, "kernel.role_join_codes", "verifier_sealed"},
+		{&cols.clientSecret, "kernel.identity_connections", "client_secret_sealed"}, {&cols.subject, "kernel.external_identities", "subject_sealed"},
+		{&cols.tripBinding, "kernel.identity_ceremonies", "binding_sealed"}, {&cols.tripExchange, "kernel.identity_ceremonies", "exchange_sealed"},
 	} {
 		if *c.to, err = crypt.SealedColumn(c.table, c.column); err != nil {
-			return nil, errors.Join(ErrConfig, err)
+			return columns{}, err
 		}
+	}
+	if cols.subjectIndex, err = crypt.BlindColumn("kernel.external_identities", "subject_bidx"); err != nil {
+		return columns{}, err
+	}
+	return cols, nil
+}
+
+// New makes the identity part.
+func New(cfg Config) (*Service, error) {
+	if cfg.Door == nil || cfg.Keys == nil || cfg.Clock == nil || cfg.Pacer == nil || cfg.Logger == nil {
+		return nil, ErrConfig
+	}
+	rp, err := webauthn.NewRelyingParty(cfg.Origin)
+	if err != nil {
+		return nil, errors.Join(ErrConfig, err)
+	}
+	cols, err := newColumns()
+	if err != nil {
+		return nil, errors.Join(ErrConfig, err)
+	}
+	providers, err := idprovider.New(idprovider.Config{Clock: cfg.Clock, Log: cfg.Logger, Private: cfg.PrivateProviders, Options: cfg.ProviderOptions})
+	if err != nil {
+		return nil, errors.Join(ErrConfig, err)
 	}
 	waitFor := cfg.FallbackWait
 	if waitFor <= 0 {
@@ -273,7 +309,7 @@ func New(cfg Config) (*Service, error) {
 	s.roleEntries = cfg.RoleEntries
 	s.joinTries, s.roleJoinTries, s.queue, s.waiters = newAddressTries(), newAddressTries(), cfg.Queue, cfg.Waiters
 	s.replays, s.roleReplays = newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare), newReplays(s.stationLimits.ReplayMemory, s.stationLimits.ReplayShare)
-	s.jobs, s.objects = cfg.Jobs, cfg.Objects
+	s.jobs, s.objects, s.providers = cfg.Jobs, cfg.Objects, providers
 	s.repos = cfg.Repositories
 	for _, p := range cfg.Permissions {
 		if p.Held != contract.HeldInOrganization {

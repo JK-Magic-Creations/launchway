@@ -209,6 +209,8 @@ func KernelTriggers() []string {
 	return []string{
 		row("deploy_keys_recorded", "INSERT OR DELETE", "deploy_keys", "refuse_unrecorded"),
 		row("directory_keys_recorded", all, "directory_keys", "refuse_unrecorded"),
+		row("external_identities_recorded", all, "external_identities", "refuse_unrecorded"),
+		row("identity_connections_recorded", all, "identity_connections", "refuse_unrecorded"),
 		row("job_count_changes_bound", all, "job_count_changes", "job_orgs_bound"),
 		row("job_counts_bound", all, "job_counts", "job_orgs_bound"),
 		row("job_orgs_bound", all, "job_orgs", "job_orgs_bound"),

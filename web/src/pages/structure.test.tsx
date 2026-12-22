@@ -92,7 +92,15 @@ describe("entrances", () => {
       .filter(([, b]) => b.kind === "entrance")
       .map(([path]) => path)
       .sort();
-    expect(entrances).toEqual(["/join", "/organization/sign-in", "/recover", "/register", "/setup", "/sign-in"]);
+    expect(entrances).toEqual([
+      "/join",
+      "/organization/sign-in",
+      "/recover",
+      "/register",
+      "/setup",
+      "/sign-in",
+      "/sign-in/return/:organization/:connection",
+    ]);
   });
 });
 
