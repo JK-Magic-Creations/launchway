@@ -14,7 +14,8 @@ import (
 type foreignKey struct {
 	name, child, parent string
 	// cascades is true when deleting the row referred to deletes the rows that refer to it.
-	// deferred is true when the key is checked at the end of the transaction (DEFERRABLE INITIALLY DEFERRED).
+	// deferred is true when the key is checked at the end of the transaction (DEFERRABLE INITIALLY DEFERRED, and not ON DELETE
+	// RESTRICT, which PostgreSQL never puts off).
 	cascades, deferred bool
 }
 
@@ -34,7 +35,7 @@ func (c *Cell) foreignKeys(ctx context.Context) ([]foreignKey, error) {
 		rows, err := tenancydb.New(tx).ListForeignKeys(ctx)
 		for _, r := range rows {
 			out = append(out, foreignKey{name: r.Name, child: r.ChildSchema + "." + r.ChildTable, parent: r.ParentSchema + "." + r.ParentTable,
-				cascades: r.OnDelete == "c", deferred: r.IsDeferred})
+				cascades: r.OnDelete == "c", deferred: r.IsDeferred && r.OnDelete != "r"})
 		}
 		return err
 	})

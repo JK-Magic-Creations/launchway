@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
@@ -18,6 +19,9 @@ var orderTables embed.FS
 
 //go:embed testdata/rings
 var circleTables embed.FS
+
+//go:embed testdata/restrict
+var restrictTables embed.FS
 
 func orderCell(t *testing.T, name string, fsys embed.FS) (*Cell, string) {
 	t.Helper()
@@ -55,16 +59,38 @@ func TestTheSweepEmptiesTablesInTheOrderOfTheirKeys(t *testing.T) {
 	}
 }
 
-// Keys that form a circle checked row by row are a clear refusal, before anything is deleted.
-func TestTheSweepRefusesACircleItCannotEmpty(t *testing.T) {
-	c, _ := orderCell(t, "rings", circleTables)
-	o := mustCreate(t, c, "stuck")
-	if _, err := c.BeginDeletion(t.Context(), o.ID()); err != nil {
+// A schema the sweep cannot empty is refused before the deletion begins, and, for one that began before the schema changed, before
+// anything is erased.
+func TestADeletionThatCannotFinishDestroysNothing(t *testing.T) {
+	rings := data.Source{Name: "rings", FS: circleTables, Dir: "testdata/rings"}
+	var calls []string
+	w := worldWith(t, &part{name: "keys", calls: &calls})
+	if _, err := w.cell.BeginDeletion(t.Context(), w.a.ID()); err != nil {
 		t.Fatal(err)
 	}
-	res, err := c.Sweep(t.Context(), o.ID(), SweepOptions{})
-	if !errors.Is(err, ErrCannotSweep) || res.Done || res.Removed != 0 {
-		t.Errorf("a sweep with a circle: %+v, %v", res, err)
+	// An update of the server brings tables the sweep cannot empty.
+	if _, err := data.Migrate(t.Context(), data.MigrateConfig{URL: testlib.OwnerURL(t, w.url), Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0))},
+		fixture.Source(), rings); err != nil {
+		t.Fatal(err)
+	}
+	calls = nil
+	res, err := w.cell.Sweep(t.Context(), w.a.ID(), SweepOptions{})
+	if !errors.Is(err, ErrCannotSweep) || res.Done || res.Removed != 0 || len(calls) != 0 {
+		t.Errorf("a sweep with a circle: %+v, %v, the participants were asked %v", res, err, calls)
+	}
+	_, err = w.cell.BeginDeletion(t.Context(), w.b.ID())
+	got, gerr := w.cell.GetByID(t.Context(), w.b.ID())
+	if !errors.Is(err, ErrCannotSweep) || gerr != nil || got.State() != Active || len(calls) != 0 {
+		t.Errorf("beginning a deletion with a circle: %v; then %v, %v; the participants were asked %v", err, got.State(), gerr, calls)
+	}
+}
+
+// PostgreSQL checks ON DELETE RESTRICT at once even in a key that says it is deferred, so a circle with one is refused.
+func TestACircleWithARestrictingKeyIsRefused(t *testing.T) {
+	c, _ := orderCell(t, "restrict", restrictTables)
+	o := mustCreate(t, c, "stuck")
+	if _, err := c.BeginDeletion(t.Context(), o.ID()); !errors.Is(err, ErrCannotSweep) {
+		t.Errorf("beginning a deletion with a restricting circle: %v", err)
 	}
 }
 
