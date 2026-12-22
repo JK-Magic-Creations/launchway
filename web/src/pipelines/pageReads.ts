@@ -3,9 +3,13 @@
 import { serverCode } from "../repositories/code.ts";
 import type { CodeSource } from "../repositories/source.ts";
 import { checkDefinition, type PipelineSource, serverPipeline } from "./reads.ts";
+import { type Saving, serverSaving } from "./saving.ts";
 import type { Validate } from "./useChecked.ts";
 
 export type PageReads = {
+  readonly organization: string;
+  /** What saving into the pipeline's repository needs, or null where nothing is saved. */
+  readonly saving: (repository: string) => Saving | null;
   readonly source: PipelineSource;
   /** The branches and tags of the pipeline's repository, to choose from. */
   readonly code: (repository: string) => CodeSource | null;
@@ -17,6 +21,8 @@ export function pageReads(organization: string, pipeline: string): PageReads {
     // The sample is read by a dynamic import behind the build's own flag, so a production build holds none of it.
     const sample = () => import("./sample.ts");
     return {
+      organization,
+      saving: () => null,
       source: {
         ...serverPipeline(organization, pipeline),
         pipeline: async () => (await sample()).samplePipeline(pipeline),
@@ -29,6 +35,8 @@ export function pageReads(organization: string, pipeline: string): PageReads {
     };
   }
   return {
+    organization,
+    saving: (repository) => serverSaving(organization, repository),
     source: serverPipeline(organization, pipeline),
     code: (repository) => serverCode(organization, repository),
     validate: (path) => checkDefinition(organization, path, pipeline),

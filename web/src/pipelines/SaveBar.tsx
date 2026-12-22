@@ -2,23 +2,22 @@ import { useState } from "react";
 import { Button } from "../kit/Button.tsx";
 import { Dialog } from "../kit/Dialog.tsx";
 import { Stack } from "../kit/layout.tsx";
-import { SelectField } from "../kit/SelectField.tsx";
-import { TextField } from "../kit/TextField.tsx";
+import { CommitPanel, type Committed } from "./CommitForm.tsx";
 import type { Outline } from "./outline.ts";
 import { lineDiff, review } from "./review.ts";
+import type { Saving } from "./saving.ts";
 
-/** One commit of files to a branch, or to a new branch with a pull request (the shape of the server's commit operation). */
-type Commit = {
-  readonly branch?: string;
-  readonly new_branch?: string;
-  readonly base: string;
-  readonly title: string;
-  readonly changes: readonly { readonly path: string; readonly content: string; readonly blob?: string }[];
-  readonly pull_request?: { readonly title: string };
+/** Where a save goes, on a page that can commit: the repository, the commit the file was read at, and the branch a pull request is
+ * proposed into. */
+export type SaveTarget = {
+  readonly saving: Saving;
+  readonly commit: string;
+  readonly target: string;
+  /** Hears of a commit that was made. */
+  readonly onSaved: (made: Committed) => void;
+  /** The person takes the repository's file in place of their own text: the page reads it again. */
+  readonly onTheirs: () => void;
 };
-
-/** Saves a commit. It fails with a message a person can read, as when the file changed since it was read. */
-export type FileSave = (commit: Commit) => Promise<void>;
 
 /** Where the file being edited is: what a save would commit to. */
 export type FileAt = { readonly path: string; readonly branch: string; readonly blob?: string };
@@ -69,9 +68,19 @@ function ChangeView({
   );
 }
 
+/** mark is a short name for a text (FNV-1a): not a proof of anything, only the same for the same text. */
+function mark(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
 function CommitDialog({
   name,
   at,
+  read,
   text,
   save,
   onSaved,
@@ -79,51 +88,37 @@ function CommitDialog({
 }: {
   readonly name: string;
   readonly at: FileAt;
+  readonly read: string;
   readonly text: string;
-  readonly save: FileSave;
-  readonly onSaved: () => void;
+  readonly save: SaveTarget;
+  readonly onSaved: (made: Committed, text: string) => void;
   readonly onClose: () => void;
 }) {
-  const [where, setWhere] = useState<"new" | "same">("new");
-  const [message, setMessage] = useState(`${name}: change the pipeline`);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const commit = () => {
-    setBusy(true);
-    setError(null);
-    const changes = [{ path: at.path, content: text, ...(at.blob === undefined ? {} : { blob: at.blob }) }];
-    const to =
-      where === "same"
-        ? { branch: at.branch }
-        : { new_branch: `pipeline/${name}`, pull_request: { title: message.trim() } };
-    save({ ...to, base: at.branch, title: message.trim(), changes }).then(onSaved, (e: unknown) => {
-      setBusy(false);
-      setError(e instanceof Error ? e.message : "The server did not save the file.");
-    });
-  };
+  const { saving, target } = save;
+  // The change is in the branch's name: another change asks for another branch, and the same change asked twice for the same one.
+  const proposed = `pipeline/${name}-${mark(`${save.commit}\n${text}`)}`;
   return (
     <Dialog title="Save the change" onClose={onClose}>
-      <SelectField
-        label="Branch"
-        value={where}
-        onChange={setWhere}
-        choices={[
-          { value: "new", label: `A new branch, with a pull request into ${at.branch}` },
-          { value: "same", label: at.branch },
-        ]}
+      <CommitPanel
+        saving={saving}
+        branch={at.branch}
+        target={target}
+        path={at.path}
+        text={text}
+        version={{ blob: at.blob, base: save.commit }}
+        message={`${name}: change the pipeline`}
+        proposed={proposed}
+        first={at.branch === target ? "new" : "same"}
+        label="Commit"
+        read={read}
+        takeWords="Take theirs and drop mine"
+        onMade={onSaved}
+        onTake={() => {
+          onClose();
+          save.onTheirs();
+        }}
+        onCancel={onClose}
       />
-      <TextField label="Message" value={message} onChange={setMessage} maxLength={120} />
-      {error === null ? null : (
-        <p role="alert" className="field-error">
-          {error}
-        </p>
-      )}
-      <div className="actions">
-        <Button kind="primary" onClick={commit} busy={busy} disabled={message.trim() === ""}>
-          Commit
-        </Button>
-        <Button onClick={onClose}>Cancel</Button>
-      </div>
     </Dialog>
   );
 }
@@ -138,6 +133,7 @@ export function SaveBar({
   before,
   after,
   save,
+  refused,
   onSaved,
   onDiscard,
 }: {
@@ -147,7 +143,9 @@ export function SaveBar({
   readonly text: string;
   readonly before: Outline | null;
   readonly after: Outline | null;
-  readonly save: FileSave | undefined;
+  readonly save: SaveTarget | undefined;
+  /** The server refuses the text as it stands. */
+  readonly refused: boolean;
   readonly onSaved: (text: string) => void;
   readonly onDiscard: () => void;
 }) {
@@ -169,21 +167,32 @@ export function SaveBar({
           <Button kind="quiet" onClick={onDiscard}>
             Discard
           </Button>
-          {save === undefined ? null : <Button onClick={() => setCommitting(true)}>Save…</Button>}
+          {save === undefined ? null : (
+            <Button onClick={() => setCommitting(true)} disabled={refused}>
+              Save…
+            </Button>
+          )}
         </span>
       </section>
+      {save !== undefined && refused ? (
+        <p role="note" className="muted">
+          The server refuses this file, so a run of it would fail. Fix the lines named above, then save.
+        </p>
+      ) : null}
       {seeing ? <ChangeView before={before} after={after} saved={saved} text={text} /> : null}
       {committing && save !== undefined ? (
         <CommitDialog
           name={name}
           at={at}
+          read={saved}
           text={text}
           save={save}
           onClose={() => setCommitting(false)}
-          onSaved={() => {
+          onSaved={(made, committed) => {
             setCommitting(false);
             setSeeing(false);
-            onSaved(text);
+            onSaved(committed);
+            save.onSaved(made);
           }}
         />
       ) : null}
