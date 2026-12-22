@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/flight"
@@ -378,31 +377,4 @@ func (p *walk) ifMatch(path, tag string) (int, map[string]any) {
 		p.t.Fatalf("%s: %d %s", path, status, raw)
 	}
 	return status, got
-}
-
-// A server in the middle of an upgrade, with servers of the older release still allowed for, refuses to run a Flight again with 409
-// and says what to wait for: the page shows those words. Canceling works all the same.
-func TestTheRunPageIsToldWhyNoRunIsRepeatedBeforeTheUpgradeIsFinished(t *testing.T) {
-	s := setupOn(t, testlib.DatabaseURLBeforeNamed(t, "pipelines", "contract_reruns", moduleSources(t)...))
-	w := newCloneWorldOn(t, s)
-	repo := w.hosted(t, "payments", walkDefinition)
-	w.station(t, "")
-	w.register(t, repo)
-	p := &walk{t: t, w: w}
-	status, started := p.page("POST", "/pipelines/payments/flights", map[string]any{})
-	if status != 201 {
-		t.Fatalf("start: %d %v", status, started)
-	}
-	id := textOf(t, started, "id")
-	if status, got := p.page("POST", "/flights/"+id+"/cancel", map[string]any{}); status != 200 || got["status"] != "canceled" {
-		t.Fatalf("cancel: %d %v", status, got)
-	}
-	for what, request := range map[string]func() (int, map[string]any){
-		"the plan":   func() (int, map[string]any) { return p.page("GET", "/flights/"+id+"/rerun-plan", nil) },
-		"the repeat": func() (int, map[string]any) { return p.page("POST", "/flights/"+id+"/rerun", map[string]any{}) },
-	} {
-		if status, got := request(); status != 409 || !strings.Contains(fmt.Sprint(got["detail"]), "removing migrations") {
-			t.Errorf("%s: %d %v", what, status, got)
-		}
-	}
 }

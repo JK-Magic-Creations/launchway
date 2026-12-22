@@ -226,6 +226,9 @@ func (f *Flights) endOverdue(ctx context.Context, u *work.Unit, pipeline uuid.UU
 // caller holds the Flight's row lock, and takes it before the lock of any item, as every unit that needs both does.
 func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, why Cancel) error {
 	db, by := pipelinesdb.New(u.Tx()), u.Actor()
+	if by.Kind == entry.ActorStation {
+		by = entry.Actor{Kind: entry.ActorSystem} // the Station only brought what the module decided on, as the entry of this unit says
+	}
 	params := pipelinesdb.RequestCancelParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now(), ByKind: string(by.Kind), By: by.Ref, Cause: why.Cause}
 	if why.Reason != "" {
 		params.Reason = &why.Reason

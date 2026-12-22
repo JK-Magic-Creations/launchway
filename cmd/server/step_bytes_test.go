@@ -520,11 +520,9 @@ func TestARevokedStationsStepIsRunAgainOnlyWhenItsLeaseIsOver(t *testing.T) {
 		_, text, _ := w.r.call("GET", "/v1/organizations/acme/flights/"+w.flight.ID+"/steps", viewer, "")
 		return text
 	}
-	eventually(t, "a second attempt that waits", func() bool {
-		// Each look moves the clock a little, so that the jobs of the loss, which run once a second of it, get their turns on a slow machine too;
-		// it stands before the lease ends.
-		if w.clk.Now().Before(ends.Add(-2 * time.Second)) {
-			w.clk.Advance(100 * time.Millisecond)
+	lookUntil(t, "a second attempt that waits", func() bool { // the clock stands before the lease ends
+		if w.clk.Now().Before(ends.Add(-5 * time.Second)) {
+			w.clk.Advance(3 * time.Second)
 		}
 		return strings.Contains(steps(), `"attempt":2`)
 	})

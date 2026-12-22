@@ -281,9 +281,10 @@ WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running');
 -- One attempt of a step, by its id.
 SELECT * FROM pipelines.step_attempts WHERE org_id = @org_id AND id = @id;
 
--- name: StepMayRunUntil :one
--- Until when a Station that could not be asked may still run the step in any Flight of the family of the one given: the first, which repeats
--- none, its repeats and theirs. The latest such time after now, no row when there is none.
+-- name: AttemptsThatMayRun :many
+-- The attempts of the step that a Station may still run although nobody wants them any more, in every Flight of the family of the one given: the
+-- first, which repeats none, its repeats and theirs. One ended without the word of its Station, which may run it until the time it says; another
+-- runs in a canceled Flight that has not ended, for as long as the Station keeps its item.
 WITH RECURSIVE up AS (
     SELECT f.id, f.rerun_of FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @flight_id
     UNION
@@ -293,9 +294,11 @@ WITH RECURSIVE up AS (
     UNION
     SELECT c.id FROM family JOIN pipelines.flights c ON c.org_id = @org_id AND c.rerun_of = family.id
 )
-SELECT a.may_run_until_at FROM family JOIN pipelines.step_attempts a ON a.org_id = @org_id AND a.flight_id = family.id
-WHERE a.step = @step AND a.may_run_until_at > @now::timestamptz
-ORDER BY a.may_run_until_at DESC LIMIT 1;
+SELECT a.may_run_until_at, a.item_id FROM family
+JOIN pipelines.flights f ON f.org_id = @org_id AND f.id = family.id
+JOIN pipelines.step_attempts a ON a.org_id = @org_id AND a.flight_id = family.id
+WHERE a.step = @step AND (a.may_run_until_at > @now::timestamptz OR (a.status = 'running' AND f.is_cancel_requested AND f.status IN ('queued', 'running')))
+ORDER BY a.may_run_until_at DESC NULLS LAST, a.id LIMIT 1000;
 
 -- name: DelayStepAttempt :execrows
 -- A pending attempt that is not queued before the time given.

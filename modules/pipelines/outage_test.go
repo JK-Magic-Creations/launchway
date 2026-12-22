@@ -47,6 +47,8 @@ func (w *flightWorld) force(t *testing.T, id uuid.UUID) (f pipelines.Flight, err
 
 const longLease = 30 * time.Minute
 
+const single = "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n"
+
 // A step that nothing repeats by itself when its Station is lost is kept through an outage, for as long as the setting says. One that is
 // repeated, or whose definition asks for it, has the common lease, after which another attempt may begin.
 func TestHowLongAStationKeepsAStepDependsOnWhetherItIsRepeated(t *testing.T) {
@@ -252,6 +254,50 @@ func (w *flightWorld) repeatsWait(t *testing.T, id uuid.UUID, ends time.Time) {
 	w.pass(ends.Sub(w.clk.Now()))
 	w.runRetries(t)
 	w.runs(t, 2)
+}
+
+// A Flight is repeated twice, and the first repeat is stopping while its Station does not answer: the step of the second waits until the Station
+// said how it ended, or its lease is over, whichever comes first.
+func TestASecondRepeatWaitsForTheFirstThatIsStopping(t *testing.T) {
+	for name, end := range map[string]func(w *flightWorld, t *testing.T, h held, until time.Time){
+		"its Station answers": func(w *flightWorld, t *testing.T, h held, _ time.Time) {
+			t.Helper()
+			w.fix.Renew(t, w.station, h.item, h.fence)
+			w.mustEnd(t, h, stoppedResult(h))
+		},
+		"its lease ends": func(w *flightWorld, t *testing.T, _ held, until time.Time) {
+			t.Helper()
+			for w.clk.Now().Before(until.Add(-time.Minute)) {
+				w.pass(time.Minute)
+				w.runRetries(t)
+				w.wantNothingToClaim(t)
+			}
+			w.pass(until.Sub(w.clk.Now()))
+			w.wantNothingToClaim(t) // this claim finds the item of the first repeat lost
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newOutageWorld(t)
+			f := w.planFlight(t, "payments", single)
+			w.runs(t, 1)
+			g := w.mustRerun(t, f.ID, pipelines.RerunSelection{})
+			h, lease := w.takeSilent(t)
+			w.pass(5 * time.Minute)
+			w.mustCancel(t, g.ID, "")
+			again := w.mustRerun(t, f.ID, pipelines.RerunSelection{})
+			w.wantNothingToClaim(t)
+			if s := w.stepsOf(t, again.ID)["build"]; s.Status != flight.StepPending || s.NotBefore == nil || !s.NotBefore.Equal(lease.LeaseExpires) || !strings.Contains(pipelines.ExplainStep(s), "at the latest") {
+				t.Errorf("the step of the second repeat is %s until %v and says %q, want it to wait for %s at the latest", s.Status, s.NotBefore, pipelines.ExplainStep(s), lease.LeaseExpires)
+			}
+			w.pass(10 * time.Second)
+			w.runRetries(t)
+			w.wantNothingToClaim(t)
+			end(w, t, h, lease.LeaseExpires)
+			w.pass(10 * time.Second)
+			w.runRetries(t)
+			w.runs(t, 1)
+		})
+	}
 }
 
 // A newer push waits with its steps until the Flights of older pushes to its branch have ended, and says so. Another branch waits for nothing.

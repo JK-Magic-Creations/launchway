@@ -285,6 +285,9 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if err != nil || !wanted {
 		return err
 	}
+	if replaced, rerr := f.replacedByNewer(ctx, u, fl); rerr != nil || replaced {
+		return rerr
+	}
 	waits, err := f.waitsForOlder(ctx, u, fl, pr, res.Definition)
 	if err != nil {
 		return err

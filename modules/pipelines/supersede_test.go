@@ -129,18 +129,26 @@ func TestSupersedeIsOffUnlessTheFileSaysSo(t *testing.T) {
 	}
 }
 
-// The start of a push can wait for room and come after the start of a newer one: the newer still wins.
+// The start of a push can wait for room, and its definition can be read after an outage, when a newer one runs already: the newer still wins, and
+// nothing of the older one is queued beside it.
 func TestAnOlderPushThatStartsLateIsReplacedAtOnce(t *testing.T) {
 	w := newFlightWorld(t)
 	repo := w.repository("repo")
 	w.linked(t, "p", repo)
 	newer, _ := w.pushRunning(t, repo, "refs/heads/topic", "supersede: true\n"+replacing, 5)
 	w.runReplaces(t)
-	late, _ := w.pushRunning(t, repo, "refs/heads/topic", "supersede: true\n"+replacing, 3)
-	w.runReplaces(t)
-	if c := w.flightOf(t, late.ID).Cancel; c == nil || c.ReplacedBy == nil || c.ReplacedBy.ID != newer.ID {
-		t.Errorf("the older Flight that came late: canceled %+v", c)
+	// Whether the older one replaces others does not matter: the newer one decides.
+	for order, source := range map[int64]string{3: "supersede: true\n" + replacing, 4: replacing} {
+		late := w.pushPlanned(t, repo, "refs/heads/topic", source, order)
+		f := w.flightOf(t, late.ID)
+		if c := f.Cancel; f.Status != flight.Canceled || c == nil || c.Cause != pipelines.CauseReplaced || c.ByKind != entry.ActorSystem || c.ReplacedBy == nil || c.ReplacedBy.ID != newer.ID {
+			t.Errorf("the older Flight %d that was planned late is %s, canceled %+v", order, f.Status, c)
+		}
+		if steps := w.stepsOf(t, late.ID); len(steps) != 0 {
+			t.Errorf("the older Flight %d that was planned late has the steps %v", order, steps)
+		}
 	}
+	w.wantNothingToClaim(t) // no step of them was ever queued
 	w.wantOpen(t, "the newer Flight", newer.ID)
 }
 
