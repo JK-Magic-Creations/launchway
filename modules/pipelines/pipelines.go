@@ -72,7 +72,10 @@ func (Module) Manifest() module.Manifest {
 // Start binds a handler to every operation of the contract.
 func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	records := New(kit.Settings()).WithLookups(kit.Lookups()).WithAuthorizer(kit)
-	flights := NewFlights(records, kit.Stations()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs())
+	if units := kit.Stations(); units != nil {
+		records.WithPools(units)
+	}
+	flights := NewFlights(records, kit.Stations()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs()).WithLogger(kit.Logger())
 	if m.store != nil {
 		flights.blobs = m.store
 	}

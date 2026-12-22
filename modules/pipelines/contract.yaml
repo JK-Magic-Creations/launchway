@@ -1583,7 +1583,7 @@ paths:
     put:
       operationId: pipelinesFinishStep
       summary: Report how a step ended
-      description: "Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable or other), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else."
+      description: "Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable, other, or, when the checkout could not read the repository, credential_refused or unreachable, which the Flight then says in its problems), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2045,7 +2045,7 @@ components:
           description: Succeeded when the Station read the file, failed when it could not.
         code:
           type: string
-          enum: [read, no_ref, no_file, file_too_large, credential_refused, git_failed]
+          enum: [read, no_ref, no_file, file_too_large, credential_refused, git_failed, unreachable]
           description: read with the outcome succeeded; with failed, why the file could not be read.
         commit:
           type: string
@@ -2306,7 +2306,7 @@ components:
           description: How the step ended.
         code:
           type: string
-          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other]
+          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other, credential_refused, unreachable]
           description: ok with the outcome succeeded; with failed, why the step did not succeed.
         exit_code:
           type: integer
@@ -2387,7 +2387,7 @@ components:
         problems:
           type: array
           maxItems: 100
-          description: The problems of a definition that could not be planned, at most a hundred, with line and column. Absent otherwise.
+          description: "The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable). Absent otherwise."
           items:
             $ref: "#/components/schemas/FlightProblem"
         started_by:

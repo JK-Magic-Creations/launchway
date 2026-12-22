@@ -95,9 +95,9 @@ func (r StepResult) check() error {
 		}
 	case stations.OutcomeFailed:
 		switch r.Code {
-		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther:
+		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable:
 		default:
-			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable or other")
+			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable or other")
 		}
 		if r.ImageDigest != "" && !digestPattern.MatchString(r.ImageDigest) {
 			return refuse(ErrInvalid, "the digest of an image is sha256: and 64 hexadecimal digits")
@@ -349,6 +349,11 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: facts}); err != nil {
 		return false, err
+	}
+	if in.Code == CodeAccessRefused || in.Code == CodeUnreachable {
+		if err = f.noteUnreadable(ctx, u, s.flight.ID, in.Code); err != nil {
+			return false, err
+		}
 	}
 	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
 }

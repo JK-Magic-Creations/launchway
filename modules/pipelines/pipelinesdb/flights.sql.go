@@ -91,7 +91,7 @@ func (q *Queries) CountWaitingPushes(ctx context.Context, arg CountWaitingPushes
 
 const endFlight = `-- name: EndFlight :one
 UPDATE pipelines.flights
-SET status = $1, wait_reason = NULL, cause = $2, problems = $3::jsonb,
+SET status = $1, wait_reason = NULL, cause = $2, problems = COALESCE($3::jsonb, problems),
     revision = COALESCE($4, revision), ref_kind = COALESCE($5, ref_kind),
     finished_at = now(), version = version + 1
 WHERE org_id = $6 AND id = $7 AND status IN ('queued', 'running')
@@ -1125,6 +1125,26 @@ func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const noteFlightProblems = `-- name: NoteFlightProblems :execrows
+UPDATE pipelines.flights SET problems = $1::jsonb
+WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'running') AND problems IS NULL
+`
+
+type NoteFlightProblemsParams struct {
+	Problems []byte
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+}
+
+// The problems of a Flight that has not ended and holds none yet: a step's checkout that could not read the repository says so.
+func (q *Queries) NoteFlightProblems(ctx context.Context, arg NoteFlightProblemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, noteFlightProblems, arg.Problems, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const planFlight = `-- name: PlanFlight :one

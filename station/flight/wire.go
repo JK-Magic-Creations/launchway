@@ -42,6 +42,7 @@ const (
 	planFileTooLarge = "file_too_large"
 	planDenied       = "credential_refused"
 	planGitFailed    = "git_failed"
+	planUnreachable  = "unreachable"
 )
 
 type checkoutWork struct {
@@ -127,6 +128,9 @@ const (
 	stepCouldNotRun       = "could_not_run"
 	stepSecretUnavailable = "secret_unavailable"
 	stepOther             = "other"
+	// stepRefused and stepUnreachable: the step's checkout could not read the repository, by the reason.
+	stepRefused     = planDenied
+	stepUnreachable = planUnreachable
 )
 
 const (

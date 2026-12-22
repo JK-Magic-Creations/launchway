@@ -1,0 +1,110 @@
+package flight
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/git"
+)
+
+const itemToken = "lwj_test-only-not-a-credential"
+
+func holds(t *testing.T, dir, text string) bool {
+	t.Helper()
+	found := false
+	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, rerr := os.ReadFile(path)
+		found = found || bytes.Contains(raw, []byte(text))
+		return rerr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+// The plan is read with the token the server made for the item, and no store or ceiling is asked for it.
+func TestThePlanOfAHostedRepositoryIsReadWithTheItemsToken(t *testing.T) {
+	m := &fakeModule{plan: `{"repository_url":"https://git.example.invalid/acme/payments.git","clone_token":"` + itemToken + `","ref":"main","definition_path":"a.yaml"}`}
+	g := &fakeGit{ref: git.FileRef{Commit: commitID, Kind: git.RefBranch}}
+	if _, err := (&PlanHandler{Git: g, Caller: callerOfModule(m)}).Handle(t.Context(), work(t, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if len(g.sources) != 1 || g.sources[0].Auth.Token != itemToken || g.sources[0].Auth.Credential != "" || g.sources[0].URL != "https://git.example.invalid/acme/payments.git" {
+		t.Fatalf("the sources read: %+v", g.sources)
+	}
+	if strings.Contains(m.allBodies(), itemToken) {
+		t.Error("the token was sent back to the server")
+	}
+}
+
+// The step's clone uses the token and the step itself is given nothing of it: not its environment, not its notes, not its log or its
+// workspace, not the Station's log, and nothing sent to the server. A Station that reads no secrets is enough.
+func TestTheStepOfAHostedRepositoryNeverSeesTheItemsToken(t *testing.T) {
+	var seen agent.Step
+	r := newRig(t, func(w *stepWork) { w.Credential, w.CloneToken = nil, itemToken }, func(out io.Writer, s agent.Step) (agent.Outcome, error) {
+		seen = s
+		_, err := io.WriteString(out, strings.Join(s.Env, "\n"))
+		return agent.Outcome{}, err
+	})
+	var logged bytes.Buffer
+	r.h.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	if _, sent, err := r.handle(work(t, 1)); err != nil || sent.Outcome != "succeeded" {
+		t.Fatalf("%+v, %v", sent, err)
+	}
+	if len(r.g.sources) != 1 || r.g.sources[0].Auth.Token != itemToken {
+		t.Fatalf("the clone: %+v", r.g.sources)
+	}
+	for name, text := range map[string]string{"the environment": strings.Join(seen.Env, "\n"), "the notes": strings.Join(seen.Notes, "\n"),
+		"the commands": strings.Join(seen.Commands, "\n"), "the masked values": strings.Join(seen.Secrets, "\n"), "the Station's log": logged.String(), "what was sent": r.m.allBodies()} {
+		if strings.Contains(text, itemToken) {
+			t.Errorf("%s holds the token", name)
+		}
+	}
+	if holds(t, r.dirs.logs, itemToken) || holds(t, r.dirs.ws, itemToken) {
+		t.Error("a file of the step holds the token")
+	}
+}
+
+// A repository the Station could not read is reported by its reason, and the Station says one line of it that names no address and no
+// credential.
+func TestARepositoryThatCannotBeReadIsReportedByItsReason(t *testing.T) {
+	for reason, said := range map[string]string{"credential_refused": "fatal: Authentication failed for 'https://***@h/r'", "unreachable": "fatal: unable to access 'https://h/r': Failed to connect to h port 443"} {
+		failure := &git.CommandError{Op: "fetch", Output: said}
+		var logged bytes.Buffer
+		log := slog.New(slog.NewTextHandler(&logged, nil))
+
+		m := &fakeModule{plan: `{"repository_url":"https://git.example.invalid/acme/payments.git","clone_token":"` + itemToken + `","ref":"main","definition_path":"a.yaml"}`}
+		if _, err := (&PlanHandler{Git: &fakeGit{fetchEr: failure}, Caller: callerOfModule(m), Log: log}).Handle(t.Context(), work(t, 1)); err != nil {
+			t.Fatal(err)
+		}
+		var plan planResult
+		if err := json.Unmarshal([]byte(m.last(t).body), &plan); err != nil || plan.Code != reason {
+			t.Errorf("the plan result of %s: %+v %v", reason, plan, err)
+		}
+
+		r := newRig(t, func(w *stepWork) { w.Credential, w.CloneToken, w.Flight = nil, itemToken, uuid.NewString() }, nil)
+		r.g.cloneEr, r.h.Log = failure, log
+		if _, sent, err := r.handle(work(t, 1)); err != nil || sent.Code != reason || r.e.pulls != 0 {
+			t.Errorf("the step result of %s: %+v %v", reason, sent, err)
+		}
+		if got := strings.Count(logged.String(), "could not read the repository"); got != 2 || strings.Count(logged.String(), "reason="+reason) != 2 {
+			t.Errorf("the Station's log of %s: %s", reason, logged.String())
+		}
+		if strings.Contains(logged.String(), itemToken) || strings.Contains(logged.String(), "https://") {
+			t.Errorf("the log says too much: %s", logged.String())
+		}
+	}
+}

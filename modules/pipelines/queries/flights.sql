@@ -156,11 +156,16 @@ RETURNING *;
 -- A Flight that has not ended, ended in the status given with the cause and the problems that say why (none for a success), and with
 -- the commit and kind of ref a Station read when it got that far. No row when the Flight had ended.
 UPDATE pipelines.flights
-SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems = sqlc.narg('problems')::jsonb,
+SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems = COALESCE(sqlc.narg('problems')::jsonb, problems),
     revision = COALESCE(sqlc.narg('revision'), revision), ref_kind = COALESCE(sqlc.narg('ref_kind'), ref_kind),
     finished_at = now(), version = version + 1
 WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running')
 RETURNING *;
+
+-- name: NoteFlightProblems :execrows
+-- The problems of a Flight that has not ended and holds none yet: a step's checkout that could not read the repository says so.
+UPDATE pipelines.flights SET problems = @problems::jsonb
+WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running') AND problems IS NULL;
 
 -- name: GetStepAttempt :one
 -- One attempt of a step, by its id.
