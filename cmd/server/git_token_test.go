@@ -73,9 +73,15 @@ func aNamedOrganizationWithItsOwner(t *testing.T, r *running, operator map[strin
 	if err := json.Unmarshal(body, &created); status != 201 || err != nil {
 		t.Fatalf("create: %d %s", status, body)
 	}
-	_, text, _ := strings.Cut(created.Invitation.Link, "#")
+	return whoAccepts(t, r, created.Invitation.Link)
+}
+
+// whoAccepts is the browser of a new person who accepts the invitation of the link with a new passkey.
+func whoAccepts(t *testing.T, r *running, link string) *ownerSession {
+	t.Helper()
+	_, text, _ := strings.Cut(link, "#")
 	joined := map[string]string{}
-	status, body = r.browse(joined, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text})
+	status, body := r.browse(joined, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text})
 	var o access.CreationOptions
 	if err := json.Unmarshal(body, &o); status != 200 || err != nil {
 		t.Fatalf("start: %d %s", status, body)

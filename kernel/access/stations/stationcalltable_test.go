@@ -6,6 +6,9 @@ package stations_test
 
 import (
 	"context"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
@@ -14,8 +17,8 @@ import (
 // stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
-		Names: []string{"GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListStations", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode"},
-		Calls: []call.Call[stationdb.Queries]{
+		Names: []string{"GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "ListStationsMadeBy", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "StationsWithoutMaker", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesMadeBy"},
+		Calls: append(poolMakerCalls(), []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetStation", Run: runGetStation},
 			{Name: "HoldStation", Run: runHoldStation},
@@ -32,7 +35,7 @@ func stationCalls() call.Table[stationdb.Queries] {
 			{Name: "TakeClaimAssertion", Run: runTakeClaimAssertion},
 			{Name: "UseJoinCode", Run: runUseJoinCode},
 			{Name: "VoidJoinCode", Run: runVoidJoinCode},
-		},
+		}...),
 	}
 }
 
@@ -425,4 +428,64 @@ func makestationdbLockStationParams(v call.Values) stationdb.LockStationParams {
 func collectstationdbLockStationParams(dst *[]string, v stationdb.LockStationParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+// poolMakerCalls are the queries of who made a pool or a join code.
+func poolMakerCalls() []call.Call[stationdb.Queries] {
+	return []call.Call[stationdb.Queries]{
+		{Name: "StationsWithoutMaker", Run: runStationsWithoutMaker}, {Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy}, {Name: "ListStationsMadeBy", Run: runListStationsMadeBy},
+		{Name: "VoidJoinCodesMadeBy", Run: runVoidJoinCodesMadeBy},
+	}
+}
+
+func runStationsWithoutMaker(ctx context.Context, qr *stationdb.Queries, v call.Values, _ call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	org := v.OrgID()
+	call.ID(&out.Given, org)
+	_, out.Err = qr.StationsWithoutMaker(ctx, stationdb.StationsWithoutMakerParams{OrgID: org})
+	return out
+}
+
+func runListPoolsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := stationdb.ListPoolsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListPoolsMadeBy", &a1)
+	rows, err := qr.ListPoolsMadeBy(ctx, a1)
+	return listed(rows, err, a1.OrgID, a1.CreatedBy)
+}
+
+func runListStationsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := stationdb.ListStationsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListStationsMadeBy", &a1)
+	rows, err := qr.ListStationsMadeBy(ctx, a1)
+	return listed(rows, err, a1.OrgID, a1.CreatedBy)
+}
+
+func runVoidJoinCodesMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := stationdb.VoidJoinCodesMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID()}
+	call.Tune(tune, "VoidJoinCodesMadeBy", &a1)
+	rows, err := qr.VoidJoinCodesMadeBy(ctx, a1)
+	out := listed([]madeRow{}, err, a1.OrgID, a1.CreatedBy)
+	call.Each(&out.Returned, rows, call.ID)
+	return out
+}
+
+// madeRow is what each query of who made a thing answers about it.
+type madeRow = struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// listed is the outcome of a query of what a member made, for the ids it was given.
+func listed[R ~madeRow](rows []R, err error, given ...uuid.UUID) call.Outcome {
+	out := call.Outcome{Err: err}
+	for _, id := range given {
+		call.ID(&out.Given, id)
+	}
+	call.Each(&out.Returned, rows, func(dst *[]string, r R) {
+		made := madeRow(r)
+		call.ID(dst, made.ID)
+		call.Text(dst, made.Name)
+	})
+	return out
 }

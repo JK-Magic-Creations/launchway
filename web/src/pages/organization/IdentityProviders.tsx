@@ -1,6 +1,6 @@
 import { useCallback, useId, useRef, useState } from "react";
 import { Failure, type Wording } from "../../access/Failure.tsx";
-import { memberSession } from "../../access/memberSession.ts";
+import { memberSession, membersAddress } from "../../access/memberSession.ts";
 import { csrf, memberCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { useAction } from "../../app/useAction.ts";
@@ -10,6 +10,7 @@ import { Card } from "../../kit/Card.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
 import { FocusHere } from "../../kit/FocusHere.tsx";
+import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
 import { Notice } from "../../kit/Notice.tsx";
@@ -217,7 +218,7 @@ function AddForm({ slug, onAdded }: { readonly slug: string; readonly onAdded: (
   );
 }
 
-function AfterLeaving() {
+function AfterLeaving({ slug }: { readonly slug: string }) {
   const id = useId();
   return (
     <section className="section" aria-labelledby={id}>
@@ -228,8 +229,8 @@ function AfterLeaving() {
         off here: it ends every session and token made through it, for all members. You can turn it on again.
       </p>
       <p>
-        A passkey or an SSH key they added still lets them in, and a member cannot be removed yet. Change their role to
-        viewer: they can then only read, and their own API tokens end.
+        A passkey or an SSH key they added still lets them in. To end everything at once,{" "}
+        <Link to={membersAddress(slug)}>remove them from the members</Link>.
       </p>
     </section>
   );
@@ -280,7 +281,7 @@ function Loaded({ slug }: { readonly slug: string }) {
       <Focal on={read.state === "done" && connections.length === 0}>
         <AddForm slug={slug} onAdded={(n) => changed(`${n} is connected, and off. Give it its return address next.`)} />
       </Focal>
-      <AfterLeaving />
+      <AfterLeaving slug={slug} />
     </>
   );
 }

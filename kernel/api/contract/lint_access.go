@@ -27,7 +27,7 @@ func CeremonySteps() []string {
 	return []string{
 		"setup_start", "setup_finish", "sign_in_start", "sign_in_finish", "invitation_start", "invitation_finish",
 		"member_sign_in_start", "member_sign_in_finish", "member_recovery_start", "member_recovery_finish", "station_join", "role_join",
-		"provider_sign_in_start", "provider_finish",
+		"provider_sign_in_start", "provider_finish", "invitation_read", "invitation_passkey_start", "invitation_passkey_finish", "provider_invitation_start",
 	}
 }
 

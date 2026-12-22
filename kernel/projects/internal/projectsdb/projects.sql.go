@@ -29,6 +29,23 @@ func (q *Queries) AnyChildOf(ctx context.Context, arg AnyChildOfParams) (bool, e
 	return exists, err
 }
 
+const anyProjectChangedSince = `-- name: AnyProjectChangedSince :one
+SELECT EXISTS (SELECT 1 FROM kernel.projects WHERE org_id = $1 AND updated_at >= $2::timestamptz)
+`
+
+type AnyProjectChangedSinceParams struct {
+	OrgID uuid.UUID
+	Since time.Time
+}
+
+// Whether a Project was made or changed since a time.
+func (q *Queries) AnyProjectChangedSince(ctx context.Context, arg AnyProjectChangedSinceParams) (bool, error) {
+	row := q.db.QueryRow(ctx, anyProjectChangedSince, arg.OrgID, arg.Since)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const anyResourceIn = `-- name: AnyResourceIn :one
 SELECT EXISTS (SELECT 1 FROM kernel.resources WHERE org_id = $1 AND project_id = ANY ($2::uuid[]))
 `
@@ -211,6 +228,36 @@ func (q *Queries) DropOldestAliases(ctx context.Context, arg DropOldestAliasesPa
 			return nil, err
 		}
 		items = append(items, path)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const existingProjects = `-- name: ExistingProjects :many
+SELECT id FROM kernel.projects WHERE org_id = $1 AND id = ANY ($2::uuid[])
+`
+
+type ExistingProjectsParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// Which of the ids given are Projects of the Organization.
+func (q *Queries) ExistingProjects(ctx context.Context, arg ExistingProjectsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, existingProjects, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -586,6 +633,52 @@ func (q *Queries) ListChildProjects(ctx context.Context, arg ListChildProjectsPa
 	return items, nil
 }
 
+const listHookMarks = `-- name: ListHookMarks :many
+SELECT module, after_id, is_done, (settled_at IS NOT NULL)::boolean AS is_settled, began_at, updated_at FROM kernel.project_hook_marks WHERE org_id = $1 ORDER BY module LIMIT $2
+`
+
+type ListHookMarksParams struct {
+	OrgID    uuid.UUID
+	RowLimit int32
+}
+
+type ListHookMarksRow struct {
+	Module    string
+	AfterID   uuid.UUID
+	IsDone    bool
+	IsSettled bool
+	BeganAt   time.Time
+	UpdatedAt time.Time
+}
+
+// How far each module's hooks have been told of the Organization's existing Projects: at most one row for each module.
+func (q *Queries) ListHookMarks(ctx context.Context, arg ListHookMarksParams) ([]ListHookMarksRow, error) {
+	rows, err := q.db.Query(ctx, listHookMarks, arg.OrgID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHookMarksRow{}
+	for rows.Next() {
+		var i ListHookMarksRow
+		if err := rows.Scan(
+			&i.Module,
+			&i.AfterID,
+			&i.IsDone,
+			&i.IsSettled,
+			&i.BeganAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectRange = `-- name: ListProjectRange :many
 SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
 FROM kernel.projects WHERE org_id = $1 AND path >= $2 AND path < $3 AND path > $4 ORDER BY path LIMIT $5
@@ -631,6 +724,127 @@ func (q *Queries) ListProjectRange(ctx context.Context, arg ListProjectRangePara
 	items := []ListProjectRangeRow{}
 	for rows.Next() {
 		var i ListProjectRangeRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Name,
+			&i.Path,
+			&i.Ancestors,
+			&i.Depth,
+			&i.IsDefault,
+			&i.State,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectResources = `-- name: ListProjectResources :many
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
+WHERE org_id = $1 AND project_id = $2 AND (kind_name, id) > ($3::text, $4::uuid) AND ($5::bool OR visibility <> 'private') ORDER BY kind_name, id LIMIT $6
+`
+
+type ListProjectResourcesParams struct {
+	OrgID       uuid.UUID
+	ProjectID   uuid.UUID
+	AfterKind   string
+	AfterID     uuid.UUID
+	WithPrivate bool
+	RowLimit    int32
+}
+
+type ListProjectResourcesRow struct {
+	ID         uuid.UUID
+	KindName   string
+	ProjectID  uuid.UUID
+	Visibility string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// The resources of every kind in a Project after a kind and an id, in the order of kind and id: at most row_limit. The index leads with
+// the Organization, the Project, the kind and the id, so the walk is one range of it. A private resource is left out before the
+// page is taken unless with_private says the caller may see them, so the size of a page says nothing of the ones left out.
+func (q *Queries) ListProjectResources(ctx context.Context, arg ListProjectResourcesParams) ([]ListProjectResourcesRow, error) {
+	rows, err := q.db.Query(ctx, listProjectResources,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.AfterKind,
+		arg.AfterID,
+		arg.WithPrivate,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectResourcesRow{}
+	for rows.Next() {
+		var i ListProjectResourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.KindName,
+			&i.ProjectID,
+			&i.Visibility,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProjectsAfterID = `-- name: ListProjectsAfterID :many
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+`
+
+type ListProjectsAfterIDParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type ListProjectsAfterIDRow struct {
+	ID         uuid.UUID
+	ParentID   *uuid.UUID
+	Name       string
+	Path       []byte
+	Ancestors  []uuid.UUID
+	Depth      int16
+	IsDefault  bool
+	State      string
+	Version    int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	ArchivedAt *time.Time
+}
+
+// The Projects of the Organization after an id, in the order of their ids: at most row_limit. A Project that is renamed or moved
+// keeps its id, so a walk by id sees each Project once whatever happens to its path.
+func (q *Queries) ListProjectsAfterID(ctx context.Context, arg ListProjectsAfterIDParams) ([]ListProjectsAfterIDRow, error) {
+	rows, err := q.db.Query(ctx, listProjectsAfterID, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectsAfterIDRow{}
+	for rows.Next() {
+		var i ListProjectsAfterIDRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ParentID,
@@ -801,17 +1015,86 @@ func (q *Queries) ListProjectsFiltered(ctx context.Context, arg ListProjectsFilt
 	return items, nil
 }
 
+const listProjectsSinceAfterID = `-- name: ListProjectsSinceAfterID :many
+SELECT id, parent_id, name, path, ancestors, depth, is_default, state, version, created_at, updated_at, archived_at
+FROM kernel.projects WHERE org_id = $1 AND updated_at >= $2::timestamptz AND id > $3 ORDER BY id LIMIT $4
+`
+
+type ListProjectsSinceAfterIDParams struct {
+	OrgID    uuid.UUID
+	Since    time.Time
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type ListProjectsSinceAfterIDRow struct {
+	ID         uuid.UUID
+	ParentID   *uuid.UUID
+	Name       string
+	Path       []byte
+	Ancestors  []uuid.UUID
+	Depth      int16
+	IsDefault  bool
+	State      string
+	Version    int64
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	ArchivedAt *time.Time
+}
+
+// The Projects of the Organization made or changed at or after a time, after an id, in the order of their ids: at most row_limit. The
+// second look of the catch-up reads the Projects made or changed since it began, which an id order alone did not show it. Every
+// change of a Project sets updated_at.
+func (q *Queries) ListProjectsSinceAfterID(ctx context.Context, arg ListProjectsSinceAfterIDParams) ([]ListProjectsSinceAfterIDRow, error) {
+	rows, err := q.db.Query(ctx, listProjectsSinceAfterID,
+		arg.OrgID,
+		arg.Since,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProjectsSinceAfterIDRow{}
+	for rows.Next() {
+		var i ListProjectsSinceAfterIDRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ParentID,
+			&i.Name,
+			&i.Path,
+			&i.Ancestors,
+			&i.Depth,
+			&i.IsDefault,
+			&i.State,
+			&i.Version,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ArchivedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listResources = `-- name: ListResources :many
 SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources
-WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 ORDER BY id LIMIT $5
+WHERE org_id = $1 AND project_id = $2 AND kind_name = $3 AND id > $4 AND ($5::bool OR visibility <> 'private') ORDER BY id LIMIT $6
 `
 
 type ListResourcesParams struct {
-	OrgID     uuid.UUID
-	ProjectID uuid.UUID
-	KindName  string
-	After     uuid.UUID
-	RowLimit  int32
+	OrgID       uuid.UUID
+	ProjectID   uuid.UUID
+	KindName    string
+	After       uuid.UUID
+	WithPrivate bool
+	RowLimit    int32
 }
 
 type ListResourcesRow struct {
@@ -830,6 +1113,7 @@ func (q *Queries) ListResources(ctx context.Context, arg ListResourcesParams) ([
 		arg.ProjectID,
 		arg.KindName,
 		arg.After,
+		arg.WithPrivate,
 		arg.RowLimit,
 	)
 	if err != nil {
@@ -999,6 +1283,40 @@ func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (LockP
 	return i, err
 }
 
+const lockResource = `-- name: LockResource :one
+SELECT id, kind_name, project_id, visibility, created_at, updated_at FROM kernel.resources WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockResourceParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type LockResourceRow struct {
+	ID         uuid.UUID
+	KindName   string
+	ProjectID  uuid.UUID
+	Visibility string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
+// A resource of the Organization, by the module's id, locked for the rest of the transaction: a move and a removal of one resource are
+// made one after the other, and each reads the Project the last one left it in.
+func (q *Queries) LockResource(ctx context.Context, arg LockResourceParams) (LockResourceRow, error) {
+	row := q.db.QueryRow(ctx, lockResource, arg.OrgID, arg.ID)
+	var i LockResourceRow
+	err := row.Scan(
+		&i.ID,
+		&i.KindName,
+		&i.ProjectID,
+		&i.Visibility,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const moveDescendants = `-- name: MoveDescendants :execrows
 UPDATE kernel.projects AS p SET path = n.path, ancestors = $1::uuid[] || p.ancestors[$2::int4 : 64],
     depth = p.depth + $3::int2, version = p.version + 1, updated_at = $4::timestamptz
@@ -1036,18 +1354,19 @@ func (q *Queries) MoveDescendants(ctx context.Context, arg MoveDescendantsParams
 }
 
 const moveResource = `-- name: MoveResource :execrows
-UPDATE kernel.resources SET project_id = $1, updated_at = $2::timestamptz WHERE org_id = $3 AND id = $4 AND kind_name = $5
+UPDATE kernel.resources SET project_id = $1, updated_at = $2::timestamptz WHERE org_id = $3 AND id = $4 AND kind_name = $5 AND project_id = $6
 `
 
 type MoveResourceParams struct {
-	ProjectID uuid.UUID
-	Now       time.Time
-	OrgID     uuid.UUID
-	ID        uuid.UUID
-	KindName  string
+	ProjectID     uuid.UUID
+	Now           time.Time
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	KindName      string
+	FromProjectID uuid.UUID
 }
 
-// Moves a resource of a kind to another Project.
+// Moves a resource of a kind from the Project it was read in to another: none moved means it is no longer there.
 func (q *Queries) MoveResource(ctx context.Context, arg MoveResourceParams) (int64, error) {
 	result, err := q.db.Exec(ctx, moveResource,
 		arg.ProjectID,
@@ -1055,11 +1374,41 @@ func (q *Queries) MoveResource(ctx context.Context, arg MoveResourceParams) (int
 		arg.OrgID,
 		arg.ID,
 		arg.KindName,
+		arg.FromProjectID,
 	)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const reopenHookMark = `-- name: ReopenHookMark :exec
+UPDATE kernel.project_hook_marks SET after_id = $1, is_done = $2, settled_at = NULL,
+    began_at = updated_at - make_interval(secs => $3::float8), updated_at = $4::timestamptz
+WHERE org_id = $5 AND module = $6 AND settled_at IS NOT NULL
+`
+
+type ReopenHookMarkParams struct {
+	AfterID       uuid.UUID
+	IsDone        bool
+	MarginSeconds float64
+	Now           time.Time
+	OrgID         uuid.UUID
+	Module        string
+}
+
+// Makes a settled mark look again: at the Projects made or changed since a margin before it was settled (began_at moves there), or,
+// when is_done is false, from the start.
+func (q *Queries) ReopenHookMark(ctx context.Context, arg ReopenHookMarkParams) error {
+	_, err := q.db.Exec(ctx, reopenHookMark,
+		arg.AfterID,
+		arg.IsDone,
+		arg.MarginSeconds,
+		arg.Now,
+		arg.OrgID,
+		arg.Module,
+	)
+	return err
 }
 
 const setProjectState = `-- name: SetProjectState :execrows
@@ -1120,7 +1469,7 @@ func (q *Queries) SetResourceVisibility(ctx context.Context, arg SetResourceVisi
 }
 
 const subtreeIDs = `-- name: SubtreeIDs :many
-SELECT id, path, is_default FROM kernel.projects
+SELECT id, path, is_default, name, state FROM kernel.projects
 WHERE org_id = $1 AND path >= $2 AND path < $3 ORDER BY depth DESC, path LIMIT $4
 `
 
@@ -1135,9 +1484,11 @@ type SubtreeIDsRow struct {
 	ID        uuid.UUID
 	Path      []byte
 	IsDefault bool
+	Name      string
+	State     string
 }
 
-// The ids of the Projects in [from_path, to_path), deepest first, at most row_limit: what a recursive deletion removes.
+// The Projects in [from_path, to_path), deepest first, at most row_limit: what a recursive deletion removes and a move rewrites.
 func (q *Queries) SubtreeIDs(ctx context.Context, arg SubtreeIDsParams) ([]SubtreeIDsRow, error) {
 	rows, err := q.db.Query(ctx, subtreeIDs,
 		arg.OrgID,
@@ -1152,7 +1503,13 @@ func (q *Queries) SubtreeIDs(ctx context.Context, arg SubtreeIDsParams) ([]Subtr
 	items := []SubtreeIDsRow{}
 	for rows.Next() {
 		var i SubtreeIDsRow
-		if err := rows.Scan(&i.ID, &i.Path, &i.IsDefault); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Path,
+			&i.IsDefault,
+			&i.Name,
+			&i.State,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1230,6 +1587,37 @@ func (q *Queries) UpdateProjectPlace(ctx context.Context, arg UpdateProjectPlace
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const upsertHookMark = `-- name: UpsertHookMark :exec
+INSERT INTO kernel.project_hook_marks (org_id, id, module, after_id, is_done, settled_at, began_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, CASE WHEN $6::boolean THEN $7::timestamptz END, $7::timestamptz, $7::timestamptz)
+ON CONFLICT (org_id, module) DO UPDATE SET after_id = excluded.after_id, is_done = excluded.is_done, settled_at = excluded.settled_at, updated_at = excluded.updated_at
+`
+
+type UpsertHookMarkParams struct {
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	Module    string
+	AfterID   uuid.UUID
+	IsDone    bool
+	IsSettled bool
+	Now       time.Time
+}
+
+// Moves a module's mark: the last Project it was told of, whether it has been told of them all, and whether the second look is done.
+// began_at is set by the first write and never moved.
+func (q *Queries) UpsertHookMark(ctx context.Context, arg UpsertHookMarkParams) error {
+	_, err := q.db.Exec(ctx, upsertHookMark,
+		arg.OrgID,
+		arg.ID,
+		arg.Module,
+		arg.AfterID,
+		arg.IsDone,
+		arg.IsSettled,
+		arg.Now,
+	)
+	return err
 }
 
 const upsertSettings = `-- name: UpsertSettings :execrows

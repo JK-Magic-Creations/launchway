@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -106,37 +107,58 @@ func (s *Service) visible(ctx context.Context, q *projectsdb.Queries, org uuid.U
 
 // home reads the Project a resource is placed in or moved to and locks it and those above it against an archive, a move or a
 // deletion until the transaction ends: the placement commits into a Project that is there and not frozen.
-func (*Service) home(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, id uuid.UUID) error {
+//
+// It answers the Project as the graph's node holds it, so that a placement writes the node of the Project in the same batch as its
+// edge: a Project made before the graph existed can be placed into before the backfill has reached it. What it answers is read after
+// the locks: a change that was being made when it asked for them has been committed by then, and the values read before are its past.
+func (*Service) home(ctx context.Context, q *projectsdb.Queries, scope tenancy.Scope, id uuid.UUID) (graphProject, error) {
 	org := scope.Organization().ID()
-	r, err := q.GetProject(ctx, projectsdb.GetProjectParams{OrgID: org, ID: id})
-	if tenancy.IsNoRows(err) {
-		return ErrNotFound
-	}
-	if err != nil {
-		return err
-	}
-	locked, err := q.LockAncestors(ctx, projectsdb.LockAncestorsParams{OrgID: org, Ids: r.Ancestors})
-	if err != nil {
-		return err
-	}
-	if len(locked) != len(r.Ancestors) {
-		return ErrNotFound
-	}
-	for _, l := range locked {
-		if l.State == StateArchived {
-			return ErrArchived
+	read := func() (projectsdb.GetProjectRow, error) {
+		r, err := q.GetProject(ctx, projectsdb.GetProjectParams{OrgID: org, ID: id})
+		if tenancy.IsNoRows(err) {
+			return r, ErrNotFound
 		}
+		return r, err
 	}
-	return nil
+	r, err := read()
+	if err != nil {
+		return graphProject{}, err
+	}
+	// Once the Project itself is locked its ancestors stay, so a second turn is the last unless it was moved before that.
+	for range HardDepth {
+		locked, lerr := q.LockAncestors(ctx, projectsdb.LockAncestorsParams{OrgID: org, Ids: r.Ancestors})
+		if lerr != nil {
+			return graphProject{}, lerr
+		}
+		now, rerr := read()
+		if rerr != nil {
+			return graphProject{}, rerr
+		}
+		if !slices.Equal(now.Ancestors, r.Ancestors) {
+			r = now // moved while the locks were waited for: the Projects above it now are locked too
+			continue
+		}
+		if len(locked) != len(now.Ancestors) {
+			return graphProject{}, ErrNotFound
+		}
+		for _, l := range locked {
+			if l.State == StateArchived {
+				return graphProject{}, ErrArchived
+			}
+		}
+		return graphProject{id: now.ID, name: now.Name, path: string(now.Path), archived: now.State == StateArchived}, nil
+	}
+	return graphProject{}, ErrVersion
 }
 
-// owned reads a resource the module may change: one of its own kinds, placed.
+// owned reads a resource the module may change: one of its own kinds, placed. The row is locked for the rest of the transaction, so a
+// move, a removal and a change of visibility of one resource are made one after the other, each reading where the last left it.
 func (s *Service) owned(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, module, kind string, id uuid.UUID) (projectsdb.GetResourceRow, string, error) {
 	full := FullKind(module, kind)
 	if !s.owns(module, full) {
 		return projectsdb.GetResourceRow{}, "", ErrKind
 	}
-	r, err := q.GetResource(ctx, projectsdb.GetResourceParams{OrgID: org, ID: id})
+	r, err := lockResource(ctx, q, org, id)
 	if tenancy.IsNoRows(err) {
 		return r, "", ErrNotFound
 	}
@@ -144,6 +166,12 @@ func (s *Service) owned(ctx context.Context, q *projectsdb.Queries, org uuid.UUI
 		return r, "", ErrKind
 	}
 	return r, full, err
+}
+
+// lockResource reads a resource locked for the rest of the transaction.
+func lockResource(ctx context.Context, q *projectsdb.Queries, org, id uuid.UUID) (projectsdb.GetResourceRow, error) {
+	r, err := q.LockResource(ctx, projectsdb.LockResourceParams{OrgID: org, ID: id})
+	return projectsdb.GetResourceRow(r), err
 }
 
 // Place registers a resource of the module, of one of the kinds it declared, in a Project, with a visibility.
@@ -157,11 +185,16 @@ func (s *Service) Place(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	if err := s.visible(ctx, q, org, visibility); err != nil {
 		return Resource{}, err
 	}
-	if err := s.homeIn(ctx, tx, q, scope, project); err != nil {
+	home, err := s.homeIn(ctx, tx, q, scope, project)
+	if err != nil {
+		return Resource{}, err
+	}
+	// An Organization whose resources are placed and whose Projects are never changed has its graph filled too.
+	if err = s.subscribe(ctx, tx, scope); err != nil {
 		return Resource{}, err
 	}
 	now := s.now()
-	err := q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: id, KindName: full, ProjectID: project, Visibility: visibility, Now: now})
+	err = q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: id, KindName: full, ProjectID: project, Visibility: visibility, Now: now})
 	switch {
 	case tenancy.IsDuplicate(err):
 		return Resource{}, ErrTaken
@@ -170,15 +203,18 @@ func (s *Service) Place(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope,
 	case err != nil:
 		return Resource{}, err
 	}
+	if err = s.graphHold(ctx, tx, scope, home, full, id); err != nil {
+		return Resource{}, err
+	}
 	out := Resource{ID: id, Kind: full, Project: project, Visibility: visibility, CreatedAt: now, UpdatedAt: now}
 	return out, s.record(ctx, tx, scope, KindResourcePlaced, entry.Ref{Kind: full, ID: id}, map[string]any{"project_id": project, "visibility": visibility})
 }
 
 // homeIn is home, making the default Project first when it is the one named.
-func (s *Service) homeIn(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, project uuid.UUID) error {
+func (s *Service) homeIn(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, project uuid.UUID) (graphProject, error) {
 	if project == DefaultID(scope.Organization().ID()) {
 		if err := s.ensureDefault(ctx, tx, q, scope); err != nil {
-			return err
+			return graphProject{}, err
 		}
 	}
 	return s.home(ctx, q, scope, project)
@@ -187,26 +223,58 @@ func (s *Service) homeIn(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queri
 // MoveResource moves a resource of the module to another Project: from then on it takes what is granted there. Neither Project may
 // be frozen.
 func (s *Service) MoveResource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module, kind string, id, to uuid.UUID) (Resource, error) {
-	q := projectsdb.New(tx)
-	org := scope.Organization().ID()
-	r, full, err := s.owned(ctx, q, org, module, kind, id)
+	r, full, err := s.owned(ctx, projectsdb.New(tx), scope.Organization().ID(), module, kind, id)
 	if err != nil {
 		return Resource{}, err
 	}
+	return s.moveResource(ctx, tx, scope, r, full, to)
+}
+
+// MoveResourceOf moves a resource of any module to another Project: the kernel's form, for a person who moves what a module placed
+// (the module's own form is MoveResource). The resource must be in the Project from; a resource that is not found, or is in another
+// Project, is ErrNotFound.
+func (s *Service) MoveResourceOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, from, id, to uuid.UUID) (Resource, error) {
+	r, err := lockResource(ctx, projectsdb.New(tx), scope.Organization().ID(), id)
+	if tenancy.IsNoRows(err) || err == nil && r.ProjectID != from {
+		return Resource{}, ErrNotFound
+	}
+	if err != nil {
+		return Resource{}, err
+	}
+	out, err := s.moveResource(ctx, tx, scope, r, r.KindName, to)
+	if err != nil || out.Project == from {
+		return out, err
+	}
+	return out, s.resourceMoved(ctx, tx, scope.Organization().ID(), id, r.KindName, from, to)
+}
+
+// moveResource moves a resource that is read to another Project.
+func (s *Service) moveResource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, r projectsdb.GetResourceRow, full string, to uuid.UUID) (Resource, error) {
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	id := r.ID
 	if r.ProjectID == to {
 		return resource(r), nil
 	}
-	if err = s.home(ctx, q, scope, r.ProjectID); err != nil {
+	if _, err := s.home(ctx, q, scope, r.ProjectID); err != nil {
 		return Resource{}, err
 	}
-	if err = s.homeIn(ctx, tx, q, scope, to); err != nil {
+	dest, err := s.homeIn(ctx, tx, q, scope, to)
+	if err != nil {
 		return Resource{}, err
 	}
 	now := s.now()
-	if _, err = q.MoveResource(ctx, projectsdb.MoveResourceParams{ProjectID: to, Now: now, OrgID: org, ID: id, KindName: full}); err != nil {
+	from := r.ProjectID
+	n, err := q.MoveResource(ctx, projectsdb.MoveResourceParams{ProjectID: to, Now: now, OrgID: org, ID: id, KindName: full, FromProjectID: from})
+	if err != nil {
 		return Resource{}, err
 	}
-	from := r.ProjectID
+	if n == 0 {
+		return Resource{}, ErrVersion // the resource is no longer where it was read: another change got there first
+	}
+	if err = s.graphRehome(ctx, tx, scope, from, dest, full, id); err != nil {
+		return Resource{}, err
+	}
 	r.ProjectID, r.UpdatedAt = to, now
 	return resource(r), s.record(ctx, tx, scope, KindResourceMoved, entry.Ref{Kind: full, ID: id}, map[string]any{"project_id": to, "from_project_id": from})
 }
@@ -225,7 +293,7 @@ func (s *Service) SetVisibility(ctx context.Context, tx tenancy.Tx, scope tenanc
 	if r.Visibility == visibility {
 		return resource(r), nil
 	}
-	if err = s.home(ctx, q, scope, r.ProjectID); err != nil {
+	if _, err = s.home(ctx, q, scope, r.ProjectID); err != nil {
 		return Resource{}, err
 	}
 	now := s.now()
@@ -246,7 +314,14 @@ func (s *Service) Remove(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err != nil {
 		return err
 	}
-	if _, err = q.DeleteResource(ctx, projectsdb.DeleteResourceParams{OrgID: org, ID: id, KindName: full}); err != nil {
+	n, err := q.DeleteResource(ctx, projectsdb.DeleteResourceParams{OrgID: org, ID: id, KindName: full})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	if err = s.graphUnhold(ctx, tx, scope, r.ProjectID, full, id); err != nil {
 		return err
 	}
 	return s.record(ctx, tx, scope, KindResourceRemoved, entry.Ref{Kind: full, ID: id}, map[string]any{"project_id": r.ProjectID})
@@ -263,7 +338,32 @@ func (*Service) Resource(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 
 // Resources returns the resources of a kind (full) in a Project whose ids sort after after, at most limit.
 func (s *Service) Resources(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, kind string, after uuid.UUID, limit int) ([]Resource, error) {
-	rows, err := projectsdb.New(tx).ListResources(ctx, projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, KindName: kind, After: after, RowLimit: s.limit(limit)})
+	return s.resources(ctx, tx, scope, project, kind, after, limit, true)
+}
+
+// resources is Resources, leaving out the private resources unless withPrivate: they are left out before the page is taken.
+func (s *Service) resources(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, kind string, after uuid.UUID, limit int, withPrivate bool) ([]Resource, error) {
+	rows, err := projectsdb.New(tx).ListResources(ctx, projectsdb.ListResourcesParams{OrgID: scope.Organization().ID(), ProjectID: project, KindName: kind, After: after, WithPrivate: withPrivate, RowLimit: s.limit(limit)})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Resource, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, resource(projectsdb.GetResourceRow(r)))
+	}
+	return out, nil
+}
+
+// Held returns the resources of every kind in a Project after a kind and an id, in the order of kind and id, at most limit. kind,
+// when it is not empty, is the one kind to list (after is then an id within it). A private resource is in the answer only when
+// withPrivate says the caller may see them; otherwise it is left out before the page is taken, as if it were not there.
+func (s *Service) Held(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, kind, afterKind string, after uuid.UUID, limit int, withPrivate bool) ([]Resource, error) {
+	q := projectsdb.New(tx)
+	org := scope.Organization().ID()
+	if kind != "" {
+		return s.resources(ctx, tx, scope, project, kind, after, limit, withPrivate)
+	}
+	rows, err := q.ListProjectResources(ctx, projectsdb.ListProjectResourcesParams{OrgID: org, ProjectID: project, AfterKind: afterKind, AfterID: after, WithPrivate: withPrivate, RowLimit: s.limit(limit)})
 	if err != nil {
 		return nil, err
 	}

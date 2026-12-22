@@ -304,9 +304,10 @@ func (s *Server) sshStageEnded(ctx context.Context, c *call, say func(string, ..
 
 // sshStage is a stretch of a command that holds the streams: the idle watch, and a guard that interrupts a blocked read or write when
 // the stretch ends. It returns the stretch's context, the function that says bytes moved, and the function that ends it.
-func (s *Server) sshStage(parent context.Context, l *lease, interrupt func()) (context.Context, func(), func()) {
+func (s *Server) sshStage(parent context.Context, c *call, l *lease, interrupt func()) (context.Context, func(), func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
+	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, c.still)
 	stopped := make(chan struct{})
 	finished := make(chan struct{})
 	var once sync.Once
@@ -330,6 +331,7 @@ func (s *Server) sshStage(parent context.Context, l *lease, interrupt func()) (c
 		if err := task.Wait(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("the guard of a transfer ended badly", "error", err)
 		}
+		stopAccess()
 		stopIdle()
 		cancel(nil)
 	}
@@ -431,7 +433,7 @@ func (t *touchWriter) Write(p []byte) (int, error) {
 // sshFetch serves a fetch or a clone: Git's upload-pack, speaking to the client directly. The client's input is held to the size a
 // request of a fetch is held to, since it holds only the objects the client asks for and has.
 func (s *Server) sshFetch(parent context.Context, r SSHRequest, c *call, l *lease, say func(string, ...any)) int {
-	ctx, touch, done := s.sshStage(parent, l, r.Interrupt)
+	ctx, touch, done := s.sshStage(parent, c, l, r.Interrupt)
 	defer done()
 	if !s.sshReady(ctx, c, l, say) {
 		return 1
@@ -455,7 +457,7 @@ func (s *Server) sshFetch(parent context.Context, r SSHRequest, c *call, l *leas
 // and Git then reads the pack from the client directly. From there Git is stopped only by the command's time, the repository's
 // deletion or the server's stop, and what Git reports is read whether or not it can be delivered.
 func (s *Server) sshPush(parent context.Context, r SSHRequest, c *call, l *lease, say func(string, ...any)) int {
-	ctx, firstTouch, done := s.sshStage(parent, l, r.Interrupt)
+	ctx, firstTouch, done := s.sshStage(parent, c, l, r.Interrupt)
 	defer done()
 	if !s.sshReady(ctx, c, l, say) {
 		return 1
@@ -507,7 +509,7 @@ func (s *Server) sshReceive(ctx context.Context, r SSHRequest, c *call, l *lease
 	// A push whose pack is on its way is not ended by a client that leaves.
 	life, endLife := s.lifeContext(ctx, c)
 	defer endLife()
-	runCtx, runTouch, endRun := s.sshStage(life, l, r.Interrupt)
+	runCtx, runTouch, endRun := s.sshStage(life, c, l, r.Interrupt)
 	defer endRun()
 	current.Store(&runTouch)
 	if !s.sshReady(runCtx, c, l, say) {

@@ -413,6 +413,13 @@ tbody tr:last-child td {
   gap: var(--sp-2);
 }
 
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
 .row-actions .muted {
   margin: 0;
   font-size: var(--fs-small);

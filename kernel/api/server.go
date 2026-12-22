@@ -139,6 +139,8 @@ type route struct {
 	globalKind string
 	// asks are the operations the handler asks about (AlsoAsks), as the contract declares them.
 	asks []contract.Operation
+	// holds are the permissions the handler asks about (AlsoHolds).
+	holds []string
 }
 
 // Server serves the contract over HTTP. Make one with NewServer and hand it to an http.Server (Serve does) or call it as an
@@ -401,6 +403,12 @@ func (s *Server) buildRoutes(reg *Registry) error {
 			}
 			rt.asks = append(rt.asks, asked)
 		}
+		for _, name := range rt.bind.holds {
+			if _, ok := s.doc.Permission(name); !ok {
+				return fmt.Errorf("%w: operation %s asks about the permission %q, which is not in the catalogue", ErrConfig, op.ID, name)
+			}
+		}
+		rt.holds = rt.bind.holds
 		if op.Scope == "global" && !op.Safe() {
 			rt.globalKind = globalKind(op.ID)
 		}

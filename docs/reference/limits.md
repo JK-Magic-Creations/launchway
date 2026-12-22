@@ -174,6 +174,18 @@ Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in 
 | One call to the key service | 10 s | `service.go`, `DefaultProviderTimeout` | `main` |
 | Length of a declaration value in a migration comment | 300 bytes | `tools/migcheck/class.go` | `main` |
 
+### Members
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Life of an invitation | 72 hours | `kernel/access/people.go`, `InvitationLife` | `main` |
+| Invitations of an Organization at once | 100 | `kernel/access/invitations.go`, `MaxInvitations` | `main` |
+| Length of a member's name | 80 characters | `kernel/access/contract.yaml`, `MemberInvite` | `main` |
+| Keeping the name of a member who left | 365 days | `kernel/access/members_sweep.go`, `FormerNameKept` | `main` |
+| Keeping the passkeys and SSH keys of a person in no Organization | 24 hours | `kernel/access/feed.go`, `UnattachedFor` | `main` |
+| Time between two checks of a running Git transfer | 500 ms | `modules/git/role/stream.go`, `accessEvery` | `main` |
+| Time a running Git transfer goes on after the last good answer when none comes | 25 to 30 seconds, drawn for each | `modules/git/role/stream.go`, `accessKept`, `accessSpread` | `main` |
+
 ### Projects
 
 Each is a server flag as well; see [Projects reference](projects.md#limits).

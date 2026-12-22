@@ -27,7 +27,7 @@ const IdempotencyTTL = 24 * time.Hour
 func (p *pipe) newCall() *Call {
 	c := &Call{
 		RequestID: p.rq.id, Principal: p.principal, op: p.rt.op, values: p.values,
-		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr, may: p.may,
+		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr, may: p.may, holds: p.holds,
 	}
 	// Only a caller the server authenticated is given the installation: the lint refuses a route that changes something and needs no
 	// authentication, and this holds even for one that slipped by.
@@ -65,6 +65,9 @@ func (p *pipe) execute(ctx context.Context) *response {
 	}
 	var out *response
 	err := door.Org(ctx, p.scope, p.rt.op.Safe(), p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, tx tenancy.Tx, u *work.Unit) (bool, error) {
+		if herr := p.holdCaller(ctx, tx); herr != nil {
+			return false, herr
+		}
 		oc := &OrgCall{Call: call, Unit: u, scope: p.scope}
 		var rerr error
 		if key, has := p.values["header:idempotency-key"]; has && p.rt.op.Idempotency != "none" {

@@ -165,6 +165,13 @@ FROM kernel.role_join_codes c JOIN kernel.role_servers s ON s.id = c.server_id W
 -- Voids a code that is not voided yet; nothing when it is.
 UPDATE kernel.role_join_codes SET voided_at = @now::timestamptz WHERE id = @id AND voided_at IS NULL;
 
+-- name: VoidRoleJoinCodesMadeBy :many
+-- Voids every join code a member issued for the servers of their Organization that a replica could still join with, and names them.
+UPDATE kernel.role_join_codes SET voided_at = @now::timestamptz
+WHERE server_id IN (SELECT s.id FROM kernel.role_servers s WHERE s.owner_org_id = @of_org::uuid) AND issued_by_kind = 'person' AND issued_by = @issued_by
+    AND voided_at IS NULL AND uses_left > 0 AND expires_at > @now::timestamptz
+RETURNING id, server_id;
+
 -- name: SweepRoleJoinCodes :execrows
 -- Removes a batch of the codes that expired a day ago or more, skipping a row another transaction holds.
 DELETE FROM kernel.role_join_codes WHERE id IN (

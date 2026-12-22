@@ -174,6 +174,9 @@ func newServer(t *testing.T) *server {
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	deps := moduletest.Deps()
 	deps.Authorizer, deps.Organizations, deps.Projects, deps.Crypt = contractRoles, api.CellOrganizations(cell), places.Units(), keys
+	if deps.Graph, err = moduletest.GraphFor(set); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

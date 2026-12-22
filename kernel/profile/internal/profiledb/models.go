@@ -1105,6 +1105,8 @@ type KernelGraphEdge struct {
 	EndedAt time.Time
 	// class=operational; note=the id of the request or job, made by the server
 	EndedRequest pgtype.Text
+	// class=operational; note=how many spans this edge has had, this one included, and a span with none counts one
+	Spans pgtype.Int4
 }
 
 // class=operational; about=the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it
@@ -1451,6 +1453,38 @@ type KernelMember struct {
 	Origin string
 	// class=operational
 	JoinedAt time.Time
+}
+
+// class=secret; about=the invitations by which members bring other people into their Organization
+type KernelMemberInvitation struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Role string
+	// class=personal; enc=sealed; purpose=telling the open invitations of an Organization apart, and the name the new member starts with; retention=row-lifetime; note=what the inviter typed
+	NameSealed crypt.Sealed
+	// class=secret; enc=sealed; purpose=checking the secret of an invitation link; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the Organization key with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational; note=the member who made the invitation, a random id
+	InvitedBy uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+}
+
+// class=personal; about=the name each member of an Organization goes by there, and went by for a while after they left
+type KernelMemberName struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the member, random and of this Organization only
+	ID uuid.UUID
+	// class=personal; enc=sealed; purpose=the name the members of the Organization know the member by, and who an id in the audit trail was; retention=row-lifetime; note=typed by the inviter or by the member
+	NameSealed crypt.Sealed
+	// class=operational; note=when the member was removed, unset while they are one: the name goes 365 days later
+	LeftAt pgtype.Timestamptz
 }
 
 // class=operational; about=which member of which Organization each person is, by random ids only
@@ -1849,6 +1883,26 @@ type KernelProjectAlias struct {
 	ProjectID uuid.UUID
 	// class=operational
 	CreatedAt time.Time
+}
+
+// class=operational; about=how far the hooks of each module on Projects have been told of the Projects an Organization already had
+type KernelProjectHookMark struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=derived from the Organization and the module
+	ID uuid.UUID
+	// class=operational; note=the name of a module
+	Module string
+	// class=operational; note=the id of the last Project the module was told of, in the order of ids
+	AfterID uuid.UUID
+	// class=operational
+	IsDone bool
+	// class=operational; note=when the catch-up of the module began: the second look reads the Projects made or changed since
+	BeganAt time.Time
+	// class=operational; note=when the second look at the Projects made since the catch-up began was done
+	SettledAt pgtype.Timestamptz
+	// class=operational
+	UpdatedAt time.Time
 }
 
 // class=operational; about=how deep the Organization lets its Projects nest, and whether its resources may be public
@@ -3501,6 +3555,8 @@ type KernelServiceAccount struct {
 	CreatedAt time.Time
 	// class=operational
 	DisabledAt pgtype.Timestamptz
+	// class=operational; note=the member who made the account, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=secret; about=the sessions of the operators
@@ -3547,6 +3603,8 @@ type KernelStation struct {
 	RotatedAt pgtype.Timestamptz
 	// class=operational
 	RevokedAt pgtype.Timestamptz
+	// class=operational; note=the member who issued the code the Station joined with, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again
@@ -3621,6 +3679,8 @@ type KernelStationJoinCode struct {
 	VoidedAt pgtype.Timestamptz
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=the member who issued the code, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=the stored objects a Station wrote for an item it held, by the item, the name the module declared and the fence
@@ -3653,6 +3713,8 @@ type KernelStationPool struct {
 	Name string
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=the member who made the pool, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=when each Station of an Organization was last seen

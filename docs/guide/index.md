@@ -33,6 +33,7 @@ Most of the product's tasks belong to parts that are planned. Their guides are w
 | [Using the shared library](library.md) | Write a template with typed inputs, publish it by tag, pin it from a pipeline and take an upgrade. | Planned |
 | [Using Git hosting](git-hosting.md) | Create or connect a repository, push, open a pull request, review and merge. | Planned |
 | [Run a Station](run-a-station.md) | Join the Station program to a pool, run it on your machine, rotate its key and stop it. It runs no work yet. | Building |
+| [Invite and remove members](manage-members.md) | Let a person into your Organization by a link, give roles, and shut someone out at once. | Building |
 | [Connect an identity provider](connect-an-identity-provider.md) | Let members sign in through your own OpenID Connect provider, with Authentik as the example. | Building |
 | [Roll out an image to a fleet](fleet-rollout.md) | Build an image-based operating system image, boot-test it and roll it out to six servers, canary first, then roll back. | Planned |
 

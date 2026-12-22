@@ -124,6 +124,16 @@ export const shippedTargets: readonly Target[] = [
     },
   ]);
 
+/** Home once every first step is done, the last of them a teammate who was invited: the "Get started" card is gone. */
+export const startedTarget: Target = {
+  path: "/",
+  address: "/",
+  baseline: "shipped / started",
+  counted: true,
+  from: "/settings",
+  expected: ["/v1/access/me"],
+};
+
 /** targets lists every routed page that a signed-in browser can open, with an address that has fixture data. The Organization of the
  * operator's pages is the one the test server's contract example names. */
 export function targets(organization: string): readonly Target[] {

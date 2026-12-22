@@ -89,8 +89,8 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 		New:    func(tx tenancy.Tx) *stationdb.Queries { return stationdb.New(tx) },
 		Calls:  stationCalls(),
 		Seed: func(ctx context.Context, q *stationdb.Queries, org uuid.UUID, tag string) error {
-			pool, code := uuid.New(), uuid.New()
-			if err := q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: pool, Name: "pool-" + tag}); err != nil {
+			pool, code, maker := uuid.New(), uuid.New(), uuid.New()
+			if err := q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: pool, Name: "pool-" + tag, CreatedBy: &maker}); err != nil {
 				return err
 			}
 			pools[org] = pool

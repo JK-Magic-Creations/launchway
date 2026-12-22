@@ -348,7 +348,9 @@ describe("the identity providers of an Organization", () => {
     render(<IdentityProviders />);
     expect(await screen.findByRole("heading", { name: "No provider yet" })).toBeTruthy();
     expect(screen.getByText(/for up to 8 hours, and an API token they made in it until it expires/)).toBeTruthy();
-    expect(screen.getByText(/a member cannot be removed yet/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "remove them from the members" }).getAttribute("href")).toBe(
+      "/o/acme/members",
+    );
     type("Name", "Example ID");
     type("Issuer", "https://id.example.com/");
     type("Client ID", "launchway");

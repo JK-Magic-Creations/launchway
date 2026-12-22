@@ -27,6 +27,8 @@ const Name = "vault"
 // ResourceEntry is the kind of resource an entry is in the register of Projects.
 const ResourceEntry = "entry"
 
+const entryExplain = "A named secret: where its value is kept and what it is for, never the value."
+
 // Permissions of the module's operations.
 const (
 	// PermissionRead lets a member see the Organization's entries: the places of its secrets, never a value.
@@ -63,7 +65,9 @@ func (Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
-		Resources:  []projects.KindDecl{{Name: ResourceEntry, Explain: "A named secret: where its value is kept and what it is for, never the value."}},
+		Resources:  []projects.KindDecl{{Name: ResourceEntry, Explain: entryExplain}},
+		// A kind of resource is also a kind of node of the software graph, with the same name.
+		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: projects.FullKind(Name, ResourceEntry), Explain: entryExplain}}},
 		Settings: []module.Setting{{
 			Name: SettingMaxEntries, Explain: "How many entries of the vault an Organization may hold.",
 			Class: blob.ClassOperational, Type: module.SettingInt, Default: "1000", Min: 1, Max: 100000, Organization: true,

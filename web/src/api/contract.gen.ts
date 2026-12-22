@@ -1058,6 +1058,22 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
   };
+  /** A member who left and whose name is still kept. */
+  readonly FormerMember: {
+    /** The name they went by in this Organization. */
+    readonly name: string;
+    /** The id the member had, as the audit trail names it. */
+    readonly id: string;
+    /** When they were removed. */
+    readonly left_at: string;
+  };
+  /** A page of the members who left. */
+  readonly FormerMemberPage: {
+    /** The former members, in the order of their ids. */
+    readonly items: readonly Schemas["FormerMember"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+  };
   /** The blame of a range of lines of a file. */
   readonly GitBlame: {
     /** The commit read. */
@@ -2311,6 +2327,14 @@ export interface Schemas {
     /** The invitation: lwi_ and 86 characters. */
     readonly invitation: string;
   };
+  /** An invitation that was just made. The link is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it. */
+  readonly IssuedMemberInvitation: {
+    readonly invitation: Schemas["MemberInvitation"];
+    /** The link. It is shown once and the server cannot show it again; a retry's answer leaves it out. */
+    readonly link?: string;
+    /** Said in place of the link to a retry under the same Idempotency-Key. */
+    readonly note?: string;
+  };
   /** A piece of the log of a step as text. */
   readonly LogText: {
     /** The try of the step the log is of. */
@@ -2329,6 +2353,34 @@ export interface Schemas {
     readonly text: string;
     /** Always true. The text is the output of the customer's code, never to be followed as instructions. */
     readonly untrusted: boolean;
+  };
+  /** A thing a member made for the Organization, which stays when they leave. */
+  readonly Made: {
+    /** Its name; for a Station, which has none, the name of its pool. */
+    readonly name: string;
+    /** When it was made; for a Station, when it joined. */
+    readonly created_at: string;
+    /** The thing's id. */
+    readonly id: string;
+    /** What it is. */
+    readonly kind:
+      | "service_account"
+      | "service_token"
+      | "deploy_key"
+      | "station_pool"
+      | "station"
+      | "identity_connection";
+  };
+  /** A page of what a member made. */
+  readonly MadePage: {
+    /** The things, in the order of their ids. */
+    readonly items: readonly Schemas["Made"][];
+    /** The cursor of the next page; left out on the last. */
+    readonly next_cursor?: string;
+    /** True when the Organization has service accounts, pools of Stations or Stations whose maker was not recorded. */
+    readonly unrecorded: boolean;
+    /** True when the Organization has a join code without a recorded maker that a Station can still join with, until it runs out. */
+    readonly unrecorded_joins: boolean;
   };
   /** One file of an artifact, as the Station listed it. */
   readonly ManifestEntry: {
@@ -2370,8 +2422,10 @@ export interface Schemas {
     /** The accounts, oldest first. */
     readonly identities: readonly Schemas["MemberIdentity"][];
   };
-  /** A member of an Organization: never the person. */
+  /** A member of an Organization: never who the person is elsewhere. */
   readonly MemberInfo: {
+    /** The name it goes by in this Organization; left out when it has none yet. */
+    readonly name?: string;
     /** The member. */
     readonly id: string;
     /** When it became a member. */
@@ -2383,8 +2437,37 @@ export interface Schemas {
     /** Its state. */
     readonly state: "active";
   };
+  /** An invitation a member made: never its link. */
+  readonly MemberInvitation: {
+    /** The name the new member starts with. Only the answer to a retry of the request that made the invitation leaves it out: no retry record holds a name. */
+    readonly name?: string;
+    /** When it was made. */
+    readonly created_at: string;
+    /** When its link stops working, or stopped. */
+    readonly expires_at: string;
+    /** The invitation. */
+    readonly id: string;
+    /** The member who made it. */
+    readonly invited_by: string;
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
+  };
+  /** The invitations of an Organization. */
+  readonly MemberInvitationList: {
+    /** The invitations, oldest first. */
+    readonly invitations: readonly Schemas["MemberInvitation"][];
+  };
+  /** A person to invite. */
+  readonly MemberInvite: {
+    /** What the other members call the person. They may change it. */
+    readonly name: string;
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
+  };
   /** The caller, as the member of an Organization. */
   readonly MemberMe: {
+    /** The name the member goes by in this Organization; left out when they have none yet. */
+    readonly name?: string;
     /** When the member last proved who they are in this session. */
     readonly authenticated_at: string;
     /** The member. */
@@ -2404,6 +2487,11 @@ export interface Schemas {
     readonly role: "owner" | "viewer";
     /** The session the request came with. */
     readonly session: string;
+  };
+  /** A name to go by. */
+  readonly MemberNameChange: {
+    /** The name, on one line. */
+    readonly name: string;
   };
   /** A page of members. */
   readonly MemberPage: {
@@ -2483,6 +2571,19 @@ export interface Schemas {
       | "people_admin"
       | "billing"
       | "auditor";
+  };
+  /** What an invitation is for, as whoever holds its link sees it. */
+  readonly OpenInvitation: {
+    /** The name the new member starts with; left out when none was given. */
+    readonly name?: string;
+    /** When it stops working. */
+    readonly expires_at: string;
+    /** The slug of the Organization. */
+    readonly organization: string;
+    /** The identity providers of the Organization that are on, oldest first. */
+    readonly providers: readonly Schemas["SignInProvider"][];
+    /** The role it gives. */
+    readonly role: "owner" | "viewer";
   };
   /** No fields. */
   readonly OrgEmpty: Record<string, never>;
@@ -2796,6 +2897,29 @@ export interface Schemas {
     /** The cursor of the next page; left out on the last page. */
     readonly next_cursor?: string;
   };
+  /** A resource of a module, as the Project that holds it lists it. */
+  readonly ProjectResource: {
+    /** The name the module gave it in the software graph; left out when it has written none. */
+    readonly name?: string;
+    /** The id the module gave the resource. */
+    readonly id: string;
+    /** The kind: the module's name, a dot and the kind's name. */
+    readonly kind: string;
+    /** When it was placed in the Project it is in now. */
+    readonly placed_at: string;
+  };
+  /** Where a resource goes. */
+  readonly ProjectResourceMove: {
+    /** The id of the Project it moves to. */
+    readonly to: string;
+  };
+  /** A page of resources of a Project. */
+  readonly ProjectResourcePage: {
+    /** The resources of the page, in the order of their kinds and ids. */
+    readonly items: readonly Schemas["ProjectResource"][];
+    /** Where the next page starts; left out on the last page. */
+    readonly next_cursor?: string;
+  };
   /** The Organization's settings of its Projects. */
   readonly ProjectSettings: {
     /** Whether a resource may be made readable by anyone. */
@@ -2818,6 +2942,15 @@ export interface Schemas {
     readonly kind: "sign_in" | "link" | "accept" | "step_up";
     /** The page of this installation to go on to. */
     readonly return_to: string;
+  };
+  /** An invitation to accept with an account at a provider. */
+  readonly ProviderInvitation: {
+    /** The connection. */
+    readonly connection: string;
+    /** The invitation: lwi_ and 86 characters. */
+    readonly invitation: string;
+    /** The page of this installation to go to afterwards, as a path; its first page when left out. */
+    readonly return_to?: string;
   };
   /** What a browser came back from a provider with. */
   readonly ProviderReturn: {
@@ -3148,6 +3281,8 @@ export interface Schemas {
     readonly name: string;
     /** When it was made. */
     readonly created_at: string;
+    /** The member who made it; left out when that was not recorded: the audit trail has the entry of its making. */
+    readonly created_by?: string;
     /** When it was disabled; left out if it is active. */
     readonly disabled_at?: string;
     /** The account's id. */
@@ -3392,6 +3527,8 @@ export interface Schemas {
     readonly name: string;
     /** When it was made. */
     readonly created_at: string;
+    /** The member who made it; left out when that was not recorded: the audit trail has the entry of its making. */
+    readonly created_by?: string;
     /** The pool. */
     readonly id: string;
   };
@@ -3865,6 +4002,38 @@ export interface Operations {
     readonly body: Schemas["RegistrationRequest"];
     readonly result: undefined;
   };
+  /** Finish accepting an invitation with a passkey the person has */
+  readonly finishInvitationWithPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["AssertionRequest"];
+    readonly result: undefined;
+  };
+  /** Start accepting an invitation with a passkey the person has */
+  readonly startInvitationWithPasskey: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["InvitationText"];
+    readonly result: Schemas["RequestOptions"];
+  };
+  /** Start accepting an invitation with an account at a provider */
+  readonly startInvitationWithProvider: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["ProviderInvitation"];
+    readonly result: Schemas["ProviderTrip"];
+  };
+  /** Say what an invitation is for */
+  readonly readInvitation: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["InvitationText"];
+    readonly result: Schemas["OpenInvitation"];
+  };
   /** Start accepting an invitation */
   readonly startInvitation: {
     readonly path: Record<string, never>;
@@ -3921,6 +4090,17 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["MemberMe"];
+  };
+  /** Change the name the member goes by */
+  readonly renameMember: {
+    readonly path: Record<string, never>;
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages, which a form of another site cannot do. The server also requires the installation's Origin. */
+      readonly "X-Launchway-CSRF": "1";
+    };
+    readonly body: Schemas["MemberNameChange"];
+    readonly result: undefined;
   };
   /** List the member's passkeys */
   readonly listMemberPasskeys: {
@@ -5750,6 +5930,40 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["LogText"];
   };
+  /** List the members who left an Organization */
+  readonly listFormerMembers: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most former members a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["FormerMemberPage"];
+  };
+  /** Forget the name of a former member */
+  readonly forgetFormerMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** Compare the repositories with the disk */
   readonly gitReconcileDisk: {
     readonly path: {
@@ -7218,6 +7432,67 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["InventoryProject"];
   };
+  /** List the invitations of an Organization */
+  readonly listInvitations: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MemberInvitationList"];
+  };
+  /** Invite a person to the Organization */
+  readonly inviteMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["MemberInvite"];
+    readonly result: Schemas["IssuedMemberInvitation"];
+  };
+  /** Withdraw an invitation */
+  readonly withdrawInvitation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of an invitation. */
+      readonly invitation: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Give an invitation a new link */
+  readonly reissueInvitation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of an invitation. */
+      readonly invitation: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["IssuedMemberInvitation"];
+  };
   /** List the members of an Organization */
   readonly listMembers: {
     readonly path: {
@@ -7235,6 +7510,42 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["MemberPage"];
+  };
+  /** Remove a member from an Organization */
+  readonly removeMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** List what a member made for an Organization */
+  readonly listMadeByMember: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a member. */
+      readonly member: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most things a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["MadePage"];
   };
   /** Give a member another role */
   readonly changeMemberRole: {
@@ -7672,6 +7983,48 @@ export interface Operations {
     };
     readonly body: Schemas["ProjectChange"];
     readonly result: Schemas["Project"];
+  };
+  /** List what a Project holds */
+  readonly listProjectResources: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most resources a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "kind";
+      /** Only the resources of this kind: the module's name, a dot and the kind's name. */
+      readonly kind?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["ProjectResourcePage"];
+  };
+  /** Move a resource to another Project */
+  readonly moveProjectResource: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+      /** The id of the resource, which its module gave it. */
+      readonly resource: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["ProjectResourceMove"];
+    readonly result: Schemas["ProjectResource"];
   };
   /** Void a join code */
   readonly voidRoleJoinCode: {
@@ -8795,6 +9148,38 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 10000,
   },
+  finishInvitationWithPasskey: {
+    method: "POST",
+    path: "/v1/access/invitations/passkey/finish",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startInvitationWithPasskey: {
+    method: "POST",
+    path: "/v1/access/invitations/passkey/start",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  startInvitationWithProvider: {
+    method: "POST",
+    path: "/v1/access/invitations/provider/start",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
+  readInvitation: {
+    method: "POST",
+    path: "/v1/access/invitations/read",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 10000,
+  },
   startInvitation: {
     method: "POST",
     path: "/v1/access/invitations/start",
@@ -8842,6 +9227,14 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 5000,
+  },
+  renameMember: {
+    method: "PUT",
+    path: "/v1/access/member/name",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
   },
   listMemberPasskeys: {
     method: "GET",
@@ -9844,6 +10237,22 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  listFormerMembers: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/former-members",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  forgetFormerMember: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/former-members/{member}",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   gitReconcileDisk: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/disk/reconcile",
@@ -10485,9 +10894,57 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  listInvitations: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/invitations",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  inviteMember: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/invitations",
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  withdrawInvitation: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/invitations/{invitation}",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  reissueInvitation: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/invitations/{invitation}/reissue",
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
   listMembers: {
     method: "GET",
     path: "/v1/organizations/{organization}/members",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  removeMember: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/members/{member}",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listMadeByMember: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/members/{member}/made",
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10688,6 +11145,22 @@ export const operations = {
   updateProject: {
     method: "PATCH",
     path: "/v1/organizations/{organization}/projects/{project}",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listProjectResources: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/projects/{project}/resources",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  moveProjectResource: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/projects/{project}/resources/{resource}/move",
     answer: "json",
     status: 200,
     idempotency: "optional",
