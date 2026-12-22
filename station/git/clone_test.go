@@ -6,8 +6,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // scripted is a runner whose answer to each command comes from a function: the function writes to the command's writers and returns the
@@ -378,9 +380,13 @@ func TestAShallowCheckoutFetchesAnOlderCommit(t *testing.T) {
 	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	var note bytes.Buffer
-	sha, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, dir, Checkout{Note: &note})
+	var made time.Time
+	sha, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, dir, Checkout{Note: &note, CommittedAt: &made})
 	if err != nil || sha != first {
 		t.Fatalf("an older commit is checked out shallow: %s, %v", sha, err)
+	}
+	if want := strings.TrimSpace(gitIn(t, origin, "show", "--no-patch", "--format=%ct", first)); strconv.FormatInt(made.Unix(), 10) != want {
+		t.Fatalf("the commit was made at %s, want %s", made, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git", "shallow")); err != nil {
 		t.Fatalf("the checkout is shallow: %v", err)

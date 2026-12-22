@@ -254,6 +254,8 @@ type Checkout struct {
 	// Note receives one line when a commit id was checked out by fetching the whole history, because the origin would not serve that
 	// commit alone. Nil discards it.
 	Note io.Writer
+	// CommittedAt receives when the commit checked out was committed. Nil discards it.
+	CommittedAt *time.Time
 }
 
 func (co Checkout) check() error {
@@ -310,7 +312,20 @@ func (c *Client) Clone(ctx context.Context, src Source, dir string, co Checkout)
 			return "", err
 		}
 	}
-	return t.sha, nil
+	return t.sha, s.committedAt(ctx, dir, t.sha, co.CommittedAt)
+}
+
+// committedAt reads when a commit was committed, for a caller that asked.
+func (s *session) committedAt(ctx context.Context, dir, sha string, into *time.Time) error {
+	if into == nil {
+		return nil
+	}
+	out, err := s.git(ctx, dir, localTimeout, "show", "--no-patch", "--format=%cI", sha)
+	if err != nil {
+		return err
+	}
+	*into, err = time.Parse(time.RFC3339, strings.TrimSpace(string(out)))
+	return err
 }
 
 // materialize gets the commit into dir: a commit id is fetched alone where the history allows it, and anything else is cloned.

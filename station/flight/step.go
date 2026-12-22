@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -363,9 +364,11 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 		step.Env = append(step.Env, s.Name+"="+value)
 		step.Secrets = append(step.Secrets, value)
 	}
-	if code := h.checkout(ctx, work, workspace, run); code != "" {
+	committed, code := h.checkout(ctx, work, workspace, run)
+	if code != "" {
 		return agent.Step{}, code
 	}
+	step.Env = append(step.Env, commitTime(committed, work.Env)...)
 	if len(work.Inputs) > 0 {
 		if err := h.fetchInputs(ctx, w, work, workspace); err != nil {
 			h.logger().Warn("a step does not start without the files of the steps it needs", "flight", work.Flight, "step", work.Step, "error", masked(&step, err))
@@ -500,30 +503,44 @@ func secret(ctx context.Context, w agent.Work, s secretWork, run secrets.Request
 	return grant.Value, true
 }
 
-// checkout makes the workspace: a clone of the Flight's commit when the step asks for one, an empty directory when it does not.
-func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace string, run secrets.Request) string {
+// commitTime is the variables that say when the commit of the checkout was made, in words and in the number that build tools read for a build
+// that gives the same bytes each time. A step without a checkout has none, and what the file writes itself stays.
+func commitTime(at time.Time, written []envWork) []string {
+	if at.IsZero() {
+		return nil
+	}
+	out := []string{"LAUNCHWAY_COMMIT_TIME=" + at.Format(time.RFC3339)}
+	if slices.ContainsFunc(written, func(e envWork) bool { return e.Name == "SOURCE_DATE_EPOCH" }) {
+		return out
+	}
+	return append(out, "SOURCE_DATE_EPOCH="+strconv.FormatInt(at.Unix(), 10))
+}
+
+// checkout makes the workspace: a clone of the Flight's commit when the step asks for one, and then it says when the commit was made; an
+// empty directory when it does not.
+func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace string, run secrets.Request) (committed time.Time, code string) {
 	if !work.Checkout.Enabled {
 		if os.MkdirAll(workspace, 0o700) != nil {
-			return stepCouldNotRun
+			return committed, stepCouldNotRun
 		}
-		return ""
+		return committed, ""
 	}
 	auth, err := authOf(work.Credential, work.CloneToken, work.RepositoryURL, run)
 	if err != nil {
-		return stepCouldNotRun
+		return committed, stepCouldNotRun
 	}
 	// What an earlier try of this item left is not a checkout of this one.
 	if os.RemoveAll(workspace) != nil {
-		return stepCouldNotRun
+		return committed, stepCouldNotRun
 	}
 	history := git.HistoryShallow
 	if work.Checkout.Depth == 0 {
 		history = git.HistoryFull
 	}
 	src := git.Source{URL: work.RepositoryURL, Ref: work.Commit, Auth: auth}
-	co := git.Checkout{History: history, Sparse: work.Checkout.Sparse, Submodules: work.Checkout.Submodules != "off", LargeFiles: work.Checkout.LargeFiles}
+	co := git.Checkout{History: history, Sparse: work.Checkout.Sparse, Submodules: work.Checkout.Submodules != "off", LargeFiles: work.Checkout.LargeFiles, CommittedAt: &committed}
 	if _, err = h.Git.Clone(ctx, src, workspace, co); err != nil {
-		code := stepCouldNotRun
+		code = stepCouldNotRun
 		switch {
 		case git.Refused(err):
 			code = stepRefused
@@ -533,9 +550,9 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 		if ctx.Err() == nil {
 			h.logger().Warn("the Station could not read the repository", "flight", work.Flight, "step", work.Step, "reason", code)
 		}
-		return code
+		return committed, code
 	}
-	return ""
+	return committed, ""
 }
 
 // resultOf is the module's result for what the agent's step handler gave: the outcome, the code the module knows, the exit status and the

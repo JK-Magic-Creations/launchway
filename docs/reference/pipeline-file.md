@@ -102,7 +102,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `needs` | step name or list of step names | none | The step or steps that must finish first. |
 | `when` | `failed`, `always` or mapping | after every success | When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: "flight.branch == 'main'" }. |
 | `timeout` | duration | `defaults.timeout`, then 1 hour | The longest one attempt may run: a duration such as 10m, from 1s to 24h. |
-| `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
+| `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. [What every step reads](#what-a-step-can-read) comes with them. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |
 | `artifacts` | list of artifacts | none | Files to keep from the workspace, by name. |
 | `outputs` | mapping of name to output | none | Files and directories handed to the steps that need this one, by name: each finds them at the same path, on whichever Station it runs. A step that did not write one has failed. [More below](#an-output-outputsname). |
@@ -245,7 +245,7 @@ steps:
 - **What it waits for.** Such a step without `needs` waits for every step above it in a list, and in a mapping for every step that is not such a step itself. With `needs` it waits for those and everything before them. It starts once all of them have ended, so a clean-up never runs beside what it cleans up after.
 - **What counts as a failure.** Any step before it that ended `failed`, however far before, also with `on_failure: continue`, and only after its last attempt.
 - **What comes after it.** A step below it that waits for success runs only when everything above succeeded: a clean-up that succeeds opens nothing behind a failure. A `when: failed` step that had nothing to do is skipped and stops nothing.
-- **What it can read.** `LAUNCHWAY_FLIGHT_STATE` is `succeeded`, `failed` or `canceled` as things stand when the step starts, and `LAUNCHWAY_FAILED_STEPS` the names of the steps that failed, at most 20, with commas between.
+- **What it can read.** `LAUNCHWAY_FLIGHT_STATE` and `LAUNCHWAY_FAILED_STEPS`, with [what every step reads](#what-a-step-can-read).
 - **After a cancel.** `always` still runs, for at most 15 minutes after the cancel, or after the time in which a Station that does not answer may still run a step before it; `failed` does not.
 
 ### A secret reference (`secrets.<NAME>`)
@@ -315,6 +315,33 @@ steps:
     image: registry.example/go:1
     run: make package
 ```
+
+## What a step can read
+
+Every step has these variables in its environment. One that has no value in this run is there and empty, so a script under `set -u` can ask for it, but for those that say in which steps they are.
+
+| Variable | Value |
+|---|---|
+| `CI` | `true`. A file may write its own value. |
+| `LAUNCHWAY` | `true`. A file may write its own value. |
+| `LAUNCHWAY_RUN_ID` | The id of the Flight. |
+| `LAUNCHWAY_RUN_NUMBER` | The number of the Flight in its pipeline, from 1. |
+| `LAUNCHWAY_PIPELINE` | The name of the pipeline. |
+| `LAUNCHWAY_STEP` | The name of the step. |
+| `LAUNCHWAY_ATTEMPT` | The attempt of the step, from 1. |
+| `LAUNCHWAY_EVENT` | What started the Flight: `push` or `manual`. A Flight that repeats another says what the first one said. |
+| `LAUNCHWAY_REF` | The full name of the ref, such as `refs/heads/main` or `refs/tags/v1`; the commit when the Flight was started for a commit. |
+| `LAUNCHWAY_BRANCH` | The branch, such as `main`. Empty for a tag and for a commit. |
+| `LAUNCHWAY_TAG` | The tag, such as `v1`. Empty for a branch and for a commit. |
+| `LAUNCHWAY_COMMIT` | The full id of the commit. |
+| `LAUNCHWAY_COMMIT_TIME` | When the commit was made, as `2026-11-20T12:46:16Z`. Only in a step that has a checkout. |
+| `SOURCE_DATE_EPOCH` | The same time in seconds, which many build tools read to give the same bytes each time. Only in a step that has a checkout. A file may write its own value. |
+| `LAUNCHWAY_FLIGHT_STATE` | Only in a step with `when: failed` or `when: always`: `succeeded`, `failed` or `canceled`, as things stand when it starts. |
+| `LAUNCHWAY_FAILED_STEPS` | Only in such a step: the names of the steps that failed, at most 20, with commas between. |
+
+There is no variable with the Project yet: a pipeline does not carry its Project so far.
+
+A branch and a tag are named by whoever pushes them. Their names are values and never part of the script, so write them in quotes: `"$LAUNCHWAY_BRANCH"`.
 
 ## Checked ahead and refused
 
