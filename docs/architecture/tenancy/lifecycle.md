@@ -133,6 +133,8 @@ A taken slug gives `ErrConflict`; a reserved slug gives `ErrReservedSlug`. `Clea
 7. It deletes the ledger the same way, last, on the erase pool (`Config.ErasePool`), bound to the Organization. A cell with no erase pool asks whether the ledger holds rows of the Organization and, when it does, returns `ErrNoErasePool`. Then it moves the Organization to `deleted`, which writes the entry that ends the deletion in the installation's trail.
 8. It calls `Finished` on each participant that is a `Finisher`, in order. A failure is returned with `Done` true.
 
+Calls for one Organization may run at the same time, from any server: a call that fails because another has ended the deletion under it reads the state again and returns `Done` (`TestASweepOvertakenByAnotherSaysDone`).
+
 Each batch commits by itself, so a call that fails half way leaves what it removed removed, and the next one goes on from what is left. The scheduled job (`tenancy.sweep`) logs a run that failed with the Organization that is stuck and the reason, goes on to the other Organizations, and tries the stuck one again in the next period. A new table of a module is covered with nothing to register, and `TestADeletedOrganizationLeavesNoRowInAnyTable` fills every table of the server from the catalog and holds the deletion to leaving none.
 
 ### Participants

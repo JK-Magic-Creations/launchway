@@ -66,10 +66,26 @@ type SweepResult struct {
 // may delete from it. Only then does the Organization's own row move to deleted: it is the last thing to change, and the
 // installation's trail records it, which is what is left to show the Organization was erased.
 //
+// Calls for one Organization may run at the same time: one that fails because another has finished the deletion meanwhile says Done.
+//
 // Errors: ErrNotFound, ErrNotHere, ErrInvalidState (the Organization is not being deleted), ErrNoIDColumn, ErrCannotSweep (a
 // table of Organizations the application may not delete from that is not on the list), ErrNoErasePool (ledger rows to delete
 // and no erase pool), ErrParticipantMissing, and what a participant failed with.
 func (c *Cell) Sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (SweepResult, error) {
+	res, err := c.sweep(ctx, id, opts)
+	if err == nil || res.Done {
+		return res, err
+	}
+	// Another sweep may have ended the deletion under this one, whose doors then found the Organization deleted.
+	if org, gerr := c.GetByID(ctx, id); gerr != nil || org.State() != Deleted {
+		return res, err
+	}
+	res.Done, res.Waiting = true, ""
+	return res, c.finished(ctx, id)
+}
+
+// sweep is one call of Sweep, as if no other ran beside it.
+func (c *Cell) sweep(ctx context.Context, id uuid.UUID, opts SweepOptions) (SweepResult, error) {
 	batch := opts.BatchSize
 	if batch <= 0 {
 		batch = int32(data.BulkChunk)
