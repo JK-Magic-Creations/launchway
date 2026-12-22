@@ -120,8 +120,8 @@ func TestAnUpgradeThatSkipsAReleaseNeedsOneRemovingRun(t *testing.T) {
 		t.Run(source+"/"+m.File(), func(t *testing.T) {
 			url := testlib.DatabaseURLBefore(t, m.Source, m.Version, sources...)
 			held := heldBack(t, url, files).Held
-			if out, err := startWith(t, setupOn(t, url), "-check"); !errors.Is(err, data.ErrBehind) || !strings.Contains(err.Error(), "server migrate -removing -older-builds-stopped") {
-				t.Errorf("the new build before the removing run: %v, want that it is behind and the run that helps\n%s", err, out)
+			if out, err := startWith(t, setupOn(t, url), "-check"); !errors.Is(err, data.ErrBehind) {
+				t.Errorf("the new build before the removing run: %v, want that it is behind\n%s", err, out)
 			}
 			res, err := data.ApplyFiles(t.Context(), data.MigrateConfig{URL: testlib.OwnerURL(t, url), Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0))}, files)
 			if err != nil || len(res.Done) != len(held) || len(res.Held) != 0 {

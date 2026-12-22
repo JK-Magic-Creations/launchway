@@ -22,7 +22,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
 
@@ -522,11 +521,8 @@ func TestARevokedStationsStepIsRunAgainOnlyWhenItsLeaseIsOver(t *testing.T) {
 		return text
 	}
 	eventually(t, "a second attempt that waits", func() bool {
-		if w.clk.Now().Before(ends.Add(-5 * time.Second)) {
+		if w.clk.Now().Before(ends.Add(-5 * time.Second)) { // then the clock stands, however long the job of the loss takes
 			w.clk.Advance(time.Second)
-		}
-		if err := wait.For(t.Context(), "the job of the loss to run", 100*time.Millisecond); err != nil { // the clock stands before the end of the lease
-			t.Fatal(err)
 		}
 		return strings.Contains(steps(), `"attempt":2`)
 	})
