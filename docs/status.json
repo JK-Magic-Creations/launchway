@@ -315,6 +315,10 @@
     },
     {
       "date": "2026-12-21",
+      "text": "A pipeline file may write its steps as a list that runs top to bottom, with blocks of steps that run in parallel. A file that uses a setting the platform does not run yet, such as services, caches or a kind of step other than a script, is refused by name."
+    },
+    {
+      "date": "2026-12-21",
       "text": "The server checks at start-up that every file it was told to read is there and readable, and says which is not; readiness waits for those files and for the Git listener; the Git server has a disruption budget and its pods start in parallel. A push mirror is not enabled where the server has no address for the Station to read from,, and a malformed address of that kind is refused when the server starts."
     },
     {

@@ -2,6 +2,7 @@ package definition
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"path/filepath"
 	"strings"
@@ -29,21 +30,40 @@ func golden(t *testing.T, name string, got []byte) {
 }
 
 func TestNormalizedDefinitionsMatchTheirGoldenFiles(t *testing.T) {
-	files := fixtureNames(t, "testdata/valid/*.yaml")
+	goldenDefinitions(t, "testdata/valid/*.yaml", Parse, SchemaVersion)
+}
+
+// The files under testdata/held use what is written ahead of what runs it: the platform refuses them, and their
+// normalized form is held here so that the slice that runs a setting finds it as it was.
+func TestTheNormalizedFormOfWhatIsNotRunYet(t *testing.T) {
+	goldenDefinitions(t, "testdata/held/*.yaml", openParse, heldSchema)
+	for _, f := range fixtureNames(t, "testdata/held/*.yaml") {
+		data := readFixture(t, f)
+		refusedAsNotYet(t, string(data))
+		// a stored form that holds such a setting is not read, so nothing runs it with the setting left out
+		if _, err := Decode(mustJSON(t, openParse(data, Options{File: DefaultPath}).Definition)); !errors.Is(err, ErrNewerSchema) {
+			t.Errorf("%s: Decode gave %v", f, err)
+		}
+	}
+}
+
+func goldenDefinitions(t *testing.T, pattern string, parse func([]byte, Options) Result, newest int) {
+	t.Helper()
+	files := fixtureNames(t, pattern)
 	if len(files) == 0 {
-		t.Fatal("no valid fixtures")
+		t.Fatal("no fixtures")
 	}
 	for _, f := range files {
 		t.Run(strings.TrimSuffix(filepath.Base(f), ".yaml"), func(t *testing.T) {
 			data := readFixture(t, f)
-			r := Parse(data, Options{File: DefaultPath})
+			r := parse(data, Options{File: DefaultPath})
 			if r.Definition == nil || len(r.Problems) != 0 {
 				t.Fatalf("a valid fixture was refused:\n%s", r.Problems.Format(data))
 			}
 			out := mustJSON(t, r.Definition)
 			golden(t, strings.TrimSuffix(f, ".yaml")+".json", out)
 			// the stored form reads back to the same definition
-			back, err := Decode(out)
+			back, err := decode(out, newest)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -2479,6 +2479,9 @@ components:
           description: The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept.
           items:
             $ref: "#/components/schemas/ArtifactResult"
+        log_unfinished:
+          type: boolean
+          description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.
     DefinitionCheck:
       type: object
       description: The text of a definition file to check.
@@ -2573,9 +2576,6 @@ components:
             $ref: "#/components/schemas/FlightProblem"
         graph:
           $ref: "#/components/schemas/DefinitionGraph"
-        log_unfinished:
-          type: boolean
-          description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.
     FlightPrincipal:
       type: object
       description: Who started a Flight.
