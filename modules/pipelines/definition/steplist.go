@@ -23,13 +23,16 @@ type listWalk struct {
 	prev   []string
 	groups int
 	count  int
+	// implicit counts the needs the walk has written for steps that wrote none.
+	implicit int
+	// stopped is set when a limit was passed: nothing more of the list is read.
+	stopped bool
 }
 
 func (p *parser) parseStepList(n *yaml.Node, def defaultsRead) []*stepRead {
 	w := &listWalk{p: p, def: def, group: map[string]int{}, seen: map[string]*yaml.Node{}}
 	for i, item := range n.Content {
-		if w.count >= p.limits.Steps {
-			p.failLimit(item, "steps", "steps", fmt.Sprintf("the file writes more than %d steps", p.limits.Steps), "split the pipeline into several files")
+		if w.stopped {
 			break
 		}
 		ip := index("steps", i)
@@ -42,10 +45,10 @@ func (p *parser) parseStepList(n *yaml.Node, def defaultsRead) []*stepRead {
 		case wroteKey(item, "parallel"):
 			w.block(item, ip)
 		default:
+			// a step that was not read is not waited for: the file is refused already, and every later need of it
+			// would be one more problem saying so
 			if r := w.step(item, ip, w.prev); r != nil {
 				w.prev = []string{r.step.Name}
-			} else if name := stepNameOf(item); name != "" {
-				w.prev = []string{name}
 			}
 			w.groups++
 		}
@@ -72,6 +75,9 @@ func (w *listWalk) block(item *yaml.Node, ip string) {
 	before := w.prev
 	var names []string
 	for j, sub := range list.Content {
+		if w.stopped {
+			return
+		}
 		sp := index(at, j)
 		switch {
 		case sub.Kind != yaml.MappingNode:
@@ -83,23 +89,11 @@ func (w *listWalk) block(item *yaml.Node, ip string) {
 		default:
 			if r := w.step(sub, sp, before); r != nil {
 				names = append(names, r.step.Name)
-			} else if name := stepNameOf(sub); name != "" {
-				names = append(names, name)
 			}
 		}
 	}
 	w.prev = names
 	w.groups++
-}
-
-// stepNameOf is the name a list item writes, when it writes one.
-func stepNameOf(item *yaml.Node) string {
-	for i := 0; i+1 < len(item.Content); i += 2 {
-		if item.Content[i].Value == "name" && item.Content[i+1].Kind == yaml.ScalarNode {
-			return item.Content[i+1].Value
-		}
-	}
-	return ""
 }
 
 // step reads one step of the list. implicit are the steps it waits for when it writes no needs.
@@ -119,6 +113,10 @@ func (w *listWalk) step(item *yaml.Node, ip string, implicit []string) *stepRead
 		p.fail(item, join(ip, "name"), CodeRequired, "a step in a list needs a name", "write name: build, so that other steps can say needs: [build]")
 		return nil
 	}
+	if w.count >= p.limits.Steps {
+		w.stop(item, "steps", fmt.Sprintf("the file writes more than %d steps", p.limits.Steps), "split the pipeline into several files")
+		return nil
+	}
 	w.count++
 	if prev := w.seen[nameNode.Value]; prev != nil {
 		p.fail(nameNode, join("steps", nameNode.Value), CodeDuplicateKey, fmt.Sprintf("the step name %q is used twice (the first is on line %d)", nameNode.Value, prev.Line), "give each step its own name, also inside parallel blocks")
@@ -131,6 +129,11 @@ func (w *listWalk) step(item *yaml.Node, ip string, implicit []string) *stepRead
 		return nil
 	}
 	if !wroteKey(&filtered, "needs") {
+		if w.implicit += len(implicit); w.implicit > p.limits.ImplicitNeeds {
+			w.stop(item, "implicit_needs", fmt.Sprintf("the order of the list makes more than %d needs: every step after a parallel block waits for every step of it", p.limits.ImplicitNeeds),
+				"write needs: on the steps after a large block, or put one step between two blocks")
+			return nil
+		}
 		r.needs = nil
 		for _, name := range implicit {
 			r.needs = append(r.needs, listItem{value: name, node: nameNode, path: join(r.path, "needs")})
@@ -138,6 +141,12 @@ func (w *listWalk) step(item *yaml.Node, ip string, implicit []string) *stepRead
 	}
 	w.reads = append(w.reads, r)
 	return r
+}
+
+// stop reports a limit and ends the walk.
+func (w *listWalk) stop(item *yaml.Node, limit, msg, hint string) {
+	w.p.failLimit(item, "steps", limit, msg, hint)
+	w.stopped = true
 }
 
 // checkOrder refuses a needs that names a step of the same block or a later one: the list runs downward, and a

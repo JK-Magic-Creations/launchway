@@ -269,6 +269,7 @@ Each is a visible setting; each has a default. A built limit is a field of `Limi
 | File size | 256 KiB | `FileBytes` | Built |
 | YAML depth, nodes | 32, 20,000 | `YAMLDepth`, `YAMLNodes` | Built |
 | Steps written in a file | 500 | `Steps` | Built |
+| Needs the order of a list makes for steps that write none | 10,000 | `ImplicitNeeds` | Built |
 | Longest chain of `needs` | 100 | `NeedsDepth` | Built |
 | Description of a step | 200 characters | `DescriptionRunes` | Built |
 | Variables of a step, defaults included; their bytes | 100; 64 KiB | `EnvVars`, `EnvBytes` | Built |

@@ -2,7 +2,11 @@ package definition
 
 import (
 	"bytes"
+	"strconv"
+	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func listFile(steps string) string { return "pipeline: p\nsteps:\n" + steps }
@@ -112,5 +116,72 @@ func TestACloneSharesNothingWithTheStep(t *testing.T) {
 		if got := text(s); got != before {
 			t.Errorf("changing the clone of %s changed the step:\n%s\n%s", s.Name, before, got)
 		}
+	}
+}
+
+// blockOf writes a parallel block of n steps named after prefix, each with the keys of body.
+func blockOf(prefix string, n int, body string) string {
+	var b strings.Builder
+	b.WriteString("  - parallel:\n")
+	for i := range n {
+		b.WriteString("      - { name: " + prefix + strconv.Itoa(i) + ", " + body + " }\n")
+	}
+	return b.String()
+}
+
+// walk reads the list of steps of src as Parse does, and gives the parser, the steps it read and the needs it
+// wrote for them: the work done, which a result does not show.
+func walk(t *testing.T, src string) (p *parser, reads, needs int) {
+	t.Helper()
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
+		t.Fatal(err)
+	}
+	p = newParser(Options{File: DefaultPath})
+	list := doc.Content[0].Content[3]
+	read := p.parseStepList(list, defaultsRead{})
+	for _, r := range read {
+		needs += len(r.needs)
+	}
+	return p, len(read), needs
+}
+
+const okKeys = "image: " + okImage + ", run: x"
+
+func TestOneOversizedBlockIsReadNoFurtherThanTheStepLimit(t *testing.T) {
+	// the step after the limit is broken: it is never looked at
+	src := listFile(blockOf("a", 3000, okKeys) + "  - name: late\n    colour: blue\n")
+	p, reads, _ := walk(t, src)
+	if reads != 500 || len(p.problems) != 1 || p.problems[0].Limit != "steps" || p.droppedErrors != 0 {
+		t.Fatalf("read %d steps and %d more problems: %v", reads, p.droppedErrors, p.problems)
+	}
+}
+
+func TestTwoLargeBlocksMakeNoMoreNeedsThanTheLimit(t *testing.T) {
+	// 300 and 190 steps are under the step limit and would make 57,000 needs
+	src := listFile(blockOf("a", 300, okKeys) + blockOf("b", 190, okKeys))
+	p, reads, needs := walk(t, src)
+	if needs > 10_000 || reads > 300+10_000/300 {
+		t.Fatalf("read %d steps with %d needs", reads, needs)
+	}
+	if len(p.problems) != 1 || p.problems[0].Limit != "implicit_needs" {
+		t.Fatalf("got %v", p.problems)
+	}
+}
+
+func TestStepsThatAreNamedButNotReadMakeNoProblemForEachLaterNeed(t *testing.T) {
+	// 240 steps of a kind there is not, then 240 good steps and one after them
+	src := listFile(blockOf("a", 240, "kind: nothing") + blockOf("b", 240, okKeys) + lstep("last", ""))
+	r := parseText(src)
+	found := len(r.Problems)
+	for _, pr := range r.Problems {
+		if pr.Code == CodeNeedsUnknown {
+			t.Fatalf("a need of a step that was not read is reported: %s", pr.Message)
+		}
+	}
+	p, _, needs := walk(t, src)
+	p.checkNeeds(nil)
+	if found == 0 || needs != 240 || len(p.problems)+p.droppedErrors != 240 {
+		t.Fatalf("%d needs, %d problems and %d dropped", needs, len(p.problems), p.droppedErrors)
 	}
 }

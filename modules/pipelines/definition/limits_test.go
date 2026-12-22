@@ -3,6 +3,7 @@ package definition
 import (
 	"bytes"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,13 @@ func limitCasesOfCount() []limitCase {
 				lines = append(lines, fmt.Sprintf("s%d", i))
 			}
 			return steps(lines...)
+		}},
+		{name: "implicit_needs", limits: Limits{ImplicitNeeds: 3}, limit: 3, field: "implicit_needs", path: "steps", build: func(n int) string {
+			block := "  - parallel:\n"
+			for i := range n {
+				block += "      - name: b" + strconv.Itoa(i) + "\n        image: " + okImage + "\n        run: x\n"
+			}
+			return listFile(lstep("first", "") + block)
 		}},
 		{name: "env_vars counts the defaults", limits: Limits{EnvVars: 4}, limit: 4, field: "env_vars", path: "steps.s.env", build: func(n int) string {
 			return "pipeline: p\ndefaults:\n  env:\n    A: 1\n    B: 1\nsteps:\n  s:\n    image: " + okImage + "\n    run: x\n    env:\n" + strings.ReplaceAll(envOf(n-2), "  V", "      V")

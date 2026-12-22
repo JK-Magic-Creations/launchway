@@ -689,6 +689,7 @@ Source: `DefaultLimits` in `modules/pipelines/definition/limits.go`. Each is a f
 | `yaml_depth` | `YAMLDepth` | 32 |
 | `yaml_nodes` | `YAMLNodes` | 20,000 |
 | `steps` | `Steps` | 500 |
+| `implicit_needs` | `ImplicitNeeds` | 10,000 |
 | `needs_depth` | `NeedsDepth` | 100 |
 | `description_runes` | `DescriptionRunes` | 200 |
 | `env_vars` | `EnvVars` | 100 |
