@@ -43,6 +43,9 @@ type Config struct {
 	// VirtualHosted makes requests to bucket.host instead of host/bucket.
 	VirtualHosted bool
 	Credentials   Credentials
+	// Source, when set, gives the credentials to sign with in place of Credentials: those of the machine's or the pod's role, which
+	// end and are asked for again (kernel/awsauth).
+	Source func(context.Context) (Credentials, error)
 	// Client makes the requests; it carries the timeout and the rules about where a request may go.
 	Client *httpclient.Client
 	// Clock is the time of the signatures.
@@ -69,7 +72,8 @@ type Store struct {
 	host      string // the endpoint's host[:port]
 	bucket    string
 	prefix    string // "" or ending in exactly one '/'
-	signer    sigv4.Signer
+	region    string
+	source    func(context.Context) (Credentials, error)
 	pathStyle bool
 }
 
@@ -93,8 +97,13 @@ func New(cfg Config) (*Store, error) {
 		}
 		prefix += "/"
 	}
-	if cfg.Credentials.AccessKeyID == "" || cfg.Credentials.SecretAccessKey == "" {
-		return nil, errors.New("the S3 store needs an access key ID and a secret access key")
+	source := cfg.Source
+	if source == nil {
+		if cfg.Credentials.AccessKeyID == "" || cfg.Credentials.SecretAccessKey == "" {
+			return nil, errors.New("the S3 store needs an access key ID and a secret access key")
+		}
+		fixed := cfg.Credentials
+		source = func(context.Context) (Credentials, error) { return fixed, nil }
 	}
 	if cfg.Client == nil || cfg.Clock == nil {
 		return nil, errors.New("the S3 store needs an HTTP client and a clock")
@@ -102,8 +111,7 @@ func New(cfg Config) (*Store, error) {
 	return &Store{
 		client: cfg.Client, clock: cfg.Clock, scheme: u.Scheme, host: u.Host, bucket: cfg.Bucket, prefix: prefix,
 		pathStyle: !cfg.VirtualHosted,
-		signer: sigv4.Signer{Creds: sigv4.Credentials{AccessKeyID: cfg.Credentials.AccessKeyID,
-			SecretAccessKey: cfg.Credentials.SecretAccessKey, SessionToken: cfg.Credentials.SessionToken}, Region: region, Service: "s3"},
+		region:    region, source: source,
 	}, nil
 }
 
@@ -159,6 +167,16 @@ func checkBucketName(b string) error {
 		return errors.New("not a valid S3 bucket name (3 to 63 lower-case letters, digits, '.' and '-', starting and ending with a letter or digit)")
 	}
 	return nil
+}
+
+// signer signs with the current credentials.
+func (s *Store) signer(ctx context.Context) (sigv4.Signer, error) {
+	c, err := s.source(ctx)
+	if err != nil {
+		return sigv4.Signer{}, fmt.Errorf("the object store's credentials: %w: %w", store.ErrTemporary, err)
+	}
+	return sigv4.Signer{Creds: sigv4.Credentials{AccessKeyID: c.AccessKeyID, SecretAccessKey: c.SecretAccessKey, SessionToken: c.SessionToken},
+		Region: s.region, Service: "s3"}, nil
 }
 
 // Kind returns "s3".

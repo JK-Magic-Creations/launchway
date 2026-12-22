@@ -131,7 +131,11 @@ imagePullSecrets:
 - {{ printf "-blob-s3-endpoint=%s" $v.blobs.s3.endpoint | quote }}
 - {{ printf "-blob-s3-bucket=%s" $v.blobs.s3.bucket | quote }}
 - {{ printf "-blob-s3-region=%s" $v.blobs.s3.region | quote }}
+{{- if $v.blobs.s3.useRole }}
+- "-blob-s3-role"
+{{- else }}
 - "-blob-s3-credentials-file=/run/keys/blob-credentials"
+{{- end }}
 {{- with $v.blobs.s3.prefix }}
 - {{ printf "-blob-s3-prefix=%s" . | quote }}
 {{- end }}
@@ -274,7 +278,7 @@ initContainers:
       {{- if and $git $v.git.ssh.enabled }}
       - /run/secrets/launchway/ssh-host-key
       {{- end }}
-      {{- if eq $v.blobs.type "s3" }}
+      {{- if and (eq $v.blobs.type "s3") (not $v.blobs.s3.useRole) }}
       - /run/secrets/launchway/blob-credentials
       {{- end }}
       - /run/keys/
@@ -369,7 +373,7 @@ volumes:
         {{- if and $git $v.git.ssh.enabled }}
         {{- include "launchway.secretSource" (dict "ref" $v.git.ssh.hostKey.secret "path" "ssh-host-key") | nindent 8 }}
         {{- end }}
-        {{- if eq $v.blobs.type "s3" }}
+        {{- if and (eq $v.blobs.type "s3") (not $v.blobs.s3.useRole) }}
         {{- include "launchway.secretSource" (dict "ref" $v.secrets.blobCredentials "path" "blob-credentials") | nindent 8 }}
         {{- end }}
   - name: keys

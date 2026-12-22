@@ -1,11 +1,13 @@
 package s3
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/sigv4"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
@@ -53,9 +55,19 @@ func (s *Store) Presign(req store.PresignRequest) (store.Presigned, error) {
 		headers["Content-Length"] = strconv.FormatInt(req.Size, 10)
 		headers["X-Amz-Content-Sha256"] = req.SHA256
 	}
-	s.signer.Presign(hr, payload, req.At, req.Expires)
+	// Signing takes no context: the credentials are held in memory and, when they are not, asked for within signWait.
+	ctx, cancel := context.WithTimeout(context.Background(), signWait)
+	defer cancel()
+	signer, err := s.signer(ctx)
+	if err != nil {
+		return store.Presigned{}, err
+	}
+	signer.Presign(hr, payload, req.At, req.Expires)
 	return store.Presigned{Method: method, URL: hr.URL.String(), Headers: headers, ExpiresAt: req.At.Add(req.Expires)}, nil
 }
+
+// signWait bounds the wait for credentials when a URL is signed.
+const signWait = 10 * time.Second
 
 // presignShape is the method and the query string of an operation: the closed set a signed URL can allow.
 func presignShape(req store.PresignRequest) (method, query string, err error) {

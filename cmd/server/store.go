@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store/filesystem"
@@ -36,7 +39,13 @@ func openStore(a storeArgs, clk clock.Clock) (store.Store, error) {
 	if a.dir != "" {
 		return filesystem.New(a.dir)
 	}
-	creds, err := readCredentials(a.credentialsFile)
+	cfg := s3.Config{Endpoint: a.endpoint, Region: a.s3Region, Bucket: a.bucket, Prefix: a.prefix, Clock: clk}
+	var err error
+	if a.role {
+		cfg.Source, err = roleSource(a, clk)
+	} else {
+		cfg.Credentials, err = readCredentials(a.credentialsFile)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +57,24 @@ func openStore(a storeArgs, clk clock.Clock) (store.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s3.New(s3.Config{Endpoint: a.endpoint, Region: a.s3Region, Bucket: a.bucket, Prefix: a.prefix, Credentials: creds, Client: client, Clock: clk})
+	cfg.Client = client
+	return s3.New(cfg)
+}
+
+// roleSource signs with the AWS role the server runs as, which the variables AWS sets for a pod, or the machine, describe.
+func roleSource(a storeArgs, clk clock.Clock) (func(context.Context) (s3.Credentials, error), error) {
+	env := awsauth.Env(os.Getenv, clk)
+	if env.Region == "" {
+		env.Region = a.s3Region
+	}
+	identity, err := awsauth.New(env)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) (s3.Credentials, error) {
+		c, err := identity.Credentials(ctx)
+		return s3.Credentials{AccessKeyID: c.AccessKeyID, SecretAccessKey: c.SecretAccessKey, SessionToken: c.SessionToken}, err
+	}, nil
 }
 
 // readCredentials reads the object store's access key from its file; the values go nowhere but the signer.

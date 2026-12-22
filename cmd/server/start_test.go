@@ -11,14 +11,18 @@ import (
 	"io/fs"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -134,6 +138,31 @@ func TestTheServerRefusesABlobStoreThatFailsItsSelfCheck(t *testing.T) {
 	}
 	if err = serve(t.Context(), t.Context(), slog.New(slog.DiscardHandler), a, wiring{}, io.Discard); !errors.Is(err, errStore) {
 		t.Errorf("a store that does not answer: %v", err)
+	}
+}
+
+// With -blob-s3-role the server signs with the role its environment describes, here a pod's credentials endpoint, and reads no key file.
+func TestTheServerSignsForTheStoreWithItsRole(t *testing.T) {
+	s := newSetup(t)
+	var asked atomic.Int32
+	role := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		ends := time.Now().Add(time.Hour).Format(time.RFC3339)
+		if _, err := fmt.Fprintf(w, `{"AccessKeyId":"test-id","SecretAccessKey":"xxxxxxxx","Token":"t","Expiration":%q}`, ends); err != nil {
+			t.Error(err)
+		}
+	}))
+	t.Cleanup(role.Close)
+	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
+	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", role.URL)
+	args := append(s.without("-blob-dir"), "-blob-s3-endpoint", "http://127.0.0.1:1", "-blob-s3-bucket", "launchway-test", "-blob-s3-region", "test-1",
+		"-blob-s3-role", "-blob-s3-allow-networks", "127.0.0.0/8", "-check")
+	a, err := configure(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = serve(t.Context(), t.Context(), slog.New(slog.DiscardHandler), a, wiring{}, io.Discard); !errors.Is(err, errStore) || asked.Load() == 0 {
+		t.Errorf("a store that does not answer: %v, the role asked %d times", err, asked.Load())
 	}
 }
 

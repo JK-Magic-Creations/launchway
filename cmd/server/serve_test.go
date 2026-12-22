@@ -317,6 +317,7 @@ func TestTheProgramRefusesAConfigurationThatLacksWhatItNeeds(t *testing.T) {
 		"no web headers":                    {s.without("-web-headers-file"), errNoWeb},
 		"no blob store":                     {s.without("-blob-dir"), errNoStore},
 		"two blob stores":                   {append(s.args, "-blob-s3-endpoint", "https://store.test", "-blob-s3-bucket", "b", "-blob-s3-credentials-file", "c"), errTwoStores},
+		"a key and a role":                  {append(s.without("-blob-dir"), "-blob-s3-endpoint", "https://store.test", "-blob-s3-bucket", "b", "-blob-s3-credentials-file", "c", "-blob-s3-role"), errNoStore},
 		"half an object store":              {append(s.without("-blob-dir"), "-blob-s3-endpoint", "https://store.test", "-blob-s3-bucket", "b"), errNoStore},
 		"a bad store network":               {append(s.args, "-blob-s3-allow-networks", "10.0.0.1"), nil},
 		"a negative limit of tool calls":    {append(s.args, "-mcp-calls", "-1"), errMCPLimits},

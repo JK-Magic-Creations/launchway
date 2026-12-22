@@ -173,11 +173,12 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-web-dir` | none, required | The directory of the built web application: `index.html`, an icon and `assets/`. It is read whole at start (at most 10,000 files and 64 MiB); a link, a hidden file or a missing `index.html` refuses the start. |
 | `-web-headers-file` | none, required | `web/security-headers.json`: the headers and caching rules the application is served with. A file that differs from what the server is built to send (a directive dropped or added, a source changed, a header or caching rule changed) refuses the start. |
 | `-blob-dir` | none | A directory that is the blob store. Exactly one of `-blob-dir` and the `-blob-s3` flags is required. |
-| `-blob-s3-endpoint` | none | The address of an S3-compatible object store. With `-blob-s3-bucket` and `-blob-s3-credentials-file`. |
+| `-blob-s3-endpoint` | none | The address of an S3-compatible object store. With `-blob-s3-bucket` and one of `-blob-s3-credentials-file` or `-blob-s3-role`. |
 | `-blob-s3-bucket` | none | The bucket. |
 | `-blob-s3-region` | empty | The signing region. |
 | `-blob-s3-prefix` | empty | A prefix put before every key in the bucket. |
 | `-blob-s3-credentials-file` | none | A file holding `{"access_key_id": ..., "secret_access_key": ..., "session_token": ...}` (the token is optional). |
+| `-blob-s3-role` | off | Sign with the AWS role the server runs as, and store no access key: in place of `-blob-s3-credentials-file` (chart: `blobs.s3.useRole`). See "AWS roles" below. |
 | `-blob-s3-allow-networks` | empty | Private networks, in CIDR form separated by commas, the object store may be reached in; others are refused. |
 | `-blob-region` | empty | The region of the blob store, for placement policies. |
 | `-trusted-proxies` | none | The networks (CIDR, separated by commas) of one proxy whose `X-Forwarded-For` is believed. Give the flag once for each proxy a request passes, the one that connects to the server first (see [Behind a public proxy](#behind-a-public-proxy)). |
@@ -214,6 +215,10 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 | `server git-restore -git-root DIR -git-bundle-dir DIR [-git-binary P]` | Makes a Git disk from the bundles and manifest of another one, into a directory that holds no repository, and compares every ref with the manifest. The server must not be running on it. |
 | `server contract` | Prints the merged contract and exits. |
 | `server setup-code` and `server recovery-code` | Print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands). |
+
+### AWS roles
+
+With `-blob-s3-role` the server asks AWS for short-lived credentials of its role and asks again before they end. It takes the first of these that the environment describes: a web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN`, which EKS sets for a service account with a role), a pod credentials endpoint (`AWS_CONTAINER_CREDENTIALS_FULL_URI`, EKS Pod Identity), or else the instance profile of the machine, through instance metadata version 2 only. A pod that reaches instance metadata through its node needs a response hop limit of 2 on the node. The role needs the S3 permissions on the bucket that an access key would.
 
 ## Behind a public proxy
 

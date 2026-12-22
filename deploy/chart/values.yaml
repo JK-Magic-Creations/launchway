@@ -134,7 +134,7 @@ backup:
 blobs:
   # pvc: a volume. Needs ReadWriteMany for more than one server pod (and for the Git role, which is a pod of its own); with
   # ReadWriteOnce there is one server pod and the Deployment replaces it, never starts a second beside it.
-  # s3: an S3-compatible bucket over https, with the access key in secrets.blobCredentials.
+  # s3: an S3-compatible bucket over https, with the access key in secrets.blobCredentials, or on AWS with useRole and no key.
   type: pvc
   region: ""
   pvc:
@@ -144,6 +144,9 @@ blobs:
     storageClass: ""
     accessModes: [ReadWriteMany]
   s3:
+    # Sign with the AWS role of the pod (IAM roles for service accounts, or EKS Pod Identity) or of the node (instance profile),
+    # and store no access key. secrets.blobCredentials is then not used.
+    useRole: false
     endpoint: ""
     bucket: ""
     region: ""

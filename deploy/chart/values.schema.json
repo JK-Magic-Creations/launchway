@@ -242,6 +242,9 @@
         "s3": {
           "type": "object",
           "properties": {
+            "useRole": {
+              "type": "boolean"
+            },
             "endpoint": {
               "type": "string"
             },
