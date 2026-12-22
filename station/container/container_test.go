@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
@@ -531,6 +532,23 @@ func TestAnOutputThatIsNotWholeFailsTheStep(t *testing.T) {
 		f.locked(func() { kills = f.kills })
 		if err == nil || out.OOM || kills == 0 {
 			t.Errorf("%s: outcome %+v, error %v, %d kills", name, out, err, kills)
+		}
+	}
+}
+
+// The Station stops between the end of a container and the end of its output: the copy ends without an error then, and it may have left something
+// out. The step is not one that ended well with a whole log, whether the copy ended before that was looked at or not.
+func TestAStepWhoseOutputIsLeftBehindByAStopIsNotASuccess(t *testing.T) {
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	gone := spawn.Go(t.Context(), "a copy that ended", func(context.Context) error { return nil })
+	if err := gone.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 { // the wait for the copy sees either of the two first
+		out, err := container.Ended(stopped, executor(t, newFakeEngine(t)), gone, agent.Outcome{}, io.Discard)
+		if !errors.Is(err, agent.ErrBegun) || !errors.Is(err, context.Canceled) || errors.Is(err, agent.ErrOutput) {
+			t.Fatalf("%+v, %v: want the step begun and its end not known", out, err)
 		}
 	}
 }

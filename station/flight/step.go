@@ -64,6 +64,9 @@ func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, log
 	h.inner.Left = func(w agent.Work, why error) {
 		h.logger().Warn("something of a step that ended was not removed; it is removed when the Station starts again", "item", w.Item.String(), "error", why)
 	}
+	h.inner.Lost = func(w agent.Work, why error) {
+		h.logger().Warn("some of the output of a step is missing from its log", "item", w.Item.String(), "error", why)
+	}
 	return h
 }
 
