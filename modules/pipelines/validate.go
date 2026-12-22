@@ -164,7 +164,8 @@ func validCredential(ref keys.SecretRef) error {
 }
 
 // validBranch accepts the default branch of a pipeline that is made or given another one: a branch as git names one, and one a Flight can run at
-// (validRef), so that a name no Flight takes is refused here and not at every start. A pipeline that was saved with one before is not held to
+// (validRef), so that a name no Flight takes is refused here and not at every start. A name that reads as a full commit id is refused too: a Flight
+// takes it for the commit. A pipeline that was saved with one before is not held to
 // it: it opens, and every change but one of this field is taken (setDefaultBranch).
 func validBranch(s string) error {
 	switch {
@@ -174,6 +175,9 @@ func validBranch(s string) error {
 		return refuse(ErrInvalid, fmt.Sprintf("the default branch is at most %d characters", branchBound))
 	case strings.HasPrefix(s, "refs/"), s == "HEAD", !validRefName(s):
 		return refuse(ErrInvalid, "the default branch is a branch name without refs/heads/, as git accepts it")
+	}
+	if fullCommit(s) {
+		return refuse(ErrInvalid, fmt.Sprintf("the default branch %q reads as a full commit id: a Flight would run at that commit and not at the branch", s))
 	}
 	if c, held := oddInRef(s); held {
 		return refuse(ErrInvalid, fmt.Sprintf("the default branch %q holds %q: a Flight runs only at a ref of letters a to z, digits and . _ / @ + { } -, so none could start here", s, c))

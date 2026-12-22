@@ -2539,7 +2539,7 @@ export interface Schemas {
     /** The name, a slug of letters, digits, dot, dash and underscore, starting with a letter or digit. */
     readonly name: string;
     readonly credential?: Schemas["SecretReference"];
-    /** The default branch, without refs/heads/: main when not given. A Flight must be able to run at it, so it holds only letters a to z, digits and . _ / @ + { } -. */
+    /** The default branch, without refs/heads/: main when not given. A Flight must be able to run at it, so it holds only letters a to z, digits and . _ / @ + { } -, and does not read as a full commit id. */
     readonly default_branch?: string;
     /** The path of the definition file in the repository, relative to its root. .launchway/pipeline.yaml when not given. */
     readonly definition_path?: string;
