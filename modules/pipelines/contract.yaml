@@ -1761,7 +1761,7 @@ components:
           $ref: "#/components/schemas/PipelineSettings"
         pool_id:
           type: string
-          description: The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one.
+          description: The id of the pool of Stations that run the pipeline's Flights. Leave it out only when the Organization has exactly one pool, which is then used.
           minLength: 36
           maxLength: 36
         repository_id:

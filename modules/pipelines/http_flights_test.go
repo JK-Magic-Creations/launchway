@@ -143,6 +143,25 @@ func (s *flightServer) pipeline(t *testing.T, name string, pool uuid.UUID) {
 	}
 }
 
+// clearPool takes the pool away from a pipeline, the one way there is to have a pipeline that names none.
+func (s *flightServer) clearPool(t *testing.T, name string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, s.ts.URL+"/v1/organizations/acme/pipelines/"+name, strings.NewReader(`{"pool_id":""}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for header, value := range map[string]string{"Authorization": "Bearer owner", "Content-Type": "application/json", "If-Match": "*"} {
+		req.Header.Set(header, value)
+	}
+	res, err := s.ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = res.Body.Close(); err != nil || res.StatusCode != 200 {
+		t.Fatalf("clear the pool of %s: %d %v", name, res.StatusCode, err)
+	}
+}
+
 // A Flight is started over the wire with 201 and its location, and read back by that location, in the list of its pipeline and in the
 // list of its steps. The body says the Flight is queued, why it waits and in words, who started it and at which ref.
 func TestAFlightIsStartedAndReadOverTheWire(t *testing.T) {
@@ -190,7 +209,8 @@ func (s *flightServer) readBack(t *testing.T, started answer) {
 func TestAStartIsRefusedWithTheStatusOfItsReason(t *testing.T) {
 	s := newFlightServer(t)
 	s.pipeline(t, "payments", s.pool)
-	s.pipeline(t, "nopool", uuid.Nil)
+	s.pipeline(t, "nopool", s.pool)
+	s.clearPool(t, "nopool")
 	for _, c := range []struct {
 		token, path, body string
 		want              int

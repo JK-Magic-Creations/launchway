@@ -64,6 +64,19 @@ func PoolExists(ctx context.Context, u *work.Unit, pool uuid.UUID) (bool, error)
 	return err == nil, err
 }
 
+// OnlyPoolIn is the pool of Stations of the unit's Organization when it has exactly one. ok is false when it has none or several.
+func (x *Units) OnlyPoolIn(ctx context.Context, u *work.Unit) (pool uuid.UUID, ok bool, err error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	rows, err := stationdb.New(k.Tx).ListPools(ctx, stationdb.ListPoolsParams{OrgID: k.Scope.Organization().ID(), After: uuid.Nil, RowLimit: 2})
+	if err != nil || len(rows) != 1 {
+		return uuid.Nil, false, err
+	}
+	return rows[0].ID, true, nil
+}
+
 // Held is an item a Station holds under a fence, as a module reads it.
 type Held struct {
 	Kind         string

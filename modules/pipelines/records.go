@@ -148,6 +148,7 @@ type Records struct {
 	settings *module.Settings
 	lookups  finder
 	authz    authorizer
+	pools    poolFinder
 	// blobs and queue are the way to the bytes of the steps and the queue of the module's jobs, which the removal of a pipeline needs; nil
 	// where a server gives no bytes. releaseBatch is how many objects one step of a removal lets go of (zero: the module's bound).
 	blobs        byteStore
@@ -280,6 +281,32 @@ func fromRow(r pipelinesdb.PipelinesPipeline) Pipeline {
 	}
 }
 
+// poolFinder answers the Organization's only pool of Stations, when it has exactly one (stations.Units).
+type poolFinder interface {
+	OnlyPoolIn(ctx context.Context, u *work.Unit) (uuid.UUID, bool, error)
+}
+
+// WithPools gives the records the way to choose the pool of a pipeline made with none. Without it a pipeline may be made with no pool.
+func (r *Records) WithPools(p poolFinder) *Records {
+	r.pools = p
+	return r
+}
+
+// choosePool is the pool a new pipeline runs on: the one named, or the Organization's only one.
+func (r *Records) choosePool(ctx context.Context, u *work.Unit, named uuid.UUID) (uuid.UUID, error) {
+	if named != uuid.Nil || r.pools == nil {
+		return named, nil
+	}
+	pool, only, err := r.pools.OnlyPoolIn(ctx, u)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if !only {
+		return uuid.Nil, refuse(ErrInvalid, "name pool_id, the pool of Stations that runs the pipeline: it is chosen for you only when the Organization has exactly one pool")
+	}
+	return pool, nil
+}
+
 // Create makes a pipeline of the unit's Organization and records it. The Organization's creations run one at a time, so the quota
 // is never passed by two at once.
 func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pipeline, error) {
@@ -294,6 +321,9 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 		return Pipeline{}, err
 	}
 	if err = r.checkNew(ctx, u, in); err != nil {
+		return Pipeline{}, err
+	}
+	if in.PoolID, err = r.choosePool(ctx, u, in.PoolID); err != nil {
 		return Pipeline{}, err
 	}
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
