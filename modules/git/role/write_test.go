@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
@@ -71,6 +72,17 @@ func (hs *history) save(w gitview.Write) gitview.Prepared {
 	return p
 }
 
+// saysOf is the sentence of a refused commit.
+func saysOf(err error) string {
+	if c := (*gitview.Conflict)(nil); errors.As(err, &c) {
+		return c.Detail
+	}
+	if r := (*gitview.Refusal)(nil); errors.As(err, &r) {
+		return r.Detail
+	}
+	return ""
+}
+
 // refuses says a write is refused with the words, as err, and that the branch and the staging directory are as they were.
 func (hs *history) refuses(what string, w gitview.Write, as error, words string) {
 	hs.t.Helper()
@@ -84,7 +96,7 @@ func (hs *history) refusal(what string, w gitview.Write, as error, words string)
 	hs.t.Helper()
 	before := hs.bare("for-each-ref")
 	_, err := hs.h.srv.PrepareWrite(hs.t.Context(), hs.caller, w)
-	if !errors.Is(err, as) || !strings.Contains(err.Error(), words) {
+	if !errors.Is(err, as) || !strings.Contains(saysOf(err), words) {
 		hs.t.Errorf("%s: %v, want %v with %q", what, err, as, words)
 	}
 	if after := hs.bare("for-each-ref"); after != before {
@@ -200,6 +212,33 @@ func TestACommitThatNoBranchHoldsAnyMoreIsAConflict(t *testing.T) {
 	hs.git("reset", "--quiet", "--hard", second)
 	hs.push()
 	hs.refuses("the base is gone", written(lost, add("q.txt", "q\n")), gitview.ErrConflict, "in no branch")
+}
+
+// Two people who send the same change at once make two commits, each in its own name: the branch takes one, the other person is told what changed
+// and is never answered with the first one's commit as their own.
+func TestTheSameChangeOfTwoPeopleIsNotOneCommit(t *testing.T) {
+	hs := newHistory(t)
+	_, _, third := hs.standard()
+	mine := written(third, update("src/a.go", "same\n"))
+	theirs := mine
+	theirs.By = gitview.Person{Name: mine.By.Name, Address: "someone-else@users.noreply.example.invalid"}
+	first, second := hs.prepare(mine), hs.prepare(theirs)
+	if first.Commit == second.Commit {
+		t.Fatal("two people made one commit")
+	}
+	if _, err := hs.h.srv.PublishWrite(t.Context(), hs.caller, first); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hs.h.srv.PublishWrite(t.Context(), hs.caller, second); !errors.Is(err, gitview.ErrConflict) {
+		t.Errorf("the second person's commit: %v", err)
+	}
+	if held, err := hs.h.srv.Holds(t.Context(), hs.caller, "main", second.Commit); err != nil || held {
+		t.Errorf("the branch holds the second person's commit: %v %v", held, err)
+	}
+	hs.refuses("the second person again", theirs, gitview.ErrConflict, "src/a.go")
+	if again := hs.prepare(mine); !again.Repeated || again.Commit != first.Commit {
+		t.Errorf("the first person again: %+v", again)
+	}
 }
 
 func TestANewBranchStartsAtTheCommitThatWasReadSoItIsNeverAConflict(t *testing.T) {
@@ -345,12 +384,12 @@ func TestACommitOfFilesPassesTheGateAndTheObjectChecksOfAPush(t *testing.T) {
 	})
 	_, _, third := hs.standard()
 	p := hs.prepare(written(third, add(".gitmodules", "[submodule \"a\"]\n\tpath = a\n\turl = --upload-pack=evil\n")))
-	if _, err := hs.h.srv.PublishWrite(t.Context(), hs.caller, p); !errors.Is(err, gitview.ErrInvalid) || !strings.Contains(err.Error(), "refused") {
+	if _, err := hs.h.srv.PublishWrite(t.Context(), hs.caller, p); !errors.Is(err, gitview.ErrInvalid) || !strings.Contains(saysOf(err), "refused") {
 		t.Errorf("a commit with an object Git's check refuses: %v", err)
 	}
 	refuse = true
 	p = hs.prepare(written(third, add("ok.txt", "ok\n")))
-	if _, err := hs.h.srv.PublishWrite(t.Context(), hs.caller, p); err == nil || !strings.Contains(err.Error(), "the gate says no to refs/heads/main") {
+	if _, err := hs.h.srv.PublishWrite(t.Context(), hs.caller, p); err == nil || !strings.Contains(saysOf(err), "the gate says no to refs/heads/main") {
 		t.Errorf("the gate's refusal: %v", err)
 	}
 	if got := hs.bare("rev-parse", "main"); got != third || asked != 2 {
@@ -395,6 +434,10 @@ func TestCommitsPastTheBoundAreToldAtOnceToTryAgain(t *testing.T) {
 	hs := newHistory(t, func(c *Config) { c.Limits.Browse.QueueWait = time.Minute })
 	_, _, third := hs.standard()
 	others := make([]gitview.Caller, writesAtOnce)
+	// Each holds a connection of the database while Git works, so all together are fewer than half of the connections a server has.
+	if len(others)*2 >= data.DefaultMaxConns {
+		t.Errorf("%d commits at once of %d connections", len(others), data.DefaultMaxConns)
+	}
 	for i := range others {
 		others[i] = gitview.Caller{Key: uuid.NewString(), Organization: uuid.New(), Repository: uuid.New()}
 		hs.h.repository(others[i].Organization, others[i].Repository, "main", policy{})
