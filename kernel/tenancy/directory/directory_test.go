@@ -3,13 +3,16 @@ package directory_test
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/fixture/fixturedb"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 )
@@ -151,4 +154,130 @@ func TestAnOrganizationsTransactionServesItWhileActiveOrSuspendedAndNoLonger(t *
 
 func checkOne(ctx context.Context, door *directory.Door, org uuid.UUID) error {
 	return door.Org(ctx, org, true, func(context.Context, data.DBTX, tenancy.Scope) error { return nil })
+}
+
+// deadlock has two transactions of the door rename two widgets in opposite orders, each holding its first when it asks for the other's, so
+// that the database ends one of them. It returns how many times the two ran, and what each came to.
+func deadlock(t *testing.T, how ...directory.OrgOption) (runs int64, first, second error) {
+	t.Helper()
+	cell := wall.NewCell(t, fixture.Source())
+	door := directory.New(cell)
+	org := wall.NewOrganization(t, cell, "door-org").Organization().ID()
+	widgets := [2]uuid.UUID{uuid.New(), uuid.New()}
+	if err := door.Org(t.Context(), org, false, func(ctx context.Context, tx data.DBTX, _ tenancy.Scope) error {
+		for i, name := range []string{"left", "right"} {
+			if _, err := fixturedb.New(tx).CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: org, ID: widgets[i], Name: name}); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var count atomic.Int64
+	holds := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	rename := func(me int) func(context.Context) error {
+		return func(ctx context.Context) error {
+			mine := 0
+			return door.Org(ctx, org, false, func(ctx context.Context, tx data.DBTX, _ tenancy.Scope) error {
+				count.Add(1)
+				mine++
+				for i, w := range []int{me, 1 - me} {
+					was, err := fixturedb.New(tx).GetWidget(ctx, fixturedb.GetWidgetParams{OrgID: org, ID: widgets[w]})
+					if err != nil {
+						return err
+					}
+					if _, err = fixturedb.New(tx).RenameWidget(ctx, fixturedb.RenameWidgetParams{OrgID: org, ID: widgets[w], Name: was.Name + "+"}); err != nil {
+						return err
+					}
+					if i == 0 && mine == 1 {
+						close(holds[me])
+						select {
+						case <-holds[1-me]:
+						case <-ctx.Done():
+							return ctx.Err()
+						}
+					}
+				}
+				return nil
+			}, how...)
+		}
+	}
+	one, two := spawn.Go(t.Context(), "left first", rename(0)), spawn.Go(t.Context(), "right first", rename(1))
+	first, second = one.Wait(t.Context()), two.Wait(t.Context())
+	return count.Load(), first, second
+}
+
+// A transaction the database ended for a deadlock is run again only for a caller that said it is safe to; any other is told, and what it did
+// is undone.
+func TestADeadlockIsRunAgainOnlyWhenTheCallerSaidItIsSafe(t *testing.T) {
+	runs, first, second := deadlock(t)
+	if runs != 2 || (first == nil) == (second == nil) || !errors.Is(errors.Join(first, second), data.ErrConflict) {
+		t.Errorf("nothing was said: %d runs, %v and %v; want one of the two refused as a conflict", runs, first, second)
+	}
+	if runs, first, second = deadlock(t, directory.RunAgain(1)); runs != 3 || first != nil || second != nil {
+		t.Errorf("it is safe to run again: %d runs, %v and %v; want three runs and both done", runs, first, second)
+	}
+}
+
+// An error that another run would not mend is the caller's at once, however often it may be run.
+func TestAnErrorOfTheFunctionIsNotRunAgainAndUndoesWhatItDid(t *testing.T) {
+	cell := wall.NewCell(t, fixture.Source())
+	door := directory.New(cell)
+	org := wall.NewOrganization(t, cell, "door-org").Organization().ID()
+	id, no, runs := uuid.New(), errors.New("no"), 0
+	err := door.Org(t.Context(), org, false, func(ctx context.Context, tx data.DBTX, _ tenancy.Scope) error {
+		runs++
+		if _, err := fixturedb.New(tx).CreateWidget(ctx, fixturedb.CreateWidgetParams{OrgID: org, ID: id, Name: "w"}); err != nil {
+			return err
+		}
+		return no
+	}, directory.RunAgain(3))
+	if !errors.Is(err, no) || runs != 1 {
+		t.Errorf("%d runs, %v", runs, err)
+	}
+	if err = door.Org(t.Context(), org, true, func(ctx context.Context, tx data.DBTX, _ tenancy.Scope) error {
+		_, gerr := fixturedb.New(tx).GetWidget(ctx, fixturedb.GetWidgetParams{OrgID: org, ID: id})
+		return gerr
+	}); !tenancy.IsNoRows(err) {
+		t.Errorf("what it wrote before it failed: %v", err)
+	}
+}
+
+// The trail is read a page at a time, oldest first, each page after the last entry of the one before; a page holds at least one.
+func TestTheTrailIsReadInPagesOldestFirst(t *testing.T) {
+	door := directory.New(wall.NewCell(t))
+	ctx := t.Context()
+	kinds := []string{"access.test.one", "access.test.two", "access.test.three"}
+	for _, k := range kinds {
+		if err := door.Write(ctx, func(context.Context, data.DBTX) ([]directory.Entry, error) {
+			return []directory.Entry{{Kind: k, Facts: map[string]any{"count": int64(1)}}}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, size := range []int32{-1, 0, 1, 2, 100} {
+		var got []string
+		after, pages := uuid.Nil, 0
+		for {
+			page, err := door.Trail(ctx, after, size)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page) == 0 {
+				break
+			}
+			if len(page) > max(int(size), 1) {
+				t.Fatalf("a page of %d holds %d", size, len(page))
+			}
+			for _, e := range page {
+				got = append(got, e.Kind)
+			}
+			after = page[len(page)-1].ID
+			pages++
+		}
+		if want := (len(kinds) + max(int(size), 1) - 1) / max(int(size), 1); pages != want || len(got) != 3 || got[0] != kinds[0] || got[1] != kinds[1] || got[2] != kinds[2] {
+			t.Errorf("pages of %d: %v in %d pages, want %d", size, got, pages, want)
+		}
+	}
 }
