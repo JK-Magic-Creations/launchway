@@ -137,7 +137,7 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	s.Image = imageAt(s.Image, digest)
 	h.setRunning(w.Item, &s)
 	defer h.setRunning(w.Item, nil)
-	if err := writeHead(logf, s); err != nil {
+	if err = writeHead(logf, s); err != nil {
 		return Result{}, err
 	}
 	// Each stream goes to the log through a masking writer of its own, over the one matcher: a secret the step prints whole on a stream is
