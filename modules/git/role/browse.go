@@ -134,11 +134,17 @@ func (r reader) run(ctx context.Context, stdin string, args ...string) ([]byte, 
 
 // runCut is run that keeps the first max bytes the command writes and says whether there were more.
 func (r reader) runCut(ctx context.Context, maxBytes int64, stdin string, args ...string) (out []byte, cut bool, err error) {
+	return r.execute(ctx, maxBytes, stdin, gitCommand{args: args})
+}
+
+// execute is runCut for a command that says more than its arguments; the repository is the reader's.
+func (r reader) execute(ctx context.Context, maxBytes int64, stdin string, cmd gitCommand) (out []byte, cut bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, r.lim.Timeout)
 	defer cancel()
 	var stdout, stderr bytes.Buffer
 	w := &capWriter{buf: &stdout, max: maxBytes}
-	cmd := gitCommand{repo: r.path, gitDir: r.path, args: append([]string{"--literal-pathspecs"}, args...)}
+	name := cmd.args[0]
+	cmd.repo, cmd.gitDir, cmd.args = r.path, r.path, append([]string{"--literal-pathspecs"}, cmd.args...)
 	var in *strings.Reader
 	if stdin != "" {
 		in = strings.NewReader(stdin)
@@ -154,7 +160,7 @@ func (r reader) runCut(ctx context.Context, maxBytes int64, stdin string, args .
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return nil, false, fmt.Errorf("%w: %w: the read took longer than %s", gitview.ErrTooSlow, gitview.ErrTooLarge, r.lim.Timeout)
 	case err != nil:
-		return stdout.Bytes(), false, &gitFailure{Args: args[0], Stderr: strings.TrimSpace(stderr.String()), Cause: err}
+		return stdout.Bytes(), false, &gitFailure{Args: name, Stderr: strings.TrimSpace(stderr.String()), Cause: err}
 	}
 	return stdout.Bytes(), false, nil
 }
