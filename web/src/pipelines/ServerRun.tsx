@@ -354,14 +354,14 @@ function Body({
   source,
   slug,
   pipeline,
-  first,
+  run,
 }: {
   readonly source: PipelineSource;
   readonly slug: string;
   readonly pipeline: string;
-  readonly first: Held;
+  readonly run: ReturnType<typeof useRun>;
 }) {
-  const { held, trouble } = useRun(source, first);
+  const { held, trouble } = run;
   const [chosen, setChosen] = useState<string | null>(null);
   const { flight } = held;
   const { latest, rows, results, definition } = useRows(held.steps, pipeline);
@@ -433,17 +433,12 @@ function Loaded({
     [source, number, hint],
   );
   const read = useRead(load);
+  if (read.state === "done") {
+    return <Followed key={read.value.flight.id} source={source} slug={slug} name={name} first={read.value} />;
+  }
   const title = read.state === "failed" && read.error.kind === "not_found" ? "Run not found" : `Run ${number}`;
-  const pipelineHere = { label: name, to: pipelineAddress(name) };
   return (
-    <Page
-      crumbs={[{ label: "Pipelines", to: pipelinesAddress }, pipelineHere]}
-      here={title}
-      title={title}
-      {...(read.state === "done"
-        ? { lead: `${flightWords[read.value.flight.status]}. ${startedBy(read.value.flight)}.` }
-        : {})}
-    >
+    <Page crumbs={crumbsOf(name)} here={title} title={title}>
       {read.state === "loading" ? <Loading what="the run" /> : null}
       {read.state === "failed" ? (
         <Refused
@@ -457,9 +452,40 @@ function Loaded({
           }
         />
       ) : null}
-      {read.state === "done" ? (
-        <Body key={read.value.flight.id} source={source} slug={slug} pipeline={name} first={read.value} />
-      ) : null}
+    </Page>
+  );
+}
+
+function crumbsOf(pipeline: string) {
+  return [
+    { label: "Pipelines", to: pipelinesAddress },
+    { label: pipeline, to: pipelineAddress(pipeline) },
+  ];
+}
+
+/** Followed is a run that was read, followed while it is open: the line under its title says how it stands now, as the rest of the
+ * page does. */
+function Followed({
+  source,
+  slug,
+  name,
+  first,
+}: {
+  readonly source: PipelineSource;
+  readonly slug: string;
+  readonly name: string;
+  readonly first: Held;
+}) {
+  const run = useRun(source, first);
+  const { flight } = run.held;
+  return (
+    <Page
+      crumbs={crumbsOf(name)}
+      here={`Run ${flight.number}`}
+      title={`Run ${flight.number}`}
+      lead={`${flightWords[flight.status]}. ${startedBy(flight)}.`}
+    >
+      <Body source={source} slug={slug} pipeline={name} run={run} />
     </Page>
   );
 }

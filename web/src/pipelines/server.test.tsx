@@ -1141,9 +1141,13 @@ describe("following a log while a step runs", () => {
       ...first("done\n", { complete: true }),
     });
     expect(await screen.findByText(/has not started, so it has no log yet/)).toBeTruthy();
+    expect(screen.getByText("Running. Started by a person.")).toBeTruthy();
     expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toBe("done");
     await pause(300);
     expect(requests(sent, `/flights/${fid}/steps?limit=200`)).toHaveLength(2);
+    // The line under the title stands with the rest of the page, not with the first read.
+    expect(screen.queryByText("Running. Started by a person.")).toBeNull();
+    expect(screen.getByText("Passed. Started by a person.")).toBeTruthy();
   });
 });
 

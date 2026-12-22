@@ -91,7 +91,7 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
     flight: async (id, signal) =>
       (await memberCall("pipelinesGetFlight", { path: { organization, flight: id } }, signal)).data,
     numbered: async (number, signal) =>
-      (await memberCall("pipelinesGetFlightByNumber", { path: { ...path, number } }, signal)).data,
+      (await memberCall("pipelinesGetFlightByNumber", { path: { ...path, number: String(number) } }, signal)).data,
     steps: async (flight, signal) => {
       const all: FlightStep[] = [];
       let cursor: string | undefined;
