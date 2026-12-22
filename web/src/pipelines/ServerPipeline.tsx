@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Failure } from "../access/Failure.tsx";
-import { ApiError } from "../api/http.ts";
+import { ApiError, settled } from "../api/http.ts";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { navigate } from "../kit/Link.tsx";
 import { useParam, useQuery } from "../app/router.ts";
@@ -27,6 +27,7 @@ import { RefPicker } from "../repositories/RefPicker.tsx";
 import { hasHidden } from "../repositories/code.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import { Picture } from "./Picture.tsx";
+import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
 import {
   type Flight,
   namePattern,
@@ -64,29 +65,75 @@ export function runRow(pipeline: string, f: Flight): ListRow {
   };
 }
 
+/** useNewest reads the newest runs again now and then while the page is open, so that a run a push started shows, and one that ran
+ * shows how it ended. The older runs read by "Show older runs" stay under them. */
+function useNewest(source: PipelineSource, read: readonly Flight[] | null, onGap: () => void) {
+  const [newest, setNewest] = useState<readonly Flight[] | null>(null);
+  const round = useCallback(
+    async (signal: AbortSignal): Promise<Next> => {
+      const { items } = await source.flights(undefined, runsPage, signal);
+      // So many runs since the last read that some are in neither: the list is read from the start again.
+      const top = read?.[0]?.number;
+      const oldest = items[items.length - 1];
+      if (top !== undefined && oldest !== undefined && oldest.number > top + 1) {
+        onGap();
+        return "stop";
+      }
+      setNewest(items);
+      return listEvery;
+    },
+    [source, read, onGap],
+  );
+  usePoller(round, read !== null, listEvery, keepShown);
+  if (read === null || newest === null) {
+    return read ?? [];
+  }
+  const oldest = newest[newest.length - 1];
+  return oldest === undefined ? newest : [...newest, ...read.filter((f) => f.number < oldest.number)];
+}
+
 function Runs({ source, name }: { readonly source: PipelineSource; readonly name: string }) {
+  const [round, setRound] = useState(0);
+  return <RunList key={round} source={source} name={name} onAgain={() => setRound(round + 1)} />;
+}
+
+function RunList({
+  source,
+  name,
+  onAgain,
+}: {
+  readonly source: PipelineSource;
+  readonly name: string;
+  readonly onAgain: () => void;
+}) {
   const list = useKeyset(
     useCallback(
       (cursor: string | undefined, signal: AbortSignal) => source.flights(cursor, runsPage, signal),
       [source],
     ),
   );
+  const runs = useNewest(source, list.state === "done" ? list.items : null, onAgain);
   return (
     <Card title="Recent runs">
       {list.state === "loading" ? <Loading what="the runs" /> : null}
       {list.state === "failed" ? (
-        <Refused error={list.error} what="The list of runs" permission="pipelines.read" />
+        <Refused
+          error={list.error}
+          what="The list of runs"
+          permission="pipelines.read"
+          action={<Button onClick={onAgain}>Try again</Button>}
+        />
       ) : null}
       {list.state === "done" ? (
         <>
-          {list.items.length === 0 ? (
+          {runs.length === 0 ? (
             <EmptyState title="No run yet">Start one, or push to the repository.</EmptyState>
           ) : (
-            <RowList label={`Runs of ${name}, newest first`} rows={list.items.map((f) => runRow(name, f))} />
+            <RowList label={`Runs of ${name}, newest first`} rows={runs.map((f) => runRow(name, f))} />
           )}
-          {hasHidden(...list.items.map((f) => f.ref)) ? <HiddenNote what="name" /> : null}
+          {hasHidden(...runs.map((f) => f.ref)) ? <HiddenNote what="name" /> : null}
           <ShowMore
-            shown={list.items.length}
+            shown={runs.length}
             more={list.more}
             reading={list.reading}
             failed={list.failed}
@@ -303,10 +350,23 @@ function Start({
   readonly action: ReturnType<typeof useAction>;
 }) {
   const { ref } = at;
+  // One key for each start intended, kept until the server says yes or no to it: a press again after no answer makes no second run.
+  const intent = useRef<{ readonly at: string | null; readonly key: string } | null>(null);
   const start = () =>
     action.run(async (signal) => {
-      const flight = await source.start(ref === pipeline.default_branch ? undefined : (ref ?? undefined), signal);
-      navigate(runAddress(pipeline.name, flight.number, flight.id));
+      const asked = intent.current?.at === ref ? intent.current : { at: ref, key: crypto.randomUUID() };
+      intent.current = asked;
+      try {
+        const chosen = ref === pipeline.default_branch ? undefined : (ref ?? undefined);
+        const flight = await source.start(chosen, asked.key, signal);
+        intent.current = null;
+        navigate(runAddress(pipeline.name, flight.number, flight.id));
+      } catch (err) {
+        if (settled(err)) {
+          intent.current = null;
+        }
+        throw err;
+      }
     });
   return (
     <>

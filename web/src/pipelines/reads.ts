@@ -66,7 +66,8 @@ export type PipelineSource = {
   ) => Promise<LogText>;
   /** The pipeline's file at a ref of its repository. */
   readonly file: (repository: string, ref: string, path: string, signal: AbortSignal) => Promise<Schemas["GitBlob"]>;
-  readonly start: (ref: string | undefined, signal: AbortSignal) => Promise<Flight>;
+  /** Starts a run. The key names the start intended: sent again, it makes no second run. */
+  readonly start: (ref: string | undefined, key: string, signal: AbortSignal) => Promise<Flight>;
 };
 
 /** The pages of steps read at most: a Flight of more attempts than this says so. */
@@ -127,11 +128,11 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
       ).data,
     file: async (repository, ref, file, signal) =>
       (await memberCall("gitGetBlob", { path: { organization, repository }, query: { ref, path: file } }, signal)).data,
-    start: async (ref, signal) =>
+    start: async (ref, key, signal) =>
       (
         await memberCall(
           "pipelinesStartFlight",
-          { path, headers: csrf, body: ref === undefined ? {} : { ref } },
+          { path, headers: { ...csrf, "Idempotency-Key": key }, body: ref === undefined ? {} : { ref } },
           signal,
         )
       ).data,
