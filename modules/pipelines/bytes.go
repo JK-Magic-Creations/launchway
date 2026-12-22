@@ -554,7 +554,7 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 		return api.File{}, noLogOr(err)
 	}
 	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
-		state, werr := waitGrown(ctx, rd, in.Offset, in.Wait)
+		state, werr := f.waitGrown(ctx, rd, in.Offset, in.Wait)
 		if werr != nil {
 			return nil, api.FileInfo{}, werr
 		}
@@ -578,13 +578,13 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 // when the wait ran out. The time of the request ends the wait too (a little before the request would end), and a request that ended (the
 // client went away) is its error. Nothing is held while it waits: the read was decided in a unit that has ended, and both forms of a log
 // read share this.
-func waitGrown(ctx context.Context, rd objectRead, offset int64, wait time.Duration) (blob.Growing, error) {
+func (f *Flights) waitGrown(ctx context.Context, rd objectRead, offset int64, wait time.Duration) (blob.Growing, error) {
 	state := rd.State()
 	if wait <= 0 || state.Final || state.Size > offset {
 		return state, nil
 	}
 	if limit, ok := ctx.Deadline(); ok {
-		wait = min(wait, time.Until(limit)-waitMargin)
+		wait = min(wait, f.clock.Until(limit)-waitMargin)
 		if wait <= 0 {
 			return state, nil
 		}
@@ -707,63 +707,86 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 		return nil, err
 	}
 	if id == uuid.Nil {
-		return func(ctx context.Context) (LogText, error) {
-			if err := holdEmpty(ctx, in); err != nil {
-				return LogText{}, err
-			}
-			return LogText{Attempt: int(a.Attempt), Untrusted: true, Source: UntrustedSource}, nil
-		}, nil
+		return emptyText(in, int(a.Attempt)), nil
 	}
 	rd, err := f.blobs.Read(ctx, u, id)
 	if err != nil {
 		return nil, noLogOr(err)
 	}
-	limit, tail := in.Length, in.Tail
-	if tail > 0 {
-		limit = tail
+	return func(ctx context.Context) (LogText, error) {
+		got, err := f.textPiece(ctx, rd, in)
+		if err != nil {
+			return LogText{}, err
+		}
+		got.Attempt, got.Untrusted, got.Source = int(a.Attempt), true, UntrustedSource
+		return got, nil
+	}, nil
+}
+
+// emptyText is the text of the log of a step that runs and has written nothing yet.
+func emptyText(in LogRead, attempt int) func(context.Context) (LogText, error) {
+	return func(ctx context.Context) (LogText, error) {
+		if err := holdEmpty(ctx, in); err != nil {
+			return LogText{}, err
+		}
+		return LogText{Attempt: attempt, Untrusted: true, Source: UntrustedSource}, nil
+	}
+}
+
+// textLimit is the most bytes a read of text takes: the tail when one is asked for, else the length, never more than MaxLogText.
+func textLimit(in LogRead) int64 {
+	limit := in.Length
+	if in.Tail > 0 {
+		limit = in.Tail
 	}
 	if limit <= 0 {
 		limit = defaultLogText
 	}
-	limit = min(limit, MaxLogText)
-	return func(ctx context.Context) (LogText, error) {
-		state, wait, began := rd.State(), in.Wait, time.Now()
-		if tail == 0 {
-			var werr error
-			if state, werr = waitGrown(ctx, rd, in.Offset, wait); werr != nil {
-				return LogText{}, werr
-			}
+	return min(limit, MaxLogText)
+}
+
+// textPiece reads the piece of a log a read of text asks for, waiting when the read waits: where it starts and ends, the size of the
+// log, whether it has ended and the text. Whose text it is, the caller says.
+func (f *Flights) textPiece(ctx context.Context, rd objectRead, in LogRead) (LogText, error) {
+	state, began, limit := rd.State(), f.clock.Now(), textLimit(in)
+	start := in.Offset
+	if in.Tail > 0 {
+		start = max(0, state.Size-limit)
+	} else {
+		grown, err := f.waitGrown(ctx, rd, in.Offset, in.Wait)
+		if err != nil {
+			return LogText{}, err
 		}
-		start := in.Offset
-		if tail > 0 {
-			start = max(0, state.Size-limit)
+		state = grown
+	}
+	if start > state.Size {
+		return LogText{}, api.NotSatisfiable(state.Size)
+	}
+	raw, err := readPiece(ctx, rd, state, start, limit)
+	if err != nil {
+		return LogText{}, err
+	}
+	// All there is past the offset may be the first bytes of one character the Station has not finished writing: a read that
+	// waits then waits for the rest, for what is left of its time, rather than answer at once with nothing, again and again.
+	if in.Tail == 0 && len(raw) == 0 && start < state.Size && !state.Final {
+		if state, raw, err = f.restOfCharacter(ctx, rd, state, start, limit, in.Wait-f.clock.Since(began)); err != nil {
+			return LogText{}, err
 		}
-		if start > state.Size {
-			return LogText{}, api.NotSatisfiable(state.Size)
-		}
-		raw, rerr := readPiece(ctx, rd, state, start, limit)
-		if rerr != nil {
-			return LogText{}, rerr
-		}
-		// All there is past the offset may be the first bytes of one character the Station has not finished writing: a read that
-		// waits then waits for the rest, for what is left of its time, rather than answer at once with nothing, again and again.
-		if tail == 0 && len(raw) == 0 && start < state.Size && !state.Final {
-			grown, werr := waitGrown(ctx, rd, state.Size, wait-time.Since(began))
-			if werr != nil {
-				return LogText{}, werr
-			}
-			if grown.Size > state.Size || grown.Final {
-				state = grown
-				if raw, rerr = readPiece(ctx, rd, state, start, limit); rerr != nil {
-					return LogText{}, rerr
-				}
-			}
-		}
-		return LogText{
-			Attempt: int(a.Attempt), Offset: start, NextOffset: start + int64(len(raw)), Size: state.Size, Complete: state.Final,
-			Untrusted: true, Source: UntrustedSource, Text: plainText(strings.ToValidUTF8(string(raw), "\uFFFD")),
-		}, nil
+	}
+	return LogText{
+		Offset: start, NextOffset: start + int64(len(raw)), Size: state.Size, Complete: state.Final,
+		Text: plainText(strings.ToValidUTF8(string(raw), "\uFFFD")),
 	}, nil
+}
+
+// restOfCharacter waits for a log to grow past what it holds, and reads the piece again when it did: the state and the piece.
+func (f *Flights) restOfCharacter(ctx context.Context, rd objectRead, state blob.Growing, start, limit int64, left time.Duration) (blob.Growing, []byte, error) {
+	grown, err := f.waitGrown(ctx, rd, state.Size, left)
+	if err != nil || (grown.Size <= state.Size && !grown.Final) {
+		return state, nil, err
+	}
+	raw, err := readPiece(ctx, rd, grown, start, limit)
+	return grown, raw, err
 }
 
 // readPiece reads at most limit bytes of a log from start, cut to whole characters while more of the log is to come: more of it than

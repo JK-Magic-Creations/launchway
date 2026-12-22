@@ -77,7 +77,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if units := kit.Stations(); units != nil {
 		records.WithPools(units)
 	}
-	flights := NewFlights(records, kit.Stations()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs()).WithLogger(kit.Logger())
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs()).WithLogger(kit.Logger())
 	if m.store != nil {
 		flights.blobs = m.store
 	}

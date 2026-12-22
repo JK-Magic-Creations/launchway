@@ -21,12 +21,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -69,40 +69,71 @@ func tlsRelay(t *testing.T, target *atomic.Pointer[string]) (address string, cer
 		t.Fatal(err)
 	}
 	front := tls.NewListener(raw, config)
-	ctx, stop := context.WithCancel(context.WithoutCancel(t.Context()))
+	ctx, stop := context.WithCancel(t.Context())
+	var mu sync.Mutex
+	var carried []*spawn.Task
 	served := spawn.Go(ctx, "tls relay", func(ctx context.Context) error {
 		for {
 			from, aerr := front.Accept()
 			if aerr != nil {
-				return aerr // the listener is closed when the test ends
+				return notHungUp(aerr) // the listener is closed when the test ends
 			}
-			carried := spawn.Go(ctx, "tls relay connection", func(ctx context.Context) error { return carry(ctx, from, *target.Load()) })
-			t.Cleanup(func() { _ = carried.Wait(context.Background()) })
+			one := spawn.Go(ctx, "tls relay connection", func(ctx context.Context) error { return carry(ctx, from, *target.Load()) })
+			mu.Lock()
+			carried = append(carried, one)
+			mu.Unlock()
 		}
 	})
 	t.Cleanup(func() {
-		_ = front.Close()
-		stop()
-		_ = served.Wait(context.Background())
+		defer stop()
+		if cerr := front.Close(); cerr != nil {
+			t.Errorf("close the relay: %v", cerr)
+		}
+		ending, ended := context.WithTimeout(context.Background(), 20*time.Second) // the test's own context has ended by now
+		defer ended()
+		if werr := served.Wait(ending); werr != nil {
+			t.Errorf("the relay: %v", werr)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, one := range carried {
+			if werr := one.Wait(ending); werr != nil {
+				t.Errorf("a connection of the relay: %v", werr)
+			}
+		}
 	})
 	return "https://" + raw.Addr().String(), certificate
 }
 
-// carry copies the bytes of one connection to the server and back, until either side is done or ctx ends.
+// notHungUp is the error of a connection that says more than that it was closed, by this side or by the other: that is how a
+// connection ends.
+func notHungUp(err error) error {
+	if errors.Is(err, net.ErrClosed) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) {
+		return nil
+	}
+	return err
+}
+
+// carry copies the bytes of one connection to the server and back, until either side is done.
 func carry(ctx context.Context, from net.Conn, address string) error {
 	to, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
 	if err != nil {
-		return errors.Join(err, from.Close())
+		if ctx.Err() != nil {
+			err = nil // the test is ending
+		}
+		return errors.Join(err, notHungUp(from.Close()))
 	}
-	closeBoth := func() { _, _ = from.Close(), to.Close() }
+	closeBoth := sync.OnceValue(func() error { return errors.Join(notHungUp(from.Close()), notHungUp(to.Close())) })
 	back := spawn.Go(ctx, "tls relay answer", func(context.Context) error {
-		defer closeBoth()
 		_, cerr := io.Copy(from, to)
-		return cerr
+		return errors.Join(notHungUp(cerr), closeBoth())
 	})
 	_, err = io.Copy(to, from)
-	closeBoth()
-	_ = back.Wait(ctx)
+	err = errors.Join(notHungUp(err), closeBoth())
+	// The answer's copy ends with the connections; a test that is ending does not wait for it.
+	if werr := back.Wait(ctx); ctx.Err() == nil {
+		err = errors.Join(err, werr)
+	}
 	return err
 }
 
@@ -191,7 +222,7 @@ func (g *stationGit) Run(ctx context.Context, c git.Command) error {
 	g.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, c.Timeout) // the server's runner runs a process only under a deadline
 	defer cancel()
-	return (gitRunner{clk: clock.Real()}).Run(ctx, role.Process{Path: c.Program, Args: c.Args, Env: c.Env, Dir: c.Dir, Stdout: c.Stdout, Stderr: c.Stderr})
+	return (gitRunner{clk: gitDoorClock{}}).Run(ctx, role.Process{Path: c.Program, Args: c.Args, Env: c.Env, Dir: c.Dir, Stdout: c.Stdout, Stderr: c.Stderr})
 }
 
 // tokens are the credentials git was run with, each once, in the order first used.
@@ -268,23 +299,34 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 // ended waits for the Flight to end and returns it.
 func (w *cloneWorld) ended(t *testing.T, token, id string) map[string]any {
 	t.Helper()
+	within, stop := context.WithTimeout(t.Context(), 30*time.Second)
+	defer stop()
+	// The token has a rate of its own, which a tight loop would use up, so the Flight is looked at on a beat.
+	beat := make(chan struct{})
+	beating := spawn.Go(within, "the looks at a Flight", func(ctx context.Context) error {
+		return wait.Every(ctx, 200*time.Millisecond, func(ctx context.Context) {
+			select {
+			case beat <- struct{}{}:
+			case <-ctx.Done():
+			}
+		})
+	})
 	var got map[string]any
-	eventually(t, "the Flight to end", func() bool {
+	for {
+		select {
+		case <-within.Done():
+			t.Fatalf("the Flight did not end: %v (%v)", got, beating.Wait(t.Context()))
+		case <-beat:
+		}
 		status, body := w.callAs(t, token, "GET", "/v1/organizations/acme/flights/"+id, "", "")
 		got = body
 		if status != 200 {
 			t.Fatalf("read the Flight with a token: %d %v", status, body)
 		}
 		if body["status"] == "succeeded" || body["status"] == "failed" {
-			return true
+			return got
 		}
-		// the token has a rate of its own, which a tight loop would use up
-		if err := wait.For(t.Context(), "the next look at the Flight", 200*time.Millisecond); err != nil {
-			t.Fatal(err)
-		}
-		return false
-	})
-	return got
+	}
 }
 
 // fetches says whether the credential is let read the advertisement of the service of the repository.

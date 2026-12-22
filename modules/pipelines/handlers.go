@@ -126,7 +126,7 @@ func bodyOf(p Pipeline) PipelineBody {
 const operationStartFlight = "pipelinesStartFlight"
 
 // pipelineBody is a live pipeline as the caller is shown it: with what the caller may do with it.
-func (h *handlers) pipelineBody(call *api.OrgCall, p Pipeline) PipelineBody {
+func pipelineBody(call *api.OrgCall, p Pipeline) PipelineBody {
 	return withCan(bodyOf(p), p, mayRun(call))
 }
 
@@ -221,7 +221,7 @@ func (h *handlers) createPipeline(ctx context.Context, call *api.OrgCall, in New
 	call.SetStatus(201)
 	call.SetETag(etagOf(p))
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/pipelines/" + p.Name)
-	return h.pipelineBody(call, p), nil
+	return pipelineBody(call, p), nil
 }
 
 // parsePool reads the pool a body names: the nil id for none, and a refusal for text that is not an id.
@@ -271,7 +271,7 @@ func (h *handlers) getPipeline(ctx context.Context, call *api.OrgCall, _ api.Non
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(call, p), nil
+	return pipelineBody(call, p), nil
 }
 
 func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in ChangeBody) (PipelineBody, error) {
@@ -299,7 +299,7 @@ func (h *handlers) updatePipeline(ctx context.Context, call *api.OrgCall, in Cha
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(call, p), nil
+	return pipelineBody(call, p), nil
 }
 
 // setArchived is the change of the archive mark of the pipeline of the route.
@@ -313,7 +313,7 @@ func (h *handlers) setArchived(ctx context.Context, call *api.OrgCall, archived 
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(call, p), nil
+	return pipelineBody(call, p), nil
 }
 
 func (h *handlers) archivePipeline(ctx context.Context, call *api.OrgCall, _ api.None) (PipelineBody, error) {
@@ -369,7 +369,7 @@ func (h *handlers) restorePipeline(ctx context.Context, call *api.OrgCall, _ Res
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(call, p), nil
+	return pipelineBody(call, p), nil
 }
 
 func (h *handlers) purgePipeline(ctx context.Context, call *api.OrgCall, in PurgeBody) (api.None, error) {
@@ -443,5 +443,5 @@ func (h *handlers) changeSensitive(ctx context.Context, call *api.OrgCall, c Cha
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
-	return h.pipelineBody(call, p), nil
+	return pipelineBody(call, p), nil
 }

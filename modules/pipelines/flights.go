@@ -14,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -143,14 +144,16 @@ type Flights struct {
 	// blobs is the module's way to the bytes of its steps: nil on a server that gives none, and a step then keeps no log or artifact.
 	blobs byteStore
 	queue jobEnqueuer
+	// clock says how long a read of a log that waits has left.
+	clock clock.Clock
 	// log is the server's log; nil says nothing.
 	log *slog.Logger
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
-// module.
-func NewFlights(records *Records, units *stations.Units) *Flights {
-	return &Flights{records: records, units: units}
+// module, with the clock a read that waits is timed by.
+func NewFlights(records *Records, units *stations.Units, clk clock.Clock) *Flights {
+	return &Flights{records: records, units: units, clock: clk}
 }
 
 // WithBlobs gives the work on Flights its way to the bytes of the steps (Kit.Blobs) and answers it.

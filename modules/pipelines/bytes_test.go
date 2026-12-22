@@ -482,6 +482,21 @@ func TestAReadOfALogThatWaitsIsAnsweredWhenBytesCome(t *testing.T) {
 	}
 }
 
+// A read that waits is not held past the request's own time: with less than the margin left, by the module's clock, it answers with what
+// there is at once.
+func TestAReadOfTextDoesNotWaitWhenTheRequestIsAboutToEnd(t *testing.T) {
+	b := newBytesWorld(t, "ending")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("0123456789", false))
+	read := b.askTextWaiting(t, pipelines.LogRead{Offset: 10, Wait: 20 * time.Second})
+	request, stop := context.WithTimeout(t.Context(), time.Hour)
+	defer stop()
+	end, _ := request.Deadline()
+	b.clk.Set(end.Add(-time.Millisecond))
+	if got, err := read(request); err != nil || got.Text != "" || got.NextOffset != 10 || got.Complete {
+		t.Errorf("a read with no time left: %+v %v", got, err)
+	}
+}
+
 // askText reads the log of the step as text, as an agent's tool does.
 func (b *bytesWorld) askText(t *testing.T, offset, limit, tail int64) (pipelines.LogText, error) {
 	t.Helper()
@@ -923,8 +938,16 @@ func TestTheTextOfALiveLogHoldsBackAnUnfinishedCharacter(t *testing.T) {
 	if got = <-done; got.Text != "\u00e9!" || got.NextOffset != 5 {
 		t.Errorf("a read that waits for the rest: %+v", got)
 	}
+}
+
+// The unfinished character is held back from a read that waits for no longer than its time, and a log that has ended gives it as it is.
+func TestAnUnfinishedCharacterIsGivenWhenTheLogEnds(t *testing.T) {
+	b := newBytesWorld(t, "unfinished")
+	live := newObject("ab\xc3\xa9!", false)
+	b.store.put(b.held.item, b.held.fence, "log", live)
 	live.append("\xe2\x82")
-	if got, err = b.askText(t, 5, 0, 0); err != nil || got.Text != "" || got.NextOffset != 5 {
+	got, err := b.askText(t, 5, 0, 0)
+	if err != nil || got.Text != "" || got.NextOffset != 5 {
 		t.Errorf("two bytes of three: %+v %v", got, err)
 	}
 	if got, err = b.askTextWaiting(t, pipelines.LogRead{Offset: 5, Wait: 50 * time.Millisecond})(t.Context()); err != nil || got.Text != "" || got.NextOffset != 5 {
