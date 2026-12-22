@@ -162,12 +162,32 @@ func TestABranchHoldsAPublishedCommitAlsoOnceItMovedOn(t *testing.T) {
 	}
 }
 
+// The commit a branch is at was made, also when its object can no longer be read: the branch says so.
+func TestABranchHoldsItsTipAlsoWhenTheObjectIsLost(t *testing.T) {
+	hs := newHistory(t)
+	_, _, third := hs.standard()
+	p := hs.save(written(third, add("x.txt", "x\n")))
+	path, err := hs.h.storage.path(hs.org, hs.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(path, "objects", p.Commit[:2], p.Commit[2:])); err != nil {
+		t.Fatal(err)
+	}
+	for branch, want := range map[string]bool{"main": true, "feature": false} {
+		if held, err := hs.h.srv.Holds(t.Context(), hs.caller, branch, p.Commit); held != want || err != nil {
+			t.Errorf("%s holds the commit whose object is lost: %v %v, want %v", branch, held, err, want)
+		}
+	}
+}
+
 // Only Git's own word says that a commit is not there. A Git that could not be started, that was killed or that says what is wrong is an error,
 // so whoever asks asks again and does not take the commit for one that was never made.
 func TestAGitThatFailsDoesNotSayThatACommitIsNotThere(t *testing.T) {
 	hs := newHistory(t)
 	_, _, third := hs.standard()
 	p := hs.save(written(third, add("x.txt", "x\n")))
+	hs.save(written(p.Commit, add("y.txt", "y\n"))) // the tip itself is answered without the object
 	inner := hs.h.srv.storage.git.runner
 	for name, fail := range map[string]func(Process) error{
 		"not started":    func(Process) error { return errors.New("fork: resource temporarily unavailable") },
