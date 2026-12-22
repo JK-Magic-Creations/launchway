@@ -27,7 +27,8 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 | Station secret stores and ceiling (`--secret-stores`, `--ceiling`) | Built | Rendered when `station.secretStores.enabled` is true |
 | Station Kubernetes executor | Built | The chart starts `station run` with it: it is required, and the Role it needs renders in the step namespace |
 | First Owner token from a host command | Planned | Operators sign in with a passkey until it exists |
-| `/metrics`, backup and restore jobs, support bundle | Planned | The chart has no resources for them |
+| Nightly backup of the database and blob store, and a weekly restore drill | Built, off by default | [Back up and restore](backup-and-restore.md); it covers the database, the blob store and the Git repositories |
+| `/metrics`, support bundle | Planned | The chart has no resources for them |
 | Station image | Built | `deploy/images/station/Containerfile`, built with `make station-image`; its digest is a required value |
 
 ## Before you start
@@ -194,7 +195,7 @@ station:
     apiPeers: [{cidr: 192.0.2.1/32}]
 ```
 
-The chart refuses to render with `executor.kubernetes.enabled: false`: `station run` takes work only with an executor, and the container executor needs a container runtime socket that a pod does not have. The container the chart starts runs `station run --executor=kubernetes --namespace=<namespace> --helper-image=<helperImage> --git=<gitProgram> --work-dir=/work`, with `--secret-stores` and `--ceiling` when `secretStores.enabled` is true, and `--no-secrets` otherwise (the Station then says its steps read no secret). `gitProgram` is `/usr/bin/git`, where the image of this repository has it. `--work-dir` is an `emptyDir` mounted at `/work` whose size limit is `work.size` (2Gi): the workspaces of the steps, their logs and Git's scratch space, lost when the pod is replaced, and never the volume that holds the identity. Create the step namespace first with the labels `pod-security.kubernetes.io/enforce: restricted` and `launchway/steps: "true"`.
+The chart refuses to render with `executor.kubernetes.enabled: false`: `station run` takes work only with an executor, and the container executor needs a container runtime socket that a pod does not have. The container the chart starts runs `station run --executor=kubernetes --namespace=<namespace> --helper-image=<helperImage> --git=<gitProgram> --work-dir=/work`, with `--secret-stores` and `--ceiling` when `secretStores.enabled` is true, and `--no-secrets` otherwise (the Station then says its steps read no secret). It also passes the size of a step from `executor.kubernetes.stepMemoryMiB` (2048) and `stepCPUs` (2) as `--step-memory-mib` and `--step-cpus`, and `stepDiskMiB` as `--step-disk-mib` only when you set it (the Station's own default is 20480; a Station image older than the flag refuses it and does not start, so upgrade the image before you set it); `/tmp` counts as part of the memory, and [Running steps in Kubernetes](run-a-station.md#running-steps-in-kubernetes) says what each bounds. `gitProgram` is `/usr/bin/git`, where the image of this repository has it. `--work-dir` is an `emptyDir` mounted at `/work` whose size limit is `work.size` (2Gi): the workspaces of the steps, their logs and Git's scratch space, lost when the pod is replaced, and never the volume that holds the identity. Create the step namespace first with the labels `pod-security.kubernetes.io/enforce: restricted` and `launchway/steps: "true"`.
 
 The Station's own traffic rule lets it reach the server's address, the Kubernetes API and DNS, and nothing else. The Kubernetes executor asks an image's registry for the digest a tag names (an anonymous request over https from the Station, not from the step pod), so a step that names its image by tag needs that registry reachable from the Station, which the chart does not allow today; name step images by digest.
 
@@ -288,6 +289,6 @@ The tests run in `make check` because they read committed renders and need no He
 ## Known limits
 
 - The chart does not install PostgreSQL, a certificate manager or an ingress controller.
-- Authenticated Git over TLS that ends at a proxy, SSH for Git, `/metrics`, the backup and restore jobs, and the first Owner token are planned.
+- Authenticated Git over TLS that ends at a proxy, SSH for Git, `/metrics`, and the first Owner token are planned.
 - The Git storage root has no identity yet: an empty or replaced volume looks like a new one. A marker in the root, recorded in the database, so the server refuses an empty or unknown root while repositories exist, is planned.
 - The chart cannot tell that the older servers are gone before the removing migrations run (see step 9); the server refusing while an older build is alive is planned.

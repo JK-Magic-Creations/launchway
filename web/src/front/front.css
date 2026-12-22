@@ -1,0 +1,258 @@
+/* The front page. Neutral ground; blue only where something can be pressed. One runway runs down beside the title and the steps of
+   a change: dark asphalt for the part passed, lighter for the part ahead, white paint down the middle and a lit lamp at each step. */
+.front {
+  display: flex;
+  flex-direction: column;
+  max-width: 1320px;
+  margin-inline: auto;
+}
+
+.front h3 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.front h1,
+.front h2,
+.front .front-stops h3 {
+  margin: 0;
+  font-family: var(--title);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.06;
+  text-wrap: balance;
+}
+
+.front h1 {
+  max-width: 760px;
+  font-size: clamp(2.7rem, 6.6vw, 5.1rem);
+}
+
+.front h2,
+.front .front-stops h3 {
+  font-size: clamp(1.8rem, 3.4vw, 2.6rem);
+}
+
+.front p {
+  max-width: 560px;
+  margin: 0;
+  padding-top: var(--sp-3);
+  color: var(--ink-2);
+  font-size: var(--fs-lead);
+}
+
+.front .front-lead {
+  padding-top: var(--sp-5);
+  font-size: 1.22rem;
+}
+
+.front .front-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  padding-top: var(--sp-6);
+}
+
+.front-run {
+  position: relative;
+}
+
+/* The strip: lighter ahead (the strip itself), dark where it has been passed (its first layer), and the paint above both. */
+.front-tar,
+.front-tar::before,
+.front-tar::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+
+.front-tar {
+  left: 16px;
+  width: 36px;
+  border-radius: var(--r0);
+  background: var(--tar-off);
+}
+
+.front-tar::before {
+  right: 0;
+  left: 0;
+  border-radius: var(--r0);
+  background: var(--tar);
+  transform-origin: top;
+}
+
+.front-tar::after {
+  left: 16px;
+  width: 4px;
+  background: repeating-linear-gradient(var(--paint) 0 22px, transparent 22px 48px);
+}
+
+/* The dark part reaches a line a little below the middle of the window, where the browser can tie it to the scroll. Without that,
+   and for who asks for no motion, the whole strip is dark. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .front-run {
+      view-timeline-name: --front-run;
+    }
+
+    .front-tar::before {
+      animation: front-passed linear both;
+      animation-timeline: --front-run;
+      animation-range: cover 38vh cover calc(100% - 62vh);
+    }
+  }
+}
+
+@keyframes front-passed {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.front-hero,
+.front-stops > li,
+.front-quiet {
+  padding-left: calc(var(--sp-6) * 3);
+}
+
+.front-hero {
+  padding-top: calc(var(--sp-6) * 2);
+  padding-bottom: calc(var(--sp-6) * 3);
+}
+
+.front-stops {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.front-stops > li {
+  position: relative;
+  padding-bottom: calc(var(--sp-6) * 3);
+}
+
+.front-lamp {
+  position: absolute;
+  z-index: 1;
+  left: 18px;
+  top: var(--sp-1);
+  width: 32px;
+  height: 32px;
+  border: 3px solid var(--paint);
+  border-radius: var(--r-pill);
+  background: var(--ok);
+  box-shadow: var(--lift);
+}
+
+/* The tick of a lit lamp. */
+.front-lamp::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 9px;
+  width: 6px;
+  height: 11px;
+  border: solid var(--paint);
+  border-width: 0 3px 3px 0;
+  transform: rotate(45deg);
+}
+
+.front-stops figure {
+  min-width: 0;
+  margin: 0;
+  padding: var(--sp-4) var(--sp-5);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+}
+
+.front-stops figure p,
+.front-stops figure .front-caption {
+  padding: 0;
+  font-size: var(--fs-body);
+}
+
+.front-stops figure .front-caption {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+
+.front-stops figure .row-meta {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.front-stops pre {
+  margin: 0;
+  padding-top: var(--sp-3);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.front-stops .log-lines {
+  padding: var(--sp-3) 0 0;
+}
+
+.front .front-quiet {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+/* A band of its own colour from edge to edge of the window: the shadow paints it, and the clip keeps it to the band's height. */
+.front-yours {
+  padding-block: calc(var(--sp-6) * 3);
+  background: var(--sheet);
+  box-shadow: 0 0 0 100vmax var(--sheet);
+  clip-path: inset(0 -100vmax);
+}
+
+.front-points {
+  padding-top: var(--sp-6);
+}
+
+.front-coming {
+  padding-bottom: calc(var(--sp-6) * 3);
+}
+
+.front-yours + section {
+  padding-top: calc(var(--sp-6) * 3);
+}
+
+.front-end {
+  padding-block: calc(var(--sp-6) * 3);
+  background: var(--band);
+  box-shadow: 0 0 0 100vmax var(--band);
+  clip-path: inset(0 -100vmax -100vmax);
+}
+
+.front .front-end h2,
+.front .front-end p {
+  color: var(--paint);
+}
+
+.front-end .button.secondary {
+  border-color: var(--paint);
+  background: transparent;
+  color: var(--paint);
+}
+
+@media (max-width: 48rem) {
+  .front-tar {
+    left: 0;
+  }
+
+  .front-lamp {
+    left: 2px;
+  }
+
+  .front-hero,
+  .front-stops > li,
+  .front-quiet {
+    padding-left: calc(var(--sp-6) + var(--sp-5));
+  }
+
+  .front-hero {
+    padding-top: var(--sp-5);
+  }
+}

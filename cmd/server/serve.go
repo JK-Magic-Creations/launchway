@@ -99,7 +99,7 @@ var (
 	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
 		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
 		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
-		"server database-script ... | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
+		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir -git-bundle-dir dir [-git-binary path] | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
 )
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
@@ -277,6 +277,10 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		}
 	case "migrate", "database-script":
 		return command(ctx, args[0], args[1:], out, errOut), true
+	case "git-restore":
+		return gitRestore(ctx, args[1:], out, errOut), true
+	case "backup-mac":
+		return backupMac(args[1:], out, errOut), true
 	case "storage-adopt":
 		return storageAdopt(ctx, args[1:], out, errOut, w), true
 	case "setup-code", "recovery-code":
@@ -686,7 +690,7 @@ func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *s
 }
 
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
-	a.more.git.disk = a.more.git.newDisk()
+	a.more.git.makeLinks()
 	clk := w.clock
 	if clk == nil {
 		clk = clock.Real()
@@ -775,7 +779,7 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	if err != nil {
 		return auxiliary{}, err
 	}
-	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
+	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, bundles: a.more.git.bundles.link, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
 		grace, cancel := context.WithTimeout(base, shutdownGrace)
 		defer cancel()

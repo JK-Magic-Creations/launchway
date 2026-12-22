@@ -20335,7 +20335,7 @@ components:
           type: string
           format: uuid
         problems:
-          description: The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable). Absent otherwise.
+          description: The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise.
           type: array
           items:
             $ref: '#/components/schemas/FlightProblem'
@@ -25318,6 +25318,9 @@ components:
           description: The digest of the image the step ran in. Required with the outcome succeeded.
           type: string
           pattern: ^sha256:[0-9a-f]{64}$
+        log_unfinished:
+          description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.
+          type: boolean
         outcome:
           description: How the step ended.
           type: string

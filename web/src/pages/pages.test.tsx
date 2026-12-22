@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { operatorSession } from "../access/session.ts";
 import { About } from "./About.tsx";
 import { Crash } from "./Crash.tsx";
 import { Home } from "./Home.tsx";
 import { NotFound } from "./NotFound.tsx";
 import { offered } from "./operations.ts";
 import { contractInfo } from "./server.ts";
+import { me } from "./testing.operator.ts";
 
 const contract = {
   openapi: "3.1.0",
@@ -61,6 +63,11 @@ const unavailable: Reply = {
 };
 
 describe("Home", () => {
+  beforeEach(async () => {
+    server({ "/v1/access/me": { status: 200, body: me } });
+    await operatorSession.read();
+  });
+
   it("shows a ready server, with each request id", async () => {
     server(ready);
     render(<Home />);
@@ -175,10 +182,12 @@ describe("the other pages", () => {
 
 describe("main", () => {
   it("draws the application in the root element", async () => {
-    vi.stubGlobal("fetch", () => new Promise<Response>(() => undefined));
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 401 })));
     document.body.innerHTML = '<div id="root"></div>';
     await import("../main.tsx");
-    await waitFor(() => expect(document.querySelector("#root h1")?.textContent).toBe("Home"));
+    await waitFor(() =>
+      expect(document.querySelector("#root h1")?.textContent).toBe("Your code’s runway to production."),
+    );
   });
 
   it("shows the failure page alone when the frame itself fails", async () => {

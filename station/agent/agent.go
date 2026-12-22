@@ -39,6 +39,11 @@ type Work struct {
 	// that it is in trouble (a 5xx or a 429), until it works, the server gives a final answer, or ctx ends. A handler that reports to a
 	// route of its own owner uses it for the report, which the server takes again under the same fence.
 	Retry func(ctx context.Context, what string, call func(context.Context) error) error
+	// Stopping is closed when the Station begins to stop, which is before the handler's context ends. A handler that waits for
+	// something that may never come ends its wait by it. Nil is never closed.
+	Stopping <-chan struct{}
+	// Clock is the program's clock, by which a handler bounds a wait.
+	Clock clock.Clock
 }
 
 // Result is how a handler ended. Outcome is "succeeded" or "failed" and Code a result code of the work. Reported is true when the
@@ -417,7 +422,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 			}
 		})
 	})
-	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again}
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again, Stopping: r.stopCtx.Done(), Clock: r.a.cfg.Clock}
 	// The handler delivers its result over fin, which it closes when it ends, so the result is never read from memory the handler may
 	// still be writing.
 	fin := make(chan handled, 1)

@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
 // The probe port (-probe-listen) is for the installation's own monitoring, never for the public: it answers GET /ready with what
@@ -36,6 +37,34 @@ type probeAnswer struct {
 	Horizon *probeHorizon `json:"horizon,omitempty"`
 	// TrailIndexes names the indexes of the trails that were not valid at the last reading: their reads are refused.
 	TrailIndexes []string `json:"trail_indexes"`
+	// GitBundles is the status of the schedule that copies the Git repositories into bundles; absent when the schedule is off. It
+	// reports; it does not make the server unready, since a backup that is late is the backup's alarm, not a reason to stop serving.
+	GitBundles *probeBundles `json:"git_bundles,omitempty"`
+}
+
+type probeBundles struct {
+	Running bool `json:"running"`
+	// Started, Finished and LastSuccess are the times of the latest run; each is absent until there has been one.
+	Started      *time.Time `json:"started,omitempty"`
+	Finished     *time.Time `json:"finished,omitempty"`
+	LastSuccess  *time.Time `json:"last_success,omitempty"`
+	Repositories int        `json:"repositories"`
+	Bundled      int        `json:"bundled"`
+	Reused       int        `json:"reused"`
+	Failed       int        `json:"failed"`
+	// LastRunFailed says the latest run ended in an error; the log says which.
+	LastRunFailed bool `json:"last_run_failed"`
+}
+
+func bundlesOf(s role.BundleStatus) *probeBundles {
+	at := func(t time.Time) *time.Time {
+		if t.IsZero() {
+			return nil
+		}
+		return &t
+	}
+	return &probeBundles{Running: s.Running, Started: at(s.Started), Finished: at(s.Finished), LastSuccess: at(s.LastSuccess),
+		Repositories: s.Repositories, Bundled: s.Bundled, Reused: s.Reused, Failed: s.Failed, LastRunFailed: s.Err != nil}
 }
 
 type probeCheck struct {
@@ -73,7 +102,9 @@ type probePort struct {
 	schema *schemaWatch
 	rec    *records.Recorder
 	watch  *records.SearchWatch
-	log    *slog.Logger
+	// bundles is the status of the schedule of Git bundles; nil when it is off.
+	bundles *bundleLink
+	log     *slog.Logger
 }
 
 func (p probePort) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -117,6 +148,9 @@ func (p probePort) answer(ctx context.Context) probeAnswer {
 		a.Horizon = &probeHorizon{End: h.End, Table: h.Table, Warn: h.Warn, Short: err != nil}
 	}
 	a.TrailIndexes = p.watch.Searches().Missing()
+	if st, ok := p.bundles.status(); ok {
+		a.GitBundles = bundlesOf(st)
+	}
 	return a
 }
 

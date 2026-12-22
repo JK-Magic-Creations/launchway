@@ -144,6 +144,12 @@ func checkStep(t *testing.T, s Step, index map[string]bool, lim Limits) {
 func checkStepBasics(t *testing.T, s Step, lim Limits) {
 	t.Helper()
 	img := s.Image
+	if s.Kind != "" {
+		if img != (Image{}) || s.Run != "" {
+			t.Fatalf("a step of kind %s that has an image or commands: %+v", s.Kind, s)
+		}
+		return
+	}
 	if img.Registry == "" || img.Repository == "" || (img.Tag == "" && img.Digest == "") || img.Pinned != (img.Digest != "") {
 		t.Fatalf("an image that is not pinned or pinnable: %+v", img)
 	}

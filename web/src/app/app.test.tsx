@@ -1,12 +1,13 @@
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { memberSession } from "../access/memberSession.ts";
 import { operatorSession } from "../access/session.ts";
 import { ApiError } from "../api/http.ts";
 import { fakeServer, problem } from "../api/testing.server.ts";
 import { navigationEvent } from "../kit/Link.tsx";
-import { asMember, nobody } from "../pages/testing.member.ts";
 import { pages } from "../pages/core.ts";
+import { asMember, nobody } from "../pages/testing.member.ts";
+import { me } from "../pages/testing.operator.ts";
 import { App } from "./App.tsx";
 import { definePages, match } from "./define.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
@@ -17,6 +18,22 @@ import { applyTheme, nextTheme, savedTheme } from "./theme.ts";
 import { useRead } from "./useRead.ts";
 
 const Blank = () => null;
+
+/** An operator is signed in, and no other question is ever answered. */
+function operatorServer(rest: () => Promise<unknown> = () => new Promise(() => undefined)): void {
+  vi.stubGlobal("fetch", (url: string) => {
+    if (url === "/v1/access/me") {
+      return Promise.resolve(Response.json(me));
+    }
+    return url === "/v1/access/member/me" ? Promise.resolve(new Response(null, { status: 401 })) : rest();
+  });
+}
+
+/** framed draws the application and waits for the frame of who is signed in. */
+async function framed(): Promise<void> {
+  render(<App />);
+  await screen.findByRole("navigation", { name: "Main" });
+}
 
 function quietServer(): void {
   vi.stubGlobal("fetch", () => new Promise<Response>(() => undefined));
@@ -124,6 +141,7 @@ describe("the registry", () => {
       "/api-explorer/:operation",
       "/settings",
       "/installation",
+      "/register",
       "/sign-in",
       "/setup",
       "/organization/sign-in",
@@ -331,9 +349,9 @@ describe("ErrorBoundary", () => {
 });
 
 describe("App", () => {
-  it("draws the page at the address in the frame and names the tab", () => {
-    quietServer();
-    render(<App />);
+  it("draws the page at the address in the frame and names the tab", async () => {
+    operatorServer();
+    await framed();
     expect(screen.getByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
     expect(document.title).toBe("Home · Launchway");
     expect(screen.getByRole("link", { name: "Home" }).getAttribute("aria-current")).toBe("page");
@@ -342,15 +360,16 @@ describe("App", () => {
   it("moves the focus to the heading of a page reached through a link", async () => {
     fakeServer(nobody);
     render(<App />);
-    fireEvent.click(await screen.findByRole("link", { name: "Sign in" }));
-    const heading = screen.getByRole("heading", { level: 1, name: "Sign in" });
+    await screen.findByRole("heading", { level: 1, name: "Your code’s runway to production." });
+    fireEvent.click(screen.getAllByRole("link", { name: "Sign in" })[0] as HTMLElement);
+    const heading = screen.getByRole("heading", { level: 1, name: "Sign in to an Organization" });
     expect(document.activeElement).toBe(heading);
-    expect(document.title).toBe("Sign in · Launchway");
+    expect(document.title).toBe("Sign in to an Organization · Launchway");
   });
 
   it("moves the focus to the heading of a page that is loaded when it is first opened, once it arrives", async () => {
-    quietServer();
-    render(<App />);
+    operatorServer();
+    await framed();
     fireEvent.click(screen.getByRole("link", { name: "API" }));
     const heading = await screen.findByRole("heading", { level: 1, name: "API explorer" });
     await waitFor(() => expect(document.activeElement).toBe(heading));
@@ -358,9 +377,7 @@ describe("App", () => {
 
   it("shows the failure page in place of a page that failed, and keeps the frame", async () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.stubGlobal("fetch", (url: string) =>
-      url.startsWith("/v1/access/") ? Promise.resolve(new Response(null, { status: 401 })) : Promise.resolve({}),
-    );
+    operatorServer(() => Promise.resolve({}));
     render(<App />);
     expect(await screen.findByRole("heading", { level: 1, name: "This page failed" })).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeTruthy();
@@ -387,9 +404,9 @@ describe("App", () => {
 });
 
 describe("Layout", () => {
-  it("opens and closes the navigation on a narrow screen, and closes it when the page changes", () => {
-    quietServer();
-    render(<App />);
+  it("opens and closes the navigation on a narrow screen, and closes it when the page changes", async () => {
+    operatorServer();
+    await framed();
     const menu = screen.getByRole("button", { name: "Menu" });
     const nav = document.getElementById(menu.getAttribute("aria-controls") ?? "");
     expect(menu.getAttribute("aria-expanded")).toBe("false");
@@ -403,9 +420,9 @@ describe("Layout", () => {
     expect(screen.getByRole("button", { name: "Menu" }).getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("moves the focus into the drawer when it opens and back to the menu button when Escape or the scrim closes it", () => {
-    quietServer();
-    render(<App />);
+  it("moves the focus into the drawer when it opens and back to the menu button when Escape or the scrim closes it", async () => {
+    operatorServer();
+    await framed();
     const menu = screen.getByRole("button", { name: "Menu" });
     const nav = document.getElementById(menu.getAttribute("aria-controls") ?? "");
     fireEvent.click(menu);
@@ -418,9 +435,9 @@ describe("Layout", () => {
     expect(document.activeElement).toBe(menu);
   });
 
-  it("changes the colors and remembers the choice", () => {
-    quietServer();
-    render(<App />);
+  it("changes the colors and remembers the choice", async () => {
+    operatorServer();
+    await framed();
     fireEvent.click(screen.getByRole("button", { name: "Colors: System colors. Change" }));
     expect(document.documentElement.dataset.theme).toBe("light");
     fireEvent.click(screen.getByRole("button", { name: "Colors: Light. Change" }));
@@ -445,20 +462,6 @@ describe("what the sidebar and the search list", () => {
     expect(canOpen("member", { ...none, member: true })).toBe(true);
     expect(canOpen("operator", none)).toBe(false);
     expect(canOpen("operator", { ...none, operator: true })).toBe(true);
-  });
-
-  it("shows a signed-out visitor Home and the API, and no page of an Organization", async () => {
-    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 401 })));
-    render(<App />);
-    const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(
-      within(nav)
-        .getAllByRole("link")
-        .map((l) => l.textContent),
-    ).toEqual(expect.arrayContaining(["Home", "API"]));
-    expect(within(nav).queryByRole("link", { name: "Repositories" })).toBeNull();
-    expect(within(nav).queryByRole("link", { name: "Pipelines" })).toBeNull();
-    expect(within(nav).queryByRole("link", { name: "Settings" })).toBeNull();
   });
 });
 

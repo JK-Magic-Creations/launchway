@@ -1,10 +1,12 @@
 package flight
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -676,5 +678,25 @@ func TestANoteIsCutOnAWholeCharacter(t *testing.T) {
 		if len(got) > noteBound || !utf8.ValidString(got) || len(got) < noteBound-4 {
 			t.Errorf("%q cut to %d bytes, valid %v", r, len(got), utf8.ValidString(got))
 		}
+	}
+}
+
+func TestTheStationsLogSaysWhyAStepCouldNotRun(t *testing.T) {
+	r := newRig(t, func(w *stepWork) {
+		w.Ref, w.RefKind, w.Event = "refs/heads/main", "branch", "push"
+		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy", Refs: []string{"refs/heads/main"}}}
+	}, func(io.Writer, agent.Step) (agent.Outcome, error) {
+		return agent.Outcome{}, errors.New("the pod is above the LimitRange of the namespace, asked with " + fakeValue)
+	})
+	var station bytes.Buffer
+	r.h.Log = slog.New(slog.NewTextHandler(&station, nil))
+	w := work(t, 2)
+	w.Secrets = r.layer()
+	_, sent, err := r.handle(w)
+	if err != nil || sent.Outcome != "failed" || sent.Code != "could_not_run" {
+		t.Fatalf("%+v, %v", sent, err)
+	}
+	if said := station.String(); !strings.Contains(said, "a step could not run") || !strings.Contains(said, "above the LimitRange") || strings.Contains(said, fakeValue) {
+		t.Errorf("the Station's log says %q", said)
 	}
 }

@@ -1,0 +1,48 @@
+# One step of each kind, in the mapping form that production files use.
+pipeline: shop
+defaults:
+  image: registry.example/team/tool:1.2
+steps:
+  build:
+    run: make build
+  image:
+    kind: image
+    needs: build
+    tags:
+      - { registry: harbor, repository: team/shop, tag: { run: short_sha } }
+    cache: { registry: harbor, repository: team/cache }
+    sbom: true
+    sign: true
+    scan: { mode: enforce, fail_on: high }
+  approve:
+    kind: approval
+    needs: image
+    message: Ship it to production?
+    approvers: { groups: [owners], count: 1 }
+  deploy:
+    kind: deploy
+    needs: approve
+    environment: prod
+    service: shop
+    argocd:
+      application: shop
+      write_back:
+        repo: gitops
+        branch: main
+        changes:
+          - { file: apps/shop/values.yaml, image: team/shop, tag: { run: short_sha } }
+    rollout: { name: shop, namespace: shop }
+  verify:
+    kind: verify
+    needs: deploy
+    deployment: deploy
+    duration: 5m
+    interval: 30s
+    on_fail: rollback
+    metrics:
+      - { name: errors, source: prometheus, query: 'sum(rate(http_errors_total[1m]))', max: 0.01 }
+      - { name: health, source: probe, check: { url: 'http://shop.shop:8080/health', status: [200], success: 0.95 } }
+  rollback:
+    kind: rollback
+    needs: verify
+    deployment: deploy

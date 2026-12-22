@@ -77,6 +77,16 @@ executor:
     # When the cluster can be asked (helm install, helm upgrade) the chart refuses a namespace without both; helm template and tools
     # that do not talk to the cluster cannot ask, and render. This chart makes no Namespace.
     namespace: ""
+    # The size of one step's pod (--step-memory-mib, --step-cpus, --step-disk-mib); each Station runs up to maxItems of them at once.
+    # Memory is the request and the limit, and /tmp is in that memory (at most 768 MiB of it): a step that fills /tmp can be killed
+    # for memory. stepCPUs is the CPU limit; a step asks for 0.25. stepDiskMiB bounds the workspace and the files a step writes. A
+    # helper container that copies the workspace has small fixed sizes of its own, added to these. What the namespace's LimitRanges
+    # and ResourceQuotas do not allow fails the step with the limit's name; a pod they have no room for yet waits, for up to 30 minutes.
+    stepMemoryMiB: 2048
+    stepCPUs: 2
+    # stepDiskMiB is not set here: the Station's own 20480 applies, and the chart passes --step-disk-mib only when you set it, so
+    # that a chart upgraded without its image still starts. An image older than the flag refuses it.
+    # stepDiskMiB: 20480
     # Namespaces that may never be the step namespace: put the platform's own here when this chart is installed alone (installed with
     # the launchway chart its release namespace is refused automatically), and every namespace that holds secrets.
     forbiddenNamespaces: []

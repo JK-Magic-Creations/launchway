@@ -3,7 +3,7 @@
 // deliberately left behind a click. A page without a brief fails the test in structure.test.tsx, and the browser gate measures
 // where each page's focal element sits (pagecheck.ts).
 
-type Brief = {
+export type Brief = {
   readonly audience: string;
   readonly questions: readonly [string, string, string];
   /** The one element the eye lands on first. */
@@ -39,6 +39,15 @@ function entrance(
 }
 
 const leading = "[data-focal]";
+
+/** The brief of the front page, which a visitor gets at "/" in place of Home. */
+export const frontBrief: Brief = brief(
+  "A visitor who has not signed in.",
+  ["What is this?", "What can it do today, and what is coming?", "How do I get in?"],
+  leading,
+  null,
+  ["how it works", "what is coming"],
+);
 
 /** longer marks a brief whose focal element is as long as its data. */
 function longer(b: Brief): Brief {
@@ -212,6 +221,11 @@ export const briefs: Readonly<Record<string, Brief>> = {
       null,
       ["the schemas"],
     ),
+  ),
+  "/register": entrance(
+    "A visitor who wants an Organization.",
+    ["Can I register now?", "What do I do with an invitation?", "How do I sign in if I have a passkey?"],
+    [],
   ),
   "/sign-in": entrance(
     "The operator.",

@@ -212,6 +212,24 @@
             "enabled": {
               "type": "boolean"
             },
+            "stepMemoryMiB": {
+              "type": "integer",
+              "minimum": 128,
+              "maximum": 1048576,
+              "description": "the memory of one step (--step-memory-mib); /tmp is in that memory"
+            },
+            "stepCPUs": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 1024,
+              "description": "the CPU limit of one step (--step-cpus)"
+            },
+            "stepDiskMiB": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 16777216,
+              "description": "the temporary disk of one step's pod (--step-disk-mib)"
+            },
             "namespace": {
               "type": "string",
               "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$",

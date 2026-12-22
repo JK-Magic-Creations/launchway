@@ -27,6 +27,9 @@ images:
   git: ""
   # The step that copies each secret owner-only into memory before the program starts: an image with sh and install.
   helper: ""
+  # The backup and restore-drill jobs (deploy/images/backup): PostgreSQL's programs, OpenSSL and the scripts of scripts/backup. Needed
+  # with backup.enabled.
+  backup: ""
 imagePullSecrets: []
 
 # The four logins of the database. They are made by the database's administrator (server database-script prints the scripts) and are
@@ -51,6 +54,14 @@ secrets:
   ownerDatabaseUrl: {name: "", key: owner-database-url}
   # The object store's access key as JSON: needed with blobs.type s3.
   blobCredentials: {name: "", key: credentials}
+  # The passphrase that encrypts every backup: a file of its own, one line of 32 or more printable characters (openssl rand -hex 32).
+  # Needed with backup.enabled. Keep a copy where the cluster is not: a
+  # backup nobody can decrypt is no backup.
+  backupKey: {name: "", key: backup-key}
+  # How the backup job logs in to the database: a libpq service file (the key holds the text of a pg_service.conf) with one service
+  # named launchway that has host, port, dbname, user, password and sslmode. The login needs to read every table and to see every row
+  # of the Organizations' tables (BYPASSRLS), and no right to write: `server database-script -backup-login NAME` prints the script that gives a login that. Needed with backup.enabled. No other pod holds it.
+  backupDatabase: {name: "", key: pg_service.conf}
 
 # The migrations: a pre-install and pre-upgrade hook Job that adds (never removes) what this build needs, as the owner login.
 migrate:
@@ -68,6 +79,56 @@ migrate:
     run: false
     olderBuildsStopped: false
     rolledOutImage: ""
+
+# The backup: a nightly job that dumps the database into an encrypted file, proves the file can be read, copies the blob store, and keeps
+# the result as one set on a volume of its own; and a weekly drill that restores the newest set into a throwaway server of its own and
+# checks what came back. the guide "Back up and restore" says what a set holds and how to restore one. Only a blob store that is a
+# volume (blobs.type pvc) is copied: a bucket is yours to replicate and version. The Git role's disk belongs to one process, so with
+# git.enabled that process writes a verified bundle of every repository to a volume of its own (gitBundles), which the job copies.
+backup:
+  enabled: false
+  schedule: "17 2 * * *"
+  activeDeadlineSeconds: 14400
+  # How many sets to keep, the day of the week (1 Monday to 7 Sunday, UTC) that also makes a weekly copy, and the least free space the
+  # volume must have before a backup starts, in MiB.
+  keepDaily: 7
+  keepWeekly: 5
+  weeklyDay: 7
+  minFreeMB: 1024
+  # Where the Git role writes the bundles, and how often. The backup calls a set incomplete when the last run is over a day old.
+  gitBundles:
+    every: 6h
+    existingClaim: ""
+    size: 50Gi
+    storageClass: ""
+    accessModes: [ReadWriteOnce]
+  persistence:
+    # A claim you made. Empty makes one that helm uninstall keeps. It should be on other storage than the database and the blobs. It is
+    # one volume and no off-site copy, and the blob copy on it is not encrypted by the backup: put it on encrypted storage and copy it away.
+    existingClaim: ""
+    size: 100Gi
+    storageClass: ""
+    accessModes: [ReadWriteOnce]
+  # The user the jobs run as: the image's PostgreSQL user, which the drill's scratch server needs (it has an entry in the image).
+  # Their group is the server's (podSecurity.runAsGroup), by which they read the blob volume.
+  runAsUser: 70
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "2", memory: 1Gi}
+  drill:
+    enabled: true
+    schedule: "47 4 * * 0"
+    activeDeadlineSeconds: 14400
+    # How old the newest set may be before the drill fails for it: the nightly backup has stopped.
+    maxAgeHours: 30
+    # The space the throwaway server gets: about the size of the database. It is the node's disk and holds the decrypted database
+    # while the drill runs: run the jobs (nodeSelector) on nodes whose disks are encrypted.
+    scratchSize: 20Gi
+    resources:
+      requests: {cpu: 250m, memory: 512Mi}
+      limits: {cpu: "2", memory: 2Gi}
+  nodeSelector: {}
+  tolerations: []
 
 # The bytes of the platform's objects. One store, which every server must see.
 blobs:

@@ -1,0 +1,8 @@
+# schema: -
+# template: secrets.backupKey
+backup: {enabled: true}
+images:
+  backup: registry.internal.example/launchway/backup:v0.1.0@sha256:6666666666666666666666666666666666666666666666666666666666666666
+secrets:
+  backupKey: {name: "", key: backup-key}
+  backupDatabase: {name: launchway-backup, key: pg_service.conf}

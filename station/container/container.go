@@ -201,6 +201,11 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if lerr := logs.Wait(drained); lerr != nil {
 		return out, lerr
 	}
+	if out.OOM {
+		// The output has ended, so the note is the last thing written.
+		_, werr := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20)
+		return out, werr
+	}
 	return out, nil
 }
 

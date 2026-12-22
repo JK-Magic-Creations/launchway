@@ -19,6 +19,13 @@
 {{- if not (regexMatch "^https://" ($v.blobs.s3.endpoint | default "")) -}}{{- fail "blobs.s3.endpoint must be an https:// address" -}}{{- end -}}
 {{- if or (not $v.blobs.s3.bucket) (not $v.blobs.s3.region) -}}{{- fail "blobs.s3 needs a bucket and a region" -}}{{- end -}}
 {{- end -}}
+{{- /* The backup: its image by digest, and the two secrets it holds. */ -}}
+{{- if $v.backup.enabled -}}
+{{- $_ = include "launchway.image" $v.images.backup -}}
+{{- include "launchway.secretRef" (dict "ref" $v.secrets.backupKey "what" "secrets.backupKey (the passphrase of the backups)") -}}
+{{- include "launchway.secretRef" (dict "ref" $v.secrets.backupDatabase "what" "secrets.backupDatabase (the backup job's database login, a libpq service file)") -}}
+{{- if and $v.backup.drill.enabled (lt (int $v.backup.drill.maxAgeHours) 24) -}}{{- fail "backup.drill.maxAgeHours is at least 24: the nightly backup is a day apart" -}}{{- end -}}
+{{- end -}}
 {{- /* Four different logins; the owner is the migrate Job's alone. */ -}}
 {{- $l := $v.database.logins -}}
 {{- if ne (len (uniq (list $l.owner $l.app $l.read $l.erase))) 4 -}}
@@ -36,7 +43,7 @@
 {{- if and $v.git.ssh.enabled (not $v.git.enabled) -}}{{- fail "git.ssh.enabled needs git.enabled" -}}{{- end -}}
 {{- if $v.git.ssh.enabled -}}
 {{- if and $v.git.ssh.publicAddress (not (regexMatch "^([A-Za-z0-9][A-Za-z0-9.-]*|\\[[0-9a-fA-F:.]+\\])(:[0-9]{1,5})?$" $v.git.ssh.publicAddress)) -}}{{- fail "git.ssh.publicAddress must be a host, with a port when it is not 22: git.example.com or git.example.com:2222" -}}{{- end -}}
-{{- if and $v.git.ssh.publicAddress (ne (int $v.git.ssh.service.servicePort) 22) (not (regexMatch ":[0-9]+$" $v.git.ssh.publicAddress)) -}}{{- fail "git.ssh.publicAddress names no port, so clients would be told port 22, but git.ssh.service.servicePort is another: end it with the port people connect to" -}}{{- end -}}
+{{- if and $v.git.ssh.publicAddress (ne (int $v.git.ssh.servicePort) 22) (not (regexMatch ":[0-9]+$" $v.git.ssh.publicAddress)) -}}{{- fail "git.ssh.publicAddress names no port, so clients would be told port 22, but git.ssh.servicePort is another: end it with the port people connect to" -}}{{- end -}}
 {{- include "launchway.secretRef" (dict "ref" $v.git.ssh.hostKey.secret "what" "git.ssh.hostKey.secret (the server's SSH host key, which stays the same across restarts so no client is told it changed)") -}}
 {{- if and (ne $v.git.ssh.service.type "LoadBalancer") (or $v.git.ssh.service.loadBalancerIP $v.git.ssh.service.loadBalancerClass (ne (toString $v.git.ssh.service.allocateLoadBalancerNodePorts) "") $v.git.ssh.service.loadBalancerSourceRanges) -}}
 {{- fail "git.ssh.service.loadBalancerIP, loadBalancerClass, allocateLoadBalancerNodePorts and loadBalancerSourceRanges are for a Service of type LoadBalancer" -}}

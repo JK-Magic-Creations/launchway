@@ -6,7 +6,7 @@
     "style-src": ["'self'"],
     "style-src-attr": ["'none'"],
     "img-src": ["'self'"],
-    "font-src": ["'none'"],
+    "font-src": ["'self'"],
     "connect-src": ["'self'"],
     "manifest-src": ["'none'"],
     "worker-src": ["'none'"],

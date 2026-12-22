@@ -301,7 +301,7 @@ func checkGitProcess(t *testing.T, p Process, git, org string) bool {
 		}
 	}
 	for _, pin := range []string{"core.hooksPath=/dev/null", "core.fsmonitor=false", "receive.autogc=false", "gc.auto=0", "receive.fsckObjects=true",
-		"transfer.fsckObjects=true", "uploadpack.allowAnySHA1InWant=false", "gpg.program=/bin/false", "core.alternateRefsCommand=/bin/true",
+		"transfer.fsckObjects=true", "uploadpack.allowAnySHA1InWant=false", "gpg.program=/bin/false", "core.alternateRefsCommand=/bin/true", "core.warnAmbiguousRefs=false",
 		"hook.pre-receive.enabled=false", "hook.update.enabled=false", "hook.post-receive.enabled=false", "hook.reference-transaction.enabled=false",
 		"hook.proc-receive.enabled=false", "uploadpackfilter.allow=false", "uploadpackfilter.blob:none.allow=true", "uploadpack.allowRefInWant=false"} {
 		if !slices.Contains(p.Args, pin) {

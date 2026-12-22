@@ -3,6 +3,18 @@
 /* The page of a repository on real data. */
 .ref-picker {
   position: relative;
+  min-width: 0;
+}
+
+/* The name of a branch, or a whole commit id, breaks inside the button on a narrow screen. */
+.ref-picker > .button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.ref-picker > .button > * {
+  min-width: 0;
 }
 
 .ref-panel {
