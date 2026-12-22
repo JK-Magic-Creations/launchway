@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check backup-test $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -78,6 +78,11 @@ kernel-ci-image:
 		--build-arg GITLEAKS_VERSION=$(GITLEAKS_VERSION) --build-arg GOIMPORTS_VERSION=$(GOIMPORTS_VERSION) \
 		--build-arg MISSPELL_VERSION=$(MISSPELL_VERSION) --build-arg SQLC_VERSION=$(SQLC_VERSION) \
 		--build-arg SHELLCHECK_VERSION=$(SHELLCHECK_VERSION) .
+
+# The backup, restore and restore-drill scripts (scripts/backup) against a real PostgreSQL server, in the image the backup jobs run in
+# (deploy/images/backup). It builds that image and starts a container, so it needs Podman or Docker: it is not in `make check`.
+backup-test:
+	sh scripts/backup/test.sh
 
 # The image of the server, from the committed tree of HEAD alone: what is not committed never enters the build.
 SERVER_IMAGE ?= localhost/launchway-server:dev
@@ -96,6 +101,7 @@ station-image:
 	podman build --format oci -f bin/station-image/deploy/images/station/Containerfile -t $(STATION_IMAGE) bin/station-image
 
 help:
+	@echo "make backup-test  the backup, restore and restore-drill scripts against a real PostgreSQL in the image the jobs run in (needs Podman or Docker); not part of make check"
 	@echo "make check     every gate, with the time each took: $(GATES)"
 	@echo "make prepush   the same as make check"
 	@echo "make check-browser  the gates that need a browser: $(BROWSER_GATES)"

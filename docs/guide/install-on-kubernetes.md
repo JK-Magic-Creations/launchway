@@ -27,7 +27,8 @@ The chart makes no secret and takes none as a value. Every address, key and toke
 | Station secret stores and ceiling (`--secret-stores`, `--ceiling`) | Built | Rendered when `station.secretStores.enabled` is true |
 | Station Kubernetes executor | Built | The chart starts `station run` with it: it is required, and the Role it needs renders in the step namespace |
 | First Owner token from a host command | Planned | Operators sign in with a passkey until it exists |
-| `/metrics`, backup and restore jobs, support bundle | Planned | The chart has no resources for them |
+| Nightly backup of the database and blob store, and a weekly restore drill | Built, off by default | [Back up and restore](backup-and-restore.md); it covers the database, the blob store and the Git repositories |
+| `/metrics`, support bundle | Planned | The chart has no resources for them |
 | Station image | Built | `deploy/images/station/Containerfile`, built with `make station-image`; its digest is a required value |
 
 ## Before you start
@@ -287,6 +288,6 @@ The tests run in `make check` because they read committed renders and need no He
 ## Known limits
 
 - The chart does not install PostgreSQL, a certificate manager or an ingress controller.
-- Authenticated Git over TLS that ends at a proxy, SSH for Git, `/metrics`, the backup and restore jobs, and the first Owner token are planned.
+- Authenticated Git over TLS that ends at a proxy, SSH for Git, `/metrics`, and the first Owner token are planned.
 - The Git storage root has no identity yet: an empty or replaced volume looks like a new one. A marker in the root, recorded in the database, so the server refuses an empty or unknown root while repositories exist, is planned.
 - The chart cannot tell that the older servers are gone before the removing migrations run (see step 9); the server refusing while an older build is alive is planned.

@@ -19,6 +19,13 @@
 {{- if not (regexMatch "^https://" ($v.blobs.s3.endpoint | default "")) -}}{{- fail "blobs.s3.endpoint must be an https:// address" -}}{{- end -}}
 {{- if or (not $v.blobs.s3.bucket) (not $v.blobs.s3.region) -}}{{- fail "blobs.s3 needs a bucket and a region" -}}{{- end -}}
 {{- end -}}
+{{- /* The backup: its image by digest, and the two secrets it holds. */ -}}
+{{- if $v.backup.enabled -}}
+{{- $_ = include "launchway.image" $v.images.backup -}}
+{{- include "launchway.secretRef" (dict "ref" $v.secrets.backupKey "what" "secrets.backupKey (the passphrase of the backups)") -}}
+{{- include "launchway.secretRef" (dict "ref" $v.secrets.backupDatabase "what" "secrets.backupDatabase (the backup job's database login, a libpq service file)") -}}
+{{- if and $v.backup.drill.enabled (lt (int $v.backup.drill.maxAgeHours) 24) -}}{{- fail "backup.drill.maxAgeHours is at least 24: the nightly backup is a day apart" -}}{{- end -}}
+{{- end -}}
 {{- /* Four different logins; the owner is the migrate Job's alone. */ -}}
 {{- $l := $v.database.logins -}}
 {{- if ne (len (uniq (list $l.owner $l.app $l.read $l.erase))) 4 -}}

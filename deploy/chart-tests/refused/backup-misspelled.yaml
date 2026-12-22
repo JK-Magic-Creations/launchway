@@ -1,0 +1,3 @@
+# schema: backup
+# template: -
+backup: {enabled: true, keepDaly: 7}
