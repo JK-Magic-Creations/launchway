@@ -7,6 +7,8 @@ package stations_test
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
 )
@@ -15,8 +17,7 @@ import (
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
 		Names: []string{"AnyPoolWithoutMaker", "GetPool", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "LockStation", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode"},
-		Calls: []call.Call[stationdb.Queries]{
-			{Name: "AnyPoolWithoutMaker", Run: runAnyPoolWithoutMaker},
+		Calls: append(poolMakerCalls(), []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetStation", Run: runGetStation},
 			{Name: "HoldStation", Run: runHoldStation},
@@ -24,7 +25,6 @@ func stationCalls() call.Table[stationdb.Queries] {
 			{Name: "InsertPool", Run: runInsertPool},
 			{Name: "InsertStation", Run: runInsertStation},
 			{Name: "ListPools", Run: runListPools},
-			{Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy},
 			{Name: "ListStations", Run: runListStations},
 			{Name: "LockStation", Run: runLockStation},
 			{Name: "PurgeClaimAssertions", Run: runPurgeClaimAssertions},
@@ -34,7 +34,7 @@ func stationCalls() call.Table[stationdb.Queries] {
 			{Name: "TakeClaimAssertion", Run: runTakeClaimAssertion},
 			{Name: "UseJoinCode", Run: runUseJoinCode},
 			{Name: "VoidJoinCode", Run: runVoidJoinCode},
-		},
+		}...),
 	}
 }
 
@@ -429,6 +429,11 @@ func collectstationdbLockStationParams(dst *[]string, v stationdb.LockStationPar
 	call.ID(dst, v.ID)
 }
 
+// poolMakerCalls are the queries of who made a pool.
+func poolMakerCalls() []call.Call[stationdb.Queries] {
+	return []call.Call[stationdb.Queries]{{Name: "AnyPoolWithoutMaker", Run: runAnyPoolWithoutMaker}, {Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy}}
+}
+
 func runAnyPoolWithoutMaker(ctx context.Context, qr *stationdb.Queries, v call.Values, _ call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	org := v.OrgID()
@@ -438,16 +443,22 @@ func runAnyPoolWithoutMaker(ctx context.Context, qr *stationdb.Queries, v call.V
 }
 
 func runListPoolsMadeBy(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
 	a1 := stationdb.ListPoolsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListPoolsMadeBy", &a1)
-	call.ID(&out.Given, a1.OrgID)
-	call.ID(&out.Given, a1.CreatedBy)
-	r0, err := qr.ListPoolsMadeBy(ctx, a1)
-	out.Err = err
-	call.Each(&out.Returned, r0, func(dst *[]string, r stationdb.ListPoolsMadeByRow) {
-		call.ID(dst, r.ID)
-		call.Text(dst, r.Name)
+	return listed(ctx, qr.ListPoolsMadeBy, a1, func(r stationdb.ListPoolsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
+}
+
+// listed is the outcome of a query that lists rows of an id and a name, for the ids it was given.
+func listed[P, R any](ctx context.Context, query func(context.Context, P) ([]R, error), params P, of func(R) (uuid.UUID, string), given ...uuid.UUID) call.Outcome {
+	rows, err := query(ctx, params)
+	out := call.Outcome{Err: err}
+	for _, id := range given {
+		call.ID(&out.Given, id)
+	}
+	call.Each(&out.Returned, rows, func(dst *[]string, r R) {
+		id, name := of(r)
+		call.ID(dst, id)
+		call.Text(dst, name)
 	})
 	return out
 }

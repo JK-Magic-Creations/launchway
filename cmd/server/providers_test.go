@@ -11,16 +11,18 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
-// aProvider is an OpenID Connect provider as far as turning a connection on reads it, its document and its keys, and the options of a
-// client that reaches it on this machine.
-func aProvider(t *testing.T) (issuer string, reach []httpclient.Option) {
+// aProvider is an OpenID Connect provider as far as a test here needs one: its document, its keys, and a word for the person sub-alex to
+// whoever brings a code, which is the nonce of their request; and the options of a client that reaches it on this machine.
+func aProvider(t *testing.T, clk clock.Clock) (issuer string, reach []httpclient.Option) {
 	t.Helper()
-	public, _, err := ed25519.GenerateKey(rand.Reader)
+	public, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +33,8 @@ func aProvider(t *testing.T) (issuer string, reach []httpclient.Option) {
 				"issuer": srv.URL, "authorization_endpoint": srv.URL + "/authorize", "token_endpoint": srv.URL + "/token", "jwks_uri": srv.URL + "/keys",
 				"id_token_signing_alg_values_supported": []string{"EdDSA"},
 			},
-			"/keys": map[string]any{"keys": []any{map[string]string{"kty": "OKP", "crv": "Ed25519", "use": "sig", "kid": "k1", "x": base64.RawURLEncoding.EncodeToString(public)}}},
+			"/keys":  map[string]any{"keys": []any{map[string]string{"kty": "OKP", "crv": "Ed25519", "use": "sig", "kid": "k1", "x": base64.RawURLEncoding.EncodeToString(public)}}},
+			"/token": map[string]any{"access_token": "example", "token_type": "Bearer", "id_token": wordOf(t, private, clk.Now().Unix(), srv.URL, r.FormValue("code"))},
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if eerr := json.NewEncoder(w).Encode(answers[r.URL.Path]); eerr != nil {
@@ -45,12 +48,25 @@ func aProvider(t *testing.T) (issuer string, reach []httpclient.Option) {
 	}
 }
 
+// wordOf is the provider's signed word that sub-alex signed in just now.
+func wordOf(t *testing.T, key ed25519.PrivateKey, now int64, issuer, nonce string) string {
+	t.Helper()
+	claims, err := json.Marshal(map[string]any{"iss": issuer, "sub": "sub-alex", "aud": "launchway", "nonce": nonce, "iat": now, "auth_time": now, "exp": now + 300})
+	if err != nil {
+		t.Error(err)
+	}
+	enc := base64.RawURLEncoding
+	signed := enc.EncodeToString([]byte(`{"alg":"EdDSA","kid":"k1","typ":"JWT"}`)) + "." + enc.EncodeToString(claims)
+	return signed + "." + enc.EncodeToString(ed25519.Sign(key, []byte(signed)))
+}
+
 // The server gives the identity part what it needs to turn a provider on: on a database with every migration the Owner of an
 // Organization connects one and turns it on. A server that does not tell that part which migrations have run refuses it for ever.
 func TestTheServerTurnsAProviderOnOnceTheMigrationsHaveRun(t *testing.T) {
-	issuer, reach := aProvider(t)
+	clk := clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))
+	issuer, reach := aProvider(t, clk)
 	s := newSetup(t)
-	r := startOn(t, s, wiring{providerOptions: reach})
+	r := startOn(t, s, wiring{providerOptions: reach, clock: clk})
 	operator := map[string]string{}
 	r.registerWith(operator, hostCodeOf(t, s))
 	owner := aNamedOrganizationWithItsOwner(t, r, operator, "acme")

@@ -416,16 +416,7 @@ func runAnyServiceAccountWithoutMaker(ctx context.Context, qr *tokendb.Queries, 
 }
 
 func runListServiceAccountsMadeBy(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
 	a1 := tokendb.ListServiceAccountsMadeByParams{OrgID: v.OrgID(), CreatedBy: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListServiceAccountsMadeBy", &a1)
-	call.ID(&out.Given, a1.OrgID)
-	call.ID(&out.Given, a1.CreatedBy)
-	r0, err := qr.ListServiceAccountsMadeBy(ctx, a1)
-	out.Err = err
-	call.Each(&out.Returned, r0, func(dst *[]string, r tokendb.ListServiceAccountsMadeByRow) {
-		call.ID(dst, r.ID)
-		call.Text(dst, r.Name)
-	})
-	return out
+	return listed(ctx, qr.ListServiceAccountsMadeBy, a1, func(r tokendb.ListServiceAccountsMadeByRow) (uuid.UUID, string) { return r.ID, r.Name }, a1.OrgID, a1.CreatedBy)
 }

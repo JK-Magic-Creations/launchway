@@ -76,3 +76,78 @@ SELECT id, role, origin FROM kernel.members WHERE org_id = @org_id AND id = @id 
 -- name: DeleteMember :execrows
 -- Removes a member of the Organization. RemoveMember is the one place that does, after it has read under the lock that an Owner is left.
 DELETE FROM kernel.members WHERE org_id = @org_id AND id = @id;
+
+-- name: InsertMemberInvitation :exec
+-- An invitation a member made.
+INSERT INTO kernel.member_invitations (org_id, id, role, name_sealed, verifier_sealed, invited_by, created_at, expires_at)
+VALUES (@org_id, @id, @role, @name_sealed, @verifier_sealed, @invited_by, @created_at, @expires_at);
+
+-- name: ListMemberInvitations :many
+-- The invitations of the Organization that are open or ran out not long ago, oldest first. An Organization holds at most a hundred.
+SELECT id, role, name_sealed, invited_by, created_at, expires_at FROM kernel.member_invitations
+WHERE org_id = @org_id ORDER BY created_at, id LIMIT 100;
+
+-- name: CountMemberInvitations :one
+-- How many invitations the Organization holds.
+SELECT count(*) FROM kernel.member_invitations WHERE org_id = @org_id;
+
+-- name: LockMemberInvitationCount :exec
+-- Makes the additions of invitations in one Organization run one after the other, so that the count is exact.
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.member-invitations:' || sqlc.arg(org_id)::uuid::text, 0));
+
+-- name: ReadMemberInvitation :one
+-- An invitation, for the check of its link before the acceptance starts.
+SELECT id, role, name_sealed, verifier_sealed, invited_by, expires_at, attempts FROM kernel.member_invitations WHERE org_id = @org_id AND id = @id;
+
+-- name: CountMemberInvitationAttempt :exec
+-- A wrong try of an invitation's link, from any address. Past a cap they are refused uncompared.
+UPDATE kernel.member_invitations SET attempts = attempts + 1 WHERE org_id = @org_id AND id = @id;
+
+-- name: UseMemberInvitation :one
+-- Uses an invitation that has not run out: its row goes, so it is used once. Two acceptances at once are taken one after the other.
+DELETE FROM kernel.member_invitations WHERE org_id = @org_id AND id = @id AND expires_at > @now::timestamptz
+RETURNING role, name_sealed, invited_by;
+
+-- name: LockMemberInvitation :one
+-- An invitation, locked for the rest of the transaction, to be withdrawn or given a new link.
+SELECT id, role, name_sealed, invited_by FROM kernel.member_invitations WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
+-- name: DeleteMemberInvitation :execrows
+-- Removes an invitation.
+DELETE FROM kernel.member_invitations WHERE org_id = @org_id AND id = @id;
+
+-- name: DeleteMemberInvitationsBy :many
+-- Removes the invitations a member made, and returns their ids.
+DELETE FROM kernel.member_invitations WHERE org_id = @org_id AND invited_by = @invited_by RETURNING id;
+
+-- name: SweepMemberInvitations :execrows
+-- Removes invitations that ran out before a time: at most row_limit, skipping one another transaction holds.
+DELETE FROM kernel.member_invitations
+WHERE (org_id, id) IN (SELECT i.org_id, i.id FROM kernel.member_invitations i WHERE i.org_id = @org_id AND i.expires_at < @before ORDER BY i.expires_at LIMIT @row_limit FOR UPDATE SKIP LOCKED);
+
+-- name: SetMemberName :exec
+-- Gives a member of the Organization a name, in the place of the one they had.
+INSERT INTO kernel.member_names (org_id, id, name_sealed) VALUES (@org_id, @id, @name_sealed)
+ON CONFLICT (org_id, id) DO UPDATE SET name_sealed = excluded.name_sealed;
+
+-- name: GetMemberName :one
+-- The name a member of the Organization goes by.
+SELECT name_sealed FROM kernel.member_names WHERE org_id = @org_id AND id = @id;
+
+-- name: SweepFormerNames :execrows
+-- Removes the names of members who left before a time: at most row_limit, skipping one another transaction holds.
+DELETE FROM kernel.member_names
+WHERE (org_id, id) IN (SELECT n.org_id, n.id FROM kernel.member_names n WHERE n.org_id = @org_id AND n.left_at < @before::timestamptz ORDER BY n.left_at LIMIT @row_limit FOR UPDATE SKIP LOCKED);
+
+-- name: MarkFormerName :exec
+-- The member has left: the name they went by is kept until it is swept or an Owner asks for it to go.
+UPDATE kernel.member_names SET left_at = @left_at::timestamptz WHERE org_id = @org_id AND id = @id;
+
+-- name: ListFormerNames :many
+-- The members who left and whose name is still kept, after a member id, in id order: at most row_limit.
+SELECT id, name_sealed, left_at FROM kernel.member_names
+WHERE org_id = @org_id AND left_at IS NOT NULL AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: ForgetFormerName :execrows
+-- Removes the name of a member who left; the name of one who is still a member is not found.
+DELETE FROM kernel.member_names WHERE org_id = @org_id AND id = @id AND left_at IS NOT NULL;

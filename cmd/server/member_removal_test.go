@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
@@ -32,13 +31,14 @@ func (s *stuckClones) Run(ctx context.Context, p role.Process) error {
 	if !s.stuck.Load() || p.Stdout == nil {
 		return s.gitRunner.Run(ctx, p)
 	}
-	out := &noPack{ctx: ctx, to: p.Stdout, stuck: s}
+	out := &noPack{done: ctx.Done(), cause: func() error { return context.Cause(ctx) }, to: p.Stdout, stuck: s}
 	p.Stdout = out
 	return s.gitRunner.Run(ctx, p)
 }
 
 type noPack struct {
-	ctx   context.Context //nolint:containedctx // a writer has no context of its own, and this one stops when the transfer does
+	done  <-chan struct{} // closed when the transfer is to stop
+	cause func() error    // why it is
 	to    io.Writer
 	stuck *stuckClones
 }
@@ -48,9 +48,9 @@ func (n *noPack) Write(b []byte) (int, error) {
 		return n.to.Write(b)
 	}
 	n.stuck.started <- struct{}{}
-	<-n.ctx.Done()
+	<-n.done
 	n.stuck.ended <- time.Now()
-	return 0, context.Cause(n.ctx)
+	return 0, n.cause()
 }
 
 // invited invites a person as the Owner of the browser and returns the browser of who accepts, and their member.
@@ -221,11 +221,7 @@ func TestARemovedPersonOpensNothingWithinTwoSeconds(t *testing.T) {
 // wantClosed wants every way closed within two seconds of the removal.
 func wantClosed(t *testing.T, ways map[string]func() bool, removed time.Time) {
 	t.Helper()
-	if left := time.Until(removed.Add(removedWithin)); left > 0 {
-		if err := wait.For(t.Context(), "the time a removed person's access may go on", left); err != nil {
-			t.Fatal(err)
-		}
-	}
+	eventually(t, "the end of the time a removed person's access may go on", func() bool { return time.Since(removed) >= removedWithin })
 	for name, works := range ways {
 		if works() {
 			t.Errorf("%s still works %s after the removal", name, time.Since(removed))
