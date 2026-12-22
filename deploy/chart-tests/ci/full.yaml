@@ -38,7 +38,7 @@ git:
   ssh:
     enabled: true
     hostKey: {secret: {name: launchway-ssh, key: ssh-host-key}}
-    publicAddress: ssh.example.com:2222
+    publicAddress: ssh.example.com
     service:
       type: LoadBalancer
       loadBalancerClass: io.cilium/l2-announcer

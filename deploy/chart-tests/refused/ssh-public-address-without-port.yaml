@@ -2,4 +2,4 @@
 # template: git.ssh.publicAddress names no port
 images:
   git: registry.internal.example/launchway/server-git:v0.1.0@sha256:2222222222222222222222222222222222222222222222222222222222222222
-git: {enabled: true, publicURL: "https://git.example.com", ssh: {enabled: true, hostKey: {secret: {name: launchway-ssh, key: ssh-host-key}}, publicAddress: git.example.com, service: {servicePort: 2222}}}
+git: {enabled: true, publicURL: "https://git.example.com", ssh: {enabled: true, hostKey: {secret: {name: launchway-ssh, key: ssh-host-key}}, publicAddress: git.example.com, servicePort: 2222}}

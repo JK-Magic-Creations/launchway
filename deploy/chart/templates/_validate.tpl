@@ -43,7 +43,7 @@
 {{- if and $v.git.ssh.enabled (not $v.git.enabled) -}}{{- fail "git.ssh.enabled needs git.enabled" -}}{{- end -}}
 {{- if $v.git.ssh.enabled -}}
 {{- if and $v.git.ssh.publicAddress (not (regexMatch "^([A-Za-z0-9][A-Za-z0-9.-]*|\\[[0-9a-fA-F:.]+\\])(:[0-9]{1,5})?$" $v.git.ssh.publicAddress)) -}}{{- fail "git.ssh.publicAddress must be a host, with a port when it is not 22: git.example.com or git.example.com:2222" -}}{{- end -}}
-{{- if and $v.git.ssh.publicAddress (ne (int $v.git.ssh.service.servicePort) 22) (not (regexMatch ":[0-9]+$" $v.git.ssh.publicAddress)) -}}{{- fail "git.ssh.publicAddress names no port, so clients would be told port 22, but git.ssh.service.servicePort is another: end it with the port people connect to" -}}{{- end -}}
+{{- if and $v.git.ssh.publicAddress (ne (int $v.git.ssh.servicePort) 22) (not (regexMatch ":[0-9]+$" $v.git.ssh.publicAddress)) -}}{{- fail "git.ssh.publicAddress names no port, so clients would be told port 22, but git.ssh.servicePort is another: end it with the port people connect to" -}}{{- end -}}
 {{- include "launchway.secretRef" (dict "ref" $v.git.ssh.hostKey.secret "what" "git.ssh.hostKey.secret (the server's SSH host key, which stays the same across restarts so no client is told it changed)") -}}
 {{- if and (ne $v.git.ssh.service.type "LoadBalancer") (or $v.git.ssh.service.loadBalancerIP $v.git.ssh.service.loadBalancerClass (ne (toString $v.git.ssh.service.allocateLoadBalancerNodePorts) "") $v.git.ssh.service.loadBalancerSourceRanges) -}}
 {{- fail "git.ssh.service.loadBalancerIP, loadBalancerClass, allocateLoadBalancerNodePorts and loadBalancerSourceRanges are for a Service of type LoadBalancer" -}}
