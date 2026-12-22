@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { memberSession, rememberOrganization, useOrganizationSlug } from "../access/memberSession.ts";
+import { memberSession } from "../access/memberSession.ts";
 import { csrf } from "../access/operatorCall.ts";
 import { operatorSession } from "../access/session.ts";
 import type { SessionStore } from "../access/sessionStore.ts";
@@ -55,9 +55,6 @@ function SignOut({ who, label }: { readonly who: readonly Who[]; readonly label:
         setBusy(false);
         return;
       }
-      if (one === "member") {
-        rememberOrganization(null);
-      }
     }
     navigate(after[who[0] ?? "operator"]);
     for (const one of who) {
@@ -93,11 +90,11 @@ function SignOut({ who, label }: { readonly who: readonly Who[]; readonly label:
 }
 
 /** SessionMenu is the foot of the navigation: who is signed in, as the operator and as a person in an Organization, each with
- * the way to sign out; and the ways to sign in that are left. */
+ * the way to sign out; and the ways to sign in that are left. A way to sign in is offered only once the server has said
+ * that session is signed out, never while it has not answered. */
 export function SessionMenu({ path }: { readonly path: string }) {
   const operator = operatorSession.useSession();
   const member = memberSession.useSession();
-  const slug = useOrganizationSlug();
   const asOperator = operator.state === "signed-in";
   const asMember = member.state === "signed-in";
 
@@ -122,24 +119,24 @@ export function SessionMenu({ path }: { readonly path: string }) {
           <p className="side-who">
             <Icon name="building" />
             <span>
-              {roleWords[member.me.role]} of {slug === null ? "an Organization" : slug}
+              {roleWords[member.me.role]} of {member.me.organization.slug}
             </span>
           </p>
-          <SignOut who={["member"]} label={asOperator ? `Sign out of ${slug ?? "the Organization"}` : "Sign out"} />
+          <SignOut who={["member"]} label={asOperator ? `Sign out of ${member.me.organization.slug}` : "Sign out"} />
         </div>
       ) : null}
-      {asOperator ? null : (
+      {operator.state === "signed-out" && member.state === "signed-out" ? (
         <Link to="/sign-in" current={path === "/sign-in"}>
           <Icon name="user" />
           <span>Sign in</span>
         </Link>
-      )}
-      {asMember ? null : (
+      ) : null}
+      {member.state === "signed-out" ? (
         <Link to="/organization/sign-in" current={path === "/organization/sign-in"}>
           <Icon name="building" />
           <span>Sign in to an Organization</span>
         </Link>
-      )}
+      ) : null}
     </>
   );
 }

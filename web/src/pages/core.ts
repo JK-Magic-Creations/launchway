@@ -10,7 +10,7 @@ import {
   LazyOrganizationTrail,
   LazyStations,
 } from "../app/lazyPages.tsx";
-import { pipelineListPages, pipelineSamplePages } from "../pipelines/pages.ts";
+import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "../pipelines/pages.ts";
 import { projectSamplePages } from "../projects/pages.ts";
 import { repositoryListPages, repositorySamplePages, repositoryServerPages } from "../repositories/pages.ts";
 import { Home } from "./Home.tsx";
@@ -23,7 +23,6 @@ import { CreateOrganization } from "./operator/NewOrganization.tsx";
 import { Organizations } from "./operator/Organizations.tsx";
 import { Account as MemberAccount } from "./organization/Account.tsx";
 import { Members } from "./organization/Members.tsx";
-import { Open } from "./organization/Open.tsx";
 import { Recover } from "./Recover.tsx";
 import { Settings } from "./Settings.tsx";
 import { Setup } from "./Setup.tsx";
@@ -39,7 +38,7 @@ export const pages = definePages([
   ...repositoryListPages,
   ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? repositorySamplePages : repositoryServerPages),
   ...pipelineListPages,
-  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? pipelineSamplePages : []),
+  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? pipelineSamplePages : pipelineServerPages),
   ...learnListPages,
   ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? learnSamplePages : []),
   {
@@ -127,7 +126,6 @@ export const pages = definePages([
       order: 40,
     },
   },
-  { path: "/organization", title: "Open your Organization", component: Open, access: "member" },
   {
     path: "/o/:slug/members",
     title: "Members",

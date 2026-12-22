@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { memberSession, rememberOrganization } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../../api/testing.server.ts";
 import { App } from "../../app/App.tsx";
-import { memberMe } from "../testing.member.ts";
+import { memberMe, otherMe } from "../testing.member.ts";
 import { me } from "../testing.operator.ts";
 import { readReference } from "./reference.ts";
 import { served } from "./testing.contract.ts";
@@ -236,10 +236,16 @@ describe("the API explorer, try it", () => {
   });
 
   it("shows the whole address in the question, the query and the values of its parts as they are sent", async () => {
-    fakeServer({ ...contract, ...asPerson });
+    const globex = {
+      ...asPerson,
+      "GET /v1/access/member/me": {
+        status: 200,
+        body: { ...memberMe, organization: { ...memberMe.organization, slug: "globex" } },
+      },
+    };
+    fakeServer({ ...contract, ...globex });
     await memberSession.read();
-    rememberOrganization("globex");
-    open("/api-explorer/changeMemberRole", asPerson);
+    open("/api-explorer/changeMemberRole", globex);
     await screen.findByText(/Sent with your session in the Organization/);
     await waitFor(() =>
       expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("globex"),
@@ -251,7 +257,25 @@ describe("the API explorer, try it", () => {
       within(dialog).getByText(`${window.location.origin}/v1/organizations/globex/members/a%2Fb/role`),
     ).toBeTruthy();
     expect(within(dialog).getByText(/Still the contract's example/).textContent).not.toMatch(/organization|member/);
-    rememberOrganization(null);
+  });
+
+  it("withdraws the question when the session becomes another Organization's, rather than aim it there", async () => {
+    await act(async () => {
+      fakeServer({ ...contract, ...asPerson });
+      await memberSession.read();
+    });
+    open("/api-explorer/changeMemberRole", asPerson);
+    await screen.findByText(/Sent with your session in the Organization/);
+    fireEvent.change(screen.getByLabelText("member (required)"), { target: { value: "m1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send the request" }));
+    expect(screen.getByRole("dialog", { name: "Send changeMemberRole?" })).toBeTruthy();
+    const sent = fakeServer({ ...contract, ...asPerson, "GET /v1/access/member/me": { status: 200, body: otherMe } });
+    await act(async () => {
+      await memberSession.recheck();
+    });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("globex");
+    expect(sent.filter((s) => !s.route.startsWith("GET "))).toEqual([]);
   });
 
   it("does not send a removal, and names the page that does", async () => {
@@ -351,7 +375,6 @@ describe("the API explorer, try it", () => {
   it("fills the Organization of the address from the one this browser is signed in to, and warns of a role without the permission", async () => {
     fakeServer({ ...contract, ...asPerson });
     await memberSession.read();
-    rememberOrganization("globex");
     open("/api-explorer/changeMemberRole", {
       ...signedOut,
       "GET /v1/access/member/me": { status: 200, body: { ...memberMe, role: "viewer" } },
@@ -359,9 +382,8 @@ describe("the API explorer, try it", () => {
     await screen.findByText(/Sent with your session in the Organization/);
     expect(screen.getByText(/Your role, viewer, does not hold member.manage/)).toBeTruthy();
     await waitFor(() =>
-      expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("globex"),
+      expect((screen.getByLabelText("organization (required)") as HTMLInputElement).value).toBe("acme"),
     );
-    rememberOrganization(null);
   });
 
   it("fills the body from the example chosen", async () => {

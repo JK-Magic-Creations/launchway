@@ -1,26 +1,25 @@
 import { useCallback, useState } from "react";
 import { Failure } from "../../access/Failure.tsx";
-import { memberSession, useOrganizationSlug } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import { csrf, memberCall } from "../../access/operatorCall.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import { useAction } from "../../app/useAction.ts";
 import { useRead } from "../../app/useRead.ts";
 import { Button } from "../../kit/Button.tsx";
-import { ConfirmRemove } from "./ConfirmRemove.tsx";
 import { Card } from "../../kit/Card.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
 import { FocusHere } from "../../kit/FocusHere.tsx";
-import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
-import { Notice } from "../../kit/Notice.tsx";
 import { Focal, Page } from "../../kit/layout.tsx";
+import { Notice } from "../../kit/Notice.tsx";
 import { Pill } from "../../kit/Pill.tsx";
 import { SearchField } from "../../kit/SearchField.tsx";
 import { SelectField } from "../../kit/SelectField.tsx";
 import { TextAreaField } from "../../kit/TextAreaField.tsx";
 import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
+import { ConfirmRemove } from "./ConfirmRemove.tsx";
 
 type Key = Schemas["DeployKeyInfo"];
 
@@ -265,7 +264,6 @@ function Loaded({ slug, owner }: { readonly slug: string; readonly owner: boolea
  * removes one. The repositories to pick are the Organization's own list. */
 export function DeployKeys() {
   const session = memberSession.useSession();
-  const slug = useOrganizationSlug();
   if (session.state !== "signed-in") {
     return null;
   }
@@ -274,13 +272,7 @@ export function DeployKeys() {
       title="Deploy keys"
       lead="Keys for programs, not people: each clones only the repositories you name, read only unless you allow more."
     >
-      {slug === null ? (
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to manage its deploy keys.
-        </EmptyState>
-      ) : (
-        <Loaded slug={slug} owner={session.me.role === "owner"} />
-      )}
+      <Loaded slug={session.me.organization.slug} owner={session.me.role === "owner"} />
     </Page>
   );
 }

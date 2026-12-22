@@ -4,7 +4,6 @@ import { useRead } from "../app/useRead.ts";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
-import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Toolbar } from "../kit/layout.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
@@ -106,19 +105,16 @@ function Reader({ slug }: { readonly slug: string }) {
  * production build shows; with sample data on, the rows also name their project and what starts them, and open the pipeline's page. */
 export function PipelinesList() {
   const slug = useOrganizationSlug();
+  if (slug === null) {
+    return null;
+  }
   return (
     <Page
       title="Pipelines"
       lead="Every pipeline is a file in one of your repositories. This is all of them, with how they are doing."
       {...(pipelinesSource() === null ? {} : { badge: <SampleBadge /> })}
     >
-      {slug === null ? (
-        <EmptyState title="Name your Organization first">
-          <Link to="/organization">Open your Organization</Link> to read its pipelines.
-        </EmptyState>
-      ) : (
-        <Reader slug={slug} />
-      )}
+      <Reader slug={slug} />
     </Page>
   );
 }

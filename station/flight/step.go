@@ -326,7 +326,7 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 		}
 		return ""
 	}
-	auth, err := authOf(work.Credential, work.RepositoryURL, run)
+	auth, err := authOf(work.Credential, work.CloneToken, work.RepositoryURL, run)
 	if err != nil {
 		return stepCouldNotRun
 	}
@@ -341,7 +341,17 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 	src := git.Source{URL: work.RepositoryURL, Ref: work.Commit, Auth: auth}
 	co := git.Checkout{History: history, Sparse: work.Checkout.Sparse, Submodules: work.Checkout.Submodules != "off", LargeFiles: work.Checkout.LargeFiles}
 	if _, err = h.Git.Clone(ctx, src, workspace, co); err != nil {
-		return stepCouldNotRun
+		code := stepCouldNotRun
+		switch {
+		case git.Refused(err):
+			code = stepRefused
+		case git.Unreachable(err):
+			code = stepUnreachable
+		}
+		if ctx.Err() == nil {
+			h.logger().Warn("the Station could not read the repository", "flight", work.Flight, "step", work.Step, "reason", code)
+		}
+		return code
 	}
 	return ""
 }

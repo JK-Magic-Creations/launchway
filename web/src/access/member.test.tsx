@@ -9,7 +9,7 @@ import { creation, me, requestOptions } from "../pages/testing.operator.ts";
 import type { Step } from "../webauthn/ceremony.ts";
 import { fakeAuthenticator } from "../webauthn/testing.passkeys.ts";
 import { acceptInvitation, addMemberPasskey, recoverMember, signInMember, stepUpMember } from "./ceremony.ts";
-import { memberSession, membersAddress, rememberOrganization, useOrganizationSlug } from "./memberSession.ts";
+import { memberSession, membersAddress, useOrganizationSlug } from "./memberSession.ts";
 import { csrf, memberCall, RefusedHere } from "./operatorCall.ts";
 import { askStepUp, StepUpDeclined, settleStepUp, useStepUpFor } from "./stepUp.ts";
 import { useCeremony } from "./useCeremony.ts";
@@ -29,22 +29,33 @@ describe("the person's session", () => {
     expect(await memberSession.read()).toEqual({ state: "signed-out", why: "ended" });
   });
 
-  it("knows the slug of its Organization only once it is learned, and only while signed in", async () => {
-    rememberOrganization(null);
+  it("keeps the newer answer when an older question about the session is answered late", async () => {
     fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
     await memberSession.read();
+    let answer: (r: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
+    const late = memberSession.recheck();
+    memberSession.signedOut();
+    answer(new Response(JSON.stringify(memberMe), { headers: { "Content-Type": "application/json" } }));
+    await late;
+    expect(memberSession.now()).toEqual({ state: "signed-out", why: "signed_out" });
+  });
+
+  it("names the slug of its Organization the moment it is signed in, and only while signed in", async () => {
+    fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
     const { result } = renderHook(() => useOrganizationSlug());
     expect(result.current).toBeNull();
-    act(() => rememberOrganization("acme"));
+    await act(async () => {
+      await memberSession.read();
+    });
     expect(result.current).toBe("acme");
     act(() => memberSession.signedOut());
     expect(result.current).toBeNull();
-    rememberOrganization(null);
   });
 
-  it("leads to the members of a known Organization, or to the page that asks which", () => {
+  it("leads to the members of the Organization, or Home when there is none", () => {
     expect(membersAddress("acme")).toBe("/o/acme/members");
-    expect(membersAddress(null)).toBe("/organization");
+    expect(membersAddress(null)).toBe("/");
   });
 });
 

@@ -964,7 +964,7 @@ paths:
     get:
       operationId: getMemberMe
       summary: Say who the member is
-      description: "Returns the caller's member, its Organization and role, the session, and when a passkey last proved who they are. A person is never named: only their member in this Organization."
+      description: "Returns the caller's member, its Organization (id and slug) and role, the session, and when a passkey last proved who they are. A person is never named: only their member in this Organization."
       tags: [access]
       x-launchway-class: quick
       x-launchway-scope: global
@@ -983,7 +983,7 @@ paths:
                 $ref: "#/components/schemas/MemberMe"
               example:
                 member: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
-                organization: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b
+                organization: {id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b, slug: acme}
                 role: owner
                 session: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
                 authenticated_at: "2026-01-02T03:04:05Z"
@@ -4825,7 +4825,14 @@ components:
       required: [member, organization, role, session, authenticated_at, passkeys]
       properties:
         member: {type: string, format: uuid, description: "The member."}
-        organization: {type: string, format: uuid, description: "The Organization the session is bound to."}
+        organization:
+          type: object
+          description: "The Organization the session is bound to."
+          additionalProperties: false
+          required: [id, slug]
+          properties:
+            id: {type: string, format: uuid, description: "The Organization's id."}
+            slug: {type: string, description: "The slug its routes take: a signed-in person never types it.", pattern: "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", maxLength: 40}
         role: {type: string, description: "The member's role.", enum: [owner, viewer]}
         session: {type: string, format: uuid, description: "The session the request came with."}
         authenticated_at: {type: string, format: date-time, description: "When a passkey last proved who the member is in this session."}

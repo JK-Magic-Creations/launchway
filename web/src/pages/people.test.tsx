@@ -1,11 +1,12 @@
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { memberSession, rememberOrganization, useOrganizationSlug } from "../access/memberSession.ts";
+import { memberSession, useOrganizationSlug } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
 import { App } from "../app/App.tsx";
 import { fakeAuthenticator, refuse } from "../webauthn/testing.passkeys.ts";
 import { Join } from "./Join.tsx";
 import { OrganizationSignIn } from "./OrganizationSignIn.tsx";
+import { Account } from "./organization/Account.tsx";
 import { Recover } from "./Recover.tsx";
 import { Setup } from "./Setup.tsx";
 import {
@@ -23,16 +24,15 @@ import { creation, me, requestOptions } from "./testing.operator.ts";
 
 type Routes = Readonly<Record<string, Reply | readonly Reply[]>>;
 
-/** learn signs a person in to the example's Organization and lets the page learn its slug, as a sign-in does. */
-async function learn(slug: string, me: typeof memberMe = memberMe): Promise<void> {
+/** learn signs a person in to the example's Organization: the session itself names it. */
+async function learn(me: typeof memberMe = memberMe): Promise<void> {
   fakeServer({ "GET /v1/access/member/me": { status: 200, body: me } });
   await memberSession.read();
-  rememberOrganization(slug);
 }
 
 async function signedOutPerson(path: string, routes: Routes = {}, authenticator = true) {
+  window.localStorage.clear();
   memberSession.signedOut();
-  rememberOrganization(null);
   window.history.replaceState(null, "", path);
   if (authenticator) {
     fakeAuthenticator();
@@ -49,14 +49,28 @@ const signIn: Routes = {
 };
 
 describe("signing in to an Organization", () => {
-  it("names the Organization by its slug, uses the passkey, and opens its members", async () => {
+  it("names the Organization by its slug, uses the passkey, and opens Home", async () => {
     const sent = await signedOutPerson("/organization/sign-in");
     fakeServer(signIn);
     render(<OrganizationSignIn />);
     fireEvent.change(screen.getByLabelText("Organization"), { target: { value: " Acme " } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/o/acme/members"));
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
     expect(sent).toHaveLength(1);
+  });
+
+  it("offers the slug last signed in with on this device, the one place a slug is typed", async () => {
+    await signedOutPerson("/organization/sign-in");
+    fakeServer(signIn);
+    const { unmount } = render(<OrganizationSignIn />);
+    expect((screen.getByLabelText("Organization") as HTMLInputElement).value).toBe("");
+    fireEvent.change(screen.getByLabelText("Organization"), { target: { value: "acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    unmount();
+    window.history.replaceState(null, "", "/organization/sign-in");
+    render(<OrganizationSignIn />);
+    expect((screen.getByLabelText("Organization") as HTMLInputElement).value).toBe("acme");
   });
 
   it("takes the slug from the page that sent the browser here, and goes back to it", async () => {
@@ -79,16 +93,26 @@ describe("signing in to an Organization", () => {
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
   });
 
+  it("goes back to a page named with a slash after it", async () => {
+    await signedOutPerson(`/organization/sign-in?${new URLSearchParams({ next: "/account/?from=link" }).toString()}`);
+    fakeServer(signIn);
+    render(<OrganizationSignIn />);
+    fireEvent.change(screen.getByLabelText("Organization"), { target: { value: "acme" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/account"));
+    expect(window.location.search).toBe("?from=link");
+  });
+
   it.each([
     ["another Organization's page", "/o/beta/members"],
     ["an operator's page", "/operator/account"],
-  ])("goes to the Organization's members, not to %s", async (_, next) => {
+  ])("goes Home, not to %s", async (_, next) => {
     await signedOutPerson(`/organization/sign-in?${new URLSearchParams({ next }).toString()}`);
     fakeServer(signIn);
     render(<OrganizationSignIn />);
     fireEvent.change(screen.getByLabelText("Organization"), { target: { value: "acme" } });
     fireEvent.click(screen.getByRole("button", { name: "Sign in with a passkey" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/o/acme/members"));
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
   });
 
   it("asks for a valid slug before sending anything", async () => {
@@ -170,6 +194,7 @@ describe("joining an Organization", () => {
     expect(document.documentElement.outerHTML).not.toContain(invitationText);
     fireEvent.click(screen.getByRole("button", { name: "Accept and register a passkey" }));
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
+    expect(window.localStorage.getItem("launchway.last-organization")).toBe("acme");
     expect(sent[0]?.body).toEqual({ invitation: invitationText });
     expect(JSON.stringify({ ...window.localStorage, ...window.sessionStorage })).not.toContain(invitationText);
   });
@@ -235,6 +260,7 @@ describe("recovering access with a host code", () => {
     typeCode("  lwc_abcd-efgh ");
     await waitFor(() => expect(window.location.pathname).toBe("/account"));
     expect(sent[0]?.body).toEqual({ code: "lwc_abcd-efgh" });
+    expect(window.localStorage.getItem("launchway.last-organization")).toBe("acme");
   });
 
   it("asks for a code before sending anything, and moves the focus to the box", async () => {
@@ -384,60 +410,50 @@ describe("the members of an Organization", () => {
     expect(screen.queryByRole("button", { name: /^Change role of/ })).toBeNull();
   });
 
-  it("says a slug of another Organization is not open, the same as one that does not exist, and forgets it", async () => {
-    await learn("other");
-    asPerson("/o/other/members", { "GET /v1/organizations/other/members?limit=50": problem(404, "not_found") });
-    expect(await screen.findByText("The members of other and their roles.")).toBeTruthy();
-    const alert = await screen.findByRole("alert");
-    expect(screen.getByText("The members of your Organization and their roles.")).toBeTruthy();
-    expect(screen.queryByText(/of other/)).toBeNull();
-    expect(alert.textContent).toContain("No Organization with this slug is open to you");
-    expect(within(alert).getByRole("link", { name: "Name your Organization" }).getAttribute("href")).toBe(
-      "/organization",
+  it("says an address of another Organization is not the person's, and sends nothing to it", async () => {
+    const sent = asPerson("/o/other/members");
+    expect(await screen.findByRole("heading", { name: "This is not your Organization" })).toBeTruthy();
+    expect(within(screen.getByRole("main")).getByRole("link", { name: "Open its members" }).getAttribute("href")).toBe(
+      "/o/acme/members",
     );
-  });
-
-  it("says an address whose slug is no slug names no Organization, prints none of it, and asks the server nothing", async () => {
-    const sent = asPerson("/o/Call%20555-0100%20now/members");
-    expect(await screen.findByRole("heading", { name: "No Organization has this slug" })).toBeTruthy();
-    expect(document.body.textContent).not.toContain("555-0100");
-    expect(sent.some((s) => s.route.includes("/members"))).toBe(false);
+    expect(sent.some((s) => s.route.includes("/organizations/other"))).toBe(false);
   });
 
   it("shows a failure that is not about the slug as it is", async () => {
     asPerson("/o/acme/members", { "GET /v1/organizations/acme/members?limit=50": problem(503, "unavailable") });
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("req-unavailable");
-    expect(within(alert).queryByRole("link", { name: "Name your Organization" })).toBeNull();
   });
 });
 
-describe("opening the Organization", () => {
-  it("asks which Organization once, when the page has not learned it, then opens its members", async () => {
-    rememberOrganization(null);
+describe("the Organization of a signed-in person", () => {
+  it("is known from the session on every page, so Settings leads straight to its members", async () => {
     asPerson("/", { "GET /v1/organizations/acme/members?limit=50": members([member(memberMe.member, "owner")]) });
-    // Home asks for the slug itself; Settings lists Members, with the page that asks, until the slug is learned.
-    expect(await screen.findByRole("textbox", { name: /Which Organization is this/ })).toBeTruthy();
+    await screen.findByText("Here is acme right now.");
     const nav = screen.getByRole("navigation", { name: "Main" });
     fireEvent.click(within(nav).getByRole("link", { name: "Settings" }));
     const link = await screen.findByRole("link", { name: /^Members/ });
-    expect(link.getAttribute("href")).toBe("/organization");
+    expect(link.getAttribute("href")).toBe("/o/acme/members");
     fireEvent.click(link);
-    expect(await screen.findByRole("heading", { level: 1, name: "Open your Organization" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(screen.getByText("Enter the slug.")).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox", { name: "Organization" }), { target: { value: "Acme" } });
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
     await screen.findByRole("heading", { level: 3, name: "You" });
     expect(window.location.pathname).toBe("/o/acme/members");
-    fireEvent.click(within(nav).getByRole("link", { name: "Settings" }));
-    expect((await screen.findByRole("link", { name: /^Members/ })).getAttribute("href")).toBe("/o/acme/members");
+  });
+
+  it("has no page of its own to open: the old address is not found", async () => {
+    asPerson("/organization");
+    expect(await screen.findByRole("heading", { name: "Page not found" })).toBeTruthy();
   });
 });
 
 describe("the person's account", () => {
+  it("draws nothing for a browser with no person's session", () => {
+    memberSession.signedOut();
+    const { container } = render(<Account />);
+    expect(container.textContent).toBe("");
+  });
+
   it("shows their passkeys and sessions, and the way back in with their member id and slug", async () => {
-    await learn("acme");
+    await learn();
     asPerson("/account");
     expect(await screen.findByRole("heading", { level: 1, name: "Your account" })).toBeTruthy();
     expect(await screen.findAllByRole("button", { name: /^Remove the passkey added/ })).toHaveLength(2);
@@ -447,7 +463,7 @@ describe("the person's account", () => {
       `server recovery-code -organization acme -member ${memberMe.member} -reason lost_passkeys`,
     );
     const details = screen.getByText("Account details").closest("details");
-    expect(details?.textContent).toContain(memberMe.organization);
+    expect(details?.textContent).toContain(memberMe.organization.id);
     expect(details?.textContent).toContain("Owner of acme");
   });
 
@@ -467,15 +483,8 @@ describe("the person's account", () => {
     expect(sent.some((s) => s.route.startsWith("POST /v1/access/passkeys"))).toBe(false);
   });
 
-  it("names the slug for the host when the page has not learned it", async () => {
-    rememberOrganization(null);
-    asPerson("/account");
-    await screen.findByRole("heading", { level: 1, name: "Your account" });
-    expect(screen.getByText("Lost every passkey?").closest("details")?.textContent).toContain("-organization SLUG");
-  });
-
-  it("signs the person out, and only the person, to the Organization's sign-in, forgetting the slug", async () => {
-    await learn("acme");
+  it("signs the person out, and only the person, to the Organization's sign-in, with no Organization after", async () => {
+    await learn();
     window.history.replaceState(null, "", "/account");
     fakeAuthenticator();
     const sent = fakeServer({
@@ -486,8 +495,6 @@ describe("the person's account", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Sign out of acme" }));
     await waitFor(() => expect(window.location.pathname).toBe("/organization/sign-in"));
-    fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
-    await memberSession.read();
     const { result } = renderHook(() => useOrganizationSlug());
     expect(result.current).toBeNull();
     expect(sent.find((s) => s.route === "POST /v1/access/member/sign-out")?.headers.get("X-Launchway-CSRF")).toBe("1");
@@ -504,7 +511,7 @@ describe("both sessions in one browser", () => {
   };
 
   it("names what each sign-out ends, and signs out of both first", async () => {
-    await learn("acme");
+    await learn();
     window.history.replaceState(null, "", "/account");
     fakeAuthenticator();
     const sent = fakeServer(both);
@@ -525,7 +532,7 @@ describe("both sessions in one browser", () => {
   });
 
   it("signs out as the operator only, and keeps the person signed in", async () => {
-    await learn("acme");
+    await learn();
     window.history.replaceState(null, "", "/account");
     fakeAuthenticator();
     const sent = fakeServer(both);
@@ -537,7 +544,7 @@ describe("both sessions in one browser", () => {
   });
 
   it("stops at a sign-out that did not end, and says why", async () => {
-    await learn("acme");
+    await learn();
     window.history.replaceState(null, "", "/account");
     fakeAuthenticator();
     const sent = fakeServer({ ...both, "POST /v1/access/sign-out": problem(503, "unavailable") });
@@ -548,24 +555,23 @@ describe("both sessions in one browser", () => {
   });
 });
 
-describe("the slug the page learned", () => {
+describe("the slug of the session", () => {
   it("is never shown for a session that is now another Organization's", async () => {
-    await learn("acme");
+    await learn();
     const { result } = renderHook(() => useOrganizationSlug());
     expect(result.current).toBe("acme");
-    fakeServer({ "GET /v1/access/member/me": { status: 200, body: { ...memberMe, organization: orgId2 } } });
+    fakeServer({
+      "GET /v1/access/member/me": {
+        status: 200,
+        body: { ...memberMe, organization: { id: orgId2, slug: "beta" } },
+      },
+    });
     await act(() => memberSession.read());
-    expect(result.current).toBeNull();
+    expect(result.current).toBe("beta");
   });
 
-  it("is learned only for a browser with a person's session", async () => {
+  it("is none for a browser with no person's session", async () => {
     memberSession.signedOut();
-    rememberOrganization("acme");
-    await learn("acme");
-    memberSession.signedOut();
-    rememberOrganization("beta");
-    fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
-    await memberSession.read();
     const { result } = renderHook(() => useOrganizationSlug());
     expect(result.current).toBeNull();
   });
@@ -576,7 +582,7 @@ describe("replacing a person's session", () => {
     ["joining", `/join#${invitationText}`, Join, "Accepting ends that session here."],
     ["recovering", "/recover", Recover, "Recovering ends that session here."],
   ])("says so before %s", async (_, path, Page, words) => {
-    await learn("acme");
+    await learn();
     window.history.replaceState(null, "", path);
     fakeAuthenticator();
     render(<Page />);

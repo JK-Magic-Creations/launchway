@@ -509,7 +509,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, err
 	}
 	fwd := &forward{late: &jobs.Late{}}
-	svc, err := blob.New(&blob.Config{Stores: stores, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk,
+	svc, err := blob.New(&blob.Config{Stores: stores, DefaultStore: storeID, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk,
 		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)

@@ -32,6 +32,8 @@ const eraseBatch = 500
 type Module struct {
 	// store, set by the module's own tests, stands in for the kernel's way to the bytes of a step.
 	store byteStore
+	// check, set by the module's own tests, stands in for the reading of a definition.
+	check checker
 }
 
 // Manifest says what the module brings: its table, its part of the contract, its kinds of entry, its settings and its part in the
@@ -42,7 +44,7 @@ func (Module) Manifest() module.Manifest {
 		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
-		Records:       append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...),
+		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), cloneKinds()...),
 		Needs:         []string{"git"},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
@@ -72,7 +74,10 @@ func (Module) Manifest() module.Manifest {
 // Start binds a handler to every operation of the contract.
 func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	records := New(kit.Settings()).WithLookups(kit.Lookups()).WithAuthorizer(kit)
-	flights := NewFlights(records, kit.Stations()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs())
+	if units := kit.Stations(); units != nil {
+		records.WithPools(units)
+	}
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs()).WithLogger(kit.Logger())
 	if m.store != nil {
 		flights.blobs = m.store
 	}
@@ -84,7 +89,10 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
 	}
 	records.WithBytes(flights.blobs, queue)
-	h := &handlers{Records: records, Flights: flights}
+	h := &handlers{Records: records, Flights: flights, check: m.check}
+	if h.check == nil {
+		h.check = Check
+	}
 	r := kit.API()
 	return errors.Join(
 		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
@@ -107,7 +115,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesListTrash", h.listTrash),
 		api.HandleOrg(r, "pipelinesRestorePipeline", h.restorePipeline),
 		api.HandleOrg(r, "pipelinesPurgePipeline", h.purgePipeline),
-		api.HandleOrg(r, "pipelinesStartFlight", h.startFlight),
+		api.HandleOrg(r, operationStartFlight, h.startFlight),
 		api.HandleOrg(r, "pipelinesSetSecretRefs", h.setSecretRefs),
 		api.HandleOrg(r, "pipelinesSetCredential", h.setCredential),
 		api.HandleOrg(r, "pipelinesCreateSecretGrant", h.createSecretGrant),
@@ -115,12 +123,28 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesRevokeSecretGrant", h.revokeSecretGrant),
 		api.HandleOrg(r, "pipelinesListFlights", h.listFlights),
 		api.HandleOrg(r, "pipelinesGetFlight", h.getFlight),
+		api.HandleOrg(r, "pipelinesGetFlightByNumber", h.getFlightByNumber),
+		api.HandleOrg(r, "pipelinesValidateDefinition", h.validateDefinition),
 		api.HandleOrg(r, "pipelinesListFlightSteps", h.listFlightSteps),
 		api.HandleOrgFile(r, "pipelinesReadStepLog", h.readStepLog),
 		api.HandleOrg(r, "pipelinesReadStepLogText", h.readStepLogText),
 		api.HandleOrg(r, "pipelinesListFlightArtifacts", h.listFlightArtifacts),
 		api.HandleOrgFile(r, "pipelinesDownloadArtifact", h.downloadArtifact),
+		asksWhoMayRun(r),
 	)
+}
+
+// asksWhoMayRun declares, for each operation that answers a pipeline with can.run, that it asks whether the caller could start a
+// Flight. It comes after the handlers are bound.
+func asksWhoMayRun(r *api.Registry) error {
+	var errs []error
+	for _, id := range []string{
+		"pipelinesListPipelines", "pipelinesCreatePipeline", "pipelinesGetPipeline", "pipelinesUpdatePipeline", "pipelinesArchivePipeline",
+		"pipelinesUnarchivePipeline", "pipelinesRestorePipeline", "pipelinesSetSecretRefs", "pipelinesSetCredential",
+	} {
+		errs = append(errs, api.AlsoAsks(r, id, operationStartFlight))
+	}
+	return errors.Join(errs...)
 }
 
 // participant is the module's part in the deletion of an Organization: it never refuses, and erases the pipelines a batch at a time,

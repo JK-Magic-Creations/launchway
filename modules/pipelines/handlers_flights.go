@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 )
 
@@ -39,6 +40,7 @@ type FlightBody struct {
 	Cause           string        `json:"cause,omitempty"`
 	Problems        []ProblemBody `json:"problems,omitempty"`
 	StartedBy       PrincipalBody `json:"started_by"`
+	Trigger         string        `json:"trigger"`
 	CancelRequested bool          `json:"cancel_requested"`
 	CancelReason    string        `json:"cancel_reason,omitempty"`
 	Deadline        time.Time     `json:"deadline"`
@@ -46,6 +48,13 @@ type FlightBody struct {
 	StartedAt       *time.Time    `json:"started_at,omitempty"`
 	FinishedAt      *time.Time    `json:"finished_at,omitempty"`
 }
+
+// What started a Flight, as the API names it: a push to the pipeline's repository (the push event the Flight keeps says which), or a
+// principal who asked for it. The module keeps no other cause today; a new one is a new value here and in the contract.
+const (
+	TriggerPush   = "push"
+	TriggerManual = "manual"
+)
 
 // ProblemBody is one thing wrong with a definition, with where it is.
 type ProblemBody struct {
@@ -98,6 +107,10 @@ func flightBodyOf(f Flight) FlightBody {
 		CancelRequested: f.CancelRequested, CancelReason: f.CancelReason, Deadline: f.Deadline.UTC(), CreatedAt: f.CreatedAt.UTC(),
 		StartedAt: utc(f.StartedAt), FinishedAt: utc(f.FinishedAt),
 	}
+	out.Trigger = TriggerManual
+	if f.Trigger != nil {
+		out.Trigger = TriggerPush
+	}
 	if f.WaitReason != "" {
 		out.Wait = flight.WaitSentence(f.WaitReason)
 	}
@@ -105,8 +118,18 @@ func flightBodyOf(f Flight) FlightBody {
 		out.DefinitionID = f.DefinitionID.String()
 	}
 	out.RefKind, out.Cause = f.RefKind, f.Cause
-	for _, p := range f.Problems {
-		out.Problems = append(out.Problems, ProblemBody{
+	out.Problems = problemsOf(f.Problems)
+	if len(out.Problems) == 0 {
+		out.Problems = nil
+	}
+	return out
+}
+
+// problemsOf shows the problems of a definition as the API does: the same body for a Flight that could not be planned and for a check.
+func problemsOf(in []definition.Problem) []ProblemBody {
+	out := make([]ProblemBody, 0, len(in))
+	for _, p := range in {
+		out = append(out, ProblemBody{
 			Severity: string(p.Severity), Code: string(p.Code), Line: p.Line, Column: p.Column, Path: p.Path, Message: p.Message, Suggestion: p.Suggestion,
 		})
 	}
@@ -206,6 +229,18 @@ func (h *handlers) getFlight(ctx context.Context, call *api.OrgCall, _ api.None)
 		return FlightBody{}, err
 	}
 	f, err := h.GetFlight(ctx, call.Unit, id)
+	if err != nil {
+		return FlightBody{}, flightProblem(err)
+	}
+	return flightBodyOf(f), nil
+}
+
+func (h *handlers) getFlightByNumber(ctx context.Context, call *api.OrgCall, _ api.None) (FlightBody, error) {
+	number, err := strconv.ParseInt(call.Path("number"), 10, 64)
+	if err != nil || number < 1 {
+		return FlightBody{}, flightProblem(ErrNoFlight)
+	}
+	f, err := h.GetFlightByNumber(ctx, call.Unit, call.Path("pipeline"), number)
 	if err != nil {
 		return FlightBody{}, flightProblem(err)
 	}

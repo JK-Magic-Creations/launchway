@@ -80,6 +80,13 @@ x-launchway-errors:
     description: >-
       The operation changes something that needs the caller to have used their passkey recently, and they have not. Use the passkey again (the step-up ceremony) and repeat the request.
 
+  sign_in_required:
+    status: 403
+    title: A signed-in person is required
+    description: >-
+      The API token is good and the operation takes only a signed-in person, so no token can call it.
+    universal: true
+
   forbidden:
     status: 403
     title: The caller may not do this
