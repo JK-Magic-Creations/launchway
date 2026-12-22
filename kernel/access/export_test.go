@@ -765,7 +765,7 @@ func LocalPath(text string) bool { return localPath(text) }
 
 // MarkRecoveredForTest marks the person of a member as recovered, as a recovery in another Organization does.
 func (s *Service) MarkRecoveredForTest(ctx context.Context, org, member uuid.UUID) error {
-	return s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+	return s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
 		q := accessdb.New(tx)
 		person, err := q.GetMember(ctx, accessdb.GetMemberParams{OrganizationID: org, MemberID: member})
 		if err != nil {

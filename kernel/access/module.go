@@ -194,6 +194,8 @@ func answer(err error) error {
 		return api.NewError("already_exists", "This SSH key is registered already.")
 	case errors.Is(err, ErrSSHKeyLimit):
 		return api.NewError("unprocessable", fmt.Sprintf("A person may hold at most %d SSH keys: remove one first.", MaxSSHKeys))
+	case errors.Is(err, ErrLastWayIn):
+		return api.NewError("conflict", "This would leave the Organization's Owners with no way to sign in: an Owner who keeps the role adds a passkey first.")
 	case errors.Is(err, ErrLastOwner):
 		return api.NewError("conflict", "The last Owner cannot be given another role: make another member an Owner first.")
 	case errors.Is(err, ErrNotFound), errors.Is(err, ErrRole):
