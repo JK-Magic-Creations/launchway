@@ -31,7 +31,7 @@ import (
 // cannot change under it, no request touches the file system, and no name a request carries can reach outside the files it read.
 // The headers come from one file, web/security-headers.json, which the web gates check and the release image carries unchanged.
 
-// Limits of the web directory: the built application is a page, an icon and a handful of hashed scripts and style sheets.
+// Limits of the web directory: the built application is a page, an icon, a handful of hashed scripts and style sheets, and one font.
 const (
 	maxWebFiles = 10_000
 	maxWebBytes = 64 << 20
