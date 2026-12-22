@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -40,33 +41,48 @@ func reply(w http.ResponseWriter, text string) {
 	}
 }
 
+// refuse answers with a problem as the server writes it: the Station takes nothing else for the server's word.
+func refuse(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	reply(w, fmt.Sprintf(`{"type":"urn:launchway:problem:%s","title":"t","status":%d,"code":%q}`, code, status, code))
+}
+
 func (f fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/stations/join":
-		if f.refuseJoin {
-			w.WriteHeader(http.StatusUnauthorized)
-			reply(w, `{"title":"t","code":"unauthenticated"}`)
-			return
-		}
-		if f.joins != nil {
-			f.joins.Add(1)
-		}
-		if f.gate != nil {
-			f.entered <- struct{}{}
-			<-f.gate
-		}
-		reply(w, `{"station":"`+f.station.String()+`","organization":"`+f.org.String()+`","pool":"`+f.pool.String()+`","key_version":1,"labels":["linux"]}`)
+		f.join(w)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/station-claims"):
 		if f.revoked != nil && f.revoked.Load() {
 			reply(w, "event: close\ndata: {\"reason\":\"identity_revoked\"}\n\n")
 			return
 		}
 		reply(w, "event: empty\ndata: {}\n\n")
+	case f.revoked != nil && f.revoked.Load():
+		refuse(w, http.StatusUnauthorized, "unauthenticated")
+	case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/station-losses"):
+		reply(w, `{"items":0}`)
 	case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/station-key"):
 		reply(w, `{"key_version":2}`)
 	default:
-		w.WriteHeader(http.StatusNotFound)
+		refuse(w, http.StatusNotFound, "not_found")
 	}
+}
+
+// join takes a Station in, or refuses it.
+func (f fakeServer) join(w http.ResponseWriter) {
+	if f.refuseJoin {
+		refuse(w, http.StatusUnauthorized, "unauthenticated")
+		return
+	}
+	if f.joins != nil {
+		f.joins.Add(1)
+	}
+	if f.gate != nil {
+		f.entered <- struct{}{}
+		<-f.gate
+	}
+	reply(w, `{"station":"`+f.station.String()+`","organization":"`+f.org.String()+`","pool":"`+f.pool.String()+`","key_version":1,"labels":["linux"]}`)
 }
 
 // serverAt starts the fake server and returns it with its address.
