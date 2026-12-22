@@ -38,7 +38,8 @@ func startFlightsWith(t *testing.T, settings ...string) flightsWorld {
 	w.scopes = organizations(t, s, w.clk, "acme", "globex")
 	asked := new([]string)
 	wire := wiring{
-		clock: w.clk,
+		clock:      w.clk,
+		itemsEvery: time.Second, // what the queue lost is handed to its module this often
 		hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
 				alice:     {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run"},

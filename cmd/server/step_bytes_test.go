@@ -478,15 +478,20 @@ func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) 
 	}); status != 409 {
 		t.Errorf("a result after the hold was lost: %d %s, want 409", status, body)
 	}
-	// The step has no log and no artifact, though the Station wrote both: they are in objects of its own fence, which nothing reads.
-	if status, _, _ := w.getBytes(w.logPath()); status != 404 {
-		t.Errorf("the log of a step whose Station lost it: %d, want 404", status)
-	}
-	if list := w.artifacts(); len(list) != 0 {
-		t.Errorf("the step kept %+v", list)
-	}
+	// What the Station wrote is in objects of its own fence, and nothing else is there.
 	if got := w.objectsOf(old); !bytes.Equal(got["log"], append(append([]byte{}, staleOne...), staleTwo...)) || len(got["artifact-1"]) == 0 {
 		t.Errorf("the objects of the lost fence hold %q and %d bytes: they are the Station's own, and nothing else is there", got["log"], len(got["artifact-1"]))
+	}
+	// The step has no log and no artifact, though the Station wrote both: its objects are let go of with the loss.
+	// The loss is handed to a job, which fails the step; until it ran, the step counts as running and its log is read as it grows. The job is
+	// due by the clock of the test.
+	eventually(t, "the log of a step whose Station lost it is read by nobody", func() bool {
+		w.clk.Advance(time.Second)
+		status, _, _ := w.getBytes(w.logPath())
+		return status == 404
+	})
+	if list := w.artifacts(); len(list) != 0 {
+		t.Errorf("the step kept %+v", list)
 	}
 }
 
