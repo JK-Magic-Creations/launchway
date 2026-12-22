@@ -547,11 +547,11 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (GitReposi
 }
 
 const lockCommitMove = `-- name: LockCommitMove :many
-SELECT i.org_id, i.id, i.repository_id, i.branch, i.old_commit, i.new_commit, i.way, i.actor_kind, i.actor, i.bypassed, i.is_pull_asked, i.created_at, i.recorded_at FROM git.commit_intents i JOIN git.commit_intents mine
-    ON mine.org_id = i.org_id AND mine.repository_id = i.repository_id AND mine.branch = i.branch AND mine.old_commit = i.old_commit AND mine.new_commit = i.new_commit
-WHERE i.org_id = $1 AND mine.id = $2
-ORDER BY i.id
-FOR UPDATE OF i
+SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at FROM git.commit_intents
+WHERE commit_intents.org_id = $1 AND (commit_intents.repository_id, commit_intents.branch, commit_intents.old_commit, commit_intents.new_commit) = (
+    SELECT mine.repository_id, mine.branch, mine.old_commit, mine.new_commit FROM git.commit_intents mine WHERE mine.org_id = $1 AND mine.id = $2)
+ORDER BY commit_intents.id
+FOR UPDATE
 `
 
 type LockCommitMoveParams struct {

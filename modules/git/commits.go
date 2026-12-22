@@ -14,7 +14,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -601,9 +600,9 @@ const maxNamedConflicts = 19
 // conflictAnswer says where the branch is and which of the caller's files changed: one violation for the branch and one for each file, at the
 // place in the request that named it.
 func conflictAnswer(c *gitview.Conflict, in CommitFilesBody) error {
-	out := []contract.Violation{}
+	out := []api.Violation{}
 	if c.Tip != "" {
-		out = append(out, contract.Violation{Pointer: "/base", Message: c.Branch + " is at " + c.Tip})
+		out = append(out, api.Violation{Pointer: "/base", Message: c.Branch + " is at " + c.Tip})
 	}
 	for _, f := range c.Files {
 		if len(out) > maxNamedConflicts {
@@ -620,7 +619,7 @@ func conflictAnswer(c *gitview.Conflict, in CommitFilesBody) error {
 				break
 			}
 		}
-		out = append(out, contract.Violation{Pointer: at, Message: fmt.Sprintf("%q %s", f.Path, now)})
+		out = append(out, api.Violation{Pointer: at, Message: fmt.Sprintf("%q %s", f.Path, now)})
 	}
 	return api.NewError("conflict", upperFirst(c.Detail)+".").WithViolations(out)
 }
