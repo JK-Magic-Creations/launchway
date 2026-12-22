@@ -4,6 +4,7 @@ import { ApiError } from "../api/http.ts";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { PasskeyError, passkeyWords } from "../webauthn/passkeys.ts";
 import { RefusedHere } from "./operatorCall.ts";
+import { TripRefused } from "./providerTrip.ts";
 import { StepUpDeclined } from "./stepUp.ts";
 
 type Words = { readonly title: string; readonly advice: string };
@@ -50,6 +51,15 @@ export function Failure({
       <ErrorState error={error} action={action} />
     ) : (
       <ErrorState error={error} action={action} wording={w} />
+    );
+  }
+  if (error instanceof TripRefused) {
+    return (
+      <div className="state error" role="alert">
+        <h2>The identity provider cannot be opened</h2>
+        <p>Its address is not a secure one, so the browser was not sent there. Ask an Owner to look at the provider.</p>
+        {action}
+      </div>
     );
   }
   if (error instanceof PasskeyError || error instanceof StepUpDeclined || error instanceof RefusedHere) {

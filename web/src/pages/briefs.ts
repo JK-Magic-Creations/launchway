@@ -168,6 +168,15 @@ export const briefs: Readonly<Record<string, Brief>> = {
       ["removing a key"],
     ),
   ),
+  "/identity-providers": longer(
+    brief(
+      "An Owner who lets members sign in with their company account.",
+      ["Which providers are connected, and on?", "How do I connect one?", "What happens when someone leaves?"],
+      leading,
+      null,
+      ["replacing credentials", "removing a provider"],
+    ),
+  ),
   "/stations": longer(
     brief(
       "An Owner who connects machines to run pipeline work.",
@@ -218,6 +227,11 @@ export const briefs: Readonly<Record<string, Brief>> = {
     "A member of an Organization.",
     ["Which Organization?", "How do I sign in?", "How do I join one?"],
     ["recovery"],
+  ),
+  "/sign-in/return/:organization/:connection": entrance(
+    "A member who came back from an identity provider.",
+    ["Did it work?", "What went wrong?", "How do I start again?"],
+    ["nothing"],
   ),
   "/join": entrance(
     "Someone invited to an Organization.",

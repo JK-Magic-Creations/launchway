@@ -5,8 +5,8 @@ import { operatorSession } from "../access/session.ts";
 import { ApiError } from "../api/http.ts";
 import { fakeServer, problem } from "../api/testing.server.ts";
 import { navigationEvent } from "../kit/Link.tsx";
-import { asMember, nobody } from "../pages/testing.member.ts";
 import { pages } from "../pages/core.ts";
+import { asMember, nobody } from "../pages/testing.member.ts";
 import { App } from "./App.tsx";
 import { definePages, match } from "./define.ts";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
@@ -125,6 +125,7 @@ describe("the registry", () => {
       "/sign-in",
       "/setup",
       "/organization/sign-in",
+      "/sign-in/return/:organization/:connection",
       "/join",
       "/recover",
       "/operator/organizations",
@@ -136,6 +137,7 @@ describe("the registry", () => {
       "/o/:slug/trail",
       "/stations",
       "/account/ssh-keys",
+      "/identity-providers",
       "/deploy-keys",
       "/account",
     ]);

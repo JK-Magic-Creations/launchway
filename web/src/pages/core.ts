@@ -3,6 +3,7 @@ import { definePages } from "../app/define.ts";
 import {
   LazyAbout,
   LazyExplorer,
+  LazyIdentityProviders,
   LazyInstallationTrail,
   LazyOperationPage,
   LazyOperatorAccount,
@@ -23,6 +24,7 @@ import { CreateOrganization } from "./operator/NewOrganization.tsx";
 import { Organizations } from "./operator/Organizations.tsx";
 import { Account as MemberAccount } from "./organization/Account.tsx";
 import { Members } from "./organization/Members.tsx";
+import { ProviderReturn } from "./ProviderReturn.tsx";
 import { Recover } from "./Recover.tsx";
 import { Settings } from "./Settings.tsx";
 import { Setup } from "./Setup.tsx";
@@ -73,6 +75,11 @@ export const pages = definePages([
   { path: "/sign-in", title: "Sign in", component: SignIn },
   { path: "/setup", title: "Set up with a host code", component: Setup },
   { path: "/organization/sign-in", title: "Sign in to an Organization", component: OrganizationSignIn },
+  {
+    path: "/sign-in/return/:organization/:connection",
+    title: "Back from your identity provider",
+    component: ProviderReturn,
+  },
   { path: "/join", title: "Join an Organization", component: Join },
   { path: "/recover", title: "Recover access with a host code", component: Recover },
   {
@@ -178,6 +185,19 @@ export const pages = definePages([
       icon: "key",
       description: "The keys you push and pull with over SSH.",
       order: 31,
+    },
+  },
+  {
+    path: "/identity-providers",
+    title: "Identity providers",
+    component: LazyIdentityProviders,
+    access: "member",
+    settings: {
+      section: "organization",
+      label: "Identity providers",
+      icon: "shield",
+      description: "Let members sign in with their company account, beside their passkeys.",
+      order: 23,
     },
   },
   {

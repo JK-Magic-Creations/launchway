@@ -27,7 +27,7 @@ export function returnPath(raw: string | null): string | null {
     return null;
   }
   const page = url.pathname.length > 1 && url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
-  if (notAfterSignIn.has(page)) {
+  if (notAfterSignIn.has(page) || page.startsWith("/sign-in/")) {
     return null;
   }
   return `${url.pathname}${url.search}${url.hash}`;
