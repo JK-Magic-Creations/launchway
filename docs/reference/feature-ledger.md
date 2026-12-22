@@ -39,7 +39,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Graph reads, events and notifications](features/records-events-and-notifications.md) | 17 | 3 | 0 | 14 |
 | [Registry, Helm and packages](features/registry-and-packages.md) | 38 | 0 | 0 | 38 |
 | [Shared pipeline library](features/shared-library.md) | 16 | 0 | 0 | 16 |
-| [Triggers and schedules](features/triggers-and-schedules.md) | 13 | 0 | 0 | 13 |
+| [Triggers and schedules](features/triggers-and-schedules.md) | 15 | 3 | 0 | 12 |
 | [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
 | **All areas** | **546** | **135** | **69** | **342** |

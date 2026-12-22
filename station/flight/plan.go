@@ -32,7 +32,7 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 		return agent.Result{}, err
 	}
 	var work planWork
-	if err = call(ctx, c, w.Item, "plan", fenceBody{Fence: w.Fence}, &work); err != nil {
+	if err = readWork(ctx, c, w, "plan", &work); err != nil {
 		return readFailed(ctx, err)
 	}
 	res := h.read(ctx, work)

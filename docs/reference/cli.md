@@ -231,6 +231,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
 | `pipelines archive-pipeline <pipeline>` | `pipelinesArchivePipeline` | Archive a pipeline | `pipelines.admin` |
+| `pipelines cancel-flight <flight>` | `pipelinesCancelFlight` | Cancel a Flight | `pipelines.run` |
 | `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
 | `pipelines download-artifact <flight> <artifact>` | `pipelinesDownloadArtifact` | Download an artifact | `pipelines.read` |
 | `pipelines get-flight <flight>` | `pipelinesGetFlight` | Read a Flight | `pipelines.read` |
@@ -242,8 +243,10 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines list-pipelines` | `pipelinesListPipelines` | List the pipelines of an Organization | `pipelines.read` |
 | `pipelines list-secret-grants` | `pipelinesListSecretGrants` | List the grants of secrets | `secrets.grant` |
 | `pipelines list-trash` | `pipelinesListTrash` | List the trash of pipelines | `pipelines.admin` |
+| `pipelines plan-rerun <flight>` | `pipelinesPlanRerun` | Say what running a Flight again would do | `pipelines.run` |
 | `pipelines read-step-log <flight> <step>` | `pipelinesReadStepLog` | Read the log of a step | `pipelines.read` |
 | `pipelines read-step-log-text <flight> <step>` | `pipelinesReadStepLogText` | Read a piece of the log of a step as text | `pipelines.read` |
+| `pipelines rerun-flight <flight>` | `pipelinesRerunFlight` | Run a Flight again | `pipelines.run` |
 | `pipelines restore-pipeline <pipeline-id>` | `pipelinesRestorePipeline` | Restore a pipeline from the trash | `pipelines.admin` |
 | `pipelines revoke-secret-grant <grant-id>` | `pipelinesRevokeSecretGrant` | Take a grant of a secret away | `secrets.grant` |
 | `pipelines start-flight <pipeline>` | `pipelinesStartFlight` | Start a Flight of a pipeline | `pipelines.run` |

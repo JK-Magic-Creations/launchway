@@ -8,6 +8,7 @@ CREATE TABLE git.pull_reviews (
     seq integer NOT NULL,
     revision integer NOT NULL,
     head text NOT NULL,
+    target_branch text NOT NULL,
     verdict text NOT NULL,
     body_sealed bytea NOT NULL,
     actor_kind text NOT NULL,
@@ -23,6 +24,7 @@ CREATE TABLE git.pull_reviews (
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT pull_reviews_seq_check CHECK (seq >= 1 AND revision >= 1),
     CONSTRAINT pull_reviews_head_check CHECK (length(head) BETWEEN 40 AND 64),
+    CONSTRAINT pull_reviews_target_branch_check CHECK (octet_length(target_branch) BETWEEN 1 AND 255),
     CONSTRAINT pull_reviews_verdict_check CHECK (verdict IN ('approve', 'request_changes', 'comment')),
     CONSTRAINT pull_reviews_actor_kind_check CHECK (actor_kind IN ('person', 'service', 'agent')),
     -- Only a person decides (GIT-30): the code says so in words, and the table holds it whatever the code does.
@@ -53,7 +55,7 @@ CREATE TABLE git.pull_reviewers (
 -- and for one the build that runs while this file does makes: such a rule asks nothing of an approval.
 ALTER TABLE git.ref_rules ADD COLUMN approval_asks text[];
 
-COMMENT ON COLUMN git.ref_rules.approval_asks IS 'class=operational; note=fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing';
+COMMENT ON COLUMN git.ref_rules.approval_asks IS 'class=operational; note=fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, by_maintainer is whose does, empty asks nothing';
 
 SELECT kernel.wall('git.pull_reviews');
 SELECT kernel.wall('git.pull_reviewers');
@@ -66,6 +68,7 @@ COMMENT ON COLUMN git.pull_reviews.pull_request_id IS 'class=operational';
 COMMENT ON COLUMN git.pull_reviews.seq IS 'class=operational; note=the number of the review in its pull request, which orders what a reviewer said';
 COMMENT ON COLUMN git.pull_reviews.revision IS 'class=operational; note=the revision that was reviewed';
 COMMENT ON COLUMN git.pull_reviews.head IS 'class=operational; note=the commit that was reviewed, an approval is bound to it';
+COMMENT ON COLUMN git.pull_reviews.target_branch IS 'class=operational; note=the branch the change was to go to when it was reviewed, whose rules the reviewer had before them';
 COMMENT ON COLUMN git.pull_reviews.verdict IS 'class=operational';
 COMMENT ON COLUMN git.pull_reviews.body_sealed IS 'class=secret; enc=sealed; purpose=what the reviewer wrote; retention=row-lifetime; note=Markdown, sealed under the Organization key with the row id as the row';
 COMMENT ON COLUMN git.pull_reviews.actor_kind IS 'class=operational; note=the kind of actor that gave it, so a review of an agent is marked (GIT-30)';

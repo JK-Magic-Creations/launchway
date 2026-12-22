@@ -26,6 +26,12 @@ import (
 // KindDiskSync is the kind of the job that brings one repository on disk to what its record says.
 const KindDiskSync = "git.disk_sync"
 
+// NeedsRepositories is what the jobs of the module that touch a repository need of the server that runs them (jobs.KindOptions.Needs): its
+// disk and a Git that reads it, which the server with the Git transport has and the others do not. They work on the disk (KindDiskSync
+// and KindReconcile) or read history (KindPullRead, KindPullRetip,
+// KindPullBranch, KindCommitSettle). The other jobs read and write the database alone, and any server runs them.
+const NeedsRepositories = "git"
+
 // diskAttempts is how many times a disk job is tried before the queue parks it, where an operator sees it among the stuck jobs and
 // retries it. The disk may be unavailable for a while at start, so the number is above the queue's default.
 const diskAttempts = 10
@@ -83,6 +89,10 @@ func (l *DiskLink) Set(d Disk) error {
 
 // Ready says the link was given its disk, which the server does once the storage is verified (see ErrStorageNotVerified).
 func (l *DiskLink) Ready() bool { return l.d.Load() != nil }
+
+// Serves says the server has the repositories at hand now: the disk was given, so it is verified, and there is a Git to read it. It is what the
+// server says of NeedsRepositories; a server with no transport has no link and serves none.
+func (l *DiskLink) Serves() bool { return l != nil && l.Ready() && l.browse.b.Load() != nil }
 
 func (l *DiskLink) get() (Disk, error) {
 	d := l.d.Load()
@@ -187,10 +197,14 @@ type diskTask struct {
 // wantDisk enqueues, in the unit's transaction, the job that makes the repository of the record on disk (wantPresent) or removes
 // it (wantAbsent). It does nothing when the repository's Git server is one the customer runs; a repository on the platform's server
 // with no disk to keep it is refused (the unit that made the record is ended with it), so a record of the platform's server always has a
-// directory or a job that makes it.
+// directory or a job that makes it. A removal is never refused: the job waits for a server that has the disk.
 func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, repo uuid.UUID, wanted, branch string) error {
-	if server.RunBy != RunByPlatform {
+	if server.RunBy != RunByPlatform || (wanted == wantAbsent && h.recordsOnly) {
 		return nil
+	}
+	if wanted == wantAbsent {
+		// Any server records a removal; the job waits for the one that has the disk.
+		return h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted})
 	}
 	if h.disk == nil {
 		if h.recordsOnly {

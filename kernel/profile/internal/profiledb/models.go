@@ -1109,6 +1109,42 @@ type KernelGraphEdge struct {
 	Spans pgtype.Int4
 }
 
+// class=operational; about=what says that a node or an edge of the software graph is: which scope, at which file
+type KernelGraphEvidence struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ScopeID uuid.UUID
+	// class=operational
+	Rank int16
+	// class=operational
+	SubjectID uuid.UUID
+	// class=operational
+	FileID uuid.UUID
+	// class=operational; note=a path in a repository
+	File string
+	// class=operational
+	KindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	Key string
+	// class=operational; note=the stable external name of a thing of the platform
+	FromKey string
+	// class=operational
+	FromKindName string
+	// class=operational
+	ToKindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	ToKey string
+	// class=operational
+	How string
+	// class=operational; note=only the typed properties the kind declares, bounded
+	Props []byte
+	// class=operational; note=the bytes of text of the row, counted against the limit of its scope
+	Size int32
+}
+
 // class=operational; about=the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it
 type KernelGraphNode struct {
 	// class=operational
@@ -1137,6 +1173,84 @@ type KernelGraphNode struct {
 	EndedAt time.Time
 	// class=operational; note=the id of the request or job, made by the server
 	EndedRequest pgtype.Text
+}
+
+// class=operational; about=what each source of the software graph says about one thing: the run it is at and the last it finished
+type KernelGraphScope struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Writer string
+	// class=operational
+	Source string
+	// class=operational
+	AboutKindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	AboutKey string
+	// class=operational; note=the id of the node
+	AboutID uuid.UUID
+	// class=operational
+	RunNumber int64
+	// class=operational
+	RunCommit string
+	// class=operational
+	CursorRank int16
+	// class=operational
+	CursorSubject uuid.UUID
+	// class=operational
+	CursorFileID uuid.UUID
+	// class=operational
+	IsRunning bool
+	// class=operational
+	IsClosed bool
+	// class=operational
+	RowCount int64
+	// class=operational; note=the bytes of text of the evidence the scope holds
+	ByteCount int64
+	// class=operational
+	DoneNumber int64
+	// class=operational
+	DoneCommit string
+	// class=operational
+	DoneAt pgtype.Timestamptz
+	// class=operational
+	FailedCommit string
+	// class=operational; note=why the last try of a run failed, bounded, written by the source, which puts no file contents in it
+	Failure string
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=how many pieces of evidence each node and edge of the software graph has
+type KernelGraphSubject struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the node or edge
+	ID uuid.UUID
+	// class=operational
+	Holds int64
+}
+
+// class=operational; about=how far the look at every Organization of the cell, made once for each change of build, has come
+type KernelGraphSweep struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Name string
+	// class=operational; note=a digest of the server program that looks
+	Build string
+	// class=operational
+	AfterID uuid.UUID
+	// class=operational
+	IsDone bool
+	// class=operational
+	HasFailed bool
+	// class=operational
+	BeganAt time.Time
+	// class=operational
+	SeenAt time.Time
 }
 
 // class=secret; about=the one-time codes the host issues to make the first operator or to recover one
@@ -1313,6 +1427,8 @@ type KernelJob struct {
 	FirstHeldAt pgtype.Timestamptz
 	// class=operational; note=why a job is held back, one of the kernel words
 	HoldReason pgtype.Text
+	// class=operational; note=what the job needs of the server that runs it, as the number of its name
+	Needs pgtype.Int4
 }
 
 // class=operational; about=how many jobs each Organization has in each state, folded from the changes
@@ -1369,6 +1485,8 @@ type KernelJobOrg struct {
 	DueAt time.Time
 	// class=operational
 	Weight int32
+	// class=operational; note=what the ready jobs of the Organization need that not every server has
+	Needs []int32
 }
 
 // class=operational; about=the schedules of the whole cell and when each last fired
@@ -1409,6 +1527,8 @@ type KernelJobServer struct {
 	SeenAt time.Time
 	// class=operational
 	IsSaturated bool
+	// class=operational; note=what the server has that a job may need, unset for a server that does not say
+	Has []int32
 }
 
 // class=operational; about=the work that exactly one server of the cell does, and who holds it
@@ -1437,6 +1557,8 @@ type KernelJobWake struct {
 	IsFullClear bool
 	// class=operational
 	DueAt time.Time
+	// class=operational; note=what the ready job the wake is about needs of the server that runs it
+	Needs pgtype.Int4
 }
 
 // class=operational; about=the members of an Organization, each known to it by its own random id and role only
@@ -3657,6 +3779,8 @@ type KernelStationItem struct {
 	LostNotifiedAt pgtype.Timestamptz
 	// class=operational
 	BegunAt pgtype.Timestamptz
+	// class=operational; note=when the Station that works on the item was asked to stop it
+	StoppedAt pgtype.Timestamptz
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with

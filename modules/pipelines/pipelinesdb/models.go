@@ -111,6 +111,28 @@ type PipelinesFlight struct {
 	TriggerPush *uuid.UUID
 	// class=operational; note=the number the push was given in its Organization, which orders it against another push to the same ref
 	TriggerPushOrder pgtype.Int8
+	// class=operational; note=the queue item that reads the definition of the Flight, empty for one an earlier build started
+	PlanItemID *uuid.UUID
+	// class=operational; note=when the cancel was asked for, the first time
+	CancelRequestedAt *time.Time
+	// class=operational; note=the kind of the principal that asked for the cancel, system for a deadline
+	CancelRequestedByKind *string
+	// class=operational; note=the id of the principal that asked for the cancel
+	CancelRequestedBy *uuid.UUID
+	// class=operational; note=a code for what the cancel is for, such as canceled or deadline, which the Flight ends with once its steps have stopped
+	CancelCause *string
+	// class=operational; note=push or manual, what started the Flight that this one repeats, empty when this one repeats none
+	Event *string
+	// class=operational; note=the id of the Flight this one repeats, none for one that repeats none
+	RerunOf *uuid.UUID
+	// class=operational; note=the number of the Flight this one repeats
+	RerunOfNumber pgtype.Int8
+	// class=operational; note=a code for why no step of the Flight is given a secret, decided when it was started
+	SecretsWithheld *string
+	// class=operational; note=the id of the Flight of a newer push for which this one was canceled, none for any other
+	ReplacedBy *uuid.UUID
+	// class=operational; note=the number of the Flight for which this one was canceled
+	ReplacedByNumber pgtype.Int8
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -275,4 +297,10 @@ type PipelinesStepAttempt struct {
 	LogBytes pgtype.Int8
 	// class=operational; note=how many named artifacts the attempt kept
 	ArtifactCount pgtype.Int4
+	// class=operational; note=the id of the Flight the step ran in, none for a step of this Flight itself
+	TakenFrom *uuid.UUID
+	// class=operational; note=the number of the Flight the step ran in
+	TakenFromNumber pgtype.Int8
+	// class=operational; note=the digest of the image the step ran in before, which this attempt runs in too
+	ImagePin *string
 }

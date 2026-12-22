@@ -19,7 +19,13 @@ type Props = { readonly source: CodeSource; readonly repository: string };
 
 const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 
-function Result({ source, repository, base, head }: Props & { readonly base: string; readonly head: string }) {
+function Result({
+  source,
+  repository,
+  base,
+  head,
+  mayOpen,
+}: Props & { readonly base: string; readonly head: string; readonly mayOpen: boolean }) {
   const read = useRead(
     useCallback((signal: AbortSignal) => source.compare({ base, head }, signal), [source, base, head]),
   );
@@ -59,6 +65,11 @@ function Result({ source, repository, base, head }: Props & { readonly base: str
           . {count(c.files.length, "file")} changed, {c.additions} lines added and {c.deletions} removed.
         </p>
         {c.merge_base === undefined ? <p>The two share no history.</p> : null}
+        {mayOpen && c.ahead > 0 ? (
+          <p>
+            <Link to={viewAddress(repository, { tab: "pulls", act: "new", base, head })}>Open a pull request</Link>
+          </p>
+        ) : null}
       </Card>
       {rows.length === 0 ? null : (
         <Card title={`Commits in ${head} that ${base} lacks`}>
@@ -91,7 +102,8 @@ export function Compare({
   repository,
   defaultBranch,
   view,
-}: Props & { readonly defaultBranch: string; readonly view: RepositoryView }) {
+  mayOpen,
+}: Props & { readonly defaultBranch: string; readonly view: RepositoryView; readonly mayOpen: boolean }) {
   const base = view.base ?? defaultBranch;
   const head = view.head ?? "";
   const to = (b: string, h: string) => viewAddress(repository, { tab: "compare", base: b, head: h });
@@ -116,7 +128,14 @@ export function Compare({
           </EmptyState>
         </Focal>
       ) : (
-        <Result key={`${base}\n${head}`} source={source} repository={repository} base={base} head={head} />
+        <Result
+          key={`${base}\n${head}`}
+          source={source}
+          repository={repository}
+          base={base}
+          head={head}
+          mayOpen={mayOpen}
+        />
       )}
     </Stack>
   );

@@ -159,6 +159,12 @@ func (h *Hosting) RecordUpdates(ctx context.Context, u *work.Unit, repo uuid.UUI
 	return h.recordTransport(ctx, u, repo, updates)
 }
 
+// LookupCommit is the lookup other modules make of a commit in the history of a ref.
+func (h *Hosting) LookupCommit(ctx context.Context, u *work.Unit, key string) (bool, error) {
+	_, ok, err := h.lookupCommitOnRef(ctx, u, key)
+	return ok, err
+}
+
 // LookupRepo is the lookup other modules make of a repository by id.
 func (h *Hosting) LookupRepo(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
 	return h.lookupRepository(ctx, u, id)
@@ -262,6 +268,9 @@ func (h *Hosting) SetHoldsForTest(f func(ctx context.Context, who entry.Actor, o
 	if f != nil {
 		h.may = func(ctx context.Context, u *work.Unit, permission string) (bool, error) {
 			return f(ctx, u.Actor(), u.Slug(), permission)
+		}
+		h.memberHolds = func(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error) {
+			return f(ctx, entry.Actor{Kind: entry.ActorPerson, Ref: member}, u.Slug(), permission)
 		}
 	}
 }

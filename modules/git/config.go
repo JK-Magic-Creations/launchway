@@ -194,6 +194,8 @@ type Hosting struct {
 	holds func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)
 	// may says whether the actor of an open unit holds a permission, asked in that unit. Nil means it cannot be asked.
 	may func(ctx context.Context, u *work.Unit, permission string) (bool, error)
+	// memberHolds says whether a member, who need not be the actor of the open unit, holds a permission. Nil means it cannot be asked.
+	memberHolds func(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error)
 	// secretRefs says which refs may be used for the secrets of a pipeline; nil when nothing keeps pipelines.
 	secretRefs SecretRefs
 }

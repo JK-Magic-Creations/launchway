@@ -13,7 +13,7 @@ import (
 // holder lets everyone in as the world's authorizer does, and refuses them in the transaction of the change once it is told to: a caller
 // who was removed between the two.
 type holder struct {
-	api.Authorizer
+	api.UnitAuthorizer
 	gone  atomic.Bool
 	asked atomic.Int64
 }
@@ -31,7 +31,7 @@ func (h *holder) HoldCaller(_ context.Context, _ tenancy.Tx, req api.AuthzReques
 func TestTheCallerOfAChangeIsHeldInItsTransaction(t *testing.T) {
 	h := &holder{}
 	w := newWorld(t, options{tweak: func(w *world, cfg *api.Config) {
-		h.Authorizer = w.authz
+		h.UnitAuthorizer = w.authz
 		cfg.Authorizer = api.RefuseAgentDecisions(h)
 	}})
 	post := func() reply { return w.do("POST", thingsPath, "alice", `{"name":"one"}`, keyHeader, "key-0000021") }

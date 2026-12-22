@@ -41,9 +41,10 @@ type Definition struct {
 	On Triggers `json:"on"`
 	// Checkout is the clone step the planner adds (PIPE-26).
 	Checkout Checkout `json:"checkout"`
-	// Supersede is the file's supersede: nil when it writes none, which means a push does not supersede and a
-	// pull request does.
-	Supersede *bool `json:"supersede,omitempty"`
+	// Supersede says that the Flight of a newer push to a branch cancels those of older ones: nil when the file writes none, which means
+	// that it does not. SupersedeDefaultBranch says so for the default branch of the repository too.
+	Supersede              *bool `json:"supersede,omitempty"`
+	SupersedeDefaultBranch bool  `json:"supersede_default_branch,omitempty"`
 	// Workspace says what is left out of the workspace that travels between steps.
 	Workspace *Workspace `json:"workspace,omitempty"`
 	// Services are the service containers by name.
@@ -313,10 +314,10 @@ func schemaMember(data []byte) (int, error) {
 }
 
 // schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
-// (services, resources, retry, on_failure, station, supersede, workspace, cache, reports, a kind of step) raises
+// (services, resources, retry, on_failure, station, workspace, cache, reports, a kind of step) raises
 // it for the definitions that hold it and no others.
 func schemaRequired(d *Definition) int {
-	if d.Supersede != nil || d.Workspace != nil || d.Station != nil {
+	if d.Workspace != nil || d.Station != nil {
 		return heldSchema
 	}
 	for _, s := range d.Steps {

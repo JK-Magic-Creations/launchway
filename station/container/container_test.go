@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -59,6 +61,13 @@ type fakeEngine struct {
 	stdout, stderr string
 	hang, later    bool
 	killExit       int
+	// termExit, when set, is the status a container ends with on a TERM; without it a TERM is ignored. terms counts the TERMs asked for, and
+	// termStatus is what the command that sends one ends with.
+	termExit   *int
+	terms      int
+	termStatus int
+	// endsUnasked, when set, is the status a container ends with by itself at the moment it is looked at before a TERM.
+	endsUnasked *int
 }
 
 // frameOut is one frame of a container's output.
@@ -133,12 +142,46 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
 		f.list(w, r)
+	case strings.HasPrefix(p, "/exec/term-"):
+		f.request(w, strings.TrimPrefix(p, "/exec/term-"))
 	case strings.HasPrefix(p, "/containers/"):
 		id, action, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
 		f.container(w, r, id, action)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// request starts the command that sends a TERM to the step in a container, or tells how it ended.
+func (f *fakeEngine) request(w http.ResponseWriter, path string) {
+	id, action, _ := strings.Cut(path, "/")
+	if action == "json" {
+		writeJSON(f.t, w, map[string]any{"ExitCode": f.termStatus, "Running": false})
+		return
+	}
+	f.terms++
+	if c := f.containers[id]; c != nil && f.termExit != nil {
+		finish(c, *f.termExit)
+	}
+	if f.termStatus != 0 {
+		if _, err := io.WriteString(w, "kill: a refusal"); err != nil {
+			f.t.Error(err)
+		}
+	}
+}
+
+// inspect tells whether a container has ended.
+func (f *fakeEngine) inspect(w http.ResponseWriter, c *fakeContainer) {
+	if f.endsUnasked != nil {
+		finish(c, *f.endsUnasked)
+	}
+	state := map[string]any{"Status": "running", "ExitCode": 0}
+	select {
+	case <-c.done:
+		state = map[string]any{"Status": "exited", "ExitCode": c.code}
+	default:
+	}
+	writeJSON(f.t, w, map[string]any{"State": state})
 }
 
 func (f *fakeEngine) pull(w http.ResponseWriter, r *http.Request) {
@@ -225,23 +268,42 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	case r.Method == http.MethodPost && action == "start":
 		w.WriteHeader(http.StatusNoContent)
 		f.started <- struct{}{}
-	case r.Method == http.MethodPost && action == "kill":
-		f.kills++
-		finish(c, f.killExit)
-		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
+		f.signal(w, c, action)
 	case r.Method == http.MethodPost && action == "wait":
 		f.wait(w, r, c)
+	case r.Method == http.MethodGet && action == "json":
+		f.inspect(w, c)
 	case r.Method == http.MethodGet && action == "logs":
 		f.logs(w, r, c)
-	case r.Method == http.MethodDelete && action == "" && f.refuseRemoval:
-		http.Error(w, "removal refused", http.StatusInternalServerError)
 	case r.Method == http.MethodDelete && action == "":
-		f.deletes = append(f.deletes, r.URL.Query())
-		c.deleted = true
-		w.WriteHeader(http.StatusNoContent)
+		f.remove(w, r, c)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// remove removes a container, unless the engine was told to refuse it.
+func (f *fakeEngine) remove(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
+	if f.refuseRemoval {
+		http.Error(w, "removal refused", http.StatusInternalServerError)
+		return
+	}
+	f.deletes = append(f.deletes, r.URL.Query())
+	c.deleted = true
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// signal makes the command that sends a TERM, which runs when it is started, or kills the container.
+func (f *fakeEngine) signal(w http.ResponseWriter, c *fakeContainer, action string) {
+	if action == "exec" {
+		w.WriteHeader(http.StatusCreated)
+		writeJSON(f.t, w, map[string]string{"Id": "term-" + c.id})
+		return
+	}
+	f.kills++
+	finish(c, f.killExit)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // wait answers a wait request with the container's status. A container that is held (hang or later) keeps the request until it ends
@@ -359,7 +421,7 @@ func executor(t *testing.T, f *fakeEngine) *container.Executor {
 // executorPolling makes an executor whose requests to the engine last for the poll window given (zero is the default).
 func executorPolling(t *testing.T, f *fakeEngine, poll time.Duration) *container.Executor {
 	t.Helper()
-	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, Poll: poll})
+	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, Poll: poll, StopGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,8 +501,14 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	if !slices.Equal(anyStrings(body["Env"]), []string{"STEP=one"}) {
 		t.Fatalf("env = %v, want the step's own", body["Env"])
 	}
-	if !slices.Equal(anyStrings(body["Entrypoint"]), []string{"/bin/sh", "-e", "-c"}) {
-		t.Fatalf("entrypoint = %v", body["Entrypoint"])
+	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
+}
+
+// checkEntrypoint checks that the container starts the shell that keeps the step's own shell as its child, which is what a TERM is sent to.
+func checkEntrypoint(t *testing.T, got []string) {
+	t.Helper()
+	if len(got) != 3 || got[0] != "/bin/sh" || got[1] != "-c" || !strings.Contains(got[2], `{ /bin/sh -e -c "$0"; LAUNCHWAY_EXIT=$?; }`) {
+		t.Fatalf("entrypoint = %v", got)
 	}
 }
 
@@ -483,6 +551,33 @@ func TestAStepThatOutlastsItsTimeoutIsKilledAndTimedOut(t *testing.T) {
 			t.Fatalf("%d kills, want 1", f.kills)
 		}
 	})
+}
+
+// A step past its timeout is asked to end before it is killed: one that ends on the TERM is never killed, and has the exit status it chose;
+// one that does not is killed once, after the grace. Both timed out.
+func TestAStepIsAskedToEndBeforeItIsKilled(t *testing.T) {
+	cleaned := 3
+	for name, c := range map[string]struct {
+		termExit    *int
+		exit, kills int
+	}{"it ends on the TERM": {&cleaned, cleaned, 0}, "it ignores the TERM": {nil, oomStatus, 1}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			f.hang, f.termExit = true, c.termExit
+			out, err := executor(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 200*time.Millisecond))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !out.TimedOut || out.OOM || out.Exit != c.exit {
+				t.Errorf("outcome = %+v, want timed out with exit %d", out, c.exit)
+			}
+			f.locked(func() {
+				if f.terms != 1 || f.kills != c.kills {
+					t.Errorf("%d TERMs and %d kills, want 1 and %d", f.terms, f.kills, c.kills)
+				}
+			})
+		})
+	}
 }
 
 // TestAKilledForMemoryIsOOM checks that a container that exits with status 137, the status of a process the kernel killed for memory,
@@ -536,6 +631,44 @@ func TestCancelKillsARunningStep(t *testing.T) {
 	}
 }
 
+// TestAStopEndsItsStepAlone checks that a step whose Stop closes is asked to end and is canceled, while another one of the same executor goes on.
+func TestAStopEndsItsStepAlone(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang = true
+	e := executor(t, f)
+	stop := make(chan struct{})
+	stopped, other := step(t, 0), step(t, 0)
+	stopped.Stop = stop
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first, second := make(chan agent.Outcome, 1), make(chan struct{})
+	go func() {
+		out, err := e.Run(ctx, &bytes.Buffer{}, &bytes.Buffer{}, stopped)
+		if err != nil {
+			t.Error(err)
+		}
+		first <- out
+	}()
+	waitForStart(t, f)
+	go func() {
+		defer close(second)
+		if _, err := e.Run(ctx, &bytes.Buffer{}, &bytes.Buffer{}, other); err == nil {
+			t.Error("the other step ended by itself")
+		}
+	}()
+	close(stop)
+	if out := <-first; !out.Canceled || out.TimedOut || out.OOM {
+		t.Errorf("the stopped step gave %+v", out)
+	}
+	select {
+	case <-second:
+		t.Error("the stop of one step ended the other")
+	default:
+	}
+	cancel()
+	<-second
+}
+
 // TestACancelledStepThatExitsZeroIsNotASuccess checks that a step stopped by a Cancel is cancelled, whatever its exit status says.
 func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
 	f := newFakeEngine(t)
@@ -563,6 +696,66 @@ func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
 		}
 	case <-t.Context().Done():
 		t.Fatal("Run did not return after Cancel")
+	}
+}
+
+// stopsWith runs a step of the engine, asks for it to be stopped once its end is waited for, and gives how it ended.
+func stopsWith(t *testing.T, f *fakeEngine, e *container.Executor) agent.Outcome {
+	t.Helper()
+	stop := make(chan struct{})
+	s := step(t, 0)
+	s.Stop = stop
+	go func() {
+		<-f.waits
+		close(stop)
+	}()
+	out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A step that had ended by itself when it was to be asked to end keeps its own result, whatever it is: it is not canceled. One that ended
+// after it was asked is canceled, with the status it ended with, also when that is zero.
+func TestAStepIsCanceledOnlyWhenItEndedAfterItWasAsked(t *testing.T) {
+	zero, two := 0, 2
+	for name, c := range map[string]struct {
+		unasked, onTerm *int
+		status          int
+		want            agent.Outcome
+	}{
+		"ended with 0 before":            {&zero, nil, 0, agent.Outcome{}},
+		"ended with 2 before":            {&two, nil, 0, agent.Outcome{Exit: 2}},
+		"ended as it was to be asked":    {nil, &zero, 3, agent.Outcome{}},
+		"ended with 0 after it was told": {nil, &zero, 0, agent.Outcome{Canceled: true}},
+		"ended with 2 after it was told": {nil, &two, 0, agent.Outcome{Exit: 2, Canceled: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			f.hang, f.endsUnasked, f.termExit, f.termStatus = true, c.unasked, c.onTerm, c.status
+			if out := stopsWith(t, f, executor(t, f)); out != c.want {
+				t.Errorf("outcome = %+v, want %+v", out, c.want)
+			}
+		})
+	}
+}
+
+// A request to end that fails in the container is told in the Station's log, with what it said, and the step is killed after its time.
+func TestAStepThatCouldNotBeAskedToEndIsToldInTheLog(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang, f.termStatus = true, 2
+	var said bytes.Buffer
+	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 1, MaxTimeout: time.Minute,
+		StopGrace: 50 * time.Millisecond, Log: slog.New(slog.NewTextHandler(&said, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := stopsWith(t, f, e); !out.Canceled || out.Exit != oomStatus {
+		t.Errorf("outcome = %+v, want canceled with exit 137", out)
+	}
+	if got := said.String(); !strings.Contains(got, "could not be asked to end") || !strings.Contains(got, "status 2") || !strings.Contains(got, "kill: a refusal") {
+		t.Errorf("the Station's log: %q", got)
 	}
 }
 

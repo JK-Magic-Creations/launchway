@@ -261,7 +261,7 @@ func TestTryingAMergeWritesNothingAndSaysWhetherItCanBeMade(t *testing.T) {
 func TestTheGateJudgesEveryMoveOfAMerge(t *testing.T) {
 	var asked []RefUpdate
 	hs := newHistory(t, func(c *Config) {
-		c.Gate = GateFunc(func(_ context.Context, p Push) error {
+		c.Gate = ctxGate(func(_ context.Context, p Push) error {
 			asked = p.Updates
 			for _, u := range p.Updates {
 				if u.Deleted() {

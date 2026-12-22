@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // withTokens is the authenticator and authorizer of these tests: the real identity part's for a request that carries an API token,
@@ -36,6 +37,13 @@ func (w withTokens) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	return allowAll{}.Authorize(ctx, req)
 }
 
+func (w withTokens) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
+	if req.Principal.Via == "token" && req.Principal.TokenRef != uuid.Nil {
+		return w.ids.AuthorizeIn(ctx, u, req)
+	}
+	return allowAll{}.AuthorizeIn(ctx, u, req)
+}
+
 // A token of one Organization used on another's routes is answered as a route of an Organization that does not exist, byte for byte
 // but for the request's id: the caller learns nothing of what the other Organization has, nor that it is there. The token is made by
 // the identity part of the real server, for a service account it made.
@@ -45,7 +53,7 @@ func TestATokenOfAnotherOrganizationAnswersNotFoundOnTheRealServer(t *testing.T)
 	scopes := organizations(t, s, clk, "acme", "globex")
 	var mu sync.Mutex
 	var ids *access.Service
-	r := startOn(t, s, wiring{clock: clk, hooksOf: func(svc *access.Service) (api.Authenticator, api.Authorizer) {
+	r := startOn(t, s, wiring{clock: clk, hooksOf: func(svc *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 		mu.Lock()
 		defer mu.Unlock()
 		ids = svc

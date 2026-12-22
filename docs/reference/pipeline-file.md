@@ -36,6 +36,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `pipeline` | text | the file name; `default` for the default file | The pipeline's name: lower-case letters, digits and hyphens. A file in .launchway/pipelines/ takes its file name, and the default file is named default. |
 | `on` | mapping | manual start only | What starts a Flight. Absent means manual start only. |
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
+| `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env and timeout. |
 | `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See [steps as a list](#steps-as-a-list). |
 
@@ -71,6 +72,12 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `sparse` | text or list of paths | the whole tree | Paths to check out; the rest of the tree is left out. |
 | `submodules` | `false`, `true` or `recursive` | `false` | false (default), true, or recursive. |
 | `large_files` | `true` or `false` | `false` | true to fetch large files too. |
+
+### `supersede`
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `default_branch` | `true` or `false` | `false` | true: a newer push replaces older ones on the default branch of the repository too. |
 
 ### `defaults`
 
@@ -147,7 +154,6 @@ The keys and kinds of step below are written into the parser ahead of the parts 
 
 | Where | Key or kind | Value | Meaning |
 |---|---|---|---|
-| top level | `supersede` | `true` or `false` | true: a new Flight started by a push or a pull request cancels the older Flights of the same ref that are still going. Without it a push does not and a pull request does. |
 | top level | `workspace` | mapping | What travels between steps: exclude lists paths left out of the workspace that is carried from step to step. |
 | top level | `services` | mapping of service name to service | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
 | top level | `station` | mapping | Which Stations may run the pipeline: a pool, labels a Station must all have, or both. |
@@ -613,7 +619,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | verify step | `model` | Explaining the verdict with a model is not supported yet |
 | verify check | `insecure_tls` | Skipping the certificate check is not supported: verification of certificates is never turned off |
 | top level | `station` | Choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools |
-| top level | `supersede` | Canceling older Flights of the same ref is not supported yet |
 | top level | `workspace` | Choosing what travels between steps is not supported yet |
 | top level | `services` | Service containers are not supported yet |
 | `defaults` | `retry` | Retrying a step is not supported yet |
@@ -759,7 +764,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `name` | The pipeline name. |
 | `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |
-| `supersede` | Present only when the file writes it. |
+| `supersede`, `supersede_default_branch` | `supersede` is present only when the file writes the key, and says whether a newer push replaces older Flights. `supersede_default_branch` is present, and true, only when the file says so for the default branch too. |
 | `workspace` | Present only when the file writes it: `exclude`, sorted. |
 | `services` | Present only when the file defines services: by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
 | `station` | Present only when the file writes it: `pool` and `labels`. |

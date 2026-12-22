@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -27,7 +28,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
@@ -35,6 +41,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/flight"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
+	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
 // cloneWorld is the real server with its Git transport behind a TLS front, as a Station reaches it: the public address of the server's
@@ -42,13 +49,21 @@ import (
 type cloneWorld struct {
 	*gitTokenWorld
 	front, caFile string
+	// secrets is what a Station that runStation starts reads secrets from; nil is none.
+	secrets *secrets.Layer
 }
 
 func newCloneWorld(t *testing.T) *cloneWorld {
 	t.Helper()
+	return newCloneWorldOn(t, newSetup(t))
+}
+
+// newCloneWorldOn is newCloneWorld on a setup made by the test, with further arguments of the server.
+func newCloneWorldOn(t *testing.T, s setup, extra ...string) *cloneWorld {
+	t.Helper()
 	var target atomic.Pointer[string]
 	front, certificate := tlsRelay(t, &target)
-	w := &cloneWorld{gitTokenWorld: newGitTokenWorldWith(t, front), front: front, caFile: filepath.Join(t.TempDir(), "ca.pem")}
+	w := &cloneWorld{gitTokenWorld: newGitTokenWorldOn(t, s, front, extra...), front: front, caFile: filepath.Join(t.TempDir(), "ca.pem")}
 	target.Store(&w.addr)
 	if err := os.WriteFile(w.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate}), 0o600); err != nil {
 		t.Fatal(err)
@@ -276,7 +291,7 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 		}
 	})
 	log := slog.New(slog.NewTextHandler(stationLog, nil))
-	a, err := agent.New(agent.Config{Server: &programServer{Client: cl}, Client: cl, Clock: gitDoorClock{}, Slots: 1, Grace: 5 * time.Second, Log: log})
+	a, err := agent.New(agent.Config{Server: &programServer{Client: cl}, Client: cl, Secrets: w.secrets, Clock: gitDoorClock{}, Slots: 1, Grace: 5 * time.Second, Log: log})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,6 +309,32 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 		}
 	})
 	return logs, stationLog
+}
+
+// lookUntil looks on a beat, so that a token's rate is not used up, until what is looked for is there.
+func lookUntil(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	within, stop := context.WithTimeout(t.Context(), 40*time.Second)
+	defer stop()
+	beat := make(chan struct{})
+	beating := spawn.Go(within, "the looks for "+what, func(ctx context.Context) error {
+		return wait.Every(ctx, 200*time.Millisecond, func(ctx context.Context) {
+			select {
+			case beat <- struct{}{}:
+			case <-ctx.Done():
+			}
+		})
+	})
+	for {
+		select {
+		case <-within.Done():
+			t.Fatalf("%s did not come (%v)", what, beating.Wait(t.Context()))
+		case <-beat:
+		}
+		if is() {
+			return
+		}
+	}
 }
 
 // ended waits for the Flight to end and returns it.
@@ -520,6 +561,219 @@ func apiStatus(t *testing.T, w *gitTokenWorld, token, path string) int {
 	t.Helper()
 	status, _ := w.callAs(t, token, "GET", path, "", "")
 	return status
+}
+
+// withStore gives the Stations of the world a store with the value of one secret, and grants it to the pipeline.
+func (w *cloneWorld) withStore(t *testing.T, pipeline string) {
+	t.Helper()
+	dir := t.TempDir()
+	stores, ceiling := filepath.Join(dir, "stores.json"), filepath.Join(dir, "ceiling.json")
+	for path, text := range map[string]string{
+		stores:  `{"stores":[{"name":"local","kind":"inline","values":{"db":"test-only-not-a-secret-value"}}]}`,
+		ceiling: `{"rules":[{"stores":["local"],"keys":["db"],"uses":["env"]}]}`,
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	readers, err := secrets.LoadStores(stores, secrets.StoreOptions{Clock: gitDoorClock{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	limits, err := secrets.LoadCeiling(ceiling)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.secrets = secrets.NewLayer(readers, limits)
+	w.session.stepUp(t, w.r)
+	grant := map[string]any{"store": "local", "key": "db", "use": "secret", "target": map[string]string{"kind": "pipeline", "id": pipeline}}
+	if status, body := w.r.browse(w.session.cookies, "POST", "/v1/organizations/acme/secret-grants", grant, "Idempotency-Key", "grant-the-secret-1"); status != 201 {
+		t.Fatalf("grant the secret: %d %s", status, body)
+	}
+}
+
+// storageOf is the directory of a repository in the Git server's storage.
+func (w *cloneWorld) storageOf(t *testing.T, repository string) (dir string) {
+	t.Helper()
+	if err := filepath.WalkDir(w.root, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && strings.HasPrefix(d.Name(), repository) {
+			dir = path
+			return fs.SkipAll
+		}
+		return err
+	}); err != nil || dir == "" {
+		t.Fatalf("the repository %s is not in the storage: %v", repository, err)
+	}
+	return dir
+}
+
+// The Git server is gone for a moment, as it is while it restarts, just when the Station reads a step of a repeat that gets a secret. The step
+// has one attempt and must not lose it: the Station asks again until the server can say what the step gets, and the repeat succeeds.
+func TestAStepOfARepeatOutlastsAGitServerThatIsGoneForAMoment(t *testing.T) {
+	w := newCloneWorld(t)
+	repo := w.hosted(t, "payments", "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  deploy: {run: make deploy, needs: build, secrets: {TOKEN: {store: local, key: db}}}\n")
+	cl, _ := w.station(t, "")
+	w.withStore(t, textOf(t, w.register(t, repo), "id"))
+	storage := w.storageOf(t, repo)
+	var away atomic.Bool // what the first step of the repeat does to the Git server
+	_, stationLog := w.runStation(t, cl, &stationGit{}, func(agent.Step) {
+		if away.CompareAndSwap(true, false) {
+			if err := os.Rename(storage, storage+"-away"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	first := w.start(t)
+	if got := w.ended(t, w.owner.Text, first); got["status"] != "succeeded" {
+		t.Fatalf("the first Flight: %v", got)
+	}
+	away.Store(true)
+	status, again := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/flights/"+first+"/rerun", "{}", "run-again-1")
+	if status != 201 {
+		t.Fatalf("run it again: %d %v", status, again)
+	}
+	eventually(t, "the read of the step to be sent again", func() bool { return strings.Contains(stationLog.String(), "the work of the item to be read") })
+	if err := os.Rename(storage+"-away", storage); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.ended(t, w.owner.Text, textOf(t, again, "id")); got["status"] != "succeeded" || got["secrets_withheld"] != nil {
+		t.Errorf("the repeat: %v", got)
+	}
+}
+
+// newTwoFlightsWorld is a world with one Flight that ended and one whose step runs until the test ends, and the requests that repeat the first and
+// cancel the second.
+func newTwoFlightsWorld(t *testing.T) (w *cloneWorld, open string, changes map[string]heldChange) {
+	t.Helper()
+	w = newCloneWorld(t)
+	repo := w.hosted(t, "payments", oneStep)
+	cl, _ := w.station(t, "")
+	w.register(t, repo)
+	var holding atomic.Bool
+	release := make(chan struct{})
+	w.runStation(t, cl, &stationGit{}, func(agent.Step) {
+		if holding.Load() {
+			<-release
+		}
+	})
+	t.Cleanup(func() { close(release) }) // before the Station is stopped
+	first := w.start(t)
+	if got := w.ended(t, w.owner.Text, first); got["status"] != "succeeded" {
+		t.Fatalf("the first Flight: %v", got)
+	}
+	holding.Store(true)
+	status, started := w.callAs(t, w.owner.Text, "POST", paymentsFlights, "", "start-payments-2")
+	if status != 201 {
+		t.Fatalf("start the second Flight: %d %v", status, started)
+	}
+	open = textOf(t, started, "id")
+	return w, open, map[string]heldChange{
+		"cancel": {flightsOfAcme + open + "/cancel", `{"reason":"not wanted any more"}`},
+		"repeat": {flightsOfAcme + first + "/rerun", `{"failed":false}`},
+	}
+}
+
+const flightsOfAcme = "/v1/organizations/acme/flights/"
+
+// heldChange is a request that changes a Flight: where it goes and its body.
+type heldChange struct{ path, body string }
+
+// wantTwoFlights fails the test when the open Flight was canceled or a caller started another.
+func (w *cloneWorld) wantTwoFlights(t *testing.T, open string) {
+	t.Helper()
+	if _, got := w.callAs(t, w.owner.Text, "GET", flightsOfAcme+open, "", ""); fmt.Sprint(got["cancel_requested"]) != "false" {
+		t.Errorf("the open Flight was canceled: %v", got)
+	}
+	// The push that put the pipeline's file into the repository was made before the pipeline was; when it is delivered after it, it starts a
+	// Flight of its own, which none of the callers asked for.
+	_, got := w.callAs(t, w.owner.Text, "GET", paymentsFlights, "", "")
+	items, listed := got["items"].([]any)
+	asked := 0
+	for _, item := range items {
+		if f, ok := item.(map[string]any); ok && f["trigger"] != "push" {
+			asked++
+		}
+	}
+	if !listed || asked != 2 {
+		t.Errorf("a repeat was started: %v", got)
+	}
+}
+
+// A cancel and a repeat are held to what their caller may do when they are carried out, not when they were let in: a body that is held back until
+// the caller's token was revoked, their role lowered or their membership ended cancels nothing and starts nothing.
+func TestACancelAndARepeatAreHeldToWhatTheirCallerMayDoAtTheirEnd(t *testing.T) {
+	w, open, changes := newTwoFlightsWorld(t)
+	owner := w.session.cookies
+	for name, change := range changes {
+		revoked := w.mint(t, w.acme, access.RoleOwner)
+		removed, lowered := w.colleague(t, "Sam "+name), w.colleague(t, "Kim "+name)
+		for _, c := range []struct {
+			name string
+			as   func(req *http.Request)
+			end  func()
+			want int
+		}{
+			{"the token is revoked", withToken(revoked.Text), func() { w.revoke(t, revoked.ID) }, http.StatusNotFound},
+			{"the member is removed", removed.o.signs, func() {
+				if status, body := w.r.browse(owner, "DELETE", removed.address, nil); status != http.StatusNoContent {
+					t.Errorf("remove the member: %d %s", status, body)
+				}
+			}, http.StatusUnauthorized}, // their session ended with them
+			{"the role is lowered", lowered.o.signs, func() {
+				if status, body := w.r.browse(owner, "PUT", lowered.address+"/role", map[string]string{"role": "viewer"}); status >= 300 {
+					t.Errorf("lower the role: %d %s", status, body)
+				}
+			}, http.StatusNotFound},
+		} {
+			if status, body := w.sendHeldBack(t, c.as, http.MethodPost, change.path, change.body, c.end); status != c.want {
+				t.Errorf("%s, %s: %d %v, want %d", name, c.name, status, body, c.want)
+			}
+		}
+	}
+	w.wantTwoFlights(t, open)
+	// The same bodies, held back by a caller who may still do it, are carried out.
+	for name, change := range changes {
+		if status, body := w.sendHeldBack(t, withToken(w.owner.Text), http.MethodPost, change.path, change.body, func() {}); status >= 300 {
+			t.Errorf("%s by one who may: %d %v", name, status, body)
+		}
+	}
+}
+
+// A cancel and a repeat ask what their caller may do once more in the transaction that carries them out, and hold the answer: one that comes while
+// the caller's role is being lowered waits for the end of that, and then does nothing.
+func TestACancelAndARepeatBesideTheLoweringOfARoleWaitForIt(t *testing.T) {
+	w, open, changes := newTwoFlightsWorld(t)
+	watch := testlib.Watch(t, w.dbURL)
+	for name, change := range changes {
+		lowered := w.colleague(t, "Kim "+name)
+		type reply struct {
+			status int
+			body   []byte
+		}
+		got := make(chan reply, 1)
+		send := func() {
+			status, body := w.r.browse(lowered.o.cookies, http.MethodPost, change.path, json.RawMessage(change.body), "Idempotency-Key", "late-"+name+"-1")
+			got <- reply{status, body}
+		}
+		waited := false
+		if err := wall.InOrg(actortest.User(t.Context(), uuid.New(), uuid.New()), w.acme, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			if _, err := w.svc.ChangeRole(ctx, tx, w.acme, lowered.member, access.RoleViewer); err != nil {
+				return err
+			}
+			go send()
+			for !waited && len(got) == 0 {
+				waited = watch.LockWaiting(ctx)
+				runtime.Gosched()
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if r := <-got; !waited || r.status != http.StatusNotFound {
+			t.Errorf("%s: waited %v, %d %s", name, waited, r.status, r.body)
+		}
+	}
+	w.wantTwoFlights(t, open)
 }
 
 // A Station that does not hold an item is given no credential for it: another Station of the same pool is told of a conflict.

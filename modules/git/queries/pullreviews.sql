@@ -1,9 +1,9 @@
 -- name: InsertPullReview :one
 -- A review, numbered after the last of its pull request, whose row the unit holds.
-INSERT INTO git.pull_reviews (org_id, id, repository_id, pull_request_id, seq, revision, head, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at)
+INSERT INTO git.pull_reviews (org_id, id, repository_id, pull_request_id, seq, revision, head, target_branch, verdict, body_sealed, actor_kind, actor, on_behalf_of, created_at)
 SELECT @org_id, @id, @repository_id, @pull_request_id,
     (SELECT COALESCE(MAX(r.seq), 0) + 1 FROM git.pull_reviews r WHERE r.org_id = @org_id AND r.pull_request_id = @pull_request_id),
-    @revision, @head, @verdict, @body_sealed, @actor_kind, @actor, sqlc.narg('on_behalf_of')::uuid, @now::timestamptz
+    @revision, @head, @target_branch, @verdict, @body_sealed, @actor_kind, @actor, sqlc.narg('on_behalf_of')::uuid, @now::timestamptz
 RETURNING *;
 
 -- name: GetPullReview :one
@@ -16,7 +16,7 @@ SELECT * FROM git.pull_reviews WHERE org_id = @org_id AND pull_request_id = @pul
 
 -- name: StandingPullReviews :many
 -- The last review of each reviewer that decides and was not dismissed.
-SELECT DISTINCT ON (actor) id, seq, revision, head, verdict, actor_kind, actor, created_at FROM git.pull_reviews
+SELECT DISTINCT ON (actor) id, seq, revision, head, target_branch, verdict, actor_kind, actor, created_at FROM git.pull_reviews
 WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND verdict <> 'comment' AND dismissed_at IS NULL
 ORDER BY actor, seq DESC;
 

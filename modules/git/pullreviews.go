@@ -576,10 +576,10 @@ func (out *ReviewStanding) add(s pulls.Standing, at time.Time) {
 
 // reviewsStill says whether a person may review pull requests of the Organization now.
 func (h *Hosting) reviewsStill(ctx context.Context, u *work.Unit, person uuid.UUID) (bool, error) {
-	if h.holds == nil {
+	if h.memberHolds == nil {
 		return false, errors.New("git: a review asks what a member may do, and the server gave the module no way to ask")
 	}
-	return h.holds(ctx, entry.Actor{Kind: entry.ActorPerson, Ref: person}, u.Slug(), PermissionReview)
+	return h.memberHolds(ctx, u, person, PermissionReview)
 }
 
 // approvalRule is what the rules that cover a branch ask of an approval, the strictest of them. A rule that cannot be read is an error.

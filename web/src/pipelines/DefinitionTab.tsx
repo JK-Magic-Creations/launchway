@@ -55,6 +55,7 @@ export function DefinitionTab({
   number,
   save,
   noSave,
+  onUnsaved,
 }: {
   readonly pipeline: Pipeline;
   readonly repository: string;
@@ -65,6 +66,8 @@ export function DefinitionTab({
   /** Where a save goes, without the commit of the file, which is the one read here. */
   readonly save?: Omit<SaveTarget, "commit"> | undefined;
   readonly noSave?: string | undefined;
+  /** Hears whether the editor holds changes that are not saved. */
+  readonly onUnsaved?: ((unsaved: boolean) => void) | undefined;
 }) {
   const open = (
     <Link to={viewAddress(repository, { ref: branch, file: pipeline.definition_path })}>
@@ -116,6 +119,7 @@ export function DefinitionTab({
         number={number}
         {...(save === undefined ? {} : { save: { ...save, commit: blob.commit } })}
         noSave={noSave}
+        onUnsaved={onUnsaved}
       />
       <p className="muted">
         <code>{pipeline.definition_path}</code> on <Name>{branch}</Name> of <Name>{repository}</Name>: {open}.

@@ -29,6 +29,7 @@ This page covers the **Round** (`kernel.job_orgs`), turns, weights, wakes, the p
 | FAIR-5 | A lost wake delays an Organization and never loses it. | Every wake is also found by an indexed scan, and each Organization has its own `due_at`. | `TestAnOldWakeBehindTheWalkOfOldWakesWaitsForAtMostAFewSweeps` |
 | FAIR-6 | A turn of the Round costs the same after 50,000 turns with a transaction held open. | A turn writes nothing. | `TestATurnOfTheRoundCostsTheSameAfterFiftyThousandTurnsWithATransactionHeldOpen` |
 | FAIR-7 | An Organization with a limit of one runs one job after another at the handler's pace. | The end of a job wakes its Organization by the limit as it is then. | `TestAnOrganizationWithALimitOfOneRunsOneJobAfterAnotherAtTheHandlersPace` |
+| FAIR-8 | A server claims no job that needs what it does not have, and is not brought back for it; a server that has it is woken at once. | The needs of the job, of the Round row and of the wake (see [What a server has](#what-a-server-has)). | `TestAServerClaimsOnlyTheJobsItCanRun`, `TestNoJobWaitsLongForTheOnlyServerThatCanRunIt` |
 
 ## Components
 
@@ -107,6 +108,17 @@ sequenceDiagram
 
 *Figure: When a server marks itself saturated, the others take its part of the Round at their next refresh.*
 
+### What a server has
+
+The servers of a cell share one queue and need not be alike: the repositories of the platform's Git server are on the disk of the Git role alone. A kind names the one thing it **needs** of the server that runs it (`KindOptions.Needs`), and a server says what it **has** (`Config.Has`), asked anew at every claim, so a server whose disk is still being checked begins to claim when the check ends. A server claims only what it can run. It does not claim a job and hand it back, so a job uses no attempt and waits no back-off for having met the wrong server.
+
+- The job row says what it needs, and the claim reads only what the server can run, through an index for each case. A backlog of a million jobs of another server costs a claim nothing.
+- An Organization is before every server when a job any server can run is ready, and before the servers that have what the others need when such a job is. A server never visits an Organization for jobs it cannot run.
+- The servers that have something look for new jobs that need it every `needPoll` (200 ms), whichever server's bucket the wake is in, and wake their idle workers.
+- The live servers that have the same thing share the Organizations whose jobs need it by the same parts and steal batches as the Round.
+- When no live server has what ready jobs need, they wait, with all their attempts. `View.Unserved` names what is missing, for how many Organizations and since when, and the server logs it as a warning after a minute and again every ten minutes.
+- A server of an older build does not say what it has. It ignores needs, as it always did: it may claim a job it cannot run and retry it. While one is alive, an Organization whose jobs all need something is due for a look every second, so the older server finds it too. A job an older build made says nothing about its need: the first server that claims it and cannot run it writes the need into the row and gives it on at once, and the attempt does not count.
+
 ### Wakes
 
 An Organization is put in the Round by a wake. A request inserts a wake with the job. A job that ends wakes its Organization by the limit as it is then, in its own transaction when the Round row is free, and by a wake row when it is held. Wake tasks, four to each server and none of which runs a handler, apply the wakes of the server's own buckets. A server whose workers are all in long jobs still applies the wakes of its part (`TestAServerWhoseOnlyWorkerIsInALongJobStillAppliesTheWakesOfItsPart`).
@@ -131,6 +143,7 @@ The Round, the wakes and the counts are global tables keyed by Organization id. 
 | A server saturates | None | The others take its part at their next refresh. | Two samples and one refresh, derived | `TestAServerIsSaturatedAfterTwoFullSamplesAndFreeAfterTwoFreeOnes` |
 | A Round row is held by a request or a visit | None; the row is skipped | The visit moves on. | The revisit table | `TestAnOrganizationReadyInThePartOfABusyServerIsVisitedByAnotherWithinAFewBatches` |
 | Many wakes for one held Organization | None | Each read is bounded; the walk passes the Organization at once. | 256 rows a read | `TestAHundredThousandHeldWakesDoNotKeepAnotherOrganizationsOldWakeFromBeingApplied` |
+| No live server has what a job needs | None; `View.Unserved` and a warning in the log | The job waits and uses no attempt. | Until a server that has it is there; then `needPoll` | `TestJobsNoServerCanRunWaitAndAreToldByName`, `TestAServerThatGetsWhatItLackedClaimsThen` |
 | A count backlog | None; the report is capped | Fold tasks grow from two to eight while behind. | `backlogCap` 100,000 for the report | `TestTenThousandOrganizationsChangingForThirtySecondsLeaveABoundedBacklogOfChanges` |
 
 ## Limits
@@ -152,6 +165,8 @@ Every row skipped or unapplied signal is visited again within a bound. This tabl
 | The part of a killed server | The others, once its row is older than the live window | At most `4 × PeerEvery` after its last refresh (the live window of `3 × PeerEvery` and the next refresh of the others), derived and not asserted in seconds; its wakes by the stale rule above | `PeerEvery` | `TestRandomRequestsServersKilledFoldsAndSuspensionsLoseNoJobAndLeaveTheCountsExact` |
 | The row of a killed server | Any live server | `10 × PeerEvery` (50 s) | `forgetServersAfter` = 10 | `TestTheRowsOfKilledServersAreRemovedByTheServersThatLive` |
 | The wakes of a suspended Organization | Paid once; the Organization is parked | `Hold` (30 s) after resume | `Hold` | `TestTheWakesOfASuspendedOrganizationArePaidOnceAndResumingFindsItsJobs`, `TestAParkOfAnOrganizationThatHasResumedKeepsItsWakes` |
+| A wake for a job that needs something | A server that has it, whichever bucket the wake is in | 200 ms and the time to apply it | `needPoll` | `TestNoJobWaitsLongForTheOnlyServerThatCanRunIt` |
+| An Organization whose ready jobs all need something no live server has | Any server, when the row is due | A minute; a second while a server of an older build is alive | `lookAgainAlone`, `lookAgainSilent` | `TestAnOlderBuildFindsTheJobsThatNeedSomething` |
 | The end of a job | The job's own transaction, by the limit as it is then | At once | `ended` in `run.go` | `TestAJobThatEndsOnAnotherServerThanTheOneHoldingTheOrganizationPutsItBackInTheRoundAtOnce`, `TestLoweringAnOrganizationsLimitDoesNotLoseTheWakeWhenTheJobsThatKeptItFullEnd` |
 | An Organization with no wake | Its own `due_at`: the next scheduled job, the end of a lease, or the recheck | `FullRecheck` (5 s) at a limit | `FullRecheck` | `TestAnOrganizationWithALimitOfOneRunsOneJobAfterAnotherAtTheHandlersPace` |
 | Unfolded count changes | The fold tasks | `FoldEvery` (1 s) after a pass that emptied the backlog, at once after one that did not | `DefaultFoldEvery` | `TestTenThousandOrganizationsChangingForThirtySecondsLeaveABoundedBacklogOfChanges` |
@@ -162,6 +177,7 @@ Every row skipped or unapplied signal is visited again within a bound. This tabl
 |---|---|---|
 | Turns in proportion to the limit of an Organization. | Turns in proportion to the backlog, so a large backlog would take them all. | A visit claims one job when others wait, which costs one trip for each job in a mixed pass. A visit that is alone claims up to 32. |
 | Parts of the Round by the last hex digit of the Organization id. | One shared read of the whole Round by every server. | With 16 buckets, a cell of more than 16 servers gives some servers an empty part, and those read the whole Round. |
+| Needs in the job, the wake and the Round row. | A server that claims any job and hands back what it cannot run after a wait: with two servers every try is a coin toss, and the waits double. | Two partial indexes of ready jobs in place of one, and a claim that merges two reads. |
 | A steal batch as a second route. | Relying on parts alone. | Its bound depends on how many Organizations are ready ahead, so the saturation bound does not rely on it. |
 
 ## Verification

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -147,10 +148,6 @@ type AuthzRequest struct {
 	// from a header. The principal is still the token's, so an Authorizer judges it as the token's; RefuseAgentDecisions treats it as an
 	// agent's.
 	MCP bool
-	// Within is the unit of work the question is asked inside of, nil when no transaction is open. The Authorizer then reads what it
-	// needs in the unit's own transaction, which is bound to Organization already: a second connection would be asked for while the unit
-	// holds one, and under load the two wait for each other, so the tenancy part refuses it (tenancy.ErrNested).
-	Within *work.Unit
 }
 
 // Authorizer decides whether a principal may do what it asks. It returns nil to allow, ErrDenied (or an error that wraps it)
@@ -158,6 +155,25 @@ type AuthzRequest struct {
 type Authorizer interface {
 	Authorize(ctx context.Context, req AuthzRequest) error
 }
+
+// UnitAuthorizer is an Authorizer that also answers a question asked inside a unit of work, in the unit's own transaction, which is bound to
+// the Organization already: a second connection would be asked for while the unit holds one, and under load the two wait for each other, so
+// the tenancy part refuses it (tenancy.ErrNested). The unit is an argument and is never kept. What wraps the Authorizer that modules ask is
+// one of these too, so a wrapper that forgets the question inside a unit does not build; it never answers it with Authorize.
+type UnitAuthorizer interface {
+	Authorizer
+	// AuthorizeIn decides as Authorize does, inside u, a unit of the request's Organization. A unit that is none or has ended is an error.
+	AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzRequest) error
+}
+
+// MemberAuthorizer is an Authorizer that also says what a member holds who is not the caller: whether the one who approved a change may
+// still approve, for instance. It is asked inside a unit of the member's Organization and answered in its transaction. It decides nothing about
+// a request, and no request is let through by it alone.
+type MemberAuthorizer interface {
+	MemberHolds(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error)
+}
+
+var errNoMemberAuthorizer = errors.New("api: the authorizer does not say what a member holds")
 
 // CallerHolder is an Authorizer that decides once more in the transaction of a change. The door asks it first in the transaction of every
 // operation inside an Organization that changes something, before the handler and before a stored answer is given again: it reads what
@@ -329,14 +345,35 @@ type ReadyCheck struct {
 // Whatever else the safety is (a decision, a word nobody knows, nothing) is refused, so a mark that is missing or wrong narrows and
 // never widens. The refusal is ErrDenied, so the door answers and records it as any other denial. The wrapped Authorizer is asked
 // first: a caller it would refuse is refused for that, not for this. Below every face, so a raw HTTP client is refused too.
-func RefuseAgentDecisions(next Authorizer) Authorizer { return agentRule{next: next} }
+func RefuseAgentDecisions(next UnitAuthorizer) UnitAuthorizer { return agentRule{next: next} }
 
-type agentRule struct{ next Authorizer }
+type agentRule struct{ next UnitAuthorizer }
 
 func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
 	if err := a.next.Authorize(ctx, req); err != nil {
 		return err
 	}
+	return refuseDriven(req)
+}
+
+// AuthorizeIn holds a question inside a unit to the same rule.
+func (a agentRule) AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzRequest) error {
+	if err := a.next.AuthorizeIn(ctx, u, req); err != nil {
+		return err
+	}
+	return refuseDriven(req)
+}
+
+// MemberHolds is the next Authorizer's. It is a question about a member and not one of the caller, so the rule for agents does not touch it.
+func (a agentRule) MemberHolds(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error) {
+	if m, ok := a.next.(MemberAuthorizer); ok {
+		return m.MemberHolds(ctx, u, member, permission)
+	}
+	return false, errNoMemberAuthorizer
+}
+
+// refuseDriven refuses a caller driven by an agent what an agent may not do.
+func refuseDriven(req AuthzRequest) error {
 	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied

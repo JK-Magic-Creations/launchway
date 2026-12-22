@@ -10,6 +10,7 @@ import { Split, Stack, Toolbar } from "../kit/layout.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
+import { isBranch } from "./branches.ts";
 import { type CloneAddresses, CloneCard, CopyText } from "./Clone.tsx";
 import { hasHidden, orEmpty, shellWord, sizeWords } from "./code.ts";
 import { Failed } from "./Failed.tsx";
@@ -139,6 +140,8 @@ function Files({
 type At = {
   readonly source: CodeSource;
   readonly name: string;
+  /** Whether the person may change files here. */
+  readonly mayWrite?: boolean;
   readonly view: RepositoryView;
   /** The heading of the card. */
   readonly title: string;
@@ -181,7 +184,7 @@ function Directory({ source, name, view, title }: At) {
   );
 }
 
-function File({ source, name, view, title, file }: At & { readonly file: string }) {
+function File({ source, name, view, title, file, mayWrite = false }: At & { readonly file: string }) {
   const read = useRead(
     useCallback((signal: AbortSignal) => source.blob(view.ref, file, signal), [source, view.ref, file]),
   );
@@ -201,12 +204,47 @@ function File({ source, name, view, title, file }: At & { readonly file: string 
       {read.state === "done" ? (
         <Suspense fallback={<Loading what="the file" />}>
           <RepoFile blob={read.value} where={{ source, repository: name, view }} />
+          {mayWrite && editable(read.value) ? (
+            <ChangeLinks source={source} name={name} view={view} file={file} />
+          ) : null}
           <p>
             <Link to={history}>History of this file</Link>
           </p>
         </Suspense>
       ) : null}
     </Card>
+  );
+}
+
+/** Whether the file is one the page can rewrite: a whole text file, neither binary, cut short, a link nor a submodule. */
+const editable = (b: Schemas["GitBlob"]): boolean =>
+  b.kind === "file" && !b.binary && !b.truncated && b.encoding !== "base64";
+
+/** ChangeLinks are the ways to change the file shown, when what is shown is a branch: nothing can be committed to a tag or a commit. */
+function ChangeLinks({
+  source,
+  name,
+  view,
+  file,
+}: {
+  readonly source: CodeSource;
+  readonly name: string;
+  readonly view: RepositoryView;
+  readonly file: string;
+}) {
+  const branch = useRead(
+    useCallback(async (signal: AbortSignal) => isBranch(source, view.ref, signal), [source, view.ref]),
+  );
+  if (branch.state !== "done" || !branch.value) {
+    return null;
+  }
+  const at = (act: "edit" | "delete") =>
+    viewAddress(name, { ...(view.ref === undefined ? {} : { ref: view.ref }), file, act });
+  return (
+    <p className="actions">
+      <Link to={at("edit")}>Edit this file</Link>
+      <Link to={at("delete")}>Delete this file</Link>
+    </p>
   );
 }
 
@@ -292,11 +330,13 @@ export function ServerCode({
   repo,
   view,
   clone,
+  mayWrite,
 }: {
   readonly source: CodeSource;
   readonly repo: Repo;
   readonly view: RepositoryView;
   readonly clone: CloneAddresses;
+  readonly mayWrite: boolean;
 }) {
   const explicit = view.ref !== undefined;
   // Whether the repository has a branch, and when it has none, whether it has a tag: read once, however often the ref changes.
@@ -383,6 +423,7 @@ export function ServerCode({
             view={view}
             title={`File on ${shown}`}
             file={file}
+            mayWrite={mayWrite}
           />
         )}
         {side}

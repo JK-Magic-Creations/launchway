@@ -165,7 +165,7 @@ func TestAHundredThousandHeldWakesDoNotKeepAnotherOrganizationsOldWakeFromBeingA
 			for range held / writers / batch {
 				err := tenancy.InOrg(ctx, hog, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 					for range batch {
-						if err := w.q.touch(ctx, jobsdb.New(tx), hog.Organization().ID(), options{}); err != nil {
+						if err := w.q.touch(ctx, jobsdb.New(tx), hog.Organization().ID(), "note", options{}); err != nil {
 							return err
 						}
 					}

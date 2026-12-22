@@ -94,11 +94,15 @@ fi
 scratch=$(mktemp -d)
 trap 'rm -rf "${scratch:?}"' EXIT
 
-# The roles the dump names (owners and grantees) that this server does not have.
+# The roles the dump names (owners and grantees) that this server does not have. (pg_restore stops reading after the definitions, so the
+# rest is drained: otherwise the decryption is cut off and reports a failure of its own.)
 decrc="$scratch/decrypt.rc"
 {
 	decrypt "$set_dir/db.dump.enc" || echo "$?" > "$decrc"
-} | pg_restore --schema-only --file="$scratch/schema.sql" || die "the dump's definitions could not be read" 1
+} | {
+	pg_restore --schema-only --file="$scratch/schema.sql" && cat > /dev/null
+} || die "the dump's definitions could not be read" 1
+[ ! -s "$decrc" ] || die "the dump could not be decrypted" 1
 roles=$(sed -n -e 's/.* OWNER TO \([a-z_][a-z0-9_]*\);$/\1/p' -e 's/^GRANT .* TO \([a-z_][a-z0-9_]*\)\(;\| WITH .*\)$/\1/p' -e 's/^ALTER DEFAULT PRIVILEGES .* TO \([a-z_][a-z0-9_]*\);$/\1/p' "$scratch/schema.sql" | sort -u)
 # The owner of an event trigger must be a superuser, so a role the dump names as one is made a superuser (still without a login).
 trigger_owners=$(sed -n 's/^ALTER EVENT TRIGGER .* OWNER TO \([a-z_][a-z0-9_]*\);$/\1/p' "$scratch/schema.sql" | sort -u)

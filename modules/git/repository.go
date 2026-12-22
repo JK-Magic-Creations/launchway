@@ -669,8 +669,8 @@ func fromRows(rows []gitdb.GitRepository) []Repository {
 // onDisk enqueues what is wanted of the disk for a repository that has its record, when its Git server is one the platform runs: the removal
 // of a purged one, or that HEAD follows the default branch.
 func (h *Hosting) onDisk(ctx context.Context, u *work.Unit, q *gitdb.Queries, row gitdb.GitRepository, wanted string) error {
-	if h.disk == nil {
-		return nil
+	if h.jobs == nil {
+		return nil // a module with no queue has no disk either: records only
 	}
 	server, err := q.ServerByID(ctx, gitdb.ServerByIDParams{OrgID: u.Organization(), ID: row.GitServerID})
 	if err != nil {
