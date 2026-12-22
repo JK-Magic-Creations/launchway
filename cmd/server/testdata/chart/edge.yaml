@@ -333,6 +333,9 @@ data:
         validation_context:
           trusted_ca: {filename: /etc/edge/clients/ca.crt}
           watched_directory: {path: /etc/edge/clients}
+          match_typed_subject_alt_names:
+            - san_type: DNS
+              matcher: {exact: "launchway.example.com"}
   envoy.yaml: |
     node: {id: edge, cluster: edge}
     overload_manager:
@@ -370,7 +373,8 @@ data:
                     # does not see where its own connections come from behind a passthrough listener.
                     use_remote_address: false
                     normalize_path: true
-                    common_http_protocol_options: {headers_with_underscores_action: REJECT_REQUEST, idle_timeout: 900s}
+                    # A public proxy keeps an idle connection up to 900 seconds; closing it first would fail the request it then sends.
+                    common_http_protocol_options: {headers_with_underscores_action: REJECT_REQUEST, idle_timeout: 960s}
                     request_headers_timeout: 20s
                     # Long polls and log streams stay open; a request or answer that stops moving this long is ended.
                     stream_idle_timeout: "900s"
@@ -382,9 +386,21 @@ data:
                         - name: launchway
                           domains: ["launchway.example.com", "launchway.example.com:443"]
                           routes:
+                            # A body is read whole here before the server sees any of it, so that a slow sender holds only the
+                            # proxy. A push and an upload are passed on as they arrive.
+                            - match: {safe_regex: {regex: "/v1/organizations/[^/]+/station-items/[^/]+/objects/[^/]+/parts(/[^/]+)?"}}
+                              route: {cluster: server, timeout: 0s}
+                              typed_per_filter_config:
+                                envoy.filters.http.buffer: {"@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.BufferPerRoute, disabled: true}
+                            - match: {safe_regex: {regex: "/v1/organizations/[^/]+/git/repositories/[^/]+/commits"}}
+                              route: {cluster: server, timeout: 0s}
+                              typed_per_filter_config:
+                                envoy.filters.http.buffer: {"@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.BufferPerRoute, buffer: {max_request_bytes: 8388608}}
                             - match: {prefix: /}
                               route: {cluster: server, timeout: 0s}
                     http_filters:
+                      - name: envoy.filters.http.buffer
+                        typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.Buffer, max_request_bytes: 1048576}
                       - name: envoy.filters.http.router
                         typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
         - name: ready
@@ -540,9 +556,10 @@ spec:
         app.kubernetes.io/part-of: launchway
         helm.sh/chart: launchway-0.1.0
       annotations:
-        checksum/config: f17beda5d07a5aad60e76dece476bb8bb4b219f2ab0300adefb24936449ef5f1
+        checksum/config: 6be2e64788d667ecb80504ba49ded7c9df85d1330f8ac5ad8e7aa4a4557da0b6
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 130
       
       securityContext:
         runAsNonRoot: true
@@ -564,6 +581,10 @@ spec:
         - name: proxy
           image: "registry.internal.example/launchway/envoy:v1.40.2@sha256:7777777777777777777777777777777777777777777777777777777777777777"
           command: ["envoy", "-c", "/etc/edge/config/envoy.yaml", "--concurrency", "2", "--disable-hot-restart", "--log-level", "warning"]
+          # A pod that is to stop takes no new connection and is given this long to finish what it carries.
+          lifecycle:
+            preStop:
+              sleep: {seconds: 120}
           ports:
             - {name: https, containerPort: 8443, protocol: TCP}
             - {name: ready, containerPort: 8089, protocol: TCP}

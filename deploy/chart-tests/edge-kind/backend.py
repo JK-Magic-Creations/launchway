@@ -1,6 +1,6 @@
 # The stand-in for the server behind the edge proxy: a Git repository over HTTP (git http-backend) whose push takes a while, so
 # that a push is under way while the proxy's certificates are changed. Any other GET answers the request's headers.
-import http.server, json, os, subprocess
+import http.server, json, os, subprocess, sys
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -27,11 +27,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def serve(self):
         path, _, query = self.path.partition("?")
-        if not path.startswith("/repo.git/"):
+        data = self.body()
+        if not path.startswith("/git/repo.git/"):
             self.answer(200, [], json.dumps({k.lower(): v for k, v in self.headers.items()}).encode())
             return
-        data = self.body()
-        env = dict(os.environ, GIT_PROJECT_ROOT="/srv", GIT_HTTP_EXPORT_ALL="1", PATH_INFO=path, QUERY_STRING=query,
+        env = dict(os.environ, GIT_PROJECT_ROOT="/srv", GIT_HTTP_EXPORT_ALL="1", PATH_INFO=path.removeprefix("/git"), QUERY_STRING=query,
                    REQUEST_METHOD=self.command, CONTENT_TYPE=self.headers.get("Content-Type", ""), CONTENT_LENGTH=str(len(data)),
                    REMOTE_USER="pusher", HTTP_CONTENT_ENCODING=self.headers.get("Content-Encoding", ""),
                    GIT_PROTOCOL=self.headers.get("Git-Protocol", ""))
@@ -41,6 +41,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         status = next((int(v.split()[0]) for k, v in headers if k == "Status"), 200)
         self.answer(status, [h for h in headers if h[0] != "Status"], rest)
 
-    do_GET = do_POST = serve
+    do_GET = do_POST = do_PUT = serve
 
-http.server.ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+http.server.ThreadingHTTPServer(("0.0.0.0", int(sys.argv[1])), Handler).serve_forever()

@@ -7,7 +7,18 @@
 {{- $_ := include "launchway.image" $e.image }}
 {{- if not $e.serverCertificate.name }}{{ fail "edgeProxy.serverCertificate.name is required: the Secret with the certificate shown for the public name" }}{{ end }}
 {{- if not $e.clientAuthority.name }}{{ fail "edgeProxy.clientAuthority.name is required: the Secret with the authority of the client certificates to accept" }}{{ end }}
-{{- if and $v.global.networkPolicy.enabled (not $e.from) }}{{ fail "edgeProxy.from is required: who may connect to the edge proxy, such as the gateway's namespace" }}{{ end }}
+{{- if and $v.global.networkPolicy.enabled (not $e.from) (not $e.publicService.enabled) }}{{ fail "edgeProxy.from is required: who may connect to the edge proxy, such as the gateway's namespace" }}{{ end }}
+{{- /* The name the client certificate must carry, so that an authority named by mistake, such as the one a public proxy shares
+       among all its customers, still lets nobody in. */}}
+{{- $client := $e.clientName | default (include "launchway.host" .) }}
+{{- if eq $client "origin-pull.cloudflare.net" }}{{ fail "edgeProxy.clientName must be a name of your own certificate: the shared origin pull certificate is shown for every customer of the public proxy" }}{{ end }}
+{{- /* The networks the public Service takes connections from: those given, else the chart's list of the public proxy's. */}}
+{{- $sources := $e.publicService.sourceNetworks }}
+{{- if not $sources }}
+{{- range splitList "\n" (.Files.Get "files/cloudflare-networks.txt") }}
+{{- if and (trim .) (not (hasPrefix "#" .)) }}{{ $sources = append $sources (trim .) }}{{ end }}
+{{- end }}
+{{- end }}
 # The edge proxy: it takes a connection only with a client certificate of the given authority, such as the one a public proxy in
 # front shows (authenticated origin pulls), and passes the request on. It ends TLS, so put it behind a passthrough listener.
 apiVersion: v1
@@ -33,6 +44,9 @@ data:
         validation_context:
           trusted_ca: {filename: /etc/edge/clients/ca.crt}
           watched_directory: {path: /etc/edge/clients}
+          match_typed_subject_alt_names:
+            - san_type: DNS
+              matcher: {exact: {{ $client | quote }}}
   envoy.yaml: |
     node: {id: edge, cluster: edge}
     overload_manager:
@@ -70,7 +84,8 @@ data:
                     # does not see where its own connections come from behind a passthrough listener.
                     use_remote_address: false
                     normalize_path: true
-                    common_http_protocol_options: {headers_with_underscores_action: REJECT_REQUEST, idle_timeout: 900s}
+                    # A public proxy keeps an idle connection up to 900 seconds; closing it first would fail the request it then sends.
+                    common_http_protocol_options: {headers_with_underscores_action: REJECT_REQUEST, idle_timeout: 960s}
                     request_headers_timeout: 20s
                     # Long polls and log streams stay open; a request or answer that stops moving this long is ended.
                     stream_idle_timeout: {{ $e.idleTimeout | quote }}
@@ -82,13 +97,27 @@ data:
                         - name: launchway
                           domains: [{{ include "launchway.host" . | quote }}, {{ printf "%s:443" (include "launchway.host" .) | quote }}]
                           routes:
+                            # A body is read whole here before the server sees any of it, so that a slow sender holds only the
+                            # proxy. A push and an upload are passed on as they arrive.
                             {{- if $v.git.enabled }}
                             - match: {path_separated_prefix: {{ $v.git.pathPrefix | quote }}}
                               route: {cluster: git, timeout: 0s}
+                              typed_per_filter_config:
+                                envoy.filters.http.buffer: {"@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.BufferPerRoute, disabled: true}
                             {{- end }}
+                            - match: {safe_regex: {regex: "/v1/organizations/[^/]+/station-items/[^/]+/objects/[^/]+/parts(/[^/]+)?"}}
+                              route: {cluster: server, timeout: 0s}
+                              typed_per_filter_config:
+                                envoy.filters.http.buffer: {"@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.BufferPerRoute, disabled: true}
+                            - match: {safe_regex: {regex: "/v1/organizations/[^/]+/git/repositories/[^/]+/commits"}}
+                              route: {cluster: server, timeout: 0s}
+                              typed_per_filter_config:
+                                envoy.filters.http.buffer: {"@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.BufferPerRoute, buffer: {max_request_bytes: 8388608}}
                             - match: {prefix: /}
                               route: {cluster: server, timeout: 0s}
                     http_filters:
+                      - name: envoy.filters.http.buffer
+                        typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.buffer.v3.Buffer, max_request_bytes: 1048576}
                       - name: envoy.filters.http.router
                         typed_config: {"@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router}
         - name: ready
@@ -148,6 +177,7 @@ spec:
         checksum/config: {{ printf "%v%v%s%s" $e $v.git.enabled $v.git.pathPrefix $v.publicOrigin | sha256sum }}
     spec:
       automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ add (int $e.drainSeconds) 10 }}
       {{- include "launchway.imagePullSecrets" . | nindent 6 }}
       securityContext:
         runAsNonRoot: true
@@ -167,6 +197,10 @@ spec:
         - name: proxy
           image: {{ include "launchway.image" $e.image | quote }}
           command: ["envoy", "-c", "/etc/edge/config/envoy.yaml", "--concurrency", "2", "--disable-hot-restart", "--log-level", "warning"]
+          # A pod that is to stop takes no new connection and is given this long to finish what it carries.
+          lifecycle:
+            preStop:
+              sleep: {seconds: {{ int $e.drainSeconds }}}
           ports:
             - {name: https, containerPort: {{ int $e.port }}, protocol: TCP}
             - {name: ready, containerPort: {{ int $e.readyPort }}, protocol: TCP}
@@ -214,8 +248,20 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "launchway.labels" (dict "root" . "component" "edge") | nindent 4 }}
+  {{- with $e.publicService.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 spec:
+  {{- if $e.publicService.enabled }}
+  # The proxy is the public port itself: only the named networks may connect, and it sees where each connection comes from.
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  loadBalancerSourceRanges:
+    {{- toYaml $sources | nindent 4 }}
+  {{- else }}
   type: ClusterIP
+  {{- end }}
   selector:
     {{- include "launchway.selectorLabels" (dict "root" . "component" "edge") | nindent 4 }}
   ports:
@@ -257,11 +303,13 @@ spec:
        the two that let the proxy in are of their own and the server's and the Git role's stay as they are. */}}
 {{- $ns := .Release.Namespace }}
 {{- $edge := list (dict "namespace" $ns "podLabels" (include "launchway.selectorLabels" (dict "root" . "component" "edge") | fromYaml)) }}
+{{- $in := $e.from | default list }}
+{{- if $e.publicService.enabled }}{{ range $sources }}{{ $in = append $in (dict "cidr" .) }}{{ end }}{{ end }}
 {{- $server := dict "peers" (list (dict "namespace" $ns "podLabels" (include "launchway.selectorLabels" (dict "root" . "component" "server") | fromYaml))) "ports" (list (dict "port" $v.ports.http)) }}
 {{- $out := list $server }}
 {{- if $v.git.enabled }}{{ $out = append $out (dict "peers" (list (dict "namespace" $ns "podLabels" (include "launchway.selectorLabels" (dict "root" . "component" "git") | fromYaml))) "ports" (list (dict "port" $v.ports.git))) }}{{ end }}
 ---
-{{ include "launchway.policy" (dict "root" . "name" $name "component" "edge" "ingress" (list (dict "peers" $e.from "ports" (list (dict "port" $e.port)))) "egress" $out) }}
+{{ include "launchway.policy" (dict "root" . "name" $name "component" "edge" "ingress" (list (dict "peers" $in "ports" (list (dict "port" $e.port)))) "egress" $out) }}
 ---
 {{ include "launchway.policy" (dict "root" . "name" (printf "%s-server-from-edge" $full) "component" "server" "ingress" (list (dict "peers" $edge "ports" (list (dict "port" $v.ports.http)))) "egress" (list)) }}
 {{- if $v.git.enabled }}
