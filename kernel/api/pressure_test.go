@@ -297,16 +297,23 @@ func TestEveryRouteHasATimeToReadAndATimeToWrite(t *testing.T) {
 	if lim.ReadHeader <= 0 || lim.Read < lim.ReadHeader || lim.Write <= 0 || lim.Idle <= 0 {
 		t.Errorf("the limits of the connection: %+v", lim)
 	}
-	for _, path := range []string{whoamiPath, thingsPath, "/v1/health", "/no/such/route"} {
+	// A time to read is set for a request with a body; net/http is already reading the connection of one without, and it is
+	// given none.
+	for _, c := range []struct {
+		method, path, body string
+	}{{"GET", whoamiPath, ""}, {"POST", thingsPath, `{"name":"one"}`}, {"GET", "/v1/health", ""}, {"GET", "/no/such/route", ""}} {
 		rec := &deadlines{ResponseRecorder: httptest.NewRecorder()}
-		req := httptest.NewRequestWithContext(t.Context(), "GET", path, nil)
+		req := httptest.NewRequestWithContext(t.Context(), c.method, c.path, strings.NewReader(c.body))
 		req.Header.Set("Authorization", "Bearer alice")
+		if c.body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		w.srv.ServeHTTP(rec, req)
 		if len(rec.write) == 0 || rec.write[0].IsZero() {
-			t.Errorf("%s: no time to write was set: %v", path, rec.write)
+			t.Errorf("%s: no time to write was set: %v", c.path, rec.write)
 		}
-		if path != "/no/such/route" && (len(rec.read) == 0 || rec.read[0].IsZero()) {
-			t.Errorf("%s: no time to read was set: %v", path, rec.read)
+		if set := len(rec.read) != 0 && !rec.read[0].IsZero(); set != (c.body != "") {
+			t.Errorf("%s with a body of %d bytes: the times to read set are %v", c.path, len(c.body), rec.read)
 		}
 	}
 }

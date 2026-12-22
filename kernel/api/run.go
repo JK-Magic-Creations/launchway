@@ -494,8 +494,8 @@ func (p *pipe) readBody(ctx context.Context) *Error {
 		return NewError("payload_too_large", "The body is larger than this route allows.")
 	}
 	if p.rt.op.Auth == "none" && p.r.ContentLength != 0 {
-		done := p.s.holdBody(ctx, p.rt, p.rq)
-		defer func() { done(p.hasBody) }()
+		done := p.s.holdBody(ctx, p.rq)
+		defer done()
 	}
 	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error
