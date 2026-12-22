@@ -92,6 +92,7 @@ flowchart LR
 | Symptom | Cause | Fix |
 |---|---|---|
 | A force push to the default branch is refused. | The default branch refuses force pushes and deletion with no setup. | Push a new commit instead ([GIT-2, GIT-3](../architecture/git/index.md#invariants)). |
+| "This repository is archived and takes no pushes." | The repository is archived: it can be read and cloned, not written. | Take it out of the archive, then push. A push that is running when the repository is archived is stopped. |
 | A tag push is refused. | Tags cannot be moved once pushed, and only branches and tags are accepted. | Push a new tag ([GIT-4, GIT-5](../architecture/git/index.md#invariants)). |
 | A pipeline or agent push is refused by a rule. | Automated credentials cannot push past a rule. | Open a pull request ([GIT-6](../architecture/git/index.md#invariants)). |
 | Merge is refused although checks passed. | The head moved after the checks ran. | Let the checks run on the new head ([GIT-21](../architecture/git/review.md#invariants)). |

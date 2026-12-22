@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -151,6 +152,10 @@ func stillOf(still func(context.Context) error) func(context.Context) error {
 	}
 	return func(ctx context.Context) error {
 		err := still(ctx)
+		var refused *api.RefusedPush
+		if errors.As(err, &refused) {
+			return fmt.Errorf("%w: %w", role.ErrAccessEnded, &role.Refusal{Message: refused.Message})
+		}
 		if errors.Is(err, api.ErrDenied) {
 			return role.ErrAccessEnded
 		}

@@ -16,11 +16,19 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
-// judgePush holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
+// judgePush is the judgement of a push before the refs move: an archived repository takes none, and any other holds it to its rules.
+func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+	if err := refuseArchived(ctx, u, repo); err != nil {
+		return api.RefPlan{}, err
+	}
+	return h.judgeRules(ctx, u, repo, changes)
+}
+
+// judgeRules holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
 // stored when a rule refuses it. A rule that forbids a forced update is Git's to enforce, with the objects of the push, and so the
 // plan tells the transport to run Git with the refusal of every update that is not a fast-forward. One refusal for the whole push, with
 // a line for each ref that breaks a rule. Rules that cannot be read refuse the push: an error here is never an allowance.
-func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+func (h *Hosting) judgeRules(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
 	all, err := h.refRulesOf(ctx, u, repo)
 	if err != nil {
 		return api.RefPlan{}, err
@@ -68,6 +76,23 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 			Record: refusalEntry(repo, first, len(lines))}
 	}
 	return plan, nil
+}
+
+// archivedPush is what a push to an archived repository is told.
+const archivedPush = "This repository is archived and takes no pushes, so nothing was changed. Take it out of the archive to push to it."
+
+// refuseArchived refuses the push of an archived repository. The door has found that the caller may push, so they are told why.
+func refuseArchived(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo})
+	switch {
+	case tenancy.IsNoRows(err):
+		return nil // gone: the rules find that below, and the transport has its own answer
+	case err != nil:
+		return err
+	case row.IsArchived:
+		return &api.RefusedPush{Message: archivedPush}
+	}
+	return nil
 }
 
 // kindSecretRef is what a refusal says was forbidden when an agent would write where secrets are given.
