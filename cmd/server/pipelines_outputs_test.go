@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,8 +34,8 @@ func (e *oneStation) Run(ctx context.Context, stdout, _ io.Writer, s agent.Step)
 		return agent.Outcome{Exit: 99}, nil
 	}
 	if err := do(s.Workspace); err != nil {
-		_, werr := io.WriteString(stdout, err.Error()+"\n")
-		return agent.Outcome{Exit: 1}, errors.Join(werr, ctx.Err())
+		slog.New(slog.NewTextHandler(stdout, nil)).Error("the command failed", "error", err)
+		return agent.Outcome{Exit: 1}, ctx.Err()
 	}
 	return agent.Outcome{}, nil
 }

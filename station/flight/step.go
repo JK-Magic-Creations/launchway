@@ -265,15 +265,15 @@ func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running,
 		return out
 	}
 	h.logger().Warn("an output of the step was not handed on", "item", w.Item.String(), "output", failed, "code", code, "error", why)
-	if err := addNote(filepath.Join(h.logDir, w.Item.String()+".log"), fmt.Sprintf("the step failed: its output %s was not handed on (%s)", failed, why)); err != nil {
+	if err := addNote(filepath.Join(h.logDir, w.Item.String()+".log"), "the step failed: its output "+failed+" was not handed on", why); err != nil {
 		h.logger().Warn("the log of the step does not say why its output was not handed on", "error", err)
 	}
 	out.Outcome, out.Code, out.Output, out.Outputs = outcomeFailed, code, failed, nil
 	return out
 }
 
-// addNote writes a line of the Station's own at the end of the log of a step that has ended.
-func addNote(file, note string) (err error) {
+// addNote writes a line of the Station's own, with the reason, at the end of the log of a step that has ended, as the lines at its start are written.
+func addNote(file, note string, why error) (err error) {
 	root, err := os.OpenRoot(filepath.Dir(file))
 	if err != nil {
 		return err
@@ -284,8 +284,11 @@ func addNote(file, note string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
-	_, err = f.WriteString("\n" + oneLine(note) + "\n")
-	return err
+	if _, err = f.WriteString("\n"); err != nil { // the last line of the step may have no end
+		return err
+	}
+	slog.New(slog.NewTextHandler(f, nil)).Error(note, "reason", why)
+	return nil
 }
 
 func orDefault(v, def int64) int64 {
