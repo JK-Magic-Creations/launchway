@@ -74,6 +74,8 @@ type Prepared struct {
 	Repeated bool
 	// Pack is the objects.
 	Pack []byte
+	// Drop is a branch to remove in the same move, by its full name, and DropAt the commit it must be at; empty for none.
+	Drop, DropAt string
 }
 
 // ErrConflict is a commit that was not made because the branch, or a file of the commit, is not what the caller read.
