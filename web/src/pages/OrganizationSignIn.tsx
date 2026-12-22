@@ -46,10 +46,12 @@ function slugOfPath(path: string | null): string {
  * is a page a person may open and, if it names an Organization, names this one; otherwise Home. A path back to another
  * Organization, or to an operator's page, would only meet a refusal. */
 function nextFor(next: string | null, slug: string): string {
-  const page = pageAt(next?.split(/[?#]/)[0] ?? "")?.page;
-  const named = slugOfPath(next);
-  return next !== null && page !== undefined && page.access !== "operator" && (named === "" || named === slug)
-    ? next
+  // A slash after an address names the same page, and no page is defined with one.
+  const back = next?.replace(/(?<=[^/])\/+(?=$|[?#])/, "") ?? null;
+  const page = pageAt(back?.split(/[?#]/)[0] ?? "")?.page;
+  const named = slugOfPath(back);
+  return back !== null && page !== undefined && page.access !== "operator" && (named === "" || named === slug)
+    ? back
     : "/";
 }
 

@@ -111,9 +111,13 @@ export function Trail() {
     },
     [slug],
   );
+  // A page whose address names another Organization reads nothing.
   const loadKinds = useCallback(
-    async (signal: AbortSignal) => (await memberCall("listAuditKinds", { path: { organization: slug } }, signal)).data,
-    [slug],
+    async (signal: AbortSignal) =>
+      asked === slug
+        ? (await memberCall("listAuditKinds", { path: { organization: slug } }, signal)).data
+        : { items: [] },
+    [asked, slug],
   );
   const read = useRead(loadKinds);
   const kinds: Kinds = read.state === "done" ? { state: "done", items: read.value.items } : { state: read.state };
