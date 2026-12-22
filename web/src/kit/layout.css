@@ -75,8 +75,26 @@
 }
 
 .toolbar .field.grow {
-  flex: 1 1 16rem;
-  max-width: 28rem;
+  flex: 1 1 26rem;
+}
+
+/* The label of the search stands beside it, on the line of the buttons, and the field ends where the list ends. */
+@media (min-width: 40rem) {
+  .toolbar .field.grow > .field {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+  }
+
+  .toolbar .field.grow > .field label {
+    flex: none;
+    margin: 0;
+  }
+
+  .toolbar .field.grow > .field input {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
 }
 
 /* A line of a list that is laid out in columns: the first is wide, the others share what is left. */

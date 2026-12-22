@@ -32,6 +32,9 @@
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
   width: 15.25rem;
   padding-inline-start: var(--sp-2);
   color: var(--ink);
@@ -41,6 +44,10 @@
   letter-spacing: -0.025em;
   line-height: 1.2;
   text-decoration: none;
+}
+
+.brand svg {
+  color: var(--signal);
 }
 
 .top-actions {
@@ -321,8 +328,12 @@ main:focus {
   color: var(--bad-ink);
 }
 
+/* Its icon and words stand under those of the lines above. */
 .side-identity .button {
   width: 100%;
+  gap: var(--sp-3);
+  padding: 0;
+  border: 0;
   justify-content: flex-start;
   text-align: start;
 }

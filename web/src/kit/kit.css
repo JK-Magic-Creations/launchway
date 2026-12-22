@@ -106,6 +106,11 @@ a {
   gap: var(--sp-3);
 }
 
+/* A time stays in one piece. */
+time {
+  white-space: nowrap;
+}
+
 .page-badge {
   display: inline-flex;
   flex-wrap: wrap;
@@ -400,9 +405,11 @@ tbody tr:last-child td {
   cursor: pointer;
 }
 
+/* A pill sits on the baseline of the words beside it, whatever mark it carries. */
 .pill {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
+  width: fit-content;
   gap: var(--sp-2);
   color: var(--ink-2);
   font-size: var(--fs-small);
@@ -1277,6 +1284,7 @@ svg.graph {
    color is never the only difference: a tick, a cross, a pause, a ring with a dot, a broken ring. */
 .light,
 .pill:not(.neutral, .info, :has(.light))::before {
+  align-self: center;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -1339,12 +1347,17 @@ svg.graph {
   clip-path: polygon(22% 14%, 42% 14%, 42% 86%, 22% 86%, 22% 14%, 58% 14%, 78% 14%, 78% 86%, 58% 86%, 58% 14%);
 }
 
+/* Running is as easy to find as failed: a full disc in the color of what goes, with a dot that beats where motion is welcome. */
 .light.running {
-  border: 4px solid var(--signal);
-  background: var(--sheet);
+  background: var(--signal);
 }
 
-.light.running::after,
+.light.running::after {
+  width: 40%;
+  height: 40%;
+  border-radius: 50%;
+}
+
 .light.idle::after,
 .light.waiting::after,
 .light.skipped::after {
@@ -1401,15 +1414,14 @@ svg.graph {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .light.running,
-  .pill.info::before {
+  .light.running::after {
     animation: lights 1.6s ease-in-out infinite;
   }
 }
 
 @keyframes lights {
   50% {
-    border-color: var(--signal-wash);
+    opacity: 0.25;
   }
 }
 
