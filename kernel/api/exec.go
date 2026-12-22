@@ -186,7 +186,8 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	var out *response
 	err := p.s.laterUnit(func(ctx context.Context) error {
 		return door.Org(ctx, p.scope, false, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
-			call.later, call.away, call.record, call.refusal = nil, nil, nil, nil // a run of record starts with nothing of what was left before it
+			// A run of record starts with nothing of what was left before it. Nothing runs record twice today: this door asks for no rerun.
+			call.later, call.away, call.record, call.refusal = nil, nil, nil, nil
 			value, err := record(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope})
 			if err == nil && (call.away != nil || call.later != nil) {
 				err = internal().WithCause(fmt.Errorf("the second unit of %s left work for later", p.rt.op.ID))
