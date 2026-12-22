@@ -216,6 +216,9 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 	}
 	out, err := stepWorkOf(s, gitDefault, grants, u.Slug())
 	withholdStale(&out.Credential, &out.CredentialWithheld, stale)
+	if err == nil {
+		err = f.recheck(ctx, u, s, &out)
+	}
 	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, gitDefault) {
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
 			return StepWork{}, err

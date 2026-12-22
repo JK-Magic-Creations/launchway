@@ -44,8 +44,8 @@ type fakeRepos struct {
 	names map[uuid.UUID]string
 	// branch is the default branch Git says each repository has; "main" for one not named here.
 	branch map[uuid.UUID]string
-	// err is what every look-up fails with, when set.
-	err error
+	// err is what every look-up fails with, when set, and silent what the question about a commit on a ref fails with.
+	err, silent error
 	// gone are the commits a ref holds no more, each as the key of the question; asked are the keys that were asked for.
 	gone  map[string]bool
 	asked []string
@@ -56,7 +56,8 @@ func (r *fakeRepos) FindByKey(_ context.Context, _ *work.Unit, kind, key string)
 		return module.Found{}, false, errors.New("an unknown lookup")
 	}
 	r.asked = append(r.asked, key)
-	return module.Found{}, r.err == nil && !r.gone[key], r.err
+	err := errors.Join(r.err, r.silent)
+	return module.Found{}, err == nil && !r.gone[key], err
 }
 
 func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {

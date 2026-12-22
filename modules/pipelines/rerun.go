@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -335,7 +336,13 @@ func (f *Flights) secretsOfRerun(ctx context.Context, u *work.Unit, pr pipelines
 	case !strings.HasPrefix(ref, "refs/"):
 		return WithheldRef, nil
 	}
-	_, ok, err := f.records.lookups.FindByKey(ctx, u, LookupCommitOnRef, pr.RepositoryID.String()+" "+commitOf(r.first)+" "+ref)
+	return f.gone(ctx, u, *pr.RepositoryID, commitOf(r.first), ref)
+}
+
+// gone is WithheldCommit when a ref of a repository no longer holds a commit, and empty when it does. It is one short question to the Git
+// module, which is an error when it is not answered.
+func (f *Flights) gone(ctx context.Context, u *work.Unit, repository uuid.UUID, commit, ref string) (string, error) {
+	_, ok, err := f.records.lookups.FindByKey(ctx, u, LookupCommitOnRef, repository.String()+" "+commit+" "+ref)
 	switch {
 	case err != nil:
 		return "", fmt.Errorf("%w: %w", ErrGitSilent, err)
@@ -343,6 +350,24 @@ func (f *Flights) secretsOfRerun(ctx context.Context, u *work.Unit, pr pipelines
 		return WithheldCommit, nil
 	}
 	return "", nil
+}
+
+// recheck asks again whether the commit of a repeat is on its ref when a step of it is about to be given secrets, and takes them out of its work
+// when it is not: hours can lie between the start of a Flight and its last step.
+func (f *Flights) recheck(ctx context.Context, u *work.Unit, s stepOf, out *StepWork) error {
+	if s.flight.RerunOf == nil || len(out.Secrets) == 0 || s.pipe.RepositoryID == nil {
+		return nil
+	}
+	why, err := f.gone(ctx, u, *s.pipe.RepositoryID, commitOf(s.flight), fullRefOf(s.flight))
+	if err != nil || why == "" {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(out.Secrets)) {
+		ref := out.Secrets[name]
+		out.Withheld = append(out.Withheld, WithheldSecret{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
+	}
+	out.Secrets, out.SecretsWithheld, out.GrantHint = nil, why, ""
+	return nil
 }
 
 func (r rerun) isTaken(step string) bool { _, ok := r.taken[step]; return ok }

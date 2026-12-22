@@ -339,10 +339,11 @@ func TestARepeatIsGivenSecretsOnlyWhileItsCommitIsOnItsRef(t *testing.T) {
 	for _, gone := range []bool{false, true} {
 		w.repos.gone, w.repos.asked = map[string]bool{key: gone}, nil
 		again := w.mustRerun(t, first.ID, pipelines.RerunSelection{})
+		asked := slices.Clone(w.repos.asked)
 		h := w.take(t)
 		why := map[bool]string{true: pipelines.WithheldCommit}[gone]
-		if (len(h.work.Secrets) == 1) == gone || h.work.SecretsWithheld != why || again.SecretsWithheld != why || !slices.Equal(w.repos.asked, []string{key}) {
-			t.Errorf("the commit is gone: %v: secrets %v withheld %q, the Flight says %q, Git was asked %q", gone, h.work.Secrets, h.work.SecretsWithheld, again.SecretsWithheld, w.repos.asked)
+		if (len(h.work.Secrets) == 1) == gone || h.work.SecretsWithheld != why || again.SecretsWithheld != why || !slices.Equal(asked, []string{key}) {
+			t.Errorf("the commit is gone: %v: secrets %v withheld %q, the Flight says %q, Git was asked %q", gone, h.work.Secrets, h.work.SecretsWithheld, again.SecretsWithheld, asked)
 		}
 		w.mustEnd(t, h, okResult(h))
 		w.runs(t, 1)
@@ -552,5 +553,48 @@ func TestARepeatThatReadsTheDefinitionRunsOnlyAPushTheFileWants(t *testing.T) {
 		if f := w.flightOf(t, again.ID); (f.Status == flight.Running || f.Status == flight.Queued) != wanted || (f.Cause == pipelines.CauseNotTriggered) == wanted {
 			t.Errorf("%q: the repeat is %s with the cause %q, wanted %v", on, f.Status, f.Cause, wanted)
 		}
+	}
+}
+
+// Hours can lie between the start of a repeat and a step of it: when the step is read Git is asked again, and a commit that was taken off its ref
+// meanwhile gets no secret. While Git does not answer the step is not begun, so a Station can read it later.
+func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testing.T) {
+	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*']}}\nsteps:\n  build: {run: make}\n  deploy: {run: make, needs: build, secrets: {TOKEN: {store: vault, key: k}}}\n"
+	w := newFlightWorld(t)
+	first := w.pushed(t, "refs/heads/main")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.reportPushed(t, item, fence, source)
+	w.runs(t, 2)
+	if f := w.mustRerun(t, first.ID, pipelines.RerunSelection{}); f.SecretsWithheld != "" {
+		t.Fatalf("the repeat starts without secrets: %q", f.SecretsWithheld)
+	}
+	w.repos.asked = nil
+	h := w.take(t)
+	w.mustEnd(t, h, okResult(h))
+	if len(w.repos.asked) != 0 {
+		t.Errorf("Git was asked %q for a step without a secret", w.repos.asked)
+	}
+	item, fence = w.fix.ClaimQueued(t, w.station)
+	read := func() (got pipelines.StepWork, err error) {
+		err = w.asStation(t, func(ctx context.Context, u *work.Unit) (e error) {
+			got, e = w.flights.HeldStep(ctx, u, item, fence)
+			return e
+		})
+		return got, err
+	}
+	w.repos.silent = errors.New("no answer")
+	if got, err := read(); !errors.Is(err, pipelines.ErrGitSilent) {
+		t.Fatalf("Git does not answer: %+v, %v", got, err)
+	}
+	w.repos.silent = nil
+	for id := range w.repos.names {
+		w.repos.gone = map[string]bool{id.String() + " " + pushB + " refs/heads/main": true}
+	}
+	got, err := read()
+	if err != nil || len(got.Secrets) != 0 || got.SecretsWithheld != pipelines.WithheldCommit || len(got.Withheld) != 1 || got.Withheld[0].Name != "TOKEN" {
+		t.Errorf("the commit was taken off its ref: %+v, %v", got, err)
+	}
+	if rows := w.entriesOf(pipelines.KindSecretWithheld); len(rows) != 1 {
+		t.Errorf("%d entries of secrets withheld, want 1", len(rows))
 	}
 }
