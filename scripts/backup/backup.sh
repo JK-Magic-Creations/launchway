@@ -400,14 +400,20 @@ all_sets() {
 	done < "$2"
 	rm -f "${2:?}.unsorted"
 }
+# Only a complete set of the past takes one of the KEEP places. A set named later than this run (a clock that was wrong) takes none
+# and is left for the operator; an incomplete one takes none and goes once it is older than every set that is kept.
 prune() { # KIND KEEP
-	tail -n +"$(($2 + 1))" "$BACKUP_DIR/.sets.$1" > "$BACKUP_DIR/.old"
+	places=0
 	while read -r d; do
-		[ "$(basename "$d")" != "$stamp" ] || continue
-		rm -rf "${d:?}"
-		say "removed the set $(basename "$d") from $1"
-	done < "$BACKUP_DIR/.old"
-	rm -f "${BACKUP_DIR:?}/.old"
+		name=$(basename "$d")
+		[ "$(printf '%s' "$name" | tr -d TZ)" -le "$(printf '%s' "$stamp" | tr -d TZ)" ] || continue
+		if [ "$places" -ge "$2" ] && [ "$name" != "$stamp" ]; then
+			rm -rf "${d:?}"
+			say "removed the set $name from $1"
+		elif [ "$(json_get "$d/manifest.json" complete)" = true ]; then
+			places=$((places + 1))
+		fi
+	done < "$BACKUP_DIR/.sets.$1"
 }
 # prune_copy DIR INDEX removes the files under DIR that the index INDEX of no kept set names.
 prune_copy() {

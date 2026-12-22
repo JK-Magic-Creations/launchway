@@ -51,3 +51,14 @@ sh_in "cp -a $(newest) /backup/weekly/20000102T000000Z && chmod 000 /backup/week
 count=$(sets)
 check "a backup that cannot read a kept set makes its set, removes nothing and fails" sh_in "got=0; $as_job BACKUP_KEEP_DAILY=1 sh /opt/backup/backup.sh || got=\$?; test \$got = 1 && test \$(ls -1 /backup/daily | wc -l) = $((count + 1)) && grep -q 'nothing older was removed' /backup/status"
 sh_in 'chmod 700 /backup/weekly/20000102T000000Z && rm -rf /backup/weekly/20000102T000000Z'
+
+# Only complete sets of the past take the places the keep counts give.
+check "a complete set to be kept is made" backup
+kept=$(newest)
+row org9/log/never-stored 12
+check "an incomplete set follows it" code 4 backup
+sql "delete from kernel.blob_objects where store_key = 'org9/log/never-stored'" app > /dev/null
+sh_in "cp -a $kept /backup/daily/29990101T000000Z"
+check "a backup keeping two sets succeeds" backup BACKUP_KEEP_DAILY=2
+check "neither the incomplete set nor the future one took the place of the complete set" sh_in "test -d $kept && test -d /backup/daily/29990101T000000Z"
+sh_in 'rm -rf /backup/daily/29990101T000000Z'
