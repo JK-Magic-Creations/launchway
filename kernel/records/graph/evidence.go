@@ -659,7 +659,7 @@ func (u *Units) FailIn(ctx context.Context, unit *work.Unit, s EvidenceScope, ru
 		return err
 	case row.IsClosed:
 		return ErrScopeClosed
-	case run < row.RunNumber:
+	case run < row.RunNumber || (run == row.RunNumber && commit != row.RunCommit):
 		return fmt.Errorf("%w: the scope has seen run %d", ErrStaleRun, row.RunNumber)
 	}
 	reason = madePlain(reason, maxFailureBytes)

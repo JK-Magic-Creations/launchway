@@ -222,3 +222,16 @@ func TestTextThatDoesNotReadAsItIsIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A failure of a run names the commit of that run: the same number with another commit is stale, as a page of it is.
+func TestAFailureOfAnotherCommitOfTheSameRunIsStale(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.repos("one")
+	w.mustSay("one", 1, 10, uses("one", "go.mod", "p"))
+	err := w.speak(w.a, func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
+		return u.FailIn(ctx, unit, manifests("one"), 1, "another", "no")
+	})
+	if !errors.Is(err, graph.ErrStaleRun) {
+		t.Errorf("another commit of run 1: %v", err)
+	}
+}
