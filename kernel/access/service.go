@@ -104,6 +104,9 @@ type Config struct {
 	// ReadPlaces is how many reads of one kind of credential (sessions, tokens, Stations) run at once, at least 2; the server
 	// sets it so that the three together stay below the database pool. The default is 16.
 	ReadPlaces int
+	// MemoryOff has every question answered from the database, as a server does whose feed is stale: a test's way to see that nothing
+	// depends on what the memory happens to hold. The server never sets it.
+	MemoryOff bool
 	// Recorder writes the entries about members in an Organization's ledger; Organizations finds an Organization by its slug, for
 	// a member's sign-in. Without them nobody can be a member, and an Organization's routes refuse everyone.
 	Recorder      Recorder
@@ -317,6 +320,7 @@ func New(cfg Config) (*Service, error) {
 		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID, migrated: cfg.Migrated,
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
+	s.cache.off = cfg.MemoryOff
 	s.stationLimits = cfg.Stations.withDefaults()
 	s.roleEntries = cfg.RoleEntries
 	s.joinTries, s.roleJoinTries, s.queue, s.waiters = newAddressTries(), newAddressTries(), cfg.Queue, cfg.Waiters

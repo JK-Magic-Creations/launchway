@@ -10,6 +10,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // agentContract is a module with one operation of each kind of safety that changes something.
@@ -241,6 +242,10 @@ type allowAny struct{}
 
 func (allowAny) Authorize(context.Context, api.AuthzRequest) error { return nil }
 
+func (a allowAny) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return a.Authorize(ctx, req)
+}
+
 // The rule fails closed: an agent, and any caller that came in through the agents' endpoint, is let do only what is read, a change or
 // a destructive call; a safety that is missing or that nobody knows is refused like a decision. A person over the plain API is not
 // held to it.
@@ -251,7 +256,7 @@ func TestTheAgentRuleFailsClosed(t *testing.T) {
 	person := api.Principal{ID: pid("alice"), Kind: entry.ActorPerson, Via: entry.ViaToken}
 	for _, safety := range []string{"read", "change", "destructive"} {
 		for name, p := range map[string]api.Principal{"an agent": agent, "a person through the endpoint": viaMCP} {
-			if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: p, Safety: safety}); err != nil {
+			if err := errors.Join(rule.Authorize(t.Context(), api.AuthzRequest{Principal: p, Safety: safety}), rule.AuthorizeIn(t.Context(), nil, api.AuthzRequest{Principal: p, Safety: safety})); err != nil {
 				t.Errorf("%s asking for %s: %v", name, safety, err)
 			}
 		}
@@ -260,6 +265,9 @@ func TestTheAgentRuleFailsClosed(t *testing.T) {
 		for name, p := range map[string]api.Principal{"an agent": agent, "a person through the endpoint": viaMCP} {
 			if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: p, Safety: safety}); !errors.Is(err, api.ErrDenied) {
 				t.Errorf("%s asking for the safety %q: %v", name, safety, err)
+			}
+			if err := rule.AuthorizeIn(t.Context(), nil, api.AuthzRequest{Principal: p, Safety: safety}); !errors.Is(err, api.ErrDenied) {
+				t.Errorf("%s asking for the safety %q inside a unit: %v", name, safety, err)
 			}
 		}
 		if err := rule.Authorize(t.Context(), api.AuthzRequest{Principal: person, Safety: safety}); err != nil {

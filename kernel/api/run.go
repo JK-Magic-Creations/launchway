@@ -159,51 +159,21 @@ func (p *pipe) recordRefusal(ctx context.Context, pair, whole RateKey) *Error {
 
 // ceremony is the gate of a step of a passkey ceremony, which is someone proving who they are: it is held to the limits of
 // credentials, because a ceremony that fails is a credential refused. An address that has had too many refused is not served,
-// and every request of a ceremony is counted against its address like a request from nobody; a ceremony that fails is counted
-// as a refusal (see execute).
+// and every request of a ceremony is counted against its address, once: at the door when its route needs no credential, here
+// when it needs one. A ceremony that fails is counted as a refusal (see execute).
 func (p *pipe) ceremony(ctx context.Context) *Error {
 	if d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true, Peek: true}); !d.Allowed {
 		return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+	}
+	if p.rt.op.Auth == "none" {
+		return nil
 	}
 	d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
 	p.rq.noteRate(d)
 	if !d.Allowed {
 		return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 	}
-	switch step := p.rt.op.Ceremony; {
-	case operatorStep(step):
-		if e := p.limit(ctx, RateKey{Address: p.rq.addr, Operator: true}); e != nil {
-			return e
-		}
-	case strings.HasSuffix(step, "_start"):
-		if e := p.limit(ctx, RateKey{Address: p.rq.addr, Start: true}); e != nil {
-			return e
-		}
-	}
-	return p.limitStarted(ctx)
-}
-
-// limitStarted holds the ceremonies started to the limits of a site and of the server, after the address's own, so that one
-// address that is refused spends nothing of them.
-func (p *pipe) limitStarted(ctx context.Context) *Error {
-	if !strings.HasSuffix(p.rt.op.Ceremony, "_start") {
-		return nil
-	}
-	if site, ok := siteOf(p.rq.addr); ok {
-		if e := p.limit(ctx, RateKey{Address: site, Start: true, Site: true}); e != nil {
-			return e
-		}
-	}
-	return p.limit(ctx, RateKey{Start: true, Every: true})
-}
-
-// operatorStep says a step of a ceremony is one by which an operator signs in or is set up.
-func operatorStep(step string) bool {
-	switch step {
-	case "setup_start", "setup_finish", "sign_in_start", "sign_in_finish":
-		return true
-	}
-	return false
+	return nil
 }
 
 // refusedCeremony counts a step of a ceremony that failed against the refused credentials of its address.
@@ -513,7 +483,7 @@ func (p *pipe) forbidden(ctx context.Context) bool {
 }
 
 // readBody reads the body within the class's size, and refuses one on an operation that takes none.
-func (p *pipe) readBody(_ context.Context) *Error {
+func (p *pipe) readBody(ctx context.Context) *Error {
 	op := p.rt.op
 	limit := p.rt.class.MaxBodyBytes
 	if op.Body == nil {
@@ -524,11 +494,8 @@ func (p *pipe) readBody(_ context.Context) *Error {
 		return NewError("payload_too_large", "The body is larger than this route allows.")
 	}
 	if p.rt.op.Auth == "none" && p.r.ContentLength != 0 {
-		release, ok := p.s.holdBody(p.rq)
-		if !ok {
-			return NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1)
-		}
-		defer release()
+		done := p.s.holdBody(ctx, p.rt, p.rq)
+		defer func() { done(p.hasBody) }()
 	}
 	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error

@@ -155,7 +155,7 @@ type transportDoor struct {
 	routes   []string
 	deciding chan struct{}
 	accepted accepted
-	unnamed  forwarded.Watch
+	watch    forwarded.Watch
 }
 
 const (
@@ -273,8 +273,8 @@ type transportAddress struct {
 }
 
 func (d *transportDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if d.unnamed.Warn(d.cfg.TrustedProxies, r, d.cfg.Clock.Now()) {
-		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelWarn, forwarded.UnnamedWarning)
+	if say := d.watch.Warning(d.cfg.TrustedProxies, r, d.cfg.Clock.Now()); say != "" {
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelWarn, say)
 	}
 	a, ok := d.address(w, r)
 	if !ok {

@@ -379,6 +379,7 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 			}
 		}
 	}
+	s.stationFallback.good(station) // a new Station is read before a stranger's guess
 	return Joined{Station: station, Organization: org, Pool: row.PoolID, KeyVersion: 1, Labels: row.Labels},
 		[]entry.Entry{{Kind: KindStationJoined, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"pool": row.PoolID, "code": id, "labels": int64(len(row.Labels))}}}, nil, nil
 }

@@ -108,7 +108,7 @@ var (
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
 type wiring struct {
 	authenticator api.Authenticator
-	authorizer    api.Authorizer
+	authorizer    api.UnitAuthorizer
 	// ready, when set, receives the address the server listens on, once it does.
 	ready chan<- string
 	// clock, when set, replaces the real clock.
@@ -135,7 +135,7 @@ type wiring struct {
 	pacer wait.Pacer
 	// hooksOf, when set, gives the authenticator and the authorizer from the identity part the server made, which a test composes
 	// with its own: it replaces authenticator and authorizer.
-	hooksOf func(*access.Service) (api.Authenticator, api.Authorizer)
+	hooksOf func(*access.Service) (api.Authenticator, api.UnitAuthorizer)
 	// composed, when set, is given the parts the server made, once they are made (a test's way to queue station items).
 	composed func(*parts)
 	// extraModules, when set, are served besides the server's own (a test's: a module that declares what the test needs of the part
@@ -144,6 +144,9 @@ type wiring struct {
 	// providerOptions, when set, are more options of the HTTP clients that reach the identity providers: a test's certificate authority,
 	// and this machine's addresses, which no flag opens.
 	providerOptions []httpclient.Option
+	// memoryOff, when set, has the identity part answer every question from the database (access.Config.MemoryOff), as it does while its
+	// feed is stale: a test's.
+	memoryOff bool
 	// gitRunner runs Git for the Git transport; main supplies it (gitRunner), a test a fake one.
 	gitRunner role.Runner
 }
@@ -205,12 +208,12 @@ func (w wiring) step(name string) {
 }
 
 // hooks are the authenticator and the authorizer: the identity part's, unless the wiring gives others.
-func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
+func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 	if w.hooksOf != nil {
 		authn, authz := w.hooksOf(ids)
 		return authn, api.RefuseAgentDecisions(authz)
 	}
-	authn, authz := api.Authenticator(ids), api.Authorizer(ids)
+	authn, authz := api.Authenticator(ids), api.UnitAuthorizer(ids)
 	if w.authenticator != nil {
 		authn = w.authenticator
 	}
@@ -451,7 +454,6 @@ func readSecret(path string) ([]byte, error) {
 	return []byte(strings.TrimSpace(string(text))), nil
 }
 
-// parseProxies reads the list of networks whose forwarded-for header is believed.
 // parseProxyChain reads each proxy's networks, in the order they were given.
 func parseProxyChain(lists []string) ([][]netip.Prefix, error) {
 	var out [][]netip.Prefix
@@ -467,6 +469,7 @@ func parseProxyChain(lists []string) ([][]netip.Prefix, error) {
 	return out, nil
 }
 
+// parseProxies reads the list of networks whose forwarded-for header is believed.
 func parseProxies(list string) ([]netip.Prefix, error) {
 	var out []netip.Prefix
 	for _, part := range strings.Split(list, ",") {
@@ -615,7 +618,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err = queueUp(ctx, log, fwd, late, jobs.QueueOf(queue), svc); err != nil {
 		return nil, err
 	}
-	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue), w.providerOptions)
+	ids, ops, err := people(ctx, log, clk, a, set, cell, keys, rec, sp, jobs.QueueOf(queue), w)
 	if err != nil {
 		return nil, err
 	}
@@ -646,12 +649,12 @@ func projectsPart(a serveArgs, rec *records.Recorder, clk clock.Clock, set *modu
 
 // people builds the identity part, which serves the operators and the people of the Organizations, with the contract's catalogue
 // of permissions, and the operators' part on Organizations on it.
-func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, providerOptions []httpclient.Option) (*access.Service, *orgs.Service, error) {
+func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs, set *module.Set, cell *admin.Cell, keys *crypt.Service, rec *records.Recorder, sp stationParts, sweeps access.SweepSubscriber, w wiring) (*access.Service, *orgs.Service, error) {
 	doc, err := servedContract(set)
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: providerOptions})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: doc.Permissions(), queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
 	if err != nil {
 		return nil, nil, err
 	}

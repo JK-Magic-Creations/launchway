@@ -1284,8 +1284,47 @@ func (q *Queries) SeePersonSession(ctx context.Context, arg SeePersonSessionPara
 	return err
 }
 
+const spendPersonCeremony = `-- name: SpendPersonCeremony :execrows
+INSERT INTO kernel.person_ceremonies (id, kind, challenge, binding_sealed, handle_sealed, organization_id, invitation_id, code_id, expires_at, used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (id) DO NOTHING
+`
+
+type SpendPersonCeremonyParams struct {
+	ID             uuid.UUID
+	Kind           string
+	Challenge      []byte
+	BindingSealed  crypt.Sealed
+	HandleSealed   crypt.Sealed
+	OrganizationID *uuid.UUID
+	InvitationID   *uuid.UUID
+	CodeID         *uuid.UUID
+	ExpiresAt      time.Time
+	UsedAt         *time.Time
+}
+
+// The row of a person's ceremony that was held in its cookie, written at its end and already used: no row means it was used before.
+func (q *Queries) SpendPersonCeremony(ctx context.Context, arg SpendPersonCeremonyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, spendPersonCeremony,
+		arg.ID,
+		arg.Kind,
+		arg.Challenge,
+		arg.BindingSealed,
+		arg.HandleSealed,
+		arg.OrganizationID,
+		arg.InvitationID,
+		arg.CodeID,
+		arg.ExpiresAt,
+		arg.UsedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const sweepPersonCeremonies = `-- name: SweepPersonCeremonies :execrows
-DELETE FROM kernel.person_ceremonies WHERE expires_at < now()
+DELETE FROM kernel.person_ceremonies WHERE expires_at < now() - interval '1 hour'
 `
 
 // Removes the ceremonies of people that have expired.

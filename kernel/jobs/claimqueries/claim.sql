@@ -54,8 +54,9 @@ ORDER BY r.organization_id
 LIMIT 8;
 
 -- name: AnyNeeding :one
--- Has any Organization ready jobs that need something the server has? Nothing written.
-SELECT EXISTS (SELECT 1 FROM kernel.job_orgs r WHERE r.needs IS NOT NULL AND r.needs && @has::int4[])::bool AS found;
+-- Has any Organization ready jobs that need something the server has? One probe of the index of the Organizations that have such jobs, nothing
+-- written. The order is what holds the planner to that index: without it a table with no statistics is read from beginning to end.
+SELECT ((SELECT r.organization_id FROM kernel.job_orgs r WHERE r.needs IS NOT NULL AND r.needs && @has::int4[] ORDER BY r.organization_id LIMIT 1) IS NOT NULL)::bool AS found;
 
 -- name: ListNeedWakes :many
 -- The next Organizations with a wake for a job that needs something the server has, after the given one, in the order of the ids: at most

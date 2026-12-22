@@ -27,6 +27,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/vault"
 )
 
@@ -68,6 +69,10 @@ func (roles) Authorize(_ context.Context, req api.AuthzRequest) error {
 		return nil
 	}
 	return api.ErrDenied
+}
+
+func (r roles) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return r.Authorize(ctx, req)
 }
 
 type server struct {

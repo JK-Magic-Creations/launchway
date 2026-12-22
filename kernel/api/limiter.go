@@ -28,12 +28,6 @@ type BucketConfig struct {
 	// credential, one with no credential or one whose credential was refused. A request with a credential that was accepted is
 	// never counted against its address: the callers of one customer often share one.
 	Address Bucket
-	// Start limits the ceremonies one address starts; OperatorSignIn the steps of an operator's ceremonies from one address.
-	// Both are asked beside Address.
-	Start, OperatorSignIn Bucket
-	// StartSite limits the ceremonies one IPv6 /48 starts, and StartAll all of them: a started ceremony is a row that lives for
-	// minutes, so their rate is what bounds how many are open.
-	StartSite, StartAll Bucket
 	// AuthFailure limits the refused credentials of one address and one credential (a client that keeps sending a bad one),
 	// so a bad client does not lock out the others behind the same address. AuthFailureAddress is the ceiling for all the
 	// refused credentials of one address together, a backstop against guessing with a different credential each time; it is
@@ -42,7 +36,7 @@ type BucketConfig struct {
 	// StreamsPerCaller and StreamsPerOrganization cap the streams open at once for a caller and for all the callers of an
 	// Organization; zero is no cap.
 	StreamsPerCaller, StreamsPerOrganization int
-	// MaxKeys bounds the memory: each kind of key (address, refused credential, refused address, caller, Organization, token, end of a session, start of a ceremony, operator's ceremony) has its
+	// MaxKeys bounds the memory: each kind of key (address, refused credential, refused address, caller, Organization, token, end of a session) has its
 	// own table of at most MaxKeys keys, so one kind can never take room or time from another. Only a key that owes nothing
 	// (one a request of which would be treated as the first) is ever forgotten; when a table is full of keys that still owe
 	// time, a key it does not know yet is refused for as long as it takes one of them to be free, never longer than its own
@@ -54,13 +48,10 @@ type BucketConfig struct {
 func DefaultBuckets() BucketConfig {
 	return BucketConfig{
 		Caller: Bucket{PerSecond: 50, Burst: 100}, Organization: Bucket{PerSecond: 200, Burst: 400},
-		Token:   Bucket{PerSecond: 2, Burst: 120},
-		Ending:  Bucket{PerSecond: 1, Burst: 30},
-		Address: Bucket{PerSecond: 100, Burst: 200},
-		// A whole company may sign in from one address in the morning; an operator is one person.
-		Start: Bucket{PerSecond: 2, Burst: 60}, OperatorSignIn: Bucket{PerSecond: 0.1, Burst: 20},
+		Token:       Bucket{PerSecond: 2, Burst: 120},
+		Ending:      Bucket{PerSecond: 1, Burst: 30},
+		Address:     Bucket{PerSecond: 100, Burst: 200},
 		AuthFailure: Bucket{PerSecond: 0.5, Burst: 10}, AuthFailureAddress: Bucket{PerSecond: 20, Burst: 500},
-		StartSite: Bucket{PerSecond: 5, Burst: 200}, StartAll: Bucket{PerSecond: 20, Burst: 1000},
 		MaxKeys: 100000, StreamsPerCaller: 8, StreamsPerOrganization: 64,
 	}
 }
@@ -85,10 +76,6 @@ const (
 	kindOrganization
 	kindToken
 	kindEnding
-	kindStart
-	kindOperator
-	kindStartSite
-	kindStartAll
 	kinds
 )
 
@@ -169,7 +156,7 @@ type tokenBucket struct {
 // NewTokenBucket makes the default RateLimiter: a limit for each caller, each Organization and each network address, kept in
 // the memory of this server (GCRA, the same limit as a token bucket in one number per key). It is per server: behind a load
 // balancer a caller may make as many requests as the limit times the number of servers. A clock is passed in so a test can move
-// time without waiting. The memory is bounded: each of the eleven kinds of key has a table of at most MaxKeys keys (rounded up
+// time without waiting. The memory is bounded: each of the seven kinds of key has a table of at most MaxKeys keys (rounded up
 // to the 64 shards), and only a key that owes nothing is forgotten, in constant time, so forgetting never gives a burst back.
 func NewTokenBucket(clk clock.Clock, cfg BucketConfig) RateLimiter {
 	if cfg.MaxKeys <= 0 {
@@ -203,10 +190,8 @@ func (b *tokenBucket) bucketOf(key RateKey) (kind, string, Bucket) {
 		return kindRefused, key.Address + "|" + key.Credential, b.cfg.AuthFailure
 	case key.Address != "" && key.Failed:
 		return kindRefusedAddress, key.Address, b.cfg.AuthFailureAddress
-	case key.Every:
-		return kindStartAll, "", b.cfg.StartAll
 	case key.Address != "":
-		return b.bucketOfAddress(key)
+		return kindAddress, key.Address, b.cfg.Address
 	case key.Token != "":
 		return kindToken, key.Token, b.cfg.Token
 	case key.Organization != "":
@@ -215,19 +200,6 @@ func (b *tokenBucket) bucketOf(key RateKey) (kind, string, Bucket) {
 		return kindEnding, key.Caller, b.cfg.Ending
 	}
 	return kindCaller, key.Caller, b.cfg.Caller
-}
-
-// bucketOfAddress is bucketOf for a key of an address whose requests are not refused credentials.
-func (b *tokenBucket) bucketOfAddress(key RateKey) (kind, string, Bucket) {
-	switch {
-	case key.Operator:
-		return kindOperator, key.Address, b.cfg.OperatorSignIn
-	case key.Site:
-		return kindStartSite, key.Address, b.cfg.StartSite
-	case key.Start:
-		return kindStart, key.Address, b.cfg.Start
-	}
-	return kindAddress, key.Address, b.cfg.Address
 }
 
 func (b *tokenBucket) Allow(_ context.Context, key RateKey) RateDecision {

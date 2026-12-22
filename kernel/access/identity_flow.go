@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/idprovider"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
@@ -105,15 +106,15 @@ func (s *Service) startTrip(ctx context.Context, t trip) (ProviderTrip, error) {
 	if !localPath(t.returnTo) || t.org == uuid.Nil {
 		return ProviderTrip{}, errRefused
 	}
-	id, secret, cookie, err := newToken()
+	id, err := newRowID()
 	if err != nil {
 		return ProviderTrip{}, err
 	}
-	defer clear(secret)
 	nonce, pkce, err := exchangeSecrets()
 	if err != nil {
 		return ProviderTrip{}, err
 	}
+	var cookie string
 	var party idprovider.Party
 	err = s.door.Org(ctx, t.org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 		var on bool
@@ -129,7 +130,13 @@ func (s *Service) startTrip(ctx context.Context, t trip) (ProviderTrip, error) {
 				return perr
 			}
 		}
-		return s.keepTrip(ctx, tx, scope, t, id, secret, nonce+pkce)
+		// The cookie holds the trip and no row is written for it.
+		cookie, perr = s.carry(id, carried{Kind: t.kind, Org: t.org, Connection: t.connection, Session: t.session, Invite: t.invitation, ReturnTo: t.returnTo,
+			Started: s.clock.Now().UnixMilli(), Exchange: nonce + pkce},
+			func(plain []byte) (crypt.Sealed, error) {
+				return s.keys.Seal(ctx, tx, scope, s.cols.tripBinding, id, plain)
+			})
+		return perr
 	})
 	if err != nil {
 		return ProviderTrip{}, gone(err)
@@ -153,27 +160,6 @@ func exchangeSecrets() (nonce, pkce string, err error) {
 		out[i] = base64.RawURLEncoding.EncodeToString(b)
 	}
 	return out[0], out[1], nil
-}
-
-func (s *Service) keepTrip(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, t trip, id uuid.UUID, secret []byte, exchange string) error {
-	q, now := memberdb.New(tx), s.clock.Now()
-	binding, err := s.keys.Seal(ctx, tx, scope, s.cols.tripBinding, id, verifier(purposeTrip, secret))
-	if err != nil {
-		return err
-	}
-	sealed, err := s.keys.Seal(ctx, tx, scope, s.cols.tripExchange, id, []byte(exchange))
-	if err != nil {
-		return err
-	}
-	p := memberdb.InsertIdentityCeremonyParams{OrgID: t.org, ID: id, Kind: t.kind, ConnectionID: t.connection, BindingSealed: binding, ExchangeSealed: sealed,
-		ReturnPath: t.returnTo, CreatedAt: now, ExpiresAt: now.Add(CeremonyLife)}
-	if t.session != uuid.Nil {
-		p.SessionID = &t.session
-	}
-	if t.invitation != uuid.Nil {
-		p.InvitationID = &t.invitation
-	}
-	return q.InsertIdentityCeremony(ctx, p)
 }
 
 // partyIn reads a connection of the Organization and, when asked, opens its client secret. One that is not there is refused.
@@ -202,13 +188,20 @@ func (s *Service) partyIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 func (s *Service) takeTrip(ctx context.Context, cookie string, back ProviderReturn) (takenTrip, error) {
 	org, id, ok := parseState(back.State)
 	held, secret, cookieOK := parseToken(cookie)
+	if isCarried(cookie) {
+		held, _, cookieOK = sealedParts(cookie)
+	}
 	if !ok || !cookieOK || held != id || org != back.Organization {
 		return takenTrip{}, errRefused
 	}
 	var out takenTrip
 	err := s.door.Org(ctx, org, false, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
 		var terr error
-		out, terr = s.takeTripIn(ctx, tx, scope, id, back.Connection, secret)
+		if isCarried(cookie) {
+			out, terr = s.spendTripIn(ctx, tx, scope, cookie, back.Connection)
+		} else {
+			out, terr = s.takeTripIn(ctx, tx, scope, id, back.Connection, secret)
+		}
 		return terr
 	})
 	if err == nil && out.kind == "" {
@@ -246,21 +239,67 @@ func (s *Service) takeTripIn(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	if err != nil {
 		return takenTrip{}, err
 	}
-	party, on, err := s.partyIn(ctx, tx, scope, row.ConnectionID, true)
+	return s.tripOn(ctx, tx, scope, trip{kind: row.Kind, org: org, connection: row.ConnectionID, session: valueOf(row.SessionID), invitation: valueOf(row.InvitationID),
+		returnTo: row.ReturnPath}, exchange, row.CreatedAt, row.ExpiresAt)
+}
+
+// spendTripIn ends a trip its cookie holds: its row is written, used, and a row that is there already is a trip that was used.
+func (s *Service) spendTripIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, cookie string, connection uuid.UUID) (takenTrip, error) {
+	org, q, now := scope.Organization().ID(), memberdb.New(tx), s.clock.Now()
+	id, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+		return s.keys.Open(ctx, tx, scope, s.cols.tripBinding, id, sealed)
+	})
+	if err != nil {
+		return takenTrip{}, err
+	}
+	if c.Org != org || c.Connection != connection {
+		return takenTrip{}, errRefused
+	}
+	started, expires := time.UnixMilli(c.Started), time.UnixMilli(c.Expires)
+	p := memberdb.SpendIdentityCeremonyParams{OrgID: org, ID: id, Kind: c.Kind, ConnectionID: c.Connection, ReturnPath: c.ReturnTo,
+		CreatedAt: started, ExpiresAt: expires, UsedAt: &now}
+	if p.BindingSealed, err = s.keys.Seal(ctx, tx, scope, s.cols.tripBinding, id, verifier(purposeTrip, []byte(cookie))); err != nil {
+		return takenTrip{}, err
+	}
+	if p.ExchangeSealed, err = s.keys.Seal(ctx, tx, scope, s.cols.tripExchange, id, []byte(c.Exchange)); err != nil {
+		return takenTrip{}, err
+	}
+	if c.Session != uuid.Nil {
+		p.SessionID = &c.Session
+	}
+	if c.Invite != uuid.Nil {
+		p.InvitationID = &c.Invite
+	}
+	used, err := q.SpendIdentityCeremony(ctx, p)
+	if tenancy.IsViolation(err) {
+		// The connection was removed since: nothing was written and the trip is refused.
+		return takenTrip{}, errors.Join(errRefused, err)
+	}
+	if err != nil {
+		return takenTrip{}, err
+	}
+	if used != 1 {
+		return takenTrip{}, errRefused
+	}
+	return s.tripOn(ctx, tx, scope, trip{kind: c.Kind, org: org, connection: c.Connection, session: c.Session, invitation: c.Invite, returnTo: c.ReturnTo},
+		[]byte(c.Exchange), started, expires)
+}
+
+// tripOn is the used trip with its connection's party. One that is too late, or whose connection is off, comes back empty, so
+// that its use commits.
+func (s *Service) tripOn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, t trip, exchange []byte, startedAt, expires time.Time) (takenTrip, error) {
+	party, on, err := s.partyIn(ctx, tx, scope, t.connection, true)
 	if isRefusal(err) {
 		on, err = false, nil // the connection was removed since
 	}
 	if err != nil {
 		return takenTrip{}, err
 	}
-	if !on || !now.Before(row.ExpiresAt) || len(exchange)%2 != 0 {
+	if !on || !s.clock.Now().Before(expires) || len(exchange)%2 != 0 {
 		return takenTrip{}, nil
 	}
 	half := len(exchange) / 2
-	return takenTrip{
-		trip:  trip{kind: row.Kind, org: org, connection: row.ConnectionID, session: valueOf(row.SessionID), invitation: valueOf(row.InvitationID), returnTo: row.ReturnPath},
-		party: party, nonce: string(exchange[:half]), verifier: string(exchange[half:]), startedAt: row.CreatedAt,
-	}, nil
+	return takenTrip{trip: t, party: party, nonce: string(exchange[:half]), verifier: string(exchange[half:]), startedAt: startedAt}, nil
 }
 
 // SignInProvider is a provider an Organization's members may sign in through, as its sign-in page shows it to anyone.
