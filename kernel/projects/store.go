@@ -126,6 +126,9 @@ func (s *Service) structure(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	if err := s.ensureDefault(ctx, tx, q, scope); err != nil {
 		return nil, err
 	}
+	if err := s.subscribe(ctx, tx, scope); err != nil {
+		return nil, err
+	}
 	_, err := lock(ctx, q, scope.Organization().ID(), DefaultID(scope.Organization().ID()))
 	return q, err
 }
@@ -137,6 +140,12 @@ func (s *Service) ensureDefault(ctx context.Context, tx tenancy.Tx, q *projectsd
 		OrgID: scope.Organization().ID(), ID: d.ID, Name: d.Name, Path: d.Path, Ancestors: d.Ancestors, Now: d.CreatedAt,
 	})
 	if err != nil || n == 0 {
+		return err
+	}
+	if err = s.created(ctx, tx, scope.Organization().ID(), d.ID, string(d.Path)); err != nil {
+		return err
+	}
+	if err = s.graphProjects(ctx, tx, scope, []graphProject{{id: d.ID, name: d.Name, path: string(d.Path)}}); err != nil {
 		return err
 	}
 	return s.record(ctx, tx, scope, KindProjectCreated, projectRef(d.ID), map[string]any{"name": d.Name, "is_default": true})
@@ -422,6 +431,12 @@ func (s *Service) Create(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if err != nil {
 		return Project{}, err
 	}
+	if err = s.created(ctx, tx, org, id, path); err != nil {
+		return Project{}, err
+	}
+	if err = s.graphProjects(ctx, tx, scope, []graphProject{{id: id, name: name, path: path}}); err != nil {
+		return Project{}, err
+	}
 	facts := map[string]any{"name": name}
 	if parent != uuid.Nil {
 		facts["parent_id"] = parent
@@ -592,6 +607,9 @@ func (s *Service) setState(ctx context.Context, tx tenancy.Tx, q *projectsdb.Que
 		return row{}, ErrVersion
 	}
 	r.State, r.ArchivedAt, r.Version, r.UpdatedAt = state, at, r.Version+1, s.now()
+	if err = s.graphProjects(ctx, tx, scope, []graphProject{{id: r.ID, name: r.Name, path: string(r.Path), archived: state == StateArchived}}); err != nil {
+		return row{}, err
+	}
 	return r, s.record(ctx, tx, scope, kind, projectRef(r.ID), map[string]any{"name": r.Name})
 }
 
@@ -635,7 +653,7 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 	if parent != uuid.Nil {
 		r.ParentID = &parent
 	}
-	if err = s.rewrite(ctx, q, org, old, r, up.Ancestors, change, size.Projects > 0, [2][]byte{lo, hi}); err != nil {
+	if err = s.rewriteAndTell(ctx, tx, q, scope, old, r, up.Ancestors, change, size.Projects > 0, [2][]byte{lo, hi}); err != nil {
 		return row{}, err
 	}
 	dropped, err := s.alias(ctx, q, org, old.Path, r.ID)
@@ -644,6 +662,15 @@ func (s *Service) place(ctx context.Context, tx tenancy.Tx, q *projectsdb.Querie
 	}
 	kind, facts := moveFacts(old, name, parent, from, size.Projects, dropped)
 	return r, s.record(ctx, tx, scope, kind, projectRef(r.ID), facts)
+}
+
+// rewriteAndTell writes the new place of a moved Project and of those below it, and tells the hooks and the graph.
+func (s *Service) rewriteAndTell(ctx context.Context, tx tenancy.Tx, q *projectsdb.Queries, scope tenancy.Scope, old, r row, up []uuid.UUID, change int, hasBelow bool, span [2][]byte) error {
+	moved, err := s.rewrite(ctx, q, scope.Organization().ID(), old, r, up, change, hasBelow, span)
+	if err != nil {
+		return err
+	}
+	return s.told(ctx, tx, scope, r, moved)
 }
 
 // wanted is the name and parent a change gives a Project, and the parent it has now (the zero id: none).
@@ -722,21 +749,21 @@ func (s *Service) movable(ctx context.Context, q *projectsdb.Queries, org uuid.U
 }
 
 // rewrite writes the new place of a moved Project, by the version it was read at, and, when Projects lie below it, theirs.
-func (s *Service) rewrite(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, old, r row, up []uuid.UUID, change int, hasBelow bool, span [2][]byte) error {
+func (s *Service) rewrite(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, old, r row, up []uuid.UUID, change int, hasBelow bool, span [2][]byte) ([]movedProject, error) {
 	n, err := q.UpdateProjectPlace(ctx, projectsdb.UpdateProjectPlaceParams{ParentID: r.ParentID, Name: r.Name, Path: r.Path, Ancestors: r.Ancestors, Depth: r.Depth, Now: r.UpdatedAt, OrgID: org, ID: r.ID, Version: old.Version})
 	if tenancy.IsDuplicate(err) {
-		return ErrTaken
+		return nil, ErrTaken
 	}
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if n == 0 {
-		return ErrVersion
+		return nil, ErrVersion
 	}
 	if hasBelow {
 		return moveBelow(ctx, q, org, old, r, up, change, span[0], span[1], s.lim.SubtreeLimit)
 	}
-	return nil
+	return nil, nil
 }
 
 // alias keeps an old path of a Project, and drops the oldest aliases past the limit. It returns how many it dropped.
@@ -795,6 +822,12 @@ func (s *Service) Delete(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 			return 0, err
 		}
 	}
+	if err = s.graphProjectsRemoved(ctx, tx, scope, ids); err != nil {
+		return 0, err
+	}
+	if err = s.deleted(ctx, tx, org, ids); err != nil {
+		return 0, err
+	}
 	return len(ids), nil
 }
 
@@ -842,20 +875,23 @@ func refusedDeletion(err error) error {
 // moveBelow rewrites the Projects below a moved one (old as it was, moved as it is now): the old path's prefix becomes the new one
 // and the ancestors above it become those of the new parent (above), each Project read from the range of the old path and
 // written by its id.
-func moveBelow(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, old, moved row, above []uuid.UUID, change int, lo, hi []byte, limit int) error {
+func moveBelow(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, old, moved row, above []uuid.UUID, change int, lo, hi []byte, limit int) ([]movedProject, error) {
 	sub, err := q.SubtreeIDs(ctx, projectsdb.SubtreeIDsParams{OrgID: org, FromPath: lo, ToPath: hi, RowLimit: clamp32(limit)})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	ids := make([]uuid.UUID, 0, len(sub))
 	paths := make([][]byte, 0, len(sub))
+	out := make([]movedProject, 0, len(sub))
 	for _, p := range sub {
 		ids = append(ids, p.ID)
-		paths = append(paths, append(slices.Clone(moved.Path), p.Path[len(old.Path):]...))
+		path := append(slices.Clone(moved.Path), p.Path[len(old.Path):]...)
+		paths = append(paths, path)
+		out = append(out, movedProject{id: p.ID, name: p.Name, path: string(path), archived: p.State == StateArchived})
 	}
 	_, err = q.MoveDescendants(ctx, projectsdb.MoveDescendantsParams{
 		NewAncestors: above, FirstKept: clamp32(old.Depth), DepthChange: clamp16(change),
 		Now: moved.UpdatedAt, Ids: ids, Paths: paths, OrgID: org,
 	})
-	return err
+	return out, err
 }

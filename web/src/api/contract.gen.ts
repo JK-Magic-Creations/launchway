@@ -2837,6 +2837,29 @@ export interface Schemas {
     /** The cursor of the next page; left out on the last page. */
     readonly next_cursor?: string;
   };
+  /** A resource of a module, as the Project that holds it lists it. */
+  readonly ProjectResource: {
+    /** The name the module gave it in the software graph; left out when it has written none. */
+    readonly name?: string;
+    /** The id the module gave the resource. */
+    readonly id: string;
+    /** The kind: the module's name, a dot and the kind's name. */
+    readonly kind: string;
+    /** When it was placed in the Project it is in now. */
+    readonly placed_at: string;
+  };
+  /** Where a resource goes. */
+  readonly ProjectResourceMove: {
+    /** The id of the Project it moves to. */
+    readonly to: string;
+  };
+  /** A page of resources of a Project. */
+  readonly ProjectResourcePage: {
+    /** The resources of the page, in the order of their kinds and ids. */
+    readonly items: readonly Schemas["ProjectResource"][];
+    /** Where the next page starts; left out on the last page. */
+    readonly next_cursor?: string;
+  };
   /** The Organization's settings of its Projects. */
   readonly ProjectSettings: {
     /** Whether a resource may be made readable by anyone. */
@@ -7885,6 +7908,48 @@ export interface Operations {
     readonly body: Schemas["ProjectChange"];
     readonly result: Schemas["Project"];
   };
+  /** List what a Project holds */
+  readonly listProjectResources: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most resources a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "kind";
+      /** Only the resources of this kind: the module's name, a dot and the kind's name. */
+      readonly kind?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["ProjectResourcePage"];
+  };
+  /** Move a resource to another Project */
+  readonly moveProjectResource: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+      /** The id of the resource, which its module gave it. */
+      readonly resource: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["ProjectResourceMove"];
+    readonly result: Schemas["ProjectResource"];
+  };
   /** Void a join code */
   readonly voidRoleJoinCode: {
     readonly path: {
@@ -11760,6 +11825,28 @@ export const operations = {
     pathParams: ["organization", "project"],
     queryParams: [],
     headerParams: ["X-Launchway-CSRF", "If-Match", "Idempotency-Key"],
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  listProjectResources: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/projects/{project}/resources",
+    pathParams: ["organization", "project"],
+    queryParams: ["cursor", "limit", "sort", "kind"],
+    headerParams: [],
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  moveProjectResource: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/projects/{project}/resources/{resource}/move",
+    pathParams: ["organization", "project", "resource"],
+    queryParams: [],
+    headerParams: ["X-Launchway-CSRF", "Idempotency-Key"],
     answer: "json",
     status: 200,
     idempotency: "optional",

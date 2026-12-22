@@ -57,13 +57,39 @@ type EdgeKind struct {
 	Explain  string
 	From, To []string
 	Props    []Prop
+	// MaxSpans, for a kernel part's kind only, is the most spans one edge of the kind may have in place of Settings.MaxEdgeSpans (zero
+	// keeps the setting). The edge of a resource held in a Project is made and ended by the acts of people, each recorded, so it is
+	// given a high cap, not the setting that holds a writer that makes an edge flap: no cap would let one grow without bound.
+	MaxSpans int
+	// Pins, for a kernel part's kind only, makes an edge of the kind hold its far end in place: while it holds, the node it points at
+	// cannot be removed by its owner (ErrStillHeld). The part that holds a resource in a Project says so, so a module cannot remove
+	// the node of a resource the register still places, and the graph and the register keep agreeing.
+	Pins bool
+	// KeepsEveryGap makes an edge of the kind never reopen, whatever Settings.ReopenGap says: each time it holds is a span of its
+	// own, for an edge whose gaps matter (where a resource was, and when).
+	KeepsEveryGap bool
 }
 
-// Decl is what an owner declares of the graph: in a module's manifest, or by a kernel part when the server is composed.
-type Decl struct {
-	Nodes []NodeKind
-	Edges []EdgeKind
+// Shared is a kind of node or of edge a kernel part lets modules read though they did not declare it and do not need its owner: a
+// module opts in by name (Manifest.GraphReads). A module that reads it sees only the properties listed here, never the others; and
+// it sees an edge of a shared kind only when the node at its other end is of a kind the module reads.
+type Shared struct {
+	Kind  string
+	Props []string
 }
+
+// Decl is what an owner declares of the graph: in a module's manifest, or by a kernel part when the server is composed. Shared is for
+// a kernel part: a module's declaration with any is refused.
+type Decl struct {
+	Nodes  []NodeKind
+	Edges  []EdgeKind
+	Shared []Shared
+}
+
+// AnyResource stands, as an end of an edge kind, for every kind of resource the declaring owner may name: the kinds of resource of the
+// modules in the set that its needs reach (a kernel part's, every module's). It is resolved when the server is composed (ResolveDecl),
+// so the catalog the writer checks against holds the kinds, never the word.
+const AnyResource = "*resource"
 
 // Limits of a declaration. They bound what one kind costs to check and to store, and are not settings of a running server: a
 // declaration is code, reviewed with the code.
@@ -99,12 +125,13 @@ type Registry struct {
 	owners map[string]bool
 	nodes  map[string]nodeDecl
 	edges  map[string]edgeDecl
+	shared map[string][]string
 	sealed bool
 }
 
 // NewRegistry makes an empty catalog.
 func NewRegistry() *Registry {
-	return &Registry{owners: map[string]bool{}, nodes: map[string]nodeDecl{}, edges: map[string]edgeDecl{}}
+	return &Registry{owners: map[string]bool{}, nodes: map[string]nodeDecl{}, edges: map[string]edgeDecl{}, shared: map[string][]string{}}
 }
 
 // Declare adds what an owner declares. Every kind starts with the owner's name and a dot; a kind is declared once; an owner
@@ -134,12 +161,43 @@ func (r *Registry) Declare(owner string, d Decl) error {
 			return err
 		}
 	}
+	if err := checkShared(owner, d); err != nil {
+		return err
+	}
 	r.owners[owner] = true
+	for _, sh := range d.Shared {
+		r.shared[sh.Kind] = slices.Clone(sh.Props)
+	}
 	for _, k := range d.Nodes {
 		r.nodes[k.Name] = nodeDecl{owner: owner, kind: k}
 	}
 	for _, k := range d.Edges {
 		r.edges[k.Name] = edgeDecl{owner: owner, kind: k}
+	}
+	return nil
+}
+
+// checkShared says whether what an owner shares is its own kinds, each once, with properties the kind declares.
+func checkShared(owner string, d Decl) error {
+	seen := map[string]bool{}
+	for _, sh := range d.Shared {
+		var props []Prop
+		switch i, j := slices.IndexFunc(d.Nodes, func(k NodeKind) bool { return k.Name == sh.Kind }), slices.IndexFunc(d.Edges, func(k EdgeKind) bool { return k.Name == sh.Kind }); {
+		case seen[sh.Kind]:
+			return fmt.Errorf("%w: kind %s is shared twice", ErrDeclaration, sh.Kind)
+		case i >= 0:
+			props = d.Nodes[i].Props
+		case j >= 0:
+			props = d.Edges[j].Props
+		default:
+			return fmt.Errorf("%w: %s shares kind %s, which it does not declare", ErrDeclaration, owner, sh.Kind)
+		}
+		seen[sh.Kind] = true
+		for _, name := range sh.Props {
+			if !slices.ContainsFunc(props, func(p Prop) bool { return p.Name == name }) {
+				return fmt.Errorf("%w: %s shares property %s of %s, which the kind does not declare", ErrDeclaration, owner, name, sh.Kind)
+			}
+		}
 	}
 	return nil
 }
@@ -179,7 +237,7 @@ func checkProps(name string, props []Prop) error {
 // checkEnds says whether each end of an edge kind names one to MaxEndKinds kinds of node, each a valid kind name.
 func checkEnds(k EdgeKind) error {
 	for _, end := range [][]string{k.From, k.To} {
-		if len(end) == 0 || len(end) > MaxEndKinds || slices.ContainsFunc(end, func(s string) bool { return !kindName.MatchString(s) }) {
+		if len(end) == 0 || len(end) > MaxEndKinds || slices.ContainsFunc(end, func(s string) bool { return s != AnyResource && !kindName.MatchString(s) }) {
 			return fmt.Errorf("%w: edge kind %s: each end names 1 to %d kinds of node", ErrDeclaration, k.Name, MaxEndKinds)
 		}
 	}
@@ -214,6 +272,20 @@ func (r *Registry) node(kind string) (nodeDecl, bool) {
 	return d, ok
 }
 
+// pinning are the kinds of edge that hold their far end in place (EdgeKind.Pins).
+func (r *Registry) pinning() []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []string
+	for k, d := range r.edges {
+		if d.kind.Pins {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func (r *Registry) edge(kind string) (edgeDecl, bool) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -221,8 +293,29 @@ func (r *Registry) edge(kind string) (edgeDecl, bool) {
 	return d, ok
 }
 
-// touching are the kinds of edge that may go out of and into a kind of node: the kinds a removal of such a node must end.
-func (r *Registry) touching(node string) (out, in []string) {
+// touching are the kinds of edge of one owner that may go out of and into a kind of node: the kinds a removal of such a node by that
+// owner ends. The edges other owners drew to or from the node are theirs: they stay, pointing at a node that has ended.
+func (r *Registry) touching(node, owner string) (out, in []string) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for name, e := range r.edges {
+		if e.owner != owner {
+			continue
+		}
+		if slices.Contains(e.kind.From, node) {
+			out = append(out, name)
+		}
+		if slices.Contains(e.kind.To, node) {
+			in = append(in, name)
+		}
+	}
+	slices.Sort(out)
+	slices.Sort(in)
+	return out, in
+}
+
+// touchingAny are the kinds of edge, of any owner, that may go out of and into a kind of node.
+func (r *Registry) touchingAny(node string) (out, in []string) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	for name, e := range r.edges {
@@ -236,4 +329,91 @@ func (r *Registry) touching(node string) (out, in []string) {
 	slices.Sort(out)
 	slices.Sort(in)
 	return out, in
+}
+
+// sharedKind says whether a kind is shared and which of its properties a module that reads it sees.
+func (r *Registry) sharedKind(kind string) ([]string, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	p, ok := r.shared[kind]
+	return p, ok
+}
+
+// nodeKindsOf are the kinds of node of the owners given, in the order of their names.
+func (r *Registry) nodeKindsOf(owners []string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var out []string
+	for name, d := range r.nodes {
+		if slices.Contains(owners, d.owner) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// ResolveDecl is the declaration with each end that names AnyResource given the kinds of resource instead, in the order of their names
+// and without a kind twice. An edge kind whose end has no kind to stand for is left out: nothing could be written on it. The
+// declaration given is not changed. What it shares of a kind that is left out is left out with it.
+func ResolveDecl(d Decl, resources []string) Decl {
+	names := slices.Clone(resources)
+	slices.Sort(names)
+	names = slices.Compact(names)
+	out := Decl{Nodes: slices.Clone(d.Nodes)}
+	for _, e := range d.Edges {
+		from, to := resolveEnd(e.From, names), resolveEnd(e.To, names)
+		if len(from) == 0 || len(to) == 0 {
+			continue
+		}
+		e.From, e.To = from, to
+		out.Edges = append(out.Edges, e)
+	}
+	for _, sh := range d.Shared {
+		if slices.ContainsFunc(out.Nodes, func(k NodeKind) bool { return k.Name == sh.Kind }) || slices.ContainsFunc(out.Edges, func(k EdgeKind) bool { return k.Name == sh.Kind }) {
+			out.Shared = append(out.Shared, sh)
+		}
+	}
+	return out
+}
+
+// resolveEnd is one end of an edge kind with AnyResource replaced by the kinds of resource.
+func resolveEnd(end, resources []string) []string {
+	if !slices.Contains(end, AnyResource) {
+		return slices.Clone(end)
+	}
+	out := slices.DeleteFunc(slices.Clone(end), func(s string) bool { return s == AnyResource })
+	out = append(out, resources...)
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// CheckDecl says whether the owner may declare this: the names, the properties and the ends, with AnyResource allowed as an end. It
+// declares nothing. A module's manifest is held to it when the modules are loaded.
+func CheckDecl(owner string, d Decl) error {
+	if len(d.Shared) > 0 {
+		return fmt.Errorf("%w: only a kernel part shares kinds", ErrDeclaration)
+	}
+	for _, e := range d.Edges {
+		if e.MaxSpans != 0 || e.Pins {
+			return fmt.Errorf("%w: only a kernel part sets the cap on the spans of a kind of edge or lets it hold a node in place", ErrDeclaration)
+		}
+		if err := checkEnds(e); err != nil {
+			return err
+		}
+	}
+	return NewRegistry().Declare(owner, ResolveDecl(d, []string{owner + ".resource"}))
+}
+
+// NodeKind is the declaration of a kind of node, and whether it is declared.
+func (g *Graph) NodeKind(name string) (NodeKind, bool) {
+	d, ok := g.reg.node(name)
+	return d.kind, ok
+}
+
+// EdgeKind is the declaration of a kind of edge, with its ends as the catalog holds them (AnyResource resolved), and whether it is
+// declared.
+func (g *Graph) EdgeKind(name string) (EdgeKind, bool) {
+	d, ok := g.reg.edge(name)
+	return d.kind, ok
 }

@@ -28,6 +28,7 @@ func settingHelpers() map[string]string {
 		"kernel/data/planned.go":     "the hold of the reads of the trails: the planner held to indexes and a statement timeout",
 		"kernel/data/pool.go":        "the limits set at the start of every transaction, and the longest duration",
 		"kernel/data/partitioned.go": "the lock timeout lifted around a concurrent build of an index, and put back",
+		"kernel/data/lend.go":        "the statement timeout of a call a transaction is lent to, put back when the call is done",
 		// The binding of an Organization and housekeeping, in the tenancy part's queries and what sqlc writes from them.
 		"kernel/tenancy/queries/organizations.sql":               "the binding of a transaction to an Organization, and the housekeeping flag",
 		"kernel/tenancy/internal/tenancydb/organizations.sql.go": "what sqlc writes from the tenancy part's queries",

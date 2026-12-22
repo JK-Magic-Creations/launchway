@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -69,3 +70,24 @@ type noErase struct{}
 
 func (noErase) Refuse(context.Context, *work.Unit) error           { return nil }
 func (noErase) Erase(context.Context, *work.Erasure) (bool, error) { return true, nil }
+
+// The helper that returns the error is how a test shows what the kernel refuses: a manifest it will not load, and a module that does
+// not start; and a module that declares kinds of the graph is started with the graph that holds them.
+func TestTryReturnsWhatTheKernelRefuses(t *testing.T) {
+	if _, err := moduletest.Try(t.Context(), manifest{module.Manifest{Name: "Bad"}}); err == nil {
+		t.Error("a manifest that is not allowed was loaded")
+	}
+	failing := starting{manifest{module.Manifest{Name: "notes", Explain: "A module of a test."}}}
+	if _, err := moduletest.Try(t.Context(), failing); err == nil {
+		t.Error("a module whose start fails was started")
+	}
+	kinds := manifest{module.Manifest{Name: "notes", Explain: "A module of a test.", Graph: graph.Decl{Nodes: []graph.NodeKind{{Name: "notes.note", Explain: "A note."}}}}}
+	if _, err := moduletest.Try(t.Context(), kinds); err != nil {
+		t.Errorf("a module that declares graph kinds: %v", err)
+	}
+}
+
+// starting is a module whose start fails.
+type starting struct{ manifest }
+
+func (starting) Start(context.Context, *module.Kit) error { return context.Canceled }

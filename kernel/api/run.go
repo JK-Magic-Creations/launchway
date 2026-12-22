@@ -39,6 +39,8 @@ type pipe struct {
 	mcp bool
 	// may is the answer to each question the route's operation asks (AlsoAsks).
 	may map[string]bool
+	// holds is the answer for each permission the route's operation asks about (AlsoHolds).
+	holds map[string]bool
 }
 
 // pipeline runs the steps in their fixed order, inside the task that respond runs under the class's timeout. A step that
