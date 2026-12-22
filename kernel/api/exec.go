@@ -145,6 +145,9 @@ func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, 
 			return &response{status: o.status, file: o}, nil
 		}}, nil
 	}
+	if call.refuses() {
+		return &response{later: func(context.Context) (*response, error) { return nil, call.refusal }}, nil
+	}
 	if call.later != nil {
 		return &response{later: func(ctx context.Context) (*response, error) {
 			after, aerr := call.later(ctx)
@@ -183,14 +186,15 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 	var out *response
 	err := p.s.laterUnit(func(ctx context.Context) error {
 		return door.Org(ctx, p.scope, false, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+			call.later, call.away, call.record, call.refusal = nil, nil, nil, nil // a run of record starts with nothing of what was left before it
 			value, err := record(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope})
-			if err == nil && call.away != nil {
+			if err == nil && (call.away != nil || call.later != nil) {
 				err = internal().WithCause(fmt.Errorf("the second unit of %s left work for later", p.rt.op.ID))
 			}
 			if err != nil {
 				return false, err
 			}
-			if call.later != nil {
+			if call.refuses() {
 				return false, nil
 			}
 			out, err = p.success(call, value)
@@ -201,15 +205,11 @@ func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
 		p.s.cfg.Logger.Error("a change was made and its record was not written; the job of the operation records it", "operation", p.rt.op.ID, "request", p.rq.id, "error", err)
 		return nil, err
 	}
-	if call.later != nil {
-		value, err := call.later(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return p.success(call, value)
-	}
-	return out, nil
+	return out, call.refusal
 }
+
+// refuses says whether the unit is kept and the answer is an error (KeepAndRefuse).
+func (c *Call) refuses() bool { return c.refusal != nil }
 
 func (p *pipe) success(call *Call, value any) (*response, error) {
 	op := p.rt.op

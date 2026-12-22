@@ -167,11 +167,11 @@ func TestAnErrorOfEitherStepIsTheAnswerAndTheFirstUnitStands(t *testing.T) {
 	}
 }
 
-// A record that ends with Later keeps what it wrote and answers the error: how the second unit takes back what the first one left.
+// A record that ends with KeepAndRefuse keeps what it wrote and answers the error: how the second unit takes back what the first one left.
 func TestTheSecondUnitCanKeepWhatItWroteAndAnswerAnError(t *testing.T) {
 	w := laterWorld(t, func(_ *world, call *api.PartCall) {
 		api.LaterUnit(call.OrgCall, func(context.Context) error { return nil }, func(ctx context.Context, second *api.OrgCall) (any, error) {
-			api.Later(second.Call, func(context.Context) (any, error) { return nil, api.NewError("not_found", "It is not there.") })
+			api.KeepAndRefuse(second, api.NewError("not_found", "It is not there."))
 			return taken{}, recordFile(ctx, second.Unit, fileKept)
 		})
 	})
@@ -182,14 +182,33 @@ func TestTheSecondUnitCanKeepWhatItWroteAndAnswerAnError(t *testing.T) {
 
 // The second unit is the last: it leaves no work for later.
 func TestTheSecondUnitLeavesNothingForLater(t *testing.T) {
-	w := laterWorld(t, func(_ *world, call *api.PartCall) {
-		away := func(context.Context) error { return nil }
-		api.LaterUnit(call.OrgCall, away, func(ctx context.Context, second *api.OrgCall) (any, error) {
+	away := func(context.Context) error { return nil }
+	for name, leave := range map[string]func(second *api.OrgCall){
+		"a third unit": func(second *api.OrgCall) {
 			api.LaterUnit(second, away, func(context.Context, *api.OrgCall) (any, error) { return taken{}, nil })
-			return taken{}, recordFile(ctx, second.Unit, fileKept)
+		},
+		"work after it": func(second *api.OrgCall) {
+			api.Later(second.Call, func(context.Context) (any, error) { return taken{}, nil })
+		},
+	} {
+		w := laterWorld(t, func(_ *world, call *api.PartCall) {
+			api.LaterUnit(call.OrgCall, away, func(ctx context.Context, second *api.OrgCall) (any, error) {
+				leave(second)
+				return taken{}, recordFile(ctx, second.Unit, fileKept)
+			})
 		})
+		if got := w.putFile(); got.status != http.StatusInternalServerError || len(w.rowsOf(fileKept)) != 0 {
+			t.Errorf("%s: %d, %d entries", name, got.status, len(w.rowsOf(fileKept)))
+		}
+	}
+}
+
+// The first unit keeps what it wrote and answers the error too.
+func TestAUnitCanKeepWhatItWroteAndAnswerAnError(t *testing.T) {
+	w := laterWorld(t, func(_ *world, call *api.PartCall) {
+		api.KeepAndRefuse(call.OrgCall, api.NewError("not_found", "It is not there."))
 	})
-	if got := w.putFile(); got.status != http.StatusInternalServerError || len(w.rowsOf(fileKept)) != 0 {
-		t.Errorf("a third unit: %d, %d entries", got.status, len(w.rowsOf(fileKept)))
+	if got := w.putFile(); got.status != http.StatusNotFound || len(w.rowsOf(fileAsked)) != 1 {
+		t.Errorf("the answer is %d, %d entries, want 404 and one", got.status, len(w.rowsOf(fileAsked)))
 	}
 }

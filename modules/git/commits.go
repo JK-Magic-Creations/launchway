@@ -353,7 +353,7 @@ func refusedCommit(ctx context.Context, call *api.OrgCall, refused *api.RefusedP
 	if err := call.Unit.Record(ctx, *refused.Record); err != nil {
 		return err
 	}
-	api.Later(call.Call, func(context.Context) (any, error) { return nil, answer })
+	api.KeepAndRefuse(call, answer)
 	return nil
 }
 
@@ -474,7 +474,7 @@ func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error)
 		if err := m.h.dropIntent(ctx, u, m.id); err != nil {
 			return nil, err
 		}
-		api.Later(call.Call, func(context.Context) (any, error) { return nil, m.refused })
+		api.KeepAndRefuse(call, m.refused)
 		return CommitMadeBody{}, nil
 	}
 	ready, err := m.readyPull(ctx, u)
