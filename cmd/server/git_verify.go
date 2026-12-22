@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -185,8 +186,9 @@ func (p *presenceWalk) finish(ctx context.Context, truncated bool) data.Presence
 // answered 503 with the reason and nothing is read from the root. The gate is open at once when there is no check to wait for.
 type verifyGate struct {
 	state atomic.Int32
-	// settled is closed once the check has ended, either way.
+	// settled is closed once the check has ended, either way; once closes it.
 	settled chan struct{}
+	once    sync.Once
 }
 
 const (
@@ -205,15 +207,17 @@ func newVerifyGate(open bool) *verifyGate {
 
 func (g *verifyGate) open() {
 	g.state.Store(gateOpen)
-	close(g.settled)
+	g.settle()
 }
+
+func (g *verifyGate) settle() { g.once.Do(func() { close(g.settled) }) }
 
 func (g *verifyGate) isOpen() bool { return g.state.Load() == gateOpen }
 
 // fail closes the gate for good. The reason is the log's (the check logs its error), and what a client is told does not carry it.
 func (g *verifyGate) fail() {
 	g.state.Store(gateFailed)
-	close(g.settled)
+	g.settle()
 }
 
 // wrap puts the gate before a handler.
