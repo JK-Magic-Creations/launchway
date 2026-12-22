@@ -83,3 +83,14 @@ func TestWhatTheReviewersSayNow(t *testing.T) {
 		}
 	}
 }
+
+func TestARuleIsKeptByTheNamesOfWhatItAsksAndOneItDoesNotKnowIsTheStrictest(t *testing.T) {
+	for _, r := range []ReviewRule{{}, {FreshOnly: true}, {NotByAuthor: true}, {NotByPusher: true}, {FreshOnly: true, NotByAuthor: true, NotByPusher: true}} {
+		if got := RuleOf(r.Asks()); got != r {
+			t.Errorf("%+v was read back as %+v", r, got)
+		}
+	}
+	if got := RuleOf([]string{"signed"}); !got.FreshOnly || !got.NotByAuthor || !got.NotByPusher {
+		t.Errorf("a rule that is not understood asks %+v", got)
+	}
+}

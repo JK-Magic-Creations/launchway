@@ -314,7 +314,7 @@ func TestARuleSaysWhatAnApprovalMustBeAndAChangeDoesNotDropItInSilence(t *testin
 	fresh := []string{"Idempotency-Key", key(), "X-Test-Fresh", "yes"}
 	made := w.call(t, "POST", rules, whole(`{"pattern":"refs/heads/x","approvals":{"fresh_only":true,"not_by_author":true,"not_by_pusher":false}}`), fresh...)
 	expect(t, "make", made, 201)
-	if a := object(t, made.body["approvals"]); a["fresh_only"] != true || a["not_by_author"] != true || a["not_by_pusher"] != false {
+	if a := object(t, made.body["approvals"]); !flag(a["fresh_only"]) || !flag(a["not_by_author"]) || flag(a["not_by_pusher"]) {
 		t.Errorf("the approvals: %v", a)
 	}
 	path := rules + "/" + fmt.Sprint(made.body["id"])

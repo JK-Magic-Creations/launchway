@@ -87,7 +87,7 @@ const MaxRefRules = refrule.MaxRules
 func ruleOf(r gitdb.GitRefRule) RefRule {
 	out := RefRule{ID: r.ID, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect, AllowCreate: r.AllowCreate,
 		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt, MadeBy: r.MadeBy,
-		Approvals: pulls.ReviewRule{FreshOnly: r.ApprovalsFreshOnly.Bool, NotByAuthor: r.ApprovalsNotByAuthor.Bool, NotByPusher: r.ApprovalsNotByPusher.Bool}}
+		Approvals: pulls.RuleOf(r.ApprovalAsks)}
 	if r.RepositoryID != nil {
 		out.Repository = *r.RepositoryID
 	}
@@ -212,7 +212,7 @@ func (*Hosting) insertRefRule(ctx context.Context, u *work.Unit, q *gitdb.Querie
 	row, err := q.CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern, AllowDelete: in.AllowDelete,
 		AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass, BypassReason: in.BypassReason,
 		IsDefault: isDefault, Now: u.Now(), MadeBy: u.Actor().Ref,
-		ApprovalsFreshOnly: in.Approvals.FreshOnly, ApprovalsNotByAuthor: in.Approvals.NotByAuthor, ApprovalsNotByPusher: in.Approvals.NotByPusher})
+		ApprovalAsks: in.Approvals.Asks()})
 	if err != nil {
 		return RefRule{}, taken(err, "a rule of this place already covers that pattern")
 	}
@@ -238,7 +238,7 @@ func (*Hosting) UpdateRefRule(ctx context.Context, u *work.Unit, repo, id uuid.U
 	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := gitdb.New(u.Tx()).UpdateRefRule(ctx, gitdb.UpdateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern,
 		AllowDelete: in.AllowDelete, AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass,
-		BypassReason: in.BypassReason, ApprovalsFreshOnly: in.Approvals.FreshOnly, ApprovalsNotByAuthor: in.Approvals.NotByAuthor, ApprovalsNotByPusher: in.Approvals.NotByPusher})
+		BypassReason: in.BypassReason, ApprovalAsks: in.Approvals.Asks()})
 	if tenancy.IsNoRows(err) {
 		return RefRule{}, ErrRefRuleNotFound
 	}

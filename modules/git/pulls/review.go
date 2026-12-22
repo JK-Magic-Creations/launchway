@@ -100,6 +100,38 @@ type ReviewRule struct {
 	NotByPusher bool
 }
 
+// The names a rule keeps what it asks under.
+const (
+	askFresh     = "fresh_only"
+	askNotAuthor = "not_by_author"
+	askNotPusher = "not_by_pusher"
+)
+
+// Asks lists what the rule asks, by name; an empty list for nothing.
+func (r ReviewRule) Asks() []string {
+	out := []string{}
+	for _, a := range []struct {
+		name string
+		on   bool
+	}{{askFresh, r.FreshOnly}, {askNotAuthor, r.NotByAuthor}, {askNotPusher, r.NotByPusher}} {
+		if a.on {
+			out = append(out, a.name)
+		}
+	}
+	return out
+}
+
+// RuleOf is the rule that asks what is listed. A name it does not know, which a later server wrote, is something it cannot hold an approval
+// to: it then asks everything it knows, for a rule that is not understood is never one that asks less.
+func RuleOf(asks []string) ReviewRule {
+	for _, a := range asks {
+		if a != askFresh && a != askNotAuthor && a != askNotPusher {
+			return ReviewRule{FreshOnly: true, NotByAuthor: true, NotByPusher: true}
+		}
+	}
+	return ReviewRule{FreshOnly: slices.Contains(asks, askFresh), NotByAuthor: slices.Contains(asks, askNotAuthor), NotByPusher: slices.Contains(asks, askNotPusher)}
+}
+
 // With is the strictest of two rules: what either asks, both do.
 func (r ReviewRule) With(o ReviewRule) ReviewRule {
 	return ReviewRule{FreshOnly: r.FreshOnly || o.FreshOnly, NotByAuthor: r.NotByAuthor || o.NotByAuthor, NotByPusher: r.NotByPusher || o.NotByPusher}

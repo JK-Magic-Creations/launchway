@@ -1734,6 +1734,7 @@ func makegitdbCreateRefRuleParams(v call.Values) gitdb.CreateRefRuleParams {
 	out.BypassIds = v.IDs()
 	out.BypassReason = v.Text()
 	out.MadeBy = v.ID()
+	out.ApprovalAsks = v.Texts()
 	return out
 }
 
@@ -1746,6 +1747,7 @@ func collectgitdbCreateRefRuleParams(dst *[]string, v gitdb.CreateRefRuleParams)
 	call.IDs(dst, v.BypassIds)
 	call.Text(dst, v.BypassReason)
 	call.ID(dst, v.MadeBy)
+	call.Texts(dst, v.ApprovalAsks)
 }
 
 func collectgitdbGitRefRule(dst *[]string, v gitdb.GitRefRule) {
@@ -1757,6 +1759,7 @@ func collectgitdbGitRefRule(dst *[]string, v gitdb.GitRefRule) {
 	call.IDs(dst, v.BypassIds)
 	call.Text(dst, v.BypassReason)
 	call.ID(dst, v.MadeBy)
+	call.Texts(dst, v.ApprovalAsks)
 }
 
 func makegitdbCreateRepositoryParams(v call.Values) gitdb.CreateRepositoryParams {
@@ -3388,6 +3391,7 @@ func makegitdbUpdateRefRuleParams(v call.Values) gitdb.UpdateRefRuleParams {
 	out.CreatorIds = v.IDs()
 	out.BypassIds = v.IDs()
 	out.BypassReason = v.Text()
+	out.ApprovalAsks = v.Texts()
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.RepositoryID = call.Ptr(v.ID())
@@ -3399,6 +3403,7 @@ func collectgitdbUpdateRefRuleParams(dst *[]string, v gitdb.UpdateRefRuleParams)
 	call.IDs(dst, v.CreatorIds)
 	call.IDs(dst, v.BypassIds)
 	call.Text(dst, v.BypassReason)
+	call.Texts(dst, v.ApprovalAsks)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.IDPtr(dst, v.RepositoryID)

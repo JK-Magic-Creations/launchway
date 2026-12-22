@@ -407,19 +407,9 @@ func (h *Hosting) askReviewer(ctx context.Context, call *api.OrgCall, _ api.None
 	if repo.Archived {
 		return ReviewStanding{}, errArchived()
 	}
-	reviewer, err := uuid.Parse(call.Path("reviewer"))
-	if err != nil {
-		return ReviewStanding{}, noSuchReviewer()
-	}
-	if ownWork(seen, entry.Actor{Kind: entry.ActorPerson, Ref: reviewer}) {
-		return ReviewStanding{}, pullProblem(pulls.Refuse("the pull request is their own work; ask someone else to review it"))
-	}
-	ok, err := h.reviewsStill(ctx, u, reviewer)
+	reviewer, err := h.askable(ctx, u, seen, call.Path("reviewer"))
 	if err != nil {
 		return ReviewStanding{}, err
-	}
-	if !ok {
-		return ReviewStanding{}, noSuchReviewer()
 	}
 	if err = h.warmKeys(ctx, u); err != nil {
 		return ReviewStanding{}, err
@@ -448,6 +438,22 @@ func (h *Hosting) askReviewer(ctx context.Context, call *api.OrgCall, _ api.None
 		return ReviewStanding{}, pullProblem(pulls.Refuse("%d members are asked to review this already; take one back first", maxPullReviewers))
 	}
 	return out, u.Record(ctx, entry.Entry{Kind: KindPullReviewAsked, Target: pullTarget(row.ID), Facts: map[string]any{"number": int64(row.Number), "reviewer": reviewer}})
+}
+
+// askable is the member an id names, when they may review the pull request and it is not their own work.
+func (h *Hosting) askable(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, text string) (uuid.UUID, error) {
+	reviewer, err := uuid.Parse(text)
+	if err != nil {
+		return reviewer, noSuchReviewer()
+	}
+	if ownWork(row, entry.Actor{Kind: entry.ActorPerson, Ref: reviewer}) {
+		return reviewer, pullProblem(pulls.Refuse("the pull request is their own work; ask someone else to review it"))
+	}
+	ok, err := h.reviewsStill(ctx, u, reviewer)
+	if err == nil && !ok {
+		err = noSuchReviewer()
+	}
+	return reviewer, err
 }
 
 func noSuchReviewer() error {

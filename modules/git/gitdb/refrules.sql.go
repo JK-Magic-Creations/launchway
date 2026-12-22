@@ -14,30 +14,28 @@ import (
 
 const createRefRule = `-- name: CreateRefRule :one
 INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by,
-    approvals_fresh_only, approvals_not_by_author, approvals_not_by_pusher)
+    approval_asks)
 VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9::uuid[], $10::uuid[], $11, $12, $13::timestamptz, $14,
-    $15::boolean, $16::boolean, $17::boolean)
-RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approvals_fresh_only, approvals_not_by_author, approvals_not_by_pusher
+    $15::text[])
+RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks
 `
 
 type CreateRefRuleParams struct {
-	OrgID                uuid.UUID
-	ID                   uuid.UUID
-	RepositoryID         *uuid.UUID
-	Pattern              string
-	AllowDelete          bool
-	AllowForce           bool
-	AllowDirect          bool
-	AllowCreate          bool
-	CreatorIds           []uuid.UUID
-	BypassIds            []uuid.UUID
-	BypassReason         string
-	IsDefault            bool
-	Now                  time.Time
-	MadeBy               uuid.UUID
-	ApprovalsFreshOnly   bool
-	ApprovalsNotByAuthor bool
-	ApprovalsNotByPusher bool
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	RepositoryID *uuid.UUID
+	Pattern      string
+	AllowDelete  bool
+	AllowForce   bool
+	AllowDirect  bool
+	AllowCreate  bool
+	CreatorIds   []uuid.UUID
+	BypassIds    []uuid.UUID
+	BypassReason string
+	IsDefault    bool
+	Now          time.Time
+	MadeBy       uuid.UUID
+	ApprovalAsks []string
 }
 
 // A new rule.
@@ -57,9 +55,7 @@ func (q *Queries) CreateRefRule(ctx context.Context, arg CreateRefRuleParams) (G
 		arg.IsDefault,
 		arg.Now,
 		arg.MadeBy,
-		arg.ApprovalsFreshOnly,
-		arg.ApprovalsNotByAuthor,
-		arg.ApprovalsNotByPusher,
+		arg.ApprovalAsks,
 	)
 	var i GitRefRule
 	err := row.Scan(
@@ -77,9 +73,7 @@ func (q *Queries) CreateRefRule(ctx context.Context, arg CreateRefRuleParams) (G
 		&i.IsDefault,
 		&i.CreatedAt,
 		&i.MadeBy,
-		&i.ApprovalsFreshOnly,
-		&i.ApprovalsNotByAuthor,
-		&i.ApprovalsNotByPusher,
+		&i.ApprovalAsks,
 	)
 	return i, err
 }
@@ -104,7 +98,7 @@ func (q *Queries) DeleteRefRule(ctx context.Context, arg DeleteRefRuleParams) (i
 }
 
 const listRefRules = `-- name: ListRefRules :many
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approvals_fresh_only, approvals_not_by_author, approvals_not_by_pusher FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks FROM git.ref_rules
 WHERE org_id = $1 AND repository_id IS NOT DISTINCT FROM $2::uuid AND id > $3::uuid
 ORDER BY id LIMIT $4
 `
@@ -146,9 +140,7 @@ func (q *Queries) ListRefRules(ctx context.Context, arg ListRefRulesParams) ([]G
 			&i.IsDefault,
 			&i.CreatedAt,
 			&i.MadeBy,
-			&i.ApprovalsFreshOnly,
-			&i.ApprovalsNotByAuthor,
-			&i.ApprovalsNotByPusher,
+			&i.ApprovalAsks,
 		); err != nil {
 			return nil, err
 		}
@@ -188,7 +180,7 @@ func (q *Queries) LockRefRules(ctx context.Context, arg LockRefRulesParams) (int
 }
 
 const refRuleByID = `-- name: RefRuleByID :one
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approvals_fresh_only, approvals_not_by_author, approvals_not_by_pusher FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks FROM git.ref_rules
 WHERE org_id = $1 AND id = $2 AND repository_id IS NOT DISTINCT FROM $3::uuid
 `
 
@@ -217,15 +209,13 @@ func (q *Queries) RefRuleByID(ctx context.Context, arg RefRuleByIDParams) (GitRe
 		&i.IsDefault,
 		&i.CreatedAt,
 		&i.MadeBy,
-		&i.ApprovalsFreshOnly,
-		&i.ApprovalsNotByAuthor,
-		&i.ApprovalsNotByPusher,
+		&i.ApprovalAsks,
 	)
 	return i, err
 }
 
 const refRulesOf = `-- name: RefRulesOf :many
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approvals_fresh_only, approvals_not_by_author, approvals_not_by_pusher FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks FROM git.ref_rules
 WHERE org_id = $1 AND (repository_id IS NULL OR repository_id = $2::uuid)
 ORDER BY repository_id NULLS FIRST, pattern
 LIMIT $3
@@ -262,9 +252,7 @@ func (q *Queries) RefRulesOf(ctx context.Context, arg RefRulesOfParams) ([]GitRe
 			&i.IsDefault,
 			&i.CreatedAt,
 			&i.MadeBy,
-			&i.ApprovalsFreshOnly,
-			&i.ApprovalsNotByAuthor,
-			&i.ApprovalsNotByPusher,
+			&i.ApprovalAsks,
 		); err != nil {
 			return nil, err
 		}
@@ -280,26 +268,24 @@ const updateRefRule = `-- name: UpdateRefRule :one
 UPDATE git.ref_rules
 SET pattern = $1, allow_delete = $2, allow_force = $3, allow_direct = $4, allow_create = $5,
     creator_ids = $6::uuid[], bypass_ids = $7::uuid[], bypass_reason = $8, is_default = false,
-    approvals_fresh_only = $9::boolean, approvals_not_by_author = $10::boolean, approvals_not_by_pusher = $11::boolean
-WHERE org_id = $12 AND id = $13 AND repository_id IS NOT DISTINCT FROM $14::uuid
-RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approvals_fresh_only, approvals_not_by_author, approvals_not_by_pusher
+    approval_asks = $9::text[]
+WHERE org_id = $10 AND id = $11 AND repository_id IS NOT DISTINCT FROM $12::uuid
+RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks
 `
 
 type UpdateRefRuleParams struct {
-	Pattern              string
-	AllowDelete          bool
-	AllowForce           bool
-	AllowDirect          bool
-	AllowCreate          bool
-	CreatorIds           []uuid.UUID
-	BypassIds            []uuid.UUID
-	BypassReason         string
-	ApprovalsFreshOnly   bool
-	ApprovalsNotByAuthor bool
-	ApprovalsNotByPusher bool
-	OrgID                uuid.UUID
-	ID                   uuid.UUID
-	RepositoryID         *uuid.UUID
+	Pattern      string
+	AllowDelete  bool
+	AllowForce   bool
+	AllowDirect  bool
+	AllowCreate  bool
+	CreatorIds   []uuid.UUID
+	BypassIds    []uuid.UUID
+	BypassReason string
+	ApprovalAsks []string
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	RepositoryID *uuid.UUID
 }
 
 // A rule changed; a rule a person changes is no longer the default one.
@@ -313,9 +299,7 @@ func (q *Queries) UpdateRefRule(ctx context.Context, arg UpdateRefRuleParams) (G
 		arg.CreatorIds,
 		arg.BypassIds,
 		arg.BypassReason,
-		arg.ApprovalsFreshOnly,
-		arg.ApprovalsNotByAuthor,
-		arg.ApprovalsNotByPusher,
+		arg.ApprovalAsks,
 		arg.OrgID,
 		arg.ID,
 		arg.RepositoryID,
@@ -336,9 +320,7 @@ func (q *Queries) UpdateRefRule(ctx context.Context, arg UpdateRefRuleParams) (G
 		&i.IsDefault,
 		&i.CreatedAt,
 		&i.MadeBy,
-		&i.ApprovalsFreshOnly,
-		&i.ApprovalsNotByAuthor,
-		&i.ApprovalsNotByPusher,
+		&i.ApprovalAsks,
 	)
 	return i, err
 }

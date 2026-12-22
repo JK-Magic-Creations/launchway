@@ -49,15 +49,11 @@ CREATE TABLE git.pull_reviewers (
         ON DELETE CASCADE ON UPDATE CASCADE
 );
 
--- What a rule of refs asks of an approval of a pull request into a branch it covers. The columns are empty for the rules there are, and for
--- one the build that runs while this file does makes: such a rule asks nothing of an approval.
-ALTER TABLE git.ref_rules ADD COLUMN approvals_fresh_only boolean;
-ALTER TABLE git.ref_rules ADD COLUMN approvals_not_by_author boolean;
-ALTER TABLE git.ref_rules ADD COLUMN approvals_not_by_pusher boolean;
+-- What a rule of refs asks of an approval of a pull request into a branch it covers, by name. The column is empty for the rules there are,
+-- and for one the build that runs while this file does makes: such a rule asks nothing of an approval.
+ALTER TABLE git.ref_rules ADD COLUMN approval_asks text[];
 
-COMMENT ON COLUMN git.ref_rules.approvals_fresh_only IS 'class=operational; note=an approval counts only for the commit it was given for, empty is no';
-COMMENT ON COLUMN git.ref_rules.approvals_not_by_author IS 'class=operational; note=the approval of the one who opened the pull request does not count, empty is no';
-COMMENT ON COLUMN git.ref_rules.approvals_not_by_pusher IS 'class=operational; note=the approval of the one who pushed the head does not count, empty is no';
+COMMENT ON COLUMN git.ref_rules.approval_asks IS 'class=operational; note=fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing';
 
 SELECT kernel.wall('git.pull_reviews');
 SELECT kernel.wall('git.pull_reviewers');

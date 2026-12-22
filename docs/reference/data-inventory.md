@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-134 tables and 1314 columns.
+134 tables and 1312 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 19 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1262 |
+| operational | 1260 |
 | public | 6 |
 
 ## Tables
@@ -431,9 +431,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.ref_rules` | `is_default` | operational | clear | - | - | made with the repository for its default branch, not by a person |
 | `git.ref_rules` | `created_at` | operational | clear | - | - | - |
 | `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted |
-| `git.ref_rules` | `approvals_fresh_only` | operational | clear | - | - | an approval counts only for the commit it was given for, empty is no |
-| `git.ref_rules` | `approvals_not_by_author` | operational | clear | - | - | the approval of the one who opened the pull request does not count, empty is no |
-| `git.ref_rules` | `approvals_not_by_pusher` | operational | clear | - | - | the approval of the one who pushed the head does not count, empty is no |
+| `git.ref_rules` | `approval_asks` | operational | clear | - | - | fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |

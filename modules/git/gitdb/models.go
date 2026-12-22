@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
@@ -323,12 +322,8 @@ type GitRefRule struct {
 	CreatedAt time.Time
 	// class=operational; note=who made the rule, by id of the person, service account or token that acted
 	MadeBy uuid.UUID
-	// class=operational; note=an approval counts only for the commit it was given for, empty is no
-	ApprovalsFreshOnly pgtype.Bool
-	// class=operational; note=the approval of the one who opened the pull request does not count, empty is no
-	ApprovalsNotByAuthor pgtype.Bool
-	// class=operational; note=the approval of the one who pushed the head does not count, empty is no
-	ApprovalsNotByPusher pgtype.Bool
+	// class=operational; note=fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing
+	ApprovalAsks []string
 }
 
 // class=operational; about=the repositories of an Organization that the platform hosts
