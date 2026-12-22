@@ -481,10 +481,10 @@ func closed(c <-chan struct{}) bool {
 
 // readFailed is the result of a read of an item's work that failed. A server that refused the read knows what it decided, and nothing is
 // written. One that could not serve it, or could not be reached, gets the item back: it takes it back unless the read did arrive and begun
-// the step (the lease then ends it).
+// the step, and then hears that nothing of it runs here (agent.handBack).
 func readFailed(ctx context.Context, err error) (agent.Result, error) {
 	var answer *client.Error
-	if errors.As(err, &answer) && !errors.Is(err, client.ErrUnavailable) {
+	if errors.As(err, &answer) && !client.MayTryAgain(err) {
 		return agent.Result{Reported: true}, fmt.Errorf("flight: reading the step work: %w", err)
 	}
 	if ctx.Err() != nil {

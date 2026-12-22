@@ -3310,7 +3310,7 @@ paths:
     put:
       operationId: dropStationItems
       summary: Say as a Station that it no longer works on what it held
-      description: "A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or neither for everything it held, which is what it says when it starts again and when it stops. Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed."
+      description: "A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or the run of its program, which is what it says when it starts again (what earlier runs claimed is over) and when it stops (what this run claimed is over too). Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -6498,11 +6498,13 @@ components:
         fence: {type: integer, format: int64, description: "The fence the claim gave.", minimum: 1, maximum: 9007199254740991}
     StationDrop:
       type: object
-      description: "What a Station no longer works on: the item and the fence of its claim, or neither for everything it held."
+      description: "What a Station no longer works on: the item and the fence of its claim, or what earlier runs of its program claimed, or, with nothing named, everything it held."
       additionalProperties: false
       properties:
         item: {type: string, format: uuid, description: "The item. Its fence goes with it."}
         fence: {type: integer, format: int64, description: "The fence the claim of the item gave.", minimum: 1, maximum: 9007199254740991}
+        start: {type: string, format: uuid, description: "The run of the program that says it, as in Station-Start: what earlier runs claimed is over, and what a later run claimed is left as it is, however late this arrives."}
+        is_start_over: {type: boolean, description: "Whether that run itself has ended all it claimed, as a program says when it stops."}
     StationDropped:
       type: object
       description: "What changed."

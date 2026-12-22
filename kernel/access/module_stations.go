@@ -63,11 +63,13 @@ type StationLease struct {
 	LeaseSeconds int `json:"lease_seconds"`
 }
 
-// StationDrop is the body of a Station's word that it no longer works on what it held: the item and the fence of its claim, or neither, which
-// is everything it held.
+// StationDrop is the body of a Station's word that it no longer works on what it held: the item and the fence of its claim, or a run of its
+// program, whose earlier runs are over (and it too, when it says so), or nothing, which is everything it held.
 type StationDrop struct {
-	Item  *uuid.UUID `json:"item,omitempty"`
-	Fence int64      `json:"fence,omitempty"`
+	Item        *uuid.UUID `json:"item,omitempty"`
+	Fence       int64      `json:"fence,omitempty"`
+	Start       *uuid.UUID `json:"start,omitempty"`
+	IsStartOver bool       `json:"is_start_over,omitempty"`
 }
 
 // StationDropped is the answer: how many items the Station held and holds no more.
@@ -325,6 +327,12 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 	if !ok {
 		seconds = defaultClaimWait
 	}
+	start := uuid.Nil
+	if text, given := call.Header("Station-Start"); given {
+		if start, err = uuid.Parse(text); err != nil {
+			return api.NewError("invalid_request", "Station-Start is the id of a run of the Station's program.")
+		}
+	}
 	var org uuid.UUID
 	var row stationdb.GetStationRow
 	if err = api.PartWork(ctx, call, false, func(ctx context.Context, c *api.PartCall) error {
@@ -344,7 +352,7 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 		var got []stations.Claim
 		cerr := api.PartWork(ctx, call, false, func(ctx context.Context, c *api.PartCall) error {
 			var qerr error
-			got, qerr = s.claimIn(ctx, c.Tx, c.Scope, call.Principal, limit)
+			got, qerr = s.claimIn(ctx, c.Tx, c.Scope, call.Principal, start, limit)
 			return qerr
 		})
 		return got, cerr
@@ -422,7 +430,7 @@ func (s *Service) releaseIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	return queue.Release(ctx, tx, scope, p.ID, item, fence)
 }
 
-func (s *Service) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, want int) ([]stations.Claim, error) {
+func (s *Service) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, start uuid.UUID, want int) ([]stations.Claim, error) {
 	queue, err := s.queueFor()
 	if err != nil {
 		return nil, err
@@ -430,7 +438,7 @@ func (s *Service) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err = s.holdStation(ctx, tx, scope, p); err != nil {
 		return nil, err
 	}
-	return queue.Claim(ctx, tx, scope, p.ID, want)
+	return queue.Claim(ctx, tx, scope, stations.Claimer{Station: p.ID, Start: start}, want)
 }
 
 func (s *Service) renewItemCall(ctx context.Context, call *api.PartCall, in StationFence) (StationLease, error) {
@@ -471,12 +479,15 @@ func (s *Service) dropIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 }
 
 func (s *Service) dropItemsCall(ctx context.Context, call *api.PartCall, in StationDrop) (StationDropped, error) {
-	if (in.Item != nil) != (in.Fence > 0) {
-		return StationDropped{}, api.NewError("unprocessable", "Name the item and its fence, or neither for everything the Station held.")
+	if (in.Item != nil) != (in.Fence > 0) || in.Item != nil && in.Start != nil || in.IsStartOver && in.Start == nil {
+		return StationDropped{}, api.NewError("unprocessable", "Name the item and its fence, or a run of the program, or nothing for everything the Station held.")
 	}
 	var what stations.Dropped
 	if in.Item != nil {
 		what = stations.Dropped{Item: *in.Item, Fence: in.Fence}
+	}
+	if in.Start != nil {
+		what.Start, what.IsStartOver = *in.Start, in.IsStartOver
 	}
 	n, err := s.dropIn(ctx, call.Tx, call.Scope, call.Principal, what)
 	if err != nil {

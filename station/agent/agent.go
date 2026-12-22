@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"regexp"
 	"sync"
 	"sync/atomic"
@@ -89,6 +88,7 @@ type Server interface {
 	Finish(ctx context.Context, item uuid.UUID, fence int64, outcome, code string) (bool, error)
 	Release(ctx context.Context, item uuid.UUID, fence int64) error
 	Drop(ctx context.Context, item uuid.UUID, fence int64) error
+	DropEarlier(ctx context.Context, own bool) error
 }
 
 // Stopper is a handler that holds work running outside the agent's own calls, such as a container. When the grace period of a shutdown
@@ -328,13 +328,13 @@ func (r *run) recover() {
 // not when their leases end. It is tried again until the server answers. A server that does not know the call finds them lost by their leases.
 func (r *run) sayStarted(ctx context.Context) error {
 	for attempt := 1; ; attempt++ {
-		err := r.a.cfg.Server.Drop(ctx, uuid.Nil, 0)
+		err := r.a.cfg.Server.DropEarlier(ctx, false)
 		switch {
 		case err == nil, ended(ctx):
 			return nil
 		case errors.Is(err, client.ErrRefused):
 			return err
-		case !mayTryAgain(err):
+		case !client.MayTryAgain(err):
 			r.a.cfg.Log.Warn("the server did not take the word that an earlier run ended; what it held is lost when its leases end", "error", err)
 			return nil
 		}
@@ -364,7 +364,7 @@ func (r *run) sayStopped(ctx context.Context) {
 			}
 		}
 	}
-	if err := r.a.cfg.Server.Drop(dctx, uuid.Nil, 0); err != nil {
+	if err := r.a.cfg.Server.DropEarlier(dctx, true); err != nil {
 		r.a.cfg.Log.Warn("the server was not told that the work of this Station ended; it is lost when its lease ends", "error", err)
 	}
 }
@@ -848,6 +848,11 @@ func (r *run) handBack(it client.Item) {
 		log.Info("item handed back")
 	case errors.Is(err, client.ErrRefused):
 		r.fail(err)
+	case errors.Is(err, client.ErrConflict):
+		// The work was begun by a request whose answer was lost, and nothing of it ran here: the server hears that now, and not when a lease that
+		// may be long ends. An item this Station holds no more is not changed by it.
+		log.Warn("the item could not be handed back; the server is told that nothing of it runs here", "error", err)
+		r.drop(it)
 	default:
 		log.Warn("the item was not handed back; the server will queue it again when its lease ends", "error", err)
 	}
@@ -859,7 +864,7 @@ func (r *run) handBack(it client.Item) {
 func (r *run) retry(what string, call func(context.Context) error) error {
 	for attempt := 1; ; attempt++ {
 		err := call(r.root)
-		if err == nil || !client.IsNetwork(err) {
+		if err == nil || !client.MayTryAgain(err) {
 			return err
 		}
 		r.a.cfg.Log.Warn("the server did not answer; trying again", "error", err, "for", what, "attempt", attempt)
@@ -873,7 +878,7 @@ func (r *run) retry(what string, call func(context.Context) error) error {
 func (r *run) again(ctx context.Context, what string, call func(context.Context) error) error {
 	for attempt := 1; ; attempt++ {
 		err := call(ctx)
-		if err == nil || !mayTryAgain(err) {
+		if err == nil || !client.MayTryAgain(err) {
 			return err
 		}
 		r.a.cfg.Log.Warn("the server did not take it; trying again", "error", err, "for", what, "attempt", attempt)
@@ -881,16 +886,6 @@ func (r *run) again(ctx context.Context, what string, call func(context.Context)
 			return errors.Join(err, werr)
 		}
 	}
-}
-
-// mayTryAgain says whether a failed call can be made again: the server did not answer, or it answered that it is in trouble. Any other
-// answer (a refused fence, an item that is not there, a refused credential, a bad request) is final.
-func mayTryAgain(err error) bool {
-	var answer *client.Error
-	if errors.As(err, &answer) {
-		return answer.Status >= http.StatusInternalServerError || answer.Status == http.StatusTooManyRequests
-	}
-	return client.IsNetwork(err)
 }
 
 // shutdown ends the work the handlers hold outside the agent's calls, once the grace period is over. Each handler that is a Stopper is

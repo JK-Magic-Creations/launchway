@@ -306,17 +306,28 @@ type Claim struct {
 	LeaseExpires time.Time
 }
 
+// Claimer is who claims: the Station, and the run of its program, uuid.Nil from one that does not say. The id of a run is larger than those of the
+// runs before.
+type Claimer struct{ Station, Start uuid.UUID }
+
+func orNil(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
 // Claim takes at most want items for the Station, in one statement. A Station of another pool, whose labels do not cover an item's,
 // or that is revoked, gets none of it. An item whose lease ended with no claim left is failed as lost by the same statement and is
 // not returned. Until this server has run for the length of a lease no lease is found ended: the Stations could not renew while it was away.
-func (q *Queue) Claim(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station uuid.UUID, want int) ([]Claim, error) {
+func (q *Queue) Claim(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, by Claimer, want int) ([]Claim, error) {
 	if want <= 0 {
 		return []Claim{}, nil
 	}
 	want = min(want, q.limits.MaxClaim)
 	now := q.clock.Now()
 	rows, err := itemdb.New(tx).ClaimItems(ctx, itemdb.ClaimItemsParams{
-		OrgID: scope.Organization().ID(), StationID: station, Now: now, LeaseUntil: now.Add(q.limits.Lease), Want: clamp32(want),
+		OrgID: scope.Organization().ID(), StationID: by.Station, Start: orNil(by.Start), Now: now, LeaseUntil: now.Add(q.limits.Lease), Want: clamp32(want),
 		Expire: !now.Before(q.started.Add(q.limits.Lease)),
 	})
 	if err != nil {
@@ -467,10 +478,13 @@ func (q *Queue) ReleaseStation(ctx context.Context, tx tenancy.Tx, scope tenancy
 	return q.letGo(ctx, tx, scope, itemdb.ReleaseStationItemsParams{StationID: &station, ResultCode: &code})
 }
 
-// Dropped is what a Station says it no longer works on: one item it holds under a fence, or, with no item, everything it held.
+// Dropped is what a Station says it no longer works on: one item it holds under a fence, or, with no item, everything that runs of its program
+// before Start claimed, and what Start claimed when that run is over. With neither it is everything the Station held.
 type Dropped struct {
-	Item  uuid.UUID
-	Fence int64
+	Item        uuid.UUID
+	Fence       int64
+	Start       uuid.UUID
+	IsStartOver bool
 }
 
 // Drop is a Station's word that it no longer works on what it held, because it started again or had to end the work: what its module had begun

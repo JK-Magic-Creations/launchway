@@ -237,9 +237,13 @@ func joinFailed(stderr io.Writer, err error) int {
 
 // stationClient is the client of a Station with its identity and key.
 func stationClient(id state.Identity, key ed25519.PrivateKey, ca []byte, clk clock.Clock) (*client.Client, error) {
+	start, err := uuid.NewV7()
+	if err != nil {
+		return nil, fmt.Errorf("name this run of the program: %w", err)
+	}
 	return client.New(client.Config{
 		Server: id.Server, Organization: id.Organization, CA: ca, Clock: clk,
-		Key: key, OrganizationID: id.OrganizationID, Station: id.Station, KeyVersion: id.KeyVersion,
+		Key: key, OrganizationID: id.OrganizationID, Station: id.Station, KeyVersion: id.KeyVersion, Start: start,
 	})
 }
 

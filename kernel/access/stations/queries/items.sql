@@ -33,6 +33,7 @@ UPDATE kernel.station_items i SET
     due_at = CASE WHEN c.lost THEN i.due_at ELSE @lease_until::timestamptz END,
     attempts = CASE WHEN c.lost THEN i.attempts ELSE i.attempts + 1 END,
     renewed_at = CASE WHEN c.lost THEN i.renewed_at ELSE @now::timestamptz END,
+    claimed_start = CASE WHEN c.lost THEN i.claimed_start ELSE sqlc.narg('start')::uuid END,
     outcome = CASE WHEN c.lost THEN 'lost' END,
     finished_at = CASE WHEN c.lost THEN @now::timestamptz END
 FROM c
@@ -90,6 +91,8 @@ UPDATE kernel.station_items SET
     due_at = CASE WHEN begun_at IS NOT NULL AND NOT @is_over::boolean THEN due_at ELSE @now::timestamptz END
 WHERE org_id = @org_id AND state = 'leased' AND station_id = @station_id AND (begun_at IS NOT NULL OR due_at > @now::timestamptz)
     AND (sqlc.narg('item')::uuid IS NULL OR id = sqlc.narg('item')::uuid AND fence = @fence)
+    AND (sqlc.narg('start')::uuid IS NULL OR claimed_start IS NULL OR claimed_start < sqlc.narg('start')::uuid
+        OR (@is_start_over::boolean AND claimed_start = sqlc.narg('start')::uuid))
 RETURNING state;
 
 -- name: GetItem :one

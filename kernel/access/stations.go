@@ -566,7 +566,10 @@ func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api
 	if !found {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
-	if _, valid := s.verifiedStation(token, row, r); !valid {
+	switch _, verr := s.verifiedStation(token, row, r); {
+	case errors.Is(verr, stationkey.ErrSkew):
+		return api.Principal{}, api.ErrClockSkew
+	case verr != nil:
 		return api.Principal{}, api.ErrUnauthenticated
 	}
 	return api.Principal{ID: station, Kind: entry.ActorStation, Via: entry.ViaStation, TokenRef: stationKeyRef(station, row.KeyVersion), Organization: org.String()}, nil
@@ -578,13 +581,20 @@ func (s *Service) assertionLimits() stationkey.Limits {
 
 // verifiedStation checks an assertion against the Station's row and the request it came with: the signature under the Station's
 // current key, the request's method, path, canonical query and Idempotency-Key, the times, the key version, and that it is not
-// revoked. It does not read the body (CheckStationBody does) and takes nothing from any replay memory.
-func (s *Service) verifiedStation(token string, row stationdb.GetStationRow, r *http.Request) (stationkey.Claims, bool) {
+// revoked. It does not read the body (CheckStationBody does) and takes nothing from any replay memory. The error is
+// stationkey.ErrSkew only when the times are all that is wrong.
+func (s *Service) verifiedStation(token string, row stationdb.GetStationRow, r *http.Request) (stationkey.Claims, error) {
 	audience, queryOK := StationAudience(r)
 	idem, idemOK := stationIdempotencyKey(r)
 	c, err := stationkey.Verify(token, ed25519.PublicKey(row.PublicKey), audience, s.clock.Now(), s.assertionLimits())
-	return c, err == nil && queryOK && idemOK && c.BindsKey(idem) && row.RevokedAt == nil && c.KeyVersion == row.KeyVersion
+	if !queryOK || !idemOK || !c.BindsKey(idem) || row.RevokedAt != nil || c.KeyVersion != row.KeyVersion {
+		return c, errNotTheStation
+	}
+	return c, err
 }
+
+// errNotTheStation means that a request is not one the Station of the row may make: whatever is wrong but the times.
+var errNotTheStation = errors.New("access: the assertion is not of this Station, or not for this request")
 
 // errAdmissionExpired rolls back an admission that came after the end of the assertion's acceptance.
 var errAdmissionExpired = errors.New("access: the assertion's acceptance ended before it was admitted")
