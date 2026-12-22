@@ -94,10 +94,11 @@ sql "delete from git.repositories where name in ('brandnew', 'forgotten')" app >
 check "told there is no Git while the database lists repositories, the set is incomplete" code 4 backup
 check "a complete set with Git follows" with_git
 
-gitset=$(newest)
-sh_in "cp \$(ls /backup/git/bundles/*.enc | head -n 1) /work/enc.good; printf x | dd of=\$(ls /backup/git/bundles/*.enc | head -n 1) bs=1 seek=40 conv=notrunc 2> /dev/null"
+# One byte of the bundle the newest set names. The bytes are encrypted, so the byte written may be the one that is there: then another is.
+named=/backup/git/$(sh_in "head -n 1 $(newest)/git.index | cut -f1")
+check "a byte of a bundle of the copy is changed" sh_in "cp $named /work/enc.good; for c in x y; do printf \$c | dd of=$named bs=1 seek=40 conv=notrunc; cmp -s $named /work/enc.good || exit 0; done; exit 1"
 refuse_for "the drill refuses a bundle of the copy that changed" "missing from the copy or is not the one recorded" sh_in "sh /opt/backup/restore-drill.sh"
-sh_in "cp /work/enc.good \$(ls /backup/git/bundles/*.enc | head -n 1)"
+sh_in "cp /work/enc.good $named"
 check "the drill passes again with the bundle put back" sh_in 'sh /opt/backup/restore-drill.sh'
 fake
 sh_in "awk -F '\\t' -v OFS='\\t' '\$1 == \"ref\" && \$5 == \"refs/heads/side\" { \$4 = \"0123456789012345678901234567890123456789\" } { print }' /work/gitb/manifest.tsv > /work/m && cp /work/m /work/gitb/manifest.tsv"
