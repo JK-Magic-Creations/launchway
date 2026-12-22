@@ -77,8 +77,11 @@ type Settings struct {
 	// is told nothing. A kind with KeepsEveryGap is never reopened whatever this says. A negative gap, or one past an hour, is
 	// refused (ErrNotReady).
 	ReopenGap *time.Duration
-	// MaxScopeRows is the most pieces of evidence one scope holds (ErrScopeFull past it).
-	MaxScopeRows int
+	// MaxScopeRows is the most pieces of evidence one scope holds, and MaxScopeBytes the most bytes of their text (ErrScopeFull
+	// past either). MaxScopes is the most scopes one Organization has (ErrTooManyScopes).
+	MaxScopeRows  int
+	MaxScopeBytes int64
+	MaxScopes     int
 	// MaxEdgeSpans is the most spans one edge (a kind and its two ends) may have; a write past it is refused (ErrTooManySpans).
 	MaxEdgeSpans int
 	// Page is the items of a page of a read that asks for none; MaxPage the most it may ask for.
@@ -101,7 +104,7 @@ func Gap(d time.Duration) *time.Duration { return &d }
 
 // Defaults are the settings a server has unless its configuration says otherwise.
 func Defaults() Settings {
-	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000, MaxScopeRows: 200000,
+	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000, MaxScopeRows: 200000, MaxScopeBytes: 100 << 20, MaxScopes: 100000,
 		Page: 100, MaxPage: 1000, WalkDepth: 8, MaxWalkDepth: 64, WalkRows: 2000, MaxWalkRows: 50000, WalkTime: 5 * time.Second, MaxWalkTime: time.Minute}
 }
 
@@ -110,7 +113,7 @@ func (s Settings) withDefaults() Settings {
 	d := Defaults()
 	for _, f := range []struct{ v, d *int }{
 		{&s.MaxBatch, &d.MaxBatch}, {&s.MaxKeyBytes, &d.MaxKeyBytes}, {&s.MaxPropsBytes, &d.MaxPropsBytes}, {&s.MaxStringBytes, &d.MaxStringBytes},
-		{&s.Page, &d.Page}, {&s.MaxScopeRows, &d.MaxScopeRows}, {&s.MaxPage, &d.MaxPage}, {&s.WalkDepth, &d.WalkDepth}, {&s.MaxWalkDepth, &d.MaxWalkDepth}, {&s.WalkRows, &d.WalkRows}, {&s.MaxWalkRows, &d.MaxWalkRows},
+		{&s.Page, &d.Page}, {&s.MaxScopeRows, &d.MaxScopeRows}, {&s.MaxScopes, &d.MaxScopes}, {&s.MaxPage, &d.MaxPage}, {&s.WalkDepth, &d.WalkDepth}, {&s.MaxWalkDepth, &d.MaxWalkDepth}, {&s.WalkRows, &d.WalkRows}, {&s.MaxWalkRows, &d.MaxWalkRows},
 	} {
 		if *f.v == 0 {
 			*f.v = *f.d
@@ -118,6 +121,9 @@ func (s Settings) withDefaults() Settings {
 	}
 	if s.MaxEndedByRemove == 0 {
 		s.MaxEndedByRemove = d.MaxEndedByRemove
+	}
+	if s.MaxScopeBytes == 0 {
+		s.MaxScopeBytes = d.MaxScopeBytes
 	}
 	if s.MaxEdgeSpans == 0 {
 		s.MaxEdgeSpans = d.MaxEdgeSpans
@@ -146,7 +152,9 @@ func (s Settings) validReads() bool {
 		s.WalkRows >= 1 && s.WalkRows <= s.MaxWalkRows && s.MaxWalkRows <= 1000000 && s.WalkTime > 0 && s.WalkTime <= s.MaxWalkTime && s.MaxWalkTime <= 10*time.Minute
 }
 
-func (s Settings) validEvidence() bool { return s.MaxScopeRows >= 1 && s.MaxScopeRows <= 1000000 }
+func (s Settings) validEvidence() bool {
+	return s.MaxScopeRows >= 1 && s.MaxScopeRows <= 1000000 && s.MaxScopeBytes >= 1 && s.MaxScopeBytes <= 1<<30 && s.MaxScopes >= 1 && s.MaxScopes <= 10000000
+}
 
 // validWrites says whether the limits of the writes are in range: the batches, the keys, the properties and the removals.
 func (s Settings) validWrites() bool {
@@ -530,9 +538,9 @@ func (g *Graph) holdToTheSpanLimit(ctx context.Context, q *recordsdb.Queries, or
 			return 0, err
 		}
 		if limit.evidenced {
-			n, err := q.ReopenEdgesAtTheCap(ctx, recordsdb.ReopenEdgesAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: most})
-			if err != nil {
-				return 0, err
+			n, rerr := q.ReopenEdgesAtTheCap(ctx, recordsdb.ReopenEdgesAtTheCapParams{OrgID: org, FromIds: gr.from, Kinds: gr.kinds, ToIds: gr.to, Most: most})
+			if rerr != nil {
+				return 0, rerr
 			}
 			if n > 0 {
 				held += n

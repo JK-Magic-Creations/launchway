@@ -52,6 +52,23 @@ func (q *Queries) AddSubjects(ctx context.Context, arg AddSubjectsParams) ([]Add
 	return items, nil
 }
 
+const countScopes = `-- name: CountScopes :one
+SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = $1 ORDER BY org_id, id LIMIT $2) AS counted
+`
+
+type CountScopesParams struct {
+	OrgID uuid.UUID
+	Bound int32
+}
+
+// How many scopes the Organization has, counted up to a bound: at most bound entries of the primary key, in its order.
+func (q *Queries) CountScopes(ctx context.Context, arg CountScopesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countScopes, arg.OrgID, arg.Bound)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteEvidence = `-- name: DeleteEvidence :execrows
 DELETE FROM kernel.graph_evidence WHERE org_id = $1 AND id = ANY ($2::uuid[])
 `
@@ -88,12 +105,12 @@ func (q *Queries) DropSubjects(ctx context.Context, arg DropSubjectsParams) (int
 }
 
 const insertEvidence = `-- name: InsertEvidence :execrows
-INSERT INTO kernel.graph_evidence (org_id, id, scope_id, rank, subject_id, file_id, file, kind_name, key, from_kind_name, from_key, to_kind_name, to_key, how, props)
-SELECT $1, w.id, $2, w.rank, w.subject_id, w.file_id, w.file, w.kind_name, w.key, w.from_kind_name, w.from_key, w.to_kind_name, w.to_key, w.how, w.props
+INSERT INTO kernel.graph_evidence (org_id, id, scope_id, rank, subject_id, file_id, file, kind_name, key, from_kind_name, from_key, to_kind_name, to_key, how, props, size)
+SELECT $1, w.id, $2, w.rank, w.subject_id, w.file_id, w.file, w.kind_name, w.key, w.from_kind_name, w.from_key, w.to_kind_name, w.to_key, w.how, w.props, w.size
 FROM (SELECT unnest($3::uuid[]) AS id, unnest($4::int2[]) AS rank, unnest($5::uuid[]) AS subject_id, unnest($6::uuid[]) AS file_id,
     unnest($7::text[]) AS file, unnest($8::text[]) AS kind_name, unnest($9::text[]) AS key, unnest($10::text[]) AS from_kind_name,
     unnest($11::text[]) AS from_key, unnest($12::text[]) AS to_kind_name, unnest($13::text[]) AS to_key, unnest($14::text[]) AS how,
-    unnest($15::jsonb[]) AS props) AS w
+    unnest($15::jsonb[]) AS props, unnest($16::int[]) AS size) AS w
 `
 
 type InsertEvidenceParams struct {
@@ -112,6 +129,7 @@ type InsertEvidenceParams struct {
 	ToKeys     []string
 	Hows       []string
 	Props      [][]byte
+	Sizes      []int32
 }
 
 func (q *Queries) InsertEvidence(ctx context.Context, arg InsertEvidenceParams) (int64, error) {
@@ -131,6 +149,7 @@ func (q *Queries) InsertEvidence(ctx context.Context, arg InsertEvidenceParams) 
 		arg.ToKeys,
 		arg.Hows,
 		arg.Props,
+		arg.Sizes,
 	)
 	if err != nil {
 		return 0, err
@@ -139,7 +158,7 @@ func (q *Queries) InsertEvidence(ctx context.Context, arg InsertEvidenceParams) 
 }
 
 const listEvidenceRange = `-- name: ListEvidenceRange :many
-SELECT id, rank, subject_id, file_id, file, kind_name, key, from_kind_name, from_key, to_kind_name, to_key, how, props::text AS props
+SELECT id, rank, subject_id, file_id, file, kind_name, key, from_kind_name, from_key, to_kind_name, to_key, how, props::text AS props, size
 FROM kernel.graph_evidence
 WHERE org_id = $1 AND scope_id = $2
     AND (rank, subject_id, file_id) > ($3::int2, $4::uuid, $5::uuid)
@@ -174,6 +193,7 @@ type ListEvidenceRangeRow struct {
 	ToKey        string
 	How          string
 	Props        string
+	Size         int32
 }
 
 // The evidence of a scope after a position and through another, in order, at most @most rows.
@@ -210,6 +230,7 @@ func (q *Queries) ListEvidenceRange(ctx context.Context, arg ListEvidenceRangePa
 			&i.ToKey,
 			&i.How,
 			&i.Props,
+			&i.Size,
 		); err != nil {
 			return nil, err
 		}
@@ -269,7 +290,7 @@ func (q *Queries) ListScopesOfSource(ctx context.Context, arg ListScopesOfSource
 }
 
 const lockScope = `-- name: LockScope :one
-SELECT run_number, run_commit, cursor_rank, cursor_subject, cursor_file_id, is_running, is_closed, row_count, done_number, done_commit, done_at, failed_commit, failure
+SELECT run_number, run_commit, cursor_rank, cursor_subject, cursor_file_id, is_running, is_closed, row_count, byte_count, done_number, done_commit, done_at, failed_commit, failure
 FROM kernel.graph_scopes WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
@@ -287,6 +308,7 @@ type LockScopeRow struct {
 	IsRunning     bool
 	IsClosed      bool
 	RowCount      int64
+	ByteCount     int64
 	DoneNumber    int64
 	DoneCommit    string
 	DoneAt        *time.Time
@@ -307,6 +329,7 @@ func (q *Queries) LockScope(ctx context.Context, arg LockScopeParams) (LockScope
 		&i.IsRunning,
 		&i.IsClosed,
 		&i.RowCount,
+		&i.ByteCount,
 		&i.DoneNumber,
 		&i.DoneCommit,
 		&i.DoneAt,
@@ -375,10 +398,10 @@ func (q *Queries) NodesStillSaidAbout(ctx context.Context, arg NodesStillSaidAbo
 	return items, nil
 }
 
-const openScope = `-- name: OpenScope :exec
+const openScope = `-- name: OpenScope :execrows
 
-INSERT INTO kernel.graph_scopes (org_id, id, writer, source, about_kind_name, about_key, about_id, run_number, run_commit, cursor_rank, cursor_subject, cursor_file_id, is_running, is_closed, row_count, done_number, done_commit, failed_commit, failure)
-VALUES ($1, $2, $3, $4, $5, $6, $7, 0, '', -1, '00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, false, false, 0, 0, '', '', '')
+INSERT INTO kernel.graph_scopes (org_id, id, writer, source, about_kind_name, about_key, about_id, run_number, run_commit, cursor_rank, cursor_subject, cursor_file_id, is_running, is_closed, row_count, byte_count, done_number, done_commit, failed_commit, failure)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 0, '', -1, '00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, false, false, 0, 0, 0, '', '', '')
 ON CONFLICT DO NOTHING
 `
 
@@ -395,8 +418,8 @@ type OpenScopeParams struct {
 // The statements of the evidence of the software graph (see 0080). Every one names the Organization, takes a batch as arrays where it
 // writes, and finds each row by a key.
 // Makes the row of a scope when it has none; a second writer of the same new scope waits for the first here.
-func (q *Queries) OpenScope(ctx context.Context, arg OpenScopeParams) error {
-	_, err := q.db.Exec(ctx, openScope,
+func (q *Queries) OpenScope(ctx context.Context, arg OpenScopeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, openScope,
 		arg.OrgID,
 		arg.ID,
 		arg.Writer,
@@ -405,7 +428,10 @@ func (q *Queries) OpenScope(ctx context.Context, arg OpenScopeParams) error {
 		arg.AboutKey,
 		arg.AboutID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const readScope = `-- name: ReadScope :one
@@ -450,9 +476,9 @@ func (q *Queries) ReadScope(ctx context.Context, arg ReadScopeParams) (ReadScope
 
 const saveScope = `-- name: SaveScope :exec
 UPDATE kernel.graph_scopes SET run_number = $1, run_commit = $2, cursor_rank = $3, cursor_subject = $4, cursor_file_id = $5,
-    is_running = $6, is_closed = $7, row_count = $8, done_number = $9, done_commit = $10,
-    done_at = CASE WHEN $11::bool THEN now() ELSE done_at END, failed_commit = $12, failure = $13, updated_at = now()
-WHERE org_id = $14 AND id = $15
+    is_running = $6, is_closed = $7, row_count = $8, byte_count = $9, done_number = $10, done_commit = $11,
+    done_at = CASE WHEN $12::bool THEN now() ELSE done_at END, failed_commit = $13, failure = $14, updated_at = now()
+WHERE org_id = $15 AND id = $16
 `
 
 type SaveScopeParams struct {
@@ -464,6 +490,7 @@ type SaveScopeParams struct {
 	IsRunning     bool
 	IsClosed      bool
 	RowCount      int64
+	ByteCount     int64
 	DoneNumber    int64
 	DoneCommit    string
 	IsDoneNow     bool
@@ -483,6 +510,7 @@ func (q *Queries) SaveScope(ctx context.Context, arg SaveScopeParams) error {
 		arg.IsRunning,
 		arg.IsClosed,
 		arg.RowCount,
+		arg.ByteCount,
 		arg.DoneNumber,
 		arg.DoneCommit,
 		arg.IsDoneNow,
@@ -531,8 +559,8 @@ func (q *Queries) ScopeSaysNodes(ctx context.Context, arg ScopeSaysNodesParams) 
 }
 
 const updateEvidence = `-- name: UpdateEvidence :execrows
-UPDATE kernel.graph_evidence AS e SET how = w.how, props = w.props
-FROM (SELECT unnest($2::uuid[]) AS id, unnest($3::text[]) AS how, unnest($4::jsonb[]) AS props) AS w
+UPDATE kernel.graph_evidence AS e SET how = w.how, props = w.props, size = w.size
+FROM (SELECT unnest($2::uuid[]) AS id, unnest($3::text[]) AS how, unnest($4::jsonb[]) AS props, unnest($5::int[]) AS size) AS w
 WHERE e.org_id = $1 AND e.id = ANY ($2::uuid[]) AND e.id = w.id AND (e.how <> w.how OR e.props <> w.props)
 `
 
@@ -541,6 +569,7 @@ type UpdateEvidenceParams struct {
 	Ids   []uuid.UUID
 	Hows  []string
 	Props [][]byte
+	Sizes []int32
 }
 
 // Changes the rows that differ, and writes no other.
@@ -550,6 +579,7 @@ func (q *Queries) UpdateEvidence(ctx context.Context, arg UpdateEvidenceParams) 
 		arg.Ids,
 		arg.Hows,
 		arg.Props,
+		arg.Sizes,
 	)
 	if err != nil {
 		return 0, err

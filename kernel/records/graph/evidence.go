@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -25,8 +26,11 @@ const (
 	ErrOutOfOrder Err = "graph: evidence out of order"
 	// ErrScopeClosed means evidence of a scope that was dropped and not reopened.
 	ErrScopeClosed Err = "graph: the scope is closed"
-	// ErrScopeFull means a scope would hold more evidence than the setting MaxScopeRows allows.
+	// ErrScopeFull means a scope would hold more evidence than the setting MaxScopeRows allows, or more bytes of text than
+	// MaxScopeBytes.
 	ErrScopeFull Err = "graph: too much evidence in one scope"
+	// ErrTooManyScopes means an Organization has the most scopes it may (MaxScopes), dropped ones included.
+	ErrTooManyScopes Err = "graph: too many scopes"
 )
 
 // Limits of the names a scope and its evidence carry.
@@ -104,6 +108,21 @@ type evidenceRow struct {
 	fromKind, fromKey, toKind, toKey string
 	how                              string
 	props                            []byte
+	size                             int32
+}
+
+// sized is the row with the bytes of its text counted, which is what a scope's limit of bytes counts.
+func (r evidenceRow) sized() evidenceRow {
+	n := len(r.file) + len(r.kind) + len(r.key) + len(r.fromKind) + len(r.fromKey) + len(r.toKind) + len(r.toKey) + len(r.how) + len(r.props)
+	r.size = int32(min(n, math.MaxInt32)) // every text of a row is bounded far below
+	return r
+}
+
+func bytesOf(rows []evidenceRow) (n int64) {
+	for _, r := range rows {
+		n += int64(r.size)
+	}
+	return n
 }
 
 // position is the place of a row in a scope: nodes before edges, then by the ids of the thing and of the file.
@@ -257,24 +276,58 @@ func (w evidence) rows(scope uuid.UUID, items []Evidence, after position) ([]evi
 			return nil, fmt.Errorf("%w: items go up, each once, from where the page starts (SortEvidence)", ErrOutOfOrder)
 		}
 		last, r.id = r.pos(), evidenceID(scope, r)
-		out = append(out, r)
+		out = append(out, r.sized())
 	}
 	return out, nil
 }
 
-// lockScope makes the row of a scope when it has none and locks it.
+// lockScope makes the row of a scope when it has none, within the most scopes an Organization has, and locks it.
 func (w evidence) lockScope(ctx context.Context, s EvidenceScope) (uuid.UUID, recordsdb.LockScopeRow, error) {
 	id := scopeID(w.org, w.writer, s)
-	if err := w.q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: w.org, ID: id, Writer: w.writer, Source: s.Source, AboutKindName: s.About.Kind, AboutKey: s.About.Key, AboutID: NodeID(w.org, s.About.Kind, s.About.Key)}); err != nil {
+	made, err := w.q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: w.org, ID: id, Writer: w.writer, Source: s.Source, AboutKindName: s.About.Kind, AboutKey: s.About.Key, AboutID: NodeID(w.org, s.About.Kind, s.About.Key)})
+	if err == nil && made > 0 {
+		err = w.withinTheMostScopes(ctx)
+	}
+	if err != nil {
 		return id, recordsdb.LockScopeRow{}, err
 	}
 	row, err := w.q.LockScope(ctx, recordsdb.LockScopeParams{OrgID: w.org, ID: id})
 	return id, row, err
 }
 
+// withinTheMostScopes refuses a new scope past the most an Organization has; the error undoes it with its transaction. Writers
+// that make scopes at once may each count before the other's is there, so the limit can be passed by as many as they are.
+func (w evidence) withinTheMostScopes(ctx context.Context) error {
+	bound, err := int32Of(w.g.set.MaxScopes + 1)
+	if err != nil {
+		return err
+	}
+	n, err := w.q.CountScopes(ctx, recordsdb.CountScopesParams{OrgID: w.org, Bound: bound})
+	if err == nil && n > int64(w.g.set.MaxScopes) {
+		err = fmt.Errorf("%w: this Organization has the most it may, %d, counting those that were dropped", ErrTooManyScopes, w.g.set.MaxScopes)
+	}
+	return err
+}
+
+// within refuses a scope that holds more rows or bytes of text than it may: twice the most while a run goes on, since it holds
+// what the run has said beside what it has not yet replaced, and the most once the run is finished.
+func (g *Graph) within(rows, size int64, finished bool) error {
+	times := int64(2)
+	if finished {
+		times = 1
+	}
+	switch {
+	case rows > times*int64(g.set.MaxScopeRows):
+		return fmt.Errorf("%w: more than %d pieces of evidence", ErrScopeFull, g.set.MaxScopeRows)
+	case size > times*g.set.MaxScopeBytes:
+		return fmt.Errorf("%w: more than %d bytes of text in its evidence", ErrScopeFull, g.set.MaxScopeBytes)
+	}
+	return nil
+}
+
 func (w evidence) save(ctx context.Context, id uuid.UUID, r recordsdb.LockScopeRow, finished bool) error {
 	return w.q.SaveScope(ctx, recordsdb.SaveScopeParams{OrgID: w.org, ID: id, RunNumber: r.RunNumber, RunCommit: r.RunCommit, CursorRank: r.CursorRank, CursorSubject: r.CursorSubject,
-		CursorFileID: r.CursorFileID, IsRunning: r.IsRunning, IsClosed: r.IsClosed, RowCount: r.RowCount, DoneNumber: r.DoneNumber, DoneCommit: r.DoneCommit, IsDoneNow: finished,
+		CursorFileID: r.CursorFileID, IsRunning: r.IsRunning, IsClosed: r.IsClosed, RowCount: r.RowCount, ByteCount: r.ByteCount, DoneNumber: r.DoneNumber, DoneCommit: r.DoneCommit, IsDoneNow: finished,
 		FailedCommit: r.FailedCommit, Failure: r.Failure})
 }
 
@@ -313,7 +366,7 @@ func (w evidence) held(ctx context.Context, id uuid.UUID, after, through positio
 	}
 	for _, g := range got {
 		out = append(out, evidenceRow{id: g.ID, rank: g.Rank, subject: g.SubjectID, fileID: g.FileID, file: g.File, kind: g.KindName, key: g.Key,
-			fromKind: g.FromKindName, fromKey: g.FromKey, toKind: g.ToKindName, toKey: g.ToKey, how: g.How, props: []byte(g.Props)})
+			fromKind: g.FromKindName, fromKey: g.FromKey, toKind: g.ToKindName, toKey: g.ToKey, how: g.How, props: []byte(g.Props), size: g.Size})
 	}
 	return out, more, nil
 }
@@ -404,7 +457,7 @@ func (w evidence) change(ctx context.Context, rows []evidenceRow) error {
 	}
 	a := recordsdb.UpdateEvidenceParams{OrgID: w.org}
 	for _, r := range rows {
-		a.Ids, a.Hows, a.Props = append(a.Ids, r.id), append(a.Hows, r.how), append(a.Props, r.props)
+		a.Ids, a.Hows, a.Props, a.Sizes = append(a.Ids, r.id), append(a.Hows, r.how), append(a.Props, r.props), append(a.Sizes, r.size)
 	}
 	_, err := w.q.UpdateEvidence(ctx, a)
 	return err
@@ -419,7 +472,7 @@ func (w evidence) add(ctx context.Context, scope uuid.UUID, rows []evidenceRow) 
 		a.Ids, a.Ranks, a.SubjectIds = append(a.Ids, r.id), append(a.Ranks, r.rank), append(a.SubjectIds, r.subject)
 		a.FileIds, a.Files, a.Kinds, a.Keys = append(a.FileIds, r.fileID), append(a.Files, r.file), append(a.Kinds, r.kind), append(a.Keys, r.key)
 		a.FromKinds, a.FromKeys, a.ToKinds, a.ToKeys = append(a.FromKinds, r.fromKind), append(a.FromKeys, r.fromKey), append(a.ToKinds, r.toKind), append(a.ToKeys, r.toKey)
-		a.Hows, a.Props = append(a.Hows, r.how), append(a.Props, r.props)
+		a.Hows, a.Props, a.Sizes = append(a.Hows, r.how), append(a.Props, r.props), append(a.Sizes, r.size)
 	}
 	_, err := w.q.InsertEvidence(ctx, a)
 	return err
@@ -576,10 +629,10 @@ func (u *Units) SayIn(ctx context.Context, unit *work.Unit, p EvidencePage) (Evi
 	if err != nil {
 		return EvidenceResult{}, err
 	}
-	// While a run goes on, the scope holds what it has said so far beside what it has not yet replaced: twice the most bounds that,
-	// whatever a source says its total is.
-	if row.RowCount += grew; row.RowCount > 2*int64(w.g.set.MaxScopeRows) {
-		return EvidenceResult{}, fmt.Errorf("%w: more than %d", ErrScopeFull, w.g.set.MaxScopeRows) // the error undoes the page
+	row.RowCount, row.ByteCount = row.RowCount+grew.rows, row.ByteCount+grew.bytes
+	// Whatever a source says its total is; the error undoes the page.
+	if err = w.g.within(row.RowCount, row.ByteCount, out.Done); err != nil {
+		return EvidenceResult{}, err
 	}
 	if comparePositions(through, position{row.CursorRank, row.CursorSubject, row.CursorFileID}) > 0 { // a page said again does not take the run back
 		row.CursorRank, row.CursorSubject, row.CursorFileID = through.rank, through.subject, through.file
@@ -608,10 +661,13 @@ func (g *Graph) page(p EvidencePage) error {
 	return nil
 }
 
+// growth is by how much a page made a scope grow.
+type growth struct{ rows, bytes int64 }
+
 // replace puts the rows said in the place of what the scope holds after a position, through the last of them (to the end of the
 // scope, when last): as far as MaxBatch held rows reach. It answers what the page did, how far it came and by how many rows the
 // scope grew.
-func (w evidence) replace(ctx context.Context, u *work.Unit, id uuid.UUID, after position, said []evidenceRow, last bool) (out EvidenceResult, through position, grew int64, err error) {
+func (w evidence) replace(ctx context.Context, u *work.Unit, id uuid.UUID, after position, said []evidenceRow, last bool) (out EvidenceResult, through position, grew growth, err error) {
 	through = after
 	switch {
 	case last:
@@ -621,7 +677,7 @@ func (w evidence) replace(ctx context.Context, u *work.Unit, id uuid.UUID, after
 	}
 	held, more, err := w.held(ctx, id, after, through)
 	if err != nil {
-		return out, through, 0, err
+		return out, through, grew, err
 	}
 	if more {
 		through = held[len(held)-1].pos()
@@ -637,9 +693,10 @@ func (w evidence) replace(ctx context.Context, u *work.Unit, id uuid.UUID, after
 		out.Next = through.cursor()
 	}
 	if out.Graph, err = w.apply(ctx, u, id, added, kept, gone); err != nil {
-		return out, through, 0, err
+		return out, through, grew, err
 	}
-	return out, through, int64(len(added)) - int64(len(gone)), w.ends(ctx, id, said) // an error undoes the page with its transaction
+	grew = growth{rows: int64(len(added)) - int64(len(gone)), bytes: bytesOf(said) - bytesOf(held)}
+	return out, through, grew, w.ends(ctx, id, said) // an error undoes the page with its transaction
 }
 
 // FailIn records that a run could not be said, and why: what the scope holds is left as it is. A scope is refused for its size, and
@@ -697,7 +754,7 @@ func (u *Units) DropIn(ctx context.Context, unit *work.Unit, s EvidenceScope) (c
 	if changed, err = w.apply(ctx, unit, id, nil, nil, held); err != nil {
 		return Result{}, false, err
 	}
-	row.IsClosed, row.IsRunning, row.RowCount = true, false, row.RowCount-int64(len(held))
+	row.IsClosed, row.IsRunning, row.RowCount, row.ByteCount = true, false, row.RowCount-int64(len(held)), row.ByteCount-bytesOf(held)
 	row.CursorRank, row.CursorSubject, row.CursorFileID = scopeStart().rank, uuid.Nil, uuid.Nil
 	if !more {
 		row.DoneCommit, row.DoneNumber = "", 0

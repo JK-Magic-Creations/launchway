@@ -174,6 +174,17 @@ Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in 
 | One call to the key service | 10 s | `service.go`, `DefaultProviderTimeout` | `main` |
 | Length of a declaration value in a migration comment | 300 bytes | `tools/migcheck/class.go` | `main` |
 
+### Software graph
+
+A scope is what one source says about one thing (the manifests of one repository). A run that would pass a limit of its scope is refused and leaves the scope as far as it had come; a new scope past the most an Organization may have is refused. While a run goes on, a scope may hold twice its limit: what the run has said beside what it has not yet replaced.
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Pieces of evidence in one scope | 200,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopeRows` | `graph2` |
+| Bytes of text in the evidence of one scope | 100 MiB | `kernel/records/graph/graph.go`, `Settings.MaxScopeBytes` | `graph2` |
+| Scopes of one Organization, dropped ones included | 100,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopes` | `graph2` |
+| Spans one edge keeps | 1,000 | `kernel/records/graph/graph.go`, `Settings.MaxEdgeSpans` | `main` |
+
 ### Projects
 
 Each is a server flag as well; see [Projects reference](projects.md#limits).

@@ -109,25 +109,26 @@ const (
 
 // The refusals of the graph, for a module that tells them apart (errors.Is).
 const (
-	GraphErrUndeclared   GraphErr = graph.ErrUndeclared
-	GraphErrNotYourKind  GraphErr = graph.ErrNotYourKind
-	GraphErrBadWrite     GraphErr = graph.ErrBadWrite
-	GraphErrReserved     GraphErr = graph.ErrReserved
-	GraphErrTooLarge     GraphErr = graph.ErrTooLarge
-	GraphErrNoNode       GraphErr = graph.ErrNoNode
-	GraphErrStillHeld    GraphErr = graph.ErrStillHeld
-	GraphErrTooManyEdges GraphErr = graph.ErrTooManyEdges
-	GraphErrTooManySpans GraphErr = graph.ErrTooManySpans
-	GraphErrReadOnly     GraphErr = graph.ErrReadOnly
-	GraphErrNotReady     GraphErr = graph.ErrNotReady
-	GraphErrNotReadable  GraphErr = graph.ErrNotReadable
-	GraphErrNotFound     GraphErr = graph.ErrNotFound
-	GraphErrBadCursor    GraphErr = graph.ErrBadCursor
-	GraphErrEvidenced    GraphErr = graph.ErrEvidenced
-	GraphErrStaleRun     GraphErr = graph.ErrStaleRun
-	GraphErrOutOfOrder   GraphErr = graph.ErrOutOfOrder
-	GraphErrScopeClosed  GraphErr = graph.ErrScopeClosed
-	GraphErrScopeFull    GraphErr = graph.ErrScopeFull
+	GraphErrUndeclared    GraphErr = graph.ErrUndeclared
+	GraphErrNotYourKind   GraphErr = graph.ErrNotYourKind
+	GraphErrBadWrite      GraphErr = graph.ErrBadWrite
+	GraphErrReserved      GraphErr = graph.ErrReserved
+	GraphErrTooLarge      GraphErr = graph.ErrTooLarge
+	GraphErrNoNode        GraphErr = graph.ErrNoNode
+	GraphErrStillHeld     GraphErr = graph.ErrStillHeld
+	GraphErrTooManyEdges  GraphErr = graph.ErrTooManyEdges
+	GraphErrTooManySpans  GraphErr = graph.ErrTooManySpans
+	GraphErrReadOnly      GraphErr = graph.ErrReadOnly
+	GraphErrNotReady      GraphErr = graph.ErrNotReady
+	GraphErrNotReadable   GraphErr = graph.ErrNotReadable
+	GraphErrNotFound      GraphErr = graph.ErrNotFound
+	GraphErrBadCursor     GraphErr = graph.ErrBadCursor
+	GraphErrEvidenced     GraphErr = graph.ErrEvidenced
+	GraphErrStaleRun      GraphErr = graph.ErrStaleRun
+	GraphErrOutOfOrder    GraphErr = graph.ErrOutOfOrder
+	GraphErrScopeClosed   GraphErr = graph.ErrScopeClosed
+	GraphErrScopeFull     GraphErr = graph.ErrScopeFull
+	GraphErrTooManyScopes GraphErr = graph.ErrTooManyScopes
 )
 
 // Graph is the module's door to the software graph: in its unit of work it upserts and retires nodes and edges of the kinds it

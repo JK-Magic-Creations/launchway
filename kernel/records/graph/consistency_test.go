@@ -235,3 +235,28 @@ func TestAFailureOfAnotherCommitOfTheSameRunIsStale(t *testing.T) {
 		t.Errorf("another commit of run 1: %v", err)
 	}
 }
+
+// A scope holds at most so many bytes of text, and an Organization at most so many scopes, dropped ones included.
+func TestAScopeAndAnOrganizationAreHeldToTheirLimits(t *testing.T) {
+	w := newWorld(t, graph.Settings{MaxScopeBytes: 2000, MaxScopes: 2})
+	w.repos("one", "two", "three")
+	long := strings.Repeat("f", 500)
+	_, err := w.say(w.a, manifests("one"), 1, 100, uses("one", long, names("p", 4)...))
+	if !errors.Is(err, graph.ErrScopeFull) {
+		t.Errorf("a run of more bytes than a scope holds: %v", err)
+	}
+	w.wantHolding(0, 0)
+	w.mustSay("one", 2, 100, uses("one", long, "a"))
+	w.mustSay("one", 3, 100, uses("one", long, "b")) // what is replaced no longer counts
+	w.mustSay("two", 1, 100, uses("two", "go.mod", "a"))
+	if _, err = w.say(w.a, manifests("three"), 1, 100, uses("three", "go.mod", "a")); !errors.Is(err, graph.ErrTooManyScopes) {
+		t.Errorf("a third scope: %v", err)
+	}
+	if err = w.drop(w.a, manifests("two")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.say(w.a, manifests("three"), 1, 100, uses("three", "go.mod", "a")); !errors.Is(err, graph.ErrTooManyScopes) {
+		t.Errorf("a third scope after a drop: %v", err)
+	}
+	w.mustSay("one", 4, 100, uses("one", long, "a")) // a scope that is there is said as before
+}

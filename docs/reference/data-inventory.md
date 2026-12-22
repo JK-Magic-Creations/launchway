@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-133 tables and 1306 columns.
+133 tables and 1308 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 9 |
-| operational | 1259 |
+| operational | 1261 |
 | public | 6 |
 
 ## Tables
@@ -757,6 +757,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_evidence` | `to_key` | operational | clear | - | - | the stable external name of a thing of the platform |
 | `kernel.graph_evidence` | `how` | operational | clear | - | - | - |
 | `kernel.graph_evidence` | `props` | operational | clear | - | - | only the typed properties the kind declares, bounded |
+| `kernel.graph_evidence` | `size` | operational | clear | - | - | the bytes of text of the row, counted against the limit of its scope |
 | `kernel.graph_nodes` | `org_id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `node_id` | operational | clear | - | - | derived from the Organization, the kind and the key |
@@ -785,6 +786,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_scopes` | `is_running` | operational | clear | - | - | - |
 | `kernel.graph_scopes` | `is_closed` | operational | clear | - | - | - |
 | `kernel.graph_scopes` | `row_count` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `byte_count` | operational | clear | - | - | the bytes of text of the evidence the scope holds |
 | `kernel.graph_scopes` | `done_number` | operational | clear | - | - | - |
 | `kernel.graph_scopes` | `done_commit` | operational | clear | - | - | - |
 | `kernel.graph_scopes` | `done_at` | operational | clear | - | - | - |

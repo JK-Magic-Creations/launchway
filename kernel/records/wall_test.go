@@ -201,10 +201,10 @@ func seedScope(org uuid.UUID) uuid.UUID { return uuid.NewSHA1(org, []byte("scope
 
 func seedEvidence(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, tag string) error {
 	id := seedScope(org)
-	if err := q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: org, ID: id, Writer: wallWriter, Source: "wall.source", AboutKindName: "wall.node", AboutKey: "a-" + tag, AboutID: seedNode(org, 0)}); err != nil {
+	if _, err := q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: org, ID: id, Writer: wallWriter, Source: "wall.source", AboutKindName: "wall.node", AboutKey: "a-" + tag, AboutID: seedNode(org, 0)}); err != nil {
 		return err
 	}
-	if _, err := q.InsertEvidence(ctx, recordsdb.InsertEvidenceParams{OrgID: org, ScopeID: id, Ids: []uuid.UUID{seedEvidenceID(org)}, Ranks: []int16{0},
+	if _, err := q.InsertEvidence(ctx, recordsdb.InsertEvidenceParams{Sizes: []int32{1}, OrgID: org, ScopeID: id, Ids: []uuid.UUID{seedEvidenceID(org)}, Ranks: []int16{0},
 		SubjectIds: []uuid.UUID{seedNode(org, 0)}, FileIds: []uuid.UUID{uuid.Nil}, Files: []string{"f-" + tag}, Kinds: []string{"wall.node"}, Keys: []string{"a-" + tag},
 		FromKinds: []string{""}, FromKeys: []string{""}, ToKinds: []string{""}, ToKeys: []string{""}, Hows: []string{"observed"},
 		Props: [][]byte{[]byte(`{"tag":"` + tag + `"}`)}}); err != nil {
@@ -225,6 +225,8 @@ func tuneEvidence(params any) {
 
 func tuneScopes(params any) {
 	switch p := params.(type) {
+	case *recordsdb.CountScopesParams:
+		p.Bound = 100
 	case *recordsdb.OpenScopeParams:
 		p.ID, p.Writer, p.Source, p.AboutKindName, p.AboutKey = seedScope(p.OrgID), wallWriter, "wall.source", "wall.node", "probe"
 		p.AboutID = seedNode(p.OrgID, 0)
@@ -245,11 +247,14 @@ func tuneEvidenceRows(params any) {
 	case *recordsdb.ListEvidenceRangeParams:
 		p.ScopeID, p.AfterRank, p.ThroughRank, p.Most = seedScope(p.OrgID), -1, 2, 100
 	case *recordsdb.InsertEvidenceParams:
+		p.Sizes = []int32{1}
 		p.ScopeID, p.Ids, p.Ranks, p.SubjectIds = seedScope(p.OrgID), []uuid.UUID{uuid.New()}, []int16{0}, []uuid.UUID{seedNode(p.OrgID, 1)}
 		p.FileIds, p.Files, p.Kinds, p.Keys = []uuid.UUID{uuid.Nil}, []string{"probe"}, []string{"wall.node"}, []string{"probe"}
 		p.FromKinds, p.FromKeys, p.ToKinds, p.ToKeys, p.Hows, p.Props = []string{""}, []string{""}, []string{""}, []string{""}, []string{"observed"}, [][]byte{other}
 	case *recordsdb.UpdateEvidenceParams:
+		p.Sizes = []int32{1}
 		p.Ids, p.Hows, p.Props = []uuid.UUID{seedEvidenceID(p.OrgID)}, []string{"declared"}, [][]byte{other}
+		p.Sizes = []int32{1}
 	case *recordsdb.DeleteEvidenceParams:
 		p.Ids = []uuid.UUID{seedEvidenceID(p.OrgID)}
 	case *recordsdb.LockSubjectsParams:

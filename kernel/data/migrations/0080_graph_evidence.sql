@@ -24,6 +24,7 @@ CREATE TABLE kernel.graph_scopes (
     is_running bool NOT NULL,
     is_closed bool NOT NULL,
     row_count bigint NOT NULL,
+    byte_count bigint NOT NULL,
     done_number bigint NOT NULL,
     done_commit text NOT NULL,
     done_at timestamptz,
@@ -61,6 +62,7 @@ CREATE TABLE kernel.graph_evidence (
     to_key text NOT NULL,
     how text NOT NULL,
     props jsonb NOT NULL DEFAULT '{}',
+    size int NOT NULL,
     -- The id is derived from the scope, the thing said and the file, so a row has one primary key however it is found.
     CONSTRAINT graph_evidence_pkey PRIMARY KEY (org_id, id),
     -- The order in which a run goes through a scope: nodes before edges, then by the ids of the thing and of the file.
@@ -86,6 +88,7 @@ CREATE TABLE kernel.graph_subjects (
 SELECT kernel.wall('kernel.graph_subjects');
 
 COMMENT ON TABLE kernel.graph_scopes IS 'class=operational; about=what each source of the software graph says about one thing: the run it is at and the last it finished';
+COMMENT ON COLUMN kernel.graph_scopes.byte_count IS 'class=operational; note=the bytes of text of the evidence the scope holds';
 COMMENT ON COLUMN kernel.graph_scopes.org_id IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_scopes.id IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_scopes.writer IS 'class=operational';
@@ -109,6 +112,7 @@ COMMENT ON COLUMN kernel.graph_scopes.failure IS 'class=operational; note=why th
 COMMENT ON COLUMN kernel.graph_scopes.updated_at IS 'class=operational';
 
 COMMENT ON TABLE kernel.graph_evidence IS 'class=operational; about=what says that a node or an edge of the software graph is: which scope, at which file';
+COMMENT ON COLUMN kernel.graph_evidence.size IS 'class=operational; note=the bytes of text of the row, counted against the limit of its scope';
 COMMENT ON COLUMN kernel.graph_evidence.org_id IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_evidence.id IS 'class=operational';
 COMMENT ON COLUMN kernel.graph_evidence.scope_id IS 'class=operational';

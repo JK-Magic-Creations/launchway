@@ -119,6 +119,8 @@ The plans are held twice. `TestEveryReadAndWriteOfTheGraphWalksOnlyItsIndexes` r
 | `WalkDepth`, `WalkRows`, `WalkTime`: a walk's budget | 8, 2000, 5 s | `MaxWalkDepth` 64, `MaxWalkRows` 50000, `MaxWalkTime` 1 min |
 | `ReopenGap`: an edge that comes back within this gap of ending reopens its last span. Off by default (every gap is a span), because a reopened span says the edge held through the gap; a kind with `EdgeKind.KeepsEveryGap` (`projects.holds`) is never reopened; a negative gap is refused | 0 | 1 h |
 | `MaxScopeRows`: the most pieces of evidence of one scope | 200000 | 1000000 |
+| `MaxScopeBytes`: the most bytes of text in the evidence of one scope | 100 MiB | 1 GiB |
+| `MaxScopes`: the most scopes of one Organization, dropped ones included | 100000 | 10000000 |
 | `MaxEdgeSpans`: the most spans one edge keeps | 1000 | 1000000 |
 
 ## Decisions

@@ -2,6 +2,7 @@ package graph_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -97,8 +98,9 @@ func (w *world) evidenceCases() []planCase {
 		{"a scope locked", "lockScope", []string{uid(org), uid(scope)}, []string{scopesKey}, 1},
 		{"a scope", "readScope", []string{uid(org), uid(scope)}, []string{scopesKey}, 1},
 		{"the scopes of a source", "listScopesOfSource", []string{uid(org), "'notes'", "'notes.manifests'", uid(uuid.Nil), "100"}, []string{scopesBy}, 100},
+		{"the scopes of an Organization counted", "countScopes", []string{uid(org), "101"}, []string{"graph_scopes_pkey"}, 101},
 		{"a range of a scope", "listEvidenceRange", []string{uid(org), uid(scope), "-1", uid(uuid.Nil), uid(uuid.Nil), "2", uid(uuid.Nil), uid(uuid.Nil), "101"}, []string{evidenceBy}, 101},
-		{"evidence changed", "updateEvidence", []string{uid(org), uids(rows...), texts(hows...), array(props, "jsonb")}, []string{evidenceKey}, most},
+		{"evidence changed", "updateEvidence", []string{uid(org), uids(rows...), texts(hows...), array(props, "jsonb"), array(slices.Repeat([]string{"1"}, len(rows)), "int")}, []string{evidenceKey}, most},
 		{"evidence taken away", "deleteEvidence", []string{uid(org), uids(rows...)}, []string{evidenceKey}, most},
 		{"the counts locked", "lockSubjects", []string{uid(org), uids(subjects...)}, []string{subjectsKey}, most},
 		{"the counts changed", "addSubjects", []string{uid(org), uids(subjects...), array(ones, "bigint")}, []string{subjectsKey}, most},

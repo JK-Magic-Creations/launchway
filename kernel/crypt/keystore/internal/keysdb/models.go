@@ -1141,6 +1141,8 @@ type KernelGraphEvidence struct {
 	How string
 	// class=operational; note=only the typed properties the kind declares, bounded
 	Props []byte
+	// class=operational; note=the bytes of text of the row, counted against the limit of its scope
+	Size int32
 }
 
 // class=operational; about=the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it
@@ -1205,6 +1207,8 @@ type KernelGraphScope struct {
 	IsClosed bool
 	// class=operational
 	RowCount int64
+	// class=operational; note=the bytes of text of the evidence the scope holds
+	ByteCount int64
 	// class=operational
 	DoneNumber int64
 	// class=operational
