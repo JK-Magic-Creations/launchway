@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -33,12 +34,13 @@ func realClient(t *testing.T, srv *httptest.Server) *Client {
 // and without the token of an item, and the token is in none of the errors.
 func TestAFetchThatFailsSaysWhetherTheServerRefusedOrCouldNotBeReached(t *testing.T) {
 	token := "lwj_" + strings.Repeat("0", 16) // an invented sample of the shape of an item's credential
-	status := 0
+	var status atomic.Int64                   // read by the server's goroutines
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if status == http.StatusUnauthorized {
+		code := int(status.Load())
+		if code == http.StatusUnauthorized {
 			w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
 		}
-		w.WriteHeader(status)
+		w.WriteHeader(code)
 	}))
 	defer srv.Close()
 	c := realClient(t, srv)
@@ -65,15 +67,14 @@ func TestAFetchThatFailsSaysWhetherTheServerRefusedOrCouldNotBeReached(t *testin
 		"a gateway that fails": {srv.URL + "/acme/p.git", 503, token, false, true},
 		"no repository there":  {srv.URL + "/acme/p.git", 404, token, false, false},
 	} {
-		status = tc.status
+		status.Store(int64(tc.status))
 		_, err := c.FetchFileRef(context.Background(), Source{URL: tc.url, Ref: "main", Auth: Auth{Token: tc.token}}, "a", &bytes.Buffer{})
 		if err == nil || Refused(err) != tc.refused || Unreachable(err) != tc.unreachable {
 			t.Errorf("%s: refused %v unreachable %v: %v", name, Refused(err), Unreachable(err), err)
 		}
-		// the error as the Station's log would hold it
-		var logged bytes.Buffer
-		slog.New(slog.NewTextHandler(&logged, nil)).Error("the clone failed", "error", err)
-		if strings.Contains(logged.String(), token) {
+		var logged bytes.Buffer // where a token in an error would be seen
+		slog.New(slog.NewTextHandler(&logged, nil)).Error("fetch", "error", err)
+		if tc.token != "" && strings.Contains(logged.String(), tc.token) {
 			t.Errorf("%s: the error holds the token (status %s)", name, strconv.Itoa(tc.status))
 		}
 	}
