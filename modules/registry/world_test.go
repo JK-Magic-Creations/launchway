@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,9 +61,16 @@ func (byToken) AuthenticateTransport(_ context.Context, header string) (api.Prin
 	return api.Principal{ID: c.id, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
 }
 
-type byRole struct{ slugs map[uuid.UUID]string }
+type byRole struct {
+	slugs map[uuid.UUID]string
+	// removed holds the ids of the callers who are members no more.
+	removed *sync.Map
+}
 
 func (r byRole) Authorize(_ context.Context, req api.AuthzRequest) error {
+	if _, gone := r.removed.Load(req.Principal.ID); gone {
+		return api.ErrDenied
+	}
 	for _, c := range callers {
 		if c.id == req.Principal.ID && slices.Contains(c.roles[r.slugs[uuid.UUID(req.Organization.ID())]], req.Permission) {
 			return nil
@@ -101,6 +109,14 @@ type world struct {
 	acme   tenancy.Scope
 	globex tenancy.Scope
 	door   http.Handler
+	// removedAtDoor and removedInUnit are who the door's questions and the module's questions in its units take as gone.
+	removedAtDoor, removedInUnit *sync.Map
+}
+
+// remove makes the caller a member no more, for both.
+func (w *world) remove(token string) {
+	w.removedAtDoor.Store(callers[token].id, true)
+	w.removedInUnit.Store(callers[token].id, true)
 }
 
 func newWorld(t *testing.T) *world {
@@ -148,9 +164,12 @@ func newWorld(t *testing.T) *world {
 		bookkeeping = append(bookkeeping, m.Bookkeeping...)
 	}
 	units := wall.Checker(t, cell, bookkeeping...)
+	slugs := map[uuid.UUID]string{}
+	atDoor, inUnit := &sync.Map{}, &sync.Map{}
 	late := &jobs.Late{}
 	started, err := set.Start(t.Context(), module.Deps{Jobs: jobs.RegistryOf(reg), Queue: late.Units(), Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)),
-		Projects: places.Units(), Blobs: module.NewBlobs(blobs.Units(), blobs.UploadUnits(), nil), Crypt: keys})
+		Projects: places.Units(), Blobs: module.NewBlobs(blobs.Units(), blobs.UploadUnits(), nil), Crypt: keys,
+		Authorizer: byRole{slugs: slugs, removed: inUnit}, Organizations: api.CellOrganizations(cell)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,12 +190,13 @@ func newWorld(t *testing.T) *world {
 	globex := wall.NewOrganization(t, cell, "globex")
 	crypttest.Provision(t, keys, globex)
 
+	slugs[uuid.UUID(acme.Organization().ID())], slugs[uuid.UUID(globex.Organization().ID())] = "acme", "globex"
 	doors := started.Protocols()
 	if len(doors) != 1 {
 		t.Fatalf("the module has %d doors", len(doors))
 	}
 	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(cell),
-		Authenticator: byToken{}, Authorizer: byRole{slugs: map[uuid.UUID]string{uuid.UUID(acme.Organization().ID()): "acme", uuid.UUID(globex.Organization().ID()): "globex"}},
+		Authenticator: byToken{}, Authorizer: byRole{slugs: slugs, removed: atDoor},
 		Recorder: rec, Units: units, Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Reserved: admin.CannotBeSlug})
 	if err != nil {
 		t.Fatal(err)
@@ -190,13 +210,18 @@ func newWorld(t *testing.T) *world {
 			t.Error(err)
 		}
 	})
-	return &world{t: t, clock: clk, rec: rec, cell: cell, acme: acme, globex: globex, door: door}
+	return &world{t: t, clock: clk, rec: rec, cell: cell, acme: acme, globex: globex, door: door, removedAtDoor: atDoor, removedInUnit: inUnit}
 }
 
 // ask sends one request of a caller ("" is no credential) and reads the answer.
 func (w *world) ask(token, method, path string, body string, header ...string) *httptest.ResponseRecorder {
 	w.t.Helper()
-	req := httptest.NewRequestWithContext(w.t.Context(), method, "https://registry.example.com"+path, strings.NewReader(body))
+	return w.send(token, method, path, strings.NewReader(body), header...)
+}
+
+// send is ask with a body the test hands out as it likes.
+func (w *world) send(token, method, path string, body io.Reader, header ...string) *httptest.ResponseRecorder {
+	req := httptest.NewRequestWithContext(w.t.Context(), method, "https://registry.example.com"+path, body)
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}

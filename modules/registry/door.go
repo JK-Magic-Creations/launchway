@@ -195,7 +195,7 @@ func (q *request) fail(err error) {
 		q.w.Header().Set("Retry-After", "5")
 		p = &problem{http.StatusTooManyRequests, codeTooMany, "try again shortly"}
 	case errors.Is(err, api.ErrDenied):
-		p = &problem{http.StatusForbidden, codeDenied, "you may read this repository and may not do this"}
+		p = &problem{http.StatusForbidden, codeDenied, "you may not do this here"}
 	default:
 		q.call.Fail(q.w, q.r, err)
 		return

@@ -254,6 +254,9 @@ func (q *request) writeManifest(m *manifestPush) error {
 // one. The repository's row is locked first: the changes of a repository's manifests and tags run one after the other.
 func (q *request) record(m *manifestPush) error {
 	return q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
+		if err := q.still(ctx, u, PermissionPush); err != nil {
+			return err
+		}
 		repo, err := q.ensure(ctx, u, q.name)
 		if err != nil {
 			return err
@@ -371,6 +374,9 @@ func (q *request) deleteManifest() error {
 		return err
 	}
 	if err = q.write(PermissionDelete, func(ctx context.Context, u *work.Unit) error {
+		if err := q.still(ctx, u, PermissionDelete); err != nil {
+			return err
+		}
 		repo, err := find(ctx, u, q.name)
 		if err != nil {
 			return err
