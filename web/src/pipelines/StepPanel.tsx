@@ -37,7 +37,7 @@ function Moves({ step, list, edits }: { readonly step: StepText; readonly list: 
           </Button>
         </>
       ) : null}
-      <Button kind="danger" onClick={edits.remove}>
+      <Button kind="remove" onClick={edits.remove}>
         Remove
       </Button>
     </fieldset>
@@ -96,12 +96,20 @@ function More({ step, edits }: { readonly step: StepText; readonly edits: StepEd
   );
 }
 
+function imageHint(applied: string, images: readonly string[]): string {
+  if (applied !== "") {
+    return `Empty, so it runs in ${applied}, from the defaults.`;
+  }
+  return images.length === 0 ? "A registry address with a tag." : `Used in this file: ${images.join(", ")}`;
+}
+
 /** StepPanel opens beside the runway for the step chosen: its name, what it runs and the image it runs in, and More options for the
  * rest. Moving the step with the buttons does what dragging does, for the keyboard. */
 export function StepPanel({
   step,
   list,
   images,
+  fallbackImage,
   problems,
   edits,
 }: {
@@ -110,6 +118,8 @@ export function StepPanel({
   readonly list: boolean;
   /** The images the file already uses. */
   readonly images: readonly string[];
+  /** The file's default image, which a step with none runs in, or "". */
+  readonly fallbackImage: string;
   /** What the server says is wrong with this step. */
   readonly problems: readonly string[];
   readonly edits: StepEdits;
@@ -152,7 +162,8 @@ export function StepPanel({
               value={step.image}
               onChange={(v) => edits.set("image", v)}
               maxLength={300}
-              hint={images.length === 0 ? "A registry address with a tag." : `Used in this file: ${images.join(", ")}`}
+              hint={imageHint(step.image === "" ? fallbackImage : "", images)}
+              {...(fallbackImage === "" ? {} : { placeholder: `${fallbackImage}, from the defaults` })}
             />
           )}
           {more ? <More step={step} edits={edits} /> : null}

@@ -751,6 +751,11 @@ describe("the page of a run", () => {
     const about = screen.getByRole("heading", { name: "This run" }).closest("section") as HTMLElement;
     expect(within(about).getByText("3f2a1b4c")).toBeTruthy();
     expect(within(about).getByText("2 min 5 s")).toBeTruthy();
+    expect(
+      within(about)
+        .getByRole("link", { name: /at 3f2a1b4c$/ })
+        .getAttribute("href"),
+    ).toMatch(/^\/repositories\/payments\?ref=3f2a1b4c[0-9a-f]+&file=/);
     expect(screen.getByRole("link", { name: "payments" }).getAttribute("href")).toBe("/pipelines/payments");
   });
 

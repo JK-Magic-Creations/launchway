@@ -8,7 +8,7 @@ import { Button } from "../kit/Button.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { Page } from "../kit/layout.tsx";
+import { Page, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { Name } from "../repositories/Name.tsx";
@@ -139,7 +139,9 @@ function Start({
         <Loading what="the ref" />
       ) : (
         <Button kind="primary" onClick={start} busy={action.busy}>
-          Start a run at <Name>{ref}</Name>
+          <span>
+            Start a run at <Name>{ref}</Name>
+          </span>
         </Button>
       )}
     </>
@@ -229,35 +231,37 @@ function Sections({
   );
 }
 
-/** What is said above the tabs: an address that asks for a ref that is not there, what a run takes, and how the one going stands. */
+/** The header's right side for a person who may run the pipeline: the start button, and under it what a run takes. */
+function StartBox({ branch, children }: { readonly branch: string; readonly children: ReactNode }) {
+  return (
+    <Stack gap="tight">
+      <div className="page-actions">{children}</div>
+      <p className="row-meta">
+        A run takes the newest commit on <Name>{branch}</Name>.
+      </p>
+    </Stack>
+  );
+}
+
+/** What is said above the tabs: an address that asks for a ref that is not there, and how the run going stands. */
 function Notes({
   pipeline,
   at,
-  branch,
   children,
 }: {
   readonly pipeline: Pipeline;
   readonly at: StartAt;
-  readonly branch: string;
   readonly children: ReactNode;
 }) {
-  const runs = pipeline.can?.run === true;
   return (
     <>
-      {runs && at.ignored !== null ? (
+      {pipeline.can?.run === true && at.ignored !== null ? (
         <p role="note" className="muted">
           The address asks for the ref <Name>{at.ignored}</Name>, which is not a branch or a tag this page can find in
           the repository, so a run starts at <Name>{pipeline.default_branch}</Name>.
         </p>
       ) : null}
-      <p className="muted">
-        {runs ? (
-          <>
-            A run takes the newest commit on <Name>{branch}</Name> at the moment it starts.
-          </>
-        ) : null}
-        {children}
-      </p>
+      {children}
     </>
   );
 }
@@ -295,11 +299,17 @@ function Opened({
       lead={summaryOf(pipeline, repository, branch, file)}
       badge={badgeOf(pipeline, latest)}
       {...(pipeline.can?.run === true
-        ? { actions: <Start source={source} pipeline={pipeline} code={code} at={at} action={action} /> }
+        ? {
+            actions: (
+              <StartBox branch={branch}>
+                <Start source={source} pipeline={pipeline} code={code} at={at} action={action} />
+              </StartBox>
+            ),
+          }
         : {})}
     >
       {action.error === null ? null : <StartFailed error={action.error} />}
-      <Notes pipeline={pipeline} at={at} branch={branch}>
+      <Notes pipeline={pipeline} at={at}>
         {open === undefined ? null : <Running key={open.id} source={source} pipeline={pipeline.name} flight={open} />}
       </Notes>
       {repository === null && tab === "runs" ? (
@@ -308,21 +318,24 @@ function Opened({
           {pipeline.repository_id === undefined ? ", which this server does not host, so it is not shown here." : "."}
         </p>
       ) : null}
-      <Sections pipeline={pipeline} tab={tab} branch={branch} latest={latest?.number} />
-      {tab === "runs" ? <RunsTab name={pipeline.name} list={list} runs={runs} onAgain={onAgain} /> : null}
-      {tab === "definition" && repository !== null ? (
-        <DefinitionTab
-          pipeline={pipeline}
-          repository={repository}
-          branch={branch}
-          read={file}
-          validate={validate}
-          number={latest?.number}
-        />
-      ) : null}
-      {tab === "definition" && repository === null ? (
-        <Elsewhere pipeline={pipeline} hosted={pipeline.repository_id !== undefined} />
-      ) : null}
+      {/* The tabs hold their own space above what they show. */}
+      <div>
+        <Sections pipeline={pipeline} tab={tab} branch={branch} latest={latest?.number} />
+        {tab === "runs" ? <RunsTab name={pipeline.name} list={list} runs={runs} onAgain={onAgain} /> : null}
+        {tab === "definition" && repository !== null ? (
+          <DefinitionTab
+            pipeline={pipeline}
+            repository={repository}
+            branch={branch}
+            read={file}
+            validate={validate}
+            number={latest?.number}
+          />
+        ) : null}
+        {tab === "definition" && repository === null ? (
+          <Elsewhere pipeline={pipeline} hosted={pipeline.repository_id !== undefined} />
+        ) : null}
+      </div>
     </Page>
   );
 }

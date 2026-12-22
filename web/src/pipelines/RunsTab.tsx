@@ -73,12 +73,11 @@ export function Running({
   const latest = new Map((steps ?? []).map((s) => [s.step, s]));
   const done = [...latest.values()].filter((s) => ended.has(s.status)).length;
   return (
-    <>
-      {" "}
+    <p className="row-meta">
       Run {flight.number} is {flight.status === "queued" ? "waiting to start" : "running"}
       {latest.size === 0 ? "" : `: ${done} of ${latest.size} steps are over`}.{" "}
       <Link to={runAddress(pipeline, flight.number, flight.id)}>Watch it</Link>
-    </>
+    </p>
   );
 }
 

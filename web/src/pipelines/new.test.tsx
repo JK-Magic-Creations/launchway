@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { memberSession } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
@@ -20,13 +20,14 @@ const repository = (name: string, extra: object = {}) => ({
 });
 
 async function open(routes: Readonly<Record<string, Reply | readonly Reply[]>>) {
-  fakeServer({
+  const sent = fakeServer({
     ...asMember,
     [`POST ${org}/pipelines/validate`]: { status: 200, body: { valid: true, problems: [] } },
     ...routes,
   });
   await memberSession.read();
   render(<LazyNewPipeline />);
+  return sent;
 }
 
 const command = () => screen.getByText(/create-pipeline/).textContent?.replaceAll(" \\\n  ", " ");
@@ -75,5 +76,61 @@ describe("a new pipeline", () => {
     cleanup();
     await open({ [list]: problem(403, "forbidden") });
     expect(await screen.findByText(/needs the git\.read permission/)).toBeTruthy();
+  });
+
+  const shop = {
+    [list]: {
+      status: 200,
+      body: { items: [repository("shop", { clone_https: "https://git.example.com/acme/shop.git" })] },
+    },
+  };
+  const blob = `GET ${org}/git/repositories/shop/blob?ref=main&path=.launchway%2Fpipelines%2Fshop.yaml`;
+  const found = (content: string) => ({ status: 200, body: { content } });
+  const look = () => fireEvent.click(screen.getByRole("button", { name: "Look for the file" }));
+
+  it("asks before another starting point replaces a changed text", async () => {
+    await open(shop);
+    fireEvent.click(await screen.findByRole("button", { name: "File" }, { timeout: 3000 }));
+    const box = () => screen.getByLabelText("The file") as HTMLTextAreaElement;
+    const choose = () => fireEvent.change(screen.getByLabelText("Start from"), { target: { value: "checks" } });
+    fireEvent.change(box(), { target: { value: `# mine\n${box().value}` } });
+    choose();
+    fireEvent.click(screen.getByRole("button", { name: "Keep my text" }));
+    expect(box().value).toContain("# mine");
+    choose();
+    fireEvent.click(screen.getByRole("button", { name: "Replace it" }));
+    fireEvent.click(screen.getByRole("button", { name: "File" }));
+    expect(box().value).not.toContain("# mine");
+    expect(box().value).toContain("name: lint");
+  });
+
+  it("creates the pipeline once the file is found in the repository", async () => {
+    const sent = await open({
+      ...shop,
+      [blob]: [problem(404, "not_found"), found(templates.command.text)],
+      [`POST ${org}/pipelines`]: [problem(403, "forbidden"), { status: 201, body: { name: "shop" } }],
+    });
+    await screen.findByRole("button", { name: "Look for the file" });
+    look();
+    expect(await screen.findByText("The file is not on main yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create the pipeline" })).toBeNull();
+    look();
+    expect(await screen.findByText("The file is in the repository.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Create the pipeline" }));
+    expect(await screen.findByText(/needs the pipelines\.create permission/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Create the pipeline" }));
+    await waitFor(() => expect(window.location.pathname).toBe("/pipelines/shop"));
+    const post = sent.filter((r) => r.route === `POST ${org}/pipelines`).at(-1);
+    expect(post?.body).toMatchObject({ name: "shop", repository_id: "id-shop", default_branch: "main" });
+    expect(post?.headers.get("Idempotency-Key")).toBeTruthy();
+  });
+
+  it("says when the file there is another one, and why it cannot be read", async () => {
+    await open({ ...shop, [blob]: [found("other"), problem(403, "forbidden")] });
+    await screen.findByRole("button", { name: "Look for the file" });
+    look();
+    expect(await screen.findByText(/differs from the text above/)).toBeTruthy();
+    look();
+    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
   });
 });

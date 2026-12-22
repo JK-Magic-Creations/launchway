@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import type { Located, Span } from "./definition.ts";
 import "./editor.surface.css";
 
@@ -68,6 +68,7 @@ export function FileEditor({
   const box = useRef<HTMLTextAreaElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const [leaving, setLeaving] = useState(false);
+  const keysId = useId();
   const was = new Set(saved.split("\n"));
   const lines = value.split("\n").map((text, i) => ({ text, n: i + 1 }));
   const bad = new Map(errors.filter((e) => e.line > 0).map((e) => [e.line, e.message]));
@@ -99,6 +100,9 @@ export function FileEditor({
   };
   return (
     <>
+      <span id={keysId} className="visually-hidden">
+        Tab indents. Escape, then Tab, leaves the box.
+      </span>
       <div className="file-code" ref={frame}>
         <div className="code-gutter" aria-hidden="true">
           {lines.map((l) => (
@@ -130,6 +134,7 @@ export function FileEditor({
             ref={box}
             className="code-input"
             aria-label={label}
+            aria-describedby={keysId}
             spellCheck={false}
             autoCapitalize="off"
             autoCorrect="off"

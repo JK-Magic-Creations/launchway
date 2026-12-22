@@ -1,4 +1,5 @@
 import { type DragEvent, Fragment, type ReactNode } from "react";
+import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { Light, type LightState, Runway } from "../kit/Runway.tsx";
 import { Listed, Name } from "../repositories/Name.tsx";
@@ -304,6 +305,12 @@ export function Picture({
         </Fragment>
       ))}
       <Gap at={blocks.length} lit={all} editing={editing} />
+      {editing === undefined ? null : (
+        <div className="rw-add">
+          <span className="rw-line" aria-hidden="true" />
+          <Button onClick={() => editing.onAdd({ before: blocks.length })}>Add a step</Button>
+        </div>
+      )}
       <p className="rw-end">Lift-off</p>
     </Runway>
   );

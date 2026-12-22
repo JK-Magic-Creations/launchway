@@ -11,6 +11,7 @@ import { FileActions } from "./FileActions.tsx";
 import { FileEditor } from "./FileEditor.tsx";
 import {
   addStep,
+  defaultImageOf,
   moveBefore,
   moveBy,
   moveTogether,
@@ -250,6 +251,7 @@ function Problems({ problems, failed }: { readonly problems: readonly Problem[];
 
 /** What the runway and the file share: the text, the step chosen, and how a change is made. */
 type Shared = {
+  readonly fallbackImage: string;
   readonly text: string;
   readonly outline: Outline | null;
   readonly step: StepText | undefined;
@@ -294,7 +296,7 @@ function Runway({
         {...(number === undefined ? {} : { number })}
         {...(editing === undefined ? {} : { editing })}
       />
-      {clones ? <p className="muted">The server fetches the repository first; the file does not say so.</p> : null}
+      {clones ? <p className="muted">Your code is fetched before the first step.</p> : null}
       {refused ? (
         <p className="muted" role="note">
           This runway is the last one that could be drawn. The file as it stands is in File.
@@ -305,7 +307,7 @@ function Runway({
 }
 
 function FileSide({
-  shared: { text, outline, step, edits, panel },
+  shared: { fallbackImage, text, outline, step, edits, panel },
   saved,
   problems,
   reveal,
@@ -326,10 +328,20 @@ function FileSide({
     <Stack>
       {step === undefined || edits === null ? null : (
         <>
-          <Chips step={step} onChange={edits.set} more={more} onMore={() => setMore(!more)} />
+          <Chips
+            step={step}
+            fallbackImage={fallbackImage}
+            onChange={edits.set}
+            more={more}
+            onMore={() => setMore(!more)}
+          />
           {more ? panel : null}
         </>
       )}
+      <details className="help">
+        <summary>Keyboard</summary>
+        <p>Tab indents. Escape, then Tab, leaves the box. Ctrl Z undoes the last change, wherever it was made.</p>
+      </details>
       <FileEditor
         value={text}
         saved={saved}
@@ -345,9 +357,6 @@ function FileSide({
         }}
         readOnly={readOnly}
       />
-      <p className="hint">
-        Tab indents. Escape, then Tab, leaves the box. Ctrl Z undoes the last change, wherever it was made.
-      </p>
     </Stack>
   );
 }
@@ -437,6 +446,8 @@ export type EditorProps = {
   readonly validate: Validate;
   /** The number painted on the runway: the latest run's. */
   readonly number?: number | undefined;
+  /** Hears the text as it stands. */
+  readonly onText?: ((text: string) => void) | undefined;
   /** Commits the file. Without it nothing on the page says it saves. */
   readonly save?: FileSave | undefined;
 };
@@ -445,7 +456,7 @@ export type EditorProps = {
  * runway, a chip, the panel and the file itself each change its lines in place, so comments and order stay as written, and every other
  * view reads it again. A file the runway cannot show keeps the last runway it could, and is edited as text, with the line and why.
  * The server checks each text. One history serves them all: Ctrl Z undoes the last change wherever it was made. */
-export function Editor({ name, at, initial, fallback, validate, number, save }: EditorProps) {
+export function Editor({ name, at, initial, fallback, validate, number, save, onText }: EditorProps) {
   const asked = useQuery().get("view");
   const [view, setView] = useState<View>(views.find((v) => v.id === asked)?.id ?? "runway");
   const history = useHistory(initial);
@@ -466,6 +477,7 @@ export function Editor({ name, at, initial, fallback, validate, number, save }: 
   const frame = useHistoryKeys(history.undo, history.redo);
   const dirty = text !== saved;
   useLeaveWarning(dirty);
+  useEffect(() => onText?.(text), [onText, text]);
 
   const checked = useChecked(validate, text);
   const drawn = useDrawn(text, fallback);
@@ -473,6 +485,7 @@ export function Editor({ name, at, initial, fallback, validate, number, save }: 
   const before = outlineOf(saved);
   const problems = problemsOf(checked, drawn.refused);
   const step = outline?.steps.find((s) => s.name === selected);
+  const fallbackImage = defaultImageOf(text);
   const editable = may && !drawn.long;
 
   const made: Made = (next, keep, key) => {
@@ -511,6 +524,7 @@ export function Editor({ name, at, initial, fallback, validate, number, save }: 
         key={choice}
         step={chosen.step}
         list={chosen.outline.list}
+        fallbackImage={fallbackImage}
         images={[...new Set(chosen.outline.steps.map((s) => s.image).filter((i) => i !== ""))]}
         problems={problems
           .filter((p) => p.line >= chosen.step.span.start && p.line <= chosen.step.span.end)
@@ -551,7 +565,7 @@ export function Editor({ name, at, initial, fallback, validate, number, save }: 
         editable={editable}
         file={
           <FileSide
-            shared={{ text, outline, step, edits, panel }}
+            shared={{ fallbackImage, text, outline, step, edits, panel }}
             saved={saved}
             problems={problems}
             reveal={reveal}

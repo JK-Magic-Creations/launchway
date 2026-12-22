@@ -16,7 +16,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [248, 60, 1192, 904],
+        "box": [248, 60, 1192, 884],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 84, 1120, 816],
+        "box": [284, 84, 1120, 796],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,18 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 688],
+        "box": [1148, 116, 256, 68],
+        "cols": "10-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 240, 1120, 640],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +71,7 @@
       {
         "id": "nav:payments sections",
         "kind": "nav",
-        "box": [284, 352, 1120, 44],
+        "box": [284, 344, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -71,7 +82,7 @@
       {
         "id": "card:Recent runs",
         "kind": "card",
-        "box": [284, 436, 1120, 468],
+        "box": [284, 412, 1120, 468],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -80,9 +91,9 @@
         "contrast": 17.6
       },
       {
-        "id": "stack #2",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [308, 496, 1072, 388],
+        "box": [308, 476, 1072, 388],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -109,7 +120,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [0, 60, 392, 1032],
+        "box": [0, 60, 392, 968],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -120,7 +131,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 1000],
+        "box": [16, 76, 360, 936],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -142,7 +153,18 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 256, 360, 820],
+        "box": [16, 160, 256, 68],
+        "cols": "1-9",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 284, 360, 728],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -153,7 +175,7 @@
       {
         "id": "nav:payments sections",
         "kind": "nav",
-        "box": [16, 504, 360, 44],
+        "box": [16, 456, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -164,7 +186,7 @@
       {
         "id": "card:Recent runs",
         "kind": "card",
-        "box": [16, 588, 360, 488],
+        "box": [16, 524, 360, 488],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -173,9 +195,9 @@
         "contrast": 17.6
       },
       {
-        "id": "stack #2",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [40, 652, 308, 408],
+        "box": [40, 584, 308, 408],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -202,7 +224,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [248, 60, 1192, 904],
+        "box": [248, 60, 1192, 884],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -213,7 +235,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 84, 1120, 816],
+        "box": [284, 84, 1120, 796],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -235,7 +257,18 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 688],
+        "box": [1148, 116, 256, 68],
+        "cols": "10-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 240, 1120, 640],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -246,7 +279,7 @@
       {
         "id": "nav:payments sections",
         "kind": "nav",
-        "box": [284, 352, 1120, 44],
+        "box": [284, 344, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -257,7 +290,7 @@
       {
         "id": "card:Recent runs",
         "kind": "card",
-        "box": [284, 436, 1120, 468],
+        "box": [284, 412, 1120, 468],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -266,9 +299,9 @@
         "contrast": 14.7
       },
       {
-        "id": "stack #2",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [308, 496, 1072, 388],
+        "box": [308, 476, 1072, 388],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -295,7 +328,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [0, 60, 392, 1032],
+        "box": [0, 60, 392, 968],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -306,7 +339,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 1000],
+        "box": [16, 76, 360, 936],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -328,7 +361,18 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 256, 360, 820],
+        "box": [16, 160, 256, 68],
+        "cols": "1-9",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 284, 360, 728],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -339,7 +383,7 @@
       {
         "id": "nav:payments sections",
         "kind": "nav",
-        "box": [16, 504, 360, 44],
+        "box": [16, 456, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -350,7 +394,7 @@
       {
         "id": "card:Recent runs",
         "kind": "card",
-        "box": [16, 588, 360, 488],
+        "box": [16, 524, 360, 488],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -359,9 +403,9 @@
         "contrast": 14.7
       },
       {
-        "id": "stack #2",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [40, 652, 308, 408],
+        "box": [40, 584, 308, 408],
         "cols": "1-12",
         "weight": "",
         "level": 0,

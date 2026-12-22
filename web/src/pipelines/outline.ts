@@ -3,7 +3,7 @@
 // as written. A form this does not read (a step written on one line, a list in brackets) is not changed here: it is changed in File.
 // Every change is read back with the runway's reader, and one that would not read is not made.
 import type { Span } from "./definition.ts";
-import { flowItems, flowPairs, unquoted, withoutComment } from "./fileshape.ts";
+import { flowItems, flowPairs, shapeOf, unquoted, withoutComment } from "./fileshape.ts";
 import { readRunway } from "./runway.ts";
 
 /** The keys of a step the page gives a field of its own. */
@@ -400,6 +400,20 @@ function write(step: Step, list: boolean, key: Key | "name", value: string | rea
     keys.lines.splice(at.from, at.to - at.from, ...lines);
   }
   step.body = bodyOf(step, keys, list);
+}
+
+/** The image a step with none of its own runs in: the one under defaults, or "" when the file writes none. */
+export function defaultImageOf(text: string): string {
+  const top = shapeOf(text);
+  const defaults = typeof top === "string" ? undefined : top.find((n) => n.key === "defaults");
+  if (defaults === undefined) {
+    return "";
+  }
+  const written =
+    defaults.inline === ""
+      ? defaults.children.find((n) => n.key === "image")?.inline
+      : flowPairs(defaults.inline)?.get("image");
+  return unquoted(written ?? "") ?? "";
 }
 
 /** setField gives a step's key a value, or takes it out when the value is empty. */

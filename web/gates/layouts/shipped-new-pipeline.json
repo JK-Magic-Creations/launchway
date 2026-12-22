@@ -16,7 +16,7 @@
       {
         "id": "main:New pipeline",
         "kind": "main",
-        "box": [248, 60, 1192, 1004],
+        "box": [248, 60, 1192, 1108],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:New pipeline",
         "kind": "page",
-        "box": [284, 84, 1120, 916],
+        "box": [284, 84, 1120, 1020],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 788],
+        "box": [284, 212, 1120, 892],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +60,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 212, 1120, 788],
+        "box": [284, 212, 1120, 892],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,7 +71,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [284, 212, 1120, 124],
+        "box": [284, 212, 1120, 100],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -93,7 +93,7 @@
       {
         "id": "cell #2",
         "kind": "cell",
-        "box": [664, 212, 364, 124],
+        "box": [664, 212, 364, 100],
         "cols": "5-8",
         "weight": "",
         "level": 0,
@@ -115,7 +115,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 412, 1120, 216],
+        "box": [284, 384, 1120, 308],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -126,7 +126,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [284, 412, 724, 216],
+        "box": [284, 384, 724, 308],
         "cols": "1-8",
         "weight": "",
         "level": 0,
@@ -137,7 +137,7 @@
       {
         "id": "focal:Runway of payments",
         "kind": "focal",
-        "box": [284, 412, 724, 148],
+        "box": [284, 384, 724, 240],
         "cols": "1-8",
         "weight": "focal",
         "level": 0,
@@ -148,7 +148,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [1040, 412, 364, 112],
+        "box": [1040, 384, 364, 112],
         "cols": "9-12",
         "weight": "quiet",
         "level": 2,
@@ -159,7 +159,7 @@
       {
         "id": "card:Two steps to finish",
         "kind": "card",
-        "box": [284, 696, 1120, 304],
+        "box": [284, 760, 1120, 344],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -186,7 +186,7 @@
       {
         "id": "main:New pipeline",
         "kind": "main",
-        "box": [0, 60, 392, 1660],
+        "box": [0, 60, 392, 1740],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -197,7 +197,7 @@
       {
         "id": "page:New pipeline",
         "kind": "page",
-        "box": [16, 76, 360, 1628],
+        "box": [16, 76, 360, 1708],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -219,7 +219,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 232, 360, 1472],
+        "box": [16, 232, 360, 1552],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +230,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 232, 360, 1472],
+        "box": [16, 232, 360, 1552],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -241,7 +241,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [16, 232, 360, 356],
+        "box": [16, 232, 360, 328],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -263,7 +263,7 @@
       {
         "id": "cell #2",
         "kind": "cell",
-        "box": [16, 344, 360, 124],
+        "box": [16, 344, 360, 100],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -274,7 +274,7 @@
       {
         "id": "cell #3",
         "kind": "cell",
-        "box": [16, 488, 360, 100],
+        "box": [16, 460, 360, 100],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -285,7 +285,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 708, 360, 376],
+        "box": [16, 680, 360, 444],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -296,7 +296,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 708, 360, 240],
+        "box": [16, 680, 360, 308],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -307,7 +307,7 @@
       {
         "id": "focal:Runway of payments",
         "kind": "focal",
-        "box": [16, 708, 360, 148],
+        "box": [16, 680, 360, 240],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -318,7 +318,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [16, 968, 360, 112],
+        "box": [16, 1012, 360, 112],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
@@ -329,7 +329,7 @@
       {
         "id": "card:Two steps to finish",
         "kind": "card",
-        "box": [16, 1196, 360, 508],
+        "box": [16, 1236, 360, 548],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -356,7 +356,7 @@
       {
         "id": "main:New pipeline",
         "kind": "main",
-        "box": [248, 60, 1192, 1004],
+        "box": [248, 60, 1192, 1108],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -367,7 +367,7 @@
       {
         "id": "page:New pipeline",
         "kind": "page",
-        "box": [284, 84, 1120, 916],
+        "box": [284, 84, 1120, 1020],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -389,7 +389,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 212, 1120, 788],
+        "box": [284, 212, 1120, 892],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -400,7 +400,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 212, 1120, 788],
+        "box": [284, 212, 1120, 892],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -411,7 +411,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [284, 212, 1120, 124],
+        "box": [284, 212, 1120, 100],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -433,7 +433,7 @@
       {
         "id": "cell #2",
         "kind": "cell",
-        "box": [664, 212, 364, 124],
+        "box": [664, 212, 364, 100],
         "cols": "5-8",
         "weight": "",
         "level": 0,
@@ -455,7 +455,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 412, 1120, 216],
+        "box": [284, 384, 1120, 308],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -466,7 +466,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [284, 412, 724, 216],
+        "box": [284, 384, 724, 308],
         "cols": "1-8",
         "weight": "",
         "level": 0,
@@ -477,7 +477,7 @@
       {
         "id": "focal:Runway of payments",
         "kind": "focal",
-        "box": [284, 412, 724, 148],
+        "box": [284, 384, 724, 240],
         "cols": "1-8",
         "weight": "focal",
         "level": 0,
@@ -488,7 +488,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [1040, 412, 364, 112],
+        "box": [1040, 384, 364, 112],
         "cols": "9-12",
         "weight": "quiet",
         "level": 2,
@@ -499,7 +499,7 @@
       {
         "id": "card:Two steps to finish",
         "kind": "card",
-        "box": [284, 696, 1120, 304],
+        "box": [284, 760, 1120, 344],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -526,7 +526,7 @@
       {
         "id": "main:New pipeline",
         "kind": "main",
-        "box": [0, 60, 392, 1660],
+        "box": [0, 60, 392, 1740],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -537,7 +537,7 @@
       {
         "id": "page:New pipeline",
         "kind": "page",
-        "box": [16, 76, 360, 1628],
+        "box": [16, 76, 360, 1708],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -559,7 +559,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 232, 360, 1472],
+        "box": [16, 232, 360, 1552],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -570,7 +570,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 232, 360, 1472],
+        "box": [16, 232, 360, 1552],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -581,7 +581,7 @@
       {
         "id": "grid",
         "kind": "grid",
-        "box": [16, 232, 360, 356],
+        "box": [16, 232, 360, 328],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -603,7 +603,7 @@
       {
         "id": "cell #2",
         "kind": "cell",
-        "box": [16, 344, 360, 124],
+        "box": [16, 344, 360, 100],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -614,7 +614,7 @@
       {
         "id": "cell #3",
         "kind": "cell",
-        "box": [16, 488, 360, 100],
+        "box": [16, 460, 360, 100],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -625,7 +625,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 708, 360, 376],
+        "box": [16, 680, 360, 444],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -636,7 +636,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 708, 360, 240],
+        "box": [16, 680, 360, 308],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -647,7 +647,7 @@
       {
         "id": "focal:Runway of payments",
         "kind": "focal",
-        "box": [16, 708, 360, 148],
+        "box": [16, 680, 360, 240],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -658,7 +658,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [16, 968, 360, 112],
+        "box": [16, 1012, 360, 112],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
@@ -669,7 +669,7 @@
       {
         "id": "card:Two steps to finish",
         "kind": "card",
-        "box": [16, 1196, 360, 508],
+        "box": [16, 1236, 360, 548],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,

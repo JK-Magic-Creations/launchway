@@ -4,7 +4,7 @@ import { memberCall } from "../access/operatorCall.ts";
 import type { Schemas } from "../api/contract.gen.ts";
 import { useRead } from "../app/useRead.ts";
 import { useMayChange } from "../app/viewer.ts";
-import { Card } from "../kit/Card.tsx";
+import { Button } from "../kit/Button.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
@@ -12,6 +12,7 @@ import { Cell, Grid, Page, Stack } from "../kit/layout.tsx";
 import { SelectField } from "../kit/SelectField.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import { pipelinesAddress } from "./addresses.ts";
+import { Finish } from "./Finish.tsx";
 import { LazyEditor } from "./LazyEditor.tsx";
 import { Refused } from "./Refused.tsx";
 import { checkDefinition } from "./reads.ts";
@@ -79,33 +80,46 @@ const nameFrom = (repository: string): string =>
     .replace(/^-+/, "")
     .slice(0, 63);
 
-/** ByHand says the two steps that make the pipeline while the server cannot commit the file for the page. */
-function ByHand({ repository, name }: { readonly repository: Schemas["GitRepository"]; readonly name: string }) {
-  const path = pathOf(name);
-  const address = repository.clone_https ?? "<clone address of the repository>";
+/** Replace asks before another starting point takes the place of a text that was changed. */
+function Replace({ onReplace, onKeep }: { readonly onReplace: () => void; readonly onKeep: () => void }) {
   return (
-    <Card title="Two steps to finish">
-      <ol>
-        <li>
-          Commit the file above to <strong>{repository.name}</strong> on <strong>{repository.default_branch}</strong> as{" "}
-          <code>{path}</code>.
-        </li>
-        <li>
-          Make the pipeline, from a terminal:
-          <pre className="command">
-            {[
-              "launchway pipelines create-pipeline",
-              `--name ${name}`,
-              `--repository-url ${address}`,
-              `--repository-id ${repository.id}`,
-              `--definition-path ${path}`,
-              `--default-branch ${repository.default_branch}`,
-            ].join(" \\\n  ")}
-          </pre>
-        </li>
-      </ol>
-    </Card>
+    <fieldset className="confirm quiet">
+      <legend>Replace your text?</legend>
+      <p>Starting from another one drops what you changed.</p>
+      <div className="actions">
+        <Button onClick={onReplace}>Replace it</Button>
+        <Button onClick={onKeep}>Keep my text</Button>
+      </div>
+    </fieldset>
   );
+}
+
+/** useStart keeps the starting point and the text written from it: another starting point takes a changed text's place only when
+ * the person says so. */
+function useStart() {
+  const [template, setTemplate] = useState<Template>("command");
+  const [asked, setAsked] = useState<Template | null>(null);
+  const [text, setText] = useState<string>(templates.command.text);
+  const take = (next: Template) => {
+    setTemplate(next);
+    setText(templates[next].text);
+    setAsked(null);
+  };
+  return {
+    template,
+    text,
+    setText,
+    asked,
+    choose: (next: Template) => {
+      if (text === templates[template].text) {
+        take(next);
+      } else {
+        setAsked(next);
+      }
+    },
+    replace: () => asked !== null && take(asked),
+    keep: () => setAsked(null),
+  };
 }
 
 function Writing({
@@ -116,7 +130,8 @@ function Writing({
   readonly repositories: readonly Schemas["GitRepository"][];
 }) {
   const [chosen, setChosen] = useState(repositories[0]?.id ?? "");
-  const [template, setTemplate] = useState<Template>("command");
+  const start = useStart();
+  const { template } = start;
   const [typed, setTyped] = useState<string | null>(null);
   const repository = repositories.find((r) => r.id === chosen) ?? (repositories[0] as Schemas["GitRepository"]);
   const name = typed ?? nameFrom(repository.name);
@@ -139,9 +154,8 @@ function Writing({
           <SelectField<Template>
             label="Start from"
             value={template}
-            onChange={setTemplate}
+            onChange={start.choose}
             choices={(Object.keys(templates) as Template[]).map((t) => ({ value: t, label: templates[t].label }))}
-            hint="Choosing another starts the text again."
           />
         </Cell>
         <Cell span={4}>
@@ -154,6 +168,7 @@ function Writing({
           />
         </Cell>
       </Grid>
+      {start.asked === null ? null : <Replace onReplace={start.replace} onKeep={start.keep} />}
       <LazyEditor
         key={template}
         name={known}
@@ -161,8 +176,9 @@ function Writing({
         initial={templates[template].text}
         fallback={known}
         validate={validate}
+        onText={start.setText}
       />
-      {usable ? <ByHand repository={repository} name={name} /> : null}
+      {usable ? <Finish slug={slug} repository={repository} name={name} path={path} text={start.text} /> : null}
     </Stack>
   );
 }

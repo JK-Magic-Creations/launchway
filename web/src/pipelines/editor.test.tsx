@@ -85,14 +85,39 @@ describe("the one history", () => {
 });
 
 describe("the runway and the file, one text", () => {
-  it("shows the runway alone by default, and says the server fetches the repository first", async () => {
+  it("shows the runway alone by default, and says the code is fetched first", async () => {
     open("nothing", { number: 214 });
-    expect(await screen.findByText(/fetches the repository first/)).toBeTruthy();
+    expect(await screen.findByText("Your code is fetched before the first step.")).toBeTruthy();
     expect(screen.queryByLabelText("The file")).toBeNull();
     expect(screen.getByText("214", { exact: false })).toBeTruthy();
     expect(screen.getByText(/Select a step/)).toBeTruthy();
     expect(screen.getByText(/Saving from this page is not possible yet/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Save…" })).toBeNull();
+  });
+
+  it("adds a step by the labelled button at the end of the runway", async () => {
+    open("both");
+    await screen.findByText("Your code is fetched before the first step.");
+    press("Add a step");
+    expect(file().value.indexOf("- name: new-step")).toBeGreaterThan(file().value.indexOf("- name: package"));
+  });
+
+  it("says what a step with no image runs in, and keeps an empty condition behind more", async () => {
+    open("both", { initial: "defaults:\n  image: a.example/base:1\nsteps:\n  - name: build\n    run: make\n" });
+    fireEvent.click(marker("build"));
+    const chips = screen.getByRole("region", { name: "Main options of build" });
+    expect(within(chips).getByLabelText("Image").getAttribute("placeholder")).toBe(
+      "a.example/base:1, from the defaults",
+    );
+    expect(within(chips).queryByLabelText("Only when")).toBeNull();
+    press("more…");
+    expect(box("In which image?").placeholder).toBe("a.example/base:1, from the defaults");
+    fireEvent.change(within(chips).getByLabelText("Only when"), { target: { value: "flight.branch == 'main'" } });
+    press("more…");
+    const when = within(chips).getByLabelText("Only when");
+    fireEvent.focus(when);
+    fireEvent.change(when, { target: { value: "" } });
+    expect(within(chips).getByLabelText("Only when")).toBeTruthy();
   });
 
   it("redraws the runway as the file is typed, and keeps the last one when it cannot be drawn", async () => {

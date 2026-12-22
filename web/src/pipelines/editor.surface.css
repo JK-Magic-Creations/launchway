@@ -18,7 +18,7 @@
 
 .rw-threshold {
   top: 0;
-  height: 40px;
+  height: 44px;
   border-radius: var(--r0) var(--r0) 0 0;
   background-image: repeating-linear-gradient(to right, transparent 0 4px, var(--way-dash) 4px 8px);
   background-position: 0 8px;
@@ -39,9 +39,15 @@
   font-weight: 600;
 }
 
+/* Room under the stripes for the number painted there. */
+.rw-start {
+  min-height: 48px;
+}
+
 .rw-number {
   position: absolute;
-  top: 20px;
+  top: 27px;
+  line-height: 1;
   left: 0;
   width: 36px;
   color: var(--way-dash);
@@ -57,7 +63,7 @@
 
 .rw-gap {
   position: relative;
-  height: 14px;
+  height: 28px;
 }
 
 .rw-row {
@@ -103,23 +109,19 @@
   border-radius: 50%;
   background: var(--sheet);
   color: var(--ink-2);
-  opacity: 0;
   cursor: pointer;
 }
 
-.rw-plus:focus-visible,
-.rw-plus[aria-expanded="true"] {
-  opacity: 1;
+.rw-plus:hover,
+.rw-plus:focus-visible {
+  border-color: var(--signal);
+  color: var(--signal-ink);
 }
 
-.rw-gap:hover .rw-plus {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .rw-plus {
-    opacity: 1;
-  }
+/* The labelled way to add a step, at the end of the runway. */
+.rw-add {
+  position: relative;
+  padding: var(--sp-1) 0 var(--sp-3) var(--way-text);
 }
 
 .rw-plus .icon {
@@ -521,12 +523,19 @@ button.rw-marker.sel:hover {
   background: var(--sheet);
 }
 
+.chip input {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .chips-name {
   margin-inline-end: var(--sp-2);
 }
 
 .chip {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   gap: var(--sp-2);
   padding: var(--sp-half) var(--sp-2) var(--sp-half) var(--sp-3);
@@ -547,6 +556,11 @@ button.rw-marker.sel:hover {
   color: var(--ink);
   font: inherit;
   font-weight: 600;
+}
+
+/* An empty box is as wide as what it says applies. */
+.chip input:placeholder-shown {
+  max-width: 100%;
 }
 
 .chips-more {

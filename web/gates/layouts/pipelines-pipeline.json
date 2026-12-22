@@ -16,7 +16,7 @@
       {
         "id": "main:checkout-build",
         "kind": "main",
-        "box": [248, 60, 1192, 1016],
+        "box": [248, 60, 1192, 1108],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:checkout-build",
         "kind": "page",
-        "box": [284, 84, 1120, 928],
+        "box": [284, 84, 1120, 1020],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,18 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 772],
+        "box": [1148, 116, 256, 68],
+        "cols": "10-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 264, 1120, 840],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +71,7 @@
       {
         "id": "nav:checkout-build sections",
         "kind": "nav",
-        "box": [284, 308, 1120, 44],
+        "box": [284, 300, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -71,7 +82,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 448, 1120, 440],
+        "box": [284, 424, 1120, 588],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -80,9 +91,9 @@
         "contrast": 0
       },
       {
-        "id": "stack #2",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [284, 448, 724, 440],
+        "box": [284, 424, 724, 588],
         "cols": "1-8",
         "weight": "",
         "level": 0,
@@ -93,7 +104,7 @@
       {
         "id": "focal:Runway of default",
         "kind": "focal",
-        "box": [284, 448, 724, 440],
+        "box": [284, 424, 724, 588],
         "cols": "1-8",
         "weight": "focal",
         "level": 0,
@@ -104,7 +115,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [1040, 448, 364, 112],
+        "box": [1040, 424, 364, 112],
         "cols": "9-12",
         "weight": "quiet",
         "level": 2,
@@ -131,7 +142,7 @@
       {
         "id": "main:checkout-build",
         "kind": "main",
-        "box": [0, 60, 392, 1396],
+        "box": [0, 60, 392, 1468],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -142,7 +153,7 @@
       {
         "id": "page:checkout-build",
         "kind": "page",
-        "box": [16, 76, 360, 1364],
+        "box": [16, 76, 360, 1436],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -164,7 +175,18 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 340, 360, 1100],
+        "box": [16, 196, 256, 68],
+        "cols": "1-9",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 368, 360, 1144],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -175,7 +197,7 @@
       {
         "id": "nav:checkout-build sections",
         "kind": "nav",
-        "box": [16, 432, 360, 44],
+        "box": [16, 404, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -186,7 +208,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 620, 360, 628],
+        "box": [16, 580, 360, 776],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -195,9 +217,9 @@
         "contrast": 0
       },
       {
-        "id": "stack #2",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [16, 620, 360, 492],
+        "box": [16, 580, 360, 640],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -208,7 +230,7 @@
       {
         "id": "focal:Runway of default",
         "kind": "focal",
-        "box": [16, 620, 360, 492],
+        "box": [16, 580, 360, 640],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -219,7 +241,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [16, 1136, 360, 112],
+        "box": [16, 1240, 360, 112],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
@@ -246,7 +268,7 @@
       {
         "id": "main:checkout-build",
         "kind": "main",
-        "box": [248, 60, 1192, 1016],
+        "box": [248, 60, 1192, 1108],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -257,7 +279,7 @@
       {
         "id": "page:checkout-build",
         "kind": "page",
-        "box": [284, 84, 1120, 928],
+        "box": [284, 84, 1120, 1020],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -279,7 +301,18 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 772],
+        "box": [1148, 116, 256, 68],
+        "cols": "10-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 264, 1120, 840],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -290,7 +323,7 @@
       {
         "id": "nav:checkout-build sections",
         "kind": "nav",
-        "box": [284, 308, 1120, 44],
+        "box": [284, 300, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -301,7 +334,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 448, 1120, 440],
+        "box": [284, 424, 1120, 588],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -310,9 +343,9 @@
         "contrast": 0
       },
       {
-        "id": "stack #2",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [284, 448, 724, 440],
+        "box": [284, 424, 724, 588],
         "cols": "1-8",
         "weight": "",
         "level": 0,
@@ -323,7 +356,7 @@
       {
         "id": "focal:Runway of default",
         "kind": "focal",
-        "box": [284, 448, 724, 440],
+        "box": [284, 424, 724, 588],
         "cols": "1-8",
         "weight": "focal",
         "level": 0,
@@ -334,7 +367,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [1040, 448, 364, 112],
+        "box": [1040, 424, 364, 112],
         "cols": "9-12",
         "weight": "quiet",
         "level": 2,
@@ -361,7 +394,7 @@
       {
         "id": "main:checkout-build",
         "kind": "main",
-        "box": [0, 60, 392, 1396],
+        "box": [0, 60, 392, 1468],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -372,7 +405,7 @@
       {
         "id": "page:checkout-build",
         "kind": "page",
-        "box": [16, 76, 360, 1364],
+        "box": [16, 76, 360, 1436],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -394,7 +427,18 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 340, 360, 1100],
+        "box": [16, 196, 256, 68],
+        "cols": "1-9",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 368, 360, 1144],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -405,7 +449,7 @@
       {
         "id": "nav:checkout-build sections",
         "kind": "nav",
-        "box": [16, 432, 360, 44],
+        "box": [16, 404, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
@@ -416,7 +460,7 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 620, 360, 628],
+        "box": [16, 580, 360, 776],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -425,9 +469,9 @@
         "contrast": 0
       },
       {
-        "id": "stack #2",
+        "id": "stack #3",
         "kind": "stack",
-        "box": [16, 620, 360, 492],
+        "box": [16, 580, 360, 640],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -438,7 +482,7 @@
       {
         "id": "focal:Runway of default",
         "kind": "focal",
-        "box": [16, 620, 360, 492],
+        "box": [16, 580, 360, 640],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
@@ -449,7 +493,7 @@
       {
         "id": "card:Step options",
         "kind": "card",
-        "box": [16, 1136, 360, 112],
+        "box": [16, 1240, 360, 112],
         "cols": "1-12",
         "weight": "quiet",
         "level": 2,
