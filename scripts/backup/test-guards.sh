@@ -30,7 +30,7 @@ sql "create database ascii template template0 encoding 'SQL_ASCII' locale 'C'" >
 refuse_for "a restore refuses a database that is not UTF8" "not UTF8" sh_in "PGDATABASE=ascii sh /opt/backup/restore.sh $(newest)"
 
 check "a backup to copy under another name succeeds" backup
-renamed=/backup/daily/$(sh_in 'date -u -d "@$(($(date +%s) + 30))" +%Y%m%dT%H%M%SZ')
+renamed=/backup/daily/$(sh_in "date -u -d \"@\$((\$(date +%s) + 30))\" +%Y%m%dT%H%M%SZ")
 sh_in "cp -a $(newest) $renamed"
 refuse_for "the drill refuses a set that was given a fresher name than its manifest's" "its manifest says" sh_in 'sh /opt/backup/restore-drill.sh'
 sh_in "rm -rf $renamed"
@@ -72,7 +72,7 @@ says "the blob copy is not encrypted by the backup" 'None by the backup'
 says "one volume is no off-site copy" 'not an off-site copy'
 says "the drill writes the decrypted database to disk" "writes the decrypted database to the node's disk"
 says "the drill's record goes with its pod" 'record goes with its pod'
-says "both targets are dropped after a failure past the commit" 'fails after `pg_restore` has committed'
+says "both targets are dropped after a failure past the commit" "fails after \`pg_restore\` has committed"
 says "a restore pod the network rules allow" 'app.kubernetes.io/component: backup'
-alone=$(grep -F 'keep = ($2 == "backup.sql")' "$guide" | sed 's/ |$//')
+alone=$(grep -F "keep = (\$2 == \"backup.sql\")" "$guide" | sed 's/ |$//')
 check "the guide's command takes backup.sql alone from the printout, and it runs on an installation already set up" sh_in "/opt/backup/server database-script $logins -backup-login lw_backup | $alone > /work/backup-only.sql && grep -q 'BYPASSRLS' /work/backup-only.sql && ! grep -q 'event_trigger\\|EVENT TRIGGER' /work/backup-only.sql && psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --dbname app --file /work/backup-only.sql"
