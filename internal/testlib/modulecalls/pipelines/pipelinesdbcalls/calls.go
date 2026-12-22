@@ -13,7 +13,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"ArtifactObjectsOfAttempts", "AttemptOfStep", "AttemptsOfFlightAfter", "BeginPurge", "CountFlightHoldings", "CountGrantsOfRepository", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DeleteAttemptsByID", "DeleteFlightsByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeletePushSkipsByID", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "FlightsWithAttempts", "GetDefinition", "GetFlight", "GetFlightArtifact", "GetFlightByNumber", "GetPipelineByID", "GetPipelineForGrant", "GetStepAttempt", "GrantsFor", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepAttemptLog", "KeepDefinition", "LatestAttempts", "LinkedDefinitionPaths", "ListFlightArtifacts", "ListFlightSteps", "ListFlights", "ListGrants", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockPipeline", "LockPurging", "LockWaitingPushes", "LowestFlightFrom", "NoteFlightProblems", "PlanFlight", "PurgePipeline", "PushSkipsAfter", "QueueStepAttempt", "ReleaseGrantSlots", "ReleaseSlot", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
+		Names: []string{"ArtifactObjectsOfAttempts", "AttemptOfStep", "AttemptsOfFlightAfter", "BeginPurge", "CountFlightHoldings", "CountGrantsOfRepository", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DeleteAttemptsByID", "DeleteFlightsByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeletePushSkipsByID", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "FlightsWithAttempts", "GetDefinition", "GetFlight", "GetFlightArtifact", "GetFlightByNumber", "GetPipelineByID", "GetPipelineForGrant", "GetStepAttempt", "GrantsFor", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertPushSkip", "InsertStepAttempt", "InsertTriggeredFlight", "KeepAttemptLog", "KeepDefinition", "LatestAttempts", "LinkedDefinitionPaths", "ListFlightArtifacts", "ListFlightSteps", "ListFlights", "ListGrants", "ListLive", "ListTrashed", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockPipeline", "LockPurging", "LockWaitingPushes", "LowestFlightFrom", "PlanFlight", "PurgePipeline", "PushSkipsAfter", "QueueStepAttempt", "ReleaseGrantSlots", "ReleaseSlot", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SetFlightProblems", "SkipStepAttempt", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
 		Calls: slices.Concat(calls1(), calls2()),
 	}
 }
@@ -85,7 +85,6 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 		{Name: "LockPurging", Run: runLockPurging},
 		{Name: "LockWaitingPushes", Run: runLockWaitingPushes},
 		{Name: "LowestFlightFrom", Run: runLowestFlightFrom},
-		{Name: "NoteFlightProblems", Run: runNoteFlightProblems},
 		{Name: "PlanFlight", Run: runPlanFlight},
 		{Name: "PurgePipeline", Run: runPurgePipeline},
 		{Name: "PushSkipsAfter", Run: runPushSkipsAfter},
@@ -95,6 +94,7 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 		{Name: "ReserveGrantSlot", Run: runReserveGrantSlot},
 		{Name: "ReserveSlot", Run: runReserveSlot},
 		{Name: "RestorePipeline", Run: runRestorePipeline},
+		{Name: "SetFlightProblems", Run: runSetFlightProblems},
 		{Name: "SkipStepAttempt", Run: runSkipStepAttempt},
 		{Name: "StartFlight", Run: runStartFlight},
 		{Name: "StartStepAttempt", Run: runStartStepAttempt},
@@ -744,17 +744,6 @@ func runLowestFlightFrom(ctx context.Context, qr *pipelinesdb.Queries, v call.Va
 	return out
 }
 
-func runNoteFlightProblems(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
-	var out call.Outcome
-	a1 := makepipelinesdbNoteFlightProblemsParams(v)
-	call.Tune(tune, "NoteFlightProblems", &a1)
-	collectpipelinesdbNoteFlightProblemsParams(&out.Given, a1)
-	r0, err := qr.NoteFlightProblems(ctx, a1)
-	out.Err = err
-	out.Number, out.HasNumber = r0, true
-	return out
-}
-
 func runPlanFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbPlanFlightParams(v)
@@ -851,6 +840,17 @@ func runRestorePipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Val
 	r0, err := qr.RestorePipeline(ctx, a1)
 	out.Err = err
 	collectpipelinesdbPipelinesPipeline(&out.Returned, r0)
+	return out
+}
+
+func runSetFlightProblems(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbSetFlightProblemsParams(v)
+	call.Tune(tune, "SetFlightProblems", &a1)
+	collectpipelinesdbSetFlightProblemsParams(&out.Given, a1)
+	r0, err := qr.SetFlightProblems(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -1847,20 +1847,6 @@ func collectpipelinesdbLowestFlightFromRow(dst *[]string, v pipelinesdb.LowestFl
 	call.ID(dst, v.ID)
 }
 
-func makepipelinesdbNoteFlightProblemsParams(v call.Values) pipelinesdb.NoteFlightProblemsParams {
-	var out pipelinesdb.NoteFlightProblemsParams
-	out.Problems = []byte(nil)
-	out.OrgID = v.OrgID()
-	out.ID = v.ID()
-	return out
-}
-
-func collectpipelinesdbNoteFlightProblemsParams(dst *[]string, v pipelinesdb.NoteFlightProblemsParams) {
-	call.Bytes(dst, v.Problems)
-	call.ID(dst, v.OrgID)
-	call.ID(dst, v.ID)
-}
-
 func makepipelinesdbPlanFlightParams(v call.Values) pipelinesdb.PlanFlightParams {
 	var out pipelinesdb.PlanFlightParams
 	out.Revision = call.Ptr(v.Text())
@@ -1972,6 +1958,20 @@ func makepipelinesdbRestorePipelineParams(v call.Values) pipelinesdb.RestorePipe
 }
 
 func collectpipelinesdbRestorePipelineParams(dst *[]string, v pipelinesdb.RestorePipelineParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbSetFlightProblemsParams(v call.Values) pipelinesdb.SetFlightProblemsParams {
+	var out pipelinesdb.SetFlightProblemsParams
+	out.Problems = []byte(nil)
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbSetFlightProblemsParams(dst *[]string, v pipelinesdb.SetFlightProblemsParams) {
+	call.Bytes(dst, v.Problems)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

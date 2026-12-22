@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -74,15 +75,49 @@ func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in S
 		problems = append(problems, definition.Problem{Severity: definition.SeverityWarning, Code: codeLogNotKept,
 			Message: fmt.Sprintf("The log of step %q was not kept: the server did not store it. The Station that ran the step has it in its work directory.", s.attempt.Step)})
 	}
-	if len(problems) == 0 {
+	return noteFlight(ctx, u, s.flight.ID, problems)
+}
+
+// maxFlightProblems is the most problems a Flight holds (flights_problems_check).
+const maxFlightProblems = 100
+
+// noteFlight adds to the problems of a Flight that has not ended. It reads the ones the Flight holds under its row lock, in the unit
+// that writes them, so that steps that end at the same moment each keep what they say.
+func noteFlight(ctx context.Context, u *work.Unit, flightID uuid.UUID, said []definition.Problem) error {
+	if len(said) == 0 {
 		return nil
 	}
-	raw, err := json.Marshal(problems)
+	db := pipelinesdb.New(u.Tx())
+	row, err := db.LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: flightID})
 	if err != nil {
 		return err
 	}
-	_, err = pipelinesdb.New(u.Tx()).NoteFlightProblems(ctx, pipelinesdb.NoteFlightProblemsParams{OrgID: u.Organization(), ID: s.flight.ID, Problems: raw})
+	var held []definition.Problem
+	if row.Problems != nil {
+		if err = json.Unmarshal(row.Problems, &held); err != nil {
+			return fmt.Errorf("the problems of a Flight: %w", err)
+		}
+	}
+	all := addProblems(held, said)
+	if len(all) == len(held) {
+		return nil
+	}
+	raw, err := json.Marshal(all)
+	if err != nil {
+		return err
+	}
+	_, err = db.SetFlightProblems(ctx, pipelinesdb.SetFlightProblemsParams{OrgID: u.Organization(), ID: flightID, Problems: raw})
 	return err
+}
+
+// addProblems is held with those of said that it does not hold yet, the first maxFlightProblems of them.
+func addProblems(held, said []definition.Problem) []definition.Problem {
+	for _, p := range said {
+		if len(held) < maxFlightProblems && !slices.Contains(held, p) {
+			held = append(held, p)
+		}
+	}
+	return held
 }
 
 // codeLogNotKept is the code of the problem of a step whose log was not kept.

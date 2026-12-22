@@ -1,16 +1,14 @@
 package pipelines_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
-	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 // A step whose checkout cannot read the repository says so on the Flight, where an operator looks.
@@ -108,32 +106,49 @@ func TestTheProblemsOfLaterStepsAreAddedToTheFlightOnce(t *testing.T) {
 	}
 }
 
-// A Flight holds at most one hundred problems, the first ones: more are left out, and the report that brings them is not refused.
-func TestAFlightHoldsNoMoreThanOneHundredProblems(t *testing.T) {
+// Steps that end at the same moment each keep what they say on their Flight.
+func TestStepsThatEndAtTheSameMomentBothKeepTheirProblems(t *testing.T) {
 	w := newFlightWorld(t)
-	f := w.planFlight(t, "p", "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  a: {run: make}\n  b: {run: make}\n")
-	h := w.take(t)
-	// in the unit of a step's report, which records what it changes: the Flight goes on, for its other step
-	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) error {
-		if _, err := w.flights.FinishStep(ctx, u, h.item, failResult(h, pipelines.CodeScriptExit)); err != nil {
-			return err
-		}
-		for _, r := range [][2]int{{0, 60}, {30, 150}} {
-			var said []string
-			for i := r[0]; i < r[1]; i++ {
-				said = append(said, fmt.Sprintf(`{"severity":"warning","code":"log_not_kept","message":"problem %03d"}`, i))
-			}
-			noted, err := pipelinesdb.New(u.Tx()).NoteFlightProblems(ctx, pipelinesdb.NoteFlightProblemsParams{OrgID: u.Organization(), ID: f.ID, Problems: []byte("[" + strings.Join(said, ",") + "]")})
-			if err != nil || noted != 1 {
-				return fmt.Errorf("noted %d: %w", noted, err)
-			}
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	const flights = 4
+	var all []pipelines.Flight
+	const two = "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  a: {run: make}\n  b: {run: make}\n"
+	for i := range flights { // every plan item is queued before any step item, so each claim below is a plan item
+		name := fmt.Sprintf("p%d", i)
+		w.pipeline(t, w.a, name)
+		all = append(all, w.mustStart(t, w.a, name, ""))
 	}
-	got := w.flightOf(t, f.ID)
-	if len(got.Problems) != 100 || got.Problems[0].Message != "problem 000" || got.Problems[99].Message != "problem 099" {
-		t.Errorf("%d problems: %+v", len(got.Problems), got.Problems)
+	for range flights {
+		item, fence := w.fix.ClaimQueued(t, w.station)
+		if _, err := w.report(t, item, readResult(fence, two)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var items []held
+	for range 2 * flights {
+		items = append(items, w.take(t))
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(items))
+	for _, h := range items {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			in := failResult(h, pipelines.CodeScriptExit)
+			in.LogUnfinished = true
+			_, err := w.endStep(t, h, in)
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range all {
+		if got := w.flightOf(t, f.ID); len(got.Problems) != 2 {
+			t.Errorf("the problems of the Flight %s: %+v", f.ID, got.Problems)
+		}
 	}
 }

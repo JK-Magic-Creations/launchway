@@ -1175,37 +1175,6 @@ func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesPa
 	return items, nil
 }
 
-const noteFlightProblems = `-- name: NoteFlightProblems :execrows
-UPDATE pipelines.flights AS f
-SET problems = (
-    SELECT jsonb_agg(kept.problem ORDER BY kept.at)
-    FROM (
-        SELECT said.problem, min(said.at) AS at
-        FROM jsonb_array_elements(COALESCE(f.problems, '[]'::jsonb) || $1::jsonb) WITH ORDINALITY AS said(problem, at)
-        GROUP BY said.problem
-        ORDER BY min(said.at)
-        LIMIT 100
-    ) AS kept
-)
-WHERE f.org_id = $2 AND f.id = $3 AND f.status IN ('queued', 'running')
-`
-
-type NoteFlightProblemsParams struct {
-	Problems []byte
-	OrgID    uuid.UUID
-	ID       uuid.UUID
-}
-
-// Adds to the problems of a Flight that has not ended: what a Station could not do for a step, such as read the repository or keep the
-// step's log. A problem it holds already is not added again, and it holds at most one hundred, the first ones (flights_problems_check).
-func (q *Queries) NoteFlightProblems(ctx context.Context, arg NoteFlightProblemsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, noteFlightProblems, arg.Problems, arg.OrgID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const planFlight = `-- name: PlanFlight :one
 UPDATE pipelines.flights
 SET revision = $1, ref_kind = $2, definition_id = $3, wait_reason = $4, version = version + 1
@@ -1304,6 +1273,26 @@ func (q *Queries) QueueStepAttempt(ctx context.Context, arg QueueStepAttemptPara
 		&i.ArtifactCount,
 	)
 	return i, err
+}
+
+const setFlightProblems = `-- name: SetFlightProblems :execrows
+UPDATE pipelines.flights SET problems = $1::jsonb
+WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'running')
+`
+
+type SetFlightProblemsParams struct {
+	Problems []byte
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+}
+
+// The problems of a Flight that has not ended. The caller holds the Flight's row lock and has read the ones it holds (noteFlight).
+func (q *Queries) SetFlightProblems(ctx context.Context, arg SetFlightProblemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setFlightProblems, arg.Problems, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const skipStepAttempt = `-- name: SkipStepAttempt :one
