@@ -76,8 +76,12 @@ incomplete_for "a repository that holds an older bundle makes the set incomplete
 fake
 sh_in "sed -i 's/^end\\(.*\\)\\t0\$/missed\\t$org\\t00000000-0000-0000-0000-0000000000f3\\nend\\1\\t1/' /work/gitb/manifest.tsv"
 incomplete_for "a repository that could not be bundled at all makes the set incomplete" "could not be bundled at all"
+# Short of space for a new bundle (the manifest says how large it is), the set keeps the database and says what it lacks.
 fake
-sh_in 'rm /work/gitb/bundles/*.bundle; rm /backup/git/bundles/*.enc'
+sh_in "rm -f /backup/git/bundles/*.enc; awk -F '\\t' -v OFS='\\t' '\$1 == \"repo\" && \$7 != \"-\" { \$9 = 1000000000000 } { print }' /work/gitb/manifest.tsv > /work/m && cp /work/m /work/gitb/manifest.tsv"
+incomplete_for "a volume too short for a new bundle still keeps the dump, in a set that says so" "the new Git bundles needs"
+fake
+sh_in 'rm /work/gitb/bundles/*.bundle; rm -f /backup/git/bundles/*.enc'
 incomplete_for "a bundle the manifest names and the server lacks makes the set incomplete" "missing or are not the bytes"
 
 repository 00000000-0000-0000-0000-0000000000f3 brandnew '1 second'

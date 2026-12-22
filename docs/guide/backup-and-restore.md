@@ -84,7 +84,7 @@ Turning the backup on gives the Git pod its second volume, so that pod restarts 
 
 ## A set that is incomplete
 
-The database names every object the blob store should hold. When an object it calls live is not in the store, or has another size there, or the Git manifest is missing, not whole, over a day old, lacks a repository the database lists, or says a repository could not be bundled, the backup keeps the set, because the rest of it is worth keeping, writes `"complete": false` in its manifest and `result=incomplete` with the reason in `status`, removes nothing older, makes no weekly copy and exits with status 4. The drill fails on such a set, and `restore.sh` refuses it unless you give `--accept-incomplete`.
+The database names every object the blob store should hold. When an object it calls live is not in the store, or has another size there, or the Git manifest is missing, not whole, over a day old, lacks a repository the database lists, or says a repository could not be bundled, the backup keeps the set, because the rest of it is worth keeping, writes `"complete": false` in its manifest and `result=incomplete` with the reason in `status`, makes no weekly copy and exits with status 4. It takes none of the keep places and removes no complete set; of incomplete sets the newest three are kept (`BACKUP_KEEP_INCOMPLETE`), so a fault that lasts does not fill the volume. A volume too short for the new blobs or bundles makes such a set too, with the database in it. The drill fails on such a set, and `restore.sh` refuses it unless you give `--accept-incomplete`.
 
 ## Verify a set by hand
 

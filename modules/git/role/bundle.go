@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -216,11 +217,15 @@ func (s *Storage) Bundle(ctx context.Context, org, repo uuid.UUID, dir *os.Root)
 	if err != nil {
 		return e, err
 	}
+	listed := e.Refs
 	if e.Refs, err = parseRefs(heads, l.state.format.object); err != nil {
 		return e, err
 	}
 	if len(e.Refs) == 0 {
 		return e, fmt.Errorf("%w: the bundle holds no ref", ErrBundle)
+	}
+	if err = s.leftOut(ctx, l, e, listed); err != nil {
+		return e, err
 	}
 	sum, size, err := hashFile(dir, tmp)
 	if err != nil {
@@ -231,6 +236,44 @@ func (s *Storage) Bundle(ctx context.Context, org, repo uuid.UUID, dir *os.Root)
 		return e, fmt.Errorf("role: keep the bundle: %w", err)
 	}
 	return e, nil
+}
+
+// refLeftOutError is a bundle without a ref the repository holds; it is an ErrBundle.
+type refLeftOutError struct{ Ref string }
+
+func (e *refLeftOutError) Error() string {
+	return ErrBundle.Error() + ": it lacks the ref " + strconv.Quote(e.Ref) + ", which the repository holds"
+}
+
+func (*refLeftOutError) Unwrap() error { return ErrBundle }
+
+// leftOut refuses a bundle that lacks a ref the repository had before Git made it and still has: Git can skip a ref without failing,
+// and what the bundle lists would then agree with the manifest and the drill while the ref is gone from the backup. A ref deleted
+// meanwhile is not one.
+func (s *Storage) leftOut(ctx context.Context, l *lease, bundled BundleEntry, listed []BundleRef) error {
+	held := make(map[string]bool, len(bundled.Refs))
+	for _, r := range bundled.Refs {
+		held[r.Name] = true
+	}
+	missing := map[string]bool{}
+	for _, r := range listed {
+		if !held[r.Name] {
+			missing[r.Name] = true
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	now, err := s.snapshot(ctx, l, bundled.Organization, bundled.Repository)
+	if err != nil {
+		return err
+	}
+	for _, r := range now.Refs {
+		if missing[r.Name] {
+			return &refLeftOutError{Ref: r.Name}
+		}
+	}
+	return nil
 }
 
 // The bundles and the manifest are read by the backup job, another user in the server's group, so they are given the group's read

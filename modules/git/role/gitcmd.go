@@ -104,6 +104,9 @@ func pinnedConfig(maxInput int64) []string {
 		"safe.bareRepository=explicit",
 		"core.fsmonitor=false",
 		"core.askPass=",
+		// With the warning on, Git looks up a ref's name every way it could be read and, for one that two refs answer to (a branch
+		// named "refs/heads/main" beside "main"), `git bundle create` leaves the ref out and exits 0. Off, a full name is that ref.
+		"core.warnAmbiguousRefs=false",
 		"core.sshCommand=/bin/false",
 		"core.protectNTFS=true",
 		"core.protectHFS=true",
