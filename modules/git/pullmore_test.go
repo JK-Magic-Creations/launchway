@@ -173,12 +173,13 @@ func TestThePatchOfOneFileOfAPullRequest(t *testing.T) {
 }
 
 // The owners file is read at the base commit. A file that cannot be read, is not plain text, or is cut makes the answer incomplete and says why,
-// and one that is not there is a repository with no owners.
+// and one that is not in
+// the commit is a repository with no owners; a commit or a repository that is not there says nothing of who owns what.
 func TestTheOwnersAnswerSaysWhenTheOwnersFileCannotBeRelied(t *testing.T) {
 	p := newPullServer(t)
 	p.fb.compare.Files = []gitview.FileChange{{Path: "a.go", Status: "M", Additions: 1}}
 	p.open(t)
-	p.fb.blobErr = gitview.Missing("no such file")
+	p.fb.blobErr = gitview.NoPath("CODEOWNERS")
 	owners := func() map[string]any {
 		a := p.w.call(t, "GET", "/repositories/payments/pulls/1/files", "")
 		expect(t, "files", a, 200)
@@ -192,10 +193,12 @@ func TestTheOwnersAnswerSaysWhenTheOwnersFileCannotBeRelied(t *testing.T) {
 		err  error
 		say  string
 	}{
-		"a read that fails": {err: gitview.ErrNotReady, say: "could not be read"},
-		"a binary file":     {blob: gitview.Blob{Kind: "file", Binary: true, Encoding: "base64"}, say: "not a plain text"},
-		"a cut file":        {blob: gitview.Blob{Kind: "file", Truncated: true, Encoding: "utf8", Content: "a.go @ann"}, say: "not a plain text"},
-		"a link":            {blob: gitview.Blob{Kind: "symlink", Encoding: "utf8"}, say: "not a plain text"},
+		"a commit that is gone":     {err: gitview.Missing("there is no branch, tag or commit"), say: "could not be read"},
+		"a repository that is gone": {err: gitview.NoRepository(), say: "could not be read"},
+		"a read that fails":         {err: gitview.ErrNotReady, say: "could not be read"},
+		"a binary file":             {blob: gitview.Blob{Kind: "file", Binary: true, Encoding: "base64"}, say: "not a plain text"},
+		"a cut file":                {blob: gitview.Blob{Kind: "file", Truncated: true, Encoding: "utf8", Content: "a.go @ann"}, say: "not a plain text"},
+		"a link":                    {blob: gitview.Blob{Kind: "symlink", Encoding: "utf8"}, say: "not a plain text"},
 	} {
 		p.fb.blob, p.fb.blobErr = c.blob, c.err
 		if o := owners(); flag(o["complete"]) || !strings.Contains(fmt.Sprint(o["reason"]), c.say) {

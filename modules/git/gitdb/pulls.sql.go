@@ -298,7 +298,7 @@ func (q *Queries) ErasePullRevisionsOfRepository(ctx context.Context, arg EraseP
 
 const followPushOnPulls = `-- name: FollowPushOnPulls :many
 WITH locked AS (
-    SELECT l.id, l.head AS held_head, l.base AS held_base,
+    SELECT l.id,
            (l.source_branch = $5 AND l.source_push_order < $2::bigint) AS on_source,
            (l.target_branch = $5 AND l.target_push_order < $2::bigint) AS on_target,
            $1::text <> '' AND ((l.source_branch = $5 AND l.source_push_order < $2::bigint AND l.head <> $1::text)
@@ -319,8 +319,7 @@ UPDATE git.pull_requests AS p SET
     updated_at = CASE WHEN locked.moves THEN $3 ELSE p.updated_at END
 FROM locked
 WHERE p.org_id = $4 AND p.id = locked.id
-RETURNING p.id, p.revision_count, p.head, p.base, p.source_branch, p.target_branch, p.source_push_order, p.target_push_order,
-    locked.moves::boolean AS moved, (CASE WHEN locked.on_source THEN locked.held_head ELSE locked.held_base END)::text AS previous_tip
+RETURNING p.id, p.revision_count, p.head, p.base, p.source_branch, locked.moves::boolean AS moved
 `
 
 type FollowPushOnPullsParams struct {
@@ -333,16 +332,12 @@ type FollowPushOnPullsParams struct {
 }
 
 type FollowPushOnPullsRow struct {
-	ID              uuid.UUID
-	RevisionCount   int32
-	Head            string
-	Base            string
-	SourceBranch    string
-	TargetBranch    string
-	SourcePushOrder int64
-	TargetPushOrder int64
-	Moved           bool
-	PreviousTip     string
+	ID            uuid.UUID
+	RevisionCount int32
+	Head          string
+	Base          string
+	SourceBranch  string
+	Moved         bool
 }
 
 // What a push to a branch does to every live pull request of the repository that has it as source or target, in one statement and with no
@@ -351,8 +346,7 @@ type FollowPushOnPullsRow struct {
 // largest number it was given (a smaller or equal number changes nothing). A pull request whose tip is already the new one is moved by
 // nothing but its number; so is one when the branch was deleted (new_id empty), which leaves the pull request as it is. The rows are locked in the
 // order of their ids, as every other writer of several pull requests takes them, and the caller holds the repository's pull lock. It answers every
-// pull request that follows the push, with whether its tip moved, for InsertPendingPullRevisions, and with the tip it held on that side
-// before (previous_tip): when that is not the commit the push moved the branch from, the numbers do not say where the branch is.
+// pull request that follows the push, with whether its tip moved, for InsertPendingPullRevisions.
 func (q *Queries) FollowPushOnPulls(ctx context.Context, arg FollowPushOnPullsParams) ([]FollowPushOnPullsRow, error) {
 	rows, err := q.db.Query(ctx, followPushOnPulls,
 		arg.NewID,
@@ -375,11 +369,7 @@ func (q *Queries) FollowPushOnPulls(ctx context.Context, arg FollowPushOnPullsPa
 			&i.Head,
 			&i.Base,
 			&i.SourceBranch,
-			&i.TargetBranch,
-			&i.SourcePushOrder,
-			&i.TargetPushOrder,
 			&i.Moved,
-			&i.PreviousTip,
 		); err != nil {
 			return nil, err
 		}
@@ -528,44 +518,40 @@ func (q *Queries) GetPullRevision(ctx context.Context, arg GetPullRevisionParams
 
 const insertPendingPullRevisions = `-- name: InsertPendingPullRevisions :exec
 INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, created_at)
-SELECT $1, a.id, $2, b.pull_request_id, c.seq, d.head, e.base, true, f.side, $3, $4, $5
-FROM unnest($6::uuid[]) WITH ORDINALITY AS a(id, n)
-JOIN unnest($7::uuid[]) WITH ORDINALITY AS b(pull_request_id, n) ON b.n = a.n
-JOIN unnest($8::int[]) WITH ORDINALITY AS c(seq, n) ON c.n = a.n
-JOIN unnest($9::text[]) WITH ORDINALITY AS d(head, n) ON d.n = a.n
-JOIN unnest($10::text[]) WITH ORDINALITY AS e(base, n) ON e.n = a.n
-JOIN unnest($11::text[]) WITH ORDINALITY AS f(side, n) ON f.n = a.n
+SELECT $1::uuid, unnest($2::uuid[]), $3::uuid, unnest($4::uuid[]), unnest($5::int[]), unnest($6::text[]), unnest($7::text[]),
+    true, unnest($8::text[]), $9::text, $10::uuid, $11::timestamptz
 `
 
 type InsertPendingPullRevisionsParams struct {
 	OrgID          uuid.UUID
-	RepositoryID   uuid.UUID
-	ActorKind      string
-	Actor          uuid.UUID
-	Now            time.Time
 	Ids            []uuid.UUID
+	RepositoryID   uuid.UUID
 	PullRequestIds []uuid.UUID
 	Seqs           []int32
 	Heads          []string
 	Bases          []string
 	Sides          []string
+	ActorKind      string
+	Actor          uuid.UUID
+	Now            time.Time
 }
 
 // The revisions a push gave the pull requests it moved, in one statement from lists of equal length: their facts are marked pending for the
-// job that reads them (a rewrite and the merge base need the repository's history).
+// job that reads them (a rewrite and the merge base need the repository's history). The lists are read side by side: joined by their positions
+// they cost the square of their length, and a push to a busy target moves thousands.
 func (q *Queries) InsertPendingPullRevisions(ctx context.Context, arg InsertPendingPullRevisionsParams) error {
 	_, err := q.db.Exec(ctx, insertPendingPullRevisions,
 		arg.OrgID,
-		arg.RepositoryID,
-		arg.ActorKind,
-		arg.Actor,
-		arg.Now,
 		arg.Ids,
+		arg.RepositoryID,
 		arg.PullRequestIds,
 		arg.Seqs,
 		arg.Heads,
 		arg.Bases,
 		arg.Sides,
+		arg.ActorKind,
+		arg.Actor,
+		arg.Now,
 	)
 	return err
 }
@@ -1463,86 +1449,66 @@ func (q *Queries) OpenPullBetween(ctx context.Context, arg OpenPullBetweenParams
 	return number, err
 }
 
-const pullsAheadOfPush = `-- name: PullsAheadOfPush :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
-WHERE org_id = $1 AND repository_id = $2 AND state IN ('open', 'queued')
-  AND ((source_branch = $3::text AND source_push_order > $4::bigint AND head <> $5::text)
-    OR (target_branch = $3::text AND target_push_order > $4::bigint AND base <> $5::text))
-ORDER BY id
+const pullsNameBranch = `-- name: PullsNameBranch :one
+SELECT (
+    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = $1 AND s.repository_id = $2 AND s.source_branch = $3::text AND s.state IN ('open', 'queued'))
+    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = $1 AND t.repository_id = $2 AND t.target_branch = $3::text AND t.state IN ('open', 'queued'))
+)::boolean AS named
 `
 
-type PullsAheadOfPushParams struct {
+type PullsNameBranchParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Branch       string
+}
+
+// Whether a live pull request of the repository has the branch as its source or its target: a read of the branch that could not be made is
+// tried again only while one does.
+func (q *Queries) PullsNameBranch(ctx context.Context, arg PullsNameBranchParams) (bool, error) {
+	row := q.db.QueryRow(ctx, pullsNameBranch, arg.OrgID, arg.RepositoryID, arg.Branch)
+	var named bool
+	err := row.Scan(&named)
+	return named, err
+}
+
+const pullsPastPushElsewhere = `-- name: PullsPastPushElsewhere :one
+SELECT (
+    EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = $1 AND s.repository_id = $2 AND s.source_branch = $3::text AND s.state IN ('open', 'queued')
+        AND s.source_push_order > $4::bigint AND s.head <> $5::text)
+    OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = $1 AND t.repository_id = $2 AND t.target_branch = $3::text AND t.state IN ('open', 'queued')
+        AND t.target_push_order > $4::bigint AND t.base <> $5::text)
+)::boolean AS elsewhere
+`
+
+type PullsPastPushElsewhereParams struct {
 	OrgID        uuid.UUID
 	RepositoryID uuid.UUID
 	Branch       string
 	PushOrder    int64
-	LeftAt       string
+	Tip          string
 }
 
-// The live pull requests of the repository that have followed a later push to the branch than this one and hold another commit than the one
-// this push left it at: the numbers of two pushes need not be in the order Git made them in, so the branch may be at this one's commit.
-func (q *Queries) PullsAheadOfPush(ctx context.Context, arg PullsAheadOfPushParams) ([]GitPullRequest, error) {
-	rows, err := q.db.Query(ctx, pullsAheadOfPush,
+// Whether a live pull request that names the branch has followed a later push than the one given and holds another commit than the one read:
+// the read may be older than that push, so it does not say which of the two is right.
+func (q *Queries) PullsPastPushElsewhere(ctx context.Context, arg PullsPastPushElsewhereParams) (bool, error) {
+	row := q.db.QueryRow(ctx, pullsPastPushElsewhere,
 		arg.OrgID,
 		arg.RepositoryID,
 		arg.Branch,
 		arg.PushOrder,
-		arg.LeftAt,
+		arg.Tip,
 	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []GitPullRequest{}
-	for rows.Next() {
-		var i GitPullRequest
-		if err := rows.Scan(
-			&i.OrgID,
-			&i.ID,
-			&i.RepositoryID,
-			&i.Number,
-			&i.State,
-			&i.IsDraft,
-			&i.Title,
-			&i.BodySealed,
-			&i.SourceBranch,
-			&i.TargetBranch,
-			&i.Head,
-			&i.Base,
-			&i.MergeBase,
-			&i.MergeCommit,
-			&i.MergeMethod,
-			&i.MergedBy,
-			&i.ClosedBy,
-			&i.AuthorActorKind,
-			&i.AuthorPrincipal,
-			&i.AuthorOnBehalfOf,
-			&i.RevertsNumber,
-			&i.RevisionCount,
-			&i.SourcePushOrder,
-			&i.TargetPushOrder,
-			&i.Version,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.MergedAt,
-			&i.ClosedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+	var elsewhere bool
+	err := row.Scan(&elsewhere)
+	return elsewhere, err
 }
 
 const pullsToFollow = `-- name: PullsToFollow :one
 SELECT (
     EXISTS (SELECT 1 FROM git.pull_requests s WHERE s.org_id = $1 AND s.repository_id = $2 AND s.source_branch = $3::text AND s.state IN ('open', 'queued')
-        AND (s.source_push_order < $4::bigint OR (s.source_push_order > $4::bigint AND $5::text <> '' AND s.head <> $5::text)))
+        AND s.source_push_order < $4::bigint)
     OR EXISTS (SELECT 1 FROM git.pull_requests t WHERE t.org_id = $1 AND t.repository_id = $2 AND t.target_branch = $3::text AND t.state IN ('open', 'queued')
-        AND (t.target_push_order < $4::bigint OR (t.target_push_order > $4::bigint AND $5::text <> '' AND t.base <> $5::text)))
+        AND t.target_push_order < $4::bigint)
 )::boolean AS follows
 `
 
@@ -1551,19 +1517,17 @@ type PullsToFollowParams struct {
 	RepositoryID uuid.UUID
 	Branch       string
 	PushOrder    int64
-	LeftAt       string
 }
 
-// Whether a live pull request of the repository has the branch as its source or its target and has not followed a push as new as this one, or
-// has followed a later one and holds another commit than this one left (PullsAheadOfPush): the one indexed question the follow of a push asks
-// before it takes the pull lock, so a push to a branch that no live pull request names takes no lock of any pull request.
+// Whether a live pull request of the repository has the branch as its source or its target and has not followed a push as new as this one: the
+// one indexed question the follow of a push asks before it takes the pull lock, so a push to a branch that no live pull request names takes no
+// lock of any pull request.
 func (q *Queries) PullsToFollow(ctx context.Context, arg PullsToFollowParams) (bool, error) {
 	row := q.db.QueryRow(ctx, pullsToFollow,
 		arg.OrgID,
 		arg.RepositoryID,
 		arg.Branch,
 		arg.PushOrder,
-		arg.LeftAt,
 	)
 	var follows bool
 	err := row.Scan(&follows)
@@ -1780,6 +1744,79 @@ func (q *Queries) SetPullRequestTips(ctx context.Context, arg SetPullRequestTips
 		&i.ClosedAt,
 	)
 	return i, err
+}
+
+const setPullsToBranchTip = `-- name: SetPullsToBranchTip :many
+WITH behind AS (
+    SELECT l.id, (l.source_branch = $4::text) AS on_source
+    FROM git.pull_requests l
+    WHERE l.org_id = $3 AND l.repository_id = $5 AND l.state IN ('open', 'queued')
+      AND ((l.source_branch = $4::text AND l.source_push_order <= $6::bigint AND l.head <> $1::text)
+        OR (l.target_branch = $4::text AND l.target_push_order <= $6::bigint AND l.base <> $1::text))
+    ORDER BY l.id
+    FOR UPDATE
+)
+UPDATE git.pull_requests AS p SET
+    head = CASE WHEN behind.on_source THEN $1::text ELSE p.head END,
+    base = CASE WHEN behind.on_source THEN p.base ELSE $1::text END,
+    revision_count = p.revision_count + 1, version = p.version + 1, updated_at = $2
+FROM behind
+WHERE p.org_id = $3 AND p.id = behind.id
+RETURNING p.id, p.revision_count, p.head, p.base, p.source_branch
+`
+
+type SetPullsToBranchTipParams struct {
+	Tip          string
+	Now          time.Time
+	OrgID        uuid.UUID
+	Branch       string
+	RepositoryID uuid.UUID
+	PushOrder    int64
+}
+
+type SetPullsToBranchTipRow struct {
+	ID            uuid.UUID
+	RevisionCount int32
+	Head          string
+	Base          string
+	SourceBranch  string
+}
+
+// Brings every live pull request that names the branch to the commit the branch was read at, in one statement whatever their number: the ones
+// that hold another commit on that side, and have followed no later push than the one given (the read was made after every push numbered at or
+// below it moved the branch, and may be older than a later one). Each gets its next revision. The rows are locked in the order of their ids, and
+// the caller holds the repository's pull lock.
+func (q *Queries) SetPullsToBranchTip(ctx context.Context, arg SetPullsToBranchTipParams) ([]SetPullsToBranchTipRow, error) {
+	rows, err := q.db.Query(ctx, setPullsToBranchTip,
+		arg.Tip,
+		arg.Now,
+		arg.OrgID,
+		arg.Branch,
+		arg.RepositoryID,
+		arg.PushOrder,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SetPullsToBranchTipRow{}
+	for rows.Next() {
+		var i SetPullsToBranchTipRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RevisionCount,
+			&i.Head,
+			&i.Base,
+			&i.SourceBranch,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const settlePullRevision = `-- name: SettlePullRevision :execrows

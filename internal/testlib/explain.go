@@ -97,6 +97,8 @@ type Plan struct {
 	Read int64
 	// Sorted is the most rows any one Sort node of the plan was given to sort; zero when nothing is sorted.
 	Sorted int64
+	// Joins is the number of joins in the plan, of any kind.
+	Joins int
 	// Buffers is the number of shared buffers the statement hit or read, as the plan's top node counts them (its children's
 	// included).
 	Buffers int64
@@ -247,6 +249,19 @@ type planNode struct {
 	Plans        []planNode `json:"Plans"`
 }
 
+// joinsOf counts the joins of a plan from the node down.
+func joinsOf(n planNode) int {
+	joins := 0
+	switch n.NodeType {
+	case "Nested Loop", "Hash Join", "Merge Join":
+		joins = 1
+	}
+	for _, c := range n.Plans {
+		joins += joinsOf(c)
+	}
+	return joins
+}
+
 // isScan says whether a node of a plan reads a table or an index.
 func isScan(nodeType string) bool {
 	switch nodeType {
@@ -322,5 +337,6 @@ func readPlan(t testing.TB, doc []byte) Plan {
 		}
 	}
 	walk(top[0].Plan)
+	p.Joins = joinsOf(top[0].Plan)
 	return p
 }

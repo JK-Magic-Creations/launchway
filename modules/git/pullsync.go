@@ -32,12 +32,12 @@ import (
 //	      so a unit that will seal or open under a lock (the payload of a job it queues, the answer kept for a retry, a description) first
 //	      warms the Organization's keys (warmKeys) and takes the lock after.
 //	(iv)  Every unit that locks more than one pull request row takes the repository's pull advisory lock FIRST, whatever order its rows
-//	      come in: the write of a read of the history, a retip, the follow of a push, the purge of a repository. The erasure of an
+//	      come in: the write of a read of the history, a retip, the write of a read of a branch, the follow of a push, the purge of a repository. The erasure of an
 //	      Organization is the one exception, and it is no exception to the reason: see eraseRows in git.go.
 //
 // A unit that has something slow to do does it before it takes a lock: opening and reopening read the branches and seal and open the
 // description first, edits and closes open and seal first and lock the row afterwards (refusing when its version moved meanwhile), and the
-// jobs that read history (git.pull_read, git.pull_retip) are long jobs that read with no transaction and write in a short unit. The record
+// jobs that read history (git.pull_read, git.pull_retip, git.pull_branch) are long jobs that read with no transaction and write in a short unit. The record
 // of a push, which has five seconds and holds the Organization's push counter, never waits for a pull request at all. Two units that write
 // several pull requests, in whatever order each reaches them, never wait for each other in a circle: the one that comes second waits at
 // the lock, holding no row.
@@ -48,14 +48,14 @@ func zeroObject(id string) bool { return strings.Trim(id, "0") == "" }
 
 // lockPullRepository orders, to the end of the unit, the units that write pull requests of a repository: the ones that open or reopen one
 // (after they have read the branches, for the short time they need to write the pull request), the one that follows a push, the writes of a
-// read of the history and of a retip, and the purge. Whichever comes second waits for the first, holding no pull request row.
+// read of the history, of a retip and of a branch, the claim of the revisions to read, and the purge. Whichever comes second waits for the first, holding no pull request row.
 func lockPullRepository(ctx context.Context, u *work.Unit, repository uuid.UUID) error {
 	return gitdb.New(u.Tx()).LockPullRepository(ctx, gitdb.LockPullRepositoryParams{OrgID: u.Organization(), RepositoryID: repository})
 }
 
-// insertPendingRevisions gives each pull request a push moved its next revision, made by the pusher, with the facts to be read afterwards pending: one statement
+// insertPendingRevisions gives each pull request a move of the branch reached its next revision, made by the actor given, with the facts to be read afterwards pending: one statement
 // whatever the number of pull requests. A pull request whose source is the branch was moved by its head, any other by its base.
-func insertPendingRevisions(ctx context.Context, u *work.Unit, q *gitdb.Queries, repository uuid.UUID, branch string, by entry.Actor, moved []gitdb.FollowPushOnPullsRow) error {
+func insertPendingRevisions(ctx context.Context, u *work.Unit, q *gitdb.Queries, repository uuid.UUID, branch string, by entry.Actor, moved []gitdb.SetPullsToBranchTipRow) error {
 	p := gitdb.InsertPendingPullRevisionsParams{OrgID: u.Organization(), RepositoryID: repository, ActorKind: string(by.Kind), Actor: by.Ref, Now: u.Now()}
 	for _, m := range moved {
 		side := "target"
@@ -148,7 +148,9 @@ func (h *Hosting) enqueueSettle(ctx context.Context, u *work.Unit, repository uu
 	if h.jobs == nil {
 		return nil
 	}
-	// One job of each kind waits per repository: a push that comes while one waits is heard by it, since it reads what is pending when it runs.
+	// One job of each kind waits per repository: a push that comes while one waits is heard by it, since it reads what is pending when it runs. A
+	// job that waited when the push queued its own, and starts before the push commits, would find nothing and end, and no other would be
+	// queued: so every unit that queues one holds the repository's pull lock, and the job takes that lock before it looks (settlePulls).
 	key := "pull-settle/" + repository.String() + "/now"
 	var opts []jobs.Option
 	if wait > 0 {
@@ -178,10 +180,11 @@ func parseRepository(text string) (uuid.UUID, error) {
 }
 
 // settlePulls is the first of the two jobs, a short one: it takes a page of the pending revisions of a repository (each marked as taken, in
-// one statement that locks only revisions, and no attempt charged) and queues the read of them. It reads no Git. It also queues itself to
+// one statement, and no attempt charged) and queues the read of them. It reads no Git. It also queues itself to
 // run again after the lease, so a read job that was lost (it never wrote) is not forgotten: its revisions are taken again then, and the
 // claim they were taken under no longer lets the lost job write them. When nothing could be taken it looks again when the first pending
-// revision may be.
+// revision may be. It takes the repository's pull lock before it looks: a unit that gave revisions, and queued no job of its own because this one
+// was waiting, holds the lock until it commits, so its revisions are seen here (enqueueSettle).
 func (h *Hosting) settlePulls(ctx context.Context, u *work.Unit, raw []byte) error {
 	var t settleTask
 	if err := json.Unmarshal(raw, &t); err != nil {
@@ -189,6 +192,13 @@ func (h *Hosting) settlePulls(ctx context.Context, u *work.Unit, raw []byte) err
 	}
 	repository, err := parseRepository(t.Repository)
 	if err != nil {
+		return err
+	}
+	// The unit seals the payloads of the jobs it queues under the lock: the keys are in memory before it.
+	if err = h.warmKeys(ctx, u); err != nil {
+		return err
+	}
+	if err = lockPullRepository(ctx, u, repository); err != nil {
 		return err
 	}
 	q, org, now := gitdb.New(u.Tx()), u.Organization(), u.Now()

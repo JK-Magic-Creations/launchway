@@ -50,7 +50,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `branches` | text or list of patterns | none | Patterns of the branches that start a Flight. |
+| `branches` | text or list of patterns | none | Patterns of the branches that start a Flight: * stays within one part of the name, ** goes across slashes. |
 | `tags` | text or list of patterns | none | Patterns of the tags that start a Flight. |
 | `paths` | text or list of patterns | none | Start only if a changed file matches. Not with paths_ignore. |
 | `paths_ignore` | text or list of patterns | none | Do not start if every changed file matches. Not with paths. |
