@@ -22,7 +22,7 @@ type MadeJSON struct {
 type MadePage struct {
 	Items      []MadeJSON `json:"items"`
 	Unrecorded bool       `json:"unrecorded"`
-	OpenCodes  bool       `json:"unrecorded_join_codes"`
+	OpenCodes  bool       `json:"unrecorded_joins"`
 	NextCursor *string    `json:"next_cursor,omitempty"`
 }
 

@@ -96,7 +96,7 @@ function useMade(slug: string, member: string) {
         },
         signal,
       );
-      setUnrecorded({ things: data.unrecorded, codes: data.unrecorded_join_codes });
+      setUnrecorded({ things: data.unrecorded, codes: data.unrecorded_joins });
       return { items: data.items, next: data.next_cursor };
     },
     [slug, member],

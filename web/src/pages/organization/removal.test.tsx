@@ -22,7 +22,7 @@ const page = (items: readonly unknown[], more: object = {}): Reply => ({ status:
 const alex = { ...member(memberMe.member, "owner"), name: "Alex Example" };
 const samIn = { ...member(sam), name: "Sam Example", origin: "invited" };
 const left = { id: sam, name: "Sam Example", left_at: at };
-const recorded = { unrecorded: false, unrecorded_join_codes: false };
+const recorded = { unrecorded: false, unrecorded_joins: false };
 const none = page([], recorded);
 
 function open(routes: Routes) {
@@ -53,7 +53,7 @@ describe("removing a member", () => {
           { id: `${thing}4`, kind: "service_token", name: "nightly", created_at: at },
           { id: `${thing}5`, kind: "identity_connection", name: "Example ID", created_at: at },
         ],
-        { unrecorded: true, unrecorded_join_codes: false },
+        { unrecorded: true, unrecorded_joins: false },
       ),
       [remove]: { status: 204 },
     });
@@ -100,7 +100,7 @@ describe("removing a member", () => {
     const sent = open({
       [made]: page([{ id: station, kind: "station", name: "builders", created_at: at }], {
         ...recorded,
-        unrecorded_join_codes: true,
+        unrecorded_joins: true,
       }),
       [revoke]: [problem(404, "not_found"), { status: 204 }],
     });
