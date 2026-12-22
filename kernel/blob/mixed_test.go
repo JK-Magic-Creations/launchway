@@ -276,11 +276,8 @@ func TestALateCloserLeavesTheSessionOfALaterMaking(t *testing.T) {
 	}
 	// holding runs the expiry and stops it at its cleanup of the store.
 	holding := func() (release func() error) {
-		held.reached, held.let = make(chan struct{}), make(chan struct{})
-		held.mu.Lock()
-		held.arm("AbortUpload")
-		held.mu.Unlock()
-		done, reached, let := make(chan error, 1), held.reached, held.let
+		reached, let := held.armAgain("AbortUpload")
+		done := make(chan error, 1)
 		go func() { done <- w.RunErr(w.A, blob.JobExpire, gr.g.ID) }()
 		<-reached
 		return func() error { close(let); return <-done }
