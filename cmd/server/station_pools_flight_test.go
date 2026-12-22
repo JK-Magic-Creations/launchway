@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -34,7 +35,7 @@ steps:
 `
 
 // startStationOf runs a real Station with a work directory and a log directory of its own until the test ends, and returns the latter.
-func startStationOf(t *testing.T, f flightsWorld, st *program, origin, gitProgram string) string {
+func startStationOf(t *testing.T, f flightsWorld, st *stationProgram, origin, gitProgram string) string {
 	t.Helper()
 	dir := t.TempDir()
 	gc, err := git.New(t.Context(), git.Config{Runner: localOrigin{path: origin}, Program: gitProgram, Scratch: filepath.Join(dir, "git"), AllowLocal: true})
@@ -109,8 +110,8 @@ func TestTwoStationsInTwoPoolsRunOnePipelineOnTheRealServer(t *testing.T) {
 		t.Fatalf("the pipeline: %v: %s", err, made)
 	}
 	scope := f.scopes["acme"]
-	if err := wall.InOrg(t.Context(), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.ids[0].SetPoolServes(ctx, tx, scope, cloud, []uuid.UUID{pipeline.ID}, nil)
+	if err := wall.InOrg(actortest.User(t.Context(), uuid.New(), uuid.New()), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.parts[0].access.SetPoolServes(ctx, tx, scope, cloud, []uuid.UUID{pipeline.ID}, nil)
 		return err
 	}); err != nil {
 		t.Fatal(err)

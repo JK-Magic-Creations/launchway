@@ -1229,6 +1229,7 @@ func collectpipelinesdbPipelinesStepAttempt(dst *[]string, v pipelinesdb.Pipelin
 	call.IDPtr(dst, v.TakenFrom)
 	call.TextPtr(dst, v.ImagePin)
 	call.TextPtr(dst, v.AfterFailure)
+	call.IDPtr(dst, v.PoolID)
 }
 
 func makepipelinesdbAttemptsOfFlightAfterParams(v call.Values) pipelinesdb.AttemptsOfFlightAfterParams {
@@ -2353,6 +2354,7 @@ func collectpipelinesdbPushSkipsAfterRow(dst *[]string, v pipelinesdb.PushSkipsA
 func makepipelinesdbQueueStepAttemptParams(v call.Values) pipelinesdb.QueueStepAttemptParams {
 	var out pipelinesdb.QueueStepAttemptParams
 	out.ItemID = call.Ptr(v.ID())
+	out.PoolID = call.Ptr(v.ID())
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out
@@ -2360,6 +2362,7 @@ func makepipelinesdbQueueStepAttemptParams(v call.Values) pipelinesdb.QueueStepA
 
 func collectpipelinesdbQueueStepAttemptParams(dst *[]string, v pipelinesdb.QueueStepAttemptParams) {
 	call.IDPtr(dst, v.ItemID)
+	call.IDPtr(dst, v.PoolID)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
