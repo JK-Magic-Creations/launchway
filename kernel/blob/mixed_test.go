@@ -111,11 +111,50 @@ func TestAnOrganizationWithAnOlderServersUploadIsErased(t *testing.T) {
 // stubbornStore does not abort the uploads of one key.
 type stubbornStore struct {
 	store.Store
-	key string
+	mu     sync.Mutex
+	key    string
+	healed bool
+	// down makes every abort fail, as a store that is out does.
+	down  bool
+	asked int
+}
+
+// watch names the key whose aborts are counted and fail until heal.
+func (s *stubbornStore) watch(key string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.key = key
+}
+
+// out makes every abort fail until heal, as a store that is out does.
+func (s *stubbornStore) out() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.down = true
+}
+
+// heal lets the aborts through again.
+func (s *stubbornStore) heal() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.healed = true
+}
+
+// attempts is how many times the key was asked to be aborted.
+func (s *stubbornStore) attempts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.asked
 }
 
 func (s *stubbornStore) AbortUpload(ctx context.Context, key, id string) error {
+	s.mu.Lock()
+	refuse := (s.down || key == s.key) && !s.healed
 	if key == s.key {
+		s.asked++
+	}
+	s.mu.Unlock()
+	if refuse {
 		return store.ErrTemporary
 	}
 	return s.Store.AbortUpload(ctx, key, id)
@@ -137,7 +176,7 @@ func TestTheSweepEndsTheOtherSessionsWhenOneCannotBeEnded(t *testing.T) {
 		}
 		if i == 0 {
 			// The sweep takes the sessions that ran out first, first.
-			stubborn.key = blob.StoreKey(w.A.Organization().ID(), blob.KindArtifact, sess.ID)
+			stubborn.watch(blob.StoreKey(w.A.Organization().ID(), blob.KindArtifact, sess.ID))
 		}
 		sessions = append(sessions, sess)
 		w.Clock.Advance(time.Second)
