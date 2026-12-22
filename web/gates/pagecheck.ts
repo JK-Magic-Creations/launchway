@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { type Browser, chromium, type Page } from "playwright-core";
-import { briefs } from "../src/pages/briefs.ts";
+import { type Brief, briefs, frontBrief } from "../src/pages/briefs.ts";
 import { type Baseline, compare, type Snapshot, snapshotOf } from "./layout.ts";
 
 const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -46,6 +46,8 @@ export type Target = {
   /** The address the app is loaded at, before the page is reached from inside it as a person reaches it: the requests counted are
    * then the page's own, not those of loading the app and asking who is signed in. A page with none is opened directly. */
   readonly from?: string;
+  /** The brief, when the page's path has another face than the one its brief in the list describes. */
+  readonly brief?: Brief;
 };
 
 /** The pages that the build that ships has, drawn against a server that answers the contract's own examples (an Organization "acme"): the
@@ -134,12 +136,23 @@ export function targets(organization: string): readonly Target[] {
 
 /** The pages that are drawn signed out: the forms that let a person in. They have no data and their focal is their form. */
 export const signedOutTargets: readonly Target[] = [
+  "/register",
   "/sign-in",
   "/setup",
   "/organization/sign-in",
   "/join",
   "/recover",
 ].map((p) => ({ path: p, address: p, expected: ["/v1/access/me", "/v1/access/member/me"], counted: true }));
+
+/** The front page: what a visitor gets at "/", which has its own brief and its own baseline beside Home's. */
+export const frontTarget: Target = {
+  path: "/",
+  address: "/",
+  baseline: "front",
+  brief: frontBrief,
+  counted: true,
+  expected: ["/v1/access/me", "/v1/access/member/me"],
+};
 
 /** coverage says which routed pages (the keys of the briefs) are not walked, and which walked pages have no brief: the two lists must be the
  * same, so that a page added to the application cannot be left out of the browser checks. */
@@ -396,7 +409,7 @@ export function overBudget(where: string, path: string, count: number, budget: R
 
 /** composition checks the first screen of a page at the sizes of a laptop and a desktop. */
 export async function composition(browser: Browser, origin: string, t: Target): Promise<string[]> {
-  const brief = briefs[t.path];
+  const brief = t.brief ?? briefs[t.path];
   if (brief === undefined) {
     return [`${t.path}: the page has no brief`];
   }

@@ -10,9 +10,9 @@
 // showing its Owners, issuing its invitation again and deleting it. A person's: joining with an invitation, signing in to an
 // Organization and the way back, recovering with a host code, adding a passkey, giving a role, signing out, and the refusals
 // of each. The API explorer: finding an operation, opening it, trying a read and seeing the answer, Back and a reload, a change
-// confirmed by name and sent after step-up, a narrow screen, and the reference kept for a browser that is signed out. The
-// signed-out pages (sign-in, first run, the Organization's sign-in, joining, recovering) are walked in every view as well, with
-// neither session.
+// confirmed by name and sent after step-up, a narrow screen, and the reference kept without the operator's session. The pages of a
+// visitor (the front page, register, sign-in, first run, the Organization's sign-in, joining, recovering) are walked in every view
+// as well, with neither session.
 //
 // The browser is the one WEB_CHROME names, or else the one the installed playwright-core finds; nothing is downloaded. A
 // machine without a browser fails this gate and says so. The ceremonies need a full Chromium (its headless shell has no
@@ -222,11 +222,43 @@ async function behavior(browser: Browser, origin: string, expected: readonly str
   return out;
 }
 
-// signedOutBehavior runs the checks of the shell as a browser with no session: its Home is the state of the server.
-async function signedOutBehavior(browser: Browser, server: Awaited<ReturnType<typeof serve>>): Promise<string[]> {
-  server.answer(nobody);
+// operatorBehavior runs the checks of the shell as the operator alone: its Home is the state of the server.
+async function operatorBehavior(browser: Browser, server: Awaited<ReturnType<typeof serve>>): Promise<string[]> {
+  server.answer(operatorOnly);
   try {
-    return await behavior(browser, server.url, [me, memberMe]);
+    return await behavior(browser, server.url, [memberMe]);
+  } finally {
+    server.answer({});
+  }
+}
+
+// visitorBehavior checks what a browser with no session gets: the front page with no frame of the application, no request but the
+// two that ask who is signed in, its two ways on, and a sign-in in place of any page that is not for a visitor.
+async function visitorBehavior(browser: Browser, server: Awaited<ReturnType<typeof serve>>): Promise<string[]> {
+  server.answer(nobody);
+  const out: string[] = [];
+  try {
+    const { page, w } = await opened(browser, server.url, "/", [me, memberMe]);
+    if ((await text(page, "h1")) !== "Your code’s runway to production.") {
+      out.push("a visitor's / is not the front page");
+    }
+    if ((await page.locator("nav, .search-box, code.request-id").count()) > 0) {
+      out.push("the front page draws the application's navigation or search");
+    }
+    for (const name of ["Sign in", "Register"]) {
+      if ((await page.getByRole("banner").getByRole("link", { name, exact: true }).count()) !== 1) {
+        out.push(`the top of the front page has no one way to ${name}`);
+      }
+    }
+    await page.getByRole("banner").getByRole("link", { name: "Register", exact: true }).click();
+    await arrives(page, server.url, "/register", out);
+    for (const closed of ["/api-explorer", "/installation", "/settings"]) {
+      await page.goto(server.url + closed);
+      await arrives(page, server.url, `/organization/sign-in?next=${encodeURIComponent(closed)}`, out);
+    }
+    await settle(page);
+    out.push(...w.findings);
+    return out.map((f) => `a visitor: ${f}`);
   } finally {
     server.answer({});
   }
@@ -234,11 +266,11 @@ async function signedOutBehavior(browser: Browser, server: Awaited<ReturnType<ty
 
 // notReady checks a refused request: the server answers readiness with its 503 example.
 async function notReady(browser: Browser, dist: string): Promise<string[]> {
-  // A browser with no session: its Home is the state of the server.
-  const server = await serve(dist, { ...nobody, getReadiness: 503 } satisfies Scenario);
+  // The operator alone: their Home is the state of the server.
+  const server = await serve(dist, { ...operatorOnly, getReadiness: 503 } satisfies Scenario);
   try {
     const out: string[] = [];
-    const { page, w } = await opened(browser, server.url, "/", [me, memberMe]);
+    const { page, w } = await opened(browser, server.url, "/", [memberMe]);
     if (!(await text(page, ".summary")).includes("not ready")) {
       out.push("Home does not say the server is not ready when readiness answers 503");
     }
@@ -400,6 +432,8 @@ const me = "/v1/access/me";
 const memberMe = "/v1/access/member/me";
 /** Neither the operator nor a person is signed in. */
 const nobody: Scenario = { ...signedOut, getMemberMe: "unauthenticated" };
+/** The operator is signed in, and no person. */
+const operatorOnly: Scenario = { getMemberMe: "unauthenticated" };
 /** A person who is not signed in yet, and will be once a ceremony ends. */
 const personLater: Scenario = { ...signedOut, getMemberMe: ["unauthenticated"] };
 
@@ -1122,7 +1156,7 @@ async function sidewaysScroll(page: Page, when: string, out: string[]): Promise<
 // explorerFlows check the API explorer against the contract the test server serves: find an operation, open it, try a read
 // and see the answer, keep the search and the operation through Back and a reload, ask before a change (Enter on the form and on
 // the question sends nothing; the question shows the body and starts on Cancel) and send it after the passkey check, send no
-// removal, and keep the reference for a browser that is signed out. Each flow runs again at 360 pixels, where the page must
+// removal, and keep the reference for a person who lacks the session an operation needs. Each flow runs again at 360 pixels, where the page must
 // never scroll sideways.
 function explorerFlows(origin: string): Flow[] {
   const answer = (page: Page) => page.getByRole("group", { name: "The answer" });
@@ -1220,14 +1254,14 @@ function explorerFlows(origin: string): Flow[] {
       },
     },
     {
-      name: "the API explorer signed out: the reference stays, and sending asks to sign in",
+      name: "the API explorer without the operator's session: the reference stays, and sending asks to sign in",
       start: "/api-explorer/listOrganizations",
-      scenario: nobody,
-      expected: [me, memberMe],
+      scenario: signedOut,
+      expected: [me],
       run: async (page, _, out) => {
         await sees(page.getByRole("heading", { level: 2, name: "Parameters" }), "the reference", out);
         const signIn = page.getByRole("link", { name: "Sign in as the operator" });
-        await sidewaysScroll(page, "signed out", out);
+        await sidewaysScroll(page, "without the operator's session", out);
         if (await sees(signIn, "the way to sign in", out)) {
           await signIn.click();
           await arrives(page, origin, "/sign-in?next=%2Fapi-explorer%2FlistOrganizations", out);
@@ -1575,7 +1609,7 @@ try {
         const out = await inspect(
           browser,
           server.url,
-          ["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"],
+          ["/", "/register", "/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"],
           [me, memberMe],
         );
         server.answer({});
@@ -1583,7 +1617,8 @@ try {
         return [
           ...walked.findings,
           ...out.findings.map((f) => `signed out: ${f}`),
-          ...(await signedOutBehavior(browser, server)),
+          ...(await operatorBehavior(browser, server)),
+          ...(await visitorBehavior(browser, server)),
           ...(await notReady(browser, built.dist)),
           ...(await ceremonies(built.dist)),
           ...(await walkPages(browser, { update: false })),

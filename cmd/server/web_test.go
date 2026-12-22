@@ -114,7 +114,7 @@ func get(t *testing.T, h http.Handler, method, target string, header map[string]
 
 func TestTheWebApplicationIsServedWithExactlyTheHeadersOfTheFile(t *testing.T) {
 	s := testSite(t)
-	for target, cacheKey := range map[string]string{"/": "index.html", "/index.html": "index.html", "/assets/index-T3stH4sh.js": "assets/", "/icon.svg": "other"} {
+	for target, cacheKey := range map[string]string{"/": "index.html", "/index.html": "index.html", "/assets/index-T3stH4sh.js": "assets/", "/assets/title-T3stF0nt.woff2": "assets/", "/icon.svg": "other"} {
 		w := get(t, s, http.MethodGet, target, nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s: %d", target, w.Code)
@@ -136,10 +136,11 @@ func TestThePageIsNeverStoredAndHashedAssetsAreKeptForGood(t *testing.T) {
 func TestEachFileHasAFixedContentType(t *testing.T) {
 	s := testSite(t)
 	for target, want := range map[string]string{
-		"/":                          "text/html; charset=utf-8",
-		"/assets/index-T3stH4sh.js":  "text/javascript; charset=utf-8",
-		"/assets/index-T3stC5ss.css": "text/css; charset=utf-8",
-		"/icon.svg":                  "image/svg+xml",
+		"/":                            "text/html; charset=utf-8",
+		"/assets/index-T3stH4sh.js":    "text/javascript; charset=utf-8",
+		"/assets/index-T3stC5ss.css":   "text/css; charset=utf-8",
+		"/assets/title-T3stF0nt.woff2": "font/woff2",
+		"/icon.svg":                    "image/svg+xml",
 	} {
 		if got := get(t, s, http.MethodGet, target, nil).Header().Get("Content-Type"); got != want {
 			t.Errorf("%s: %q", target, got)
@@ -313,6 +314,9 @@ func TestAHeadersFileThatLoosensThePolicyIsRefused(t *testing.T) {
 		"no trusted types":          func(p *policyFile) { delete(p.CSP, "trusted-types") },
 		"no trusted types required": func(p *policyFile) { delete(p.CSP, "require-trusted-types-for") },
 		"a none loosened to self":   func(p *policyFile) { p.CSP["frame-src"] = []string{"'self'"} },
+		"an outside font":           func(p *policyFile) { p.CSP["font-src"] = []string{"'self'", "https://fonts.test"} },
+		"a font in the page":        func(p *policyFile) { p.CSP["font-src"] = []string{"'self'", "data:"} },
+		"no font-src":               func(p *policyFile) { delete(p.CSP, "font-src") },
 		"a directive added":         func(p *policyFile) { p.CSP["media-src"] = []string{"'none'"} },
 		"a source added":            func(p *policyFile) { p.CSP["img-src"] = []string{"'self'", "'none'"} },
 		"a page kept":               func(p *policyFile) { p.Cache["index.html"] = "public, max-age=600" },

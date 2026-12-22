@@ -35,6 +35,25 @@ const OrganizationTrailLoaded = lazy(() =>
   import("../pages/organization/Trail.tsx").then((m) => ({ default: m.Trail })),
 );
 
+const FrontLoaded = lazy(() => import("../front/Front.tsx").then((m) => ({ default: m.Front })));
+const RegisterLoaded = lazy(() => import("../front/Register.tsx").then((m) => ({ default: m.Register })));
+
+export function LazyFront() {
+  return (
+    <Wait>
+      <FrontLoaded />
+    </Wait>
+  );
+}
+
+export function LazyRegister() {
+  return (
+    <Wait>
+      <RegisterLoaded />
+    </Wait>
+  );
+}
+
 export function LazyAbout() {
   return (
     <Wait>
