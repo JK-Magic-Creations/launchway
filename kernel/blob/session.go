@@ -125,11 +125,14 @@ func (s *Service) mayAddTo(ctx context.Context, scope tenancy.Scope, contentScop
 // createIn is the transaction of CreateSession. A refusal for quota is returned apart from the error, so the caller can commit
 // the work that does not depend on it.
 func (s *Service) createIn(ctx context.Context, q *blobdb.Queries, tx tenancy.Tx, scope tenancy.Scope, p *SessionParams, id uuid.UUID, version *int32, first plan) (Session, error) {
+	if err := s.settlePlacement(ctx, q, tx, scope, p.Kind); err != nil {
+		return Session{}, err
+	}
 	pn, err := s.makePlan(ctx, q, scope, p)
 	if err != nil {
 		return Session{}, err
 	}
-	if pn.pl.Generation != first.pl.Generation {
+	if pn.pl.Generation != first.pl.Generation || pn.spec.ID != first.spec.ID || pn.seal != first.seal {
 		return Session{}, fmt.Errorf("%w: the placement of %q changed while the upload was made", ErrBusy, p.Kind)
 	}
 	if err = s.checkSource(ctx, q, scope, p); err != nil {

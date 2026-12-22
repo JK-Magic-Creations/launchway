@@ -21,7 +21,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
@@ -49,19 +48,10 @@ func startStepBytes(t *testing.T, settings ...string) *stepWorld {
 	return w
 }
 
-// planStepBytes starts the server (with settings of the module, when given), places the kinds of stored object the module declares for both
-// Organizations, and takes a Flight of acme as far as a step item that waits for a Station of its pool.
+// planStepBytes starts the server (with settings of the module, when given), and takes a Flight of acme as far as a step item that waits for a Station of its pool.
 func planStepBytes(t *testing.T, settings ...string) *stepWorld {
 	t.Helper()
 	f := startFlightsWith(t, settings...)
-	ctx := actortest.User(t.Context(), uuid.New(), uuid.New())
-	for _, scope := range f.scopes {
-		for _, kind := range []string{pipelines.BlobLog, pipelines.BlobArtifact} {
-			if _, err := f.parts[0].blob.SetPlacement(ctx, scope, blob.Placement{Kind: kind, Store: storeID}); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 	st, pool := f.joined(f.r, "acme")
 	f.makePipeline(pool)
 	_, text := f.start(developer, "start-bytes-1", ``)

@@ -26,11 +26,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/proc"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
-	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/flight"
@@ -56,13 +53,6 @@ func newCloneWorld(t *testing.T) *cloneWorld {
 	target.Store(&url.URL{Scheme: "http", Host: w.addr})
 	if err := os.WriteFile(w.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: front.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
-	}
-	// The operator places what a step stores; without a placement the server takes no log, and the Station waits to send it.
-	ctx := actortest.User(t.Context(), uuid.New(), uuid.New())
-	for _, kind := range []string{pipelines.BlobLog, pipelines.BlobArtifact} {
-		if _, err := w.p.blob.SetPlacement(ctx, w.acme, blob.Placement{Kind: kind, Store: storeID}); err != nil {
-			t.Fatal(err)
-		}
 	}
 	return w
 }

@@ -26,6 +26,9 @@ type Enqueuer interface {
 type Config struct {
 	// Stores are the registered stores. Required.
 	Stores *Stores
+	// DefaultStore is the registered store a kind is placed on at its first write in an Organization that has no placement for it. Empty
+	// means there is no default, and such a write is ErrNoPlacement.
+	DefaultStore string
 	// Cell is the cell the part runs in (admin.Cell), asked when the part is made: the part refuses to start unless the cell lists
 	// its participant of deletion (DeletionParticipant), and the key service's when Keys is set, so a program cannot forget to
 	// list them and delete Organizations whose bytes stay behind. Required.
@@ -311,6 +314,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("%w: the URL lifetime %v is outside 1 second .. %v", ErrInvalid, c.GrantTTL, MaxGrantTTL)
 	case c.SweepInterval < time.Minute || c.SweepInterval > MaxSweepInterval:
 		return fmt.Errorf("%w: the sweep interval %v is outside 1 minute .. %v (bytes are gone within the undo window and a day only if the sweep is that frequent)", ErrInvalid, c.SweepInterval, MaxSweepInterval)
+	}
+	if _, ok := c.Stores.get(c.DefaultStore); c.DefaultStore != "" && !ok {
+		return fmt.Errorf("%w: the default store %q is not registered", ErrInvalid, c.DefaultStore)
 	}
 	return cmp.Or(c.validateErasure(), c.validateLimits(), c.Grow.validate(c))
 }
