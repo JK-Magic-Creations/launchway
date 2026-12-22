@@ -421,5 +421,5 @@ func (o gitObserver) Observe(ob role.Observation) {
 	}
 	say("git request", "transport", ob.Transport, "service", ob.Service, "advertise", ob.Advertise,
 		"outcome", string(ob.Outcome), "status", ob.Status, "duration", ob.Duration, "bytes_in", ob.BytesIn, "bytes_out", ob.BytesOut,
-		"organization", ob.Organization, "repository", ob.Repository, "verdict", int(ob.Verdict))
+		"organization", ob.Organization, "repository", ob.Repository, "verdict", int(ob.Verdict), "client", ob.Client.String())
 }

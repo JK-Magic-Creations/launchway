@@ -8,16 +8,10 @@ import (
 	"sync"
 )
 
-// clientAddress is the network address a request is counted against before anyone is known. It is the peer of the connection.
-// Only when the peer is one of Config.TrustedProxies is the header X-Forwarded-For read, and then from the right: the hops that
-// are themselves trusted proxies are skipped and the first address that is not one is the client's. From any other peer the
-// header is ignored whole, so a client cannot choose its own address. An IPv6 address counts as its /64, the smallest network a
-// single customer is given, so that rotating through the addresses of one network does not escape the limit.
-func (s *Server) clientAddress(r *http.Request) string {
-	return addressOfPeer(s.network.Client(r))
-}
-
-// addressOfPeer is the key an address is counted under: "unknown" for none, an IPv6 address as its /64, any other as itself.
+// addressOfPeer is the key an address is counted under: "unknown" for none, an IPv6 address as its /64 (the smallest network a
+// single customer is given, so that rotating through the addresses of one does not escape the limit), any other as itself. The
+// address is the peer of the connection, or, only when the peer is one of Config.TrustedProxies, the one X-Forwarded-For names,
+// read from the right past every trusted hop (kernel/forwarded).
 func addressOfPeer(addr netip.Addr) string {
 	if !addr.IsValid() {
 		return "unknown"

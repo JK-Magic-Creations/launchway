@@ -10,10 +10,10 @@ import (
 )
 
 const sweepCeremonies = `-- name: SweepCeremonies :execrows
-DELETE FROM kernel.ceremonies WHERE expires_at < now() - make_interval(secs => 3600)
+DELETE FROM kernel.ceremonies WHERE expires_at < now()
 `
 
-// Removes the ceremonies that expired an hour ago or more.
+// Removes the ceremonies that expired: one that did can no longer be finished, and anybody may start them.
 func (q *Queries) SweepCeremonies(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, sweepCeremonies)
 	if err != nil {

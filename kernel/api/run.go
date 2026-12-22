@@ -50,6 +50,8 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 	for k, v := range pathValues {
 		p.values["path:"+k] = v
 	}
+	// A handler may note where a request came from, such as one of a ceremony that fails.
+	ctx = withAddress(ctx, rq.addr)
 	steps := []func(context.Context) *Error{
 		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked,
 	}
@@ -80,7 +82,11 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 	fingerprint, sent := credentialFingerprint(p.r)
 	pair := RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}
 	whole := RateKey{Address: p.rq.addr, Failed: true}
-	peeks := []RateKey{pair, whole}
+	peeks := []RateKey{pair}
+	if !sent || !p.s.accepted.has(fingerprint) {
+		// One that was lately accepted is not held to what others behind its address had refused.
+		peeks = append(peeks, whole)
+	}
 	if !sent {
 		// A request that carries no credential is from nobody: its address is asked first, so a flood of them costs no check.
 		peeks = append(peeks, RateKey{Address: p.rq.addr})
@@ -99,12 +105,19 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
 	}
+	p.accept(fingerprint, sent)
 	p.principal = who
 	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
 		p.mcp = true
 	}
 	p.rq.setPrincipal(who.ID.String())
 	return nil
+}
+
+func (p *pipe) accept(fingerprint string, sent bool) {
+	if sent {
+		p.s.accepted.add(fingerprint, p.s.cfg.Clock.Now())
+	}
 }
 
 // refusal is the answer for what the Authenticator said of the caller, nil when it named one.
@@ -157,7 +170,22 @@ func (p *pipe) ceremony(ctx context.Context) *Error {
 	if !d.Allowed {
 		return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 	}
+	switch step := p.rt.op.Ceremony; {
+	case operatorStep(step):
+		return p.limit(ctx, RateKey{Address: p.rq.addr, Operator: true})
+	case strings.HasSuffix(step, "_start"):
+		return p.limit(ctx, RateKey{Address: p.rq.addr, Start: true})
+	}
 	return nil
+}
+
+// operatorStep says a step of a ceremony is one by which an operator signs in or is set up.
+func operatorStep(step string) bool {
+	switch step {
+	case "setup_start", "setup_finish", "sign_in_start", "sign_in_finish":
+		return true
+	}
+	return false
 }
 
 // refusedCeremony counts a step of a ceremony that failed against the refused credentials of its address.

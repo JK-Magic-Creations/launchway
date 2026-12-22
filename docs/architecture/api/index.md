@@ -44,7 +44,7 @@ The framework turns an HTTP request into one of three outcomes: a refusal that n
 | API-13 | A cursor is accepted only for the operation, Organization, path, sort and filter it was made for, and only within 24 hours; a list walk skips and repeats no row | `CursorCodec.Decode` | `TestATamperedOrExpiredCursorIsRefused`, `TestAListIsReadPageByPageWithNoRowSkippedOrRepeated`, `TestASortAndAFilterAreHonouredAndBoundIntoTheCursor` |
 | API-14 | A refused credential is always counted; when it cannot be counted the attempt is answered `429`, not `401` | `pipe.recordRefusal` | `TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull` |
 | API-15 | The server answers at once past its caps instead of queueing; the limiter holds a bounded number of keys and spends a bounded number of steps per call | `flight.enter`, `shard.makeRoom` | `TestTheServerShedsRequestsPastTheCapsInsteadOfQueueingThem`, `TestOnlyAKeyThatOwesNothingIsForgottenAndTheTableIsBounded`, `TestACallCostsABoundedNumberOfStepsHoweverManyKeysAreTracked` |
-| API-16 | `X-Forwarded-For` is read only when the peer is in `Config.TrustedProxies`, and from the right | `Server.clientAddress` | `TestTheForwardedHeaderIsBelievedOnlyFromATrustedProxyAndReadFromTheRight` |
+| API-16 | `X-Forwarded-For` is read only when the peer is in `Config.TrustedProxies`, and from the right | `forwarded.Network.Client` | `TestTheVisitorBehindTwoProxiesIsBelievedAndAForgedHopIsNot`, `TestTheForwardedHeaderIsBelievedOnlyFromATrustedProxyAndReadFromTheRight` |
 | API-17 | An operation declared `x-launchway-concurrency: etag` is refused without `If-Match`, and a stale `If-Match` is refused | `pipe.parameters`, `Call.CheckIfMatch` | `TestAnUpdateNeedsTheVersionItChanges` (missing and stale `If-Match`) |
 | API-21 | A caller who loses a right after their request was let in changes nothing with it, and neither does one whose session ended or whose step-up ran out: once the body is read, the `Authenticator` is asked whether the credential still holds, the `Authorizer` what the caller may do, and the step-up is measured again; the transaction of the change asks all of it once more and holds the answer to its end. A stored answer is given to nobody who may no longer ask | `pipe.stillAllowed`, `CredentialRechecker`, `pipe.holdCaller`, `CallerHolder`, `StillProved` | `TestTheCredentialIsAskedAboutAgainOnceTheBodyIsRead`, `TestABodyThatComesAfterTheOperatorsSessionEndedChangesNothing`, `TestTheCallerIsAskedAboutAgainOnceTheBodyIsRead`, `TestTheCallerOfAChangeIsHeldInItsTransaction`, `TestABodyThatComesAfterTheCallerLostTheRightChangesNothing`, `TestEveryChangeAMemberMakesHoldsItsCaller` |
 
@@ -207,17 +207,19 @@ An answer that a page turns into an action (a button, a menu entry) may carry a 
 
 ### Rate limiting and shedding
 
-The default `RateLimiter` is the generic cell rate algorithm with one table for each of five kinds of key, in 64 shards each. [Limits and cursors](../../internals/api/limits-and-cursors.md) describes the algorithm; the numbers are below.
+The default `RateLimiter` is the generic cell rate algorithm with one table for each kind of key, in 64 shards each. [Limits and cursors](../../internals/api/limits-and-cursors.md) describes the algorithm; the numbers are below.
 
 | Kind of key | Counted for | Rate | Burst |
 |---|---|---|---|
 | Address | A request from nobody known: a route that needs no credential, no credential, a refused credential, no route | 100 per second | 200 |
 | Refused credential | One address and one credential fingerprint | 0.5 per second | 10 |
 | Refused address | All refused credentials of one address | 20 per second | 500 |
+| Start of a ceremony | One address, beside Address | 2 per second | 60 |
+| Operator's ceremony | One address, every step of the operator's setup and sign-in | 0.1 per second | 20 |
 | Caller | One `Principal.ID` | 50 per second | 100 |
 | Organization | All callers of one Organization | 200 per second | 400 |
 
-An accepted credential is never counted against its address, because callers behind one address often share it. Past `MaxKeys` (100,000 for each kind, rounded up to the shards) the limiter forgets only a key that owes nothing, looking at no more than eight least recently used keys of the full shard. A shard that holds only keys that still owe time refuses a key it has not seen. The refusal lasts as long as the soonest of the looked-at keys still owes: at least one interval of the new key and never longer than its window. Caps on requests in flight, `MaxInFlight` (4096) and `MaxInFlightPerOrganization` (256), answer `503` with `Retry-After` at once.
+An accepted credential is never counted against its address, because callers behind one address often share it, and one accepted in the last ten minutes is still looked at when its address has had too many others refused. Past `MaxKeys` (100,000 for each kind, rounded up to the shards) the limiter forgets only a key that owes nothing, looking at no more than eight least recently used keys of the full shard. A shard that holds only keys that still owe time refuses a key it has not seen. The refusal lasts as long as the soonest of the looked-at keys still owes: at least one interval of the new key and never longer than its window. Caps on requests in flight, `MaxInFlight` (4096) and `MaxInFlightPerOrganization` (256), answer `503` with `Retry-After` at once. Requests that need no credential, health and readiness apart, have a cap of their own, `MaxAnonymousInFlight` (the server program sets it below the database pool), of which one address may have two thirds.
 
 ### Timeouts
 

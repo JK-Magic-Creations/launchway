@@ -277,7 +277,7 @@ func (s *Server) finish(w *respWriter, c *call, start time.Time) {
 	svc := strings.TrimPrefix(c.req.service, "git-")
 	s.observe.Observe(Observation{Transport: TransportHTTPS, Service: svc, Advertise: c.req.advertise, Outcome: c.outcome,
 		Status: w.status, Duration: s.clock.Since(start), BytesIn: c.in.Load(), BytesOut: c.out.Load(),
-		Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Verdict: c.verdict, Push: c.push})
+		Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Verdict: c.verdict, Push: c.push, Client: c.client})
 }
 
 // ConfigureHTTP sets the limits of an http.Server that serves this Server: how long a client may take to send its headers and how

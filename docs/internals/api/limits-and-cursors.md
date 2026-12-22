@@ -19,7 +19,7 @@ question: "How are rates, load and list positions bounded, in code?"
 | `RateLimiter`, `StreamLimiter`, `RateKey`, `RateDecision` | `kernel/api/hooks.go` |
 | Default limiter: `NewTokenBucket`, `DefaultBuckets`, `BucketConfig` | `kernel/api/limiter.go` |
 | Caps on requests in flight: `flight` | `kernel/api/pressure.go` |
-| Client address: `Server.clientAddress` | `kernel/api/pressure.go` |
+| Client address: `forwarded.Network.Client`, `addressOfPeer` | `kernel/forwarded/forwarded.go`, `kernel/api/pressure.go` |
 | Cursors: `CursorCodec`, `Call.Page`, `Paginate`, `PageRequest` | `kernel/api/cursor.go` |
 | ETags: `ETagOf`, `Call.CheckIfMatch`, `matchesETag` | `kernel/api/etag.go` |
 | Page parameters of the contract | `x-launchway-list` in `kernel/api/contract/lint_body.go` |
@@ -73,7 +73,7 @@ Two consequences hold and are tested. A key that was never seen is allowed by a 
 
 ### Client address
 
-`clientAddress` returns the peer address of the connection. When the peer is in `Config.TrustedProxies`, it reads `X-Forwarded-For` from the right, skips every hop that is itself a trusted proxy, and takes the first other address. A hop that is not an address stops the walk, and the last address read is used. A peer outside the list gives the peer address. IPv6 is cut to its `/64`. An invalid peer is `unknown`.
+`forwarded.Network.Client` returns the peer address of the connection. When the peer is in `Config.TrustedProxies`, it reads `X-Forwarded-For` from the right, skips every hop that is itself a trusted proxy, and takes the first other address. A hop that is not an address stops the walk, and the last address read is used. A peer outside the list gives the peer address. IPv6 is cut to its `/64`. An invalid peer is `unknown`.
 
 ### Cursors
 

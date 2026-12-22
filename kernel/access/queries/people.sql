@@ -244,7 +244,7 @@ DELETE FROM kernel.person_feed WHERE txn_at < now() - make_interval(secs => 3600
 
 -- name: SweepPersonCeremonies :execrows
 -- Removes the ceremonies of people that expired an hour ago or more.
-DELETE FROM kernel.person_ceremonies WHERE expires_at < now() - make_interval(secs => 3600);
+DELETE FROM kernel.person_ceremonies WHERE expires_at < now();
 
 -- name: SweepPersonCodes :execrows
 -- Removes the codes to recover people that were made a day ago or more.

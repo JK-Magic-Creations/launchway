@@ -1285,7 +1285,7 @@ func (q *Queries) SeePersonSession(ctx context.Context, arg SeePersonSessionPara
 }
 
 const sweepPersonCeremonies = `-- name: SweepPersonCeremonies :execrows
-DELETE FROM kernel.person_ceremonies WHERE expires_at < now() - make_interval(secs => 3600)
+DELETE FROM kernel.person_ceremonies WHERE expires_at < now()
 `
 
 // Removes the ceremonies of people that expired an hour ago or more.

@@ -294,6 +294,11 @@
           "minimum": 1,
           "maximum": 100
         },
+        "databaseMaxConnections": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
         "trustedProxies": {
           "type": "array",
           "items": {

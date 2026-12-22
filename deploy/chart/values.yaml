@@ -160,7 +160,11 @@ ports:
 # The programming interface and the web application. Stateless but for the blob store: it scales by replicas.
 server:
   replicas: 2
-  # The networks (CIDR) whose X-Forwarded-For header is believed: the proxy or gateway in front. None believes none.
+  # The most connections a replica opens to the database (at least 10); 0 is the server's default, 10. Keep replicas times this
+  # below the database's own limit.
+  databaseMaxConnections: 0
+  # The networks (CIDR) whose X-Forwarded-For header is believed: every proxy a request passes, such as the gateway in front and
+  # the network of a proxy before it. None believes none.
   trustedProxies: []
   # The hosts inside your network that an Organization's OpenID Connect provider may be on, each with the network its address is in and
   # its port: {host: id.example.internal, cidr: 192.0.2.7/32, port: 443}. Every Organization may connect it, unless organizations lists

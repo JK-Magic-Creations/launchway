@@ -145,6 +145,9 @@ imagePullSecrets:
 {{- with $v.server.trustedProxies }}
 - {{ printf "-trusted-proxies=%s" (join "," .) | quote }}
 {{- end }}
+{{- if $v.server.databaseMaxConnections }}
+- {{ printf "-database-max-connections=%d" (int $v.server.databaseMaxConnections) | quote }}
+{{- end }}
 {{- with $v.server.identityProviders }}
 {{- $hosts := list }}
 {{- range . }}

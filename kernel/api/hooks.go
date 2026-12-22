@@ -200,6 +200,9 @@ type RateKey struct {
 	Address    string
 	Failed     bool
 	Credential string
+	// Start says, with an Address, that the request starts a ceremony, which needs no credential and keeps something on the
+	// server; Operator that it is a step of an operator's ceremony. Each has a small limit of its own beside the address's.
+	Start, Operator bool
 	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
 	Token string
 	// Ending says, with a Caller, that the request ends a session (the route class ending): it is counted apart from the caller's others, so

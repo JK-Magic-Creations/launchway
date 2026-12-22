@@ -180,7 +180,8 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-blob-s3-credentials-file` | none | A file holding `{"access_key_id": ..., "secret_access_key": ..., "session_token": ...}` (the token is optional). |
 | `-blob-s3-allow-networks` | empty | Private networks, in CIDR form separated by commas, the object store may be reached in; others are refused. |
 | `-blob-region` | empty | The region of the blob store, for placement policies. |
-| `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. |
+| `-trusted-proxies` | empty | Networks in CIDR form, separated by commas, whose `X-Forwarded-For` is believed. Name every proxy a request passes (see [Behind a public proxy](#behind-a-public-proxy)); empty believes none. |
+| `-database-max-connections` | `0` (10) | The most connections the server opens to the database as the application login, 10 to 1000. Requests that need no credential are held to six tenths of it at once. |
 | `-identity-provider-networks` | empty | Hosts inside your network that an Organization's OpenID Connect provider may be on, each with its port and the network its address is in, `host:port=cidr`, separated by commas. To let only some Organizations connect it, add `@` and their ids joined by `+`. A network holds at most 65536 addresses and is neither loopback nor link-local. Empty allows providers on public addresses only. |
 | `-check` | false | Check the configuration and every connection, print the schema, whether the first operator is set up, the ledger's months ahead and each readiness check (including that the listen addresses are free), and exit: 0 when all pass, non-zero on any failure. |
 | `-project-depth-ceiling` | `0` (16) | The deepest an Organization may let its Projects nest, at most 64. |
@@ -213,3 +214,14 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 | `server git-restore -git-root DIR -git-bundle-dir DIR [-git-binary P]` | Makes a Git disk from the bundles and manifest of another one, into a directory that holds no repository, and compares every ref with the manifest. The server must not be running on it. |
 | `server contract` | Prints the merged contract and exits. |
 | `server setup-code` and `server recovery-code` | Print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands). |
+
+## Behind a public proxy
+
+A server that the public reaches through a proxy of another company, such as Cloudflare, in front of its own gateway:
+
+- **Name both proxies** in `-trusted-proxies` (chart: `server.trustedProxies`): the gateway's network and the networks the outer proxy publishes. The visitor is then the nearest address in `X-Forwarded-For` that is neither; what the visitor wrote to its left is not believed.
+- **Let only your own account through.** Anybody may have an account with the outer proxy and send requests from its networks. The gateway must refuse a connection that does not carry a client certificate of your own (authenticated origin pulls), and the firewall must take the public port from the proxy's networks only.
+- **What passes.** HTTPS only: Git over SSH does not pass such a proxy, so people outside clone and push over HTTPS. The proxy limits the size of one request (Cloudflare: 100 MB on its Free and Pro plans, 200 MB on Business) and a Git push is one request, so a larger push is made by an inside address. The proxy answers that refusal itself, so say so wherever people are told how to import a repository. An answer must begin within the proxy's time limit (Cloudflare: 125 seconds).
+- **Turn off** features that change pages or ask visitors to prove they are people (script rewriting, email hiding, injected analytics, challenge pages): the page policy, Git, the command line and Stations cannot work with them.
+- **Logs.** Each request's line holds the visitor's address (`client`) and, through a proxy, the proxy's (`peer`), which is personal data. The server writes to standard output and keeps none of it: how long it is kept is set where the logs are collected. The trail of refused sign-ins keeps the network only (`/24`, or `/48` of IPv6).
+

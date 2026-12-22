@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"sort"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 )
 
@@ -43,6 +45,8 @@ type reqState struct {
 	flight *slotHold
 	// addr is the network address of the client.
 	addr string
+	// client is the client's own address as the server believes it, and peer the proxy it came through; both for the log.
+	client, peer string
 	// rate is the limit the request is nearest to using up, as the limiter said, for the RateLimit headers.
 	rate RateDecision
 }
@@ -155,7 +159,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 // address (nobody is known yet), finds the route, checks the size the client announced and counts the request against the cap on
 // requests being served. A refusal is the answer.
 func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqState) (*route, map[string]string, *response) {
-	rq.addr = s.clientAddress(r)
+	rq.from(s.network.Client(r), forwarded.Peer(r))
 	if f, inner := innerFactOf(r.Context()); inner {
 		// A request the endpoint made for a tool is counted against the address of the call that made it.
 		rq.addr = f.address
@@ -189,8 +193,49 @@ func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqStat
 			return nil, nil, s.problem(rq, NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1))
 		}
 		rq.flight.add(release)
+	} else if rt.op.ID != "getHealth" && rt.op.ID != "getReadiness" {
+		if !s.enterAnonymous(rq) {
+			return nil, nil, s.problem(rq, NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1))
+		}
 	}
 	return rt, values, nil
+}
+
+// enterAnonymous counts a request that needs no credential against the cap of all of them and the share of its address.
+func (s *Server) enterAnonymous(rq *reqState) bool {
+	mine, ok := s.anonymous.enter(rq.addr)
+	if !ok {
+		return false
+	}
+	all, ok := s.anonymous.enter("")
+	if !ok {
+		mine()
+		return false
+	}
+	rq.flight.add(mine)
+	rq.flight.add(all)
+	return true
+}
+
+// from notes where a request came from: the address it is counted against, and for the log the client's own and, when a proxy
+// stood between, the proxy's.
+func (rq *reqState) from(client, peer netip.Addr) {
+	rq.addr = addressOfPeer(client)
+	if client.IsValid() {
+		rq.client = client.String()
+	}
+	if peer.IsValid() && peer != client {
+		rq.peer = peer.String()
+	}
+}
+
+// addresses are the log attributes of where the request came from.
+func (rq *reqState) addresses() []slog.Attr {
+	attrs := []slog.Attr{slog.String("client", rq.client)}
+	if rq.peer != "" {
+		attrs = append(attrs, slog.String("peer", rq.peer))
+	}
+	return attrs
 }
 
 // addressRefusal counts a request that is from nobody known against its network address and answers 429 when the address has
@@ -346,6 +391,7 @@ func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
 		slog.Int("status", resp.status), slog.Duration("duration", elapsed), slog.Int64("bytes", max(int64(len(resp.body)), resp.sent)),
 		slog.String("principal", who), slog.String("organization", org),
 	}
+	attrs = append(attrs, rq.addresses()...)
 	attrs = append(attrs, rq.noteAttrs()...)
 	attrs = append(attrs, mcpAttrs(r.Context())...)
 	if resp.problem != nil {

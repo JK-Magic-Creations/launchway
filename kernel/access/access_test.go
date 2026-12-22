@@ -928,7 +928,7 @@ func TestRefusedSignInsAreRecordedWithinABound(t *testing.T) {
 	w := newWorld(t)
 	s := w.server()
 	for i := range 25 {
-		b := newBrowser("192.0.2." + string(rune('0'+i%10)) + "0")
+		b := newBrowser("192.0.2.1" + string(rune('0'+i%10)))
 		if got := s.do(b, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": map[string]any{"id": "AA", "rawId": "AA", "type": "public-key", "response": map[string]string{"clientDataJSON": "AA", "authenticatorData": "AA", "signature": "AA", "userHandle": "AA"}}}); got.status != 401 && got.status != 429 {
 			t.Fatalf("%d %s", got.status, got.body)
 		}
@@ -940,6 +940,10 @@ func TestRefusedSignInsAreRecordedWithinABound(t *testing.T) {
 		t.Errorf("refusals recorded: %v", kinds)
 	}
 	for _, e := range w.trail() {
+		// Where it came from, without the person's address.
+		if e.Kind == access.KindSignInRefused && !strings.Contains(string(e.Facts), `"network":"192.0.2.0/24"`) {
+			t.Errorf("a refusal: %s", e.Facts)
+		}
 		if e.Kind == access.KindRefusalsCounted && !strings.Contains(string(e.Facts), `"count":5`) {
 			t.Errorf("the count: %s", e.Facts)
 		}
