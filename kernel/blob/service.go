@@ -93,6 +93,17 @@ func storeKey(org uuid.UUID, kind string, id uuid.UUID) string {
 	return fmt.Sprintf("%s/%s/%s/%s", org, kind, h[len(h)-2:], h)
 }
 
+// attemptKey is the key of one making of a growing object into an ordinary one: the object's key and an id of this making. A key
+// is written by one session only, so whatever cleans up after a session that was given up, however late it runs, can delete no
+// byte of the object a later session made.
+func attemptKey(org uuid.UUID, kind string, id uuid.UUID) (string, error) {
+	attempt, err := newID()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%s-%x", storeKey(org, kind, id), attempt[:]), nil
+}
+
 // newID makes an id for a row.
 func newID() (uuid.UUID, error) {
 	id, err := uuid.NewV7()

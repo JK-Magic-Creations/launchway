@@ -1,7 +1,9 @@
+import { RunBars } from "../kit/Charts.tsx";
 import { Pill } from "../kit/Pill.tsx";
-import type { Result } from "./model.ts";
+import { Light, type LightState } from "../kit/Runway.tsx";
+import type { PipelineRow, Result } from "./model.ts";
 
-const words: Readonly<
+const resultWords: Readonly<
   Record<Result, { readonly words: string; readonly tone: "ok" | "bad" | "info" | "warn" | "neutral" }>
 > = {
   passed: { words: "Passed", tone: "ok" },
@@ -13,20 +15,33 @@ const words: Readonly<
 };
 
 export function ResultPill({ status }: { readonly status: Result }) {
-  return <Pill tone={words[status].tone}>{words[status].words}</Pill>;
+  return (
+    <Pill tone={resultWords[status].tone}>
+      <Light state={lights[status]} />
+      {resultWords[status].words}
+    </Pill>
+  );
 }
 
-/** Strip shows the last runs, oldest first, so the newest is on the right. Each has its result in words for a screen reader and a
- * shape that differs from the others, so the color is never the only difference. */
-export function Strip({ runs }: { readonly runs: readonly Result[] }) {
-  const keyed = runs.map((status, n) => ({ status, id: `run-${n}` }));
+const lights: Readonly<Record<Result, LightState>> = {
+  passed: "ok",
+  failed: "failed",
+  running: "running",
+  queued: "waiting",
+  waiting: "hold",
+  canceled: "skipped",
+};
+
+/** Strip shows the last runs of a pipeline, oldest first, so the newest is on the right: a taller bar took longer. */
+export function Strip({ runs }: { readonly runs: PipelineRow["strip"] }) {
   return (
-    <ol className="strip" aria-label="Last runs, newest last">
-      {keyed.map((r) => (
-        <li key={r.id} className={`strip-item strip-${r.status}`}>
-          <span className="visually-hidden">{words[r.status].words}</span>
-        </li>
-      ))}
-    </ol>
+    <RunBars
+      runs={runs.map((r, n) => ({
+        id: `run-${n}`,
+        state: lights[r.result],
+        words: resultWords[r.result].words,
+        seconds: r.seconds,
+      }))}
+    />
   );
 }

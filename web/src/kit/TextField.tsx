@@ -8,7 +8,9 @@ export function TextField({
   label,
   value,
   onChange,
+  onBlur,
   hint,
+  placeholder,
   error,
   maxLength,
   autoComplete = "off",
@@ -19,7 +21,10 @@ export function TextField({
   readonly label: string;
   readonly value: string;
   readonly onChange: (value: string) => void;
+  readonly onBlur?: () => void;
   readonly hint?: string;
+  /** What applies while the box is empty; the hint says it too. */
+  readonly placeholder?: string;
   readonly error?: string;
   readonly maxLength?: number;
   readonly autoComplete?: "off" | "organization";
@@ -46,8 +51,10 @@ export function TextField({
         type={type}
         step={type === "datetime-local" ? 1 : undefined}
         value={value}
+        placeholder={placeholder}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         aria-describedby={described.length === 0 ? undefined : described.join(" ")}
         aria-invalid={error === undefined ? undefined : true}
         maxLength={maxLength}

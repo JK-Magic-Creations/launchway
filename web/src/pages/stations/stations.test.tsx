@@ -79,7 +79,8 @@ describe("Stations page", () => {
     fakeServer({ ...asMember });
     await memberSession.read();
     render(<App />);
-    expect(await screen.findByRole("link", { name: /Stations/ })).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "Your Organization" });
+    expect(within(list).getByRole("link", { name: /Stations/ })).toBeTruthy();
   });
 
   it("teaches what a Station is when there is no pool, and makes a pool by the contract's name rule", async () => {

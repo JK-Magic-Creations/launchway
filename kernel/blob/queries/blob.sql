@@ -42,12 +42,15 @@ VALUES (@org_id, @id, @kind_name, 'open', @store, @store_key, sqlc.narg('upload_
 SELECT * FROM kernel.blob_sessions WHERE org_id = @org_id AND id = @id;
 
 -- name: SetUploadHandle :execrows
-UPDATE kernel.blob_sessions SET upload_token = @upload_token WHERE org_id = @org_id AND id = @id AND state = 'open' AND upload_token IS NULL;
+-- The key says which session of the id is meant: a making of a growing object begins another under the same id.
+UPDATE kernel.blob_sessions SET upload_token = @upload_token
+WHERE org_id = @org_id AND id = @id AND store_key = @store_key AND state = 'open' AND upload_token IS NULL;
 
 -- name: CommitSession :execrows
--- The one statement that makes a session committed: it wins only while the session is open and its time is not up.
+-- The one statement that makes a session committed: it wins only while the session is open and its time is not up, and only for
+-- the upload that was checked (the key: a session begun later under the same id is another upload).
 UPDATE kernel.blob_sessions SET state = 'committed', finished_at = @now
-WHERE org_id = @org_id AND id = @id AND state = 'open' AND expires_at > @now;
+WHERE org_id = @org_id AND id = @id AND store_key = @store_key AND state = 'open' AND expires_at > @now;
 
 -- name: ClaimSession :execrows
 -- Takes an open session to abandon it (the uploader gave up, or its time is up). After this a commit cannot win.
@@ -314,14 +317,14 @@ WHERE org_id = @org_id AND id = @id AND state = 'open' AND content_check = @was;
 UPDATE kernel.blob_sessions SET content_digest_sealed = @content_digest_sealed, content_check = @content_check
 WHERE org_id = @org_id AND id = @id AND state = 'open';
 
--- name: ExistingIDs :many
--- Which of the ids are the id of an object, of a session or of a segment of a growing object of the Organization: the keys in a store
--- are made from these ids.
-SELECT o.id FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.id = ANY(sqlc.arg(ids)::uuid[])
+-- name: NamedKeys :many
+-- What names the keys made from these ids: the key an object or a session of the Organization holds, and '' for a segment of a
+-- growing object, whose key is the plain one of its id.
+SELECT o.id, o.store_key FROM kernel.blob_objects o WHERE o.org_id = @org_id AND o.id = ANY(sqlc.arg(ids)::uuid[])
 UNION ALL
-SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.id = ANY(sqlc.arg(ids)::uuid[])
+SELECT s.id, s.store_key FROM kernel.blob_sessions s WHERE s.org_id = @org_id AND s.id = ANY(sqlc.arg(ids)::uuid[])
 UNION ALL
-SELECT g.id FROM kernel.blob_growing_parts g WHERE g.org_id = @org_id AND g.id = ANY(sqlc.arg(ids)::uuid[]);
+SELECT g.id, ''::text FROM kernel.blob_growing_parts g WHERE g.org_id = @org_id AND g.id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: ErasureDue :one
 -- Whether the erasure fence has passed since the erasure of the Organization began, and whether its deadline has, judged in one

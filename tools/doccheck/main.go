@@ -1,4 +1,5 @@
-// Command doccheck refuses broken relative links and anchors in the Markdown under a directory.
+// Command doccheck refuses broken relative links and anchors in the Markdown under a directory, and names and source
+// paths that a page of what is built quotes and the directory does not hold.
 // Usage: doccheck DIRECTORY
 package main
 
@@ -36,12 +37,18 @@ func judge(args []string, out, errOut *sink.Sink) int {
 		errOut.Println(err)
 		return 2
 	}
+	quotes, err := check.Quotes(args[0])
+	if err != nil {
+		errOut.Println(err)
+		return 2
+	}
+	problems = append(problems, quotes...)
 	for _, p := range problems {
 		errOut.Println(p)
 	}
 	if len(problems) > 0 {
 		return 1
 	}
-	out.Println("doccheck: every relative link resolves")
+	out.Println("doccheck: every relative link resolves and every quoted name is there")
 	return 0
 }

@@ -34,18 +34,19 @@ const (
 
 // The kinds of entry about pull requests. No entry holds a title or a description: a pull request is named by its number and its id.
 const (
-	KindPullOpened   entry.Kind = "git.pull_opened"
-	KindPullEdited   entry.Kind = "git.pull_edited"
-	KindPullReady    entry.Kind = "git.pull_ready"
-	KindPullDrafted  entry.Kind = "git.pull_drafted"
-	KindPullClosed   entry.Kind = "git.pull_closed"
-	KindPullReopened entry.Kind = "git.pull_reopened"
-	KindPullRevised  entry.Kind = "git.pull_revised"
-	KindPullsMoved   entry.Kind = "git.pulls_moved"
-	KindPullRetipped entry.Kind = "git.pull_retipped"
-	KindPullUnread   entry.Kind = "git.pull_revision_unread"
-	KindPullTaken    entry.Kind = "git.pull_revisions_taken"
-	KindPullLeft     entry.Kind = "git.pull_revisions_left"
+	KindPullOpened    entry.Kind = "git.pull_opened"
+	KindPullEdited    entry.Kind = "git.pull_edited"
+	KindPullReady     entry.Kind = "git.pull_ready"
+	KindPullDrafted   entry.Kind = "git.pull_drafted"
+	KindPullClosed    entry.Kind = "git.pull_closed"
+	KindPullReopened  entry.Kind = "git.pull_reopened"
+	KindPullRevised   entry.Kind = "git.pull_revised"
+	KindPullsMoved    entry.Kind = "git.pulls_moved"
+	KindPullRetipped  entry.Kind = "git.pull_retipped"
+	KindPullsRetipped entry.Kind = "git.pulls_retipped"
+	KindPullUnread    entry.Kind = "git.pull_revision_unread"
+	KindPullTaken     entry.Kind = "git.pull_revisions_taken"
+	KindPullLeft      entry.Kind = "git.pull_revisions_left"
 )
 
 func pullKinds() []entry.Spec {
@@ -68,6 +69,12 @@ func pullKinds() []entry.Spec {
 		}},
 		{Kind: KindPullRetipped, Explain: "A pull request that was opened or reopened was found at other commits than it was made at, because a branch moved while it was being made: it gained the revision of the move, which the facts of are read afterwards.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64},
+		}},
+		{Kind: KindPullsRetipped, Explain: "A read of a branch after a push found live pull requests at another commit than the branch, because its pushes were numbered in another order than Git made them in: how many were brought to the commit read, each with a revision.", Fields: []entry.Field{
+			{Name: "branch", Type: entry.FieldString, Max: branchBound}, {Name: "tip", Type: entry.FieldString, Max: 64}, {Name: "pulls", Type: entry.FieldInt},
+		}},
+		{Kind: KindPullBranchEnded, Explain: "The read of a branch after a push could not be made for a day, and is not tried again: the pull requests that name it are as the pushes left them, and the next push to it reads it again.", Fields: []entry.Field{
+			{Name: "branch", Type: entry.FieldString, Max: branchBound}, {Name: "retries", Type: entry.FieldInt},
 		}},
 		{Kind: KindPullUnread, Explain: "The read of a revision of a pull request failed for a cause of its own and an attempt was counted; the last attempt, or a read that could not be made for a day, gives the revision up as unread, with a reason.", Fields: []entry.Field{
 			number, {Name: "seq", Type: entry.FieldInt}, {Name: "attempts", Type: entry.FieldInt}, {Name: "given_up", Type: entry.FieldBool},
@@ -355,23 +362,24 @@ type tipsRead struct {
 // readTips reads the commits a source and a target branch are at, one read each. A branch that is not there is said in the answer and
 // is no error; any other error is the read's own, as the Git role gave it, for the caller to make an answer or a retry of.
 func readTips(ctx context.Context, b Browser, c gitview.Caller, source, target string) (tipsRead, error) {
-	var t tipsRead
-	tip := func(branch string, gone *bool) (string, error) {
-		page, err := b.Commits(ctx, c, gitview.CommitQuery{Rev: branchRefPrefix + branch, Limit: 1})
-		if commitMissing(err) {
-			*gone = true
-			return "", nil
-		}
-		return page.Tip, err
-	}
-	var err error
-	if t.head, err = tip(source, &t.goneSource); err != nil {
+	head, err := branchTip(ctx, b, c, source)
+	if err != nil {
 		return tipsRead{}, err
 	}
-	if t.base, err = tip(target, &t.goneTarget); err != nil {
+	base, err := branchTip(ctx, b, c, target)
+	if err != nil {
 		return tipsRead{}, err
 	}
-	return t, nil
+	return tipsRead{head: head, base: base, goneSource: head == "", goneTarget: base == ""}, nil
+}
+
+// branchTip reads the commit a branch is at, empty when there is no such branch.
+func branchTip(ctx context.Context, b Browser, c gitview.Caller, branch string) (string, error) {
+	page, err := b.Commits(ctx, c, gitview.CommitQuery{Rev: branchRefPrefix + branch, Limit: 1})
+	if commitMissing(err) {
+		return "", nil
+	}
+	return page.Tip, err
 }
 
 // missingBranch says which of the two branches of a new pull request is not there, naming the field: the answer is for the request, not a

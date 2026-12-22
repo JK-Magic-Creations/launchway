@@ -124,13 +124,13 @@ func moreCallsB() []call.Call[blobdb.Queries] {
 				return q.NextTombstones(ctx, p)
 			},
 			func(d *[]string, r blobdb.NextTombstonesRow) { call.ID(d, r.ID); call.Text(d, r.State) }),
-		listCall("ExistingIDs", func(v call.Values) blobdb.ExistingIDsParams {
-			return blobdb.ExistingIDsParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
-		}, func(d *[]string, p blobdb.ExistingIDsParams) { call.ID(d, p.OrgID) },
-			func(ctx context.Context, q *blobdb.Queries, p blobdb.ExistingIDsParams) ([]uuid.UUID, error) {
-				return q.ExistingIDs(ctx, p)
+		listCall("NamedKeys", func(v call.Values) blobdb.NamedKeysParams {
+			return blobdb.NamedKeysParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+		}, func(d *[]string, p blobdb.NamedKeysParams) { call.ID(d, p.OrgID) },
+			func(ctx context.Context, q *blobdb.Queries, p blobdb.NamedKeysParams) ([]blobdb.NamedKeysRow, error) {
+				return q.NamedKeys(ctx, p)
 			},
-			func(d *[]string, r uuid.UUID) { call.ID(d, r) }),
+			func(d *[]string, r blobdb.NamedKeysRow) { call.ID(d, r.ID); call.Text(d, r.StoreKey) }),
 		rowsCall("AddToSliceNumbered", func(v call.Values) blobdb.AddToSliceNumberedParams {
 			return blobdb.AddToSliceNumberedParams{OrgID: v.OrgID(), Slice: 0, DFreeBytes: 1, DFreeObjects: 1}
 		}, func(d *[]string, p blobdb.AddToSliceNumberedParams) { call.ID(d, p.OrgID) },

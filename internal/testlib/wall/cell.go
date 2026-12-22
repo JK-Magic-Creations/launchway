@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -379,4 +380,21 @@ func LocksHeld(ctx context.Context, t testing.TB, tx tenancy.Tx, schema, prefix 
 		out = append(out, "relation "+name)
 	}
 	return out
+}
+
+// StatementsThatWrote is how many statements of the transaction wrote the rows of the table that stand now: one for a statement that wrote
+// thousands, and as many as the rows when each was written by its own.
+func StatementsThatWrote(ctx context.Context, t testing.TB, tx tenancy.Tx, schema, table string) int {
+	t.Helper()
+	doc, err := walldb.New(tx).StatementsThatWrote(ctx, walldb.StatementsThatWroteParams{SchemaName: schema, TableName: table})
+	if err != nil {
+		t.Fatalf("wall: count the statements that wrote %s.%s: %v", schema, table, err)
+	}
+	_, rest, _ := strings.Cut(doc, "<statements>")
+	count, _, _ := strings.Cut(rest, "</statements>")
+	n, err := strconv.Atoi(count)
+	if err != nil {
+		t.Fatalf("wall: the count of the statements that wrote %s.%s is %q", schema, table, doc)
+	}
+	return n
 }

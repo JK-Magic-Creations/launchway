@@ -10,9 +10,15 @@ export type PipelineRow = {
   readonly project: string | null;
   readonly starts: string | null;
   readonly mine: boolean;
-  readonly latest: { readonly status: Result; readonly number: number; readonly at: string } | null;
+  readonly latest: {
+    readonly status: Result;
+    readonly number: number;
+    readonly at: string;
+    /** The id of the run, when the server gave it: its page then opens with one read. */
+    readonly id?: string;
+  } | null;
   /** The last ten runs, oldest first, so the newest is on the right. */
-  readonly strip: readonly Result[];
+  readonly strip: readonly { readonly result: Result; readonly seconds: number | null }[];
 };
 
 export type StepResult = {
@@ -53,7 +59,5 @@ export type PipelineDetail = { readonly row: PipelineRow; readonly text: string 
 export type PipelinesSource = {
   readonly list: (signal: AbortSignal) => Promise<readonly PipelineRow[]>;
   readonly get: (name: string, signal: AbortSignal) => Promise<PipelineDetail | null>;
-  /** Keeps the file's new text, in the sample repository of this page only: the server has no operation to write a file yet. */
-  readonly save: (name: string, text: string) => void;
   readonly run: (name: string, number: number, signal: AbortSignal) => Promise<RunDetail | null>;
 };

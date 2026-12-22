@@ -197,7 +197,7 @@ func TestCommitsArePagedFromTheTipTheFirstPageWasReadFrom(t *testing.T) {
 	fb.commits = gitview.CommitPage{Tip: tip, More: true, Items: []gitview.CommitEntry{{CommitSummary: summary("1")}, {CommitSummary: summary("2")}}}
 	first := w.call(t, "GET", "/repositories/payments/commits?limit=2&path=src", "")
 	expect(t, "first page", first, 200)
-	if q := fb.lastLog; q.Rev != "trunk" || q.Path != "src" || q.Skip != 0 || q.Limit != 2 {
+	if q := fb.lastLog; q.Rev != "refs/heads/trunk" || q.Path != "src" || q.Skip != 0 || q.Limit != 2 {
 		t.Errorf("the first query: %+v", q)
 	}
 	fb.commits = gitview.CommitPage{Tip: tip, Items: []gitview.CommitEntry{{CommitSummary: summary("3")}}}
@@ -248,6 +248,10 @@ func TestEveryReadAsksTheBrowserForTheRightThing(t *testing.T) {
 		expect(t, p, w.call(t, "GET", "/repositories/payments"+p, ""), 200)
 	}
 	checkAsked(t, fb)
+	expect(t, "the blob of the default branch", w.call(t, "GET", "/repositories/payments/blob?path=a.go", ""), 200)
+	if fb.lastRev != "refs/heads/trunk" {
+		t.Errorf("the blob of the default branch was asked for at %q", fb.lastRev)
+	}
 	repo := w.call(t, "GET", "/repositories/payments", "")
 	for _, c := range fb.callers {
 		if c.Repository.String() != fmt.Sprint(repo.body["id"]) || c.Key == "" || c.Key == uuid.Nil.String() || c.Organization == uuid.Nil {
@@ -264,13 +268,13 @@ func checkAsked(t *testing.T, fb *fakeBrowser) {
 	if fb.lastRev != "v1" || fb.lastPth != "src/a.go" {
 		t.Errorf("the blob: %q %q", fb.lastRev, fb.lastPth)
 	}
-	if fb.lastTr.Rev != "trunk" || fb.lastTr.Path != "src" || !fb.lastTr.WithLast {
+	if fb.lastTr.Rev != "refs/heads/trunk" || fb.lastTr.Path != "src" || !fb.lastTr.WithLast {
 		t.Errorf("the tree: %+v", fb.lastTr)
 	}
-	if fb.lastCmp.Base != "trunk" || fb.lastCmp.Head != "feature" || fb.lastCmp.Path != "a.go" {
+	if fb.lastCmp.Base != "refs/heads/trunk" || fb.lastCmp.Head != "feature" || fb.lastCmp.Path != "a.go" {
 		t.Errorf("the comparison: %+v", fb.lastCmp)
 	}
-	if fb.lastBl.Rev != "trunk" || fb.lastBl.Path != "a.go" || fb.lastBl.From != 2 || fb.lastBl.To != 4 {
+	if fb.lastBl.Rev != "refs/heads/trunk" || fb.lastBl.Path != "a.go" || fb.lastBl.From != 2 || fb.lastBl.To != 4 {
 		t.Errorf("the blame: %+v", fb.lastBl)
 	}
 }

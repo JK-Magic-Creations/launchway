@@ -262,7 +262,7 @@ func objectPlanCases(org, object, session uuid.UUID, now time.Time) []planCase {
 		{"hasCacheDependents", "hasCacheDependents", []string{o, ob}, 1, 5},
 		{"countActiveHolds", "countActiveHolds", []string{o, ob}, 1, 5},
 		{"anyActiveHold", "anyActiveHold", []string{o}, 1, 5},
-		{"existingIDs", "existingIDs", []string{o, "ARRAY[" + ob + "," + se + "]"}, 1, 5},
+		{"namedKeys", "namedKeys", []string{o, "ARRAY[" + ob + "," + se + "]"}, 1, 5},
 		{"nextSessions", "nextSessions", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
 		{"nextObjects", "nextObjects", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
 		{"nextTombstones", "nextTombstones", []string{o, late, fmt.Sprint(planBatch)}, planBatch, 500},
@@ -281,9 +281,9 @@ func objectPlanCases(org, object, session uuid.UUID, now time.Time) []planCase {
 		{"listPlacements", "listPlacements", []string{o}, 1, 20},
 		{"tombstoneObject", "tombstoneObject", []string{at, at, o, ob}, 1, 0},
 		{"claimSession", "claimSession", []string{"'aborted'", o, se, at}, 0, 0},
-		{"commitSession", "commitSession", []string{at, o, se}, 0, 0},
+		{"commitSession", "commitSession", []string{at, o, se, "'k'"}, 0, 0},
 		{"finishSession", "finishSession", []string{at, o, se}, 0, 0},
-		{"setUploadHandle", "setUploadHandle", []string{"'t'", o, se}, 0, 0},
+		{"setUploadHandle", "setUploadHandle", []string{"'t'", o, se, "'k'"}, 0, 0},
 		{"setContentDigest", "setContentDigest", []string{zeros, o, se, "'asserted'"}, 0, 0},
 		{"setPartETag", "setPartETag", []string{"'e'", o, se, "1", zeros}, 0, 0},
 		{"markErasing", "markErasing", []string{"NULL", "1000", o}, 0, 5},
@@ -317,7 +317,7 @@ func growPlanCases(org, session, growing uuid.UUID, now time.Time) []planCase {
 	late := tstz(now.Add(24 * time.Hour))
 	at := tstz(now)
 	return []planCase{
-		{"existingIDsOfSegments", "existingIDs", []string{o, "ARRAY[" + gr + "]"}, 0, 5},
+		{"namedKeysOfSegments", "namedKeys", []string{o, "ARRAY[" + gr + "]"}, 0, 5},
 		{"getGrowing", "getGrowing", []string{o, gr}, 1, 0},
 		{"getSegmentAt", "getSegmentAt", []string{o, gr, "7000"}, 1, 0},
 		{"segmentsFrom", "segmentsFrom", []string{o, gr, "7005", "8000", "200"}, 100, 5},
