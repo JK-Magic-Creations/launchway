@@ -84,7 +84,7 @@ The rules are written once, here. A rule is worth having only if something fails
 
 | Id | Rule | Checked by |
 |---|---|---|
-| WD-70 | The bundle and each chunk stay under the numbers in `web/gates/budgets.json`. | gate `web-build` |
+| WD-70 | What ships stays under the numbers in `web/gates/budgets.json`, all gzipped: each script of the first load (those the page names), each script loaded later (a page or a part of one, at most 20,000 bytes), each style sheet, and the sum of every file. | gate `web-build` |
 | WD-71 | A page's first reads are bounded and shared: one read serves every card that asks for it, and a list reads each row only when the row is seen. A page makes at most the number of requests that `requests` in `web/gates/budgets.json` allows while it opens: the requests the page itself causes when a person opens it from inside the app (the reads of its data and any file it loads), counted from when the page before it has finished and gone quiet, not the document, script and style sheet loaded at sign-in; measured on the build that ships against a server that answers the contract's examples (not the sample build). A list reads the runs of its first two rows when it opens and of the others once the person scrolls; Home reads the runs of at most six pipelines. | tests of `useSection` and the lists, browser gate `web-e2e` (request count of every routed page) |
 
 ## Regression

@@ -1,8 +1,9 @@
 {
-  "comment": "The budgets of the production bundle (WD-70), in gzipped bytes, and the most requests a page makes while it opens (WD-71): the requests the page itself causes when a person opens it from inside the app (the reads of its data and any file it loads), not the files the app loaded before it nor the reads of the page the person came from; a signed-out page, opened directly, counts its document, scripts and style sheets too. The default is the most any page made when measured (Home, 9) plus a headroom of 2. A budget is raised only with a reason in the change that raises it; a page with a number of its own under requests.pages names why in the change.",
+  "comment": "The budgets of the production bundle (WD-70), in gzipped bytes, and the most requests a page makes while it opens (WD-71): the requests the page itself causes when a person opens it from inside the app (the reads of its data and any file it loads), not the files the app loaded before it nor the reads of the page the person came from; a signed-out page, opened directly, counts its document, scripts and style sheets too. The default is the most any page made when measured (Home, 9) plus a headroom of 2. script is the limit of each script the page itself loads (the first load: those index.html names), later the limit of each script loaded afterwards, when a page or a part of one is first opened, style the limit of each style sheet, and total the sum of every file. total grows with the number of pages; what a person waits for is the first load and the part a page adds, so those stay tight. A budget is raised only with a reason in the change that raises it; a page with a number of its own under requests.pages names why in the change.",
   "script": 150000,
+  "later": 20000,
   "style": 12000,
-  "total": 175000,
+  "total": 215000,
   "requests": {
     "default": 11,
     "pages": {}
