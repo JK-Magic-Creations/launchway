@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -90,6 +89,11 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 	return nil
 }
 
+// flagError is the refusal of a flag's value: which flag, and why.
+type flagError struct{ flag, reason string }
+
+func (e flagError) Error() string { return e.flag + " " + e.reason }
+
 // The least a step of a pod may be given: under these a shell and a copy of the workspace do not run reliably, and the CPU limit is not
 // below the request every step asks for. defaultDiskMiB is the temporary disk when none is named.
 const (
@@ -105,10 +109,10 @@ func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clo
 	switch f.executor {
 	case "container":
 		if f.memoryMiB < 6 || f.memoryMiB > maxStepMiB {
-			return nil, errors.New("--step-memory-mib is at least 6")
+			return nil, flagError{"--step-memory-mib", "is at least 6"}
 		}
 		if f.diskMiB != 0 {
-			return nil, errors.New("--step-disk-mib is for --executor kubernetes: a container runtime here has no limit of a step's disk")
+			return nil, flagError{"--step-disk-mib", "is for --executor kubernetes: a container runtime here has no limit of a step's disk"}
 		}
 		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep})
 	default:
@@ -130,11 +134,11 @@ func (f flightFlags) podConfig() (kubernetes.Config, error) {
 	}
 	switch {
 	case f.memoryMiB < minPodMemoryMiB || f.memoryMiB > maxStepMiB:
-		return kubernetes.Config{}, fmt.Errorf("--step-memory-mib is from %d to %d for --executor kubernetes", minPodMemoryMiB, maxStepMiB)
+		return kubernetes.Config{}, flagError{"--step-memory-mib", fmt.Sprintf("is from %d to %d for --executor kubernetes", minPodMemoryMiB, maxStepMiB)}
 	case !(f.cpus >= minPodCPUs && f.cpus <= 1024):
-		return kubernetes.Config{}, fmt.Errorf("--step-cpus is from %v to 1024 for --executor kubernetes: a step asks for %v of a CPU", minPodCPUs, minPodCPUs)
+		return kubernetes.Config{}, flagError{"--step-cpus", fmt.Sprintf("is from %v to 1024 for --executor kubernetes: a step asks for %v of a CPU", minPodCPUs, minPodCPUs)}
 	case disk < minDiskMiB || disk > 16*maxStepMiB:
-		return kubernetes.Config{}, fmt.Errorf("--step-disk-mib is from %d to %d: the temporary disk holds the workspace and the step's caches", minDiskMiB, 16*maxStepMiB)
+		return kubernetes.Config{}, flagError{"--step-disk-mib", fmt.Sprintf("is from %d to %d: the temporary disk holds the workspace and the step's caches", minDiskMiB, 16*maxStepMiB)}
 	}
 	return kubernetes.Config{
 		Namespace: f.namespace, Kubeconfig: f.kubeconfig, Context: f.kubectx, HelperImage: f.helperImage, MaxTimeout: f.maxStep,

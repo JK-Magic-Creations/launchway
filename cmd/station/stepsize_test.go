@@ -1,7 +1,7 @@
 package main
 
 import (
-	"strings"
+	"errors"
 	"testing"
 )
 
@@ -31,12 +31,14 @@ func TestASizeAStepCannotRunWithIsRefused(t *testing.T) {
 	} {
 		f := good
 		change(&f)
-		if _, err := f.executorFor("station", nil, nil); err == nil || !strings.HasPrefix(err.Error(), flag) {
+		var refused flagError
+		if _, err := f.executorFor("station", nil, nil); !errors.As(err, &refused) || refused.flag != flag {
 			t.Errorf("%s: %v", flag, err)
 		}
 	}
 	f := flightFlags{executor: "container", memoryMiB: 2048, cpus: 2, diskMiB: 4096}
-	if _, err := f.executorFor("station", nil, nil); err == nil || !strings.HasPrefix(err.Error(), "--step-disk-mib") {
+	var refused flagError
+	if _, err := f.executorFor("station", nil, nil); !errors.As(err, &refused) || refused.flag != "--step-disk-mib" {
 		t.Errorf("a disk limit for the container executor: %v", err)
 	}
 }
