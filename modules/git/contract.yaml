@@ -46,6 +46,10 @@ x-launchway-permissions:
     description: "Lets a member open pull requests in the Organization's repositories, and change, close and reopen them."
     held: organization
     roles: [developer, maintainer, owner]
+  git.pull_unask:
+    description: "Lets a member take somebody off the list of those asked for a review. An agent takes nobody off it."
+    held: organization
+    roles: [developer, maintainer, owner]
   git.merge:
     description: "Lets a member merge pull requests in the Organization's repositories, as far as the reviews and the rules of the target branch allow. The default branch, and a ref that may use secrets, asks for git.push_default besides, or for the approval of somebody who holds it. An agent merges nothing."
     held: organization
@@ -3345,7 +3349,7 @@ paths:
       x-launchway-scope: organization
       x-launchway-auth: required
       x-launchway-bearer: true
-      x-launchway-permission: git.pull_write
+      x-launchway-permission: git.pull_unask
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision

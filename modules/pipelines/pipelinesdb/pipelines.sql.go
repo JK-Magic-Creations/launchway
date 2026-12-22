@@ -7,6 +7,7 @@ package pipelinesdb
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -581,6 +582,44 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 			&i.SecretRefs,
 			&i.PurgingAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNamedClonePipelines = `-- name: ListNamedClonePipelines :many
+SELECT id, created_at FROM pipelines.pipelines
+WHERE org_id = $1 AND id > $2 AND state = 'live' AND credential_store IS NOT NULL
+ORDER BY id LIMIT $3
+`
+
+type ListNamedClonePipelinesParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+type ListNamedClonePipelinesRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+// The live pipelines of an Organization that name what their repository is cloned with, by id after the one given.
+func (q *Queries) ListNamedClonePipelines(ctx context.Context, arg ListNamedClonePipelinesParams) ([]ListNamedClonePipelinesRow, error) {
+	rows, err := q.db.Query(ctx, listNamedClonePipelines, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamedClonePipelinesRow{}
+	for rows.Next() {
+		var i ListNamedClonePipelinesRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
