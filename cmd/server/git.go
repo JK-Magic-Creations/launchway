@@ -28,6 +28,10 @@ import (
 // errGitRoot: the transport is on and no directory holds its repositories.
 var errGitRoot = errors.New("server: the Git transport needs -git-root, the directory its repositories are kept in")
 
+// Each commit being put together holds a connection of the database while Git works. All of them together take fewer than half of the
+// connections a server has, or this does not compile: the constant would be less than zero.
+const _ = uint(data.DefaultMaxConns - 2*role.WritesAtOnce - 1)
+
 // gitArgs say where the Git transport listens, where its repositories are kept and which Git program runs.
 type gitArgs struct {
 	listen, root, binary string
