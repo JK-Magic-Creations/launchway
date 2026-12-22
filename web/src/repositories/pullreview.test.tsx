@@ -62,7 +62,7 @@ const standing = (extra: object = {}) => ({
   head: sha("b"),
   approvals: 0,
   changes_requested: 0,
-  rule: { fresh_only: true, not_by_author: true, not_by_pusher: true },
+  rule: { required: 2, fresh_only: true, not_by_author: true, not_by_pusher: true },
   standing: [],
   asked: [],
   ...extra,
@@ -409,7 +409,7 @@ describe("the words of a review", () => {
     head: sha("b"),
     approvals: 2,
     changes_requested: 0,
-    rule: { fresh_only: false, not_by_author: false, not_by_pusher: false },
+    rule: { required: 0, fresh_only: false, not_by_author: false, not_by_pusher: false },
     standing: [],
     asked: [],
   };
@@ -421,7 +421,8 @@ describe("the words of a review", () => {
     );
     expect(standingSentence({ ...standingOf, approvals: 1 })).toBe("1 approval counts.");
     expect(ruleSentences(standingOf.rule)).toEqual([]);
-    expect(ruleSentences({ fresh_only: true, not_by_author: true, not_by_pusher: true })).toHaveLength(3);
+    expect(ruleSentences({ required: 1, fresh_only: true, not_by_author: true, not_by_pusher: true })).toHaveLength(4);
+    expect(ruleSentences({ ...standingOf.rule, required: 2 })).toEqual(["2 approvals are needed before it is merged."]);
     expect(notCountedWords(undefined)).toBe("it does not count");
     expect(notCountedWords("")).toBe("it does not count");
     expect(notCountedWords("something new")).toBe("it does not count");

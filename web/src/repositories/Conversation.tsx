@@ -1,3 +1,4 @@
+import { part } from "../app/lazyPart.tsx";
 import { lazy, Suspense, useCallback } from "react";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
@@ -12,7 +13,7 @@ import { type ThreadContext, ThreadView } from "./PullThreadView.tsx";
 import type { PullReview, Pulls, PullThread } from "./pulls.ts";
 import { dismissedWords, personWords, verdictWords } from "./reviewWords.ts";
 
-const Markdown = lazy(() => import("./Markdown.tsx").then((m) => ({ default: m.Markdown })));
+const Markdown = lazy(() => part(import("./Markdown.tsx")).then((m) => ({ default: m.Markdown })));
 
 type Entry =
   | { readonly at: string; readonly review: PullReview; readonly thread?: never }

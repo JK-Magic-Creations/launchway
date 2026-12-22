@@ -39,6 +39,9 @@ export function standingSentence(s: PullStanding): string {
 /** ruleSentences is what the rule of approvals asks of an approval. */
 export function ruleSentences(rule: PullStanding["rule"]): readonly string[] {
   return [
+    ...(rule.required === 0
+      ? []
+      : [`${rule.required} ${rule.required === 1 ? "approval is" : "approvals are"} needed before it is merged.`]),
     ...(rule.fresh_only ? ["An approval counts only for the newest commit."] : []),
     ...(rule.not_by_author ? ["The author's own approval does not count."] : []),
     ...(rule.not_by_pusher ? ["An approval by whoever pushed last does not count."] : []),

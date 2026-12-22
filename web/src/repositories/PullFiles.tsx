@@ -1,3 +1,4 @@
+import { part } from "../app/lazyPart.tsx";
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Failure } from "../access/Failure.tsx";
 import { useAction } from "../app/useAction.ts";
@@ -15,7 +16,7 @@ import type { PullChanges, PullThread } from "./pulls.ts";
 import type { CodeSource } from "./source.ts";
 
 // The view of a change is loaded when the files are first looked at.
-const Changes = lazy(() => import("./Changes.tsx").then((m) => ({ default: m.Changes })));
+const Changes = lazy(() => part(import("./Changes.tsx")).then((m) => ({ default: m.Changes })));
 
 const count = (n: number, one: string) => `${n.toLocaleString("en-US")} ${one}${n === 1 ? "" : "s"}`;
 

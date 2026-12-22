@@ -1,3 +1,4 @@
+import { part } from "../app/lazyPart.tsx";
 import { lazy, Suspense, useState } from "react";
 import { Failure } from "../access/Failure.tsx";
 import { useAction } from "../app/useAction.ts";
@@ -15,7 +16,7 @@ import { personWords } from "./reviewWords.ts";
 import { suggests } from "./suggestion.ts";
 import { useKey } from "./useKey.ts";
 
-const Markdown = lazy(() => import("./Markdown.tsx").then((m) => ({ default: m.Markdown })));
+const Markdown = lazy(() => part(import("./Markdown.tsx")).then((m) => ({ default: m.Markdown })));
 
 export type ThreadContext = {
   readonly pulls: Pulls;
