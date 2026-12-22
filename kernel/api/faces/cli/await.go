@@ -28,7 +28,7 @@ func (r *runner) await(ctx context.Context, s *session, cmd faces.Command, res a
 	r.log.Info("waiting for it to be ready, up to "+awaitTime.String()+"; --no-wait does not wait", slog.String(cmd.Wait.Field, cmd.Wait.While))
 	within, stop := context.WithTimeout(ctx, awaitTime)
 	defer stop()
-	_ = wait.Every(within, awaitEvery, func(ctx context.Context) {
+	err := wait.Every(within, awaitEvery, func(ctx context.Context) {
 		read, err := s.conn.send(ctx, faces.Request{Method: http.MethodGet, Path: location, Header: http.Header{}})
 		if err != nil || read.status != http.StatusOK {
 			return
@@ -38,6 +38,10 @@ func (r *runner) await(ctx context.Context, s *session, cmd faces.Command, res a
 			stop()
 		}
 	})
+	// The wait always ends with an error. When it is the caller who left, there is nobody to tell that it is not ready.
+	if err != nil && ctx.Err() != nil {
+		return res
+	}
 	if waiting(cmd, res.body) {
 		r.log.Warn("it is still not ready; read it again in a moment", slog.String(cmd.Wait.Field, cmd.Wait.While))
 	}
