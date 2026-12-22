@@ -431,6 +431,13 @@ func (h *Hosting) openPull(ctx context.Context, call *api.OrgCall, in NewPullBod
 	if err = lockPullRepository(ctx, u, repo.ID); err != nil {
 		return PullBody{}, err
 	}
+	// The repository may have gone to the trash while its branches were read: a pull request is made only in one that is live.
+	if _, err = gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo.ID}); err != nil {
+		if tenancy.IsNoRows(err) {
+			err = problem(ErrNotFound)
+		}
+		return PullBody{}, err
+	}
 	return h.insertPull(ctx, call, repo, rd, id, sealed, floor)
 }
 

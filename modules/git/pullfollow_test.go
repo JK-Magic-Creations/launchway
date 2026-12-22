@@ -296,6 +296,70 @@ func TestAPurgeStepWaitsForThePullLockOfTheRepositoryBeforeItErasesAnything(t *t
 	}
 }
 
+// Every unit of a purge waits for the pull lock holding no lock of the repository's own row: an opening that holds the pull lock then needs that
+// row, and would wait in a circle with a purge that held it. While each unit waits, another locks the row at once.
+func TestAPurgeThatWaitsForThePullLockHoldsNoLockOfTheRowOfTheRepository(t *testing.T) {
+	w := newMirrorWorldWith(t, git.Config{EraseBatch: 1})
+	for i := range 4 {
+		w.pull(t, int32(i+1), "topic"+string(rune('a'+i)), "main", "open")
+	}
+	trashed := w.repo
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		trashed, err = w.h.Trash(ctx, u, trashed.ID, trashed.Version)
+		return err
+	})
+	inTrash := func(ctx context.Context, u *work.Unit) error {
+		_, err := gitdb.New(u.Tx()).LockTrashed(ctx, gitdb.LockTrashedParams{OrgID: u.Organization(), ID: trashed.ID})
+		return err
+	}
+	purging := func(ctx context.Context, u *work.Unit) error {
+		_, err := gitdb.New(u.Tx()).LockPurging(ctx, gitdb.LockPurgingParams{OrgID: u.Organization(), ID: trashed.ID})
+		return err
+	}
+	watch := testlib.Watch(t, w.appURL)
+	for _, c := range []struct {
+		name string
+		row  func(ctx context.Context, u *work.Unit) error
+		unit func(ctx context.Context, u *work.Unit) error
+	}{
+		{"the purge", inTrash, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+			return err
+		}},
+		{"the purge asked for again", purging, func(ctx context.Context, u *work.Unit) error {
+			_, err := w.h.RepurgeForTest(ctx, u, trashed.ID, trashed.Name)
+			return err
+		}},
+		{"the job of the purge", purging, func(ctx context.Context, u *work.Unit) error {
+			return w.h.PurgeStep(ctx, u, []byte(`{"repository":"`+trashed.ID.String()+`"}`))
+		}},
+	} {
+		release, holder := w.holdPullLock(t)
+		ended := make(chan error, 1)
+		w.besideAsync(t, ended, c.unit)
+		for watch.LockWaiters(t.Context()) < 1 {
+			select {
+			case err := <-ended:
+				t.Fatalf("%s ended while the pull lock was held: %v", c.name, err)
+			default:
+			}
+		}
+		units, _ := w.beside(t)
+		ctx, cancel := context.WithTimeout(actortest.User(context.Background(), uuid.New(), uuid.New()), pushBudget)
+		if err := units.Do(ctx, w.scope, false, c.row); err != nil {
+			t.Errorf("%s: the row of the repository could not be locked while it waited for the pull lock: %v", c.name, err)
+		}
+		cancel()
+		release()
+		if err := <-holder; err != nil {
+			t.Fatal(err)
+		}
+		if err := <-ended; err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}
+
 // A purge whose job was lost is begun on again: the same request that began it, made again for a repository that is being purged, queues the
 // next step, and the steps run to the end of the purge; for a repository that is not being purged, or the wrong name, it does nothing.
 func TestAPurgeWhoseJobWasLostIsDrivenOnByAskingAgain(t *testing.T) {

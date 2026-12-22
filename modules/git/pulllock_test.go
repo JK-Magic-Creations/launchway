@@ -333,6 +333,36 @@ func TestAPushThatLandsBetweenAnOpensReadAndItsCommitIsPickedUpByTheRetipJob(t *
 	}
 }
 
+// A repository that goes to the trash while an opening reads its branches gets no pull request: the opening looks again once it holds the lock.
+func TestARepositoryTrashedWhileAnOpenReadsGitGetsNoPullRequest(t *testing.T) {
+	s := newHeldServer(t)
+	s.git.armed.Store(true)
+	opened := make(chan answer, 1)
+	go func() { opened <- openPull(t, s.w, openFresh) }()
+	<-s.git.reading
+	s.git.armed.Store(false)
+	if err := s.units.Do(t.Context(), s.w.scope, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := s.h.Trash(ctx, u, s.repo, 1)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s.git.release <- struct{}{}
+	expect(t, "the opening", <-opened, 404)
+	if err := s.units.Do(t.Context(), s.w.scope, true, func(ctx context.Context, u *work.Unit) error {
+		rows, err := gitdb.New(u.Tx()).ListPullRequests(ctx, gitdb.ListPullRequestsParams{OrgID: u.Organization(), RepositoryID: s.repo, PageSize: 10})
+		if len(rows) != 0 {
+			t.Errorf("%d pull requests in a repository of the trash, want none", len(rows))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if s.q.has(git.KindPullRetip) || countOf(s.w.rec, git.KindPullOpened) != 0 {
+		t.Error("the opening that was refused left a job or an entry")
+	}
+}
+
 // The same for a reopening whose source branch no live pull request names.
 func TestAPushThatLandsBetweenAReopensReadAndItsCommitIsPickedUpByTheRetipJob(t *testing.T) {
 	s := newHeldServer(t)

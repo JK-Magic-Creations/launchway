@@ -481,7 +481,7 @@ func (h *Hosting) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, versi
 // the repository is gone, which it is when its pull requests fit one batch; otherwise the job removes it after the last batch.
 func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version int64, confirm string) (done bool, err error) {
 	q, org := gitdb.New(u.Tx()), u.Organization()
-	if err = h.warmKeys(ctx, u); err != nil {
+	if err = h.enterPurge(ctx, u, id); err != nil {
 		return false, err
 	}
 	row, err := lockTrashed(ctx, q, org, id, version)
@@ -502,7 +502,7 @@ func (h *Hosting) Purge(ctx context.Context, u *work.Unit, id uuid.UUID, version
 // (found); when it is not, nothing was done, and the caller purges it as a repository of the trash. The count of the pull requests erased so
 // far, which only the entries say, starts again from the ones erased by this step.
 func (h *Hosting) Repurge(ctx context.Context, u *work.Unit, id uuid.UUID, confirm string) (found bool, err error) {
-	if err = h.warmKeys(ctx, u); err != nil {
+	if err = h.enterPurge(ctx, u, id); err != nil {
 		return false, err
 	}
 	row, err := gitdb.New(u.Tx()).LockPurging(ctx, gitdb.LockPurgingParams{OrgID: u.Organization(), ID: id})
@@ -517,6 +517,17 @@ func (h *Hosting) Repurge(ctx context.Context, u *work.Unit, id uuid.UUID, confi
 	}
 	_, err = h.purgeStep(ctx, u, row, 0)
 	return true, err
+}
+
+// enterPurge is how every unit of a purge begins: it warms the keys, so the payload of the job and the signals the unit queues are sealed with no
+// call to the key service, and takes the repository's pull lock, before the row of the repository is locked. An opening holds the pull lock and
+// then needs the row of the repository (its pull request refers to it), so a purge that took the row first would wait for the opening while the
+// opening waits for it.
+func (h *Hosting) enterPurge(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+	if err := h.warmKeys(ctx, u); err != nil {
+		return err
+	}
+	return lockPullRepository(ctx, u, id)
 }
 
 // KindRepositoryPurge is the job that erases the next batch of the pull requests of a repository that is being purged, and removes the
@@ -538,7 +549,7 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	if err != nil {
 		return err
 	}
-	if err = h.warmKeys(ctx, u); err != nil {
+	if err = h.enterPurge(ctx, u, id); err != nil {
 		return err
 	}
 	row, err := gitdb.New(u.Tx()).LockPurging(ctx, gitdb.LockPurgingParams{OrgID: u.Organization(), ID: id})
@@ -556,14 +567,11 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 // batch was full there may be more, and the next step is queued; otherwise the repository is removed, with its old names, and the removal
 // is recorded with how many pull requests went with it.
 //
-// It deletes the rows of several pull requests, so it takes the repository's pull lock first, as every unit that does (the invariant at the
-// top of pullsync.go): a write of a read of the history, the follow of a push or a retip that is running waits for it, or it for them, and none
-// holds a row meanwhile. The caller has warmed the keys, so the payload of the job and the signals it queues are sealed with no call to the key service.
+// It deletes the rows of several pull requests, so the caller holds the repository's pull lock (enterPurge), taken before any row as in every unit
+// that does (the invariant at the top of pullsync.go): a write of a read of the history, the follow of a push or a retip that is running waits
+// for it, or it for them, and none holds a row meanwhile.
 func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepository, erased int64) (bool, error) {
 	q, org, batch := gitdb.New(u.Tx()), u.Organization(), h.cfg.EraseBatch
-	if err := lockPullRepository(ctx, u, row.ID); err != nil {
-		return false, err
-	}
 	n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch})
 	if err != nil {
 		return false, err
