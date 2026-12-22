@@ -41,7 +41,9 @@ type StepHandler struct {
 	Log   *slog.Logger
 	// LogMax is the most of a step's log the Station sends (default DefaultLogMax); Artifacts are the bounds of the sets of files it packs
 	// (the defaults are DefaultArtifactFiles, DefaultArtifactFileBytes and DefaultArtifactBytes).
-	LogMax                                        int64
+	LogMax int64
+	// SendLimit is how long one call that sends a log or an artifact is tried again (default five minutes).
+	SendLimit                                     time.Duration
 	ArtifactFiles, ArtifactFileBytes, ArtifactMax int64
 	logDir                                        string
 	inner                                         *agent.StepHandler
@@ -115,7 +117,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
 		}
 		out = resultOf(inner, herr)
-		out.Artifacts = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
+		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
 	}
 	out.Fence = w.Fence
 	if err = report(ctx, c, w, "step-result", out); err != nil {
@@ -159,7 +161,7 @@ func (h *StepHandler) startLog(ctx context.Context, w agent.Work) *running {
 	if obj == nil {
 		return &running{}
 	}
-	s := newLogStream(obj, w, filepath.Join(h.logDir, w.Item.String()+".log"), h.LogMax, h.logger())
+	s := newLogStream(obj, limited(w, h.SendLimit), filepath.Join(h.logDir, w.Item.String()+".log"), h.LogMax, h.logger())
 	pacer := h.Pacer
 	if pacer == nil {
 		pacer = wait.Real()
@@ -185,21 +187,23 @@ func (r *running) abandon(ctx context.Context) {
 
 // sendBytes ends the log and sends the artifacts of the step that ended, before its result is reported: the result names the artifacts, and
 // the server reads what the Station wrote under its fence when it takes the result. A failure of either is the loss of that log or that
-// artifact, said in the Station's log, and never the step's outcome.
-func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, set []artifactWork) []artifactResult {
+// artifact, said in the Station's log, and never the step's outcome. unfinished says the log could not be ended, which the result says so
+// the person sees why it is missing.
+func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, set []artifactWork) (artifacts []artifactResult, unfinished bool) {
 	if stream.logStream == nil {
-		return nil
+		return nil, false
 	}
 	stream.abandon(ctx)
 	log := h.logger()
 	if err := stream.finish(ctx); err != nil {
 		log.Warn("the log of the step was not kept", "error", err)
+		unfinished = true
 	}
 	if len(set) == 0 {
-		return nil
+		return nil, unfinished
 	}
 	lim := artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
-	return uploadArtifacts(ctx, stream.obj, w, workspace, h.logDir, set, lim, log)
+	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, lim, log), unfinished
 }
 
 func orDefault(v, def int64) int64 {

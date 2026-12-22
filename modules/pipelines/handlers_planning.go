@@ -171,6 +171,8 @@ type StepResultBody struct {
 	ImageDigest string `json:"image_digest,omitempty"`
 	// Artifacts are the artifacts the Station wrote, by the name the definition gave: the files of each.
 	Artifacts []ArtifactResult `json:"artifacts,omitempty"`
+	// LogUnfinished says the Station could not end the step's log.
+	LogUnfinished bool `json:"log_unfinished,omitempty"`
 }
 
 func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence) (StepWorkBody, error) {

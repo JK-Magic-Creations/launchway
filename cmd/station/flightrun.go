@@ -28,7 +28,7 @@ const (
 // flightFlags are the flags of `station run` that say how pipeline work is run: where, in what, and with which Git.
 type flightFlags struct {
 	executor, runtime, socket      string
-	memoryMiB                      int
+	memoryMiB, diskMiB             int
 	cpus                           float64
 	maxStep                        time.Duration
 	namespace, kubeconfig, kubectx string
@@ -43,8 +43,9 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.executor, "executor", "", "where steps run: container (Podman or Docker on this machine) or kubernetes (a pod in a cluster) (required)")
 	fs.StringVar(&f.runtime, "runtime", "", "the container runtime of --executor container: podman or docker")
 	fs.StringVar(&f.socket, "socket", "", "the absolute path of the container runtime's API socket, for --executor container")
-	fs.IntVar(&f.memoryMiB, "step-memory-mib", 2048, "the memory of one step's container in MiB, for --executor container")
-	fs.Float64Var(&f.cpus, "step-cpus", 2, "the CPUs of one step's container, for --executor container")
+	fs.IntVar(&f.memoryMiB, "step-memory-mib", 2048, "the memory of one step's container in MiB; /tmp is in that memory")
+	fs.Float64Var(&f.cpus, "step-cpus", 2, "the CPU limit of one step's container")
+	fs.IntVar(&f.diskMiB, "step-disk-mib", 0, "the temporary disk of one step's pod in MiB, for --executor kubernetes (default 20480)")
 	fs.DurationVar(&f.maxStep, "max-step", 6*time.Hour, "the longest a step may run, whatever the pipeline asks (at most 24h)")
 	fs.StringVar(&f.namespace, "namespace", "", "the namespace steps run in, for --executor kubernetes")
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
@@ -89,18 +90,54 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 	return nil
 }
 
+// The least a step of a pod may be given: under these a shell and a copy of the workspace do not run reliably, and the CPU limit is not
+// below the request every step asks for. defaultDiskMiB is the temporary disk when none is named.
+const (
+	minPodMemoryMiB = 128
+	minPodCPUs      = 0.25
+	minDiskMiB      = 1024
+	defaultDiskMiB  = 20480
+	maxStepMiB      = 1 << 20
+)
+
 // executorFor makes the executor the flags name.
 func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clock) (agent.Executor, error) {
 	switch f.executor {
 	case "container":
-		if f.memoryMiB < 6 || f.memoryMiB > 1<<20 {
+		if f.memoryMiB < 6 || f.memoryMiB > maxStepMiB {
 			return nil, errors.New("--step-memory-mib is at least 6")
+		}
+		if f.diskMiB != 0 {
+			return nil, errors.New("--step-disk-mib is for --executor kubernetes: a container runtime here has no limit of a step's disk")
 		}
 		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep})
 	default:
-		return kubernetes.New(kubernetes.Config{
-			Station: station, Namespace: f.namespace, Kubeconfig: f.kubeconfig, Context: f.kubectx, HelperImage: f.helperImage,
-			MaxTimeout: f.maxStep, Clock: clk, Pacer: wait.Real(), Log: log,
-		})
+		cfg, err := f.podConfig()
+		if err != nil {
+			return nil, err
+		}
+		cfg.Station, cfg.Log, cfg.Clock, cfg.Pacer = station, log, clk, wait.Real()
+		return kubernetes.New(cfg)
 	}
+}
+
+// podConfig is the Kubernetes executor's configuration from the flags, with the size of a step refused below its floor. What a namespace
+// allows at most is its own LimitRanges and ResourceQuotas, which the executor holds each pod to before it makes it.
+func (f flightFlags) podConfig() (kubernetes.Config, error) {
+	disk := f.diskMiB
+	if disk == 0 {
+		disk = defaultDiskMiB
+	}
+	switch {
+	case f.memoryMiB < minPodMemoryMiB || f.memoryMiB > maxStepMiB:
+		return kubernetes.Config{}, fmt.Errorf("--step-memory-mib is from %d to %d for --executor kubernetes", minPodMemoryMiB, maxStepMiB)
+	case !(f.cpus >= minPodCPUs && f.cpus <= 1024):
+		return kubernetes.Config{}, fmt.Errorf("--step-cpus is from %v to 1024 for --executor kubernetes: a step asks for %v of a CPU", minPodCPUs, minPodCPUs)
+	case disk < minDiskMiB || disk > 16*maxStepMiB:
+		return kubernetes.Config{}, fmt.Errorf("--step-disk-mib is from %d to %d: the temporary disk holds the workspace and the step's caches", minDiskMiB, 16*maxStepMiB)
+	}
+	return kubernetes.Config{
+		Namespace: f.namespace, Kubeconfig: f.kubeconfig, Context: f.kubectx, HelperImage: f.helperImage, MaxTimeout: f.maxStep,
+		Memory: fmt.Sprintf("%dMi", f.memoryMiB), CPULimit: fmt.Sprintf("%dm", int64(f.cpus*1000)), EphemeralStorage: fmt.Sprintf("%dMi", disk),
+	}, nil
 }

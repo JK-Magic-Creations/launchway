@@ -169,7 +169,15 @@ The one setting that is not a restriction is that SELinux labelling is turned of
 
 ## Running steps in Kubernetes
 
-**Status**: built, as the Kubernetes executor (`station/kubernetes`). Wired into `station run` as `--executor kubernetes` with `--namespace`, `--kubeconfig`, `--context`, `--helper-image` and `--max-step`.
+**Status**: built, as the Kubernetes executor (`station/kubernetes`). Wired into `station run` as `--executor kubernetes` with `--namespace`, `--kubeconfig`, `--context`, `--helper-image`, `--step-memory-mib`, `--step-cpus`, `--step-disk-mib` and `--max-step`.
+
+| Flag | Chart value | Default | Least | Meaning |
+|---|---|---|---|---|
+| `--step-memory-mib` | `executor.kubernetes.stepMemoryMiB` | 2048 | 128 | The memory request and limit of the step's container. `/tmp` (at most 768 MiB) is part of this memory. |
+| `--step-cpus` | `executor.kubernetes.stepCPUs` | 2 | 0.25 | The CPU limit of the step's container. A step asks the cluster for 0.25 of a CPU. |
+| `--step-disk-mib` | `executor.kubernetes.stepDiskMiB` | 20480 | 1024 | The ephemeral storage limit: the workspace, the home directory and the caches. |
+
+The helper container that holds the workspace has fixed sizes of its own (128 MiB of memory, a request of 0.05 and a limit of 1 CPU, 64 MiB of ephemeral storage), added to the step's: a LimitRange or ResourceQuota counts both. A pod the namespace can never admit fails the step and names the limit; one it has no room for yet waits. A step the kernel kills for memory is reported as out of memory, and its log names the setting to raise.
 
 A step runs as a pod of its own in a namespace of a cluster, with a helper container that holds the workspace. The host's workspace is never mounted into the pod: it is copied in before the step runs and copied back when the step ends. The step's output comes from the exec stream, and its environment is written into the pod as a file, so no value reaches the API server. The pod is removed when its step ends, and a reaper removes the pods a stopped Station leaves behind.
 
