@@ -1,0 +1,103 @@
+{
+  "schema": 1,
+  "name": "shop",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "build",
+      "image": {
+        "ref": "registry.example/team/tool:1.2",
+        "registry": "registry.example",
+        "repository": "team/tool",
+        "tag": "1.2",
+        "pinned": false
+      },
+      "run": "make build",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "lint",
+      "image": {
+        "ref": "registry.example/team/tool:1.2",
+        "registry": "registry.example",
+        "repository": "team/tool",
+        "tag": "1.2",
+        "pinned": false
+      },
+      "run": "make lint",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/team/tool:1.2",
+        "registry": "registry.example",
+        "repository": "team/tool",
+        "tag": "1.2",
+        "pinned": false
+      },
+      "run": "make test",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "package",
+      "image": {
+        "ref": "registry.example/team/tool:1.2",
+        "registry": "registry.example",
+        "repository": "team/tool",
+        "tag": "1.2",
+        "pinned": false
+      },
+      "run": "make package",
+      "needs": [
+        "lint",
+        "test"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "publish",
+      "image": {
+        "ref": "registry.example/team/tool:1.2",
+        "registry": "registry.example",
+        "repository": "team/tool",
+        "tag": "1.2",
+        "pinned": false
+      },
+      "run": "make publish",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    }
+  ]
+}

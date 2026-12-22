@@ -1,6 +1,7 @@
 package definition
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"strings"
@@ -50,18 +51,28 @@ func parseText(src string) Result {
 // (from the markers) and a part of each message.
 func expect(t *testing.T, src string, wants ...want) Result {
 	t.Helper()
-	clean, marks := stripMarkers(src)
-	r := parseText(clean)
-	if len(r.Problems) != len(wants) {
-		t.Fatalf("got %d problems, want %d:\n%s", len(r.Problems), len(wants), r.Problems.Format([]byte(clean)))
+	r, wrong := compare(parseText, src, wants)
+	if len(wrong) != 0 {
+		t.Fatal(strings.Join(wrong, "\n"))
 	}
+	return r
+}
+
+// compare says where the problems of src differ from the wants.
+func compare(parse func(string) Result, src string, wants []want) (Result, []string) {
+	clean, marks := stripMarkers(src)
+	r := parse(clean)
+	if len(r.Problems) != len(wants) {
+		return r, []string{fmt.Sprintf("got %d problems, want %d:\n%s", len(r.Problems), len(wants), r.Problems.Format([]byte(clean)))}
+	}
+	var wrong []string
 	next := 0
 	for i, w := range wants {
 		p := r.Problems[i]
 		line, col := 0, 0
 		if !w.nopos {
 			if next >= len(marks) {
-				t.Fatalf("problem %d: the source has too few markers", i)
+				return r, append(wrong, fmt.Sprintf("problem %d: the source has too few markers", i))
 			}
 			line, col = marks[next][0], marks[next][1]
 			next++
@@ -71,14 +82,14 @@ func expect(t *testing.T, src string, wants ...want) Result {
 			sev = SeverityWarning
 		}
 		if p.Code != w.code || p.Path != w.path || p.Line != line || p.Column != col || p.Severity != sev || !strings.Contains(p.Message+" "+p.Suggestion, w.msg) {
-			t.Errorf("problem %d:\n got  %s %s at %d:%d path %q: %s (%s)\n want %s %s at %d:%d path %q containing %q", i,
-				p.Severity, p.Code, p.Line, p.Column, p.Path, p.Message, p.Suggestion, sev, w.code, line, col, w.path, w.msg)
+			wrong = append(wrong, fmt.Sprintf("problem %d:\n got  %s %s at %d:%d path %q: %s (%s)\n want %s %s at %d:%d path %q containing %q", i,
+				p.Severity, p.Code, p.Line, p.Column, p.Path, p.Message, p.Suggestion, sev, w.code, line, col, w.path, w.msg))
 		}
 		if p.File != DefaultPath {
-			t.Errorf("problem %d names the file %q", i, p.File)
+			wrong = append(wrong, fmt.Sprintf("problem %d names the file %q", i, p.File))
 		}
 	}
-	return r
+	return r, wrong
 }
 
 // valid parses src, which must be accepted without any problem, and returns the definition.

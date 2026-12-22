@@ -14,6 +14,8 @@ export type Node = {
   readonly inline: string;
   readonly items: readonly string[];
   readonly children: readonly Node[];
+  /** The lines of a list written with dashes, for entriesOf. */
+  readonly list?: readonly Line[];
 };
 
 const blockScalar = /(?::|-)\s+[|>][+-]?[0-9]?$/;
@@ -253,10 +255,51 @@ function nodeOf(key: string, inline: string, body: readonly Line[]): Node | stri
     const items = body
       .filter((l) => l.indent === first.indent && dashed.test(l.text))
       .map((l) => l.text.slice(1).trim());
-    return { key, inline, items, children: [] };
+    return { key, inline, items, children: [], list: body };
   }
   const children = parseBlock(body);
   return typeof children === "string" ? children : { key, inline, items: [], children };
+}
+
+/** One entry of a list: what is written after its dash when it is not a mapping of indented keys, or those keys. */
+export type Entry = { readonly inline: string; readonly children: readonly Node[] };
+
+/** entryOf reads one entry of a list from its dash line and the lines indented under it. */
+function entryOf(dash: Line, under: readonly Line[]): Entry | string {
+  const rest = dash.text.slice(1).trimStart();
+  if (rest !== "" && keyOf(rest) === null) {
+    return under.length === 0
+      ? { inline: rest, children: [] }
+      : `${dash.text} is not an entry of a list the page reads`;
+  }
+  const first = { indent: dash.indent + dash.text.length - rest.length, text: rest };
+  const children = parseBlock(rest === "" ? under : [first, ...under]);
+  return typeof children === "string" ? children : { inline: "", children };
+}
+
+/** entriesOf reads the entries of a list written with dashes, each with the keys of its mapping, or says why it cannot. */
+export function entriesOf(node: Node): readonly Entry[] | string {
+  const body = node.list ?? [];
+  const indent = body[0]?.indent ?? 0;
+  const entries: Entry[] = [];
+  let i = 0;
+  while (i < body.length) {
+    const dash = body[i];
+    if (dash === undefined || dash.indent !== indent || !dashed.test(dash.text)) {
+      return `${dash?.text ?? "a line"} is not an entry of a list the page reads`;
+    }
+    let j = i + 1;
+    while ((body[j]?.indent ?? 0) > indent) {
+      j += 1;
+    }
+    const entry = entryOf(dash, body.slice(i + 1, j));
+    if (typeof entry === "string") {
+      return entry;
+    }
+    entries.push(entry);
+    i = j;
+  }
+  return entries;
 }
 
 /** shapeOf reads a file's text into the keys of its top mapping, or says why it cannot. */

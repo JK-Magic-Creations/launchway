@@ -118,6 +118,8 @@ type stepResult struct {
 	ImageDigest string `json:"image_digest,omitempty"`
 	// Artifacts are the sets of files the Station sent and ended, with the files of each.
 	Artifacts []artifactResult `json:"artifacts,omitempty"`
+	// LogUnfinished says the server did not take all of the step's log, so it is not kept.
+	LogUnfinished bool `json:"log_unfinished,omitempty"`
 }
 
 // The codes of a step result.

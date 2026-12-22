@@ -14,6 +14,7 @@ import {
   composition,
   coverageOfBriefs,
   differences,
+  frontTarget,
   layouts,
   requestsSeen,
   shippedTargets,
@@ -70,7 +71,8 @@ export async function walkPages(browser: Browser, mode: Mode): Promise<string[]>
   const built = await bundle(scratch("entrance-dist"));
   const entrance = await serve(built.dist, { getOperatorMe: "unauthenticated", getMemberMe: "unauthenticated" });
   try {
-    found.push(...(await checkPages(browser, entrance.url, signedOutTargets, mode)).map((f) => `signed out: ${f}`));
+    const visitor = [frontTarget, ...signedOutTargets];
+    found.push(...(await checkPages(browser, entrance.url, visitor, mode)).map((f) => `signed out: ${f}`));
   } finally {
     await entrance.close();
   }

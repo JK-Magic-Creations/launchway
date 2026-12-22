@@ -190,6 +190,8 @@ paths:
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
+                clone_https: https://git.example.com/acme/payments.git
+                clone_ssh: git@git.example.com:acme/payments.git
         "304":
           description: The caller already has this version.
         "404":
@@ -3054,6 +3056,12 @@ components:
           type: string
           format: date-time
           description: When the repository was last changed.
+        clone_https:
+          type: string
+          description: The address to clone the repository from over HTTPS. Left out when the server has not been told its own address.
+        clone_ssh:
+          type: string
+          description: The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by.
     GitTrashedRepository:
       type: object
       description: A repository in the trash of the Organization.

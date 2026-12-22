@@ -265,6 +265,82 @@ spec:
           port: 443
 
 ---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-backup
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: backup
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: "192.0.2.10/32"
+      ports:
+        - protocol: TCP
+          port: 5432
+
+---
+# Source: launchway/templates/networkpolicy.yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: lw-launchway-backup-drill
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup-drill
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: launchway
+      app.kubernetes.io/instance: lw
+      app.kubernetes.io/component: backup-drill
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "kube-system"
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+
+---
 # Source: launchway/templates/git.yaml
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -354,6 +430,27 @@ metadata:
     helm.sh/chart: station-0.1.0
 data:
   ceiling.json: "{\n  \"rules\": [\n    {\n      \"hosts\": [\n        \"registry.internal.example\"\n      ],\n      \"keys\": [\n        \"registry-token\"\n      ],\n      \"stores\": [\n        \"deploy\"\n      ],\n      \"uses\": [\n        \"registry\"\n      ]\n    }\n  ]\n}"
+
+---
+# Source: launchway/templates/backup.yaml
+# The volume the Git role writes the bundles of the repositories to, beside its own disk and not on it; the backup job reads it.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: lw-launchway-git-bundles
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: "50Gi"
 
 ---
 # Source: launchway/charts/station/templates/rbac.yaml
@@ -632,6 +729,7 @@ spec:
             - "-key-ref=primary"
             - "-public-origin=https://launchway.example.com"
             - "-git-public-url=https://git.example.com"
+            - "-git-ssh-public-address=ssh.example.com"
             - "-web-dir=/srv/web"
             - "-web-headers-file=/srv/headers/security-headers.json"
             - "-blob-s3-endpoint=https://objects.example.com"
@@ -904,6 +1002,8 @@ spec:
             - "--ca-file=/etc/station/ca/ca.pem"
             - "--git-ca-file=/run/station/cfg/ca.pem"
             - "--executor=kubernetes"
+            - "--step-memory-mib=2048"
+            - "--step-cpus=2"
             - "--namespace=launchway-steps"
             - "--helper-image=registry.internal.example/launchway/helper:v0.1.0@sha256:5555555555555555555555555555555555555555555555555555555555555555"
             - "--git=/usr/bin/git"
@@ -1107,6 +1207,7 @@ spec:
             - "-key-ref=primary"
             - "-public-origin=https://launchway.example.com"
             - "-git-public-url=https://git.example.com"
+            - "-git-ssh-public-address=ssh.example.com"
             - "-web-dir=/srv/web"
             - "-web-headers-file=/srv/headers/security-headers.json"
             - "-blob-s3-endpoint=https://objects.example.com"
@@ -1121,6 +1222,8 @@ spec:
             - "-project-limit=5000"
             - "-git-listen=0.0.0.0:8082"
             - "-git-root=/var/lib/launchway/git/root"
+            - "-git-bundle-dir=/var/lib/launchway/git-bundles"
+            - "-git-bundle-every=6h"
             - "-git-binary=/usr/bin/git"
             - "-git-address-prefix=/git"
             - "-git-ssh-listen=0.0.0.0:2222"
@@ -1184,6 +1287,8 @@ spec:
               mountPath: /tmp
             - name: git-data
               mountPath: /var/lib/launchway/git
+            - name: git-bundles
+              mountPath: /var/lib/launchway/git-bundles
       volumes:
         - name: secrets
           projected:
@@ -1226,6 +1331,9 @@ spec:
         - name: tmp
           emptyDir:
             sizeLimit: 64Mi
+        - name: git-bundles
+          persistentVolumeClaim:
+            claimName: "lw-launchway-git-bundles"
   volumeClaimTemplates:
     - metadata:
         name: git-data
@@ -1244,6 +1352,315 @@ spec:
           requests:
             storage: "20Gi"
 
+---
+# Source: launchway/templates/backup.yaml
+# The nightly backup: the database into an encrypted file that is proven readable, the blob store and the Git bundles copied beside it, and the whole kept as
+# one set, moved into place once it is written and checked; one that lacks something says so and fails the job. One at a time; a run that is late by more than an hour is skipped, never stacked.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lw-launchway-backup
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  schedule: "17 2 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: launchway
+            app.kubernetes.io/instance: lw
+            app.kubernetes.io/component: backup
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: launchway
+            helm.sh/chart: launchway-0.1.0
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          serviceAccountName: lw-launchway
+          # The image's PostgreSQL user (the drill's scratch server needs a user the image knows), in the server's group: the store writes its
+          # objects readable by that group, and a group of the job's own would have Kubernetes give the live volumes to it.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: launchway
+                      app.kubernetes.io/instance: lw
+                      app.kubernetes.io/component: git
+          initContainers:
+            - name: secrets
+              image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+              imagePullPolicy: IfNotPresent
+              command:
+                - install
+                - -m
+                - "0600"
+                - /run/secrets/launchway/backup-key
+                - /run/secrets/launchway/pg_service.conf
+                - /run/keys/
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 16Mi
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+              volumeMounts:
+                - name: secrets
+                  mountPath: /run/secrets/launchway
+                  readOnly: true
+                - name: keys
+                  mountPath: /run/keys
+          containers:
+            - name: backup
+              image: "registry.internal.example/launchway/backup:v0.1.0@sha256:6666666666666666666666666666666666666666666666666666666666666666"
+              imagePullPolicy: IfNotPresent
+              command: ["sh", "/opt/backup/backup.sh"]
+              env:
+                - {name: BACKUP_DIR, value: /backup}
+                - {name: BACKUP_KEY_FILE, value: /run/keys/backup-key}
+                - {name: TMPDIR, value: /tmp}
+                # What restore needs to name the logins of the database it brings back (it makes them, without a login).
+                - {name: RESTORE_OWNER_LOGIN, value: "lw_owner"}
+                - {name: RESTORE_APP_LOGIN, value: "lw_app"}
+                - {name: RESTORE_READ_LOGIN, value: "lw_read"}
+                - {name: RESTORE_ERASE_LOGIN, value: "lw_erase"}
+                - {name: PGSERVICEFILE, value: /run/keys/pg_service.conf}
+                - {name: PGSERVICE, value: launchway}
+                - {name: BACKUP_KEEP_DAILY, value: "7"}
+                - {name: BACKUP_KEEP_WEEKLY, value: "5"}
+                - {name: BACKUP_WEEKLY_DAY, value: "7"}
+                - {name: BACKUP_MIN_FREE_MB, value: "1024"}
+                - {name: BACKUP_GIT_BUNDLE_DIR, value: /var/lib/launchway/git-bundles}
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                limits:
+                  cpu: "2"
+                  memory: 1Gi
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+              volumeMounts:
+                - name: keys
+                  mountPath: /run/keys
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                - name: backup
+                  mountPath: /backup
+                - name: git-bundles
+                  mountPath: /var/lib/launchway/git-bundles
+                  readOnly: true
+          volumes:
+            - name: secrets
+              projected:
+                defaultMode: 0440
+                sources:
+                  - secret:
+                      name: "launchway-backup"
+                      items:
+                        - key: "backup-key"
+                          path: "backup-key"
+                  - secret:
+                      name: "launchway-backup"
+                      items:
+                        - key: "pg_service.conf"
+                          path: "pg_service.conf"
+            - name: keys
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            - name: tmp
+              emptyDir:
+                sizeLimit: "256Mi"
+            - name: backup
+              persistentVolumeClaim:
+                claimName: "launchway-backups"
+            - name: git-bundles
+              persistentVolumeClaim:
+                claimName: "lw-launchway-git-bundles"
+                readOnly: true
+
+---
+# Source: launchway/templates/backup.yaml
+# The weekly restore drill: the newest set restored into a throwaway server inside the job, and what came back checked. It holds the
+# passphrase and the volume of the sets and nothing of the database: it has no route to it.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: lw-launchway-backup-drill
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: backup-drill
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  schedule: "47 4 * * 0"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: launchway
+            app.kubernetes.io/instance: lw
+            app.kubernetes.io/component: backup-drill
+            app.kubernetes.io/managed-by: Helm
+            app.kubernetes.io/part-of: launchway
+            helm.sh/chart: launchway-0.1.0
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          serviceAccountName: lw-launchway
+          # The image's PostgreSQL user (the drill's scratch server needs a user the image knows), in the server's group: the store writes its
+          # objects readable by that group, and a group of the job's own would have Kubernetes give the live volumes to it.
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70
+            runAsGroup: 10001
+            fsGroup: 10001
+            fsGroupChangePolicy: OnRootMismatch
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: secrets
+              image: "registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444"
+              imagePullPolicy: IfNotPresent
+              command:
+                - install
+                - -m
+                - "0600"
+                - /run/secrets/launchway/backup-key
+                - /run/keys/
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                limits:
+                  cpu: 100m
+                  memory: 16Mi
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+              volumeMounts:
+                - name: secrets
+                  mountPath: /run/secrets/launchway
+                  readOnly: true
+                - name: keys
+                  mountPath: /run/keys
+          containers:
+            - name: drill
+              image: "registry.internal.example/launchway/backup:v0.1.0@sha256:6666666666666666666666666666666666666666666666666666666666666666"
+              imagePullPolicy: IfNotPresent
+              command: ["sh", "/opt/backup/restore-drill.sh"]
+              env:
+                - {name: BACKUP_DIR, value: /backup}
+                - {name: BACKUP_KEY_FILE, value: /run/keys/backup-key}
+                - {name: TMPDIR, value: /tmp}
+                # What restore needs to name the logins of the database it brings back (it makes them, without a login).
+                - {name: RESTORE_OWNER_LOGIN, value: "lw_owner"}
+                - {name: RESTORE_APP_LOGIN, value: "lw_app"}
+                - {name: RESTORE_READ_LOGIN, value: "lw_read"}
+                - {name: RESTORE_ERASE_LOGIN, value: "lw_erase"}
+                - {name: BACKUP_MAX_AGE_HOURS, value: "30"}
+                # The drill only reads the volume of the sets, so its record is kept in its own memory-backed scratch space.
+                - {name: BACKUP_DRILL_RECORD, value: /tmp/drill}
+              securityContext:
+                privileged: false
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                runAsNonRoot: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                limits:
+                  cpu: "2"
+                  memory: 2Gi
+                requests:
+                  cpu: 250m
+                  memory: 512Mi
+              volumeMounts:
+                - name: keys
+                  mountPath: /run/keys
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+                - name: backup
+                  mountPath: /backup
+                  readOnly: true
+          volumes:
+            - name: secrets
+              projected:
+                defaultMode: 0440
+                sources:
+                  - secret:
+                      name: "launchway-backup"
+                      items:
+                        - key: "backup-key"
+                          path: "backup-key"
+            - name: keys
+              emptyDir:
+                medium: Memory
+                sizeLimit: 1Mi
+            - name: tmp
+              emptyDir:
+                sizeLimit: "20Gi"
+            - name: backup
+              persistentVolumeClaim:
+                claimName: "launchway-backups"
+                readOnly: true
 ---
 # Source: launchway/templates/httproute.yaml
 # The public address through a Gateway whose listener terminates TLS (gateway.listenerIsHttps).

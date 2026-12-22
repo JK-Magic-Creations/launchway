@@ -8047,6 +8047,8 @@ paths:
               example:
                 name: payments
                 archived: false
+                clone_https: https://git.example.com/acme/payments.git
+                clone_ssh: git@git.example.com:acme/payments.git
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
@@ -21055,7 +21057,7 @@ components:
           type: string
           format: uuid
         problems:
-          description: The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable). Absent otherwise.
+          description: The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise.
           type: array
           items:
             $ref: '#/components/schemas/FlightProblem'
@@ -22763,6 +22765,12 @@ components:
         archived:
           description: Whether the repository is archived.
           type: boolean
+        clone_https:
+          description: The address to clone the repository from over HTTPS. Left out when the server has not been told its own address.
+          type: string
+        clone_ssh:
+          description: The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by.
+          type: string
         created_at:
           description: When the repository was made.
           type: string
@@ -26529,6 +26537,9 @@ components:
           description: The digest of the image the step ran in. Required with the outcome succeeded.
           type: string
           pattern: ^sha256:[0-9a-f]{64}$
+        log_unfinished:
+          description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.
+          type: boolean
         outcome:
           description: How the step ended.
           type: string

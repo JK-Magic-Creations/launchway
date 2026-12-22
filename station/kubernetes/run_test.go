@@ -515,27 +515,6 @@ func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
 	}
 }
 
-// TestAStepWhoseDeadlinePassesBeforeItsPodIsMadeMakesNoPod checks that the step's deadline covers the pod's creation: a step that is
-// already past its deadline when Run starts is timed out, and no pod is created for it.
-func TestAStepWhoseDeadlinePassesBeforeItsPodIsMadeMakesNoPod(t *testing.T) {
-	client := fakeCluster(runningStatus)
-	e, _, _ := testExecutor(t, ctxClient{client}, newFakeHost(t), nil)
-	s := stepOf(t, "true")
-	s.Timeout = time.Nanosecond
-	out, err := e.Run(context.Background(), io.Discard, io.Discard, s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !out.TimedOut {
-		t.Errorf("outcome %+v: want timed out", out)
-	}
-	for _, a := range client.Actions() {
-		if a.GetVerb() == "create" {
-			t.Errorf("a pod was created after the step's deadline had passed")
-		}
-	}
-}
-
 // TestAFailedCopyBackKeepsTheWorkspaceAndStagesNothing checks that a copy back whose exec fails after the whole archive was read leaves the
 // Station's workspace as it was, and no staging directory behind.
 func TestAFailedCopyBackKeepsTheWorkspaceAndStagesNothing(t *testing.T) {
@@ -703,5 +682,21 @@ func TestACopyInRepairsAWorkspaceALostCopyBackLeftMissing(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(parent, "ws.old-4")); err == nil {
 		t.Error("a set-aside tree was left beside a workspace that is there")
+	}
+}
+
+// A step whose work has already ended when Run starts makes no pod: the pod's creation is under the step's context.
+func TestAStepCancelledBeforeItsPodIsMadeMakesNoPod(t *testing.T) {
+	client := fakeCluster(runningStatus)
+	e, _, _ := testExecutor(t, ctxClient{client}, newFakeHost(t), nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := e.Run(ctx, io.Discard, io.Discard, stepOf(t, "true")); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v: want the context's own error", err)
+	}
+	for _, a := range client.Actions() {
+		if a.GetVerb() == "create" {
+			t.Errorf("a pod was created for work that had ended")
+		}
 	}
 }

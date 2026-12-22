@@ -1,0 +1,5 @@
+{
+  "comment": "The one font file the web application ships (web/src/kit/fonts/README.md): the SHA-256 of its bytes and the most bytes it may have. web-build refuses any other font, a second one, a changed one and one over the limit.",
+  "sha256": "d3b666f1bbea65e571e78de30160fa49a44377683ea7af3afac1848d25576542",
+  "limit": 12000
+}

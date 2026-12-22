@@ -1,6 +1,8 @@
 import { useId, useState } from "react";
 import { memberSession } from "../access/memberSession.ts";
+import { LazyFront } from "../app/lazyPages.tsx";
 import { useRead } from "../app/useRead.ts";
+import { usePresence } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { ErrorState, errorTitle } from "../kit/ErrorState.tsx";
 import { Loading } from "../kit/Loading.tsx";
@@ -59,8 +61,7 @@ function Checks({ again }: { readonly again: boolean }) {
   );
 }
 
-/** ServerHome shows what this installation's server answers now: the Home of the operator's seat, and of a browser signed in to
- * nothing. */
+/** ServerHome shows what this installation's server answers now: the Home of the operator's seat. */
 function ServerHome() {
   const [round, setRound] = useState(0);
   return (
@@ -75,9 +76,18 @@ function ServerHome() {
   );
 }
 
-/** Home is the first page. A person signed in to an Organization sees that Organization; anyone else sees the state of the server. */
+/** Home is the first page. A person signed in to an Organization sees that Organization, and the operator the state of the
+ * server. A visitor sees the front page, which asks the server nothing. */
 export function Home() {
   const session = memberSession.useSession();
-  // Keyed by the person, so what was read and drawn for one is never shown to the next.
-  return session.state === "signed-in" ? <MemberHome key={session.me.member} /> : <ServerHome />;
+  const presence = usePresence();
+  if (session.state === "signed-in") {
+    // Keyed by the person, so what was read and drawn for one is never shown to the next.
+    return <MemberHome key={session.me.member} />;
+  }
+  // The operator's answer may come first: until the other one is there, the person's own Home may still be the one to draw.
+  if (session.state === "unknown" || presence === "unknown") {
+    return <Loading what="your session" />;
+  }
+  return presence === "visitor" ? <LazyFront /> : <ServerHome />;
 }

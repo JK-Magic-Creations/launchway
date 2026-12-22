@@ -1,0 +1,10 @@
+{"Time":"2026-11-21T08:40:00Z","Action":"start","Package":"example.com/demo/storage"}
+{"Time":"2026-11-21T08:40:00Z","Action":"run","Package":"example.com/demo/storage","Test":"TestQuotas"}
+{"Time":"2026-11-21T08:40:00Z","Action":"output","Package":"example.com/demo/storage","Test":"TestQuotas","Output":"=== RUN   TestQuotas\n","OutputType":"frame"}
+{"Time":"2026-11-21T08:40:00Z","Action":"output","Package":"example.com/demo/storage","Test":"TestQuotas","Output":"server rep1: git update-ref: fatal: multiple updates for 'refs/heads/main' (including one via symref 'HEAD') are not allowed\n"}
+{"Time":"2026-11-21T08:40:00Z","Action":"output","Package":"example.com/demo/storage","Test":"TestQuotas","Output":"    storage_test.go:502: clone from http://127.0.0.1:38809: fatal: the remote end hung up unexpectedly fatal: the remote end hung up unexpectedly\n","OutputType":"error"}
+{"Time":"2026-11-21T08:40:00Z","Action":"output","Package":"example.com/demo/storage","Test":"TestQuotas","Output":"--- FAIL: TestQuotas (1.73s)\n","OutputType":"frame"}
+{"Time":"2026-11-21T08:40:00Z","Action":"fail","Package":"example.com/demo/storage","Test":"TestQuotas","Elapsed":1.73}
+{"Time":"2026-11-21T08:40:00Z","Action":"output","Package":"example.com/demo/storage","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-11-21T08:40:00Z","Action":"output","Package":"example.com/demo/storage","Output":"FAIL\texample.com/demo/storage\t1.765s\n","OutputType":"frame"}
+{"Time":"2026-11-21T08:40:00Z","Action":"fail","Package":"example.com/demo/storage","Elapsed":1.7650000000000001}

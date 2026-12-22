@@ -39,4 +39,13 @@
 {{ include "launchway.policy" (dict "root" . "name" (printf "%s-migrate-removing" $name) "component" "migrate-removing" "ingress" (list) "egress" (list $db) "annotations" (dict "helm.sh/hook" (get $phase "true") "helm.sh/hook-weight" "-5" "helm.sh/hook-delete-policy" "before-hook-creation")) }}
 {{- end }}
 {{- end }}
+{{- if $v.backup.enabled }}
+---
+{{- /* The backup reaches the database and nothing else; the drill reaches nothing (DNS only, which every policy carries). */}}
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-backup" $name) "component" "backup" "ingress" (list) "egress" (list $db)) }}
+{{- if $v.backup.drill.enabled }}
+---
+{{ include "launchway.policy" (dict "root" . "name" (printf "%s-backup-drill" $name) "component" "backup-drill" "ingress" (list) "egress" (list)) }}
+{{- end }}
+{{- end }}
 {{- end }}

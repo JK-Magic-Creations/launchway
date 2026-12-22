@@ -53,7 +53,7 @@ The tables list what a person meets in the API explorer and what the page reads 
 | Any answer | The status with the contract's words for it, the request id, the headers the browser lets the page read and the body | `web/src/pages/explorer/Answer.tsx` |
 | No answer, or the time limit passed | The server did not answer, or took too long; no status | `exchange` in `web/src/api/http.ts` |
 | Refused with 403 | You may not do this, with the permission the operation needs | `web/src/pages/explorer/Answer.tsx` |
-| Signed out of the session the operation needs | The reference and the command; a link to the matching sign-in that comes back to the operation | `web/src/pages/explorer/TryIt.tsx` |
+| Without the session the operation needs | The reference and the command; a link to the matching sign-in that comes back to the operation | `web/src/pages/explorer/TryIt.tsx` |
 | The passkey check closed | Nothing was changed, with the server's answer that asked for it | `web/src/access/Failure.tsx` |
 | The person's role does not hold the permission | A warning before sending; the server still judges | `web/src/pages/explorer/TryIt.tsx` |
 | Who is signed in could not be read | The form can send; the server judges | `web/src/pages/explorer/TryIt.tsx` |

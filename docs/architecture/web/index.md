@@ -24,7 +24,7 @@ In scope: the frame of the application, the registry of pages, the client of the
 |---|---|---|---|
 | WEB-1 | A call to the server names an operation of the contract; its method, address and parameters come from the client generated from `api/openapi.yaml`. No address of an operation is written by hand. | `call` in `web/src/api/http.ts` | `web/src/api/http.test.ts` |
 | WEB-2 | An answer other than the operation's success becomes an `ApiError` with a kind for its status, the problem's code, detail and violations, the `Retry-After` seconds, and the request id. | `web/src/api/http.ts` | `web/src/api/http.test.ts` |
-| WEB-3 | A page is open to anyone unless it is declared the operator's (`access: "operator"`) or a person's (`access: "member"`). Such a page is drawn only for a browser with that session; without it, the browser is sent to the matching sign-in (`/sign-in` or `/organization/sign-in`), with the path back. A page in the operator's or the Organization's part of the navigation that is open to others stops the application when it starts. | `definePages` in `web/src/app/define.ts`, `SignedInOnly` in `web/src/access/SignedInOnly.tsx` | `web/src/app/app.test.tsx`, `web/src/access/member.test.tsx`, `web/src/pages/operator/account.test.tsx` |
+| WEB-3 | A visitor who is not signed in opens only the pages marked for a visitor (`visitor: true`: the front page at `/`, register, sign-in, first run, joining and recovery), with no navigation, search or server state; any other page sends the visitor to `/organization/sign-in` with the path back. A page declared the operator's (`access: "operator"`) or a person's (`access: "member"`) is drawn only for a browser with that session; without it, the browser is sent to the matching sign-in (`/sign-in` or `/organization/sign-in`), with the path back. A page in the operator's or the Organization's part of the navigation that is open to others stops the application when it starts. | `definePages` in `web/src/app/define.ts`, `SignedInOnly` and `SignInFirst` in `web/src/access/SignedInOnly.tsx` | `web/src/app/app.test.tsx`, `web/src/front/front.test.tsx`, `web/src/access/member.test.tsx`, `web/src/pages/operator/account.test.tsx` |
 | WEB-4 | Two pages with the same address or the same pattern, an address without a leading slash, a part `:name` whose name is not a name, and a page in the navigation whose address has a part that changes, stop the application when it starts. | `definePages` in `web/src/app/define.ts` | `web/src/app/app.test.tsx` |
 | WEB-5 | The bundle holds no test, no gate, no fixture, no development package and no text of the contract's examples. | gate `web-build` | its fixtures |
 | WEB-6 | A page that fails while it draws is replaced by the failure page; the frame and navigation stay. When the frame itself fails, the failure page replaces the whole application, never a blank page. | `ErrorBoundary` in `web/src/app/ErrorBoundary.tsx`, around each page in `App.tsx` and around the application in `main.tsx` | `web/src/app/app.test.tsx`, `web/src/pages/pages.test.tsx` |
@@ -64,7 +64,9 @@ In scope: the frame of the application, the registry of pages, the client of the
 
 | Page | Address | Reads |
 |---|---|---|
-| Home | `/` | `getHealth`, `getReadiness`, `getContract`: the state of the server, each with its request id. |
+| Home | `/`, signed in | A person sees their Organization; the operator sees `getHealth`, `getReadiness` and `getContract`, each with its request id. |
+| Front page | `/`, for a visitor | Nothing. It says what works and, apart, what is being built. |
+| Register | `/register` | Nothing: no operation registers an Organization, so it says they are opened by invitation and asks for nothing. |
 | This installation | `/installation` | `getContract`: the title, version and operations of the contract the server serves. |
 | API explorer | `/api-explorer` | `getContract`: every operation by part, found by its words (`?q=`). |
 | An operation | `/api-explorer/:operation` | `getContract`, then the operation itself when the person sends it, with the session it needs. |
@@ -107,7 +109,7 @@ sequenceDiagram
 
 1. The application's pages are one list, checked when it starts. Pages of modules are compiled in the same way when the first module brings any.
 2. When it starts, the application asks the server who is signed in (`getOperatorMe` and `getMemberMe`). A 401 means signed out. The answer is kept in memory only; the session itself is a cookie the page cannot read.
-3. The frame reads the address, finds the page (or shows Not found), sets the tab's title, and moves focus to the page's heading after a move. A page that needs a session waits for it; signed out, the frame replaces the address with `/sign-in?next=` (the operator's) or `/organization/sign-in?next=` (a person's) and the path, query and fragment of the page.
+3. The frame reads the address, finds the page (or shows Not found), sets the tab's title, and moves focus to the page's heading after a move. A page that needs a session waits for it; signed out, the frame replaces the address with `/sign-in?next=` (the operator's) or `/organization/sign-in?next=` (a person's) and the path, query and fragment of the page. A visitor who asks for a page that is not for a visitor is sent to the Organization's sign-in the same way.
 4. A page reads with `useRead`. A read that fails with an `ApiError` is shown by `ErrorState`; any other error reaches the failure page.
 5. `call` sends the request with the page's credentials to its own origin, refuses redirects, asks for no cache, and gives up after the operation's time limit plus two seconds. An operation that takes an idempotency key gets a new one unless the caller gives one.
 
@@ -166,7 +168,7 @@ None. The application stores nothing but the color choice, in the browser's loca
 | The browser cannot use passkeys (no secure context, no support) | The sign-in and first-run pages say so and offer no button. |
 | Tries are slowed (429) | The page says so, and when to try again from `Retry-After`. |
 | The served contract has an operation this build has no client for | The explorer shows it as reference only and says the page was built without it. |
-| The explorer is open while signed out | The reference and the command stay; sending is replaced by a link to the matching sign-in that comes back to the operation. |
+| The explorer is open without the session an operation needs | The reference and the command stay; sending is replaced by a link to the matching sign-in that comes back to the operation. |
 
 ## Limits
 

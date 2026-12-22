@@ -1,0 +1,156 @@
+{
+  "schema": 2,
+  "name": "operations",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "supersede": true,
+  "workspace": {
+    "exclude": [
+      "backend/dist",
+      "web/node_modules"
+    ]
+  },
+  "services": {
+    "api": {
+      "image": {
+        "ref": "registry.example/api:1",
+        "registry": "registry.example",
+        "repository": "api",
+        "tag": "1",
+        "pinned": false
+      },
+      "env": {},
+      "command": [
+        "serve",
+        "--port",
+        "8080"
+      ],
+      "ready": {
+        "kind": "http",
+        "port": 8080,
+        "path": "/health",
+        "every_seconds": 2,
+        "within_seconds": 60
+      }
+    },
+    "db": {
+      "image": {
+        "ref": "registry.example/postgres:17",
+        "registry": "registry.example",
+        "repository": "postgres",
+        "tag": "17",
+        "pinned": false
+      },
+      "env": {
+        "POSTGRES_PASSWORD": "test"
+      },
+      "ready": {
+        "kind": "tcp",
+        "port": 5432,
+        "every_seconds": 2,
+        "within_seconds": 60
+      },
+      "memory_bytes": 536870912
+    }
+  },
+  "station": {
+    "pool": "build",
+    "labels": [
+      "linux"
+    ]
+  },
+  "steps": [
+    {
+      "name": "build",
+      "image": {
+        "ref": "registry.example/golang:1.27",
+        "registry": "registry.example",
+        "repository": "golang",
+        "tag": "1.27",
+        "pinned": false
+      },
+      "run": "go build ./...",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "resources": {
+        "cpu_millis": 2000,
+        "cpu_limit_millis": 2000,
+        "memory_bytes": 4294967296,
+        "memory_limit_bytes": 6442450944
+      },
+      "retry": {
+        "times": 1,
+        "on": []
+      }
+    },
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/golang:1.27",
+        "registry": "registry.example",
+        "repository": "golang",
+        "tag": "1.27",
+        "pinned": false
+      },
+      "run": "go test ./...",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "services": [
+        "db"
+      ],
+      "retry": {
+        "times": 3,
+        "wait_seconds": 20,
+        "backoff": 2,
+        "on": [
+          "infrastructure",
+          "timeout"
+        ]
+      },
+      "on_failure": "continue"
+    },
+    {
+      "name": "arm",
+      "image": {
+        "ref": "registry.example/golang:1.27",
+        "registry": "registry.example",
+        "repository": "golang",
+        "tag": "1.27",
+        "pinned": false
+      },
+      "run": "go test ./...",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "services": [
+        "api",
+        "db"
+      ],
+      "retry": {
+        "times": 0,
+        "on": []
+      },
+      "station": {
+        "labels": [
+          "arm64"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,166 @@
+{
+  "schema": 2,
+  "name": "shop",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "build",
+      "image": {
+        "ref": "registry.example/team/tool:1.2",
+        "registry": "registry.example",
+        "repository": "team/tool",
+        "tag": "1.2",
+        "pinned": false
+      },
+      "run": "make build",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "image",
+      "kind": "image",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 0,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "body": {
+        "cache": {
+          "registry": "harbor",
+          "repository": "team/cache"
+        },
+        "sbom": true,
+        "scan": {
+          "fail_on": "high",
+          "mode": "enforce"
+        },
+        "sign": true,
+        "tags": [
+          {
+            "registry": "harbor",
+            "repository": "team/shop",
+            "tag": {
+              "run": "short_sha"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "approve",
+      "kind": "approval",
+      "needs": [
+        "image"
+      ],
+      "timeout_seconds": 0,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "body": {
+        "approvers": {
+          "groups": [
+            "owners"
+          ]
+        },
+        "message": "Ship it to production?"
+      }
+    },
+    {
+      "name": "deploy",
+      "kind": "deploy",
+      "needs": [
+        "approve"
+      ],
+      "timeout_seconds": 0,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "body": {
+        "argocd": {
+          "application": "shop",
+          "write_back": {
+            "branch": "main",
+            "changes": [
+              {
+                "file": "apps/shop/values.yaml",
+                "image": "team/shop",
+                "tag": {
+                  "run": "short_sha"
+                }
+              }
+            ],
+            "repo": "gitops"
+          }
+        },
+        "environment": "prod",
+        "rollout": {
+          "name": "shop",
+          "namespace": "shop"
+        },
+        "service": "shop"
+      }
+    },
+    {
+      "name": "verify",
+      "kind": "verify",
+      "needs": [
+        "deploy"
+      ],
+      "timeout_seconds": 0,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "body": {
+        "deployment": "deploy",
+        "duration": 300,
+        "interval": 30,
+        "metrics": [
+          {
+            "max": 0.01,
+            "name": "errors",
+            "query": "sum(rate(http_errors_total[1m]))",
+            "source": "prometheus"
+          },
+          {
+            "check": {
+              "status": [
+                "200"
+              ],
+              "success": 0.95,
+              "url": "http://shop.shop:8080/health"
+            },
+            "name": "health",
+            "source": "probe"
+          }
+        ],
+        "on_fail": "rollback"
+      }
+    },
+    {
+      "name": "rollback",
+      "kind": "rollback",
+      "needs": [
+        "verify"
+      ],
+      "timeout_seconds": 0,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "body": {
+        "deployment": "deploy"
+      }
+    }
+  ]
+}

@@ -20,6 +20,9 @@ type Limits struct {
 	SuggestionSearches int
 	// Steps is the most steps a file may write.
 	Steps int
+	// ImplicitNeeds is the most needs the order of a list of steps may make for the steps that write none. A
+	// step after a parallel block waits for every step of it, so two large blocks multiply.
+	ImplicitNeeds int
 	// NeedsDepth is the longest chain of needs: a step with no needs has depth 1.
 	NeedsDepth int
 	// DescriptionRunes is the longest description of a step, in characters.
@@ -43,6 +46,8 @@ type Limits struct {
 	PatternBytes int
 	// ImageBytes is the longest image reference.
 	ImageBytes int
+	// Services is the most services a file may define, and the most one step may name.
+	Services int
 	// MinTimeout, DefaultTimeout and MaxTimeout bound a step's timeout.
 	MinTimeout, DefaultTimeout, MaxTimeout time.Duration
 	// NormalizedBytes is the most the definition may hold once defaults are applied to every step, counted in
@@ -61,6 +66,7 @@ func DefaultLimits() Limits {
 		Problems:           100,
 		SuggestionSearches: 50,
 		Steps:              500,
+		ImplicitNeeds:      10_000,
 		NeedsDepth:         100,
 		DescriptionRunes:   200,
 		EnvVars:            100,
@@ -72,6 +78,7 @@ func DefaultLimits() Limits {
 		Patterns:           100,
 		PatternBytes:       256,
 		ImageBytes:         512,
+		Services:           10,
 		MinTimeout:         time.Second,
 		DefaultTimeout:     time.Hour,
 		MaxTimeout:         24 * time.Hour,
@@ -99,6 +106,7 @@ func (l Limits) filled() Limits {
 	fill(&l.Problems, d.Problems)
 	fill(&l.SuggestionSearches, d.SuggestionSearches)
 	fill(&l.Steps, d.Steps)
+	fill(&l.ImplicitNeeds, d.ImplicitNeeds)
 	fill(&l.NeedsDepth, d.NeedsDepth)
 	fill(&l.DescriptionRunes, d.DescriptionRunes)
 	fill(&l.EnvVars, d.EnvVars)
@@ -110,6 +118,7 @@ func (l Limits) filled() Limits {
 	fill(&l.Patterns, d.Patterns)
 	fill(&l.PatternBytes, d.PatternBytes)
 	fill(&l.ImageBytes, d.ImageBytes)
+	fill(&l.Services, d.Services)
 	fill(&l.NormalizedBytes, d.NormalizedBytes)
 	fillTime(&l.MinTimeout, d.MinTimeout)
 	fillTime(&l.DefaultTimeout, d.DefaultTimeout)

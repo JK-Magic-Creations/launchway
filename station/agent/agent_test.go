@@ -326,6 +326,37 @@ func TestShutdownGivesHandlersTheGraceThenHandsTheirItemsBack(t *testing.T) {
 	}
 }
 
+func TestAHandlerIsToldTheStationStopsBeforeItsContextEnds(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	srv := &fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}
+	a := newAgent(t, srv, clk, Config{Grace: time.Minute})
+	started, told := make(chan struct{}), make(chan error, 1)
+	a.Register("test.step", handle(func(ctx context.Context, w Work) (Result, error) {
+		if w.Clock != clk {
+			told <- errors.New("the work has no clock of the program's")
+		}
+		close(started)
+		select {
+		case <-w.Stopping:
+			told <- ctx.Err()
+		case <-ctx.Done():
+			told <- ctx.Err()
+		}
+		return Result{Outcome: "succeeded", Code: "ok"}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	<-started
+	a.Stop()
+	if err := <-told; err != nil {
+		t.Fatalf("the context had ended, or the work was not as expected: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("a shutdown returned %v", err)
+	}
+}
+
 func TestBackOffGrowsWhileTheServerIsUnreachableAndStartsAgainAfterAnAnswer(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
 	netErr := errors.New("connection refused")

@@ -1175,26 +1175,6 @@ func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesPa
 	return items, nil
 }
 
-const noteFlightProblems = `-- name: NoteFlightProblems :execrows
-UPDATE pipelines.flights SET problems = $1::jsonb
-WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'running') AND problems IS NULL
-`
-
-type NoteFlightProblemsParams struct {
-	Problems []byte
-	OrgID    uuid.UUID
-	ID       uuid.UUID
-}
-
-// The problems of a Flight that has not ended and holds none yet: a step's checkout that could not read the repository says so.
-func (q *Queries) NoteFlightProblems(ctx context.Context, arg NoteFlightProblemsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, noteFlightProblems, arg.Problems, arg.OrgID, arg.ID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const planFlight = `-- name: PlanFlight :one
 UPDATE pipelines.flights
 SET revision = $1, ref_kind = $2, definition_id = $3, wait_reason = $4, version = version + 1
@@ -1293,6 +1273,26 @@ func (q *Queries) QueueStepAttempt(ctx context.Context, arg QueueStepAttemptPara
 		&i.ArtifactCount,
 	)
 	return i, err
+}
+
+const setFlightProblems = `-- name: SetFlightProblems :execrows
+UPDATE pipelines.flights SET problems = $1::jsonb
+WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'running')
+`
+
+type SetFlightProblemsParams struct {
+	Problems []byte
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+}
+
+// The problems of a Flight that has not ended. The caller holds the Flight's row lock and has read the ones it holds (noteFlight).
+func (q *Queries) SetFlightProblems(ctx context.Context, arg SetFlightProblemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setFlightProblems, arg.Problems, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const skipStepAttempt = `-- name: SkipStepAttempt :one

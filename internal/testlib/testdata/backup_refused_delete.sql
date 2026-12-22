@@ -1,0 +1,2 @@
+SET TRANSACTION READ WRITE;
+DELETE FROM kernel.schema_migrations

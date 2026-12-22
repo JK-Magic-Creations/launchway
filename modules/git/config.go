@@ -43,6 +43,10 @@ type Config struct {
 	// "https://git.example.com" or "https://example.com/git"; a repository is read from CloneBase/<organization>/<repository>. Empty when the
 	// server does not know it, and then nothing can be linked to a repository of it.
 	CloneBase string
+	// SSHAddress is the host, with its port when that is not 22, at which clients reach the server's Git over SSH, such as "git.example.com"
+	// or "ssh.example.com:2222": the address a repository is cloned from over SSH is made of it. Empty when the server offers no Git over SSH
+	// or has not been told the name people reach it by, and then a repository has no SSH clone address: a name is never guessed.
+	SSHAddress string
 	// MaxNameLength is the longest name of a repository or a Git server, in bytes (a name is ASCII); at most 100.
 	MaxNameLength int
 	// MaxBranchLength is the longest default branch, in bytes; at most 200.
@@ -226,6 +230,11 @@ func checkAddresses(c Config) error {
 	if c.CloneBase != "" {
 		if err := CheckGitAddress(c.CloneBase); err != nil {
 			errs = append(errs, fmt.Errorf("git: CloneBase (-git-public-url) %w", err))
+		}
+	}
+	if c.SSHAddress != "" {
+		if err := CheckSSHAddress(c.SSHAddress); err != nil {
+			errs = append(errs, fmt.Errorf("git: SSHAddress (-git-ssh-public-address) %w", err))
 		}
 	}
 	if c.MirrorSourceURL != "" {

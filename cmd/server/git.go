@@ -57,6 +57,8 @@ type gitArgs struct {
 	census *gitCensus
 	// verifyBudget is how long the presence check may run (-git-verify-budget); zero is defaultVerifyBudget.
 	verifyBudget time.Duration
+	// bundles is the schedule that copies the repositories into bundles for backups.
+	bundles bundleArgs
 }
 
 // prefixList is a flag that may be given many times, once for each address prefix the transport answers at besides the bare form.
@@ -80,6 +82,13 @@ func (g gitArgs) newDisk() *gitmodule.DiskLink {
 		return nil
 	}
 	return gitmodule.NewDiskLink()
+}
+
+// makeLinks makes what the parts made before the transport reach it through: the module's disk and the probe port's view of the
+// schedule of bundles.
+func (g *gitArgs) makeLinks() {
+	g.disk = g.newDisk()
+	g.bundles.link = g.bundles.newLink(g.listen)
 }
 
 // bindDisk gives the Git module the transport's storage. It first erases what a crash left behind in it (the repositories waiting
@@ -112,6 +121,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.holder, "git-holder", "", "who keeps the Git storage root, the name its storage-root record is kept under (default platform); servers that share one volume share the name, and a server with a root of its own gives it another")
 	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
 	g.ssh.register(fs)
+	g.bundles.register(fs)
 	fs.StringVar(&g.publicURL, "git-public-url", "", "the address clients reach this server's Git at, with the address prefix if it has one, such as https://git.example.com or https://example.com/git; a pipeline is linked to a repository only by the address this makes of it, and a Station reads a repository to push a mirror at the same address; it is https with no user part, query or fragment and a clean prefix")
 	fs.DurationVar(&g.verifyBudget, "git-verify-budget", defaultVerifyBudget, "how long the start's check that every repository the database lists is on the root may run; the transport serves nothing until it ends")
 	fs.DurationVar(&g.retention, "git-removed-retention", role.DefaultRetention, "how long a removed repository is kept whole under .removed before it is erased (at least 24h)")
@@ -123,6 +133,9 @@ func (g gitArgs) validate() error {
 		return errGitRoot
 	}
 	if err := g.ssh.validate(g); err != nil {
+		return err
+	}
+	if err := g.bundles.validate(g.listen); err != nil {
 		return err
 	}
 	if _, err := time.Parse(time.DateOnly, g.trustClock); g.trustClock != "" && err != nil {
@@ -277,18 +290,20 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
 	}
 	hs := &http.Server{Handler: gate.wrap(gitRoutes(handler, clk, log, network)), ReadHeaderTimeout: gitHeaderTimeout, ErrorLog: serverErrorLog(log)}
+	// Made before anything listens, so a schedule that cannot be made stops the transport from starting.
+	bundling, err := g.bundles.start(life, log, clk, storage, gate)
+	if err != nil {
+		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
+	}
 	stopSSH, err := startSSH(base, log, clk, g.ssh, srv, handler, gate)
 	if err != nil {
 		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
 	}
 	srv.ConfigureHTTP(hs)
-	var lc net.ListenConfig
-	ln, err := lc.Listen(life, "tcp", g.listen)
+	task, err := listenGit(life, log, hs, g.listen, gate)
 	if err != nil {
-		return nil, rollback(errors.Join(fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err), stopSSH(base)))
+		return nil, rollback(errors.Join(err, stopSSH(base)))
 	}
-	task := serveGitHTTP(life, hs, ln)
-	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()), slog.Bool("verified", gate.isOpen()))
 	verified := startVerification(life, log, g, storage, gate)
 	return func(ctx context.Context) error {
 		// The order is the point. The listener first stops taking connections and lets the requests in flight finish, until ctx ends;
@@ -302,14 +317,28 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 			shut = errors.Join(shut, hs.Close())
 		}
 		endLife()
+		// A run that is going on leaves Git before the storage is closed.
+		bundled := bundling.Wait(ctx)
 		waited := drainGit(ctx, base, srv)
 		endAudit()
 		var checked error
 		if verified != nil {
 			checked = verified.Wait(ctx)
 		}
-		return errors.Join(sshStopped, shut, waited, task.Wait(ctx), checked, storage.Close())
+		return errors.Join(sshStopped, shut, bundled, waited, task.Wait(ctx), checked, storage.Close())
 	}, nil
+}
+
+// listenGit binds the address of the transport and serves it, and says where and whether the storage is verified yet.
+func listenGit(life context.Context, log *slog.Logger, hs *http.Server, address string, gate *verifyGate) (*spawn.Task, error) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(life, "tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("the Git transport: listen on %s: %w", address, err)
+	}
+	task := serveGitHTTP(life, hs, ln)
+	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()), slog.Bool("verified", gate.isOpen()))
+	return task, nil
 }
 
 // drainGit waits for the pushes Git acknowledged. If the grace is over with a push or its notice still running, the audit has a window of

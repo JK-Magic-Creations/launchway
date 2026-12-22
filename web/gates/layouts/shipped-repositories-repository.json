@@ -27,7 +27,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 92, 1120, 664],
+        "box": [284, 92, 1120, 700],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -49,7 +49,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 548],
+        "box": [284, 208, 1120, 584],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,7 +71,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 288, 1120, 468],
+        "box": [284, 288, 1120, 504],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -93,8 +93,19 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 340, 1120, 416],
+        "box": [284, 340, 1120, 452],
         "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [284, 340, 736, 164],
+        "cols": "1-8",
         "weight": "",
         "level": 0,
         "size": "",
@@ -124,9 +135,9 @@
         "contrast": 17.4
       },
       {
-        "id": "stack #3",
+        "id": "stack #4",
         "kind": "stack",
-        "box": [1036, 340, 368, 416],
+        "box": [1036, 340, 368, 452],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -137,7 +148,7 @@
       {
         "id": "card:Clone this repository",
         "kind": "card",
-        "box": [1036, 340, 368, 248],
+        "box": [1036, 340, 368, 284],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -148,7 +159,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1036, 604, 368, 152],
+        "box": [1036, 640, 368, 152],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -175,7 +186,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [0, 60, 392, 940],
+        "box": [0, 60, 392, 1020],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -186,7 +197,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 908],
+        "box": [16, 76, 360, 988],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -208,7 +219,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 192, 360, 792],
+        "box": [16, 192, 360, 876],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -230,7 +241,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 272, 360, 708],
+        "box": [16, 272, 360, 792],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -252,7 +263,18 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 324, 360, 656],
+        "box": [16, 324, 360, 740],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [16, 324, 360, 164],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -283,9 +305,9 @@
         "contrast": 17.4
       },
       {
-        "id": "stack #3",
+        "id": "stack #4",
         "kind": "stack",
-        "box": [16, 504, 360, 480],
+        "box": [16, 504, 360, 564],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -296,7 +318,7 @@
       {
         "id": "card:Clone this repository",
         "kind": "card",
-        "box": [16, 504, 360, 248],
+        "box": [16, 504, 360, 332],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -307,7 +329,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 768, 360, 216],
+        "box": [16, 852, 360, 216],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -345,7 +367,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [284, 92, 1120, 664],
+        "box": [284, 92, 1120, 700],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -367,7 +389,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 548],
+        "box": [284, 208, 1120, 584],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -389,7 +411,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 288, 1120, 468],
+        "box": [284, 288, 1120, 504],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -411,8 +433,19 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 340, 1120, 416],
+        "box": [284, 340, 1120, 452],
         "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [284, 340, 736, 164],
+        "cols": "1-8",
         "weight": "",
         "level": 0,
         "size": "",
@@ -442,9 +475,9 @@
         "contrast": 14.5
       },
       {
-        "id": "stack #3",
+        "id": "stack #4",
         "kind": "stack",
-        "box": [1036, 340, 368, 416],
+        "box": [1036, 340, 368, 452],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -455,7 +488,7 @@
       {
         "id": "card:Clone this repository",
         "kind": "card",
-        "box": [1036, 340, 368, 248],
+        "box": [1036, 340, 368, 284],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -466,7 +499,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1036, 604, 368, 152],
+        "box": [1036, 640, 368, 152],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
@@ -493,7 +526,7 @@
       {
         "id": "main:payments",
         "kind": "main",
-        "box": [0, 60, 392, 940],
+        "box": [0, 60, 392, 1020],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -504,7 +537,7 @@
       {
         "id": "page:payments",
         "kind": "page",
-        "box": [16, 76, 360, 908],
+        "box": [16, 76, 360, 988],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -526,7 +559,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 192, 360, 792],
+        "box": [16, 192, 360, 876],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -548,7 +581,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 272, 360, 708],
+        "box": [16, 272, 360, 792],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -570,7 +603,18 @@
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 324, 360, 656],
+        "box": [16, 324, 360, 740],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [16, 324, 360, 164],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -601,9 +645,9 @@
         "contrast": 14.5
       },
       {
-        "id": "stack #3",
+        "id": "stack #4",
         "kind": "stack",
-        "box": [16, 504, 360, 480],
+        "box": [16, 504, 360, 564],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -614,7 +658,7 @@
       {
         "id": "card:Clone this repository",
         "kind": "card",
-        "box": [16, 504, 360, 248],
+        "box": [16, 504, 360, 332],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -625,7 +669,7 @@
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 768, 360, 216],
+        "box": [16, 852, 360, 216],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,

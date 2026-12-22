@@ -6,7 +6,7 @@
 //
 // The sandbox of a step: no privileges, no capabilities, no privilege escalation, the RuntimeDefault seccomp profile, a user of 1000 for
 // the pod, a read-only root filesystem in each container with private /tmp and /launchway volumes, no service account token unless one is
-// configured, and the memory and CPU requests of the Config. The pod is deleted when its step ends, however it ends.
+// configured, and the sizes of the Config. The pod is deleted when its step ends, however it ends.
 //
 // The package starts no process and reads no environment: its configuration is given to New, and every call is a request to the API
 // server or, for the output and the workspace, an exec stream of the API server.
@@ -82,9 +82,9 @@ var (
 // its token is mounted only when it is set. ImagePullSecrets are the names of secrets the pods pull with, NodeSelector and
 // PriorityClassName are copied into each pod's spec.
 //
-// CPU and Memory are the request of each container (empty means 50m and 64Mi); the memory limit is the memory request. CPULimit is the
-// CPU limit of each container, empty for none. EphemeralStorage is the ephemeral storage limit of each container (empty means 20Gi), which
-// bounds the files a step writes.
+// CPU, Memory, CPULimit and EphemeralStorage size the step's container. CPU is its CPU request (empty means 250m), Memory its memory
+// request and limit (empty means 2Gi), which /tmp is part of, CPULimit its CPU limit (empty means 2), and EphemeralStorage its ephemeral
+// storage limit (empty means 20Gi), which bounds the files a step writes. The helper container has small fixed sizes of its own.
 //
 // The copy back of a step's workspace is bounded by three limits, so that a step cannot fill the Station: MaxArchiveBytes is the bytes of
 // the archive, MaxExtractedBytes the bytes of its files, and MaxEntries its number of entries. Zero means 10 GiB, 10 GiB and 1,000,000. A
@@ -129,8 +129,9 @@ type Config struct {
 
 const (
 	defaultHelper    = "docker.io/library/busybox:1.37"
-	defaultCPU       = "50m"
-	defaultMemory    = "64Mi"
+	defaultCPU       = "250m"
+	defaultCPULimit  = "2"
+	defaultMemory    = "2Gi"
 	defaultEphem     = "20Gi"
 	defaultArchive   = 10 << 30
 	defaultExtracted = 10 << 30
@@ -189,7 +190,7 @@ type Executor struct {
 	cpu          resource.Quantity
 	memory       resource.Quantity
 	ephemeral    resource.Quantity
-	cpuLimit     *resource.Quantity
+	cpuLimit     resource.Quantity
 	stopGrace    time.Duration
 	startWait    time.Duration
 
@@ -268,6 +269,9 @@ func applyDefaults(cfg *Config) error {
 	if cfg.Memory == "" {
 		cfg.Memory = defaultMemory
 	}
+	if cfg.CPULimit == "" {
+		cfg.CPULimit = defaultCPULimit
+	}
 	if cfg.EphemeralStorage == "" {
 		cfg.EphemeralStorage = defaultEphem
 	}
@@ -320,12 +324,8 @@ func newExecutor(cfg Config, client kubernetes.Interface, ex execFunc) (*Executo
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	e.registry = reg
-	if cfg.CPULimit != "" {
-		lim, err := resource.ParseQuantity(cfg.CPULimit)
-		if err != nil {
-			return nil, fmt.Errorf("%w: cpu_limit %q is not a quantity", ErrConfig, cfg.CPULimit)
-		}
-		e.cpuLimit = &lim
+	if e.cpuLimit, err = resource.ParseQuantity(cfg.CPULimit); err != nil {
+		return nil, fmt.Errorf("%w: cpu_limit %q is not a quantity", ErrConfig, cfg.CPULimit)
 	}
 	return e, nil
 }

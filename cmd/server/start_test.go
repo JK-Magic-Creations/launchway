@@ -286,6 +286,29 @@ func TestTheDatabaseScriptNamesEachLogin(t *testing.T) {
 	}
 }
 
+// The backup login is an option of the script: without it the script is the two it always was, with it the third names the login.
+func TestTheDatabaseScriptPrintsTheBackupLoginsRightsOnlyWhenAsked(t *testing.T) {
+	base := []string{"database-script", "-owner-login", "lw_owner", "-app-login", "lw_app", "-read-login", "lw_read", "-erase-login", "lw_erase"}
+	var without, with bytes.Buffer
+	if code := run(t.Context(), t.Context(), base, &without, io.Discard, wiring{}); code != 0 {
+		t.Fatalf("database-script: %d", code)
+	}
+	if code := run(t.Context(), t.Context(), append(slices.Clone(base), "-backup-login", "lw_backup"), &with, io.Discard, wiring{}); code != 0 {
+		t.Fatalf("database-script with the backup login: %d", code)
+	}
+	if strings.Contains(without.String(), "backup.sql") || strings.Contains(without.String(), "lw_backup") {
+		t.Error("the script holds the backup login's rights though none was asked for")
+	}
+	for _, want := range []string{"-- backup.sql", "lw_backup"} {
+		if !strings.Contains(with.String(), want) {
+			t.Errorf("the script does not hold %q", want)
+		}
+	}
+	if code := run(t.Context(), t.Context(), append(slices.Clone(base), "-backup-login", "lw_app"), io.Discard, io.Discard, wiring{}); code == 0 {
+		t.Error("a backup login that is the application login was accepted")
+	}
+}
+
 func TestEverySecretFileMustBeReadableByItsOwnerOnly(t *testing.T) {
 	for _, flag := range []string{"-database-url-file", "-erase-database-url-file", "-cursor-key-file"} {
 		s := newSetup(t)

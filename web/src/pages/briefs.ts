@@ -3,7 +3,7 @@
 // deliberately left behind a click. A page without a brief fails the test in structure.test.tsx, and the browser gate measures
 // where each page's focal element sits (pagecheck.ts).
 
-type Brief = {
+export type Brief = {
   readonly audience: string;
   readonly questions: readonly [string, string, string];
   /** The one element the eye lands on first. */
@@ -40,6 +40,15 @@ function entrance(
 
 const leading = "[data-focal]";
 
+/** The brief of the front page, which a visitor gets at "/" in place of Home. */
+export const frontBrief: Brief = brief(
+  "A visitor who has not signed in.",
+  ["What is this?", "What can it do today, and what is coming?", "How do I get in?"],
+  leading,
+  null,
+  ["how it works", "what is coming"],
+);
+
 /** longer marks a brief whose focal element is as long as its data. */
 function longer(b: Brief): Brief {
   return { ...b, tall: true };
@@ -59,7 +68,7 @@ export const briefs: Readonly<Record<string, Brief>> = {
       "Anyone who works in the Organization's code.",
       ["Which repositories are there?", "Which changed lately?", "How is each one's pipeline doing?"],
       leading,
-      null,
+      primary,
       ["a repository's files, branches and pull requests"],
     ),
   ),
@@ -159,6 +168,15 @@ export const briefs: Readonly<Record<string, Brief>> = {
       ["removing a key"],
     ),
   ),
+  "/account/tokens": longer(
+    brief(
+      "A member who pushes over HTTPS or runs a program against the API.",
+      ["How do I make one?", "Which do I have?", "When was each used, and when does it stop?"],
+      leading,
+      null,
+      ["revoking a token"],
+    ),
+  ),
   "/deploy-keys": longer(
     brief(
       "An Owner who connects programs to repositories.",
@@ -203,6 +221,11 @@ export const briefs: Readonly<Record<string, Brief>> = {
       null,
       ["the schemas"],
     ),
+  ),
+  "/register": entrance(
+    "A visitor who wants an Organization.",
+    ["Can I register now?", "What do I do with an invitation?", "How do I sign in if I have a passkey?"],
+    [],
   ),
   "/sign-in": entrance(
     "The operator.",
