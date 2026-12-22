@@ -266,7 +266,7 @@ func (h *Hosting) readPullsFor(ctx context.Context, org uuid.UUID, raw []byte) (
 	if err != nil {
 		return nil, err
 	}
-	cmp := h.pullComparer(org, repository)
+	history := h.pullComparer(org, repository)
 	budget, cancel := context.WithTimeout(ctx, h.cfg.PullSettleBudget)
 	defer cancel()
 	results := make([]readResult, 0, len(t.Revisions))
@@ -278,7 +278,7 @@ func (h *Hosting) readPullsFor(ctx context.Context, org uuid.UUID, raw []byte) (
 			results = append(results, readResult{item: item, outcome: outcomeLeft})
 			continue
 		}
-		results = append(results, cmp.read(budget, item))
+		results = append(results, history.read(budget, item))
 	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
