@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/pem"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -12,8 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
 // realClient is a client of the real git that trusts the certificate of the test server.
@@ -71,7 +70,10 @@ func TestAFetchThatFailsSaysWhetherTheServerRefusedOrCouldNotBeReached(t *testin
 		if err == nil || Refused(err) != tc.refused || Unreachable(err) != tc.unreachable {
 			t.Errorf("%s: refused %v unreachable %v: %v", name, Refused(err), Unreachable(err), err)
 		}
-		if err != nil && strings.Contains(testlib.ErrorText(err), token) {
+		// the error as the Station's log would hold it
+		var logged bytes.Buffer
+		slog.New(slog.NewTextHandler(&logged, nil)).Error("the clone failed", "error", err)
+		if strings.Contains(logged.String(), token) {
 			t.Errorf("%s: the error holds the token (status %s)", name, strconv.Itoa(tc.status))
 		}
 	}
