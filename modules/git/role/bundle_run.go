@@ -171,7 +171,7 @@ func (b *Bundler) run(ctx context.Context) (st BundleStatus, err error) {
 	if err = ctx.Err(); err != nil {
 		return st, err
 	}
-	if err = b.writeManifest(root, m); err != nil {
+	if err = writeManifest(root, m); err != nil {
 		return st, err
 	}
 	errs = append(errs, b.prune(bundles, m, prev))
@@ -286,7 +286,7 @@ func (b *Bundler) previous(root *os.Root) map[[2]uuid.UUID]BundleEntry {
 	return out
 }
 
-func (b *Bundler) writeManifest(root *os.Root, m Manifest) error {
+func writeManifest(root *os.Root, m Manifest) error {
 	tmp := ".manifest-" + uuid.NewString()
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, bundleFilePerm)
 	if err != nil {

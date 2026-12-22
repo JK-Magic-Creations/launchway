@@ -300,13 +300,10 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		return nil, rollback(fmt.Errorf("the Git transport: %w", err))
 	}
 	srv.ConfigureHTTP(hs)
-	var lc net.ListenConfig
-	ln, err := lc.Listen(life, "tcp", g.listen)
+	task, err := listenGit(life, log, hs, g.listen, gate)
 	if err != nil {
-		return nil, rollback(errors.Join(fmt.Errorf("the Git transport: listen on %s: %w", g.listen, err), stopSSH(base)))
+		return nil, rollback(errors.Join(err, stopSSH(base)))
 	}
-	task := serveGitHTTP(life, hs, ln)
-	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()), slog.Bool("verified", gate.isOpen()))
 	verified := startVerification(life, log, g, storage, gate)
 	return func(ctx context.Context) error {
 		// The order is the point. The listener first stops taking connections and lets the requests in flight finish, until ctx ends;
@@ -330,6 +327,18 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 		}
 		return errors.Join(sshStopped, shut, bundled, waited, task.Wait(ctx), checked, storage.Close())
 	}, nil
+}
+
+// listenGit binds the address of the transport and serves it, and says where and whether the storage is verified yet.
+func listenGit(life context.Context, log *slog.Logger, hs *http.Server, address string, gate *verifyGate) (*spawn.Task, error) {
+	var lc net.ListenConfig
+	ln, err := lc.Listen(life, "tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("the Git transport: listen on %s: %w", address, err)
+	}
+	task := serveGitHTTP(life, hs, ln)
+	log.LogAttrs(life, slog.LevelInfo, "the Git transport listens", slog.String("address", ln.Addr().String()), slog.Bool("verified", gate.isOpen()))
+	return task, nil
 }
 
 // drainGit waits for the pushes Git acknowledged. If the grace is over with a push or its notice still running, the audit has a window of

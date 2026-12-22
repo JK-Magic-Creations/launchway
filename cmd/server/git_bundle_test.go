@@ -129,7 +129,8 @@ func TestAStorageThatFailedItsCheckIsNeverBundled(t *testing.T) {
 	gate := newVerifyGate(false)
 	gate.fail()
 	args := bundleArgs{dir: dir, every: time.Hour}
-	task, err := args.start(t.Context(), slog.New(slog.DiscardHandler), clock.Real(), storage, gate)
+	var logged bytes.Buffer
+	task, err := args.start(t.Context(), slog.New(slog.NewTextHandler(&logged, nil)), clock.Real(), storage, gate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +139,9 @@ func TestAStorageThatFailedItsCheckIsNeverBundled(t *testing.T) {
 	}
 	if _, err = os.Stat(filepath.Join(dir, role.ManifestName)); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("a manifest was written of a storage that failed its check: %v", err)
+	}
+	if !strings.Contains(logged.String(), "no Git bundles are written") {
+		t.Errorf("the schedule did not say it writes nothing: %q", logged.String())
 	}
 }
 

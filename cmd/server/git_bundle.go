@@ -92,10 +92,13 @@ func (b bundleArgs) start(life context.Context, log *slog.Logger, clk clock.Cloc
 			return nil
 		}
 		select {
-		case <-gate.settled:
 		case <-ctx.Done():
+			// Stopped before the check ended: no run was started, so there is no failed run to report.
+			return nil
+		case <-gate.settled:
 		}
-		if ctx.Err() != nil || !gate.isOpen() {
+		if !gate.isOpen() {
+			log.LogAttrs(ctx, slog.LevelWarn, "no Git bundles are written, because the storage failed its check: a backup calls its set incomplete once the last manifest is too old")
 			return nil
 		}
 		log.LogAttrs(ctx, slog.LevelInfo, "the Git bundles are scheduled", slog.String("directory", b.dir), slog.Duration("every", b.every))
