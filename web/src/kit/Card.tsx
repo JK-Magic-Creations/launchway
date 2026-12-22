@@ -1,6 +1,6 @@
 import { type ReactNode, useId } from "react";
-import type { Weight } from "./layout.tsx";
 import { Link } from "./Link.tsx";
+import type { Weight } from "./layout.tsx";
 
 /** How many of the twelve columns of a grid a block takes. */
 export type Span = 3 | 4 | 6 | 8 | 9 | 12;
