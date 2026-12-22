@@ -326,15 +326,20 @@ func (w evidence) withinTheMostScopes(ctx context.Context) error {
 }
 
 // finishPage keeps the scope as a page left it. A scope that says something for the first time is held to the most an
-// Organization has, and the node it is about is held against its removal, so that a removal beside a first page waits and then
-// sees the scope. Only a first page needs that (the scope's row is there for every later one), and the node is locked last:
+// Organization has. The node the scope is about is held against its removal when the scope held no evidence before the page (a
+// first page, or one after it was said empty), so that a removal beside it waits and then sees the scope. The node is locked last:
 // everywhere the order is the scope, the subjects, the nodes, so pages about one node do not lock each other out.
-func (w evidence) finishPage(ctx context.Context, id uuid.UUID, row recordsdb.LockScopeRow, about Ref, done, neverSaid bool) error {
-	if err := w.save(ctx, id, row, done); err != nil || !neverSaid {
+func (w evidence) finishPage(ctx context.Context, id uuid.UUID, row recordsdb.LockScopeRow, about Ref, done, neverSaid, heldNothing bool) error {
+	if err := w.save(ctx, id, row, done); err != nil {
 		return err
 	}
-	if err := w.withinTheMostScopes(ctx); err != nil {
-		return err
+	if neverSaid {
+		if err := w.withinTheMostScopes(ctx); err != nil {
+			return err
+		}
+	}
+	if !heldNothing {
+		return nil
 	}
 	_, err := missingNodes(ctx, w.q, w.org, []uuid.UUID{NodeID(w.org, about.Kind, about.Key)})
 	return err
@@ -659,7 +664,7 @@ func (u *Units) SayIn(ctx context.Context, unit *work.Unit, p EvidencePage) (Evi
 	if err != nil {
 		return EvidenceResult{}, err
 	}
-	neverSaid := !saidSomething(row)
+	neverSaid, heldNothing := !saidSomething(row), row.RowCount == 0
 	if err = begin(&row, p, after); err != nil {
 		return EvidenceResult{}, err
 	}
@@ -678,7 +683,7 @@ func (u *Units) SayIn(ctx context.Context, unit *work.Unit, p EvidencePage) (Evi
 	if out.Done {
 		row.IsRunning, row.DoneNumber, row.DoneCommit, row.FailedCommit, row.Failure = false, p.Run, p.Commit, "", ""
 	}
-	return out, w.finishPage(ctx, id, row, p.Scope.About, out.Done, neverSaid)
+	return out, w.finishPage(ctx, id, row, p.Scope.About, out.Done, neverSaid, heldNothing)
 }
 
 // aRun says whether a number and a commit name a run.
