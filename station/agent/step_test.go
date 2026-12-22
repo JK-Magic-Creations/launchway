@@ -118,14 +118,11 @@ func (f *fakeExecutor) Cleanup(_ context.Context, s Step) error {
 	return nil
 }
 
-// stepHandler makes a handler over the fake executor, with a workspace and a log directory of the test's own.
+// stepHandler makes a handler over the fake executor in an empty work directory of the test's own, as a new Station has.
 func stepHandler(t *testing.T, ex Executor) *StepHandler {
 	t.Helper()
 	dir := t.TempDir()
-	logs := filepath.Join(dir, "logs")
-	if err := os.MkdirAll(logs, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	logs := filepath.Join(dir, "logs") // not made here: a new Station's work directory is empty
 	plan := func(Work) (Step, error) {
 		return Step{Image: "docker.io/library/alpine:3.20", Commands: []string{"echo hi"}, Env: []string{"A=1"}}, nil
 	}
@@ -487,5 +484,19 @@ func TestShutdownForceCleansARunningStepAfterTheGrace(t *testing.T) {
 	defer ex.mu.Unlock()
 	if len(ex.forced) != 1 || ex.forced[0] {
 		t.Fatalf("ForceCleanup calls = %v, want one call made under a live context", ex.forced)
+	}
+}
+
+// A new Station's work directory is empty. The first step it runs makes the directories it needs, and starts.
+func TestTheFirstStepOfANewStationStarts(t *testing.T) {
+	h := stepHandler(t, newFakeExecutor())
+	if _, err := os.Stat(h.LogDir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the log's directory is there before the first step: %v", err)
+	}
+	if res, err := h.Handle(t.Context(), work()); err != nil || res.Outcome != "succeeded" {
+		t.Fatalf("the first step: %+v, %v", res, err)
+	}
+	if info, err := os.Stat(h.LogDir); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("the log's directory: %v, %v; want 0700", info, err)
 	}
 }
