@@ -148,13 +148,13 @@ func (h *Hosting) branchLater(repository uuid.UUID, t branchTask) jobs.Record {
 }
 
 // writeBranch brings the pull requests to the commit the branch was read at, in one short unit that takes the repository's pull lock first and
-// does database work only.
+// does database work only. A repository whose purge began after the read is left alone, as a push to it is.
 func (h *Hosting) writeBranch(ctx context.Context, u *work.Unit, repository uuid.UUID, t branchTask, tip string) error {
 	// The unit seals the payloads of the jobs it queues under the lock: the keys are in memory before it.
 	if err := h.warmKeys(ctx, u); err != nil {
 		return err
 	}
-	if err := lockPullRepository(ctx, u, repository); err != nil {
+	if there, err := enterPulls(ctx, u, repository); err != nil || !there {
 		return err
 	}
 	q, org := gitdb.New(u.Tx()), u.Organization()
