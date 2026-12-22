@@ -101,6 +101,9 @@ type File struct {
 	// Istanbul json-summary) leave both empty.
 	CoveredLines string `json:"covered_lines,omitempty"`
 	MissedLines  string `json:"missed_lines,omitempty"`
+	// LinesCut says one of the two was cut: a line past the cut is then in
+	// neither, though the report may have code on it.
+	LinesCut bool `json:"lines_cut,omitempty"`
 }
 
 // MaxLineRangeBytes bounds each of File.CoveredLines and File.MissedLines.
@@ -275,7 +278,7 @@ func (f *fileAcc) finalize() {
 	out.Lines = f.lineCounter()
 	out.Branches = f.branchCounter()
 	out.Functions = f.functionCounter()
-	out.CoveredLines, out.MissedLines = f.lineRanges()
+	out.CoveredLines, out.MissedLines, out.LinesCut = f.lineRanges()
 	f.out = out
 }
 
@@ -350,7 +353,7 @@ func (f *fileAcc) functionCounter() Counter {
 }
 
 // lineRanges encodes which lines were covered and which missed.
-func (f *fileAcc) lineRanges() (covered, missed string) {
+func (f *fileAcc) lineRanges() (covered, missed string, cut bool) {
 	hit := map[int64]bool{}
 	miss := map[int64]bool{}
 	switch {
@@ -379,17 +382,19 @@ func (f *fileAcc) lineRanges() (covered, missed string) {
 			}
 		}
 	default:
-		return "", ""
+		return "", "", false
 	}
 	for n := range hit {
 		delete(miss, n)
 	}
-	return encodeRanges(hit), encodeRanges(miss)
+	covered, hitCut := encodeRanges(hit)
+	missed, missCut := encodeRanges(miss)
+	return covered, missed, hitCut || missCut
 }
 
-func encodeRanges(set map[int64]bool) string {
+func encodeRanges(set map[int64]bool) (ranges string, cut bool) {
 	if len(set) == 0 {
-		return ""
+		return "", false
 	}
 	ns := make([]int64, 0, len(set))
 	for n := range set {
@@ -420,12 +425,12 @@ func encodeRanges(set map[int64]bool) string {
 			continue
 		}
 		if !emit(start, prev) {
-			return b.String()
+			return b.String(), true
 		}
 		start, prev = n, n
 	}
-	emit(start, prev)
-	return b.String()
+	whole := emit(start, prev)
+	return b.String(), !whole
 }
 
 // dedupe sorts s and merges neighbours that compare equal.
