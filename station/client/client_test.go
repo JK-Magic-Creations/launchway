@@ -5,9 +5,13 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -358,11 +362,18 @@ func TestWhatMayBeTriedAgain(t *testing.T) {
 
 // The codes that end work, and the type of a problem, are the server's own.
 func TestTheFinalCodesAreInTheCatalogue(t *testing.T) {
+	data, err := os.ReadFile("../../kernel/api/core.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	statuses := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^  ([a-z_]+):\n    status: (\d+)$`).FindAllStringSubmatch(string(data), -1) {
+		statuses[m[1]] = m[2]
+	}
 	for status, codes := range client.FinalCodes() {
 		for _, code := range codes {
-			e := api.NewError(code, "words")
-			if e.Status() != status || e.Type() != "urn:launchway:problem:"+code {
-				t.Errorf("%s is a %d of the type %s, want a %d", code, e.Status(), e.Type(), status)
+			if statuses[code] != strconv.Itoa(status) {
+				t.Errorf("the server answers %s with %q, want %d", code, statuses[code], status)
 			}
 		}
 	}

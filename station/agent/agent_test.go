@@ -34,7 +34,7 @@ type fakeServer struct {
 	releases  []uuid.UUID
 	// releaseErr is the error of each release.
 	releaseErr error
-	renews    int
+	renews     int
 	// drops are the calls of Drop and DropEarlier, and dropErr their errors in turn.
 	drops   []dropCall
 	dropErr []error

@@ -92,6 +92,8 @@ type recordedJobs struct {
 	silent []queuedJob
 	// replaces are the jobs that cancel the Flights of older pushes.
 	replaces []queuedJob
+	// starts are the jobs that start a Flight that waits for older ones.
+	starts []queuedJob
 	// retries are the jobs that end the pause of an attempt.
 	retries []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.

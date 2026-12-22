@@ -1001,7 +1001,7 @@ export interface Schemas {
   };
   /** Why a Flight is canceled. */
   readonly FlightCancel: {
-    /** True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer. */
+    /** True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer. */
     readonly force?: boolean;
     /** Why, in one line of text for the people who read the Flight. None when not given. */
     readonly reason?: string;

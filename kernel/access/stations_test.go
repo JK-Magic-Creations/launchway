@@ -99,7 +99,7 @@ func (st *station) signed(t *testing.T, method, path string, now time.Time) *htt
 func (s *server) authenticates(t *testing.T, r *http.Request) (api.Principal, bool) {
 	t.Helper()
 	p, err := s.svc.AuthenticateStation(t.Context(), r)
-	if err != nil && !errors.Is(err, api.ErrUnauthenticated) {
+	if err != nil && !errors.Is(err, api.ErrUnauthenticated) && !errors.Is(err, api.ErrClockSkew) {
 		t.Fatal(err)
 	}
 	return p, err == nil

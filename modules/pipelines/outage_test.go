@@ -233,7 +233,9 @@ func TestForceEndsAFlightWhoseStationDoesNotAnswer(t *testing.T) {
 	if _, err := w.force(t, f.ID); !errors.Is(err, pipelines.ErrEnded) {
 		t.Errorf("force on a Flight that ended: %v", err)
 	}
-	g := w.mustRerun(t, f.ID, pipelines.RerunSelection{})
+	first := w.mustRerun(t, f.ID, pipelines.RerunSelection{})
+	w.mustCancel(t, first.ID, "")
+	g := w.mustRerun(t, first.ID, pipelines.RerunSelection{}) // a repeat of a repeat waits for the first Flight too
 	if again := w.stepsOf(t, g.ID); again["a"].Status != flight.StepPending || again["a"].NotBefore == nil || !again["a"].NotBefore.Equal(ends) || again["b"].Status != flight.StepQueued {
 		t.Fatalf("the repeat: a is %s until %v, b is %s; want a to wait until %s and b not", again["a"].Status, again["a"].NotBefore, again["b"].Status, ends)
 	}
@@ -270,13 +272,154 @@ func TestANewerPushWaitsForTheOlderFlightThatIsStopping(t *testing.T) {
 	other, _ := w.pushRunning(t, repo, "refs/heads/other", source, 3)
 	w.wantOpen(t, "a Flight of another branch", other.ID)
 	w.pass(10 * time.Second)
-	w.runReplaces(t)
+	w.runStarts(t)
 	w.wantNothingToClaim(t)
 	w.mustEnd(t, h, stoppedResult(h))
 	w.pass(10 * time.Second)
-	w.runReplaces(t)
+	w.runStarts(t)
 	if got := w.flightOf(t, newer.ID); got.WaitReason != flight.WaitNoStation {
 		t.Errorf("once the older one ended the newer waits for %q", got.WaitReason)
 	}
 	w.runs(t, 2)
+}
+
+// silentOlder is a newer push that waits for an older one whose Station took its step and has not been heard of for five minutes.
+func (w *flightWorld) silentOlder(t *testing.T, repo uuid.UUID) (older, newer pipelines.Flight, h held, ends time.Time) {
+	t.Helper()
+	w.linked(t, "p", repo)
+	source := "supersede: true\n" + replacing
+	older, h = w.pushRunning(t, repo, "refs/heads/topic", source, 1)
+	ends = w.fix.Renew(t, w.station, h.item, h.fence).LeaseExpires
+	w.pass(5 * time.Minute)
+	newer = w.pushPlanned(t, repo, "refs/heads/topic", source, 2)
+	w.runReplaces(t)
+	return older, newer, h, ends
+}
+
+func (w *flightWorld) wantWaitingForOlder(t *testing.T, id uuid.UUID, want bool) {
+	t.Helper()
+	if got := w.flightOf(t, id); (got.WaitReason == flight.WaitOlderStopping) != want {
+		t.Fatalf("at %s the newer Flight is %s and waits for %q, want it to wait for the older: %v", w.clk.Now().Format(time.TimeOnly), got.Status, got.WaitReason, want)
+	}
+}
+
+// An older Flight that ended without the word of its Station may still run there: by force, because its Station was revoked, or because the
+// Station answers and does not stop. The newer push waits for the end of that lease, not only for the end of the Flight.
+func TestANewerPushWaitsForWhatMayStillRunOfAFlightThatEnded(t *testing.T) {
+	for name, end := range map[string]func(w *flightWorld, t *testing.T, older pipelines.Flight, h held, ends time.Time) time.Time{
+		"by force": func(w *flightWorld, t *testing.T, older pipelines.Flight, _ held, ends time.Time) time.Time {
+			t.Helper()
+			if _, err := w.force(t, older.ID); err != nil {
+				t.Fatal(err)
+			}
+			return ends
+		},
+		"its Station was revoked": func(w *flightWorld, t *testing.T, older pipelines.Flight, _ held, ends time.Time) time.Time {
+			t.Helper()
+			if err := w.lose(t, w.lostUntil(t, w.stepsOf(t, older.ID)["build"].ID, pipelines.CauseStationRevoked, ends)); err != nil {
+				t.Fatal(err)
+			}
+			return ends
+		},
+		"it answers and does not stop": func(w *flightWorld, t *testing.T, _ pipelines.Flight, h held, _ time.Time) time.Time {
+			t.Helper()
+			w.pass(2 * time.Minute)
+			ends := w.fix.Renew(t, w.station, h.item, h.fence).LeaseExpires
+			w.runSilent(t)
+			return ends
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newOutageWorld(t)
+			older, newer, h, ends := w.silentOlder(t, w.repository("repo"))
+			ends = end(w, t, older, h, ends)
+			if got := w.flightOf(t, older.ID); !got.Status.Final() {
+				t.Fatalf("the older Flight is %s, want one that ended", got.Status)
+			}
+			w.pass(10 * time.Second)
+			w.runStarts(t)
+			w.wantWaitingForOlder(t, newer.ID, true)
+			w.wantNothingToClaim(t)
+			w.pass(ends.Sub(w.clk.Now()) - time.Second)
+			w.runStarts(t)
+			w.wantWaitingForOlder(t, newer.ID, true)
+			w.pass(time.Second)
+			w.runStarts(t)
+			w.wantWaitingForOlder(t, newer.ID, false)
+			w.runs(t, 2)
+		})
+	}
+}
+
+// A push that comes after the older Flight was ended by force waits as one that came before.
+func TestAPushAfterAForcedEndWaitsForTheLease(t *testing.T) {
+	w := newOutageWorld(t)
+	repo := w.repository("repo")
+	older, _, _, ends := w.silentOlder(t, repo)
+	if _, err := w.force(t, older.ID); err != nil {
+		t.Fatal(err)
+	}
+	last := w.pushPlanned(t, repo, "refs/heads/topic", "supersede: true\n"+replacing, 3)
+	w.runReplaces(t)
+	w.wantWaitingForOlder(t, last.ID, true)
+	w.pass(ends.Sub(w.clk.Now()))
+	w.runStarts(t)
+	w.wantWaitingForOlder(t, last.ID, false)
+}
+
+// A Flight that waits is started once the older ones have ended, whatever else changed: its branch became the default one, so that it replaces
+// nothing any more; a server before this one took the job that cancels; or the job that starts it was given up, and the next Flight of the
+// pipeline finds it.
+func TestAFlightThatWaitsForOlderOnesIsAlwaysStarted(t *testing.T) {
+	for name, change := range map[string]func(w *flightWorld, t *testing.T, repo uuid.UUID){
+		"its branch is the default one now": func(w *flightWorld, _ *testing.T, repo uuid.UUID) { w.repos.branch[repo] = "topic" },
+		"an older server took the job":      func(w *flightWorld, _ *testing.T, _ uuid.UUID) { w.queued.replaces = nil },
+		"the job was given up":              func(w *flightWorld, _ *testing.T, _ uuid.UUID) { w.queued.starts = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newOutageWorld(t)
+			repo := w.repository("repo")
+			w.linked(t, "p", repo)
+			source := "supersede: true\n" + replacing
+			_, h := w.pushRunning(t, repo, "refs/heads/topic", source, 1)
+			newer := w.pushPlanned(t, repo, "refs/heads/topic", source, 2)
+			change(w, t, repo)
+			w.runReplaces(t)
+			w.runStarts(t)
+			w.wantWaitingForOlder(t, newer.ID, true)
+			if name == "the job was given up" {
+				w.queued.starts = nil
+			}
+			w.mustEnd(t, h, failResult(h, pipelines.CodeScriptExit))
+			w.pass(10 * time.Second)
+			if name == "the job was given up" {
+				if _, err := w.start(t, w.a, "p", "refs/heads/other"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.runStarts(t)
+			w.wantWaitingForOlder(t, newer.ID, false)
+		})
+	}
+}
+
+// The jobs that a server before this one would do wrongly have names it does not know, and what it queued is still done here.
+func TestTheJobsOfAnOutageHaveNamesThatEarlierServersDoNotTake(t *testing.T) {
+	w := newOutageWorld(t)
+	f := w.planFlight(t, "payments", diamond)
+	w.takeSilent(t)
+	w.mustCancel(t, f.ID, "")
+	const before = "pipelines.flight_stop_silent"
+	if n := len(w.queued.silent); n != 1 || w.queued.silent[0].kind == before {
+		t.Errorf("the cancel queued %+v, want one job that an earlier server leaves", w.queued.silent)
+	}
+	known := map[string]bool{}
+	for _, j := range (pipelines.Module{}).Manifest().Jobs {
+		known[j.Kind] = true
+	}
+	for _, kind := range []string{before, pipelines.JobSilent, pipelines.JobStartWaiting} {
+		if !known[kind] {
+			t.Errorf("the module takes no job of the kind %s", kind)
+		}
+	}
 }

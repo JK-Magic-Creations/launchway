@@ -21,6 +21,14 @@ func (w *flightWorld) runReplaces(t *testing.T) {
 	w.runJobs(t, due, w.flights.Replace)
 }
 
+// runStarts runs the jobs that start the Flights that wait for older ones, and forgets them.
+func (w *flightWorld) runStarts(t *testing.T) {
+	t.Helper()
+	due := w.queued.starts
+	w.queued.starts = nil
+	w.runJobs(t, due, w.flights.StartWaiting)
+}
+
 // pushRunning is the Flight of a push with the number order to a ref, planned from the definition, with its first step running at the Station.
 func (w *flightWorld) pushRunning(t *testing.T, repo uuid.UUID, ref, source string, order int64) (pipelines.Flight, held) {
 	t.Helper()
@@ -81,7 +89,7 @@ func TestANewerPushReplacesTheOlderFlightsOfItsBranch(t *testing.T) {
 	if f := w.flightOf(t, older.ID); f.Status != flight.Canceled || f.Cause != pipelines.CauseReplaced {
 		t.Errorf("the older Flight ended %s, cause %q", f.Status, f.Cause)
 	}
-	w.runReplaces(t)
+	w.runStarts(t)
 	if f := w.flightOf(t, newer.ID); f.WaitReason != flight.WaitNoStation || f.Cancel != nil {
 		t.Errorf("the newer Flight waits for %q, canceled %+v, want its step queued", f.WaitReason, f.Cancel)
 	}
@@ -188,8 +196,8 @@ func TestManyOlderFlightsAreReplacedInSmallUnits(t *testing.T) {
 			t.Errorf("after run %d of the job %d Flights are canceled, want %d", run+1, n, want)
 		}
 	}
-	if len(w.queued.replaces) != 1 {
-		t.Errorf("%d jobs are left, want the one by which the newest waits for the others to stop", len(w.queued.replaces))
+	if len(w.queued.replaces) != 0 || len(w.queued.starts) != 1 {
+		t.Errorf("%d jobs that cancel are left and %d that start, want only the one by which the newest waits for the others to stop", len(w.queued.replaces), len(w.queued.starts))
 	}
 }
 
