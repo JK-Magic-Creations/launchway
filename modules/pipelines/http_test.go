@@ -61,7 +61,11 @@ func (c callers) Authenticate(_ context.Context, r *http.Request) (api.Principal
 	if strings.HasPrefix(token, "apitoken") {
 		via = entry.ViaToken
 	}
-	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: via, AuthTime: at}, nil
+	p := api.Principal{ID: id, Kind: entry.ActorPerson, Via: via, AuthTime: at}
+	if token == "provider" { // signed in a moment ago, by the word of an identity provider
+		p.Provider = uuid.New()
+	}
+	return p, nil
 }
 
 // roles holds the permissions each caller has in the Organization, as the contract's roles give them.
@@ -81,7 +85,7 @@ func (h roles) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzReque
 }
 
 var contractRoles = roles{byCaller: map[uuid.UUID][]string{
-	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "secrets.grant"},
+	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.credentials", "pipelines.purge", "secrets.grant"},
 	maintainer: {"pipelines.read", "pipelines.create", "pipelines.admin"},
 }}
 

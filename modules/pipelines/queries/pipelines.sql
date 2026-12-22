@@ -118,10 +118,6 @@ DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND id = @id RETURNIN
 -- Takes away the grants made to a repository or a pipeline, when it is removed for good, and answers them.
 DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = @target_kind AND target_id = @target_id RETURNING *;
 
--- name: CountGrantsOfRepository :one
--- How many grants are made to a repository, counted up to one: whether there are any.
-SELECT count(*)::bigint AS held FROM (SELECT 1 FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = 'repository' AND target_id = @repository_id LIMIT 1) AS g;
-
 -- name: ReserveGrantSlot :one
 -- One more grant counted for the Organization, when it holds fewer than most; no row when it holds its limit. The count is moved in the
 -- transaction of the creation, so two creations at once cannot both take the last place.

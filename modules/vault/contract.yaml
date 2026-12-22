@@ -78,7 +78,7 @@ paths:
     post:
       operationId: vaultCreateEntry
       summary: Make an entry of the vault
-      description: Makes a named entry that says where a secret's value is kept (the kind of store, its name on the Organization's Stations, the key and optionally a field) and what it is for. It holds no value, and there is no way to send one. The platform's own store is not available yet, so the kind is vault or kubernetes. Making an entry is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      description: Makes a named entry that says where a secret's value is kept (the kind of store, its name on the Organization's Stations, the key and optionally a field) and what it is for. It holds no value, and there is no way to send one. The platform's own store is not available yet, so the kind is vault or kubernetes. Making an entry is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. Send an Idempotency-Key to make a retry safe.
       tags: [vault]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -188,7 +188,7 @@ paths:
     patch:
       operationId: vaultChangeEntry
       summary: Change an entry of the vault
-      description: Changes what an entry says about where its value is kept or what it is for; the fields present change and the name never does. Each change is an entry of the ledger that names the fields and never a value. Changing an entry can point a pipeline's secret at another place, so it is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      description: Changes what an entry says about where its value is kept or what it is for; the fields present change and the name never does. Each change is an entry of the ledger that names the fields and never a value. Changing an entry can point a pipeline's secret at another place, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. Send an Idempotency-Key to make a retry safe.
       tags: [vault]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -245,7 +245,7 @@ paths:
     delete:
       operationId: vaultRemoveEntry
       summary: Remove an entry of the vault
-      description: Removes the entry with the name. The value in its store is not touched. A pipeline that names the entry fails at its next Flight. Removing an entry is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      description: Removes the entry with the name. The value in its store is not touched. A pipeline that names the entry fails at its next Flight. Removing an entry is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it.
       tags: [vault]
       x-launchway-class: default
       x-launchway-scope: organization
