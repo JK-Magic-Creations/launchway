@@ -382,6 +382,10 @@ func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string,
 			return "", false, nil
 		}
 		prepareAnswer(out.w, out, c.req, protocol)
+		// The push is held whole before Git starts, so this may go out ahead of Git's answer.
+		if terr := tellRefused(out, c.sideband, updates); terr != nil {
+			return "", false, nil
+		}
 		err := s.storage.git.runner.Run(ctx, proc)
 		return stderr.String(), true, err
 	}
@@ -409,7 +413,7 @@ func command(req request, path, protocol string, limit int64) gitCommand {
 	}
 	cmd := gitCommand{repo: path, args: append(args, path), protocol: protocol}
 	if req.service == receivePack {
-		cmd.maxInput = limit
+		cmd.maxInput, cmd.clientPush = limit, true
 	}
 	return cmd
 }

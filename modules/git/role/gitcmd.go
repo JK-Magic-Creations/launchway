@@ -67,6 +67,9 @@ type gitCommand struct {
 	fsyncAll bool
 	// denyNonFastForward refuses every non-fast-forward update of the push, on the command line (see Storage.touchesDefault).
 	denyNonFastForward bool
+	// clientPush holds the push of a client to pushableRefs. What the server writes itself (an import, a restore) does not come this
+	// way.
+	clientPush bool
 	// work is where a commit the server makes itself is put together, or nil (see workArea).
 	work *workArea
 }
@@ -214,6 +217,9 @@ func (g *git) process(c gitCommand, stdin io.Reader, stdout, stderr io.Writer) P
 		// Git checks ancestry itself, inside its receive, against the objects of the push. Given here it beats the repository's own
 		// configuration, and it is the one place a push's non-fast-forward updates are refused.
 		pinned = append(pinned, "-c", "receive.denyNonFastForwards=true")
+	}
+	if c.clientPush {
+		pinned = append(pinned, pushableOnly()...)
 	}
 	if c.fsyncAll {
 		pinned = append(pinned, "-c", "core.fsync=all", "-c", "core.fsyncMethod=fsync")
