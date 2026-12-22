@@ -44,8 +44,8 @@ type BundleStatus struct {
 	// Repositories is how many the latest run found on the disk, Bundled how many it bundled, Reused how many had not changed and
 	// Failed how many it could not bundle (their entries are the ones of an earlier run).
 	Repositories, Bundled, Reused, Failed int
-	// LastError is the first error of the latest run, empty when it had none.
-	LastError string
+	// Err is why the latest run failed, nil when it did not.
+	Err error
 }
 
 // Bundler copies every repository of a Git disk into a directory as a Git bundle, on a schedule, and writes the manifest that says what
@@ -103,7 +103,7 @@ func (b *Bundler) Status() BundleStatus {
 // skipped, so there is never more than one run.
 func (b *Bundler) Run(ctx context.Context) error {
 	b.runLogged(ctx)
-	err := wait.Every(ctx, b.every, b.runLogged)
+	err := wait.Every(ctx, b.every, func(ctx context.Context) { b.runLogged(ctx) })
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return nil
 	}
@@ -139,9 +139,7 @@ func (b *Bundler) RunOnce(ctx context.Context) (BundleStatus, error) {
 	if err == nil && st.Failed == 0 {
 		st.LastSuccess = st.Finished
 	}
-	if err != nil {
-		st.LastError = err.Error()
-	}
+	st.Err = err
 	b.status = st
 	return st, err
 }
@@ -189,11 +187,12 @@ type bundleResult struct {
 func (b *Bundler) each(ctx context.Context, bundles *os.Root, repos [][2]uuid.UUID, prev map[[2]uuid.UUID]BundleEntry) []bundleResult {
 	results := make([]bundleResult, len(repos))
 	var wg sync.WaitGroup
+	tasks := make([]*spawn.Task, len(repos))
 	slots := make(chan struct{}, bundleConcurrency)
 	for i, id := range repos {
 		slots <- struct{}{}
 		wg.Add(1)
-		spawn.Go(ctx, "git bundle", func(ctx context.Context) error {
+		tasks[i] = spawn.Go(ctx, "git bundle", func(ctx context.Context) error {
 			defer func() { <-slots; wg.Done() }()
 			r := &results[i]
 			r.e, r.bundled, r.reuse, r.err = b.one(ctx, bundles, id[0], id[1], prev[id])
@@ -203,7 +202,14 @@ func (b *Bundler) each(ctx context.Context, bundles *os.Root, repos [][2]uuid.UU
 			return nil
 		})
 	}
+	// The group is what waits for every repository however the run ends: a task's own Wait gives up when ctx does, and nothing may
+	// still be writing results or reading the directory after this returns. The tasks then say which of them panicked.
 	wg.Wait()
+	for i, task := range tasks {
+		if err := task.Wait(ctx); err != nil && ctx.Err() == nil {
+			results[i].err = err
+		}
+	}
 	return results
 }
 

@@ -338,7 +338,7 @@ func TestARepositoryThatCannotBeBundledKeepsItsOldEntryAndTheRunSaysSo(t *testin
 	}
 	push(t, s, org, good, "more", "b.txt")
 	st, err := b.RunOnce(t.Context())
-	if err == nil || st.Failed != 1 || st.Bundled != 1 || !st.LastSuccess.IsZero() && st.LastError == "" {
+	if err == nil || st.Failed != 1 || st.Bundled != 1 || !st.LastSuccess.IsZero() && st.Err == nil {
 		t.Fatalf("run %+v, %v", st, err)
 	}
 	m := readManifestFile(t, dir)
@@ -350,7 +350,7 @@ func TestARepositoryThatCannotBeBundledKeepsItsOldEntryAndTheRunSaysSo(t *testin
 			t.Errorf("entry %s: failed %v", e.Repository, e.Failed)
 		}
 	}
-	if b.Status().LastError == "" {
+	if b.Status().Err == nil {
 		t.Error("the status does not say what failed")
 	}
 }

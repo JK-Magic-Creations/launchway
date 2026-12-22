@@ -104,9 +104,9 @@ func (s *Storage) readCommand(ctx context.Context, l *lease, args ...string) (st
 	return out.buf.String(), nil
 }
 
-// leaseContext is ctx, ended when the repository of the lease is deleted.
-func leaseContext(ctx context.Context, l *lease) (context.Context, func() error) {
-	ctx, cancel := context.WithCancel(ctx)
+// leaseContext is parent, ended when the repository of the lease is deleted. The function returned ends the watch for that.
+func leaseContext(parent context.Context, l *lease) (context.Context, func() error) {
+	ctx, cancel := context.WithCancel(parent)
 	task := spawn.Go(ctx, "git bundle lease", func(ctx context.Context) error {
 		select {
 		case <-l.gone():
@@ -117,7 +117,11 @@ func leaseContext(ctx context.Context, l *lease) (context.Context, func() error)
 	})
 	return ctx, func() error {
 		cancel()
-		return task.Wait(context.WithoutCancel(ctx))
+		// The watch ends at once on the cancel. A parent that has ended already is the caller's error to report, not the wait's.
+		if err := task.Wait(parent); err != nil && parent.Err() == nil {
+			return err
+		}
+		return nil
 	}
 }
 

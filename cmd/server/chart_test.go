@@ -2003,7 +2003,8 @@ func TestChartTheBackupJobsRunOneAtATimeAndAreNotRetried(t *testing.T) {
 	})
 }
 
-// The backup reads the blob volume and writes nothing to it; the drill is not given it, and no job holds the Git role's volume.
+// The backup reads the blob volume and the volume of the Git bundles and writes nothing to either; the drill is given neither, and no
+// job holds the Git role's disk.
 func TestChartTheBackupReadsTheBlobsAndTheDrillTouchesNoLiveData(t *testing.T) {
 	eachRender(t, func(r chartRender) []string {
 		var out []string
@@ -2028,11 +2029,21 @@ func jobVolumeProblems(o chartObject, drill bool) []string {
 			if !v.PVC.ReadOnly {
 				out = append(out, o.label()+" mounts the blob volume for writing")
 			}
+		case v.PVC != nil && !drill && v.Name == "git-bundles":
+			out = append(out, bundleClaimProblems(o, v.PVC.ReadOnly, v.PVC.ClaimName)...)
 		case v.PVC != nil && v.Name != "backup":
 			out = append(out, o.label()+" is given the volume "+v.Name+", which is not the backups'")
 		}
 	}
 	return out
+}
+
+// bundleClaimProblems are what is wrong with the claim of the Git bundles a backup job is given.
+func bundleClaimProblems(o chartObject, readOnly bool, claim string) []string {
+	if !readOnly || !strings.HasSuffix(claim, "-git-bundles") {
+		return []string{o.label() + " is given the bundles for writing, or by the name of another claim"}
+	}
+	return nil
 }
 
 // jobMountProblems are what is wrong with the mounts of the containers of a backup job or a drill.
@@ -2045,6 +2056,9 @@ func jobMountProblems(o chartObject, drill bool) []string {
 			}
 			if m.Name == "blobs" && !m.ReadOnly {
 				out = append(out, o.label()+" writes to the blob store")
+			}
+			if m.Name == "git-bundles" && (drill || !m.ReadOnly) {
+				out = append(out, o.label()+" writes to the Git bundles, or is a drill that mounts them")
 			}
 			if drill && m.Name == "blobs" {
 				out = append(out, o.label()+" mounts the live blob store")

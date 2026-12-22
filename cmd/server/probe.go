@@ -52,8 +52,8 @@ type probeBundles struct {
 	Bundled      int        `json:"bundled"`
 	Reused       int        `json:"reused"`
 	Failed       int        `json:"failed"`
-	// LastError is the first error of the latest run, empty when it had none.
-	LastError string `json:"last_error"`
+	// LastRunFailed says the latest run ended in an error; the log says which.
+	LastRunFailed bool `json:"last_run_failed"`
 }
 
 func bundlesOf(s role.BundleStatus) *probeBundles {
@@ -64,7 +64,7 @@ func bundlesOf(s role.BundleStatus) *probeBundles {
 		return &t
 	}
 	return &probeBundles{Running: s.Running, Started: at(s.Started), Finished: at(s.Finished), LastSuccess: at(s.LastSuccess),
-		Repositories: s.Repositories, Bundled: s.Bundled, Reused: s.Reused, Failed: s.Failed, LastError: s.LastError}
+		Repositories: s.Repositories, Bundled: s.Bundled, Reused: s.Reused, Failed: s.Failed, LastRunFailed: s.Err != nil}
 }
 
 type probeCheck struct {

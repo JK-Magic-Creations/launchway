@@ -20,7 +20,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -91,7 +90,7 @@ func TestTheTransportRunsTheScheduleOfBundlesAndStopsIt(t *testing.T) {
 	args := gitArgs{listen: "127.0.0.1:0", root: privateRoot(t), binary: "/usr/bin/git", bundles: bundleArgs{dir: dir, every: time.Hour}}
 	args.bundles.link = args.bundles.newLink(args.listen)
 	log := saying(bundlesWritten)
-	stop, err := startGit(t.Context(), slog.New(slog.NewJSONHandler(log, nil)), clock.Real(), args, versionRunner{}, wrapNotFound)
+	stop, err := startGit(t.Context(), slog.New(slog.NewJSONHandler(log, nil)), gitDoorClock{}, args, versionRunner{}, wrapNotFound)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +101,7 @@ func TestTheTransportRunsTheScheduleOfBundlesAndStopsIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, ok := args.bundles.link.status()
-	if !ok || st.LastSuccess.IsZero() || st.Failed != 0 || st.LastError != "" {
+	if !ok || st.LastSuccess.IsZero() || st.Failed != 0 || st.Err != nil {
 		t.Fatalf("the schedule did not finish a run: %+v", st)
 	}
 	if p := bundlesOf(st); p.Finished == nil || p.LastSuccess == nil || p.Failed != 0 {
@@ -116,7 +115,7 @@ func TestTheTransportRunsTheScheduleOfBundlesAndStopsIt(t *testing.T) {
 // A storage that failed its check is not the disk the database knows: nothing of it is written out, so the bundles of the real one
 // are neither replaced nor, later, removed.
 func TestAStorageThatFailedItsCheckIsNeverBundled(t *testing.T) {
-	storage, err := role.NewStorage(t.Context(), privateRoot(t), testlib.NeedTool(t, "git"), gitRunner{clk: clock.Real()})
+	storage, err := role.NewStorage(t.Context(), privateRoot(t), testlib.NeedTool(t, "git"), gitRunner{clk: gitDoorClock{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +129,7 @@ func TestAStorageThatFailedItsCheckIsNeverBundled(t *testing.T) {
 	gate.fail()
 	args := bundleArgs{dir: dir, every: time.Hour}
 	var logged bytes.Buffer
-	task, err := args.start(t.Context(), slog.New(slog.NewTextHandler(&logged, nil)), clock.Real(), storage, gate)
+	task, err := args.start(t.Context(), slog.New(slog.NewTextHandler(&logged, nil)), gitDoorClock{}, storage, gate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,11 +147,11 @@ func TestAStorageThatFailedItsCheckIsNeverBundled(t *testing.T) {
 // A schedule that cannot start (a relative directory slipped past the flags) stops the transport from starting, and frees the root.
 func TestATransportWhoseScheduleCannotStartDoesNotStart(t *testing.T) {
 	args := gitArgs{listen: "127.0.0.1:0", root: privateRoot(t), binary: "/usr/bin/git", bundles: bundleArgs{dir: "relative", every: time.Hour}}
-	if _, err := startGit(t.Context(), slog.New(slog.DiscardHandler), clock.Real(), args, versionRunner{}, wrapNotFound); !errors.Is(err, role.ErrBundleDir) {
+	if _, err := startGit(t.Context(), slog.New(slog.DiscardHandler), gitDoorClock{}, args, versionRunner{}, wrapNotFound); !errors.Is(err, role.ErrBundleDir) {
 		t.Fatalf("a schedule with a relative directory: %v", err)
 	}
 	args.bundles.dir = ""
-	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), clock.Real(), args, versionRunner{}, wrapNotFound)
+	stop, err := startGit(t.Context(), slog.New(slog.DiscardHandler), gitDoorClock{}, args, versionRunner{}, wrapNotFound)
 	if err != nil {
 		t.Fatalf("the root was left locked: %v", err)
 	}
@@ -283,7 +282,7 @@ func commitAndPush(t *testing.T, path string, branches ...string) {
 // bundledDisk makes a disk of two repositories, one with refs and one empty, writes its bundles and closes it.
 func bundledDisk(t *testing.T) (dir string, org uuid.UUID, repos []uuid.UUID) {
 	t.Helper()
-	clk := clock.Real()
+	clk := gitDoorClock{}
 	root := privateRoot(t)
 	src, err := role.NewStorage(t.Context(), root, testlib.NeedTool(t, "git"), gitRunner{clk: clk})
 	if err != nil {
