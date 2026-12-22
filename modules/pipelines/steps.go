@@ -268,6 +268,9 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 		return StepWork{}, err
 	}
 	out, err := stepWorkOf(s, gitDefault, grants, u.Slug())
+	if err == nil && s.step().After != "" {
+		out.Env, err = f.standingEnv(ctx, u, s, out.Env)
+	}
 	withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	if err == nil {
 		err = f.recheck(ctx, u, s, &out)
@@ -286,6 +289,41 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 	return out, u.Record(ctx, entry.Entry{Kind: KindSecretWithheld, Target: flightTarget(s.flight.ID), Facts: map[string]any{
 		"flight": s.flight.ID, "step": s.attempt.Step, "reason": out.SecretsWithheld, "withheld": int64(len(out.Withheld)), "first": firstWithheld(out.Withheld),
 	}})
+}
+
+// The variables a step that runs after a failure, or always, reads how the Flight stands from: failed, canceled or succeeded so far, and the
+// names of the steps that failed, at most failedShown, with a comma between them. A definition cannot set names that start so.
+const (
+	envFlightState = "LAUNCHWAY_FLIGHT_STATE"
+	envFailedSteps = "LAUNCHWAY_FAILED_STEPS"
+	failedShown    = 20
+)
+
+// standingEnv is the variables of a step with how the Flight stands added.
+func (*Flights) standingEnv(ctx context.Context, u *work.Unit, s stepOf, env map[string]string) (map[string]string, error) {
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: s.flight.ID})
+	if err != nil {
+		return nil, err
+	}
+	var failed []string
+	state := flight.Succeeded
+	for _, r := range rows {
+		if got := resultOf(r); got.Status == flight.StepFailed {
+			failed = append(failed, r.Step)
+			if !got.AllowedFailure {
+				state = flight.Failed
+			}
+		}
+	}
+	if s.flight.IsCancelRequested {
+		state = flight.Canceled
+	}
+	out := maps.Clone(env)
+	if out == nil {
+		out = map[string]string{}
+	}
+	out[envFlightState], out[envFailedSteps] = string(state), strings.Join(failed[:min(len(failed), failedShown)], ",")
+	return out, nil
 }
 
 // firstWithheld names the first secret reference a step was given none of, for the entry that says so.

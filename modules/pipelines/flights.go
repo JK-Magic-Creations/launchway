@@ -220,6 +220,9 @@ func flightKinds() []entry.Spec {
 		Kind: KindReadQueued, Explain: "The definition of a Flight was given to a Station to read again, after a read that the Git server did not answer.",
 		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "item", Type: entry.FieldUUID}},
 	}, {
+		Kind: KindCleanUpHeld, Explain: "The steps of a canceled Flight that run always wait for a Station that does not answer and may still run a step before them: until when they have time.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "until", Type: entry.FieldString, Max: 32}},
+	}, {
 		Kind: KindStopForced, Explain: "A canceled Flight was ended by force, although a Station that did not answer may still run a step of it: how many steps, and until when they may run there.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "steps", Type: entry.FieldInt}, {Name: "may_run_until", Type: entry.FieldString, Max: 32},
@@ -573,13 +576,19 @@ func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, a
 	if err != nil {
 		return nil, err
 	}
+	cleanUp := map[string]bool{} // what a cancel does not stop; it is asked for only while the Flight is stopping
+	if of.Stopping() && of.DefinitionID != uuid.Nil {
+		if cleanUp, err = cleanUpOf(ctx, u, pipelinesdb.PipelinesFlight{DefinitionID: &of.DefinitionID, CleanUpEndsAt: of.Cancel.CleanUpEndsAt}, u.Now()); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]Step, 0, len(rows))
 	for _, r := range rows {
 		step, serr := fromStepRow(r)
 		if serr != nil {
 			return nil, serr
 		}
-		step.Stopping = of.Stopping() && !step.Status.Final()
+		step.Stopping = of.Stopping() && !step.Status.Final() && !cleanUp[step.Name]
 		if k, ok := kept[r.ID]; ok && k.Silent {
 			step.Silent = &k
 		}

@@ -281,13 +281,15 @@ export interface Schemas {
     readonly description?: string;
     /** The name of the step. */
     readonly name: string;
-    /** The condition under which the step runs. Absent when it always runs. */
+    /** failed for a step that runs when a step before it failed, always for one that runs however those ended, also when the Flight was canceled. Absent for a step that runs when all of them succeeded. */
+    readonly after?: "failed" | "always";
+    /** The condition under which the step runs. Absent when it has none. */
     readonly condition?: string;
     /** The image the step runs in, as written. Absent for the clone step. */
     readonly image?: string;
     /** step for a step the file wrote; checkout for the clone step the planner adds before the steps that need nothing. */
     readonly kind: "step" | "checkout";
-    /** The steps that must succeed first, in the order the file wrote them. */
+    /** The steps that must succeed first, in the order the file wrote them; for a step with after, the ones that must have ended. */
     readonly needs: readonly string[];
     /** The length of the longest chain of needs that ends at the step, from one. The steps of one stage never wait for each other. */
     readonly stage: number;
@@ -1076,7 +1078,7 @@ export interface Schemas {
     readonly artifacts: number;
     /** Which try of the step this is, from one. */
     readonly attempt: number;
-    /** A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout). */
+    /** A code that says why the attempt failed, station_silent for one that was canceled and whose Station did not say that it stopped, or nothing_failed for one that was skipped because it runs only after a failure. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout). */
     readonly cause?: string;
     /** The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen. */
     readonly exit_code?: number;
@@ -1114,7 +1116,7 @@ export interface Schemas {
     readonly status: "pending" | "queued" | "claimed" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
     /** The name of the step in the definition. */
     readonly step: string;
-    /** True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise. */
+    /** True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise, also for the clean-up of a canceled Flight, which a cancel leaves to run. */
     readonly stopping?: boolean;
     readonly taken_from?: Schemas["FlightRef"];
   };

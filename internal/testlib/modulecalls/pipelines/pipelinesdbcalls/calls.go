@@ -100,6 +100,7 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 		{Name: "LockPurging", Run: runLockPurging},
 		{Name: "LockWaitingPushes", Run: runLockWaitingPushes},
 		{Name: "LowestFlightFrom", Run: runLowestFlightFrom},
+		{Name: "MoveCleanUp", Run: runMoveCleanUp},
 		{Name: "NewerPushes", Run: runNewerPushes},
 		{Name: "OutputObjectsOfAttempts", Run: runOutputObjectsOfAttempts},
 		{Name: "OutputsForSteps", Run: runOutputsForSteps},
@@ -928,6 +929,17 @@ func runLowestFlightFrom(ctx context.Context, qr *pipelinesdb.Queries, v call.Va
 	r0, err := qr.LowestFlightFrom(ctx, a1)
 	out.Err = err
 	collectpipelinesdbLowestFlightFromRow(&out.Returned, r0)
+	return out
+}
+
+func runMoveCleanUp(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbMoveCleanUpParams(v)
+	call.Tune(tune, "MoveCleanUp", &a1)
+	collectpipelinesdbMoveCleanUpParams(&out.Given, a1)
+	r0, err := qr.MoveCleanUp(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesFlight(&out.Returned, r0)
 	return out
 }
 
@@ -2444,6 +2456,18 @@ func collectpipelinesdbLowestFlightFromRow(dst *[]string, v pipelinesdb.LowestFl
 	call.ID(dst, v.ID)
 }
 
+func makepipelinesdbMoveCleanUpParams(v call.Values) pipelinesdb.MoveCleanUpParams {
+	var out pipelinesdb.MoveCleanUpParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbMoveCleanUpParams(dst *[]string, v pipelinesdb.MoveCleanUpParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makepipelinesdbNewerPushesParams(v call.Values) pipelinesdb.NewerPushesParams {
 	var out pipelinesdb.NewerPushesParams
 	out.OrgID = v.OrgID()
@@ -2734,6 +2758,7 @@ func collectpipelinesdbSetFlightWaitParams(dst *[]string, v pipelinesdb.SetFligh
 func makepipelinesdbSkipStepAttemptParams(v call.Values) pipelinesdb.SkipStepAttemptParams {
 	var out pipelinesdb.SkipStepAttemptParams
 	out.SkipKind = call.Ptr(v.Text())
+	out.Cause = call.Ptr(v.Text())
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	return out
@@ -2741,6 +2766,7 @@ func makepipelinesdbSkipStepAttemptParams(v call.Values) pipelinesdb.SkipStepAtt
 
 func collectpipelinesdbSkipStepAttemptParams(dst *[]string, v pipelinesdb.SkipStepAttemptParams) {
 	call.TextPtr(dst, v.SkipKind)
+	call.TextPtr(dst, v.Cause)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

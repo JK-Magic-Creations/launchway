@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 

@@ -600,8 +600,18 @@
           "type": "string"
         },
         "when": {
-          "$ref": "#/$defs/when",
-          "description": "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }."
+          "description": "When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: \"flight.branch == 'main'\" }.",
+          "oneOf": [
+            {
+              "enum": [
+                "failed",
+                "always"
+              ]
+            },
+            {
+              "$ref": "#/$defs/when"
+            }
+          ]
         }
       },
       "required": [
@@ -760,8 +770,18 @@
           "type": "string"
         },
         "when": {
-          "$ref": "#/$defs/when",
-          "description": "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }."
+          "description": "When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: \"flight.branch == 'main'\" }.",
+          "oneOf": [
+            {
+              "enum": [
+                "failed",
+                "always"
+              ]
+            },
+            {
+              "$ref": "#/$defs/when"
+            }
+          ]
         }
       },
       "required": [
@@ -846,6 +866,13 @@
       "additionalProperties": false,
       "description": "when",
       "properties": {
+        "after": {
+          "description": "failed: the step runs when a step before it failed. always: it runs however those ended, also when the Flight was canceled. Without it, it runs when all of them succeeded.",
+          "enum": [
+            "failed",
+            "always"
+          ]
+        },
         "if": {
           "description": "A CEL expression over flight.* that must be true for the step to run.",
           "minLength": 1,
@@ -861,7 +888,7 @@
         "input": "inputs are not supported yet",
         "output": "outputs are not supported yet",
         "tag": "testing the tag with a list is not supported yet; write when: { if: \"flight.tag != ''\" }",
-        "upstream": "testing how the needed steps ended is not supported yet"
+        "upstream": "how the steps before it ended is written when: failed, when: always, or after in a mapping"
       }
     }
   },

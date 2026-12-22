@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 )
 

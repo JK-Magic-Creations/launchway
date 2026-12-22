@@ -32,7 +32,27 @@ export function layersOf<T extends LayerStep>(steps: readonly T[]): readonly (re
 }
 
 /** A step as the picture draws it: its name, the line it is for, and whether it has a condition. */
-type Drawn = { readonly name: string; readonly description?: string; readonly conditional?: boolean };
+type Drawn = {
+  readonly name: string;
+  readonly description?: string;
+  readonly conditional?: boolean;
+  readonly after?: After;
+};
+
+/** What a step runs after, when that is not the success of everything before it. */
+type After = "" | "failed" | "always";
+
+const afterWords: Readonly<Record<After, string | null>> = {
+  "": null,
+  failed: "only after a failure",
+  always: "always, also after a failure",
+};
+
+/** whenOf says in words when a step runs; null for one that runs after every success. */
+function whenOf(s: Drawn): string | null {
+  const words = [afterWords[s.after ?? ""], s.conditional === true ? "only on a condition" : null];
+  return words.filter((w) => w !== null).join("; ") || null;
+}
 
 /** definitionOf makes the model the picture draws from the rows of steps. */
 export function definitionOf(name: string, starts: readonly string[], rows: readonly (readonly Drawn[])[]): Definition {
@@ -44,7 +64,7 @@ export function definitionOf(name: string, starts: readonly string[], rows: read
         name: s.name,
         kind: "run" as const,
         options: {},
-        when: s.conditional === true ? "only on a condition" : null,
+        when: whenOf(s),
         ...(s.description === undefined || s.description === "" ? {} : { description: s.description }),
         fromProject: false,
       }));
@@ -85,7 +105,12 @@ export function fallbackName(path: string): string {
 const pipelineName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 /** A key of a mapping as the picture reads it: what is written after it, its list, and whether anything is under it. */
-type Field = { readonly inline: string; readonly items: readonly string[]; readonly body: boolean };
+type Field = {
+  readonly inline: string;
+  readonly items: readonly string[];
+  readonly children: readonly Node[];
+  readonly body: boolean;
+};
 
 /** A step as the file says it: its name, the steps it waits for, the line it says it is for, and whether it has a condition. */
 type Listed = {
@@ -93,6 +118,7 @@ type Listed = {
   readonly needs: readonly string[];
   readonly description: string;
   readonly conditional: boolean;
+  readonly after: After;
 };
 
 /** The graph a file draws: its name, the keys under "on", and its steps in the order it wrote them. */
@@ -101,6 +127,7 @@ type Graph = { readonly name: string; readonly starts: readonly string[]; readon
 const fieldOf = (n: Node): Field => ({
   inline: n.inline,
   items: n.items,
+  children: n.children,
   body: n.inline !== "" || n.children.length + n.items.length > 0,
 });
 
@@ -113,7 +140,7 @@ function fieldsOf(node: {
     const pairs = flowPairs(node.inline);
     return pairs === null
       ? null
-      : new Map([...pairs].map(([k, v]) => [k, { inline: v, items: [], body: v !== "" }] as const));
+      : new Map([...pairs].map(([k, v]) => [k, { inline: v, items: [], children: [], body: v !== "" }] as const));
   }
   return node.children.length === 0 ? null : new Map(node.children.map((c) => [c.key, fieldOf(c)] as const));
 }
@@ -140,6 +167,53 @@ function descriptionOf(field: Field | undefined): string | null {
   return said === "" ? "" : /^[|>]/.test(said) ? null : (unquoted(said)?.trim() ?? null);
 }
 
+/** conditionsOf reads the key "when": failed, always, or a mapping with "after", "if" or both; null when it is none of these. */
+function conditionsOf(field: Field | undefined): Pick<Listed, "after" | "conditional"> | null {
+  if (field === undefined || !field.body) {
+    return { after: "", conditional: false };
+  }
+  if (field.inline !== "" && !field.inline.startsWith("{")) {
+    const after = afterOf(field.inline);
+    return after === null ? null : { after, conditional: false };
+  }
+  const keys = fieldsOf(field);
+  const said = keys?.get("after");
+  const after = said === undefined ? "" : afterOf(said.inline);
+  return keys === null || after === null ? null : { after, conditional: keys.has("if") };
+}
+
+function afterOf(written: string): After | null {
+  const word = unquoted(written);
+  return word === "failed" || word === "always" ? word : null;
+}
+
+/** waitingFor gives each step that runs after a failure, or always, and writes no needs the ones it means: every step in a group above it,
+ * or in a mapping (groups is null) every step that is not such a step; of those the ones no other of them waits for. It answers the
+ * name of a step with nothing before it instead. */
+function waitingFor(
+  listed: readonly Listed[],
+  wrote: ReadonlySet<string>,
+  groups: ReadonlyMap<string, number> | null,
+): readonly Listed[] | string {
+  const out: Listed[] = [];
+  for (const step of listed) {
+    if (step.after === "" || wrote.has(step.name)) {
+      out.push(step);
+      continue;
+    }
+    const at = groups?.get(step.name) ?? 0;
+    const before = [...out, ...listed.slice(out.length)].filter(
+      (s) => s.name !== step.name && (groups === null ? s.after === "" : (groups.get(s.name) ?? 0) < at),
+    );
+    const waited = new Set(before.flatMap((s) => s.needs));
+    if (before.length === 0) {
+      return `no step comes before ${step.name}, which runs after others have ended`;
+    }
+    out.push({ ...step, needs: before.map((s) => s.name).filter((n) => !waited.has(n)) });
+  }
+  return out;
+}
+
 /** stepOf reads one step of the file, or says why it cannot. */
 function stepOf(
   name: string,
@@ -155,12 +229,16 @@ function stepOf(
   if (needs === null || description === null) {
     return `the ${needs === null ? "needs" : "description"} of the step ${name} are not written in a form the page reads`;
   }
+  const conditions = conditionsOf(fields.get("when"));
+  if (conditions === null) {
+    return `when the step ${name} runs is not written in a form the page reads`;
+  }
   const unknown = needs.find((n) => !names.has(n));
   if (unknown !== undefined) {
     return `the step ${name} waits for ${unknown}, which is not a step of the file`;
   }
   return new Set(needs).size === needs.length
-    ? { name, needs, description, conditional: fields.get("when")?.body === true }
+    ? { name, needs, description, ...conditions }
     : `the step ${name} lists a step it waits for twice`;
 }
 
@@ -247,9 +325,13 @@ function groupOf(entry: Entry, before: readonly string[]): readonly Ordered[] | 
 }
 
 /** orderedSteps reads the list form: the steps run top to bottom, each group waiting for the one above it. */
-function orderedSteps(
-  node: Node,
-): { readonly steps: readonly Ordered[]; readonly above: ReadonlySet<string>[] } | string {
+function orderedSteps(node: Node):
+  | {
+      readonly steps: readonly Ordered[];
+      readonly above: ReadonlySet<string>[];
+      readonly groups: ReadonlyMap<string, number>;
+    }
+  | string {
   const entries = entriesOf(node);
   if (typeof entries === "string") {
     return entries;
@@ -257,8 +339,9 @@ function orderedSteps(
   const steps: Ordered[] = [];
   const above: ReadonlySet<string>[] = [];
   const seen = new Set<string>();
+  const groups = new Map<string, number>();
   let before: readonly string[] = [];
-  for (const entry of entries) {
+  for (const [i, entry] of entries.entries()) {
     const group = groupOf(entry, before);
     if (typeof group === "string") {
       return group;
@@ -269,12 +352,13 @@ function orderedSteps(
         return `the step name ${step.key} is used twice`;
       }
       seen.add(step.key);
+      groups.set(step.key, i);
       steps.push(step);
       above.push(earlier);
     }
     before = group.map((s) => s.key);
   }
-  return { steps, above };
+  return { steps, above, groups };
 }
 
 /** listedOf reads the steps of the list form into what the picture draws. */
@@ -300,8 +384,12 @@ function listedOf(node: Node): readonly Listed[] | string {
     }
     listed.push({ ...one, needs });
   }
-  return listed;
+  return waitingFor(listed, wroteNeeds(read.steps), read.groups);
 }
+
+/** wroteNeeds is the steps that write needs themselves. */
+const wroteNeeds = (steps: readonly Written[]): ReadonlySet<string> =>
+  new Set(steps.filter((s) => fieldsOf(s)?.has("needs") === true).map((s) => s.key));
 
 const tooMany = `the file has more than ${drawnSteps} steps, more than the picture draws`;
 
@@ -319,7 +407,7 @@ function mappedOf(steps: readonly Written[]): readonly Listed[] | string {
     }
     listed.push(one);
   }
-  return listed;
+  return waitingFor(listed, wroteNeeds(steps), null);
 }
 
 /** listedSteps reads the steps of the file, in either of its two forms. */

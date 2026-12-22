@@ -21482,8 +21482,14 @@ components:
         name:
           description: The name of the step.
           type: string
+        after:
+          description: failed for a step that runs when a step before it failed, always for one that runs however those ended, also when the Flight was canceled. Absent for a step that runs when all of them succeeded.
+          type: string
+          enum:
+            - failed
+            - always
         condition:
-          description: The condition under which the step runs. Absent when it always runs.
+          description: The condition under which the step runs. Absent when it has none.
           type: string
         image:
           description: The image the step runs in, as written. Absent for the clone step.
@@ -21495,7 +21501,7 @@ components:
             - step
             - checkout
         needs:
-          description: The steps that must succeed first, in the order the file wrote them.
+          description: The steps that must succeed first, in the order the file wrote them; for a step with after, the ones that must have ended.
           type: array
           items:
             type: string
@@ -23460,7 +23466,7 @@ components:
           description: Which try of the step this is, from one.
           type: integer
         cause:
-          description: A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout).
+          description: A code that says why the attempt failed, station_silent for one that was canceled and whose Station did not say that it stopped, or nothing_failed for one that was skipped because it runs only after a failure. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout).
           type: string
         exit_code:
           description: The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen.
@@ -23539,7 +23545,7 @@ components:
           description: The name of the step in the definition.
           type: string
         stopping:
-          description: True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise.
+          description: True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise, also for the clean-up of a canceled Flight, which a cancel leaves to run.
           type: boolean
         taken_from:
           $ref: '#/components/schemas/FlightRef'

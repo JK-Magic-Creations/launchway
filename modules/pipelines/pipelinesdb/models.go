@@ -141,6 +141,8 @@ type PipelinesFlight struct {
 	RepeatedInPersonAt *time.Time
 	// class=operational; note=how many times a Station could not read the definition of the Flight because the Git server did not answer
 	FailedReads pgtype.Int4
+	// class=operational; note=until when the steps of a canceled Flight that run always may run, none for one that was not canceled
+	CleanUpEndsAt *time.Time
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

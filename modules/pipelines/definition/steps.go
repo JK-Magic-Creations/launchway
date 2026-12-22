@@ -19,6 +19,10 @@ type stepRead struct {
 	path string
 	// needs are the needs as written, with where each is.
 	needs []listItem
+	// hasNeeds says the step wrote needs, if only to say that it waits for nothing. group is the place of the step in a list, from 1, where
+	// the steps of a parallel block share one; 0 in a mapping.
+	hasNeeds bool
+	group    int
 }
 
 func stepPath(name string) string { return join("steps", name) }
@@ -221,8 +225,9 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		}
 	case "needs":
 		r.needs, _ = p.stringList(val, kp)
+		r.hasNeeds = true
 	case "when":
-		r.step.When = p.parseWhen(val, kp)
+		r.step.When, r.step.After = p.parseWhen(val, kp)
 	case "timeout":
 		f.timeout, f.hasTimeout = p.duration(val, kp)
 	case "env":
@@ -354,22 +359,32 @@ func (p *parser) description(r *stepRead, n *yaml.Node, at string) {
 	}
 }
 
-func (p *parser) parseWhen(n *yaml.Node, at string) *Condition {
+// parseWhen reads when: the word failed or always, or a mapping with that word under after, a condition under if, or both.
+func (p *parser) parseWhen(n *yaml.Node, at string) (cond *Condition, after string) {
 	if n.Kind == yaml.ScalarNode && !isNull(n) {
-		p.fail(n, at, CodeType, "when is a mapping, but this is text", `write the expression under if: when: { if: "flight.branch == 'main'" }`)
-		return nil
+		if n.Value != AfterFailed && n.Value != AfterAlways {
+			p.fail(n, at, CodeValue, fmt.Sprintf("when is failed, always or a mapping, not %q", n.Value), `write an expression under if: when: { if: "flight.branch == 'main'" }`)
+			return nil, ""
+		}
+		return nil, n.Value
 	}
 	if isNull(n) || n.Kind == yaml.MappingNode && len(n.Content) == 0 {
-		p.fail(n, at, CodeRequired, "when has no condition", "write when: { if: \"<expression>\" }, or remove when for a step that always runs")
-		return nil
+		p.fail(n, at, CodeRequired, "when has no condition", "write when: { if: \"<expression>\" }, or remove when for a step that runs after every success")
+		return nil, ""
 	}
-	var cond *Condition
 	p.object(n, at, p.g.when, func(name string, _, v *yaml.Node) {
 		if name == "if" {
 			cond = p.parseIf(v, at+".if")
+			return
 		}
+		text, ok := p.text(v, at+".after")
+		if ok && text != AfterFailed && text != AfterAlways {
+			p.fail(v, at+".after", CodeValue, fmt.Sprintf("%q is not a value of after", text), "write failed or always, or leave after out")
+			return
+		}
+		after = text
 	})
-	return cond
+	return cond, after
 }
 
 // parseIf checks the expression of a condition through the kernel's expression package.

@@ -143,6 +143,7 @@ func (w *listWalk) step(item *yaml.Node, ip string, implicit []string) *stepRead
 			r.needs = append(r.needs, listItem{value: name, node: nameNode, path: join(r.path, "needs")})
 		}
 	}
+	r.group = w.groups + 1
 	w.reads = append(w.reads, r)
 	return r
 }

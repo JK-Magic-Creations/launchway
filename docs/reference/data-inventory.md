@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-139 tables and 1393 columns.
+137 tables and 1380 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 18 |
+| secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1342 |
+| operational | 1330 |
 | public | 6 |
 
 ## Tables
@@ -52,7 +52,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
 | `git.ref_rules` | operational | the rules of the refs of a repository and of the Organization, by pattern of full ref names |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
-| `git.repository_storage` | operational | repositories not yet made on disk by the platform Git server, removed once made |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `inventory.field_definitions` | operational | the custom fields an Organization defines for the records of a level |
 | `inventory.field_values` | operational | the values of custom fields on Products and Projects, in the canonical text of their type |
@@ -116,7 +115,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organization_limits` | operational | a number for each named limit of an Organization |
 | `kernel.organization_profiles` | customer-content | what an Organization says about itself, sealed under its own key |
 | `kernel.organizations` | operational | the Organizations of the installation: the address, the state and the cell of each |
-| `kernel.peer_keys` | secret | the wrapped keys by which the servers of one cell know one another |
 | `kernel.people` | personal | the people who sign in to the Organizations of the installation |
 | `kernel.person_ceremonies` | secret | the passkey ceremonies of people under way, each a challenge used once |
 | `kernel.person_codes` | secret | the one-time codes the host issues to recover a person who lost every passkey |
@@ -428,11 +426,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repositories` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `updated_at` | operational | clear | - | - | - |
 | `git.repositories` | `purging_at` | operational | clear | - | - | when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last |
-| `git.repository_storage` | `org_id` | operational | clear | - | - | - |
-| `git.repository_storage` | `id` | operational | clear | - | - | the id of the repository |
-| `git.repository_storage` | `state` | operational | clear | - | - | preparing or failed |
-| `git.repository_storage` | `reason` | operational | clear | - | - | why the making failed, in one of a few fixed sentences |
-| `git.repository_storage` | `changed_at` | operational | clear | - | - | when the making was last asked for, or failed |
 | `git.servers` | `org_id` | operational | clear | - | - | - |
 | `git.servers` | `id` | operational | clear | - | - | - |
 | `git.servers` | `name` | operational | clear | - | - | a name an administrator gives, letters, digits, dot, dash and underscore |
@@ -1047,13 +1040,6 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organizations` | `created_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `updated_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `erasers` | operational | clear | - | - | the names of the participants of a deletion, written with its start |
-| `kernel.peer_keys` | `id` | operational | clear | - | - | - |
-| `kernel.peer_keys` | `version` | operational | clear | - | - | - |
-| `kernel.peer_keys` | `state` | operational | clear | - | - | - |
-| `kernel.peer_keys` | `kek_ref` | operational | clear | - | - | the name of a key-encryption key at the key service, which holds the key itself |
-| `kernel.peer_keys` | `key_wrapped` | secret | wrapped | - | - | - |
-| `kernel.peer_keys` | `created_at` | operational | clear | - | - | - |
-| `kernel.peer_keys` | `retired_at` | operational | clear | - | - | - |
 | `kernel.people` | `id` | operational | clear | - | - | a pseudonymous reference to a person: a random id the identity part gives the person, never a name or an address, and never shown to an Organization: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.people` | `state` | operational | clear | - | - | - |
 | `kernel.people` | `handle_sealed` | personal | sealed | the user handle a passkey carries for its person, to match a sign-in to the person | `row-lifetime` | - |
@@ -1435,9 +1421,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `replaced_by` | operational | clear | - | - | the id of the Flight of a newer push for which this one was canceled, none for any other |
 | `pipelines.flights` | `replaced_by_number` | operational | clear | - | - | the number of the Flight for which this one was canceled |
 | `pipelines.flights` | `allowed_failures` | operational | clear | - | - | how many steps failed in a Flight that went on without them, counted when it ended |
-| `pipelines.flights` | `asked_at` | operational | clear | - | - | when what the Flight runs was first asked for: the push, or for a repeat the first of its family, empty for a Flight started by hand |
-| `pipelines.flights` | `repeated_in_person_at` | operational | clear | - | - | when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none |
 | `pipelines.flights` | `failed_reads` | operational | clear | - | - | how many times a Station could not read the definition of the Flight because the Git server did not answer |
+| `pipelines.flights` | `clean_up_ends_at` | operational | clear | - | - | until when the steps of a canceled Flight that run always may run, none for one that was not canceled |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |

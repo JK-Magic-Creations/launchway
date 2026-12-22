@@ -1,0 +1,14 @@
+defaults: {image: 'registry.example/tool:1'}
+steps:
+  - name: first
+    when: failed
+    run: make first
+  - name: second
+    when: never
+    run: make second
+  - name: third
+    when: { after: sometimes }
+    run: make third
+  - name: fourth
+    when: { after: [failed] }
+    run: make fourth

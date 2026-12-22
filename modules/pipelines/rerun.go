@@ -461,7 +461,7 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err = f.makeSteps(ctx, u, fl, p, r.taken, r.pins); err != nil {
 		return Flight{}, err
 	}
-	if err = f.advance(ctx, u, fl, pr.PoolID, r.def, ""); err != nil {
+	if err = f.advance(ctx, u, fl, pr.PoolID, r.def); err != nil {
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)

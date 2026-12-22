@@ -1350,7 +1350,7 @@ paths:
     post:
       operationId: pipelinesCancelFlight
       summary: Cancel a Flight
-      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended."
+      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts, but for those that run always (when: always): they clean up once the rest has stopped, for at most fifteen minutes from the cancel, or from the end of the lease of a Station that does not answer. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2942,13 +2942,17 @@ components:
           description: The image the step runs in, as written. Absent for the clone step.
         condition:
           type: string
-          description: The condition under which the step runs. Absent when it always runs.
+          description: The condition under which the step runs. Absent when it has none.
+        after:
+          type: string
+          enum: [failed, always]
+          description: "failed for a step that runs when a step before it failed, always for one that runs however those ended, also when the Flight was canceled. Absent for a step that runs when all of them succeeded."
         timeout_seconds:
           type: integer
           description: How long the step may run. Absent for the clone step.
         needs:
           type: array
-          description: The steps that must succeed first, in the order the file wrote them.
+          description: The steps that must succeed first, in the order the file wrote them; for a step with after, the ones that must have ended.
           items:
             type: string
         stage:
@@ -3395,7 +3399,7 @@ components:
           enum: [pending, queued, claimed, running, succeeded, failed, skipped, canceled]
         stopping:
           type: boolean
-          description: True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise.
+          description: True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise, also for the clean-up of a canceled Flight, which a cancel leaves to run.
         needs:
           type: array
           description: The names of the steps this one waits for.
@@ -3409,7 +3413,7 @@ components:
           description: The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen.
         cause:
           type: string
-          description: A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout).
+          description: A code that says why the attempt failed, station_silent for one that was canceled and whose Station did not say that it stopped, or nothing_failed for one that was skipped because it runs only after a failure. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout).
         explanation:
           type: string
           description: What a person should know beyond the codes, in words, such as that nobody knows how far a step got whose Station was lost and how to have it repeated. Absent when there is nothing to add.

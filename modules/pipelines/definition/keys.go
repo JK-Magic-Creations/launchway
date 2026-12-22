@@ -306,8 +306,10 @@ func supportedStepKeys() []keySpec {
 				item := map[string]any{"type": "string", "pattern": stepNamePattern}
 				return map[string]any{"oneOf": []any{item, map[string]any{"type": "array", "items": item, "uniqueItems": true}}}
 			}, example: "[]"},
-		{name: "when", doc: "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }.",
-			shape: ref("when"), example: "{ if: \"flight.branch == 'main'\" }"},
+		{name: "when", doc: "When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: \"flight.branch == 'main'\" }.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"oneOf": []any{map[string]any{"enum": []any{AfterFailed, AfterAlways}}, ref("when")(l)}}
+			}, example: "{ if: \"flight.branch == 'main'\" }"},
 		kindKey("step"),
 		{name: "timeout", doc: "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
 			shape: durationShape(), example: "10m"},
@@ -354,6 +356,8 @@ func whenObject() object {
 	return object{id: "when", title: "when", keys: withLater([]keySpec{
 		{name: "if", doc: "A CEL expression over flight.* that must be true for the step to run.",
 			shape: func(Limits) map[string]any { return map[string]any{"type": "string", "minLength": 1} }, example: "\"flight.branch == 'main'\""},
+		{name: "after", doc: "failed: the step runs when a step before it failed. always: it runs however those ended, also when the Flight was canceled. Without it, it runs when all of them succeeded.",
+			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{AfterFailed, AfterAlways}} }, example: "always"},
 	},
 		later("testing the branch with a list is not supported yet; write when: { if: \"flight.branch == 'main'\" }", "branch"),
 		later("testing the tag with a list is not supported yet; write when: { if: \"flight.tag != ''\" }", "tag"),
@@ -361,7 +365,7 @@ func whenObject() object {
 		later("inputs are not supported yet", "input"),
 		later("outputs are not supported yet", "output"),
 		later("inputs and outputs are not supported yet", "equals"),
-		later("testing how the needed steps ended is not supported yet", "upstream"),
+		later("how the steps before it ended is written when: failed, when: always, or after in a mapping", "upstream"),
 		later("testing the changed files is not supported yet", "changed"),
 	)}
 }

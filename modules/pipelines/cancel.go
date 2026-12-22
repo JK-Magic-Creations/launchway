@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
@@ -24,7 +25,12 @@ import (
 // A Flight is canceled in two steps. In the unit that asks for it, everything that no Station works on ends at once, and the Station of each
 // step that runs is told to stop it. The Flight stays open, and shows as stopping, until each of those Stations has said that its step
 // stopped, so what a step did until then is in its log and nobody reads "canceled" while something still runs. A Station that answers
-// and does not end its step is given silentAfter; one that does not answer keeps the step until its lease ends, unless a person forces the end. A person, a deadline and a newer push cancel by this one way.
+// and does not end its step is given silentAfter; one that does not answer keeps the step until its lease ends, unless a person forces the end.
+// A person, a deadline and a newer push cancel by this one way.
+//
+// The steps that run always (when: always) are the clean-up of the Flight: a cancel leaves them to run once everything before them has stopped,
+// and does not stop one that runs. They have cleanUpWithin for it, counted from the cancel, or from the end
+// of the lease of a Station that does not answer; what is left of them is then stopped like the rest.
 
 // JobDeadline is the job that cancels a Flight that has not ended when its deadline comes. It is queued with the Flight, for that time.
 // JobSilent is the job that ends the steps of a canceled Flight whose Stations did not say that they stopped. JobSilentBefore is its name in the
@@ -34,6 +40,8 @@ const (
 	JobDeadline     = "pipelines.flight_deadline"
 	JobSilent       = "pipelines.flight_stop_unheard"
 	JobSilentBefore = "pipelines.flight_stop_silent"
+	// JobCleanUp is the job that stops what is left of the clean-up of a canceled Flight when its time is over.
+	JobCleanUp = "pipelines.flight_clean_up_end"
 )
 
 // KindCancelRequested is the entry of a cancel that was asked for, once for a Flight; the actor of the entry is who asked.
@@ -54,6 +62,10 @@ const (
 // renewals (stations.Limits.RenewEvery) and gives the step ten seconds to end by itself; the rest is for the sending.
 const silentAfter = 2 * time.Minute
 
+// cleanUpWithin is how long the steps that run always may run after a cancel, or after the lease of a Station that does not answer; the Flight's row
+// says until when (clean_up_ends_at).
+const cleanUpWithin = 15 * time.Minute
+
 // reasonBound is the longest reason of a cancel, in characters.
 const reasonBound = 200
 
@@ -73,13 +85,15 @@ type Cancel struct {
 	Reason string
 	// ReplacedBy is the Flight of a newer push that took its place, for the cause CauseReplaced; nil for any other.
 	ReplacedBy *FlightRef
+	// CleanUpEndsAt is until when the steps that run always may still run.
+	CleanUpEndsAt *time.Time
 }
 
 func cancelOf(r pipelinesdb.PipelinesFlight) *Cancel {
 	if !r.IsCancelRequested {
 		return nil
 	}
-	out := &Cancel{At: r.CancelRequestedAt, ByKind: entry.ActorKind(deref(r.CancelRequestedByKind)), By: deref2(r.CancelRequestedBy), Cause: deref(r.CancelCause), Reason: deref(r.CancelReason)}
+	out := &Cancel{At: r.CancelRequestedAt, CleanUpEndsAt: r.CleanUpEndsAt, ByKind: entry.ActorKind(deref(r.CancelRequestedByKind)), By: deref2(r.CancelRequestedBy), Cause: deref(r.CancelCause), Reason: deref(r.CancelReason)}
 	if r.ReplacedBy != nil {
 		out.ReplacedBy = &FlightRef{ID: *r.ReplacedBy, Number: r.ReplacedByNumber.Int64}
 	}
@@ -179,6 +193,52 @@ func (f *Flights) Deadline(ctx context.Context, u *work.Unit, raw []byte) error 
 	return f.stop(ctx, u, fl, Cancel{Cause: CauseDeadline})
 }
 
+// CleanUp is the job of a canceled Flight whose clean-up has had its time: the steps of it that have not ended are stopped.
+func (f *Flights) CleanUp(ctx context.Context, u *work.Unit, raw []byte) error {
+	fl, open, err := openFlight(ctx, u, raw)
+	if err != nil || !open || !fl.IsCancelRequested {
+		return err
+	}
+	if fl.CleanUpEndsAt != nil && u.Now().Before(*fl.CleanUpEndsAt) {
+		return f.watch(ctx, u, JobCleanUp, fl.ID, *fl.CleanUpEndsAt)
+	}
+	stopping, _, err := f.stopSteps(ctx, u, fl)
+	if err != nil {
+		return err
+	}
+	return f.afterStop(ctx, u, fl, stopping)
+}
+
+// cleansUp says whether a step of a canceled Flight is its clean-up and still has time.
+func cleansUp(fl pipelinesdb.PipelinesFlight, step definition.Step, now time.Time) bool {
+	return step.After == definition.AfterAlways && fl.CleanUpEndsAt != nil && now.Before(*fl.CleanUpEndsAt)
+}
+
+// cleanUpOf is the names of the steps that clean up a canceled Flight and still have time at now.
+func cleanUpOf(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, now time.Time) (map[string]bool, error) {
+	names := map[string]bool{}
+	if fl.DefinitionID == nil {
+		return names, nil
+	}
+	def, err := definitionOf(ctx, u, *fl.DefinitionID)
+	if err != nil {
+		return nil, err
+	}
+	for _, s := range def.Steps {
+		names[s.Name] = cleansUp(fl, s, now)
+	}
+	return names, nil
+}
+
+// afterStop goes on with a canceled Flight once its Stations were told to stop their steps: it waits for them, or, when none was told, goes on
+// with the clean-up and ends the Flight when there is none.
+func (f *Flights) afterStop(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, stopping int) error {
+	if stopping > 0 {
+		return f.watch(ctx, u, JobSilent, fl.ID, u.Now().Add(silentAfter))
+	}
+	return f.settle(ctx, u, fl)
+}
+
 // Silent is the job of a canceled Flight some of whose steps ran: those that have not stopped by now are ended without their Station.
 func (f *Flights) Silent(ctx context.Context, u *work.Unit, raw []byte) error {
 	fl, open, err := openFlight(ctx, u, raw)
@@ -229,7 +289,7 @@ func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	if by.Kind == entry.ActorStation {
 		by = entry.Actor{Kind: entry.ActorSystem} // the Station only brought what the module decided on, as the entry of this unit says
 	}
-	params := pipelinesdb.RequestCancelParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now(), ByKind: string(by.Kind), By: by.Ref, Cause: why.Cause}
+	params := pipelinesdb.RequestCancelParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now(), CleanUpEndsAt: u.Now().Add(cleanUpWithin), ByKind: string(by.Kind), By: by.Ref, Cause: why.Cause}
 	if why.Reason != "" {
 		params.Reason = &why.Reason
 	}
@@ -245,7 +305,7 @@ func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 			return err
 		}
 	}
-	stopping, err := f.stopSteps(ctx, u, fl)
+	stopping, cleaning, err := f.stopSteps(ctx, u, fl)
 	if err != nil {
 		return err
 	}
@@ -254,35 +314,54 @@ func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	}}); err != nil {
 		return err
 	}
-	if stopping > 0 {
-		return f.watch(ctx, u, JobSilent, fl.ID, u.Now().Add(silentAfter))
+	if cleaning {
+		if err = f.watch(ctx, u, JobCleanUp, fl.ID, *fl.CleanUpEndsAt); err != nil {
+			return err
+		}
 	}
-	return settle(ctx, u, fl)
+	return f.afterStop(ctx, u, fl, stopping)
 }
 
-// stopSteps tells the Station of each step that runs to stop it, ends the other steps that have not ended, and says how many were told.
-func (f *Flights) stopSteps(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (stopping int, err error) {
-	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+// stopSteps tells the Station of each step that runs to stop it, ends the other steps that have not ended, and says how many were told. The
+// clean-up is left alone while it has time, and cleaning says there is some.
+func (f *Flights) stopSteps(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (stopping int, cleaning bool, err error) {
+	rows, keep, err := openSteps(ctx, u, fl, u.Now())
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	for _, r := range rows {
-		if flight.StepStatus(r.Status).Final() {
-			continue
-		}
 		told, err := f.tellToStop(ctx, u, r)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		if told {
 			stopping++
 			continue
 		}
 		if err = f.cancelStep(ctx, u, fl, r, "", time.Time{}); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
-	return stopping, nil
+	return stopping, keep > 0, nil
+}
+
+// openSteps is the attempts of a canceled Flight that have not ended, without those of the clean-up that still has time at now, which kept counts.
+func openSteps(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, now time.Time) (open []pipelinesdb.PipelinesStepAttempt, kept int, err error) {
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return nil, 0, err
+	}
+	cleanUp, err := cleanUpOf(ctx, u, fl, now)
+	for _, r := range rows {
+		switch {
+		case flight.StepStatus(r.Status).Final():
+		case cleanUp[r.Step]:
+			kept++
+		default:
+			open = append(open, r)
+		}
+	}
+	return open, kept, err
 }
 
 // tellToStop asks the Station that runs an attempt to stop it; false when none does.
@@ -302,10 +381,11 @@ func (f *Flights) tellToStop(ctx context.Context, u *work.Unit, r pipelinesdb.Pi
 
 // endSilent ends the steps of a canceled Flight that their Stations did not end in time. A Station that answers and does not end its step is
 // refused from now on, which has it end the step by force. One that does not answer cannot be told, and runs the step until its lease ends: the
-// step is left as it is until then, so that nothing which waits for the Flight runs beside it. left is when the first of those leases ends, zero
-// when none is left.
+// step is left as it is until then, so that nothing which waits for the Flight runs beside it. The clean-up is left alone until its Stations
+// too have had the time to stop it, and goes on when it was waiting for what ended here. left is when the first of those leases ends, zero when
+// none is left.
 func (f *Flights) endSilent(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (left time.Time, err error) {
-	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	rows, cleaning, err := openSteps(ctx, u, fl, u.Now().Add(-silentAfter))
 	if err != nil {
 		return left, err
 	}
@@ -313,14 +393,15 @@ func (f *Flights) endSilent(ctx context.Context, u *work.Unit, fl pipelinesdb.Pi
 	if err != nil {
 		return left, err
 	}
+	var last time.Time
 	for _, r := range rows {
 		k := kept[r.ID]
-		switch {
-		case flight.StepStatus(r.Status).Final():
-			continue
-		case k.Silent && k.Until.After(u.Now()):
+		if k.Silent && k.Until.After(u.Now()) {
 			if left.IsZero() || k.Until.Before(left) {
 				left = k.Until
+			}
+			if k.Until.After(last) {
+				last = k.Until
 			}
 			continue
 		}
@@ -328,7 +409,28 @@ func (f *Flights) endSilent(ctx context.Context, u *work.Unit, fl pipelinesdb.Pi
 			return left, err
 		}
 	}
-	return left, settle(ctx, u, fl)
+	if cleaning > 0 && !last.IsZero() {
+		if fl, err = holdCleanUp(ctx, u, fl, last.Add(cleanUpWithin)); err != nil {
+			return left, err
+		}
+	}
+	return left, f.settle(ctx, u, fl)
+}
+
+// KindCleanUpHeld is the entry of a canceled Flight whose clean-up waits for a Station that does not answer.
+const KindCleanUpHeld entry.Kind = "pipelines.clean_up_held"
+
+// holdCleanUp gives the clean-up of a canceled Flight until a later time: it cannot begin while a Station may still run what is before it, so its
+// time counts from the end of that. A Flight that has the time already is left as it is.
+func holdCleanUp(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, until time.Time) (pipelinesdb.PipelinesFlight, error) {
+	if fl.CleanUpEndsAt == nil || !fl.CleanUpEndsAt.Before(until) {
+		return fl, nil
+	}
+	moved, err := pipelinesdb.New(u.Tx()).MoveCleanUp(ctx, pipelinesdb.MoveCleanUpParams{OrgID: u.Organization(), ID: fl.ID, Until: until})
+	if err != nil {
+		return fl, err
+	}
+	return moved, u.Record(ctx, entry.Entry{Kind: KindCleanUpHeld, Target: flightTarget(fl.ID), Facts: map[string]any{"flight": fl.ID, "until": until.UTC().Format(time.RFC3339)}})
 }
 
 // KindStopForced is the entry of a canceled Flight that a person ended although a Station that did not answer may still run a step of it.
@@ -376,23 +478,26 @@ func (f *Flights) Force(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight
 	if err = u.Record(ctx, entry.Entry{Kind: KindStopForced, Target: flightTarget(fl.ID), Facts: map[string]any{"flight": fl.ID, "steps": ended, "may_run_until": until.UTC().Format(time.RFC3339)}}); err != nil {
 		return Flight{}, err
 	}
-	if err = settle(ctx, u, fl); err != nil {
+	if err = f.settle(ctx, u, fl); err != nil {
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)
 }
 
-// settle ends a canceled Flight if every step of it has ended.
-func settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
-	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+// settle goes on with a canceled Flight: with the clean-up when what is before it has ended, and to its end once every step of it has.
+func (f *Flights) settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
+	if fl.DefinitionID == nil {
+		return finishWhenDone(ctx, u, fl, nil)
+	}
+	def, err := definitionOf(ctx, u, *fl.DefinitionID)
 	if err != nil {
 		return err
 	}
-	steps := make([]flight.StepResult, len(rows))
-	for i, r := range rows {
-		steps[i] = resultOf(r)
+	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	if err != nil {
+		return fmt.Errorf("the pipeline of a Flight: %w", err)
 	}
-	return finishWhenDone(ctx, u, fl, steps)
+	return f.advance(ctx, u, fl, pr.PoolID, def)
 }
 
 // cancelStep ends an attempt that has not ended as canceled, and lets go of what a Station wrote for it. why is the cause the attempt keeps

@@ -126,11 +126,11 @@ The refs a secret may be used on (`secret_refs`) are matched otherwise: there `*
 
 A plain step is an image plus commands. Every other key is optional. `steps` is a list or a mapping.
 
-A **list** runs top to bottom: each step waits for the step above it. `- parallel:` with a list of at least two steps starts them together, and the step after the block waits for all of them. A step in a list carries its name in `name`. `needs` means wait only for these steps, and may name any step above; a step below or in the same block is refused. A **mapping** of step name to step keeps the steps in the order written, and steps without `needs` start together. Both forms give the same normalized definition, one graph. A step that failed or was skipped leaves the steps that wait for it skipped, in either form.
+A **list** runs top to bottom: each step waits for the step above it. `- parallel:` with a list of at least two steps starts them together, and the step after the block waits for all of them. A step in a list carries its name in `name`. `needs` means wait only for these steps, and may name any step above; a step below or in the same block is refused. A **mapping** of step name to step keeps the steps in the order written, and steps without `needs` start together. Both forms give the same normalized definition, one graph. A step that failed or was skipped leaves the steps that wait for it skipped, in either form, but for those that say `when: failed` or `when: always`.
 
 The name is how `needs` refers to a step, and it is the first segment of the key path in every problem (`steps.build.image`). A name is lower-case letters, digits, hyphens and underscores, at most 63 characters; `gate` is reserved for the step the server adds.
 
-The parser reads `image`, `run`, `description`, `needs`, `when` (with `if` only), `timeout`, `env`, `secrets`, `artifacts` (with `name` and `paths`) and `kind: step`. A step takes no other key yet: the rest of the table below is the design.
+The parser reads `image`, `run`, `description`, `needs`, `when` (`failed`, `always`, `after` and `if`), `timeout`, `env`, `secrets`, `artifacts` (with `name` and `paths`) and `kind: step`. A step takes no other key yet: the rest of the table below is the design.
 
 An image reference names its registry and carries a tag or a digest: `registry.example/team/tool:1.2` or `registry.example/team/tool@sha256:...`. A short name such as `alpine:3.22` is refused, because it silently means a public registry, and a name with neither tag nor digest is refused, because it silently means the tag `latest`. A tag is pinned to a digest when the step starts (STN-7); a digest is already pinned. Whether the registry is one the Organization connected is checked by the planner, which has the connections; the model carries the registry host for it.
 
@@ -170,7 +170,7 @@ A **service container** runs beside the steps for the Flight: `image`, `command`
 | `when.event` | Events the step runs for; a draft Flight must be named to run a guarded step. |
 | `when.input` with `when.equals` | Run only for these input values. |
 | `when.output` with `when.equals` | Run only if an output of a needed step has these values; an output never written never matches. |
-| `when.upstream` | `succeeded`, `failed` or `always`: how needed steps must have ended. |
+| `when: failed`, `when: always`, or `when.after` with one of these words | How everything before the step must have ended: something failed, or whatever happened. Without it, all of it succeeded. |
 | `when.changed` | Path globs; the step runs if a changed file matches. Changes are compared with the newest commit at which this step, as defined, last succeeded, never only the previous push. An unknown change runs the step. |
 | `when.if` | A CEL condition over the trigger, inputs and outputs, for what the fields above cannot say. |
 

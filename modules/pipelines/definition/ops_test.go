@@ -181,6 +181,7 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 		"step station":   {withTop("", "    station: { pool: p }\n"), heldSchema},
 		"retry":          {withTop("", "    retry: 1\n"), 2},
 		"on_failure":     {withTop("", "    on_failure: continue\n"), 2},
+		"when failed":    {withTop("", "  after:\n    image: "+okImage+"\n    run: x\n    when: failed\n"), 3},
 		"defaults retry": {withTop("defaults: { retry: 1 }\n", ""), 2},
 		"both kinds":     {withTop("", "    retry: 1\n    resources: { cpu: 1 }\n"), heldSchema},
 	} {

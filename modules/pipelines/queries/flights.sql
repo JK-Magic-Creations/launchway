@@ -341,7 +341,7 @@ RETURNING *;
 -- name: SkipStepAttempt :one
 -- A pending attempt that will not run, and why: its condition was false, or a step it needs did not succeed. No row when the attempt is
 -- not pending.
-UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = @skip_kind, finished_at = now()
+UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = @skip_kind, cause = sqlc.narg('cause'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status = 'pending'
 RETURNING *;
 
@@ -359,9 +359,13 @@ RETURNING *;
 UPDATE pipelines.flights f
 SET is_cancel_requested = true, cancel_requested_at = @now::timestamptz, cancel_requested_by_kind = @by_kind::text, cancel_requested_by = @by::uuid,
     cancel_cause = @cause::text, cancel_reason = sqlc.narg('reason'), replaced_by = sqlc.narg('replaced_by'), replaced_by_number = (SELECT n.number FROM pipelines.flights n WHERE n.org_id = @org_id AND n.id = sqlc.narg('replaced_by')),
-    wait_reason = NULL, version = f.version + 1
+    clean_up_ends_at = @clean_up_ends_at::timestamptz, wait_reason = NULL, version = f.version + 1
 WHERE f.org_id = @org_id AND f.id = @id AND f.status IN ('queued', 'running') AND NOT f.is_cancel_requested
 RETURNING *;
+
+-- name: MoveCleanUp :one
+-- Until when the clean-up of a canceled Flight may run, moved.
+UPDATE pipelines.flights SET clean_up_ends_at = @until::timestamptz WHERE org_id = @org_id AND id = @id AND is_cancel_requested RETURNING *;
 
 -- name: CancelStepAttempt :execrows
 -- An attempt that has not ended, ended canceled, with a cause when the cancel had to end it without its Station. No row changes when it had

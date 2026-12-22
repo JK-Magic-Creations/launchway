@@ -371,6 +371,31 @@ describe("reading the pipeline file", () => {
     expect(read.ok && read.definition.blocks[1]?.steps[0]?.when).toBe("only on a condition");
   });
 
+  it("says when a step runs after a failure, and draws it below what it waits for", () => {
+    const read = readRunway(
+      [
+        "steps:",
+        "  - { name: build, image: registry.example/tool:1, run: x }",
+        "  - parallel:",
+        "      - { name: tell, when: failed, run: x }",
+        "      - { name: publish, run: x }",
+        "  - name: clean",
+        "    when:",
+        "      after: always",
+        "      if: flight.branch == 'main'",
+        "    run: x",
+        "",
+      ].join("\n"),
+    );
+    expect(read.ok && read.graph.steps.map((s) => s.needs)).toEqual([[], ["build"], ["build"], ["tell", "publish"]]);
+    const drawn = read.ok ? read.definition.blocks.flatMap((b) => b.steps.map((s) => s.when)) : [];
+    expect(drawn).toEqual([null, "only after a failure", null, "always, also after a failure; only on a condition"]);
+    const other = readRunway("steps:\n  a: { run: x, when: never }\n");
+    expect(other.ok ? "" : other.message).toMatch(/when the step a runs/);
+    const alone = readRunway("steps:\n  a: { run: x, when: failed }\n");
+    expect(alone.ok ? "" : alone.message).toMatch(/no step comes before a/);
+  });
+
   it("refuses a step written twice and a needs that is not a name", () => {
     const twice = readRunway("steps:\n  a: { run: x }\n  a: { run: y }\n");
     expect(twice.ok ? "" : twice.message).toMatch(/written twice/);

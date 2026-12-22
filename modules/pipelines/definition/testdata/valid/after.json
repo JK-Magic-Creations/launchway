@@ -1,0 +1,144 @@
+{
+  "schema": 2,
+  "name": "default",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "build",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make build",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "lint",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make lint",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make test",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "tell",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "./tell \"$LAUNCHWAY_FAILED_STEPS\"",
+      "needs": [
+        "lint",
+        "test"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "after": "failed"
+    },
+    {
+      "name": "publish",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make publish",
+      "needs": [
+        "tell"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "clean",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make clean",
+      "needs": [
+        "publish"
+      ],
+      "when": {
+        "if": "flight.branch == 'main'",
+        "language": 1
+      },
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "after": "always"
+    },
+    {
+      "name": "only-build",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "make explain",
+      "needs": [
+        "build"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "after": "failed"
+    }
+  ]
+}

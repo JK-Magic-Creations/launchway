@@ -97,7 +97,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `image` | image reference | `defaults.image`; required if that is not set | The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image. |
 | `run` | text | required | The commands, run with sh -e. Nothing is ever placed into this text. |
 | `needs` | step name or list of step names | none | The step or steps that must finish first. |
-| `when` | mapping | always | The condition under which the step runs, written when: { if: "flight.branch == 'main'" }. |
+| `when` | `failed`, `always` or mapping | after every success | When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: "flight.branch == 'main'" }. |
 | `timeout` | duration | `defaults.timeout`, then 1 hour | The longest one attempt may run: a duration such as 10m, from 1s to 24h. |
 | `env` | mapping of name to text | none | Variables of the step. Names starting LAUNCHWAY_ are reserved. |
 | `secrets` | mapping of name to secret reference | none | Variable name to a reference (store, key, field) resolved on the Station. Never a value. |
@@ -150,7 +150,28 @@ Two kinds of step are ended by their Station about 70 seconds after it last reac
 
 | Key | Value | Default | Meaning |
 |---|---|---|---|
-| `if` | CEL expression | required | A CEL expression over flight.* that must be true for the step to run. |
+| `if` | CEL expression | none | A CEL expression over flight.* that must be true for the step to run. |
+| `after` | `failed` or `always` | after every success | failed: the step runs when a step before it failed. always: it runs however those ended, also when the Flight was canceled. Without it, it runs when all of them succeeded. |
+
+A mapping holds at least one of the two. `when: failed` is short for `when: { after: failed }`, and `when: always` for `when: { after: always }`.
+
+```yaml
+steps:
+  - name: test
+    run: make test
+  - name: tell
+    when: failed
+    run: ./tell-the-team "$LAUNCHWAY_FAILED_STEPS failed"
+  - name: clean
+    when: always
+    run: make clean
+```
+
+- **What it waits for.** Such a step without `needs` waits for every step above it in a list, and in a mapping for every step that is not such a step itself. With `needs` it waits for those and everything before them. It starts once all of them have ended, so a clean-up never runs beside what it cleans up after.
+- **What counts as a failure.** Any step before it that ended `failed`, however far before, also with `on_failure: continue`, and only after its last attempt.
+- **What comes after it.** A step below it that waits for success runs only when everything above succeeded: a clean-up that succeeds opens nothing behind a failure. A `when: failed` step that had nothing to do is skipped and stops nothing.
+- **What it can read.** `LAUNCHWAY_FLIGHT_STATE` is `succeeded`, `failed` or `canceled` as things stand when the step starts, and `LAUNCHWAY_FAILED_STEPS` the names of the steps that failed, at most 20, with commas between.
+- **After a cancel.** `always` still runs, for at most 15 minutes after the cancel, or after the time in which a Station that does not answer may still run a step before it; `failed` does not.
 
 ### A secret reference (`secrets.<NAME>`)
 
@@ -199,7 +220,7 @@ steps:
 
 `steps` is a list that runs top to bottom: each step waits for the step above it. Write `- parallel:` with a list of at least two steps to run them together; the step after the block waits for all of them. A step in a list carries its name in `name`. `needs` stays available and means wait only for these steps: it may name any step above, and a step below or in the same block is refused. A block cannot hold another block. Step names are unique across the whole file, blocks included.
 
-The order is the same graph `needs` writes, with the same rule: a step runs when every step it waits for succeeded. A step that failed, or that was skipped because its condition was false, leaves the steps that wait for it skipped, so in a list everything below it is skipped unless it says `needs` for something else.
+The order is the same graph `needs` writes, with the same rule: a step runs when every step it waits for succeeded. A step that failed, or that was skipped because its condition was false, leaves the steps that wait for it skipped, so in a list everything below it is skipped unless it says `needs` for something else, or [`when: failed` or `when: always`](#when).
 
 The older form, a mapping of step names to steps, is still read: steps without `needs` start together. Both forms give the same normalized definition.
 
@@ -369,7 +390,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 |---|---|---|---|
 | `description` | text | none | One line saying what the step is for. |
 | `needs` | text or list | none | The step or steps that must finish first. |
-| `when` | mapping (when) | none | The condition under which the step runs, written when: { if: "flight.branch == 'main'" }. |
+| `when` | `failed`, `always` or mapping (when) | none | When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: "flight.branch == 'main'" }. |
 | `timeout` | text | none | The longest one attempt may run: a duration such as 10m, from 1s to 24h. |
 | `kind` | `approval` | `step` | What the step is: step (the default, runs commands), approval, image, deploy, verify or rollback. |
 | `message` | text | required | The question to decide: one line of at most 500 characters. |
@@ -401,7 +422,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 |---|---|---|---|
 | `description` | text | none | One line saying what the step is for. |
 | `needs` | text or list | none | The step or steps that must finish first. |
-| `when` | mapping (when) | none | The condition under which the step runs, written when: { if: "flight.branch == 'main'" }. |
+| `when` | `failed`, `always` or mapping (when) | none | When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: "flight.branch == 'main'" }. |
 | `timeout` | text | none | The longest one attempt may run: a duration such as 10m, from 1s to 24h. |
 | `retry` | whole number or mapping (retry) | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
 | `on_failure` | `stop`, `continue` | none | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
@@ -462,7 +483,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 |---|---|---|---|
 | `description` | text | none | One line saying what the step is for. |
 | `needs` | text or list | none | The step or steps that must finish first. |
-| `when` | mapping (when) | none | The condition under which the step runs, written when: { if: "flight.branch == 'main'" }. |
+| `when` | `failed`, `always` or mapping (when) | none | When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: "flight.branch == 'main'" }. |
 | `timeout` | text | none | The longest one attempt may run: a duration such as 10m, from 1s to 24h. |
 | `kind` | `deploy` | `step` | What the step is: step (the default, runs commands), approval, image, deploy, verify or rollback. |
 | `environment` | text or mapping | required | The environment: a name, or { input: name }. |
@@ -538,7 +559,7 @@ A step is a script step unless `kind` says otherwise. The kinds are `approval`, 
 |---|---|---|---|
 | `description` | text | none | One line saying what the step is for. |
 | `needs` | text or list | none | The step or steps that must finish first. |
-| `when` | mapping (when) | none | The condition under which the step runs, written when: { if: "flight.branch == 'main'" }. |
+| `when` | `failed`, `always` or mapping (when) | none | When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: "flight.branch == 'main'" }. |
 | `timeout` | text | none | The longest one attempt may run: a duration such as 10m, from 1s to 24h. |
 | `kind` | `verify` | `step` | What the step is: step (the default, runs commands), approval, image, deploy, verify or rollback. |
 | `deployment` | text | none | The deploy step whose deployment to watch. One of deployment, or environment with service. |
@@ -666,7 +687,7 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | `when` | `input` | Inputs are not supported yet |
 | `when` | `output` | Outputs are not supported yet |
 | `when` | `equals` | Inputs and outputs are not supported yet |
-| `when` | `upstream` | Testing how the needed steps ended is not supported yet |
+| `when` | `upstream` | How the steps before it ended is written when: failed, when: always, or after in a mapping |
 | `when` | `changed` | Testing the changed files is not supported yet |
 | artifact | `when` | Choosing when files are kept (on success, on failure or always) is not supported yet |
 | artifact | `retain` | Choosing how long files are kept is not supported yet |
@@ -815,7 +836,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 
 | Field | Meaning |
 |---|---|
-| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 2. A definition needs 2 when a step has `retry`, `on_failure` or `if_disconnected`, and 1 without. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 3; the parser gives no such definition. |
+| `schema` | The lowest version of the format that can read the definition. `Decode` refuses a higher one than `SchemaVersion`, which is 3. A definition needs 3 when a step has `after`, otherwise 2 when a step has `retry`, `on_failure` or `if_disconnected`, and 1 without. A key that a released version does not run raises the number, so that a server of that version refuses the definition and does not run it without the key. One that holds a setting [written ahead](#checked-ahead-and-refused) would need 4; the parser gives no such definition. |
 | `name` | The pipeline name. |
 | `on` | An object, always present. `push` and `pull_request` are members only when the file writes them. A `push` has `all_branches` (true when the file lists no branch and no tag: every branch, and no tag), `branches`, `tags`, `paths` and `paths_ignore`, each list present and empty when not written. A `pull_request` has `into`, `paths` and `paths_ignore`. |
 | `checkout` | `enabled`, `depth`, `sparse`, `submodules` (`off`, `on` or `recursive`), `large_files`. |
@@ -823,7 +844,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `workspace` | Present only when the file writes it: `exclude`, sorted. |
 | `services` | Present only when the file defines services: by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
 | `station` | Present only when the file writes it: `pool` and `labels`. |
-| `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only), `if_disconnected` (`stop` only) and `station`. |
+| `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only), `after` (`failed` or `always`), `if_disconnected` (`stop` only) and `station`. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |
 | `steps[].needs` | Step names, sorted. |
 | `steps[].env` | `defaults.env` with the step's own variables over it. |

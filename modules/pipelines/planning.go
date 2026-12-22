@@ -57,6 +57,8 @@ const (
 	CauseStepFailed = "step_failed"
 	// CauseConditionError: the condition of a step could not be decided.
 	CauseConditionError = "condition_error"
+	// CauseNothingFailed: a step that runs only after a failure was skipped, because nothing before it failed.
+	CauseNothingFailed = "nothing_failed"
 )
 
 // The result a Station reports for a definition: CodeRead when it read the file, else why it could not.
@@ -408,7 +410,7 @@ func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	if waits {
 		return nil // Replace starts it when the older Flights have ended
 	}
-	return f.advance(ctx, u, fl, pr.PoolID, def, "")
+	return f.advance(ctx, u, fl, pr.PoolID, def)
 }
 
 // makeSteps makes the first attempt of each step of a planned Flight and records the plan. Of a Flight that repeats another, taken names
@@ -539,12 +541,12 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 	if att.ItemID == nil || in.Item != uuid.Nil && *att.ItemID != in.Item {
 		return nil // an item the attempt does not stand on: it is not this attempt's loss (a payload with no item is taken as the attempt's own)
 	}
-	if fl.IsCancelRequested && !flight.StepStatus(att.Status).Final() {
+	if fl.IsCancelRequested && !flight.StepStatus(att.Status).Final() && !cleansUp(fl, s.step(), u.Now()) {
 		// Its Station was told to stop it and is gone: the step ends as canceled, not as failed.
 		if err = f.cancelStep(ctx, u, fl, att, CauseStationSilent, in.Until); err != nil {
 			return err
 		}
-		return settle(ctx, u, fl)
+		return f.advance(ctx, u, fl, s.pipe.PoolID, s.def)
 	}
 	cause := CauseStationLost
 	if in.Code == CauseStationRevoked {

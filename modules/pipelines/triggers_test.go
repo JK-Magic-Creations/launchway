@@ -105,6 +105,8 @@ type recordedJobs struct {
 	retries []queuedJob
 	// reads are the jobs that have a definition read again.
 	reads []queuedJob
+	// cleanUps are the jobs that end the time of the clean-up of a canceled Flight.
+	cleanUps []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
 }
@@ -138,6 +140,9 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	}
 	if kind == pipelines.JobRetry {
 		list = &r.retries
+	}
+	if kind == pipelines.JobCleanUp {
+		list = &r.cleanUps
 	}
 	*list = append(*list, queuedJob{kind, raw, len(opts)})
 	return jobs.JobID{}, err
