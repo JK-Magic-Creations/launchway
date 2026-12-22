@@ -9,7 +9,7 @@ import (
 )
 
 // checker reads a definition and says what is wrong with it, or what a Flight of it would run (Check).
-type checker func(ctx context.Context, definition, path, pipeline string) (Checked, error)
+type checker func(ctx context.Context, text, path, pipeline string) (Checked, error)
 
 // CheckBody is the body of pipelinesValidateDefinition: the text of a definition file, where it would live in its repository, and the
 // name of the pipeline it would be the definition of.

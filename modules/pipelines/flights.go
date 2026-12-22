@@ -581,10 +581,7 @@ func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, a
 		}
 		out = append(out, step)
 	}
-	if err == nil {
-		err = f.placeAttempts(ctx, u, of, rows, out)
-	}
-	return out, err
+	return out, f.placeAttempts(ctx, u, of, rows, out)
 }
 
 // keptBy says how the Stations of the attempts that run keep them, by the attempt.

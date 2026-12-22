@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { addStep, moveBefore, moveBy, moveTogether, outlineOf, removeStep, renameStep, setField, setStation } from "./outline.ts";
+import {
+  addStep,
+  moveBefore,
+  moveBy,
+  moveTogether,
+  outlineOf,
+  removeStep,
+  renameStep,
+  setField,
+  setStation,
+} from "./outline.ts";
 import { lineDiff, review } from "./review.ts";
 
 const file = `# the build

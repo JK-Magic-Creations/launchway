@@ -1,6 +1,6 @@
 import { useCallback } from "react";
-import { memberCall } from "../access/operatorCall.ts";
 import { memberSession } from "../access/memberSession.ts";
+import { memberCall } from "../access/operatorCall.ts";
 import { useRead } from "../app/useRead.ts";
 import { SelectField } from "../kit/SelectField.tsx";
 import type { Station } from "./outline.ts";
@@ -61,9 +61,7 @@ function Choose({
                 onChange={() =>
                   onChange({
                     pool: station.pool,
-                    labels: station.labels.includes(l)
-                      ? station.labels.filter((x) => x !== l)
-                      : [...station.labels, l],
+                    labels: station.labels.includes(l) ? station.labels.filter((x) => x !== l) : [...station.labels, l],
                   })
                 }
               />{" "}

@@ -187,12 +187,8 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if flight.Status(s.flight.Status).Final() || !s.readable(item) {
 		return StepWork{}, ErrNotHeld
 	}
-	allowed, err := f.mayStillRun(ctx, u, s)
-	if err != nil {
-		return StepWork{}, err
-	}
-	if !allowed {
-		return StepWork{Refused: true}, f.refuseStep(ctx, u, s, item, fence)
+	if refused, perr := f.refusedByPool(ctx, u, s, item, fence); perr != nil || refused {
+		return StepWork{Refused: refused}, perr
 	}
 	hold, err := f.holdOf(ctx, u, s)
 	if err != nil {
@@ -219,6 +215,15 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return StepWork{}, err
 	}
 	return f.stepWorkFor(ctx, u, s, item, fence)
+}
+
+// refusedByPool ends an attempt whose pool takes the work no more, and says whether it did.
+func (f *Flights) refusedByPool(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, fence int64) (bool, error) {
+	allowed, err := f.mayStillRun(ctx, u, s)
+	if err != nil || allowed {
+		return false, err
+	}
+	return true, f.refuseStep(ctx, u, s, item, fence)
 }
 
 // mayStillRun says whether the pool the attempt was queued for still takes this pipeline's work, as the Station reads it: what a pool

@@ -1,12 +1,12 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Schemas } from "../api/contract.gen.ts";
 import { memberSession } from "../access/memberSession.ts";
+import type { Schemas } from "../api/contract.gen.ts";
 import { ApiError } from "../api/http.ts";
 import { fakeServer } from "../api/testing.server.ts";
-import { asMember } from "../pages/testing.member.ts";
 import { Params } from "../app/router.ts";
 import { navigate } from "../kit/Link.tsx";
+import { asMember } from "../pages/testing.member.ts";
 import { Editor, type EditorProps } from "./Editor.tsx";
 import { RunPage } from "./RunPage.tsx";
 import { sampleCheck } from "./sample.ts";
@@ -566,7 +566,12 @@ describe("where a step runs", () => {
       [`GET ${org}/station-pools?limit=100`]: { status: 200, body: { items: [{ id: "p1", name: "cloud" }] } },
       [`GET ${org}/station-pools/p1/stations?limit=100`]: {
         status: 200,
-        body: { items: [{ id: "s1", labels: ["gpu"] }, { id: "s2", labels: ["old"], revoked_at: "2026-01-01T00:00:00Z" }] },
+        body: {
+          items: [
+            { id: "s1", labels: ["gpu"] },
+            { id: "s2", labels: ["old"], revoked_at: "2026-01-01T00:00:00Z" },
+          ],
+        },
       },
     });
     await memberSession.read();

@@ -346,3 +346,47 @@ describe("what a pool serves", () => {
     expect(screen.queryByRole("button", { name: "Change what it serves" })).toBeNull();
   });
 });
+
+describe("what a pool serves, in its other states", () => {
+  const listed = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80";
+  const withEvents = {
+    ...withPool([]),
+    [`GET ${org}/station-pools?limit=50`]: {
+      status: 200,
+      body: { items: [{ ...pool, serves: [listed], serves_events: ["push"] }] },
+    },
+  };
+
+  it("names the starts, takes a tick away, and says why a save was refused", async () => {
+    const sent = await open({
+      ...withEvents,
+      [`GET ${org}/pipelines?limit=100`]: {
+        status: 200,
+        body: { items: [{ id: listed, name: "payments" }], next_cursor: "more" },
+      },
+      [`PUT ${org}/station-pools/${poolId}/serves`]: problem(422, "unprocessable"),
+    });
+    expect(await screen.findByText(/Only work started by: push/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change what it serves" }));
+    expect(await screen.findByText(/Only the first 100 pipelines/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("payments"));
+    fireEvent.click(screen.getByLabelText("A push"));
+    fireEvent.click(screen.getByRole("button", { name: "Save what the pool serves" }));
+    await waitFor(() => expect(sent.some((s) => s.route.startsWith("PUT"))).toBe(true));
+    expect(sent.find((s) => s.route.startsWith("PUT"))?.body).toEqual({ serves: [], serves_events: [] });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
+  it("says there is no pipeline, keeps a listed id that can be unticked, and shows a list that cannot be read", async () => {
+    await open({ ...withEvents, [`GET ${org}/pipelines?limit=100`]: { status: 200, body: { items: [] } } });
+    fireEvent.click(await screen.findByRole("button", { name: "Change what it serves" }));
+    expect(await screen.findByText("There is no pipeline yet.")).toBeTruthy();
+    const box = screen.getByRole("checkbox", { name: new RegExp(listed) }) as HTMLInputElement;
+    fireEvent.click(box);
+    expect(box.checked).toBe(false);
+    cleanup();
+    await open({ ...withEvents, [`GET ${org}/pipelines?limit=100`]: problem(403, "forbidden") });
+    fireEvent.click(await screen.findByRole("button", { name: "Change what it serves" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+});

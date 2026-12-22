@@ -36,8 +36,13 @@ function Choices({
   const read = useRead(
     useCallback(
       async (signal: AbortSignal) =>
-        (await memberCall("pipelinesListPipelines", { path: { organization: slug }, query: { limit: mostListed } }, signal))
-          .data,
+        (
+          await memberCall(
+            "pipelinesListPipelines",
+            { path: { organization: slug }, query: { limit: mostListed } },
+            signal,
+          )
+        ).data,
       [slug],
     ),
   );
