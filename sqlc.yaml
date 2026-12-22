@@ -468,6 +468,25 @@ sql:
           - { db_type: uuid, go_type: github.com/google/uuid.UUID }
           - { db_type: timestamptz, go_type: time.Time }
 
+  # The registry module: the image repositories of an Organization and what each holds.
+  - engine: postgresql
+    schema: [sqlc/schemas.sql, modules/registry/migrations]
+    queries: modules/registry/queries
+    gen:
+      go:
+        package: registrydb
+        out: modules/registry/registrydb
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        overrides:
+          - { db_type: uuid, go_type: github.com/google/uuid.UUID }
+          - { db_type: uuid, nullable: true, go_type: { import: github.com/google/uuid, type: UUID, pointer: true } }
+          - { db_type: timestamptz, go_type: time.Time }
+          - { db_type: timestamptz, nullable: true, go_type: { import: time, type: Time, pointer: true } }
+          - { db_type: pg_catalog.int8, nullable: true, go_type: { type: int64, pointer: true } }
+          - { db_type: date, go_type: time.Time }
+          - { column: "*.*.*_sealed", go_type: "github.com/jk-magic-creations/launchway-kernel/kernel/module.Sealed" }
+
   # The Projects part: the folders of an Organization, their old paths and settings, and the register of modules' resources.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]

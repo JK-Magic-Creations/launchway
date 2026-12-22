@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-128 tables and 1251 columns.
+135 tables and 1307 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
-| customer-content | 10 |
-| operational | 1203 |
+| customer-content | 14 |
+| operational | 1255 |
 | public | 6 |
 
 ## Tables
@@ -153,6 +153,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
+| `registry.contents` | operational | the objects of blob storage the registry holds, and the uploads under way |
+| `registry.links` | customer-content | the blobs of each repository, by digest |
+| `registry.manifest_needs` | operational | what each manifest names |
+| `registry.manifests` | customer-content | the manifests of each repository |
+| `registry.pull_counts` | operational | how many times the manifests of a repository were pulled each day |
+| `registry.repositories` | operational | the image repositories of an Organization |
+| `registry.tags` | operational | the tags of each repository |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
 | `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column |
 | `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
@@ -1370,6 +1377,62 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `log_bytes` | operational | clear | - | - | how many bytes the log of the attempt holds, set when its result is accepted |
 | `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
+| `registry.contents` | `org_id` | operational | clear | - | - | - |
+| `registry.contents` | `id` | operational | clear | - | - | what holds the object in blob storage |
+| `registry.contents` | `repository_id` | operational | clear | - | - | the repository the bytes were sent to |
+| `registry.contents` | `kind` | operational | clear | - | - | - |
+| `registry.contents` | `object_id` | operational | clear | - | - | - |
+| `registry.contents` | `lease_token` | operational | clear | - | - | the number of the writer of the upload, a fencing counter |
+| `registry.contents` | `size` | operational | clear | - | - | empty while the upload is under way |
+| `registry.contents` | `started_by_kind` | operational | clear | - | - | - |
+| `registry.contents` | `started_by` | operational | clear | - | - | - |
+| `registry.contents` | `created_at` | operational | clear | - | - | - |
+| `registry.contents` | `touched_at` | operational | clear | - | - | - |
+| `registry.links` | `org_id` | operational | clear | - | - | - |
+| `registry.links` | `id` | operational | clear | - | - | - |
+| `registry.links` | `repository_id` | operational | clear | - | - | - |
+| `registry.links` | `content_id` | operational | clear | - | - | - |
+| `registry.links` | `digest_sealed` | customer-content | sealed | - | - | the digest of the blob, which tells what the Organization stores |
+| `registry.links` | `digest_bidx` | customer-content | blind of `digest_sealed` | - | - | - |
+| `registry.links` | `touched_at` | operational | clear | - | - | - |
+| `registry.links` | `collected_at` | operational | clear | - | - | when the collection stopped showing it, removed after the grace unless a manifest takes it back |
+| `registry.manifest_needs` | `org_id` | operational | clear | - | - | - |
+| `registry.manifest_needs` | `id` | operational | clear | - | - | - |
+| `registry.manifest_needs` | `manifest_id` | operational | clear | - | - | - |
+| `registry.manifest_needs` | `link_id` | operational | clear | - | - | - |
+| `registry.manifest_needs` | `child_id` | operational | clear | - | - | - |
+| `registry.manifests` | `org_id` | operational | clear | - | - | - |
+| `registry.manifests` | `id` | operational | clear | - | - | - |
+| `registry.manifests` | `repository_id` | operational | clear | - | - | - |
+| `registry.manifests` | `content_id` | operational | clear | - | - | - |
+| `registry.manifests` | `digest_sealed` | customer-content | sealed | - | - | the digest of the manifest |
+| `registry.manifests` | `digest_bidx` | customer-content | blind of `digest_sealed` | - | - | - |
+| `registry.manifests` | `media_type` | operational | clear | - | - | one of the media types of a manifest the registry takes |
+| `registry.manifests` | `size` | operational | clear | - | - | - |
+| `registry.manifests` | `total_size` | operational | clear | - | - | the sizes of what it names, added up |
+| `registry.manifests` | `pushed_by_kind` | operational | clear | - | - | - |
+| `registry.manifests` | `pushed_by` | operational | clear | - | - | - |
+| `registry.manifests` | `pushed_at` | operational | clear | - | - | - |
+| `registry.pull_counts` | `org_id` | operational | clear | - | - | - |
+| `registry.pull_counts` | `id` | operational | clear | - | - | - |
+| `registry.pull_counts` | `repository_id` | operational | clear | - | - | - |
+| `registry.pull_counts` | `counted_on` | operational | clear | - | - | - |
+| `registry.pull_counts` | `pulls` | operational | clear | - | - | - |
+| `registry.repositories` | `org_id` | operational | clear | - | - | - |
+| `registry.repositories` | `id` | operational | clear | - | - | - |
+| `registry.repositories` | `name` | operational | clear | - | - | an address: the path after the Organization, as a client writes it |
+| `registry.repositories` | `created_by_kind` | operational | clear | - | - | - |
+| `registry.repositories` | `created_by` | operational | clear | - | - | - |
+| `registry.repositories` | `created_at` | operational | clear | - | - | - |
+| `registry.tags` | `org_id` | operational | clear | - | - | - |
+| `registry.tags` | `id` | operational | clear | - | - | - |
+| `registry.tags` | `repository_id` | operational | clear | - | - | - |
+| `registry.tags` | `name` | operational | clear | - | - | a name a person gives, as a ref name is |
+| `registry.tags` | `name_key` | operational | clear | - | - | the name as bytes |
+| `registry.tags` | `manifest_id` | operational | clear | - | - | - |
+| `registry.tags` | `moved_by_kind` | operational | clear | - | - | - |
+| `registry.tags` | `moved_by` | operational | clear | - | - | - |
+| `registry.tags` | `moved_at` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

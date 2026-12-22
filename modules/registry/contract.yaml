@@ -1,0 +1,17 @@
+tags:
+  - name: registry
+    description: The container registry. Image repositories, their manifests and tags, served by the registry protocol at /v2/.
+x-launchway-permissions:
+  registry.read:
+    description: "Lets a member pull the Organization's images and list their tags."
+    held: organization
+    roles: [viewer, reporter, developer, maintainer, owner]
+  registry.push:
+    description: "Lets a member push images and tags, and make a repository by pushing to it."
+    held: organization
+    roles: [developer, maintainer, owner]
+  registry.delete:
+    description: "Lets a member delete the Organization's manifests and tags."
+    held: organization
+    roles: [maintainer, owner]
+paths: {}
