@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -79,6 +80,29 @@ const (
 // recordTransport writes one entry for each ref Git acknowledged, in raw name order. Encode before splitting: a Git ref
 // need not be UTF-8, and even a valid UTF-8 name could be split inside a character.
 func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string]api.RefUpdate) error {
+	by := pusher{kind: string(u.Actor().Kind), id: u.Actor().Ref, push: pushOf(repository, u.Call().Request)}
+	if via, ok := api.TransportViaFrom(ctx); ok {
+		by.facts = map[string]any{"way": via.Way, "key": via.Credential}
+	}
+	return h.recordPush(ctx, u, repository, updates, by)
+}
+
+// pusher is who made a push, which is the actor of the unit that records it unless a job does that for them, the id of the push, and what
+// more its entries say.
+type pusher struct {
+	kind  string
+	id    uuid.UUID
+	push  uuid.UUID
+	facts map[string]any
+}
+
+// pushOf is the id of the push a request made to a repository.
+func pushOf(repository uuid.UUID, request string) uuid.UUID {
+	return uuid.NewSHA1(repository, []byte(request))
+}
+
+// recordPush records a push however it came in: through a transport, or as a commit made through the API.
+func (h *Hosting) recordPush(ctx context.Context, u *work.Unit, repository uuid.UUID, updates map[string]api.RefUpdate, by pusher) error {
 	names := make([]string, 0, len(updates))
 	for name, ids := range updates {
 		if len(name) == 0 || len(name) > transportRefNameBytes {
@@ -95,17 +119,15 @@ func (h *Hosting) recordTransport(ctx context.Context, u *work.Unit, repository 
 	for _, name := range names {
 		ids := updates[name]
 		facts := map[string]any{"old": ids.Old, "new": ids.New, "ref_encoding": transportRefEncoding}
-		if via, ok := api.TransportViaFrom(ctx); ok {
-			facts["way"], facts["key"] = via.Way, via.Credential
-		}
+		maps.Copy(facts, by.facts)
 		putRefName(facts, name)
-		if err := h.recordBypasses(ctx, u, repository, name, ids); err != nil {
+		if err := h.recordBypasses(ctx, u, repository, name, ids, by); err != nil {
 			return err
 		}
 		if err := u.Record(ctx, entry.Entry{Kind: KindPushRefUpdated, Target: target(repository), Facts: facts}); err != nil {
 			return err
 		}
-		if err := h.sendRefUpdated(ctx, u, repository, name, ids); err != nil {
+		if err := h.sendRefUpdated(ctx, u, repository, name, ids, by); err != nil {
 			return err
 		}
 	}
@@ -165,25 +187,23 @@ type RefUpdatedSignal struct {
 // deleted and made again at the same commit, a branch that goes from A to B to A to B) is another. A ref whose name is not text (Git allows
 // any bytes) is not signaled: its entry holds its name, and no filter a person writes names it. A list of paths that would not fit
 // the signal is sent as unknown.
-func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository uuid.UUID, name string, ids api.RefUpdate) error {
+func (h *Hosting) sendRefUpdated(ctx context.Context, u *work.Unit, repository uuid.UUID, name string, ids api.RefUpdate, by pusher) error {
 	if h.signals == nil || !utf8.ValidString(name) {
 		return nil
 	}
-	by := u.Actor()
-	push := uuid.NewSHA1(repository, []byte(u.Call().Request))
 	order, err := gitdb.New(u.Tx()).NextPushOrder(ctx, gitdb.NextPushOrderParams{OrgID: u.Organization(), ID: uuid.New()})
 	if err != nil {
 		return err
 	}
 	body := RefUpdatedSignal{Repository: repository, Ref: name, Old: ids.Old, New: ids.New, Changed: []string{}, ChangedKnown: ids.ChangedKnown,
-		Order: order, Push: push, PusherKind: string(by.Kind), Pusher: by.Ref, Holds: append([]string{}, ids.Held...), HoldsUnknown: ids.HeldUnknown}
+		Order: order, Push: by.push, PusherKind: by.kind, Pusher: by.id, Holds: append([]string{}, ids.Held...), HoldsUnknown: ids.HeldUnknown}
 	if ids.ChangedKnown {
 		body.Changed = ids.Changed
 		if raw, err := json.Marshal(body); err != nil || len(raw) > module.MaxSignalPayload-1024 {
 			body.Changed, body.ChangedKnown = []string{}, false
 		}
 	}
-	id := uuid.NewSHA1(push, []byte(name))
+	id := uuid.NewSHA1(by.push, []byte(name))
 	return h.signals.Send(ctx, u, SignalRefUpdated, id, body)
 }
 

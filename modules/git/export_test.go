@@ -13,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
@@ -244,6 +245,18 @@ func (h *Hosting) RetipPull(ctx context.Context, org uuid.UUID, payload []byte) 
 func (h *Hosting) SettleBranch(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
 	return h.settleBranchFor(ctx, org, payload)
 }
+
+// SettleCommit is the job that records a commit of files whose request did not, for the Organization given: it returns the short unit that
+// takes the intent.
+func (h *Hosting) SettleCommit(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.settleCommitFor(ctx, org, payload)
+}
+
+// SignatureOf is how a principal is named in a commit.
+func (h *Hosting) SignatureOf(a entry.Actor) (gitview.Person, *gitview.Person) { return h.signature(a) }
+
+// SetMayRunForTest sets the answer to "does the pusher hold pipelines.run".
+func (h *Hosting) SetMayRunForTest(f func(context.Context, *work.Unit) (bool, error)) { h.mayRun = f }
 
 // Sealer is what the module seals and opens the descriptions of pull requests with.
 type Sealer = sealerOf

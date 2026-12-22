@@ -188,6 +188,9 @@ type Hosting struct {
 	// maintainer says whether the actor of a unit holds the permission of a maintainer of repositories (git.admin); nil means nobody does,
 	// so a question that cannot be asked is answered no.
 	maintainer func(ctx context.Context, u *work.Unit) (bool, error)
+	// mayRun says whether the actor of a unit holds the permission a push asks after for the pipelines it starts (permissionRunPipelines); nil
+	// means it cannot be asked, which the record of a commit says.
+	mayRun func(ctx context.Context, u *work.Unit) (bool, error)
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

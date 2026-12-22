@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-125 tables and 1217 columns.
+126 tables and 1231 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 13 |
 | personal | 14 |
 | customer-content | 9 |
-| operational | 1175 |
+| operational | 1189 |
 | public | 6 |
 
 ## Tables
@@ -43,6 +43,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.profiles` | operational | the configuration profiles of an Organization, each a name for a series of immutable versions |
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
+| `git.commit_intents` | operational | the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes |
 | `git.pull_counters` | operational | the next pull request number of each repository |
 | `git.pull_requests` | secret | the pull requests of a repository: a proposed change from one branch to another, and where it stands |
 | `git.pull_revisions` | operational | the head and base of a pull request at each push, kept when a branch is force pushed |
@@ -293,6 +294,20 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | `repository_id` | operational | clear | - | - | - |
 | `git.aliases` | `name_key` | operational | clear | - | - | an old name of the repository in lower case, as bytes |
 | `git.aliases` | `created_at` | operational | clear | - | - | - |
+| `git.commit_intents` | `org_id` | operational | clear | - | - | - |
+| `git.commit_intents` | `id` | operational | clear | - | - | the id of the push the commit is recorded as |
+| `git.commit_intents` | `repository_id` | operational | clear | - | - | - |
+| `git.commit_intents` | `branch` | operational | clear | - | - | the branch the commit goes to, without refs/heads/ |
+| `git.commit_intents` | `old_commit` | operational | clear | - | - | where the branch was, zeros for a new branch |
+| `git.commit_intents` | `new_commit` | operational | clear | - | - | - |
+| `git.commit_intents` | `way` | operational | clear | - | - | how the request came in: session, token or mcp |
+| `git.commit_intents` | `actor_kind` | operational | clear | - | - | - |
+| `git.commit_intents` | `actor` | operational | clear | - | - | the id of the principal that made the commit, never a name |
+| `git.commit_intents` | `held` | operational | clear | - | - | the permissions a push asks after that the principal held when the commit was decided |
+| `git.commit_intents` | `is_held_unknown` | operational | clear | - | - | those permissions could not be read |
+| `git.commit_intents` | `bypassed` | operational | clear | - | - | the rules of the refs the principal bypassed, by id, kind, pattern and the reason they may |
+| `git.commit_intents` | `is_pull_asked` | operational | clear | - | - | a pull request was asked for with the commit |
+| `git.commit_intents` | `created_at` | operational | clear | - | - | - |
 | `git.pull_counters` | `org_id` | operational | clear | - | - | - |
 | `git.pull_counters` | `id` | operational | clear | - | - | - |
 | `git.pull_counters` | `repository_id` | operational | clear | - | - | - |

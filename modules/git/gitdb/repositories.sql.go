@@ -103,6 +103,24 @@ func (q *Queries) BeginPurge(ctx context.Context, arg BeginPurgeParams) (GitRepo
 	return i, err
 }
 
+const commitIntentOf = `-- name: CommitIntentOf :one
+SELECT id FROM git.commit_intents WHERE org_id = $1 AND repository_id = $2 AND new_commit = $3 ORDER BY id LIMIT 1
+`
+
+type CommitIntentOfParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	NewCommit    string
+}
+
+// The id of a commit of a repository that is not recorded yet; no row when it was recorded.
+func (q *Queries) CommitIntentOf(ctx context.Context, arg CommitIntentOfParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, commitIntentOf, arg.OrgID, arg.RepositoryID, arg.NewCommit)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createRepository = `-- name: CreateRepository :one
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
 SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()
@@ -191,6 +209,19 @@ func (q *Queries) EraseAliases(ctx context.Context, arg EraseAliasesParams) (int
 	return result.RowsAffected(), nil
 }
 
+const eraseCommitIntents = `-- name: EraseCommitIntents :execrows
+DELETE FROM git.commit_intents WHERE org_id = $1::uuid
+`
+
+// The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
+func (q *Queries) EraseCommitIntents(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseCommitIntents, orgID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const erasePushCounters = `-- name: ErasePushCounters :execrows
 DELETE FROM git.push_counters WHERE org_id = $1::uuid
 `
@@ -223,6 +254,81 @@ func (q *Queries) EraseRepositories(ctx context.Context, arg EraseRepositoriesPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getCommitIntent = `-- name: GetCommitIntent :one
+SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, held, is_held_unknown, bypassed, is_pull_asked, created_at FROM git.commit_intents WHERE org_id = $1 AND id = $2
+`
+
+type GetCommitIntentParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A commit that is not recorded yet, read and not locked; no row when it was recorded.
+func (q *Queries) GetCommitIntent(ctx context.Context, arg GetCommitIntentParams) (GitCommitIntent, error) {
+	row := q.db.QueryRow(ctx, getCommitIntent, arg.OrgID, arg.ID)
+	var i GitCommitIntent
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.Branch,
+		&i.OldCommit,
+		&i.NewCommit,
+		&i.Way,
+		&i.ActorKind,
+		&i.Actor,
+		&i.Held,
+		&i.IsHeldUnknown,
+		&i.Bypassed,
+		&i.IsPullAsked,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
+const insertCommitIntent = `-- name: InsertCommitIntent :exec
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, held, is_held_unknown, bypassed, is_pull_asked, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13, $14)
+`
+
+type InsertCommitIntentParams struct {
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	RepositoryID  uuid.UUID
+	Branch        string
+	OldCommit     string
+	NewCommit     string
+	Way           string
+	ActorKind     string
+	Actor         uuid.UUID
+	Held          []string
+	IsHeldUnknown bool
+	Bypassed      []byte
+	IsPullAsked   bool
+	CreatedAt     time.Time
+}
+
+// A commit that was decided, before Git is asked for it.
+func (q *Queries) InsertCommitIntent(ctx context.Context, arg InsertCommitIntentParams) error {
+	_, err := q.db.Exec(ctx, insertCommitIntent,
+		arg.OrgID,
+		arg.ID,
+		arg.RepositoryID,
+		arg.Branch,
+		arg.OldCommit,
+		arg.NewCommit,
+		arg.Way,
+		arg.ActorKind,
+		arg.Actor,
+		arg.Held,
+		arg.IsHeldUnknown,
+		arg.Bypassed,
+		arg.IsPullAsked,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const listLive = `-- name: ListLive :many
@@ -823,6 +929,38 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 		return nil, err
 	}
 	return items, nil
+}
+
+const takeCommitIntent = `-- name: TakeCommitIntent :one
+DELETE FROM git.commit_intents WHERE org_id = $1 AND id = $2 RETURNING org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, held, is_held_unknown, bypassed, is_pull_asked, created_at
+`
+
+type TakeCommitIntentParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A commit that is not recorded yet, taken by the unit that records it: of two that try, one gets the row and the other none.
+func (q *Queries) TakeCommitIntent(ctx context.Context, arg TakeCommitIntentParams) (GitCommitIntent, error) {
+	row := q.db.QueryRow(ctx, takeCommitIntent, arg.OrgID, arg.ID)
+	var i GitCommitIntent
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.Branch,
+		&i.OldCommit,
+		&i.NewCommit,
+		&i.Way,
+		&i.ActorKind,
+		&i.Actor,
+		&i.Held,
+		&i.IsHeldUnknown,
+		&i.Bypassed,
+		&i.IsPullAsked,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const trashRepository = `-- name: TrashRepository :one

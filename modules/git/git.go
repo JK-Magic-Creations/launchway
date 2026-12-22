@@ -81,14 +81,18 @@ func kinds() []entry.Spec {
 		{Kind: KindServerRegistered, Explain: "A Git server was registered to hold repositories of the Organization.", Fields: []entry.Field{
 			name, {Name: "run_by", Type: entry.FieldString}, {Name: "state", Type: entry.FieldString}, {Name: "default", Type: entry.FieldBool},
 		}},
-		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update; ref_1 through ref_6 hold the unpadded base64url ref name in order. A push over SSH names the way (way) and the SHA256 fingerprint of the key that signed in (key).", Fields: []entry.Field{
+		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update: ref_1 to ref_6 hold the unpadded base64url ref name; way is SSH's, with its key, or how a commit of files was asked for. A commit a job recorded names who made it (by) and a pull request not opened.", Fields: []entry.Field{
 			{Name: "ref_encoding", Type: entry.FieldString, Max: len(transportRefEncoding)},
 			{Name: "ref_1", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_2", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "ref_3", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_4", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "ref_5", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_6", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "old", Type: entry.FieldString, Max: 64}, {Name: "new", Type: entry.FieldString, Max: 64},
 			{Name: "way", Type: entry.FieldString, Max: 16}, {Name: "key", Type: entry.FieldString, Max: 64},
+			{Name: "by_kind", Type: entry.FieldString, Max: 32}, {Name: "by", Type: entry.FieldUUID}, {Name: "pull_not_opened", Type: entry.FieldBool},
 		}},
+		{Kind: KindCommitUnsettled, Explain: "A commit of files was given to Git, its request ended before it was recorded, and for a day Git could not be asked whether the branch holds it: the commit, the branch and who made it.",
+			Fields: append(refNameFields(), entry.Field{Name: "old", Type: entry.FieldString, Max: 64}, entry.Field{Name: "new", Type: entry.FieldString, Max: 64},
+				entry.Field{Name: "by_kind", Type: entry.FieldString, Max: 32}, entry.Field{Name: "by", Type: entry.FieldUUID})},
 		{Kind: KindImported, Explain: "A repository was imported onto the disk and proved: every ref on disk equals the ref given, and Git's full check of the repository passed.",
 			Fields: []entry.Field{{Name: "refs", Type: entry.FieldInt}, {Name: "compared", Type: entry.FieldInt},
 				{Name: "pack_bytes", Type: entry.FieldInt}, {Name: "resumed", Type: entry.FieldBool}}},
@@ -157,12 +161,15 @@ func (m Module) Manifest() module.Manifest {
 				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
 			{Kind: KindPullBranch, Long: true,
 				Explain: "Reads where a branch is after a push to it was followed, with no transaction open, and brings every live pull request that names it there in one statement: pushes can be numbered in another order than Git made them in. One job for a branch and a push, whatever the number of pull requests."},
+			{Kind: KindCommitSettle, Long: true,
+				Explain: "Records a commit of files made through the API whose request ended before it did: it asks Git, with no transaction open, whether the branch holds the commit, and records the push for the one who made it. It does nothing for a commit that is recorded, which is nearly every one."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
 			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
 		},
 		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
 			Explain: "A push of one repository to a mirror: the Station reads the repository from this server with a credential for that repository and that item, resolves the mirror's credential in its own stores, pushes, and reports a result code."}},
+		Bookkeeping: []work.Bookkeeping{{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"}},
 		Participant: m.participant(),
 	}
 }
@@ -181,7 +188,20 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime}),
 		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
+		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime}),
 	)
+}
+
+// askThrough gives the Hosting the questions it asks of what the actor of a unit holds, unless a test gave them.
+func (h *Hosting) askThrough(kit *module.Kit) {
+	if h.maintainer == nil {
+		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
+	}
+	if h.mayRun == nil {
+		h.mayRun = func(ctx context.Context, u *work.Unit) (bool, error) {
+			return kit.Authorize(ctx, u, permissionRunPipelines)
+		}
+	}
 }
 
 // start is Start; recordsOnly lets a repository of the platform's Git server be made with no disk, which only the tests of the
@@ -202,9 +222,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
 	}
 	h.takeFromKit(kit)
-	if h.maintainer == nil {
-		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
-	}
+	h.askThrough(kit)
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
 	}
@@ -237,6 +255,8 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitCompare", h.compare),
 		api.HandleOrg(r, "gitGetBlame", h.blame),
 		h.bindPulls(r),
+		api.HandleOrg(r, "gitCommitFiles", h.commitFiles),
+		api.AlsoAsks(r, "gitCommitFiles", "gitOpenPullRequest"),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),
@@ -352,6 +372,9 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		servers, serr := q.EraseServers(ctx, gitdb.EraseServersParams{OrgID: e.Organization(), Batch: p.batch})
 		if serr != nil {
 			return serr
+		}
+		if _, ierr := q.EraseCommitIntents(ctx, e.Organization()); ierr != nil {
+			return ierr
 		}
 		_, cerr := q.ErasePushCounters(ctx, e.Organization())
 		done = aliases < int64(p.batch) && servers < int64(p.batch)

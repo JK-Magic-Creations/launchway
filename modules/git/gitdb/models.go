@@ -26,6 +26,38 @@ type GitAlias struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes
+type GitCommitIntent struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the push the commit is recorded as
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational; note=the branch the commit goes to, without refs/heads/
+	Branch string
+	// class=operational; note=where the branch was, zeros for a new branch
+	OldCommit string
+	// class=operational
+	NewCommit string
+	// class=operational; note=how the request came in: session, token or mcp
+	Way string
+	// class=operational
+	ActorKind string
+	// class=operational; note=the id of the principal that made the commit, never a name
+	Actor uuid.UUID
+	// class=operational; note=the permissions a push asks after that the principal held when the commit was decided
+	Held []string
+	// class=operational; note=those permissions could not be read
+	IsHeldUnknown bool
+	// class=operational; note=the rules of the refs the principal bypassed, by id, kind, pattern and the reason they may
+	Bypassed []byte
+	// class=operational; note=a pull request was asked for with the commit
+	IsPullAsked bool
+	// class=operational
+	CreatedAt time.Time
+}
+
 // class=operational; about=the next pull request number of each repository
 type GitPullCounter struct {
 	// class=operational

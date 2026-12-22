@@ -155,3 +155,24 @@ FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.g
 WHERE r.org_id = @org_id AND s.run_by = 'platform' AND r.created_at < @before AND r.id > @after
 ORDER BY r.id
 LIMIT @page_size;
+
+-- name: InsertCommitIntent :exec
+-- A commit that was decided, before Git is asked for it.
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, held, is_held_unknown, bypassed, is_pull_asked, created_at)
+VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @held::text[], @is_held_unknown, @bypassed, @is_pull_asked, @created_at);
+
+-- name: GetCommitIntent :one
+-- A commit that is not recorded yet, read and not locked; no row when it was recorded.
+SELECT * FROM git.commit_intents WHERE org_id = @org_id AND id = @id;
+
+-- name: TakeCommitIntent :one
+-- A commit that is not recorded yet, taken by the unit that records it: of two that try, one gets the row and the other none.
+DELETE FROM git.commit_intents WHERE org_id = @org_id AND id = @id RETURNING *;
+
+-- name: CommitIntentOf :one
+-- The id of a commit of a repository that is not recorded yet; no row when it was recorded.
+SELECT id FROM git.commit_intents WHERE org_id = @org_id AND repository_id = @repository_id AND new_commit = @new_commit ORDER BY id LIMIT 1;
+
+-- name: EraseCommitIntents :execrows
+-- The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
+DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;

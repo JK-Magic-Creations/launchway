@@ -204,6 +204,33 @@ A read takes two slots: one of the share of the reads (a quarter of the server's
 
 Built: the seven operations. Not built: a download of a file as a stream with its own content type (the contract has no bytes class yet, so a file is given in the answer up to its bound, as text or base64, and a larger file cannot be had), a read that holds no transaction while Git runs (a route of the API runs in its unit, so a read holds a short read-only transaction for the length of its Git command, which the time bound keeps short), the overview and the status of a branch (they need pipelines, scans and coverage), search, rendering Markdown on the server (the page renders it) and an archive download. An archive would be a `git archive` of a ref streamed through the same bytes class, with the same bounds and slot, and a cap on the size of the repository it serves.
 
+### Committing files through the API
+
+`gitCommitFiles` (`PUT /repositories/{repository}/commits`, also a command and a tool of an agent) makes one commit that adds, changes, deletes or renames up to 100 text files (1 MiB each, 5 MiB together), on a branch or on a new branch, and opens a pull request with it when asked. The page that edits a pipeline file saves with it. It is a push in every respect: its permission is `git.push`, the rules of the refs judge it, Git receives its objects with the checks and the gate of any push, and the record, the pull requests that follow the branch, the mirrors and the Flights are those of a push. There is no second way round a rule.
+
+**What the caller read.** The caller names the commit it read (`base`) or the version of each file (`blob`). If the branch moved and none of the files of the request changed, the commit goes on the new tip and the answer says `base_moved`. If one did, nothing is written, and the conflict says where the branch is and what each file is now. A new branch starts at the commit that was read.
+
+**The same request again.** Two requests are the same when the caller, the branch, the base, the message and the changes are. The second is answered with the commit the first made, so an answer that was lost is asked for again without harm. Two people who send the same change make two requests: the author is part of the commit.
+
+**Who made it.** The author and the committer are the caller, named by the kind of principal and the start of its id, with the address `<id>@users.noreply.<host>`, which takes no mail. No address of a person is ever written. For an agent the message ends with an `On-behalf-of` line that names the member it acts for. A name in a commit stays in the history after its person is removed or forgotten, as with any Git server: history is not rewritten.
+
+**A crash leaves nothing half done.** The commit is made in three steps, and no transaction is open while the branch moves:
+
+1. One unit has Git put the commit together beside the repository, asks the rules, and writes the *intent* (`git.commit_intents`: the branch, the two commit ids and who asks, no text of a file) with the job that settles it. No lock is taken before Git is done, and a commit has ten seconds to be put together.
+2. Git receives the commit as a push and moves the branch, if it is where it was.
+3. A second unit takes the intent, records the push and opens the pull request. The caller leaving does not end it.
+
+| It ends | What is left |
+|---|---|
+| Before step 2 | The branch did not move. The job finds no such commit after two minutes and removes the intent; what was staged is swept. |
+| Between 2 and 3 | The branch moved. The job asks Git, records the push for the one who made it, and its entry says when a pull request was asked for and not opened (`pull_not_opened`). |
+| Git says nothing in step 2 | The answer is `unavailable` and says that it is not known. The same request again answers with the commit, or makes it. |
+| Git cannot be asked for a day | One entry, `git.commit_unsettled`, says so, with the commit and who made it. |
+
+**Bounds.** A server puts four commits together at once, two for an Organization, and answers the next with "try again" at once and no wait: each holds a connection of the database meanwhile, so slow Git cannot use them up. That is also the bound on unfinished commits on the Git disk. Text files only: a file that is not UTF-8 text, or is larger, is pushed with Git.
+
+**Known limit.** A commit that was not recorded by its request and is forced off its branch before the job looks is not found, and gets no entry of its own; the entry of the push that forced it off names it as the old commit.
+
 ### Push path
 
 1. **Connect.** Smart HTTP or SSH. The plain-HTTP "dumb" protocol is refused. A token in a URL is refused. Basic authentication over plain HTTP is refused except on loopback.
@@ -256,6 +283,7 @@ erDiagram
 | `git.generations` | `org_id`, `repository_id`, `generation` |
 | `git.packs` | `org_id`, `repository_id`, `object_id`, `state` (`pending`, `live`, `retired`, `orphan`) |
 | `git.aliases` | Built: an old name of a repository, unique in the Organization. |
+| `git.commit_intents` | Built: a commit of files made through the API until it is recorded, for seconds; see [committing files](#committing-files-through-the-api). |
 | `git.servers` | Built: `org_id`, `id`, `name`, `name_key`, `run_by` (`platform`, `customer`), `state` (`pending`, `ready`), `is_default` (one per Organization). |
 | `git.push_mirrors` | Built: `org_id`, `id`, `repository_id`, `target_url`, the credential reference (`credential_store`, `credential_key`, `credential_field`), `pool_id`, `interval_ms`, `refs_filter`, `is_enabled`, `created_at`. At most 16 rows for a repository by default. |
 | `git.push_mirror_states` | Built: one row for each mirror: `state` (`idle`, `due`, `queued`), `due_gen` and `queued_gen`, `item_id`, `attempts`, `next_due_at`, `last_success_at`, `last_result`. |
