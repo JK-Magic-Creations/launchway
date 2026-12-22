@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 
@@ -89,7 +90,7 @@ func (q *request) readManifest() error {
 	}
 	var m held
 	var read blob.Read
-	if err = q.read(func(ctx context.Context, u *work.Unit) error {
+	if err = q.read(func(ctx context.Context, u *work.Unit) (err error) {
 		repo, err := find(ctx, u, q.name)
 		if err != nil {
 			return err
@@ -197,7 +198,7 @@ func errMissing(digest string) error {
 // checkNamed refuses, before any byte is kept, a manifest that names what the repository does not hold, and says whether the
 // repository holds the manifest already (again: write it all the same).
 func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error) {
-	err = q.read(func(ctx context.Context, u *work.Unit) error {
+	err = q.read(func(ctx context.Context, u *work.Unit) (err error) {
 		repo, err := find(ctx, u, q.name)
 		if errors.Is(err, errNameUnknown) {
 			if len(m.read.Blobs) > 0 {
@@ -212,13 +213,13 @@ func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error
 			return err
 		}
 		for _, d := range m.read.Blobs {
-			row, err := q.linked(ctx, u, repo, d.Digest)
-			if errors.Is(err, errBlobUnknown) {
+			row, lerr := q.linked(ctx, u, repo, d.Digest)
+			if errors.Is(lerr, errBlobUnknown) {
 				// A link the collection has marked is taken back when the manifest is recorded.
 				continue
 			}
-			if err != nil {
-				return err
+			if lerr != nil {
+				return lerr
 			}
 			if *row.Size != d.Size {
 				return errMissing(d.Digest)
@@ -256,7 +257,7 @@ func (q *request) record(m *manifestPush) error {
 	if err := q.still(PermissionPush); err != nil {
 		return err
 	}
-	return q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
+	return q.write(PermissionPush, func(ctx context.Context, u *work.Unit) (err error) {
 		repo, err := q.ensure(ctx, u, q.name)
 		if err != nil {
 			return err
@@ -348,9 +349,9 @@ func (q *request) keep(ctx context.Context, u *work.Unit, repo uuid.UUID, m *man
 		return uuid.Nil, 0, err
 	}
 	need := func(link, child *uuid.UUID) error {
-		needID, err := newID()
-		if err != nil {
-			return err
+		needID, nerr := newID()
+		if nerr != nil {
+			return nerr
 		}
 		return db.InsertNeed(ctx, registrydb.InsertNeedParams{OrgID: org, ID: needID, ManifestID: id, LinkID: link, ChildID: child})
 	}
@@ -376,58 +377,71 @@ func (q *request) deleteManifest() error {
 	if err = q.still(PermissionDelete); err != nil {
 		return err
 	}
-	if err = q.write(PermissionDelete, func(ctx context.Context, u *work.Unit) error {
+	if err = q.write(PermissionDelete, func(ctx context.Context, u *work.Unit) (err error) {
 		repo, err := find(ctx, u, q.name)
 		if err != nil {
 			return err
 		}
-		db := registrydb.New(u.Tx())
 		org := u.Organization()
-		if _, err = db.LockRepository(ctx, registrydb.LockRepositoryParams{OrgID: org, ID: repo}); err != nil {
+		if _, err = registrydb.New(u.Tx()).LockRepository(ctx, registrydb.LockRepositoryParams{OrgID: org, ID: repo}); err != nil {
 			return err
 		}
 		m, err := q.lookUp(ctx, u, repo, ref)
 		if err != nil {
 			return err
 		}
-		if ref.tag != "" {
-			tag, err := db.GetTag(ctx, registrydb.GetTagParams{OrgID: org, RepositoryID: repo, NameKey: []byte(ref.tag)})
-			if err != nil {
-				return err
-			}
-			return q.dropTag(ctx, u, repo, tag.ID, ref.tag, m.digest)
+		if ref.tag == "" {
+			return q.removeManifest(ctx, u, repo, m)
 		}
-		parents, err := db.CountParents(ctx, registrydb.CountParentsParams{OrgID: org, ChildID: m.id})
+		tag, err := registrydb.New(u.Tx()).GetTag(ctx, registrydb.GetTagParams{OrgID: org, RepositoryID: repo, NameKey: []byte(ref.tag)})
 		if err != nil {
 			return err
 		}
-		if parents > 0 {
-			return refused(http.StatusForbidden, codeDenied, "an index of the repository names this manifest: delete the index first")
-		}
-		most, err := q.settings.Int(ctx, u, SettingMaxTags)
-		if err != nil {
-			return err
-		}
-		tags, err := db.ListManifestTags(ctx, registrydb.ListManifestTagsParams{OrgID: org, ManifestID: m.id, PageSize: int32(min(most, 100000))})
-		if err != nil {
-			return err
-		}
-		for _, t := range tags {
-			if err = q.dropTag(ctx, u, repo, t.ID, t.Name, m.digest); err != nil {
-				return err
-			}
-		}
-		if _, err = db.DeleteManifest(ctx, registrydb.DeleteManifestParams{OrgID: org, RepositoryID: repo, ID: m.id}); err != nil {
-			return err
-		}
-		if err = q.collectLater(ctx, u); err != nil {
-			return err
-		}
-		return u.Record(ctx, entry.Entry{Kind: KindManifestDeleted, Target: entry.Ref{Kind: targetRepository, ID: repo},
-			Facts: map[string]any{"repository": q.name, "digest": m.digest}})
+		return q.dropTag(ctx, u, repo, tag.ID, ref.tag, m.digest)
 	}); err != nil {
 		return err
 	}
 	q.w.WriteHeader(http.StatusAccepted)
 	return nil
+}
+
+// removeManifest deletes a manifest with the tags that name it, and records it.
+func (q *request) removeManifest(ctx context.Context, u *work.Unit, repo uuid.UUID, m held) error {
+	db, org := registrydb.New(u.Tx()), u.Organization()
+	parents, err := db.CountParents(ctx, registrydb.CountParentsParams{OrgID: org, ChildID: m.id})
+	if err != nil {
+		return err
+	}
+	if parents > 0 {
+		return refused(http.StatusForbidden, codeDenied, "an index of the repository names this manifest: delete the index first")
+	}
+	most, err := q.settings.Int(ctx, u, SettingMaxTags)
+	if err != nil {
+		return err
+	}
+	tags, err := db.ListManifestTags(ctx, registrydb.ListManifestTagsParams{OrgID: org, ManifestID: m.id, PageSize: pageSize(most)})
+	if err != nil {
+		return err
+	}
+	for _, t := range tags {
+		if err = q.dropTag(ctx, u, repo, t.ID, t.Name, m.digest); err != nil {
+			return err
+		}
+	}
+	if _, err = db.DeleteManifest(ctx, registrydb.DeleteManifestParams{OrgID: org, RepositoryID: repo, ID: m.id}); err != nil {
+		return err
+	}
+	if err = q.collectLater(ctx, u); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindManifestDeleted, Target: entry.Ref{Kind: targetRepository, ID: repo},
+		Facts: map[string]any{"repository": q.name, "digest": m.digest}})
+}
+
+// pageSize is a count as the size of a page of a statement: at most what fits one.
+func pageSize(n int64) int32 {
+	if n < 0 || n > math.MaxInt32 {
+		return math.MaxInt32
+	}
+	return int32(n)
 }

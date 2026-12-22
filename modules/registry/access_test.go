@@ -10,9 +10,9 @@ import (
 // whether the thing is there or not.
 func TestNothingOfAnotherOrganizationIsShown(t *testing.T) {
 	w := newWorld(t)
-	secret := "a layer only acme holds"
-	m := w.pushImage("developer", "acme/app", "v1", `{"a":1}`, secret)
-	d := digestOf(secret)
+	only := "a layer only acme holds"
+	m := w.pushImage("developer", "acme/app", "v1", `{"a":1}`, only)
+	d := digestOf(only)
 	absent := digestOf("nobody holds this")
 
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
@@ -34,6 +34,17 @@ func TestNothingOfAnotherOrganizationIsShown(t *testing.T) {
 			t.Errorf("%s of a digest acme holds: %d %q, one nobody holds: %d %q", method, held.Code, held.Body.String(), free.Code, free.Body.String())
 		}
 	}
+
+}
+
+// A mount of another Organization's blob makes nothing: it begins an upload as a mount of nothing does, a manifest cannot name the
+// blob, and an upload of the Organization is not reached through another's address.
+func TestAnotherOrganizationsBlobIsNotMountedNorItsUploadReached(t *testing.T) {
+	w := newWorld(t)
+	only := "a layer only acme holds"
+	m := w.pushImage("developer", "acme/app", "v1", `{"a":1}`, only)
+	d := digestOf(only)
+	w.pushBlob("stranger", "globex/app", "something of globex")
 
 	// A mount of another Organization's blob, and of one that is not there, begin an ordinary upload, with or without rights there.
 	for _, token := range []string{"stranger", "both"} {

@@ -88,8 +88,8 @@ func (q *request) begin(kind string) (upload, error) {
 		return up, err
 	}
 	up.blob, up.token = object, lease.Token
-	err = q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
-		_, err := registrydb.New(u.Tx()).SetContentObject(ctx, registrydb.SetContentObjectParams{OrgID: u.Organization(), ID: up.content, ObjectID: object.ID(), LeaseToken: lease.Token, Now: u.Now()})
+	err = q.write(PermissionPush, func(ctx context.Context, u *work.Unit) (err error) {
+		_, err = registrydb.New(u.Tx()).SetContentObject(ctx, registrydb.SetContentObjectParams{OrgID: u.Organization(), ID: up.content, ObjectID: object.ID(), LeaseToken: lease.Token, Now: u.Now()})
 		return err
 	})
 	return up, err
@@ -108,7 +108,7 @@ func (q *request) open() (upload, error) {
 	if q.r.Method != http.MethodGet && q.r.Method != http.MethodHead {
 		unit = func(fn func(context.Context, *work.Unit) error) error { return q.write(PermissionPush, fn) }
 	}
-	err = unit(func(ctx context.Context, u *work.Unit) error {
+	err = unit(func(ctx context.Context, u *work.Unit) (err error) {
 		repo, err := find(ctx, u, q.name)
 		if err != nil {
 			return err
@@ -161,8 +161,8 @@ func (q *request) upload() error {
 
 // forget removes the record of a content nothing refers to.
 func (q *request) forget(content uuid.UUID) error {
-	return q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
-		_, err := registrydb.New(u.Tx()).DeleteContent(ctx, registrydb.DeleteContentParams{OrgID: u.Organization(), ID: content})
+	return q.write(PermissionPush, func(ctx context.Context, u *work.Unit) (err error) {
+		_, err = registrydb.New(u.Tx()).DeleteContent(ctx, registrydb.DeleteContentParams{OrgID: u.Organization(), ID: content})
 		return err
 	})
 }
@@ -219,8 +219,8 @@ func (q *request) part(up upload) error {
 	if err != nil {
 		return err
 	}
-	if err = q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
-		_, err := registrydb.New(u.Tx()).TouchUpload(ctx, registrydb.TouchUploadParams{OrgID: u.Organization(), ID: up.content, Now: u.Now()})
+	if err = q.write(PermissionPush, func(ctx context.Context, u *work.Unit) (err error) {
+		_, err = registrydb.New(u.Tx()).TouchUpload(ctx, registrydb.TouchUploadParams{OrgID: u.Organization(), ID: up.content, Now: u.Now()})
 		return err
 	}); err != nil {
 		return err
@@ -257,7 +257,7 @@ func (q *request) complete(up upload, digest []byte) error {
 	if err = q.still(PermissionPush); err != nil {
 		return err
 	}
-	if err = q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
+	if err = q.write(PermissionPush, func(ctx context.Context, u *work.Unit) (err error) {
 		repo, err := find(ctx, u, q.name)
 		if err != nil {
 			return err
@@ -321,7 +321,7 @@ func (q *request) mount(digest, from string) (bool, error) {
 		return false, err
 	}
 	mounted := false
-	err := q.write(PermissionPush, func(ctx context.Context, u *work.Unit) error {
+	err := q.write(PermissionPush, func(ctx context.Context, u *work.Unit) (err error) {
 		mounted = false
 		from, err := find(ctx, u, source)
 		if errors.Is(err, errNameUnknown) {

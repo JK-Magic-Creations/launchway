@@ -100,7 +100,7 @@ func (q *request) listTags() error {
 		if err != nil {
 			return err
 		}
-		names, err = registrydb.New(u.Tx()).ListTags(ctx, registrydb.ListTagsParams{OrgID: u.Organization(), RepositoryID: repo, After: []byte(last), PageSize: int32(page + 1)})
+		names, err = registrydb.New(u.Tx()).ListTags(ctx, registrydb.ListTagsParams{OrgID: u.Organization(), RepositoryID: repo, After: []byte(last), PageSize: pageSize(int64(page) + 1)})
 		return err
 	}); err != nil {
 		return err

@@ -50,7 +50,7 @@ const (
 // who may read a repository is told a write is denied, and one who may not is told nothing of it.
 func (h *registry) decl() api.ProtocolDecl {
 	push, remove := []string{PermissionPush}, []string{PermissionDelete}
-	return api.ProtocolDecl{Prefix: prefix, Handle: h.serve, Refuse: refuse, Routes: []api.ProtocolRoute{
+	return api.ProtocolDecl{Prefix: prefix, Transfers: true, Handle: h.serve, Refuse: refuse, Routes: []api.ProtocolRoute{
 		{Name: routeVersion, Pattern: "", Methods: []string{http.MethodGet}, Anonymous: true},
 		{Name: routeUploadStart, Pattern: uploadsPattern, Methods: []string{http.MethodPost}, Permission: PermissionRead, Permissions: push, MaxBody: routeBlobBytes, MaxDuration: byteDuration},
 		{Name: routeUpload, Pattern: uploadPattern, Methods: []string{http.MethodGet, http.MethodPatch, http.MethodPut, http.MethodDelete}, Permission: PermissionRead, Permissions: push, MaxBody: routeBlobBytes, MaxDuration: byteDuration},

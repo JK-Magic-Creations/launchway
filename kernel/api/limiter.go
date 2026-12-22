@@ -22,6 +22,9 @@ type BucketConfig struct {
 	Caller, Organization Bucket
 	// Token limits the requests made with one API token, apart from the limit of its holder (Caller).
 	Token Bucket
+	// Transfer limits the requests made with one API token to a protocol that moves content in many small requests (a push of a
+	// container image is several requests for each of its layers), apart from Token, which it does not spend.
+	Transfer Bucket
 	// Address limits the requests of one network address that are not from a known caller: a request to a route that needs no
 	// credential, one with no credential or one whose credential was refused. A request with a credential that was accepted is
 	// never counted against its address: the callers of one customer often share one.
@@ -47,6 +50,7 @@ func DefaultBuckets() BucketConfig {
 	return BucketConfig{
 		Caller: Bucket{PerSecond: 50, Burst: 100}, Organization: Bucket{PerSecond: 200, Burst: 400},
 		Token:       Bucket{PerSecond: 2, Burst: 120},
+		Transfer:    Bucket{PerSecond: 20, Burst: 600},
 		Address:     Bucket{PerSecond: 100, Burst: 200},
 		AuthFailure: Bucket{PerSecond: 0.5, Burst: 10}, AuthFailureAddress: Bucket{PerSecond: 20, Burst: 500},
 		MaxKeys: 100000, StreamsPerCaller: 8, StreamsPerOrganization: 64,
@@ -72,6 +76,7 @@ const (
 	kindCaller
 	kindOrganization
 	kindToken
+	kindTransfer
 	kinds
 )
 
@@ -152,7 +157,7 @@ type tokenBucket struct {
 // NewTokenBucket makes the default RateLimiter: a limit for each caller, each Organization and each network address, kept in
 // the memory of this server (GCRA, the same limit as a token bucket in one number per key). It is per server: behind a load
 // balancer a caller may make as many requests as the limit times the number of servers. A clock is passed in so a test can move
-// time without waiting. The memory is bounded: each of the six kinds of key has a table of at most MaxKeys keys (rounded up
+// time without waiting. The memory is bounded: each of the seven kinds of key has a table of at most MaxKeys keys (rounded up
 // to the 64 shards), and only a key that owes nothing is forgotten, in constant time, so forgetting never gives a burst back.
 func NewTokenBucket(clk clock.Clock, cfg BucketConfig) RateLimiter {
 	if cfg.MaxKeys <= 0 {
@@ -188,6 +193,8 @@ func (b *tokenBucket) bucketOf(key RateKey) (kind, string, Bucket) {
 		return kindRefusedAddress, key.Address, b.cfg.AuthFailureAddress
 	case key.Address != "":
 		return kindAddress, key.Address, b.cfg.Address
+	case key.Token != "" && key.Transfer:
+		return kindTransfer, key.Token, b.cfg.Transfer
 	case key.Token != "":
 		return kindToken, key.Token, b.cfg.Token
 	case key.Organization != "":

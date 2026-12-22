@@ -3,6 +3,7 @@
 package oci
 
 import (
+	"cmp"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,6 +53,12 @@ func Digest(sum []byte) string { return digestPrefix + hex.EncodeToString(sum) }
 // ErrRange means a byte range that cannot be served from a content of its size.
 var ErrRange = errors.New("oci: the range cannot be served")
 
+// count reads a number of bytes: digits, not less than zero.
+func count(s string) (int64, bool) {
+	n, err := strconv.ParseInt(s, 10, 64)
+	return n, err == nil && n >= 0
+}
+
 // Range reads a Range header against a content of size bytes: a single range, "a-b", "a-" or "-n". No header, or one this does
 // not take apart (several ranges, another unit), is the whole content, as HTTP allows.
 func Range(header string, size int64) (start, length int64, partial bool, err error) {
@@ -61,9 +68,9 @@ func Range(header string, size int64) (start, length int64, partial bool, err er
 		return 0, size, false, nil
 	}
 	if from == "" {
-		n, perr := strconv.ParseInt(to, 10, 64)
+		n, valid := count(to)
 		switch {
-		case perr != nil || n < 0:
+		case !valid:
 			return 0, size, false, nil
 		case n == 0 || size == 0:
 			return 0, 0, false, ErrRange
@@ -71,14 +78,14 @@ func Range(header string, size int64) (start, length int64, partial bool, err er
 		n = min(n, size)
 		return size - n, n, true, nil
 	}
-	first, perr := strconv.ParseInt(from, 10, 64)
-	if perr != nil || first < 0 {
+	first, ok := count(from)
+	if !ok {
 		return 0, size, false, nil
 	}
 	last := size - 1
 	if to != "" {
-		n, lerr := strconv.ParseInt(to, 10, 64)
-		if lerr != nil || n < first {
+		n, valid := count(to)
+		if !valid || n < first {
 			return 0, size, false, nil
 		}
 		last = min(n, last)
@@ -118,9 +125,7 @@ func ParseManifest(body []byte, mediaType string, most int) (Manifest, error) {
 	if err := json.Unmarshal(body, &doc); err != nil || doc.SchemaVersion != 2 {
 		return Manifest{}, ErrManifest
 	}
-	if mediaType == "" {
-		mediaType = doc.MediaType
-	}
+	mediaType = cmp.Or(mediaType, doc.MediaType)
 	if doc.MediaType != "" && doc.MediaType != mediaType {
 		return Manifest{}, ErrManifest
 	}
@@ -142,12 +147,18 @@ func ParseManifest(body []byte, mediaType string, most int) (Manifest, error) {
 	if len(out.Blobs)+len(out.Children) > most {
 		return Manifest{}, ErrManifest
 	}
-	for _, list := range [][]Descriptor{out.Blobs, out.Children} {
-		for _, d := range list {
-			if _, ok := ParseDigest(d.Digest); !ok || d.Size < 0 {
-				return Manifest{}, ErrManifest
-			}
-		}
+	if !named(out.Blobs) || !named(out.Children) {
+		return Manifest{}, ErrManifest
 	}
 	return out, nil
+}
+
+// named says every descriptor names a content: a digest and a size.
+func named(list []Descriptor) bool {
+	for _, d := range list {
+		if _, ok := ParseDigest(d.Digest); !ok || d.Size < 0 {
+			return false
+		}
+	}
+	return true
 }

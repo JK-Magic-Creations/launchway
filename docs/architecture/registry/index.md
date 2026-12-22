@@ -45,7 +45,7 @@ Out of scope: package formats other than OCI (npm, PyPI, Maven, Go modules, gene
 | Manifests and tags | OCI image manifests and indexes and the Docker version 2 pair. A manifest is taken only when the repository holds everything it names. The manifest and its tag are written in one unit, so a reader sees a tag on the old manifest or on the new one. |
 | Ledger | A repository made, a manifest pushed or deleted, a tag set, moved or deleted: each an entry in the unit of the change. Pulls are not counted yet. |
 | Collection | A blob no manifest names is first hidden, a day after it was last asked about, and removed a day later; a manifest that arrives in between takes it back. An upload nobody writes goes after a day. Removing an object leaves blob storage's undo window of seven days. |
-| Limits | Settings for the size of a blob and of a manifest, the descriptors of a manifest, the tags of a repository and the repositories of an Organization; blob storage's quota and upload limits; the door's rate limits. |
+| Limits | Settings for the size of a blob and of a manifest, the descriptors of a manifest, the tags of a repository and the repositories of an Organization; blob storage's quota and upload limits; the door's rate limits, with a limit of its own for the many small requests of a push or a pull (20 a second, burst 600, for one access token). |
 | Erasure | The module's rows are removed with the Organization, the bytes by blob storage. |
 
 Signatures, referrers and the artifact type and subject of a manifest come later; they are read from the stored bytes of the manifests already there.

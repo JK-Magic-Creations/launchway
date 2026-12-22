@@ -93,9 +93,9 @@ func TestWhatIsWrongIsRefused(t *testing.T) {
 		"a blob that is not there":          {http.MethodGet, "blobs/" + digestOf("nothing"), "", "", 404, "BLOB_UNKNOWN"},
 	} {
 		role := "owner"
-		res := w.ask(role, c.method, "/v2/acme/app/"+c.path, c.body, "Content-Type", c.contentType)
-		if res.Code != c.status || code(res) != c.code {
-			t.Errorf("%s: %d %q, want %d %s", name, res.Code, res.Body.String(), c.status, c.code)
+		got := w.ask(role, c.method, "/v2/acme/app/"+c.path, c.body, "Content-Type", c.contentType)
+		if got.Code != c.status || code(got) != c.code {
+			t.Errorf("%s: %d %q, want %d %s", name, got.Code, got.Body.String(), c.status, c.code)
 		}
 	}
 	// A manifest in a repository nothing was sent to names blobs it does not hold.

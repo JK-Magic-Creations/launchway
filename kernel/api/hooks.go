@@ -186,6 +186,9 @@ type RateKey struct {
 	Credential string
 	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
 	Token string
+	// Transfer says, with Token, that the request is one of a protocol that moves content in many small requests
+	// (ProtocolDecl.Transfers): it is counted apart from the token's other requests, against BucketConfig.Transfer.
+	Transfer bool
 	// Peek asks without spending: the answer is what a request would get, and nothing is counted.
 	Peek bool
 }

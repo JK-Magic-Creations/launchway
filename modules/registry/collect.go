@@ -46,17 +46,7 @@ func (h *registry) collect(ctx context.Context, u *work.Unit, _ []byte) error {
 		return err
 	}
 	for _, row := range rows {
-		gone, err := h.letGo(ctx, u, row)
-		if err != nil {
-			return err
-		}
-		if gone {
-			_, err = db.DeleteContent(ctx, registrydb.DeleteContentParams{OrgID: org, ID: row.ID})
-		} else {
-			// Blob storage is still making its object: look again after the others.
-			_, err = db.TouchContent(ctx, registrydb.TouchContentParams{OrgID: org, ID: row.ID, Now: now})
-		}
-		if err != nil {
+		if err = h.settle(ctx, u, row); err != nil {
 			return err
 		}
 	}
@@ -65,6 +55,22 @@ func (h *registry) collect(ctx context.Context, u *work.Unit, _ []byte) error {
 		return err
 	}
 	return h.collectLater(ctx, u)
+}
+
+// settle lets go of one content nothing refers to: its record goes once its object is given back, and is looked at again after
+// the others while blob storage is still making the object.
+func (h *registry) settle(ctx context.Context, u *work.Unit, row registrydb.ListUnreferencedContentsRow) error {
+	gone, err := h.letGo(ctx, u, row)
+	if err != nil {
+		return err
+	}
+	db := registrydb.New(u.Tx())
+	if gone {
+		_, err = db.DeleteContent(ctx, registrydb.DeleteContentParams{OrgID: u.Organization(), ID: row.ID})
+		return err
+	}
+	_, err = db.TouchContent(ctx, registrydb.TouchContentParams{OrgID: u.Organization(), ID: row.ID, Now: u.Now()})
+	return err
 }
 
 // letGo releases the content's object and says whether the content's record can go. An object that is not made from its parts yet

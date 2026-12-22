@@ -26,6 +26,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store/filesystem"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -75,7 +76,7 @@ func (r byRole) Authorize(_ context.Context, req api.AuthzRequest) error {
 		defer r.removed.Store(req.Principal.ID, true)
 	}
 	for _, c := range callers {
-		if c.id == req.Principal.ID && slices.Contains(c.roles[r.slugs[uuid.UUID(req.Organization.ID())]], req.Permission) {
+		if c.id == req.Principal.ID && slices.Contains(c.roles[r.slugs[req.Organization.ID()]], req.Permission) {
 			return nil
 		}
 	}
@@ -141,23 +142,7 @@ func newWorld(t *testing.T) *world {
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: append(participants, part), Settings: set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 
-	fs, err := filesystem.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	stores, err := blob.NewStores(blob.StoreSpec{ID: "disk", Region: "here", Store: fs})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry()), projects.DeclareKinds(rec.Registry()), blob.DeclareKinds(rec.Registry())); err != nil {
-		t.Fatal(err)
-	}
-	forwarded := &queueLate{}
-	blobs, err := blob.New(&blob.Config{Stores: stores, DefaultStore: "disk", Cell: cell, Keys: keys, Recorder: rec, Clock: clk, ErasureClock: clk, Queue: forwarded,
-		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	blobs, forwarded := newBlobs(t, set, rec, keys, cell, clk)
 	reg := operate.NewRegistry()
 	if err = blobs.Register(jobs.RegistryOf(reg)); err != nil {
 		t.Fatal(err)
@@ -188,22 +173,10 @@ func newWorld(t *testing.T) *world {
 	if _, err = blobs.CheckStores(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	acme := wall.NewOrganization(t, cell, "acme")
-	crypttest.Provision(t, keys, acme)
-	globex := wall.NewOrganization(t, cell, "globex")
-	crypttest.Provision(t, keys, globex)
+	acme, globex := organization(t, cell, keys, "acme"), organization(t, cell, keys, "globex")
 
-	slugs[uuid.UUID(acme.Organization().ID())], slugs[uuid.UUID(globex.Organization().ID())] = "acme", "globex"
-	doors := started.Protocols()
-	if len(doors) != 1 {
-		t.Fatalf("the module has %d doors", len(doors))
-	}
-	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(cell),
-		Authenticator: byToken{}, Authorizer: byRole{slugs: slugs, removed: removed, leaving: leaving},
-		Recorder: rec, Units: units, Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Reserved: admin.CannotBeSlug})
-	if err != nil {
-		t.Fatal(err)
-	}
+	slugs[acme.Organization().ID()], slugs[globex.Organization().ID()] = "acme", "globex"
+	door := newDoor(t, started, cell, byRole{slugs: slugs, removed: removed, leaving: leaving}, rec, units, clk)
 	run, err := queue.Start(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -347,16 +320,6 @@ func (w *world) later(d time.Duration) {
 	}
 }
 
-// read is the whole body of an answer.
-func read(t *testing.T, r io.Reader) string {
-	t.Helper()
-	b, err := io.ReadAll(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(b)
-}
-
 // holders counts the objects of blob storage the module holds, once blob storage's jobs have run.
 func (w *world) holders() int {
 	w.t.Helper()
@@ -384,4 +347,51 @@ func (w *world) removeRepository(name string) {
 	}); err != nil {
 		w.t.Fatal(err)
 	}
+}
+
+// newBlobs is blob storage for the world's cell, over a filesystem store, with its queue set later.
+func newBlobs(t *testing.T, set *module.Set, rec *recordtest.MemoryRecorder, keys *crypt.Service, cell *admin.Cell, clk *clock.Fake) (*blob.Service, *queueLate) {
+	t.Helper()
+	fs, err := filesystem.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stores, err := blob.NewStores(blob.StoreSpec{ID: "disk", Region: "here", Store: fs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = errors.Join(api.DeclareKinds(rec.Registry()), set.DeclareKinds(rec.Registry()), projects.DeclareKinds(rec.Registry()), blob.DeclareKinds(rec.Registry())); err != nil {
+		t.Fatal(err)
+	}
+	forwarded := &queueLate{}
+	blobs, err := blob.New(&blob.Config{Stores: stores, DefaultStore: "disk", Cell: cell, Keys: keys, Recorder: rec, Clock: clk, ErasureClock: clk, Queue: forwarded,
+		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return blobs, forwarded
+}
+
+// newDoor is the module's protocol door as the server makes it.
+func newDoor(t *testing.T, started *module.Started, cell *admin.Cell, authz byRole, rec *recordtest.MemoryRecorder, units *work.Checker, clk *clock.Fake) http.Handler {
+	t.Helper()
+	doors := started.Protocols()
+	if len(doors) != 1 {
+		t.Fatalf("the module has %d doors", len(doors))
+	}
+	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(cell),
+		Authenticator: byToken{}, Authorizer: authz,
+		Recorder: rec, Units: units, Clock: clk, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)), Reserved: admin.CannotBeSlug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return door
+}
+
+// organization is a new Organization of the cell, with its keys.
+func organization(t *testing.T, cell *admin.Cell, keys *crypt.Service, slug string) tenancy.Scope {
+	t.Helper()
+	scope := wall.NewOrganization(t, cell, slug)
+	crypttest.Provision(t, keys, scope)
+	return scope
 }

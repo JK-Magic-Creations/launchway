@@ -139,8 +139,11 @@ type ProtocolDecl struct {
 	// allows (ProtocolPrefix): today "/v2".
 	Prefix string
 	Routes []ProtocolRoute
-	Handle ProtocolHandler
-	Refuse ProtocolRefuser
+	// Transfers says the protocol moves content in many small requests, so a token's requests to it are counted against the
+	// limit for transfers (BucketConfig.Transfer) and not the limit of its other requests.
+	Transfers bool
+	Handle    ProtocolHandler
+	Refuse    ProtocolRefuser
 }
 
 // ErrProtocolRoute is wrapped by the refusal of a declaration of a protocol door that cannot serve.
@@ -658,7 +661,7 @@ func (d *protocolDoor) identify(w http.ResponseWriter, r *http.Request, rq *requ
 		return Principal{}, false
 	}
 	if who.Via == entry.ViaToken && who.TokenRef != uuid.Nil {
-		if retry, limited := d.limited(r.Context(), RateKey{Token: who.TokenRef.String()}); limited {
+		if retry, limited := d.limited(r.Context(), RateKey{Token: who.TokenRef.String(), Transfer: d.cfg.Transfers}); limited {
 			d.refuse(w, r, *rq, RefusedRateLimited, retry, nil)
 			return Principal{}, false
 		}
