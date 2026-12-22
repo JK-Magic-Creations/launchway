@@ -26,7 +26,7 @@ const (
 
 // runWhenRoom runs the step, and while the executor has no room for it, waits and runs it again. The whole of it, the time the
 // executor waits inside a try included, is bounded by RoomWait; the step's own timeout starts when it runs. The wait ends at once when
-// the item is cancelled (ctx ends) or the Station begins to stop. said is told once why the step waits, and for how long.
+// the item is cancelled (ctx ends) or stopped, or the Station begins to stop. said is told once why the step waits, and for how long.
 func (h *StepHandler) runWhenRoom(ctx context.Context, w Work, stdout, stderr io.Writer, s Step, said func(bound time.Duration, why error)) (out Outcome, err error) {
 	// Work with no clock cannot bound a wait, so it makes none.
 	if w.Clock == nil {
@@ -46,6 +46,8 @@ func (h *StepHandler) runWhenRoom(ctx context.Context, w Work, stdout, stderr io
 	watch := spawn.Go(waiting, "stop watch "+w.Item.String(), func(c context.Context) error {
 		select {
 		case <-w.Stopping:
+			cancel()
+		case <-w.Stopped:
 			cancel()
 		case <-c.Done():
 		}

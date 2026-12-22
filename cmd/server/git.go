@@ -57,6 +57,8 @@ type gitArgs struct {
 	holder string
 	// pool is the database the storage-root record is kept in; serve sets it, and nil checks and records nothing (tests of the transport alone).
 	pool *data.Pool
+	// roots is the record of the Git roots as the module asks it; serve gives it the pool.
+	roots *gitRootRecord
 	// census is the walk of the records the presence check is made of; serve sets it, and nil leaves the check off (tests of the transport alone).
 	census *gitCensus
 	// verifyBudget is how long the presence check may run (-git-verify-budget); zero is defaultVerifyBudget.
@@ -92,6 +94,7 @@ func (g gitArgs) newDisk() *gitmodule.DiskLink {
 // schedule of bundles.
 func (g *gitArgs) makeLinks() {
 	g.disk = g.newDisk()
+	g.roots = &gitRootRecord{}
 	g.bundles.link = g.bundles.newLink(g.listen)
 }
 
@@ -246,6 +249,9 @@ func startVerification(life context.Context, log *slog.Logger, g gitArgs, storag
 		}
 		gate.open()
 		log.LogAttrs(ctx, slog.LevelInfo, "the Git storage is verified and the transport serves")
+		if err := g.census.leftovers(ctx, storage); err != nil && ctx.Err() == nil {
+			log.LogAttrs(ctx, slog.LevelError, "the Git storage could not be searched for repositories that no record names", slog.Any("error", err))
+		}
 		return nil
 	})
 }

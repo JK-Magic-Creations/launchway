@@ -6,6 +6,7 @@ import { CommitPanel, type Committed } from "./CommitForm.tsx";
 import type { Outline } from "./outline.ts";
 import { lineDiff, review } from "./review.ts";
 import type { Saving } from "./saving.ts";
+import { mark } from "./saving.ts";
 
 /** Where a save goes, on a page that can commit: the repository, the commit the file was read at, and the branch a pull request is
  * proposed into. */
@@ -66,15 +67,6 @@ function ChangeView({
       </Stack>
     </section>
   );
-}
-
-/** mark is a short name for a text (FNV-1a): not a proof of anything, only the same for the same text. */
-function mark(text: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < text.length; i += 1) {
-    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
-  }
-  return hash.toString(16).padStart(8, "0");
 }
 
 function CommitDialog({

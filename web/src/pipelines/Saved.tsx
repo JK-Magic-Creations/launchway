@@ -7,7 +7,7 @@ import type { Committed } from "./CommitForm.tsx";
 import { shortCommit } from "./words.ts";
 
 function Pull({ committed, repository, target }: Props) {
-  const { pull_request: pull, branch } = committed.made;
+  const { pull_request: pull } = committed.made;
   if (pull === undefined) {
     return null;
   }
@@ -16,7 +16,7 @@ function Pull({ committed, repository, target }: Props) {
   ) : (
     <p>
       Pull request #{pull.number} into <Name>{target}</Name> is open:{" "}
-      <Link to={viewAddress(repository, { tab: "compare", base: target, head: branch })}>see what it changes</Link>.
+      <Link to={viewAddress(repository, { tab: "pulls", pull: String(pull.number) })}>open it</Link>.
     </p>
   );
 }

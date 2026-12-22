@@ -5,6 +5,8 @@ import (
 	"embed"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -132,6 +134,9 @@ type Module struct {
 	// its storage. With it the module makes and removes the repositories on disk, by jobs, as their records come and go, and erases
 	// an Organization's repositories from disk when the Organization is deleted. Nil keeps records only.
 	Disk *DiskLink
+	// Elsewhere says, on a server with no Disk, whether repositories of the platform's Git server are kept on the disk of another server: the
+	// deletion of an Organization then waits for that server, which alone can remove them. Nil says there is no such server.
+	Elsewhere func(ctx context.Context) (bool, error)
 }
 
 // Manifest says what the module brings: its tables, its part of the contract, its kinds of entry and its part in the deletion
@@ -144,7 +149,7 @@ func (m Module) Manifest() module.Manifest {
 		Contract:      contractYAML,
 		Records:       append(kinds(), pullKinds()...),
 		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
-		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
+		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
 		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
@@ -184,11 +189,11 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 	return errors.Join(
 		kit.Job(KindPullFollow, h.followPush, jobs.KindOptions{}),
 		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
-		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
-		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
-		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
-		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 	)
 }
 
@@ -224,7 +229,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
 	}
-	if err = kit.Lookup(LookupRepository, h.lookupRepository); err != nil {
+	if err = errors.Join(kit.Lookup(LookupRepository, h.lookupRepository), kit.Lookup(LookupCommitOnRef, byKeyOnly), kit.LookupByKey(LookupCommitOnRef, h.lookupCommitOnRef)); err != nil {
 		return err
 	}
 	r := kit.API()
@@ -242,8 +247,8 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		h.refRuleRoutes(r),
 		api.HandleOrg(r, "gitGetMirrorPush", h.heldMirrorPush),
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
-		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),
-		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{}),
+		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{Needs: NeedsRepositories}),
+		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{Needs: NeedsRepositories}),
 		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
 		api.HandleOrg(r, "gitListRefs", h.listRefs),
 		api.HandleOrg(r, "gitListCommits", h.listCommits),
@@ -306,11 +311,12 @@ type participant struct {
 	batch     int32
 	disk      Disk
 	diskBatch int
+	elsewhere func(ctx context.Context) (bool, error)
 }
 
 func (m Module) participant() participant {
 	cfg := m.Config.withDefaults()
-	p := participant{batch: cfg.EraseBatch, diskBatch: cfg.EraseDiskBatch}
+	p := participant{batch: cfg.EraseBatch, diskBatch: cfg.EraseDiskBatch, elsewhere: m.Elsewhere}
 	if m.Disk != nil {
 		p.disk = m.Disk
 	}
@@ -322,7 +328,13 @@ func (participant) Refuse(context.Context, *work.Unit) error { return nil }
 // Erase is one bounded step of the erasure: the disk first, then the rows, then the disk again. The disk is driven by its own
 // directory for the Organization, never by the rows, so it needs none of them and works the same after they are gone. The last
 // look at the disk catches a repository that a job already running when the deletion began made in the meantime.
+//
+// On a server that does not have the disk it does nothing, and says why, while the disk may hold anything of the Organization (waits): the
+// rows stay until the server that has the disk removed the directories, and the Organization is not reported deleted before.
 func (p participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
+	if err = p.waits(ctx, e); err != nil {
+		return false, err
+	}
 	if done, err = p.eraseDisk(ctx, e); err != nil || !done {
 		return false, err
 	}
@@ -330,6 +342,37 @@ func (p participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err
 		return false, err
 	}
 	return p.eraseDisk(ctx, e)
+}
+
+// ErrDiskElsewhere means the deletion of an Organization waits for the server that has the disk its repositories are on.
+var ErrDiskElsewhere = errors.New("git: its repositories are on the disk of the server with the Git transport (-git-listen), and this server does not have it: " +
+	"nothing of the Organization's repositories is erased here, and the deletion goes on by itself once that server runs and has verified its storage")
+
+// waits refuses the erasure on a server without the disk while a repository of the Organization is recorded on the platform's Git server,
+// or any repository was ever put on that server's disk: the rows may be gone and a directory still there, and only the server with the disk
+// can tell.
+func (p participant) waits(ctx context.Context, e *work.Erasure) error {
+	if p.disk != nil || p.elsewhere == nil {
+		return nil
+	}
+	used, err := p.elsewhere(ctx)
+	if err != nil {
+		return err
+	}
+	if !used {
+		err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+			ids, qerr := PlatformRepositories(ctx, tx, e.Organization(), uuid.Nil, endOfTime(), 1)
+			used = len(ids) > 0
+			return qerr
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if used {
+		return ErrDiskElsewhere
+	}
+	return nil
 }
 
 func (p participant) eraseDisk(ctx context.Context, e *work.Erasure) (bool, error) {

@@ -48,7 +48,7 @@ func TestAStationClaimsRenewsAndFinishesAnItemThroughTheAPI(t *testing.T) {
 		t.Fatalf("the claim: %d %s", refused.status, refused.body)
 	}
 	got := stream.claimed()
-	if len(got.Items) != 1 || got.Items[0].Item != item || got.Items[0].Fence < 1 || got.Items[0].Kind != "test.step" {
+	if len(got.Items) != 1 || got.Items[0].Item != item || got.Items[0].Fence < 1 || got.Items[0].Kind != "test.step" || got.Items[0].RenewInSeconds != 10 {
 		t.Fatalf("claimed %+v", got)
 	}
 	if e := stream.event(); e.event != "close" || !strings.Contains(e.data, "completed") {
@@ -435,7 +435,7 @@ func TestARenewalReplayedToAnotherServerIsRefusedAndExtendsNothing(t *testing.T)
 	f.w.clk.Advance(30 * time.Second)
 	expect(t, f.serveOn(other, f.signedWith(token, "PUT", lease, body, "")), 401, "the same renewal replayed to another server, thirty seconds later")
 	var again access.StationLease
-	if r := f.serveOn(other, f.request(st, "PUT", lease, body)); r.status != 200 || json.Unmarshal(r.body, &again) != nil || !again.LeaseExpiresAt.After(first.LeaseExpiresAt) {
+	if r := f.serveOn(other, f.request(st, "PUT", lease, body)); r.status != 200 || json.Unmarshal(r.body, &again) != nil || !again.LeaseExpiresAt.After(first.LeaseExpiresAt) || again.Stop || again.RenewInSeconds != 10 {
 		t.Errorf("a renewal signed anew: %d %s, want a later end than %v", r.status, r.body, first.LeaseExpiresAt)
 	}
 }

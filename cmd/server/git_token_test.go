@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -135,13 +136,13 @@ func (s *watchedSessions) RecheckCredential(ctx context.Context, p api.Principal
 // watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches.
 type watchedRights struct {
 	*access.Service
-	watch string
+	watch []string
 	asked chan struct{}
 }
 
 func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	err := r.Service.Authorize(ctx, req)
-	if req.OperationID == r.watch {
+	if slices.Contains(r.watch, req.OperationID) {
 		r.asked <- struct{}{}
 	}
 	return err
@@ -173,6 +174,12 @@ func newGitTokenWorld(t *testing.T) *gitTokenWorld { return newGitTokenWorldWith
 // the extra address prefix the transport answers at, as an installation that has one sets it.
 func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitTokenWorld {
 	t.Helper()
+	return gitTokenWorldSweeping(t, public, 0, extra...)
+}
+
+// gitTokenWorldSweeping is newGitTokenWorldWith on a server that carries on deletions every so often (zero: as the server does).
+func gitTokenWorldSweeping(t *testing.T, public string, every time.Duration, extra ...string) *gitTokenWorld {
+	t.Helper()
 	w := &gitTokenWorld{root: privateRoot(t), binary: testlib.NeedTool(t, "git")}
 	s := newSetup(t)
 	w.dbURL = s.url
@@ -188,7 +195,7 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 			t.Logf("the server's log:\n%s", logs.String())
 		}
 	})
-	r := launchLogging(ctx, t, s, wiring{gitRunner: gitRunner{clk: gitDoorClock{}}, clock: gitDoorClock{}, composed: func(p *parts) {
+	r := launchLogging(ctx, t, s, wiring{gitRunner: gitRunner{clk: gitDoorClock{}}, clock: gitDoorClock{}, sweepEvery: every, composed: func(p *parts) {
 		mu.Lock()
 		defer mu.Unlock()
 		w.p = *p
@@ -196,7 +203,7 @@ func newGitTokenWorldWith(t *testing.T, public string, extra ...string) *gitToke
 		mu.Lock()
 		defer mu.Unlock()
 		w.svc = svc
-		w.rights = &watchedRights{Service: svc, watch: "gitCommitFiles", asked: make(chan struct{}, 64)}
+		w.rights = &watchedRights{Service: svc, watch: []string{"gitCommitFiles", "pipelinesCancelFlight", "pipelinesRerunFlight"}, asked: make(chan struct{}, 64)}
 		w.recheck = &watchedSessions{Service: svc}
 		return w.recheck, w.rights
 	}}, stop, logs)

@@ -82,3 +82,12 @@ export function commitWords(error: ApiError, onBranch: boolean): Words | undefin
   }
   return;
 }
+
+/** mark is a short name for a text (FNV-1a): not a proof of anything, only the same for the same text. */
+export function mark(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}

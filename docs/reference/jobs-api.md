@@ -24,7 +24,7 @@ Two packages export the job queue. `kernel/jobs` is what a module imports. `kern
 | `Handler` | `operate.Handler` | `func(ctx, *work.Unit, payload []byte) error`: a handler that runs in a unit of work |
 | `LongHandler` | `operate.LongHandler` | `func(ctx, work.Ref, payload []byte) (Record, error)`: a handler that runs with no transaction |
 | `Record` | `operate.Record` | `func(ctx, *work.Unit) error`: the short unit of work that ends a long job |
-| `KindOptions` | `operate.KindOptions` | `Version`, `MinVersion`, `Timeout` of a kind |
+| `KindOptions` | `operate.KindOptions` | `Version`, `MinVersion`, `Timeout`, `Needs` of a kind |
 | `Option` | `operate.Option` | An option of `Enqueue` |
 | `Stats` | `operate.Stats` | Counts of the jobs of one Organization |
 | `Stuck` | `operate.Stuck` | A failed or parked job |
@@ -119,6 +119,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 | `SweepDeletions(reg, cell, period) error` | Registers the schedule `tenancy.sweep` (`SweepName`) that deletes the rows of Organizations being deleted |
 | `ReviveParked(reg, period) error` | Registers the schedule `jobs.revive` (`ReviveName`) that puts back jobs parked because no server knew their kind, once this one does |
 | `Registry.Every(name, period, run CellFunc) error` | A schedule of the cell |
+| `Registry.Prefer(schedule, need string) error` | Leaves a schedule of the cell to a live server that has the need (`Config.Has`). While none is alive any server runs it |
 | `Registry.Singleton(name, run CellFunc) error` | Work that one server runs at a time |
 | `Queue.OperatorView(ctx) (View, error)` | The counts of the whole cell, exact, without reading `kernel.jobs` |
 | `Queue.FoldCounts(ctx) (int, error)` | One batch of folds |
@@ -130,6 +131,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 |---|---|---|
 | `Cell` | required | The cell whose database the queue works in |
 | `Registry` | required | What the server can run |
+| `Has` | everything | For each need of the registry, whether this server has it now, asked at every claim. A need it leaves out is refused |
 | `Crypt` | required (`ErrNoCrypt`) | The key service that seals the payload and the error text of a job |
 | `Clock` | required | Measures how long a handler ran and how long an idle worker waits |
 | `StateClock` | nil | The time written into the tables; nil means the database's clock |
@@ -163,7 +165,7 @@ Each takes the caller's transaction `tx` and the `scope` of its Organization, an
 | `Error(op string, err error)` | The part could not do something and tries again |
 | `Late(name string, late time.Duration, reason string)` | A schedule fired late; the reason is `server_down` or `queue_backed_up` |
 | `Leaked(kind string, running int)` | The number of leaked runs of a kind changes |
-| `Counts(view View)` | Each `ViewEvery`, with the counts of the cell |
+| `Counts(view View)` | Each `ViewEvery`, with the counts of the cell and what jobs wait for that no live server has (`Unserved`) |
 | `Backlog(changes int64, oldest time.Duration, wakes int64)` | Each `ViewEvery`, with the changes and wakes waiting |
 
 `Outcome` values are `succeeded`, `retried`, `failed`, `parked`, `lease_lost`, `held` and `released`.
@@ -206,3 +208,4 @@ type CellFunc func(ctx context.Context, lease Lease) error
 | `Version` | The newest payload version the handler understands. |
 | `MinVersion` | The oldest payload version the handler understands. Zero means 1. |
 | `Timeout` | The limit of one run. Zero means `DefaultTxTimeout` for `Register` and `DefaultLongTimeout` for `RegisterLong`. A value above `MaxTxTimeout` or `MaxLongTimeout` is refused. |
+| `Needs` | The name of what a job of the kind needs of its server and not every server has. Only a server that has it claims the job. Empty means any server. |

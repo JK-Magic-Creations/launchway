@@ -12,10 +12,10 @@ WITH r AS (
     SELECT coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint AS run_at,
            coalesce(sqlc.narg('now')::timestamptz, now()) AS now
 )
-INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, dedup_key, max_attempts, timeout_ms, created_at, updated_at)
+INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, dedup_key, max_attempts, timeout_ms, needs, created_at, updated_at)
 VALUES (@org_id, @id, @topic, @payload_version, @payload_sealed,
         (SELECT CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END FROM r),
-        @priority, (SELECT r.run_at FROM r), sqlc.narg('dedup_key'), @max_attempts, @timeout_ms, (SELECT r.now FROM r), (SELECT r.now FROM r))
+        @priority, (SELECT r.run_at FROM r), sqlc.narg('dedup_key'), @max_attempts, @timeout_ms, nullif(@needs::int4, 0), (SELECT r.now FROM r), (SELECT r.now FROM r))
 ON CONFLICT (org_id, topic, dedup_key) WHERE dedup_key IS NOT NULL AND state IN ('scheduled', 'pending') DO NOTHING
 RETURNING id, state, run_at;
 
@@ -25,10 +25,10 @@ WITH r AS (
     SELECT coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint AS run_at,
            coalesce(sqlc.narg('now')::timestamptz, now()) AS now
 )
-INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, max_attempts, timeout_ms, created_at, updated_at)
+INSERT INTO kernel.jobs (org_id, id, topic, payload_version, payload_sealed, state, priority, run_at, max_attempts, timeout_ms, needs, created_at, updated_at)
 SELECT @org_id::uuid, unnest(@ids::uuid[]), @topic::text, @payload_version::int4, unnest(@payloads_sealed::bytea[]),
        CASE WHEN r.run_at <= r.now THEN 'pending' ELSE 'scheduled' END,
-       @priority::int4, r.run_at, @max_attempts::int4, @timeout_ms::bigint, r.now, r.now
+       @priority::int4, r.run_at, @max_attempts::int4, @timeout_ms::bigint, nullif(@needs::int4, 0), r.now, r.now
 FROM r;
 
 -- name: FindPending :one
@@ -39,15 +39,15 @@ WHERE org_id = @org_id AND topic = @topic AND dedup_key = @dedup_key AND state I
 -- name: InsertWake :exec
 -- Says the Organization has work or that a job of one at its limit ended. It only adds a row: it takes no lock on the Organization's
 -- row of the round or on any row another transaction holds, so nothing a request does can stand in the way of a claim. A ready job
--- is due now; a later one is due at its time.
-INSERT INTO kernel.job_wakes (id, organization_id, is_ready, is_full_clear, due_at)
-VALUES (@id::uuid, @org_id::uuid, @ready::bool, @clears::bool,
+-- is due now; a later one is due at its time. needs, unless it is zero, says that only the servers that have it can run the ready job.
+INSERT INTO kernel.job_wakes (id, organization_id, is_ready, is_full_clear, needs, due_at)
+VALUES (@id::uuid, @org_id::uuid, @ready::bool, @clears::bool, nullif(@needs::int4, 0),
         CASE WHEN @ready::bool THEN coalesce(sqlc.narg('now')::timestamptz, now())
              ELSE coalesce(sqlc.narg('run_at')::timestamptz, sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint END);
 
 -- name: TakeWakes :many
 -- The Organization's wakes, oldest first, a batch at a time, skipping any that another server holds.
-SELECT id, is_ready, is_full_clear, due_at FROM kernel.job_wakes
+SELECT id, is_ready, is_full_clear, coalesce(needs, 0)::int4 AS needs, due_at FROM kernel.job_wakes
 WHERE organization_id = @org_id
 ORDER BY id
 LIMIT @batch::int
@@ -70,6 +70,25 @@ WITH cur AS (
         is_ready = CASE WHEN @ready::bool THEN (NOT job_orgs.is_full OR @clears::bool) OR job_orgs.is_ready ELSE job_orgs.is_ready END,
         is_full = CASE WHEN @ready::bool AND @clears::bool THEN false ELSE job_orgs.is_full END,
         due_at = least(job_orgs.due_at, excluded.due_at)
+    RETURNING 1
+)
+SELECT (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = @org_id::uuid))::bool AS applied;
+
+-- name: ApplyNeeds :one
+-- What the wakes of ready jobs that not every server can run say, written into the Organization's row of the round: the servers that have
+-- what the jobs need visit the Organization for them, and the others do not. An Organization at its limit is left as it is: the job that
+-- ends wakes it. A server of an older build looks when the row is due, after the given wait. It says whether it could, as ApplyWake does.
+WITH cur AS (
+    SELECT is_full, needs FROM kernel.job_orgs WHERE organization_id = @org_id::uuid FOR NO KEY UPDATE SKIP LOCKED
+), up AS (
+    INSERT INTO kernel.job_orgs (organization_id, is_ready, is_full, needs, due_at)
+    SELECT @org_id::uuid, false, false, @needs::int4[], coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @look_ms::bigint
+    WHERE (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = @org_id::uuid))
+      AND NOT EXISTS (SELECT 1 FROM cur WHERE cur.is_full OR cur.needs @> @needs::int4[])
+    ON CONFLICT (organization_id) DO UPDATE SET
+        needs = ARRAY(SELECT DISTINCT n.need FROM unnest(coalesce(job_orgs.needs, '{}') || excluded.needs) AS n (need) ORDER BY n.need),
+        due_at = least(job_orgs.due_at, excluded.due_at)
+    WHERE NOT job_orgs.is_full
     RETURNING 1
 )
 SELECT (EXISTS (SELECT 1 FROM cur) OR NOT EXISTS (SELECT 1 FROM kernel.job_orgs p WHERE p.organization_id = @org_id::uuid))::bool AS applied;
@@ -158,54 +177,80 @@ SELECT count(*)::int AS running FROM (
 ) r;
 
 -- name: ClaimJobs :many
--- The next jobs of the Organization, up to the number asked: the highest priority, then the oldest, from the first entries of one
--- index. The lease ends after the given time and the fence grows. A job a handler, a cancel or another claim holds is skipped.
+-- The next jobs of the Organization this server can run, up to the number asked: the highest priority, then the oldest. They are the first
+-- entries of the index of the jobs any server can run, and for each thing the server has (has) the first entries of the index of the jobs
+-- that need it, so the jobs it cannot run are not read, however many wait. The lease ends after the given time and the fence grows. A job a
+-- handler, a cancel or another claim holds is skipped.
 UPDATE kernel.jobs SET
     state = 'running', attempts = attempts + 1, fence = fence + 1,
     lease_expires_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @lease_ms::bigint,
     leased_by = @leased_by::text,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = ANY (ARRAY(
-    SELECT c.id FROM kernel.jobs c
-    WHERE c.org_id = @org_id AND c.state = 'pending'
+    SELECT c.id FROM (
+        SELECT a.id, a.priority, a.run_at FROM (
+            SELECT j.id, j.priority, j.run_at FROM kernel.jobs j
+            WHERE j.org_id = @org_id AND j.state = 'pending' AND j.needs IS NULL
+            ORDER BY j.priority DESC, j.run_at, j.id
+            LIMIT @batch::int
+            FOR UPDATE SKIP LOCKED
+        ) a
+        UNION ALL
+        SELECT s.id, s.priority, s.run_at FROM unnest(@has::int4[]) AS h (need), LATERAL (
+            SELECT j.id, j.priority, j.run_at FROM kernel.jobs j
+            WHERE j.org_id = @org_id AND j.state = 'pending' AND j.needs IS NOT NULL AND j.needs = h.need
+            ORDER BY j.priority DESC, j.run_at, j.id
+            LIMIT @batch::int
+            FOR UPDATE SKIP LOCKED
+        ) s
+    ) c
     ORDER BY c.priority DESC, c.run_at, c.id
     LIMIT @batch::int
-    FOR UPDATE SKIP LOCKED
 ))
-RETURNING id, topic, payload_version, payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority, holds,
+RETURNING id, topic, payload_version, kernel.jobs.payload_sealed, attempts, releases, max_attempts, timeout_ms, fence, lease_expires_at, run_at, dedup_key, priority, holds,
           (extract(epoch FROM (coalesce(sqlc.narg('now')::timestamptz, now()) - run_at)) * 1000)::bigint AS waited_ms;
 
 -- name: OrganizationNeeds :one
--- What the Organization has to do, from three probes of its own indexes: a pending job, the time the next scheduled job comes
--- due, the time the next lease ends (in milliseconds since the epoch, zero for none).
+-- What the Organization has to do, from probes of its own indexes: a pending job any server can run, what the pending jobs need that not
+-- every server has (one probe for each such thing, and one more), the time the next scheduled job comes due, the time the next lease ends
+-- (in milliseconds since the epoch, zero for none).
+WITH RECURSIVE found AS (
+    (SELECT f.needs AS need FROM kernel.jobs f WHERE f.org_id = @org_id AND f.state = 'pending' AND f.needs IS NOT NULL ORDER BY f.needs LIMIT 1)
+    UNION ALL
+    SELECT (SELECT g.needs FROM kernel.jobs g WHERE g.org_id = @org_id AND g.state = 'pending' AND g.needs IS NOT NULL AND g.needs > found.need
+            ORDER BY g.needs LIMIT 1)
+    FROM found WHERE found.need IS NOT NULL
+)
 SELECT
-    EXISTS (SELECT 1 FROM kernel.jobs p WHERE p.org_id = @org_id AND p.state = 'pending') AS has_pending,
+    EXISTS (SELECT 1 FROM kernel.jobs p WHERE p.org_id = @org_id AND p.state = 'pending' AND p.needs IS NULL) AS has_pending,
+    ARRAY(SELECT n.need FROM found n WHERE n.need IS NOT NULL ORDER BY n.need)::int4[] AS needs,
     coalesce((SELECT (extract(epoch FROM min(q.run_at)) * 1000)::bigint FROM kernel.jobs q WHERE q.org_id = @org_id AND q.state = 'scheduled'), 0)::bigint AS next_run_ms,
     coalesce((SELECT (extract(epoch FROM min(l.lease_expires_at)) * 1000)::bigint FROM kernel.jobs l WHERE l.org_id = @org_id AND l.state = 'running'), 0)::bigint AS next_lease_ms;
 
 -- name: SettleOrganization :execrows
--- After a claim, the Organization's row says what it needs next. It is in the round when a job is pending and a slot is free;
--- at its limit it is looked at again when something ends (a completion wakes it) or after the given delay; otherwise it is
--- looked at when a scheduled job comes due or a lease ends. The row is written only when it would change: an Organization that
--- stays in the round is visited again and again and its row is not touched, so no row version is made by a turn.
-UPDATE kernel.job_orgs o SET
-    is_ready = @has_pending::bool AND @running::int < @run_limit::int,
-    is_full = @has_pending::bool AND @running::int >= @run_limit::int,
-    due_at = CASE
-        WHEN @has_pending::bool AND @running::int < @run_limit::int THEN coalesce(sqlc.narg('now')::timestamptz, now())
+-- After a claim, the Organization's row says what it needs next. It is in the round of every server (is_ready) when a job any server can
+-- run is pending and a slot is free, and in the round of the servers that have what the others need (needs) when such a job is; at its
+-- limit (is_full) it is looked at again when something ends (a completion wakes it) or after the given delay; otherwise it is looked at
+-- when a scheduled job comes due or a lease ends. When only jobs that need something wait, it is also looked at by any server after
+-- look_ms, for a server of an older build, which knows of no needs; a look that is still to come is not moved. The row is written only when
+-- it would change: an Organization that stays in the round is visited again and again and its row is not touched, so no row version is made
+-- by a turn.
+UPDATE kernel.job_orgs o SET is_ready = @is_ready::bool, is_full = @is_full::bool, needs = sqlc.narg('needs')::int4[], due_at = v.due_at, weight = @weight::int4
+FROM (
+    SELECT c.organization_id, CASE
+        WHEN @is_ready::bool THEN coalesce(sqlc.narg('now')::timestamptz, now())
         ELSE least(sqlc.narg('next_run')::timestamptz, sqlc.narg('next_lease')::timestamptz,
-                   CASE WHEN @has_pending::bool THEN coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @recheck_ms::bigint END)
-    END,
-    weight = @weight::int4
-WHERE o.organization_id = @org_id
-  AND (o.is_ready IS DISTINCT FROM (@has_pending::bool AND @running::int < @run_limit::int)
-    OR o.is_full IS DISTINCT FROM (@has_pending::bool AND @running::int >= @run_limit::int)
-    OR o.weight IS DISTINCT FROM @weight::int4
-    OR (NOT (@has_pending::bool AND @running::int < @run_limit::int) AND o.due_at IS DISTINCT FROM CASE
-        WHEN @has_pending::bool AND @running::int < @run_limit::int THEN coalesce(sqlc.narg('now')::timestamptz, now())
-        ELSE least(sqlc.narg('next_run')::timestamptz, sqlc.narg('next_lease')::timestamptz,
-                   CASE WHEN @has_pending::bool THEN coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @recheck_ms::bigint END)
-    END));
+                   CASE WHEN @is_full::bool THEN coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @recheck_ms::bigint END,
+                   CASE WHEN sqlc.narg('needs')::int4[] IS NULL THEN NULL
+                        WHEN NOT c.is_ready AND c.due_at > coalesce(sqlc.narg('now')::timestamptz, now())
+                         AND c.due_at <= coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @look_ms::bigint THEN c.due_at
+                        ELSE coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @look_ms::bigint END)
+    END AS due_at
+    FROM kernel.job_orgs c WHERE c.organization_id = @org_id
+) v
+WHERE o.organization_id = @org_id AND v.organization_id = o.organization_id
+  AND (o.is_ready IS DISTINCT FROM @is_ready::bool OR o.is_full IS DISTINCT FROM @is_full::bool OR o.needs IS DISTINCT FROM sqlc.narg('needs')::int4[]
+    OR o.weight IS DISTINCT FROM @weight::int4 OR (NOT @is_ready::bool AND o.due_at IS DISTINCT FROM v.due_at));
 
 -- name: DropIdleOrganization :exec
 -- The Organization has no job left to do: its row goes. It checks again, in the one statement, that nothing is waiting.
@@ -272,6 +317,18 @@ UPDATE kernel.jobs SET state = 'scheduled', attempts = greatest(attempts - 1, 0)
           AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
     run_at = coalesce(sqlc.narg('now')::timestamptz, now()) + interval '1 millisecond' * @delay_ms::bigint,
     last_error_sealed = @last_error_sealed, lease_expires_at = NULL, leased_by = NULL,
+    updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
+WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = @id AND kernel.jobs.fence = @fence AND kernel.jobs.state = 'running';
+
+-- name: NeedJob :execrows
+-- A job that goes back to waiting gives up its deduplication key when another job of its Organization, kind and key already waits: the index
+-- of waiting keys admits one, and a job that kept its key would break it (and, in a visit, stop the Organization's queue).
+-- A claimed job that needs what this server does not have, and that did not say so (a server of an older build made it), says it from now
+-- on and is ready for a server that has it: the attempt it began does not count, nor does it count as handed back.
+UPDATE kernel.jobs SET state = 'pending', needs = nullif(@needs::int4, 0), attempts = greatest(attempts - 1, 0), lease_expires_at = NULL, leased_by = NULL,
+    dedup_key = CASE WHEN dedup_key IS NOT NULL AND EXISTS (
+        SELECT 1 FROM kernel.jobs w WHERE w.org_id = kernel.jobs.org_id AND w.topic = kernel.jobs.topic AND w.dedup_key = kernel.jobs.dedup_key
+          AND w.state IN ('scheduled', 'pending') AND w.id <> kernel.jobs.id) THEN NULL ELSE dedup_key END,
     updated_at = coalesce(sqlc.narg('now')::timestamptz, now())
 WHERE kernel.jobs.org_id = @org_id AND kernel.jobs.id = @id AND kernel.jobs.fence = @fence AND kernel.jobs.state = 'running';
 
@@ -382,11 +439,13 @@ UPDATE kernel.job_counts SET
 WHERE organization_id = @org_id;
 
 -- name: OldestPending :one
--- When the Organization's oldest ready job was due, and whether it has one: one pass over the ready entries of the claim's index (the
+-- When the Organization's oldest ready job was due, and whether it has one: one pass over the ready entries of the claim's two indexes (the
 -- ready jobs have no index of their own by time, which would tempt the planner to sort all of them for every claim); asked only
 -- when the job that was the oldest has left, by a fold, not by a claim.
 SELECT coalesce(min(run_at), 'epoch'::timestamptz)::timestamptz AS oldest, (count(*) > 0)::bool AS found FROM (
-    SELECT run_at FROM kernel.jobs WHERE org_id = @org_id AND state = 'pending'
+    SELECT a.run_at FROM kernel.jobs a WHERE a.org_id = @org_id AND a.state = 'pending' AND a.needs IS NULL
+    UNION ALL
+    SELECT b.run_at FROM kernel.jobs b WHERE b.org_id = @org_id AND b.state = 'pending' AND b.needs IS NOT NULL
 ) AS ready;
 
 -- name: DropEmptyCounts :exec

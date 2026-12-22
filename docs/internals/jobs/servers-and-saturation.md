@@ -23,7 +23,7 @@ question: "How do servers share the Round, and what happens when one stops?"
 
 ## Algorithm
 
-The table `kernel.job_servers` has one row for each server: `id`, `name` (unique, 1 to 200 characters), `seen_at` and `is_saturated`. The name is `Config.Server`, or a unique name when it is empty.
+The table `kernel.job_servers` has one row for each server: `id`, `name` (unique, 1 to 200 characters), `seen_at`, `is_saturated` and `has`, the numbers of what the server has of what kinds need (null for a server of an older build, which does not say). The name is `Config.Server`, or a unique name when it is empty.
 
 The task `watch` runs each `Tick` (1 s). Every `PeerEvery / Tick` ticks (5 s by default) except tick 0, it takes one saturation sample and calls `refreshPeers` with the result.
 
@@ -32,8 +32,9 @@ The task `watch` runs each `Tick` (1 s). Every `PeerEvery / Tick` ticks (5 s by 
 3. `unsaturated` removes saturated names. When every live server is saturated, all of them stay.
 4. The rank is the index of this server's name in the sorted list. `useShare(rank, n)` sets the part. A server whose name is not in the list takes the part 0 of 1, which is the whole Round.
 5. A batch reads the part: the Organizations whose bucket modulo `n` is the rank. If the part is empty, the batch falls back to the whole Round. Every fourth batch (`stealEvery`) reads the whole Round from a random cursor when `n > 1`.
-6. Wake tasks, fold tasks and the walks of old wakes use the same part for the buckets they read.
-7. `Stop` stops claims, waits for the tasks until its context ends, cancels the rest, and calls `forgetServer`, which deletes the row so the others take the part at their next refresh.
+6. `useNeedShare` sets a second part among the live unsaturated servers that have something this one has, for the Organizations whose jobs need it (see [What a server has](../../architecture/jobs/fairness.md#what-a-server-has)).
+7. Wake tasks, fold tasks and the walks of old wakes use the same part for the buckets they read.
+8. `Stop` stops claims, waits for the tasks until its context ends, cancels the rest, and calls `forgetServer`, which deletes the row so the others take the part at their next refresh.
 
 ## State machine
 

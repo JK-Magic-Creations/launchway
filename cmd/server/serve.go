@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
@@ -527,7 +528,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
-	sp, err := newStationParts(pool, clk, log, rec, svc, set, keys)
+	sp, err := newStationParts(pool, clk, log, rec, svc, set, keys, stations.Limits{RenewEvery: a.more.renewEvery})
 	if err != nil {
 		return nil, err
 	}
@@ -535,7 +536,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, err
 	}
-	places, softwareGraph, err := registerParts(base, a, log, rec, api.RecordApart(cell, rec), clk, set, jobReg, cell, w.sweepInterval())
+	places, softwareGraph, err := registerParts(base, a, log, rec, api.RecordApart(cell, rec), clk, set, jobReg, cell)
 	if err != nil {
 		return nil, err
 	}
@@ -544,7 +545,8 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, err
 	}
-	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round}, Recorder: rec, Units: units})
+	queue, err := operate.NewQueue(operate.Config{Cell: cell, Registry: jobReg, Crypt: keys, Clock: clk, Observer: jobsLog{log: log, round: w.round, missing: &missingNeeds{clock: clk}}, Recorder: rec, Units: units,
+		Has: map[string]func() bool{git.NeedsRepositories: a.more.git.disk.Serves}})
 	if err != nil {
 		return nil, fmt.Errorf("the job queue: %w", err)
 	}
@@ -622,6 +624,10 @@ func registerJobs(reg *operate.Registry, cell *admin.Cell, every time.Duration, 
 	if err := operate.SweepDeletions(reg, cell, every); err != nil {
 		return fmt.Errorf("the sweep of deleted Organizations: %w", err)
 	}
+	// The repositories of a deleted Organization are on the disk of the Git role, which alone can remove them.
+	if err := reg.Prefer(operate.SweepName, git.NeedsRepositories); err != nil {
+		return fmt.Errorf("the sweep of deleted Organizations: %w", err)
+	}
 	if err := operate.ReviveParked(reg, operate.DefaultReviveEvery); err != nil {
 		return fmt.Errorf("the revival of parked jobs: %w", err)
 	}
@@ -650,6 +656,7 @@ func openPools(ctx context.Context, a serveArgs) (*data.Pool, *data.Pool, error)
 		pool.Close()
 		return nil, nil, fmt.Errorf("open the database as the erase login: %w", err)
 	}
+	a.more.git.roots.pool.Store(pool)
 	return pool, erase, nil
 }
 
@@ -673,8 +680,15 @@ func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool, set *
 // configuredModules loads the modules the server serves and gives them the cell's values of their settings, from the command
 // line (-setting module.name=value): a module or a setting the server does not have, or a value its declaration does not take,
 // refuses the start before anything is opened.
-func configuredModules(values map[string]string, disk *git.DiskLink, cloneBase, sshAddress string, extra []module.Module) (*module.Set, error) {
-	set, err := module.Load(append(modules(disk, cloneBase, sshAddress), extra...)...)
+func configuredModules(values map[string]string, g gitArgs, extra []module.Module) (*module.Set, error) {
+	mods := append(modules(g.disk, g.publicURL, g.ssh.offered(g)), extra...)
+	for i := range mods {
+		if hosting, ok := mods[i].(git.Module); ok {
+			hosting.Elsewhere = g.roots.inUse
+			mods[i] = hosting
+		}
+	}
+	set, err := module.Load(mods...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -690,7 +704,7 @@ func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *s
 	if err := checkNeededFiles(a.neededFiles()); err != nil {
 		return nil, nil, nil, err
 	}
-	set, err := configuredModules(a.more.settings, a.more.git.disk, a.more.git.publicURL, a.more.git.ssh.offered(a.more.git), a.more.extra)
+	set, err := configuredModules(a.more.settings, a.more.git, a.more.extra)
 	if err != nil {
 		return nil, nil, nil, err
 	}

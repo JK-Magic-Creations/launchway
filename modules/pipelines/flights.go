@@ -97,17 +97,23 @@ type Flight struct {
 	// Cause says why a Flight ended failed before or without a step failing; empty otherwise.
 	Cause string
 	// Problems are the problems of a definition that could not be planned, at most a hundred, with their lines and columns.
-	Problems        []definition.Problem
-	StartedByKind   entry.ActorKind
-	StartedBy       uuid.UUID
-	CancelRequested bool
-	CancelReason    string
+	Problems      []definition.Problem
+	StartedByKind entry.ActorKind
+	StartedBy     uuid.UUID
+	// Cancel is who canceled the Flight, when and why; nil when nobody did. A canceled Flight whose steps are still being stopped is open.
+	Cancel *Cancel
 	// Deadline is when the Flight is canceled if it has not ended.
 	Deadline   time.Time
 	Version    int64
 	CreatedAt  time.Time
 	StartedAt  *time.Time
 	FinishedAt *time.Time
+	// Event is what started the Flight, push or manual; of a repeat, what started the first one. The conditions of the steps read it.
+	Event string
+	// RerunOf is the Flight this one repeats, nil for one that repeats none. SecretsWithheld is why no step of it is given a secret, when
+	// that was decided at its start.
+	RerunOf         *FlightRef
+	SecretsWithheld string
 	// Trigger is what the push that started the Flight told; nil for a Flight a person or a service started.
 	Trigger *PushTrigger
 }
@@ -131,9 +137,13 @@ type Step struct {
 	Cause       string
 	SkipKind    string
 	StationID   uuid.UUID
-	CreatedAt   time.Time
-	StartedAt   *time.Time
-	FinishedAt  *time.Time
+	// TakenFrom is the Flight the step ran in, for one that this Flight took over and did not run; nil otherwise.
+	TakenFrom *FlightRef
+	// Stopping says the Flight was canceled and the Station that runs the attempt has not yet said that it stopped.
+	Stopping   bool
+	CreatedAt  time.Time
+	StartedAt  *time.Time
+	FinishedAt *time.Time
 }
 
 // Flights is the module's work on Flights: it starts them and reads them. It holds the queue of Station work, which is nil on a server that
@@ -148,6 +158,8 @@ type Flights struct {
 	clock clock.Clock
 	// log is the server's log; nil says nothing.
 	log *slog.Logger
+	// ledger says whether the servers of an older build are gone (olderBuildsGone).
+	ledger ledger
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
@@ -168,16 +180,22 @@ func flightTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetFlight,
 
 func flightKinds() []entry.Spec {
 	return []entry.Spec{{
-		Kind: KindFlightStarted, Explain: "A Flight of a pipeline was started at a ref; its number and ref are kept, and the plan work was queued for a Station of the pipeline's pool.",
+		Kind: KindFlightStarted, Explain: "A Flight of a pipeline was started at a ref; its number and ref are kept. Of a repeat, also the Flight it repeats, how many steps it took over and why it is given no secrets, if it is not.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "pipeline", Type: entry.FieldUUID}, {Name: "number", Type: entry.FieldInt},
 			{Name: "ref", Type: entry.FieldString, Max: refBound},
+			{Name: "rerun_of", Type: entry.FieldUUID}, {Name: "taken_over", Type: entry.FieldInt}, {Name: "secrets_withheld", Type: entry.FieldString, Max: 64},
 		},
 	}, {
-		Kind: KindFlightPlanned, Explain: "The definition of a Flight was read at a commit and checked: its steps were made, and those that need nothing were queued.",
+		Kind: KindFlightPlanned, Explain: "The definition of a Flight was read at a commit, or is that of the Flight it repeats: its steps were made, and those that need nothing were queued.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "commit", Type: entry.FieldString, Max: 64},
 			{Name: "definition", Type: entry.FieldString, Max: 64}, {Name: "steps", Type: entry.FieldInt},
+		},
+	}, {
+		Kind: KindCancelRequested, Explain: "A cancel of a Flight was asked for: what it is for, whether the one who asked gave a reason (which the Flight holds, not the entry), and how many steps a Station was told to stop.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "cause", Type: entry.FieldString, Max: 64}, {Name: "reason_given", Type: entry.FieldBool}, {Name: "stopping", Type: entry.FieldInt},
 		},
 	}, {
 		Kind: KindFlightFinished, Explain: "A Flight ended: its final status, and the cause when it failed before or without a step failing.",
@@ -216,7 +234,7 @@ func flightKinds() []entry.Spec {
 func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 	f := Flight{
 		ID: r.ID, PipelineID: r.PipelineID, Number: r.Number, Status: flight.Status(r.Status), Ref: r.Ref,
-		StartedByKind: entry.ActorKind(r.StartedByKind), StartedBy: r.StartedBy, CancelRequested: r.IsCancelRequested,
+		StartedByKind: entry.ActorKind(r.StartedByKind), StartedBy: r.StartedBy, Cancel: cancelOf(r),
 		Deadline: r.DeadlineAt, Version: r.Version, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 	}
 	if r.WaitReason != nil {
@@ -228,10 +246,11 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 	if r.DefinitionID != nil {
 		f.DefinitionID = *r.DefinitionID
 	}
-	if r.CancelReason != nil {
-		f.CancelReason = *r.CancelReason
-	}
 	f.RefKind, f.Cause = deref(r.RefKind), deref(r.Cause)
+	f.Event, f.SecretsWithheld = eventOf(r), deref(r.SecretsWithheld)
+	if r.RerunOf != nil {
+		f.RerunOf = &FlightRef{ID: *r.RerunOf, Number: r.RerunOfNumber.Int64}
+	}
 	if r.TriggerEvent != nil {
 		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), Order: r.TriggerPushOrder.Int64}
 	}
@@ -263,8 +282,9 @@ func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
 	if r.Cause != nil {
 		s.Cause = *r.Cause
 	}
-	if r.SkipKind != nil {
-		s.SkipKind = *r.SkipKind
+	s.SkipKind = deref(r.SkipKind)
+	if r.TakenFrom != nil {
+		s.TakenFrom = &FlightRef{ID: *r.TakenFrom, Number: r.TakenFromNumber.Int64}
 	}
 	if r.StationID != nil {
 		s.StationID = *r.StationID
@@ -338,16 +358,20 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	}
 	wait := flight.WaitDefinitionPending
 	deadline := u.Now().Add(time.Duration(hours) * time.Hour)
+	item, err := f.units.EnqueueIn(ctx, u, stations.Item{Pool: pool, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts})
+	if err != nil {
+		return Flight{}, err
+	}
 	var inserted pipelinesdb.PipelinesFlight
 	if trigger == nil {
 		inserted, err = pipelinesdb.New(u.Tx()).InsertFlight(ctx, pipelinesdb.InsertFlightParams{
 			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
-			DeadlineAt: deadline,
+			DeadlineAt: deadline, PlanItemID: &item,
 		})
 	} else {
 		params := pipelinesdb.InsertTriggeredFlightParams{
 			OrgID: u.Organization(), ID: id, PipelineID: row.ID, Number: number, WaitReason: &wait, Ref: ref, StartedByKind: string(by.Kind), StartedBy: by.Ref,
-			DeadlineAt: deadline, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push,
+			DeadlineAt: deadline, PlanItemID: &item, TriggerEvent: &trigger.Event, TriggerCommit: &trigger.Commit, TriggerRefKind: trigger.RefKind, TriggerChanged: trigger.column(), TriggerPush: &trigger.Push,
 		}
 		params.TriggerPushOrder.Int64, params.TriggerPushOrder.Valid = trigger.Order, true
 		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, params)
@@ -358,7 +382,7 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	if err != nil {
 		return Flight{}, err
 	}
-	if _, err = f.units.EnqueueIn(ctx, u, stations.Item{Pool: pool, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts}); err != nil {
+	if err = f.watch(ctx, u, JobDeadline, inserted.ID, inserted.DeadlineAt); err != nil {
 		return Flight{}, err
 	}
 	err = u.Record(ctx, entry.Entry{Kind: KindFlightStarted, Target: flightTarget(id), Facts: map[string]any{
@@ -409,6 +433,9 @@ func (f *Flights) admit(ctx context.Context, u *work.Unit, pipeline uuid.UUID) (
 		return 0, 0, ErrNotFound
 	}
 	if err != nil {
+		return 0, 0, err
+	}
+	if err = f.endOverdue(ctx, u, pipeline); err != nil {
 		return 0, 0, err
 	}
 	open, err := q.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: org, PipelineID: pipeline, Most: clampInt32(most)})
@@ -487,7 +514,8 @@ func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string
 // FlightSteps reads a page of the attempts of the steps of a Flight of the unit's Organization, by step name and attempt: those after the
 // step and attempt given (no step name for the first page), at most size of them.
 func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, afterStep string, afterAttempt int, size int32) ([]Step, error) {
-	if _, err := f.GetFlight(ctx, u, id); err != nil {
+	of, err := f.GetFlight(ctx, u, id)
+	if err != nil {
 		return nil, err
 	}
 	rows, err := pipelinesdb.New(u.Tx()).ListFlightSteps(ctx, pipelinesdb.ListFlightStepsParams{
@@ -499,6 +527,7 @@ func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, a
 		if serr != nil {
 			return nil, serr
 		}
+		step.Stopping = of.Stopping() && !step.Status.Final()
 		out = append(out, step)
 	}
 	return out, err
