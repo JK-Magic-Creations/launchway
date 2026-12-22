@@ -17,7 +17,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -91,7 +90,7 @@ func newHeldWorld(t *testing.T) *heldWorld {
 
 func signerOf(t *testing.T, file string) ssh.Signer {
 	t.Helper()
-	raw, err := os.ReadFile(file)
+	raw, err := os.ReadFile(filepath.Clean(file))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,6 +164,13 @@ func (w *heldWorld) overSSH(_ *testing.T, by *teammate, name string, in io.Reade
 	return pushAnswer{said: out.String() + said.String(), err: errors.Join(err, client.Close())}
 }
 
+// passes lets the server go on for a while in which nothing is expected to happen that could be waited for.
+func passes(t *testing.T, d time.Duration) {
+	t.Helper()
+	from := time.Now()
+	eventually(t, "the time to pass", func() bool { return time.Since(from) >= d })
+}
+
 // hold starts a push and returns once the server has had the time to judge it, with the end of the pack not sent.
 func (w *heldWorld) hold(t *testing.T, door string, by *teammate, name string, body []byte) *heldPush {
 	t.Helper()
@@ -178,9 +184,7 @@ func (w *heldWorld) hold(t *testing.T, door string, by *teammate, name string, b
 	if _, err := in.Write(body[:len(body)-10]); err != nil {
 		t.Fatal(err)
 	}
-	if err := wait.For(t.Context(), "the server to judge the push", time.Second); err != nil {
-		t.Fatal(err)
-	}
+	passes(t, time.Second)
 	return p
 }
 
@@ -268,9 +272,7 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 			local, first := w.seeded(t, name)
 			head := w.commitMore(t, local, "second")
 			p := w.hold(t, door, w.dev, name, w.request(t, local, "refs/heads/topic", first))
-			if err := wait.For(t.Context(), "the server to judge the push again", 3*time.Second); err != nil {
-				t.Fatal(err)
-			}
+			passes(t, 3*time.Second) // longer than the server goes without judging it again
 			p.finish(t)
 			if said := p.answer(t); !strings.Contains(said, "ok refs/heads/topic") {
 				t.Errorf("the answer: %q", said)
@@ -299,19 +301,15 @@ func TestACloneChecksOutTheNewDefaultBranch(t *testing.T) {
 	remote := w.url("acme", "payments")
 	w.must(t, local, w.owner.Text, "push", remote, "HEAD:refs/heads/main", "HEAD:refs/heads/topic")
 	(&heldWorld{gitTokenWorld: w}).change(t, http.MethodPatch, "payments", "", `{"default_branch":"topic"}`)
-	var on string
-	for until := time.Now().Add(30 * time.Second); time.Now().Before(until) && on != "topic"; {
-		w.must(t, local, w.owner.Text, "clone", "-q", remote, fmt.Sprintf("clone-%d", time.Now().UnixNano()))
-		clones, err := filepath.Glob(filepath.Join(local, "clone-*"))
-		if err != nil || len(clones) == 0 {
-			t.Fatal(clones, err)
+	next := time.Now()
+	eventually(t, "a clone on the new default branch", func() bool {
+		if time.Now().Before(next) {
+			return false
 		}
-		on = w.must(t, clones[len(clones)-1], "", "rev-parse", "--abbrev-ref", "HEAD")
-		if err = wait.For(t.Context(), "the disk to follow", 200*time.Millisecond); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if on != "topic" {
-		t.Errorf("a clone is on %q", on)
-	}
+		next = time.Now().Add(200 * time.Millisecond)
+		name := fmt.Sprintf("clone-%d", next.UnixNano())
+		w.must(t, local, w.owner.Text, "clone", "-q", remote, name)
+		on := w.must(t, filepath.Join(local, name), "", "rev-parse", "--abbrev-ref", "HEAD")
+		return on == "topic"
+	})
 }
