@@ -6,3 +6,5 @@ edgeProxy:
   serverCertificate: {name: edge-tls}
   clientAuthority: {name: ""}
   from: [{namespace: gateways}]
+ingress:
+  enabled: false

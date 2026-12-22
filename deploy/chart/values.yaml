@@ -356,15 +356,41 @@ edgeProxy:
   # certificates it accepts. Both are read again when the Secret changes, with no restart.
   serverCertificate: {name: "", certKey: tls.crt, keyKey: tls.key}
   clientAuthority: {name: "", key: ca.crt}
+  # The name the client certificate must carry as a DNS subject alternative name; empty is the host of publicOrigin. A
+  # certificate of the authority without it is refused.
+  clientName: ""
+  # How long a pod that is to stop goes on serving the connections it has, so that a push under way can finish.
+  drainSeconds: 120
+  # On, the proxy is the public port itself, a LoadBalancer Service that takes connections from the public proxy's networks
+  # only: files/cloudflare-networks.txt, or sourceNetworks when a different proxy is in front. Off, something in front of it, such
+  # as a gateway, holds the public port, and the firewall there must let in only those networks.
+  publicService: {enabled: false, annotations: {}, sourceNetworks: []}
   # Who may connect to it: the gateway that passes the public name through, such as [{namespace: ingress}].
   from: []
   # A TLSRoute to it, for a Gateway with a listener in passthrough mode for the public name alone. None makes no route.
   tlsRoute:
-    apiVersion: gateway.networking.k8s.io/v1alpha2
+    apiVersion: gateway.networking.k8s.io/v1
     parentRefs: []
-  maxConnections: 10000
+  # The connections one replica takes (maxConnections) and the kernel's buffer each way of a connection from outside
+  # (socketBuffer). 0 is chosen by where the proxy stands: behind a gateway, 4000 and 65536; as the public port itself,
+  # 2000 and 262144, since its callers are then far (with 30 ms on the way an 80 MiB push took 41 s with 64 KiB, 13 s with
+  # 256 KiB).
+  #
+  # No request body is held whole, the edge speaks HTTP/1.1 only, and so what one connection can hold is bounded. The sum for
+  # uploads that never finish (slow downloads hold the same the other way): TLS and the program's buffers about 80 KiB, the
+  # buffer from outside up to twice socketBuffer, towards the server up to 64 KiB. Behind a gateway that is 272 KiB, and 4000
+  # are 1.06 GiB; as the public port 656 KiB, and 2000 are 1.25 GiB. The program adds about 50 MiB: under the 1.5 GiB of
+  # resources.limits. The memory guard is the second line, on what the kernel counts: from 60 % of maxHeapBytes it waits
+  # less, from 70 % it ends the requests that hold the most, at 80 % it gives memory back, at 85 % it takes no new request
+  # and at 90 % no new connection.
+  maxConnections: 0
+  socketBuffer: 0
+  # The most requests and connections one replica holds to the server, and as many to the Git role. It is above the
+  # connections a replica takes (maxConnections), so the proxy refuses nothing here: the server's own limits are what apply.
+  maxUpstream: 8192
+  maxHeapBytes: 1342177280
   # A request or answer that moves nothing for this long is ended; long polls and log streams beat more often.
   idleTimeout: 900s
   resources:
     requests: {cpu: 50m, memory: 64Mi}
-    limits: {cpu: "1", memory: 256Mi}
+    limits: {cpu: "1", memory: 1536Mi}
