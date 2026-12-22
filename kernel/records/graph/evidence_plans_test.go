@@ -86,6 +86,9 @@ func (w *world) evidenceCases() []planCase {
 	}
 	const (
 		scopesKey   = "graph_scopes_pkey"
+		scopesOpen  = "graph_scopes_org_id_id_idx"
+		scopesShut  = "graph_scopes_org_id_updated_at_id_idx"
+		nodesByID   = "graph_nodes_org_id_node_id_ended_at_key"
 		scopesBy    = "graph_scopes_org_id_writer_source_id_idx"
 		scopesAbout = "graph_scopes_org_id_writer_about_id_idx"
 		evidenceKey = "graph_evidence_pkey"
@@ -98,7 +101,8 @@ func (w *world) evidenceCases() []planCase {
 		{"a scope locked", "lockScope", []string{uid(org), uid(scope)}, []string{scopesKey}, 1},
 		{"a scope", "readScope", []string{uid(org), uid(scope)}, []string{scopesKey}, 1},
 		{"the scopes of a source", "listScopesOfSource", []string{uid(org), "'notes'", "'notes.manifests'", uid(uuid.Nil), "100"}, []string{scopesBy}, 100},
-		{"the scopes of an Organization counted", "countScopes", []string{uid(org), "101"}, []string{"graph_scopes_pkey"}, 101},
+		{"the scopes of an Organization counted", "countScopes", []string{uid(org), "101"}, []string{scopesOpen}, 101},
+		{"closed scopes forgotten", "forgetClosedScopes", []string{uid(org), "0", "10"}, []string{scopesShut, scopesKey, nodesByID}, 40},
 		{"a range of a scope", "listEvidenceRange", []string{uid(org), uid(scope), "-1", uid(uuid.Nil), uid(uuid.Nil), "2", uid(uuid.Nil), uid(uuid.Nil), "101"}, []string{evidenceBy}, 101},
 		{"evidence changed", "updateEvidence", []string{uid(org), uids(rows...), texts(hows...), array(props, "jsonb"), array(slices.Repeat([]string{"1"}, len(rows)), "int")}, []string{evidenceKey}, most},
 		{"evidence taken away", "deleteEvidence", []string{uid(org), uids(rows...)}, []string{evidenceKey}, most},

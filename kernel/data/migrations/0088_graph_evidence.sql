@@ -44,6 +44,11 @@ CREATE INDEX graph_scopes_org_id_writer_source_id_idx ON kernel.graph_scopes (or
 -- A removal of a node asks whether a scope about it still says something.
 CREATE INDEX graph_scopes_org_id_writer_about_id_idx ON kernel.graph_scopes (org_id, writer, about_id);
 
+-- The open scopes of an Organization are counted against its limit; the closed ones are looked at, the longest left first, to
+-- remove those of nodes long gone.
+CREATE INDEX graph_scopes_org_id_id_idx ON kernel.graph_scopes (org_id, id) WHERE NOT is_closed;
+CREATE INDEX graph_scopes_org_id_updated_at_id_idx ON kernel.graph_scopes (org_id, updated_at, id) WHERE is_closed;
+
 SELECT kernel.wall('kernel.graph_scopes');
 
 CREATE TABLE kernel.graph_evidence (

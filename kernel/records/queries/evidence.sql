@@ -95,5 +95,29 @@ CROSS JOIN LATERAL (
 LIMIT 1;
 
 -- name: CountScopes :one
--- How many scopes the Organization has, counted up to a bound: at most bound entries of the primary key, in its order.
-SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = @org_id ORDER BY org_id, id LIMIT @bound) AS counted;
+-- How many open scopes the Organization has, counted up to a bound: at most bound entries of graph_scopes_org_id_id_idx, in its
+-- order.
+SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = @org_id AND NOT is_closed ORDER BY org_id, id LIMIT @bound) AS counted;
+
+-- name: ForgetClosedScopes :exec
+-- Looks at the closed scopes that have been left longest, at most @most: one with no evidence left, whose node has held nothing
+-- for the time given, is removed; the others are marked as looked at, so the next look takes others. A scope another transaction
+-- holds is passed by.
+WITH due AS MATERIALIZED (
+    SELECT s.id, s.about_id, s.row_count FROM kernel.graph_scopes AS s
+    WHERE s.org_id = @org_id AND s.is_closed AND s.updated_at < now() - make_interval(secs => @keep_seconds::float8)
+    ORDER BY s.updated_at, s.id LIMIT @most::int
+    FOR UPDATE SKIP LOCKED
+), seen AS MATERIALIZED (
+    SELECT d.id, (d.row_count = 0 AND (h.ended_at IS NULL OR h.ended_at < now() - make_interval(secs => @keep_seconds::float8))) AS is_gone
+    FROM due AS d
+    LEFT JOIN LATERAL (
+        SELECT n.ended_at FROM kernel.graph_nodes AS n
+        WHERE n.org_id = @org_id AND n.node_id = d.about_id
+        ORDER BY n.ended_at DESC
+        LIMIT 1
+    ) AS h ON true
+), removed AS (
+    DELETE FROM kernel.graph_scopes AS x WHERE x.org_id = @org_id AND x.id = ANY (ARRAY(SELECT seen.id FROM seen WHERE seen.is_gone))
+)
+UPDATE kernel.graph_scopes AS u SET updated_at = now() WHERE u.org_id = @org_id AND u.id = ANY (ARRAY(SELECT seen.id FROM seen WHERE NOT seen.is_gone));

@@ -78,10 +78,12 @@ type Settings struct {
 	// refused (ErrNotReady).
 	ReopenGap *time.Duration
 	// MaxScopeRows is the most pieces of evidence one scope holds, and MaxScopeBytes the most bytes of their text (ErrScopeFull
-	// past either). MaxScopes is the most scopes one Organization has (ErrTooManyScopes).
+	// past either). MaxScopes is the most open scopes one Organization has (ErrTooManyScopes): a dropped one does not count.
 	MaxScopeRows  int
 	MaxScopeBytes int64
 	MaxScopes     int
+	// KeepClosedScopes is how long a dropped scope, and the node it is about, have been gone before the scope's row is removed.
+	KeepClosedScopes time.Duration
 	// MaxEdgeSpans is the most spans one edge (a kind and its two ends) may have; a write past it is refused (ErrTooManySpans).
 	MaxEdgeSpans int
 	// Page is the items of a page of a read that asks for none; MaxPage the most it may ask for.
@@ -104,7 +106,7 @@ func Gap(d time.Duration) *time.Duration { return &d }
 
 // Defaults are the settings a server has unless its configuration says otherwise.
 func Defaults() Settings {
-	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000, MaxScopeRows: 200000, MaxScopeBytes: 100 << 20, MaxScopes: 100000,
+	return Settings{MaxBatch: 1000, MaxKeyBytes: CeilingKeyBytes, MaxPropsBytes: 5120, MaxStringBytes: 1024, MaxEndedByRemove: 10000, ReopenGap: Gap(0), MaxEdgeSpans: 1000, MaxScopeRows: 200000, MaxScopeBytes: 100 << 20, MaxScopes: 100000, KeepClosedScopes: 7 * 24 * time.Hour,
 		Page: 100, MaxPage: 1000, WalkDepth: 8, MaxWalkDepth: 64, WalkRows: 2000, MaxWalkRows: 50000, WalkTime: 5 * time.Second, MaxWalkTime: time.Minute}
 }
 
@@ -124,6 +126,9 @@ func (s Settings) withDefaults() Settings {
 	}
 	if s.MaxScopeBytes == 0 {
 		s.MaxScopeBytes = d.MaxScopeBytes
+	}
+	if s.KeepClosedScopes == 0 {
+		s.KeepClosedScopes = d.KeepClosedScopes
 	}
 	if s.MaxEdgeSpans == 0 {
 		s.MaxEdgeSpans = d.MaxEdgeSpans
@@ -153,7 +158,7 @@ func (s Settings) validReads() bool {
 }
 
 func (s Settings) validEvidence() bool {
-	return s.MaxScopeRows >= 1 && s.MaxScopeRows <= 1000000 && s.MaxScopeBytes >= 1 && s.MaxScopeBytes <= 1<<30 && s.MaxScopes >= 1 && s.MaxScopes <= 10000000
+	return s.MaxScopeRows >= 1 && s.MaxScopeRows <= 1000000 && s.MaxScopeBytes >= 1 && s.MaxScopeBytes <= 1<<30 && s.MaxScopes >= 1 && s.MaxScopes <= 10000000 && s.KeepClosedScopes > 0
 }
 
 // validWrites says whether the limits of the writes are in range: the batches, the keys, the properties and the removals.

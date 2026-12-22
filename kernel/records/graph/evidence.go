@@ -29,7 +29,7 @@ const (
 	// ErrScopeFull means a scope would hold more evidence than the setting MaxScopeRows allows, or more bytes of text than
 	// MaxScopeBytes.
 	ErrScopeFull Err = "graph: too much evidence in one scope"
-	// ErrTooManyScopes means an Organization has the most scopes it may (MaxScopes), dropped ones included.
+	// ErrTooManyScopes means an Organization has the most open scopes it may (MaxScopes).
 	ErrTooManyScopes Err = "graph: too many scopes"
 )
 
@@ -281,22 +281,32 @@ func (w evidence) rows(scope uuid.UUID, items []Evidence, after position) ([]evi
 	return out, nil
 }
 
-// lockScope makes the row of a scope when it has none, within the most scopes an Organization has, and locks it.
-func (w evidence) lockScope(ctx context.Context, s EvidenceScope) (uuid.UUID, recordsdb.LockScopeRow, error) {
-	id := scopeID(w.org, w.writer, s)
-	made, err := w.q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: w.org, ID: id, Writer: w.writer, Source: s.Source, AboutKindName: s.About.Kind, AboutKey: s.About.Key, AboutID: NodeID(w.org, s.About.Kind, s.About.Key)})
-	if err == nil && made > 0 {
-		err = w.withinTheMostScopes(ctx)
+// lockScope makes the row of a scope when it has none, and locks it; made says it made it. It limits nothing: a failure and a drop
+// are always recorded, and the limit is asked by what opens a scope (withinTheMostScopes).
+func (w evidence) lockScope(ctx context.Context, s EvidenceScope) (id uuid.UUID, row recordsdb.LockScopeRow, made bool, err error) {
+	id = scopeID(w.org, w.writer, s)
+	n, err := w.q.OpenScope(ctx, recordsdb.OpenScopeParams{OrgID: w.org, ID: id, Writer: w.writer, Source: s.Source, AboutKindName: s.About.Kind, AboutKey: s.About.Key, AboutID: NodeID(w.org, s.About.Kind, s.About.Key)})
+	if err == nil && n > 0 {
+		made, err = true, w.forgetClosedScopes(ctx)
 	}
 	if err != nil {
-		return id, recordsdb.LockScopeRow{}, err
+		return id, row, made, err
 	}
-	row, err := w.q.LockScope(ctx, recordsdb.LockScopeParams{OrgID: w.org, ID: id})
-	return id, row, err
+	row, err = w.q.LockScope(ctx, recordsdb.LockScopeParams{OrgID: w.org, ID: id})
+	return id, row, made, err
 }
 
-// withinTheMostScopes refuses a new scope past the most an Organization has; the error undoes it with its transaction. Writers
-// that make scopes at once may each count before the other's is there, so the limit can be passed by as many as they are.
+// forgotten is how many closed scopes, at most, a new scope looks at to remove.
+const forgotten = 10
+
+// forgetClosedScopes removes rows of dropped scopes whose node has been gone for KeepClosedScopes, a few each time a scope is
+// made, so the rows of what no longer is do not gather. One whose node still holds is put at the back of the line.
+func (w evidence) forgetClosedScopes(ctx context.Context) error {
+	return w.q.ForgetClosedScopes(ctx, recordsdb.ForgetClosedScopesParams{OrgID: w.org, KeepSeconds: w.g.set.KeepClosedScopes.Seconds(), Most: forgotten})
+}
+
+// withinTheMostScopes refuses to open a scope past the most an Organization has open; the error undoes it with its transaction.
+// Writers that open scopes at once may each count before the other's is there, so the limit can be passed by as many as they are.
 func (w evidence) withinTheMostScopes(ctx context.Context) error {
 	bound, err := int32Of(w.g.set.MaxScopes + 1)
 	if err != nil {
@@ -304,9 +314,29 @@ func (w evidence) withinTheMostScopes(ctx context.Context) error {
 	}
 	n, err := w.q.CountScopes(ctx, recordsdb.CountScopesParams{OrgID: w.org, Bound: bound})
 	if err == nil && n > int64(w.g.set.MaxScopes) {
-		err = fmt.Errorf("%w: this Organization has the most it may, %d, counting those that were dropped", ErrTooManyScopes, w.g.set.MaxScopes)
+		err = fmt.Errorf("%w: this Organization has the most it may, %d: drop one first", ErrTooManyScopes, w.g.set.MaxScopes)
 	}
 	return err
+}
+
+// openToSay opens the scope of a page: held against its removal the node it is about, when that holds, so that a removal beside a
+// first page waits and then sees the scope; and, for a scope that has never held anything, within the most scopes.
+func (w evidence) openToSay(ctx context.Context, p EvidencePage, after position) (uuid.UUID, recordsdb.LockScopeRow, error) {
+	id, row, _, err := w.lockScope(ctx, p.Scope)
+	if err != nil {
+		return id, row, err
+	}
+	neverSaid := row.DoneNumber == 0 && row.RowCount == 0 && !row.IsRunning
+	if err = begin(&row, p, after); err != nil {
+		return id, row, err
+	}
+	if _, err = missingNodes(ctx, w.q, w.org, []uuid.UUID{NodeID(w.org, p.Scope.About.Kind, p.Scope.About.Key)}); err != nil {
+		return id, row, err
+	}
+	if neverSaid {
+		err = w.withinTheMostScopes(ctx)
+	}
+	return id, row, err
 }
 
 // within refuses a scope that holds more rows or bytes of text than it may: twice the most while a run goes on, since it holds
@@ -618,11 +648,8 @@ func (u *Units) SayIn(ctx context.Context, unit *work.Unit, p EvidencePage) (Evi
 	if err != nil {
 		return EvidenceResult{}, err
 	}
-	id, row, err := w.lockScope(ctx, p.Scope)
+	id, row, err := w.openToSay(ctx, p, after)
 	if err != nil {
-		return EvidenceResult{}, err
-	}
-	if err = begin(&row, p, after); err != nil {
 		return EvidenceResult{}, err
 	}
 	out, through, grew, err := w.replace(ctx, unit, id, after, said, p.Last)
@@ -710,7 +737,7 @@ func (u *Units) FailIn(ctx context.Context, unit *work.Unit, s EvidenceScope, ru
 	if !aRun(run, commit) {
 		return fmt.Errorf("%w: a run has a number from one and a commit", ErrBadWrite)
 	}
-	id, row, err := w.lockScope(ctx, s)
+	id, row, _, err := w.lockScope(ctx, s)
 	switch {
 	case err != nil:
 		return err
@@ -734,7 +761,7 @@ func (u *Units) DropIn(ctx context.Context, unit *work.Unit, s EvidenceScope) (c
 	if err != nil {
 		return Result{}, false, err
 	}
-	id, row, err := w.lockScope(ctx, s)
+	id, row, _, err := w.lockScope(ctx, s)
 	if err != nil {
 		return Result{}, false, err
 	}
@@ -768,12 +795,16 @@ func (u *Units) ReopenIn(ctx context.Context, unit *work.Unit, s EvidenceScope) 
 	if err != nil {
 		return err
 	}
-	id, row, err := w.lockScope(ctx, s)
+	id, row, made, err := w.lockScope(ctx, s)
 	if err != nil {
 		return err
 	}
+	opens := made || row.IsClosed
 	row.IsClosed = false
-	return w.save(ctx, id, row, false)
+	if err = w.save(ctx, id, row, false); err != nil || !opens {
+		return err
+	}
+	return w.withinTheMostScopes(ctx)
 }
 
 // EvidenceIn says how far a scope can be believed. A scope never said answers the zero state.

@@ -63,6 +63,9 @@ The platform must answer what depends on what, what runs where, and what held at
 | GRAPH-30 | Each statement on the evidence walks an index that leads with the Organization and reads a small multiple of its batch. | The statements in `kernel/records/queries/evidence.sql` | `TestEveryStatementOnTheEvidenceWalksOnlyItsIndexes` |
 | GRAPH-31 | A node is not removed while the remover's own evidence speaks of it, and a node begun again ends no edge that evidence says. | `Graph.refuseSaid` (`ErrStillHeld`), `endStaleEdges` | `TestANodeThatEvidenceSpeaksOfIsNotRemoved`, `TestANodeBegunAgainKeepsTheEdgesEvidenceSays` |
 | GRAPH-32 | One edge that flaps never stops its scope from being said: at the most spans it may have, an edge that evidence says is held by its last span again, and the write says so. | `Graph.holdToTheSpanLimit`, `Result.EdgesAtLimit` | `TestAnEdgeAtItsMostSpansHoldsAgainAndDoesNotRefuseTheScope` |
+| GRAPH-33 | The limit of scopes counts the open ones and is asked only by what opens one; a failure and a drop are always recorded; the row of a dropped scope goes once its node has been gone for a while. | `Graph.withinTheMostScopes`, `forgetClosedScopes` | `TestOnlyOpeningAScopeIsHeldToTheLimit`, `TestTheRowOfADroppedScopeGoesAfterItsNode` |
+| GRAPH-34 | A page holds the node its scope is about against removal, so a removal beside a first page waits and sees the scope. | `evidence.openToSay` | `TestARemovalBesideAFirstPageLeavesNoScopeBehind` |
+| GRAPH-35 | Every statement of the write path finds its spans by a key, with or without statistics. | the statements in `kernel/records/queries/graph.sql` | `TestTheWriteStatementsWalkTheKeysWithNoStatistics` |
 No key, file, property or commit holds a control character, a mark that changes the direction of writing or bytes that are not text (`ErrBadWrite`); in the reason of a failed run each becomes a space, so a scope can always record why.
 
 The look at every Organization after a change of build does not write to a suspended Organization: it records that the look is owed and makes it within a beat or so of the Organization being resumed.
@@ -110,7 +113,7 @@ The reads take the transaction, the scope and a `Viewer`, and return pages with 
 
 The plans are held twice. `TestEveryReadAndWriteOfTheGraphWalksOnlyItsIndexes` runs in the ordinary run: 20,000 nodes, 100,000 edges and a node with 20,000 more, every statement planned for its values and for any value, also with a list of the kinds a reader may see. `TestAtFiveMillionEdgesEveryReadWalksOnlyItsIndexes` is a release step, run on a server before a release, and not part of the ordinary run because it fills a database of several gigabytes: it carries the build tag `scale`, and runs with `go test -tags scale -run TestAtFiveMillionEdges ./kernel/records/graph/` against a test database of its own that has the room. It writes one Organization's graph through the write path, a batch of 1000 to a unit of work with its entry, four units at once: a million nodes, five million edges among them and a node with twenty thousand more, then ends and changes some. On a developer workstation with the test database in memory it wrote 55,000 nodes and 50,000 edges a second. Read one at a time, each in a transaction of its own (the opening and binding of the transaction included), it served 800 nodes by key, 470 pages of 100 neighbors of the large node, 150 walks of depth 3 and 240 pages of 100 changes a second. The test's database is dropped when it ends. These figures are one machine's, logged by the test; what the test asserts is the plans (GRAPH-17).
 
-A first run of evidence of 100,000 nodes and edges (50,000 packages, pages of 1000) on a developer workstation took 13 s, and the same run said again 2 s. Before the probes of the node that holds were written as probes of its latest span it took 75 s: with no statistics yet, the planner walked every holding span of the Organization for each node, in the three statements that write nodes.
+A first run of evidence of 100,000 nodes and edges (50,000 packages, pages of 1000) on a developer workstation took 7 s, and a run that then drops half of them 3 s. Before the probes of the node that holds were written as probes of its latest span the first run took 75 s: with no statistics yet, the planner walked every holding span of the Organization for each node, in the statements that write nodes.
 
 ## Settings
 
@@ -124,7 +127,8 @@ A first run of evidence of 100,000 nodes and edges (50,000 packages, pages of 10
 | `ReopenGap`: an edge that comes back within this gap of ending reopens its last span. Off by default (every gap is a span), because a reopened span says the edge held through the gap; a kind with `EdgeKind.KeepsEveryGap` (`projects.holds`) is never reopened; a negative gap is refused | 0 | 1 h |
 | `MaxScopeRows`: the most pieces of evidence of one scope | 200000 | 1000000 |
 | `MaxScopeBytes`: the most bytes of text in the evidence of one scope | 100 MiB | 1 GiB |
-| `MaxScopes`: the most scopes of one Organization, dropped ones included | 100000 | 10000000 |
+| `MaxScopes`: the most open scopes of one Organization | 100000 | 10000000 |
+| `KeepClosedScopes`: how long a dropped scope's node has been gone before the scope's row is removed | 7 days | none |
 | `MaxEdgeSpans`: the most spans one edge keeps | 1000 | 1000000 |
 
 ## Decisions

@@ -53,7 +53,7 @@ func (q *Queries) AddSubjects(ctx context.Context, arg AddSubjectsParams) ([]Add
 }
 
 const countScopes = `-- name: CountScopes :one
-SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = $1 ORDER BY org_id, id LIMIT $2) AS counted
+SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = $1 AND NOT is_closed ORDER BY org_id, id LIMIT $2) AS counted
 `
 
 type CountScopesParams struct {
@@ -61,7 +61,8 @@ type CountScopesParams struct {
 	Bound int32
 }
 
-// How many scopes the Organization has, counted up to a bound: at most bound entries of the primary key, in its order.
+// How many open scopes the Organization has, counted up to a bound: at most bound entries of graph_scopes_org_id_id_idx, in its
+// order.
 func (q *Queries) CountScopes(ctx context.Context, arg CountScopesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countScopes, arg.OrgID, arg.Bound)
 	var count int64
@@ -102,6 +103,41 @@ func (q *Queries) DropSubjects(ctx context.Context, arg DropSubjectsParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const forgetClosedScopes = `-- name: ForgetClosedScopes :exec
+WITH due AS MATERIALIZED (
+    SELECT s.id, s.about_id, s.row_count FROM kernel.graph_scopes AS s
+    WHERE s.org_id = $1 AND s.is_closed AND s.updated_at < now() - make_interval(secs => $2::float8)
+    ORDER BY s.updated_at, s.id LIMIT $3::int
+    FOR UPDATE SKIP LOCKED
+), seen AS MATERIALIZED (
+    SELECT d.id, (d.row_count = 0 AND (h.ended_at IS NULL OR h.ended_at < now() - make_interval(secs => $2::float8))) AS is_gone
+    FROM due AS d
+    LEFT JOIN LATERAL (
+        SELECT n.ended_at FROM kernel.graph_nodes AS n
+        WHERE n.org_id = $1 AND n.node_id = d.about_id
+        ORDER BY n.ended_at DESC
+        LIMIT 1
+    ) AS h ON true
+), removed AS (
+    DELETE FROM kernel.graph_scopes AS x WHERE x.org_id = $1 AND x.id = ANY (ARRAY(SELECT seen.id FROM seen WHERE seen.is_gone))
+)
+UPDATE kernel.graph_scopes AS u SET updated_at = now() WHERE u.org_id = $1 AND u.id = ANY (ARRAY(SELECT seen.id FROM seen WHERE NOT seen.is_gone))
+`
+
+type ForgetClosedScopesParams struct {
+	OrgID       uuid.UUID
+	KeepSeconds float64
+	Most        int32
+}
+
+// Looks at the closed scopes that have been left longest, at most @most: one with no evidence left, whose node has held nothing
+// for the time given, is removed; the others are marked as looked at, so the next look takes others. A scope another transaction
+// holds is passed by.
+func (q *Queries) ForgetClosedScopes(ctx context.Context, arg ForgetClosedScopesParams) error {
+	_, err := q.db.Exec(ctx, forgetClosedScopes, arg.OrgID, arg.KeepSeconds, arg.Most)
+	return err
 }
 
 const insertEvidence = `-- name: InsertEvidence :execrows

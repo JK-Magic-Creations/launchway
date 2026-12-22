@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -254,7 +257,7 @@ func TestAFailureOfAnotherCommitOfTheSameRunIsStale(t *testing.T) {
 	}
 }
 
-// A scope holds at most so many bytes of text, and an Organization at most so many scopes, dropped ones included.
+// A scope holds at most so many bytes of text, and an Organization at most so many open scopes.
 func TestAScopeAndAnOrganizationAreHeldToTheirLimits(t *testing.T) {
 	w := newWorld(t, graph.Settings{MaxScopeBytes: 2000, MaxScopes: 2})
 	w.repos("one", "two", "three")
@@ -273,10 +276,8 @@ func TestAScopeAndAnOrganizationAreHeldToTheirLimits(t *testing.T) {
 	if err = w.drop(w.a, manifests("two")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = w.say(w.a, manifests("three"), 1, 100, uses("three", "go.mod", "a")); !errors.Is(err, graph.ErrTooManyScopes) {
-		t.Errorf("a third scope after a drop: %v", err)
-	}
-	w.mustSay("one", 4, 100, uses("one", long, "a")) // a scope that is there is said as before
+	w.mustSay("three", 1, 100, uses("three", "go.mod", "a")) // a dropped scope does not count
+	w.mustSay("one", 4, 100, uses("one", long, "a"))         // a scope that is there is said as before
 }
 
 // The first large write of an Organization runs before the planner knows anything of the table. The probes of the node that holds
@@ -307,5 +308,106 @@ func TestTheNodeProbesOfAWriteWalkTheKeyWithNoStatistics(t *testing.T) {
 		if plan.Read > 4*int64(len(ids)) {
 			t.Errorf("%s read %d rows for %d nodes, walking %v", query, plan.Read, len(ids), plan.Indexes)
 		}
+	}
+}
+
+// The limit of scopes counts the open ones, is asked by what opens a scope, and never stands in the way of recording a failure or
+// of a drop.
+func TestOnlyOpeningAScopeIsHeldToTheLimit(t *testing.T) {
+	w := newWorld(t, graph.Settings{MaxScopes: 1})
+	w.repos("one", "two", "three")
+	w.mustSay("one", 1, 10, uses("one", "go.mod", "a"))
+	do := func(fn func(context.Context, *graph.Units, *work.Unit) error) error { return w.speak(w.a, fn) }
+	if err := do(func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
+		return u.FailIn(ctx, unit, manifests("two"), 1, "c1", "refused")
+	}); err != nil {
+		t.Errorf("a failure at the limit: %v", err)
+	}
+	if err := w.drop(w.a, manifests("three")); err != nil {
+		t.Errorf("a drop at the limit: %v", err)
+	}
+	reopen := func(name string) error {
+		return do(func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
+			return u.ReopenIn(ctx, unit, manifests(name))
+		})
+	}
+	if err := reopen("three"); !errors.Is(err, graph.ErrTooManyScopes) {
+		t.Errorf("a reopen past the limit: %v", err)
+	}
+	for _, name := range []string{"one", "two"} {
+		if err := w.drop(w.a, manifests(name)); err != nil {
+			t.Errorf("a drop of %s: %v", name, err)
+		}
+	}
+	if err := reopen("three"); err != nil {
+		t.Errorf("a reopen within the limit: %v", err)
+	}
+}
+
+// The row of a dropped scope goes once the node it is about has been gone for a while, and stays while the node holds.
+func TestTheRowOfADroppedScopeGoesAfterItsNode(t *testing.T) {
+	w := newWorld(t, graph.Settings{KeepClosedScopes: time.Microsecond})
+	w.repos("one", "two", "three", "four")
+	for _, name := range []string{"one", "two"} {
+		w.mustSay(name, 1, 10, uses(name, "go.mod", "a"))
+		if err := w.drop(w.a, manifests(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.mustWrite(graph.Batch{Removes: []graph.Ref{repo("one")}})
+	w.mustSay("three", 1, 10, uses("three", "go.mod", "a")) // a new scope looks at what was dropped
+	closed := func(name string) (state graph.EvidenceState) {
+		if err := w.speak(w.a, func(ctx context.Context, u *graph.Units, unit *work.Unit) (err error) {
+			state, err = u.EvidenceIn(ctx, unit, manifests(name))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return state
+	}
+	if closed("one").Closed {
+		t.Error("the scope of a removed node is still there")
+	}
+	if !closed("two").Closed {
+		t.Error("the scope of a node that holds was removed")
+	}
+}
+
+// A removal of the node a scope is about waits for a first page of that scope under way, and then sees it.
+func TestARemovalBesideAFirstPageLeavesNoScopeBehind(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.repos("one")
+	said, release, done := make(chan error, 1), make(chan struct{}), make(chan error, 1)
+	free := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(free)
+	items := uses("one", "go.mod", "a")
+	go func() {
+		done <- w.speak(w.a, func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
+			_, err := u.SayIn(ctx, unit, graph.EvidencePage{Scope: manifests("one"), Run: 1, Commit: "c1", Total: len(items), Items: items, Last: true})
+			said <- err
+			<-release
+			return err
+		})
+	}()
+	if err := <-said; err != nil {
+		t.Fatal(err)
+	}
+	removal := w.begin()
+	removal.start(graph.Batch{Removes: []graph.Ref{repo("one")}})
+	watch := testlib.Watch(t, w.url)
+	for !watch.LockWaiting(t.Context()) {
+		select {
+		case err := <-removal.said:
+			t.Fatalf("the removal did not wait for the page: %v", err)
+		default:
+			runtime.Gosched()
+		}
+	}
+	free()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if err := removal.written(); !errors.Is(err, graph.ErrStillHeld) {
+		t.Errorf("a removal of a node a scope speaks of: %v", err)
 	}
 }
