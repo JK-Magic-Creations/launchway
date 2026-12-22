@@ -18,9 +18,16 @@ import { ServerCommits } from "./ServerCommits.tsx";
 import type { CodeSource } from "./source.ts";
 
 const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;
-const tabWords = { code: "Code", branches: "Branches", commits: "Commits", compare: "Compare" } as const;
+const tabWords = {
+  code: "Code",
+  branches: "Branches",
+  commits: "Commits",
+  compare: "Compare",
+  settings: "Settings",
+} as const;
 
 const Compare = lazy(() => import("./Compare.tsx").then((m) => ({ default: m.Compare })));
+const Settings = lazy(() => import("./Settings.tsx").then((m) => ({ default: m.Settings })));
 
 /** Landing is where the keyboard and a screen reader go when the screen inside a repository changes without the page changing: another
  * folder, ref or tab only changes the address's query, which the frame does not follow. It takes the focus on a change, never when the
@@ -49,7 +56,17 @@ function Landing({
   );
 }
 
-function Sections({ source, repo }: { readonly source: CodeSource; readonly repo: Schemas["GitRepository"] }) {
+function Sections({
+  slug,
+  source,
+  repo,
+  onRead,
+}: {
+  readonly slug: string;
+  readonly source: CodeSource;
+  readonly repo: Schemas["GitRepository"];
+  readonly onRead: (repo: Schemas["GitRepository"]) => void;
+}) {
   const search = useQueryString();
   const view = useMemo(() => viewOf(new URLSearchParams(search)), [search]);
   const tab = view.tab ?? "code";
@@ -59,7 +76,7 @@ function Sections({ source, repo }: { readonly source: CodeSource; readonly repo
       <Tabs
         label={`${repo.name} sections`}
         current={tab}
-        tabs={(["code", "branches", "commits", "compare"] as const).map((t) => ({
+        tabs={(["code", "branches", "commits", "compare", "settings"] as const).map((t) => ({
           id: t,
           label: tabWords[t],
           to: viewAddress(repo.name, { tab: t }),
@@ -76,6 +93,11 @@ function Sections({ source, repo }: { readonly source: CodeSource; readonly repo
             <Compare source={source} repository={repo.name} defaultBranch={repo.default_branch} view={view} />
           </Suspense>
         ) : null}
+        {tab === "settings" ? (
+          <Suspense fallback={<Loading what="the settings" />}>
+            <Settings slug={slug} name={repo.name} onRead={onRead} />
+          </Suspense>
+        ) : null}
       </Landing>
     </>
   );
@@ -84,16 +106,20 @@ function Sections({ source, repo }: { readonly source: CodeSource; readonly repo
 /** Loaded draws the one page the whole time the repository is read, so that its heading, where the frame has put the focus, is the same
  * heading when the repository has arrived. */
 function Loaded({
+  slug,
   name,
   source,
   onRetry,
 }: {
+  readonly slug: string;
   readonly name: string;
   readonly source: CodeSource;
   readonly onRetry: () => void;
 }) {
   const read = useRead(source.repository);
-  const repo = read.state === "done" ? read.value : null;
+  // What the settings read after a change is newer than what the page first read.
+  const [changed, setChanged] = useState<Schemas["GitRepository"] | null>(null);
+  const repo = changed ?? (read.state === "done" ? read.value : null);
   const title =
     read.state === "failed" && read.error.kind === "not_found" ? "Repository not found" : (repo?.name ?? name);
   return (
@@ -126,7 +152,7 @@ function Loaded({
           }
         />
       ) : null}
-      {repo === null ? null : <Sections source={source} repo={repo} />}
+      {repo === null ? null : <Sections slug={slug} source={source} repo={repo} onRead={setChanged} />}
     </Page>
   );
 }
@@ -134,7 +160,7 @@ function Loaded({
 function Reading({ slug, name }: { readonly slug: string; readonly name: string }) {
   const [round, setRound] = useState(0);
   const source = useMemo(() => serverCode(slug, name), [slug, name]);
-  return <Loaded key={round} name={name} source={source} onRetry={() => setRound(round + 1)} />;
+  return <Loaded key={round} slug={slug} name={name} source={source} onRetry={() => setRound(round + 1)} />;
 }
 
 /** ServerRepository is one repository on real data: its name, who may read it and where to clone it, and its code, its branches and

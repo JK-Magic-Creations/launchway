@@ -20,7 +20,7 @@ export function repositoryAddress(name: string, tab: RepositoryTab = "code", bra
 /** The parts of a repository's address on real data: which screen, the ref (a branch, a tag or a commit id) and the directory or file
  * at it, and the commit read. A part left out is the default: the Code screen, the default branch, the root. */
 export type RepositoryView = {
-  readonly tab?: "code" | "branches" | "commits" | "compare";
+  readonly tab?: "code" | "branches" | "commits" | "compare" | "settings";
   readonly ref?: string;
   readonly path?: string;
   readonly file?: string;
@@ -69,7 +69,7 @@ export function viewOf(query: URLSearchParams): RepositoryView {
   const base = part("base");
   const head = part("head");
   return {
-    tab: tab === "branches" || tab === "commits" || tab === "compare" ? tab : "code",
+    tab: tab === "branches" || tab === "commits" || tab === "compare" || tab === "settings" ? tab : "code",
     ...(ref === undefined ? {} : { ref }),
     ...(path === undefined ? {} : { path }),
     ...(file === undefined ? {} : { file }),

@@ -2,12 +2,14 @@ import { lazy, Suspense, useCallback, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { memberCall } from "../access/operatorCall.ts";
 import type { Schemas } from "../api/contract.gen.ts";
+import { useQueryString } from "../app/router.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
+import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Focal, Page, Row, Toolbar } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
@@ -15,12 +17,13 @@ import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { SampleBadge } from "../projects/parts.tsx";
-import { repositoryAddress } from "./addresses.ts";
+import { repositoriesAddress, repositoryAddress } from "./addresses.ts";
 import type { Repository } from "./model.ts";
 import { repositoriesSource } from "./source.ts";
 
 // The form of a new repository is loaded when it is asked for.
 const NewRepository = lazy(() => import("./NewRepository.tsx").then((m) => ({ default: m.NewRepository })));
+const Trash = lazy(() => import("./Trash.tsx").then((m) => ({ default: m.Trash })));
 
 type Listed = Schemas["GitRepository"];
 type Tab = "all" | "private" | "archived";
@@ -151,10 +154,18 @@ function List({
  * also names its project and the result of its latest pipeline. Each row opens the repository's page. */
 export function RepositoriesList() {
   const slug = useOrganizationSlug();
+  const view = new URLSearchParams(useQueryString()).get("view");
   const [round, setRound] = useState(0);
   const [making, setMaking] = useState(false);
   if (slug === null) {
     return null;
+  }
+  if (view === "trash") {
+    return (
+      <Suspense fallback={<Loading what="the trash" />}>
+        <Trash />
+      </Suspense>
+    );
   }
   return (
     <Page
@@ -162,9 +173,12 @@ export function RepositoriesList() {
       lead="Every repository of the Organization, with who may read it and when it last changed."
       {...(repositoriesSource() === null ? {} : { badge: <SampleBadge /> })}
       actions={
-        <Button kind="primary" onClick={() => setMaking(true)}>
-          New repository
-        </Button>
+        <>
+          <Link to={`${repositoriesAddress}?view=trash`}>Trash</Link>
+          <Button kind="primary" onClick={() => setMaking(true)}>
+            New repository
+          </Button>
+        </>
       }
     >
       <List key={round} slug={slug} onRetry={() => setRound(round + 1)} onNew={() => setMaking(true)} />
