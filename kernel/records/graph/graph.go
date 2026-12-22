@@ -404,7 +404,7 @@ func (g *Graph) writeNodes(ctx context.Context, q *recordsdb.Queries, org uuid.U
 // writeEdges refuses a batch whose edges name a node that holds no span now, then ends the spans of the edges that change and
 // begins the spans of all the edges of the batch.
 func (g *Graph) writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, writer string, call entry.Call, p *prepared, r *Result) error {
-	missing, err := q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: endsOf(p)})
+	missing, err := missingNodes(ctx, q, org, endsOf(p))
 	if err != nil {
 		return err
 	}
@@ -428,6 +428,17 @@ func (g *Graph) writeEdges(ctx context.Context, q *recordsdb.Queries, org uuid.U
 		}
 	}
 	return tenancy.RunAgain("other transactions kept writing the same edges")
+}
+
+// missingNodes are those of the nodes given that hold no span. A node changed by a transaction that committed while the statement
+// waited for it has no span the statement can see (the one it saw has ended, and the next began after it), so those missing are
+// asked for again, each time in a new statement, and only those still missing are answered.
+func missingNodes(ctx context.Context, q *recordsdb.Queries, org uuid.UUID, ids []uuid.UUID) (missing []uuid.UUID, err error) {
+	missing = ids
+	for try := 0; try < writeTries && len(missing) > 0 && err == nil; try++ {
+		missing, err = q.MissingNodes(ctx, recordsdb.MissingNodesParams{OrgID: org, NodeIds: missing})
+	}
+	return missing, err
 }
 
 // writeEdgesOnce is one pass of writeEdges over the batch.

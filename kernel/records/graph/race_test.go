@@ -266,3 +266,26 @@ func TestARemovalAndANewEdgeToTheNodeAreMadeOneAfterTheOther(t *testing.T) {
 		}
 	}
 }
+
+// An edge written to a node that another transaction changes waits for it and is then written: the node never stopped holding.
+func TestAnEdgeToANodeThatOnlyChangesIsNotRefused(t *testing.T) {
+	w := newWorld(t, graph.Settings{})
+	w.mustWrite(graph.Batch{Nodes: []graph.Node{repoNode("x", "one"), repoNode("y", "one")}})
+	first := w.begin()
+	first.start(graph.Batch{Nodes: []graph.Node{repoNode("x", "two")}})
+	if err := first.written(); err != nil {
+		t.Fatal(err)
+	}
+	second := w.begin()
+	second.start(graph.Batch{Edges: []graph.Edge{{Kind: "notes.depends_on", From: repo("y"), To: repo("x"), How: graph.Declared}}})
+	w.waiting()
+	if err := first.end(); err != nil {
+		t.Fatalf("the first: %v", err)
+	}
+	if err := second.written(); err != nil {
+		t.Fatalf("an edge to a node that changed: %v", err)
+	}
+	if err := second.end(); err != nil {
+		t.Fatalf("the second: %v", err)
+	}
+}
