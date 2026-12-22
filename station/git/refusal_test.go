@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 )
 
 // realClient is a client of the real git that trusts the certificate of the test server.
@@ -69,7 +71,7 @@ func TestAFetchThatFailsSaysWhetherTheServerRefusedOrCouldNotBeReached(t *testin
 		if err == nil || Refused(err) != tc.refused || Unreachable(err) != tc.unreachable {
 			t.Errorf("%s: refused %v unreachable %v: %v", name, Refused(err), Unreachable(err), err)
 		}
-		if err != nil && strings.Contains(err.Error(), token) {
+		if err != nil && strings.Contains(testlib.ErrorText(err), token) {
 			t.Errorf("%s: the error holds the token (status %s)", name, strconv.Itoa(tc.status))
 		}
 	}
