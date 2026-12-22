@@ -184,33 +184,38 @@ func (q *Queries) ApplyTotals(ctx context.Context, arg ApplyTotalsParams) error 
 
 const claimPart = `-- name: ClaimPart :execrows
 INSERT INTO kernel.blob_parts (org_id, id, session_id, part_number, size, checksum, etag, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+SELECT s.org_id, $1, s.id, $2, $3, $4, $5, $6 FROM kernel.blob_sessions s
+WHERE s.org_id = $7 AND s.id = $8 AND s.store_key = $9 AND s.state = 'open'
+FOR SHARE
 ON CONFLICT (org_id, session_id, part_number) DO NOTHING
 `
 
 type ClaimPartParams struct {
-	OrgID      uuid.UUID
 	ID         uuid.UUID
-	SessionID  uuid.UUID
 	PartNumber int32
 	Size       int64
 	Checksum   []byte
 	Etag       string
 	Now        time.Time
+	OrgID      uuid.UUID
+	SessionID  uuid.UUID
+	StoreKey   string
 }
 
 // Records the checksum of a part, once: the first checksum recorded for a part of a session is the one the part has, and a later
-// claim with another checksum finds the row and changes nothing.
+// claim with another checksum finds the row and changes nothing. The key says which session of the id the part is of, and its row
+// is held, so a session begun later under the id is given no part of this one.
 func (q *Queries) ClaimPart(ctx context.Context, arg ClaimPartParams) (int64, error) {
 	result, err := q.db.Exec(ctx, claimPart,
-		arg.OrgID,
 		arg.ID,
-		arg.SessionID,
 		arg.PartNumber,
 		arg.Size,
 		arg.Checksum,
 		arg.Etag,
 		arg.Now,
+		arg.OrgID,
+		arg.SessionID,
+		arg.StoreKey,
 	)
 	if err != nil {
 		return 0, err
@@ -251,14 +256,15 @@ func (q *Queries) ClaimRemoval(ctx context.Context, arg ClaimRemovalParams) (Cla
 
 const claimSession = `-- name: ClaimSession :execrows
 UPDATE kernel.blob_sessions SET state = 'closing', closed_reason = $1
-WHERE org_id = $2 AND id = $3 AND state = 'open' AND ($1::text = 'aborted' OR expires_at <= $4)
+WHERE org_id = $2 AND id = $3 AND store_key = $4 AND state = 'open' AND ($1::text = 'aborted' OR expires_at <= $5)
 `
 
 type ClaimSessionParams struct {
-	Reason *string
-	OrgID  uuid.UUID
-	ID     uuid.UUID
-	Now    time.Time
+	Reason   *string
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	StoreKey string
+	Now      time.Time
 }
 
 // Takes an open session to abandon it (the uploader gave up, or its time is up). After this a commit cannot win.
@@ -267,6 +273,7 @@ func (q *Queries) ClaimSession(ctx context.Context, arg ClaimSessionParams) (int
 		arg.Reason,
 		arg.OrgID,
 		arg.ID,
+		arg.StoreKey,
 		arg.Now,
 	)
 	if err != nil {
@@ -309,18 +316,25 @@ func (q *Queries) CommitGrowing(ctx context.Context, arg CommitGrowingParams) (i
 
 const commitSession = `-- name: CommitSession :execrows
 UPDATE kernel.blob_sessions SET state = 'committed', finished_at = $1
-WHERE org_id = $2 AND id = $3 AND state = 'open' AND expires_at > $1
+WHERE org_id = $2 AND id = $3 AND store_key = $4 AND state = 'open' AND expires_at > $1
 `
 
 type CommitSessionParams struct {
-	Now   *time.Time
-	OrgID uuid.UUID
-	ID    uuid.UUID
+	Now      *time.Time
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	StoreKey string
 }
 
-// The one statement that makes a session committed: it wins only while the session is open and its time is not up.
+// The one statement that makes a session committed: it wins only while the session is open and its time is not up, and only for
+// the upload that was checked (the key: a session begun later under the same id is another upload).
 func (q *Queries) CommitSession(ctx context.Context, arg CommitSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, commitSession, arg.Now, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, commitSession,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.StoreKey,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -490,16 +504,17 @@ func (q *Queries) DeleteSegments(ctx context.Context, arg DeleteSegmentsParams) 
 }
 
 const deleteSession = `-- name: DeleteSession :execrows
-DELETE FROM kernel.blob_sessions WHERE org_id = $1 AND id = $2 AND state IN ('committed', 'closed')
+DELETE FROM kernel.blob_sessions WHERE org_id = $1 AND id = $2 AND store_key = $3 AND state IN ('committed', 'closed')
 `
 
 type DeleteSessionParams struct {
-	OrgID uuid.UUID
-	ID    uuid.UUID
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	StoreKey string
 }
 
 func (q *Queries) DeleteSession(ctx context.Context, arg DeleteSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSession, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, deleteSession, arg.OrgID, arg.ID, arg.StoreKey)
 	if err != nil {
 		return 0, err
 	}
@@ -507,16 +522,18 @@ func (q *Queries) DeleteSession(ctx context.Context, arg DeleteSessionParams) (i
 }
 
 const deleteSessionParts = `-- name: DeleteSessionParts :execrows
-DELETE FROM kernel.blob_parts WHERE org_id = $1 AND session_id = $2
+DELETE FROM kernel.blob_parts p WHERE p.org_id = $1 AND p.session_id = $2
+  AND EXISTS (SELECT 1 FROM kernel.blob_sessions s WHERE s.org_id = p.org_id AND s.id = p.session_id AND s.store_key = $3)
 `
 
 type DeleteSessionPartsParams struct {
 	OrgID     uuid.UUID
 	SessionID uuid.UUID
+	StoreKey  string
 }
 
 func (q *Queries) DeleteSessionParts(ctx context.Context, arg DeleteSessionPartsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteSessionParts, arg.OrgID, arg.SessionID)
+	result, err := q.db.Exec(ctx, deleteSessionParts, arg.OrgID, arg.SessionID, arg.StoreKey)
 	if err != nil {
 		return 0, err
 	}
@@ -602,41 +619,6 @@ func (q *Queries) ErasureDue(ctx context.Context, arg ErasureDueParams) (Erasure
 	return i, err
 }
 
-const existingIDs = `-- name: ExistingIDs :many
-SELECT o.id FROM kernel.blob_objects o WHERE o.org_id = $1 AND o.id = ANY($2::uuid[])
-UNION ALL
-SELECT s.id FROM kernel.blob_sessions s WHERE s.org_id = $1 AND s.id = ANY($2::uuid[])
-UNION ALL
-SELECT g.id FROM kernel.blob_growing_parts g WHERE g.org_id = $1 AND g.id = ANY($2::uuid[])
-`
-
-type ExistingIDsParams struct {
-	OrgID uuid.UUID
-	Ids   []uuid.UUID
-}
-
-// Which of the ids are the id of an object, of a session or of a segment of a growing object of the Organization: the keys in a store
-// are made from these ids.
-func (q *Queries) ExistingIDs(ctx context.Context, arg ExistingIDsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, existingIDs, arg.OrgID, arg.Ids)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []uuid.UUID{}
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const extendReservation = `-- name: ExtendReservation :execrows
 UPDATE kernel.blob_growing
 SET reserved_bytes = reserved_bytes + $1::bigint, slices = slices || $2::int2[],
@@ -692,17 +674,23 @@ func (q *Queries) FindByContent(ctx context.Context, arg FindByContentParams) (u
 }
 
 const finishSession = `-- name: FinishSession :execrows
-UPDATE kernel.blob_sessions SET state = 'closed', finished_at = $1 WHERE org_id = $2 AND id = $3 AND state = 'closing'
+UPDATE kernel.blob_sessions SET state = 'closed', finished_at = $1 WHERE org_id = $2 AND id = $3 AND store_key = $4 AND state = 'closing'
 `
 
 type FinishSessionParams struct {
-	Now   *time.Time
-	OrgID uuid.UUID
-	ID    uuid.UUID
+	Now      *time.Time
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	StoreKey string
 }
 
 func (q *Queries) FinishSession(ctx context.Context, arg FinishSessionParams) (int64, error) {
-	result, err := q.db.Exec(ctx, finishSession, arg.Now, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, finishSession,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.StoreKey,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -1678,6 +1666,46 @@ func (q *Queries) MarkErasing(ctx context.Context, arg MarkErasingParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const namedKeys = `-- name: NamedKeys :many
+SELECT o.id, o.store_key FROM kernel.blob_objects o WHERE o.org_id = $1 AND o.id = ANY($2::uuid[])
+UNION ALL
+SELECT s.id, s.store_key FROM kernel.blob_sessions s WHERE s.org_id = $1 AND s.id = ANY($2::uuid[])
+UNION ALL
+SELECT g.id, ''::text FROM kernel.blob_growing_parts g WHERE g.org_id = $1 AND g.id = ANY($2::uuid[])
+`
+
+type NamedKeysParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type NamedKeysRow struct {
+	ID       uuid.UUID
+	StoreKey string
+}
+
+// What names the keys made from these ids: the key an object or a session of the Organization holds, and ” for a segment of a
+// growing object, whose key is the plain one of its id.
+func (q *Queries) NamedKeys(ctx context.Context, arg NamedKeysParams) ([]NamedKeysRow, error) {
+	rows, err := q.db.Query(ctx, namedKeys, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NamedKeysRow{}
+	for rows.Next() {
+		var i NamedKeysRow
+		if err := rows.Scan(&i.ID, &i.StoreKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextAsserted = `-- name: NextAsserted :many
 SELECT id, kind_name, size, plain_size, seal_mode, created_at FROM kernel.blob_objects WHERE org_id = $1 AND state = 'live' AND content_check = 'asserted' AND seal_mode <> 'client' ORDER BY id LIMIT $2
 `
@@ -2430,13 +2458,14 @@ func (q *Queries) SegmentsFrom(ctx context.Context, arg SegmentsFromParams) ([]S
 
 const setContentDigest = `-- name: SetContentDigest :execrows
 UPDATE kernel.blob_sessions SET content_digest_sealed = $1, content_check = 'verified'
-WHERE org_id = $2 AND id = $3 AND state = 'open' AND content_check = $4
+WHERE org_id = $2 AND id = $3 AND store_key = $4 AND state = 'open' AND content_check = $5
 `
 
 type SetContentDigestParams struct {
 	ContentDigestSealed crypt.Sealed
 	OrgID               uuid.UUID
 	ID                  uuid.UUID
+	StoreKey            string
 	Was                 string
 }
 
@@ -2447,6 +2476,7 @@ func (q *Queries) SetContentDigest(ctx context.Context, arg SetContentDigestPara
 		arg.ContentDigestSealed,
 		arg.OrgID,
 		arg.ID,
+		arg.StoreKey,
 		arg.Was,
 	)
 	if err != nil {
@@ -2501,8 +2531,9 @@ func (q *Queries) SetGrowingGeneration(ctx context.Context, arg SetGrowingGenera
 }
 
 const setPartETag = `-- name: SetPartETag :execrows
-UPDATE kernel.blob_parts SET etag = $1
-WHERE org_id = $2 AND session_id = $3 AND part_number = $4 AND checksum = $5
+UPDATE kernel.blob_parts p SET etag = $1
+WHERE p.org_id = $2 AND p.session_id = $3 AND p.part_number = $4 AND p.checksum = $5
+  AND EXISTS (SELECT 1 FROM kernel.blob_sessions s WHERE s.org_id = p.org_id AND s.id = p.session_id AND s.store_key = $6 AND s.state = 'open')
 `
 
 type SetPartETagParams struct {
@@ -2511,6 +2542,7 @@ type SetPartETagParams struct {
 	SessionID  uuid.UUID
 	PartNumber int32
 	Checksum   []byte
+	StoreKey   string
 }
 
 func (q *Queries) SetPartETag(ctx context.Context, arg SetPartETagParams) (int64, error) {
@@ -2520,6 +2552,7 @@ func (q *Queries) SetPartETag(ctx context.Context, arg SetPartETagParams) (int64
 		arg.SessionID,
 		arg.PartNumber,
 		arg.Checksum,
+		arg.StoreKey,
 	)
 	if err != nil {
 		return 0, err
@@ -2555,17 +2588,25 @@ func (q *Queries) SetSessionDigest(ctx context.Context, arg SetSessionDigestPara
 }
 
 const setUploadHandle = `-- name: SetUploadHandle :execrows
-UPDATE kernel.blob_sessions SET upload_token = $1 WHERE org_id = $2 AND id = $3 AND state = 'open' AND upload_token IS NULL
+UPDATE kernel.blob_sessions SET upload_token = $1
+WHERE org_id = $2 AND id = $3 AND store_key = $4 AND state = 'open' AND upload_token IS NULL
 `
 
 type SetUploadHandleParams struct {
 	UploadToken *string
 	OrgID       uuid.UUID
 	ID          uuid.UUID
+	StoreKey    string
 }
 
+// The key says which session of the id is meant: a making of a growing object begins another under the same id.
 func (q *Queries) SetUploadHandle(ctx context.Context, arg SetUploadHandleParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setUploadHandle, arg.UploadToken, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, setUploadHandle,
+		arg.UploadToken,
+		arg.OrgID,
+		arg.ID,
+		arg.StoreKey,
+	)
 	if err != nil {
 		return 0, err
 	}

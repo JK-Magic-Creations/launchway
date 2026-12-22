@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -107,8 +108,8 @@ func (s *Service) nextReconcile(ctx context.Context, scope tenancy.Scope, next r
 // session.
 func (s *Service) removeOrphans(ctx context.Context, scope tenancy.Scope, spec StoreSpec, page []store.Entry) error {
 	org := scope.Organization().ID()
-	byID := map[uuid.UUID]store.Entry{}
-	var ids []uuid.UUID
+	byKey := map[string]store.Entry{}
+	ids := map[string]uuid.UUID{}
 	for _, e := range page {
 		if s.now().Sub(e.ModTime) < s.cfg.ReconcileMinAge {
 			continue
@@ -117,27 +118,19 @@ func (s *Service) removeOrphans(ctx context.Context, scope tenancy.Scope, spec S
 		if !ok {
 			continue
 		}
-		byID[id] = e
-		ids = append(ids, id)
+		byKey[e.Key], ids[e.Key] = e, id
 	}
 	if len(ids) == 0 {
 		return nil
 	}
-	var known []uuid.UUID
-	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
-		var qerr error
-		known, qerr = q.ExistingIDs(ctx, blobdb.ExistingIDsParams{OrgID: org, Ids: ids})
-		return qerr
-	})
+	orphans, err := s.unnamed(ctx, scope, ids)
 	if err != nil {
 		return err
 	}
-	for _, id := range known {
-		delete(byID, id)
-	}
-	for id, e := range byID {
-		if err = storeDo(ctx, s.cfg.StoreTimeout, func(ctx context.Context) error { return spec.Store.Delete(ctx, e.Key) }); err != nil {
-			return fmt.Errorf("deleting the orphan %s: %w", e.Key, err)
+	for _, key := range orphans {
+		e, id := byKey[key], ids[key]
+		if err = storeDo(ctx, s.cfg.StoreTimeout, func(ctx context.Context) error { return spec.Store.Delete(ctx, key) }); err != nil {
+			return fmt.Errorf("deleting the orphan %s: %w", key, err)
 		}
 		err = s.tx(ctx, scope, false, func(ctx context.Context, _ *blobdb.Queries, tx tenancy.Tx) error {
 			return s.record(ctx, tx, scope, event{kind: KindOrphanRemoved, object: id, store: spec.ID, size: e.Size, reason: "unnamed-bytes"})
@@ -149,14 +142,59 @@ func (s *Service) removeOrphans(ctx context.Context, scope tenancy.Scope, spec S
 	return nil
 }
 
-// idOfKey reads the id out of a key this part made for the Organization: <org>/<kind>/<last two hex digits>/<id>.
+// unnamed are the keys, each with the id it was made of, that no object, session or segment names. Every row is written before the
+// bytes under its key are complete, and no key is used by two sessions, so a key found unnamed here is not named later. A segment
+// is the exception, its row written after its bytes: ReconcileMinAge covers it.
+func (s *Service) unnamed(ctx context.Context, scope tenancy.Scope, keys map[string]uuid.UUID) ([]string, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	org := scope.Organization().ID()
+	var ids []uuid.UUID
+	for _, id := range keys {
+		ids = append(ids, id)
+	}
+	var rows []blobdb.NamedKeysRow
+	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
+		var qerr error
+		rows, qerr = q.NamedKeys(ctx, blobdb.NamedKeysParams{OrgID: org, Ids: ids})
+		return qerr
+	})
+	if err != nil {
+		return nil, err
+	}
+	named, segments := map[string]bool{}, map[uuid.UUID]bool{}
+	for _, r := range rows {
+		if r.StoreKey == "" {
+			segments[r.ID] = true
+		}
+		named[r.StoreKey] = true
+	}
+	var out []string
+	for key, id := range keys {
+		// A segment's key is the plain one: the one that ends with its id.
+		plain := strings.HasSuffix(key, fmt.Sprintf("/%x", id[:]))
+		if !named[key] && (!segments[id] || !plain) {
+			out = append(out, key)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// idOfKey reads the id out of a key this part made for the Organization: <org>/<kind>/<last two hex digits>/<id>, and for the
+// making of a growing object into an ordinary one the same with "-<id of the making>" after it (attemptKey).
 func idOfKey(org uuid.UUID, key string) (uuid.UUID, bool) {
 	parts := strings.Split(key, "/")
-	if len(parts) != 4 || parts[0] != org.String() || len(parts[3]) != 32 {
+	if len(parts) != 4 || parts[0] != org.String() {
 		return uuid.Nil, false
 	}
-	id, err := uuid.Parse(parts[3])
-	if err != nil || storeKey(org, parts[1], id) != key {
+	name, attempt, made := strings.Cut(parts[3], "-")
+	if len(name) != 32 || (made && (len(attempt) != 32 || !store.IsLowerHex(attempt))) {
+		return uuid.Nil, false
+	}
+	id, err := uuid.Parse(name)
+	if err != nil || storeKey(org, parts[1], id) != strings.TrimSuffix(key, "-"+attempt) {
 		return uuid.Nil, false
 	}
 	return id, true
@@ -196,34 +234,21 @@ func (s *Service) abortOrphanUploads(ctx context.Context, scope tenancy.Scope, s
 
 func (s *Service) abortUnnamed(ctx context.Context, scope tenancy.Scope, spec StoreSpec, page []store.Upload) error {
 	org := scope.Organization().ID()
-	byID := map[uuid.UUID][]store.Upload{}
-	var ids []uuid.UUID
+	byKey := map[string][]store.Upload{}
+	ids := map[string]uuid.UUID{}
 	for _, u := range page {
 		id, ok := idOfKey(org, u.Key)
 		if !ok || s.now().Sub(u.Initiated) < s.cfg.ReconcileMinAge {
 			continue
 		}
-		if _, seen := byID[id]; !seen {
-			ids = append(ids, id)
-		}
-		byID[id] = append(byID[id], u)
+		byKey[u.Key], ids[u.Key] = append(byKey[u.Key], u), id
 	}
-	if len(ids) == 0 {
-		return nil
-	}
-	var known []uuid.UUID
-	err := s.tx(ctx, scope, true, func(ctx context.Context, q *blobdb.Queries, _ tenancy.Tx) error {
-		var qerr error
-		known, qerr = q.ExistingIDs(ctx, blobdb.ExistingIDsParams{OrgID: org, Ids: ids})
-		return qerr
-	})
+	orphans, err := s.unnamed(ctx, scope, ids)
 	if err != nil {
 		return err
 	}
-	for _, id := range known {
-		delete(byID, id)
-	}
-	for id, list := range byID {
+	for _, key := range orphans {
+		list, id := byKey[key], ids[key]
 		for _, u := range list {
 			if err = storeDo(ctx, s.cfg.StoreTimeout, func(ctx context.Context) error { return spec.Store.AbortUpload(ctx, u.Key, u.ID) }); err != nil {
 				return fmt.Errorf("aborting the orphan upload of %s: %w", u.Key, err)

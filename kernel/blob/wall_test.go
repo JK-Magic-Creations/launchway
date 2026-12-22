@@ -27,7 +27,10 @@ type parents struct {
 	m sync.Map
 }
 
-type parentIDs struct{ object, session uuid.UUID }
+type parentIDs struct {
+	object, session uuid.UUID
+	key             string
+}
 
 func TestTheWallSuitePassesTheBlobTables(t *testing.T) {
 	known := &parents{}
@@ -49,7 +52,7 @@ func seedBlob(ctx context.Context, q *blobdb.Queries, known *parents, org uuid.U
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	obj, sess, holder := uuid.New(), uuid.New(), uuid.New()
 	digest := bytes.Repeat([]byte{7}, 32)
-	known.m.LoadOrStore(org, parentIDs{object: obj, session: sess})
+	known.m.LoadOrStore(org, parentIDs{object: obj, session: sess, key: tag + "/s"})
 	steps := []func() error{
 		func() error {
 			return q.InsertPlacement(ctx, blobdb.InsertPlacementParams{OrgID: org, ID: uuid.New(), KindName: tag, Store: tag, AllowedStores: []string{tag}, AllowedRegions: []string{}, SealMode: "hosted", Now: at})
@@ -73,7 +76,7 @@ func seedBlob(ctx context.Context, q *blobdb.Queries, known *parents, org uuid.U
 				PartSize: 10, PartCount: 1, HolderName: tag, HolderID: holder, Slices: []int16{0}, SliceBytes: []int64{10}, SliceObjects: []int64{1}, Now: at, ExpiresAt: at.Add(time.Hour)})
 		},
 		func() error {
-			_, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: sess, PartNumber: 1, Size: 10, Checksum: digest, Etag: tag, Now: at})
+			_, err := q.ClaimPart(ctx, blobdb.ClaimPartParams{OrgID: org, ID: uuid.New(), SessionID: sess, PartNumber: 1, Size: 10, Checksum: digest, Etag: tag, Now: at, StoreKey: tag + "/s"})
 			return err
 		},
 		func() error {
@@ -125,7 +128,7 @@ func tuneBlob(known *parents, _ string, params any) {
 		p.ContentDigestSealed, p.ContentCheck = crypttest.Envelope(), "asserted"
 		p.Slices, p.SliceBytes, p.SliceObjects, p.ExpiresAt = []int16{0}, []int64{1}, []int64{1}, time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	case *blobdb.ClaimPartParams:
-		p.PartNumber, p.Checksum, p.Etag, p.SessionID = 1, digest, "etag", parent(p.OrgID).session
+		p.PartNumber, p.Checksum, p.Etag, p.SessionID, p.StoreKey = 1, digest, "etag", parent(p.OrgID).session, parent(p.OrgID).key
 	case *blobdb.InsertHoldParams:
 		p.ObjectID, p.HolderKind, p.HolderName = parent(p.OrgID).object, "customer", "legal.case"
 	case *blobdb.ReleaseHoldParams:
