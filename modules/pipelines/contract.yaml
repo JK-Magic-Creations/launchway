@@ -268,7 +268,7 @@ paths:
     patch:
       operationId: pipelinesUpdatePipeline
       summary: Change a pipeline
-      description: "Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. The credential reference and the refs the pipeline's secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here."
+      description: "Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A change of the address, or of the link of a linked pipeline, takes the credential reference off: it was named for the place the pipeline read from, the answer says credential_cleared, the ledger says which change did it, and a person names it again with pipelinesSetCredential. The credential reference and the refs the pipeline's secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2202,6 +2202,9 @@ components:
           description: The refs the pipeline's secrets may be used on besides the default branch.
           items:
             type: string
+        credential_cleared:
+          type: boolean
+          description: True in the answer of a change that took the credential reference off because the pipeline now reads from another place; name it again with pipelinesSetCredential, for the new place. Absent otherwise.
         archived:
           type: boolean
           description: Whether the pipeline is archived.

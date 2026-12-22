@@ -2708,6 +2708,8 @@ export interface Schemas {
     /** When the pipeline was made. */
     readonly created_at: string;
     readonly credential?: Schemas["SecretReference"];
+    /** True in the answer of a change that took the credential reference off because the pipeline now reads from another place; name it again with pipelinesSetCredential, for the new place. Absent otherwise. */
+    readonly credential_cleared?: boolean;
     /** The default branch, without refs/heads/. */
     readonly default_branch: string;
     /** The path of the definition file in the repository. */
