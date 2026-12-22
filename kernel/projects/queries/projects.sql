@@ -242,8 +242,10 @@ ON CONFLICT (name) DO UPDATE SET build = excluded.build, after_id = excluded.aft
     has_failed = excluded.has_failed, began_at = excluded.began_at, seen_at = excluded.seen_at;
 
 -- name: ListWaitingSweeps :many
--- The records between two names, in their order: the Organizations a look is still owed, at most row_limit.
-SELECT name, after_id FROM kernel.graph_sweeps WHERE name > @from_name AND name < @to_name ORDER BY name LIMIT @row_limit;
+-- The records with the prefix after a name, in the order of their names: the Organizations a look is still owed, at most
+-- row_limit. The prefix is asked for as a prefix, never as a range of names: where the database's collation passes punctuation
+-- by, such a range holds nothing.
+SELECT name, after_id FROM kernel.graph_sweeps WHERE starts_with(name, @prefix::text) AND name > @from_name ORDER BY name LIMIT @row_limit;
 
 -- name: DeleteSweep :exec
 DELETE FROM kernel.graph_sweeps WHERE name = @name;

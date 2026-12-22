@@ -1211,12 +1211,12 @@ func (q *Queries) ListTopProjects(ctx context.Context, arg ListTopProjectsParams
 }
 
 const listWaitingSweeps = `-- name: ListWaitingSweeps :many
-SELECT name, after_id FROM kernel.graph_sweeps WHERE name > $1 AND name < $2 ORDER BY name LIMIT $3
+SELECT name, after_id FROM kernel.graph_sweeps WHERE starts_with(name, $1::text) AND name > $2 ORDER BY name LIMIT $3
 `
 
 type ListWaitingSweepsParams struct {
+	Prefix   string
 	FromName string
-	ToName   string
 	RowLimit int32
 }
 
@@ -1225,9 +1225,11 @@ type ListWaitingSweepsRow struct {
 	AfterID uuid.UUID
 }
 
-// The records between two names, in their order: the Organizations a look is still owed, at most row_limit.
+// The records with the prefix after a name, in the order of their names: the Organizations a look is still owed, at most
+// row_limit. The prefix is asked for as a prefix, never as a range of names: where the database's collation passes punctuation
+// by, such a range holds nothing.
 func (q *Queries) ListWaitingSweeps(ctx context.Context, arg ListWaitingSweepsParams) ([]ListWaitingSweepsRow, error) {
-	rows, err := q.db.Query(ctx, listWaitingSweeps, arg.FromName, arg.ToName, arg.RowLimit)
+	rows, err := q.db.Query(ctx, listWaitingSweeps, arg.Prefix, arg.FromName, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

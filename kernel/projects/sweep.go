@@ -51,7 +51,7 @@ func (s *Service) Owe(ctx context.Context, tx tenancy.Tx, name string, org uuid.
 // Owed returns the Organizations a look of a name is owed, after one (uuid.Nil is the start), at most limit, in the order of
 // their ids.
 func (*Service) Owed(ctx context.Context, tx tenancy.Tx, name string, after uuid.UUID, limit int32) ([]uuid.UUID, error) {
-	rows, err := projectsdb.New(tx).ListWaitingSweeps(ctx, projectsdb.ListWaitingSweepsParams{FromName: owedName(name, after), ToName: name + "0", RowLimit: limit})
+	rows, err := projectsdb.New(tx).ListWaitingSweeps(ctx, projectsdb.ListWaitingSweepsParams{Prefix: name + "/", FromName: owedName(name, after), RowLimit: limit})
 	if err != nil {
 		return nil, err
 	}

@@ -1181,7 +1181,7 @@ func runSaveSweep(ctx context.Context, qr *projectsdb.Queries, _ call.Values, _ 
 
 func runListWaitingSweeps(ctx context.Context, qr *projectsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	_, out.Err = qr.ListWaitingSweeps(ctx, projectsdb.ListWaitingSweepsParams{FromName: "wall/", ToName: "wall0", RowLimit: 100})
+	_, out.Err = qr.ListWaitingSweeps(ctx, projectsdb.ListWaitingSweepsParams{Prefix: "wall/", FromName: "wall/", RowLimit: 100})
 	return out
 }
 
