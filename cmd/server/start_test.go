@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
@@ -153,14 +154,13 @@ func TestTheServerSignsForTheStoreWithItsRole(t *testing.T) {
 		}
 	}))
 	t.Cleanup(role.Close)
-	t.Setenv("AWS_WEB_IDENTITY_TOKEN_FILE", "")
-	t.Setenv("AWS_CONTAINER_CREDENTIALS_FULL_URI", role.URL)
 	args := append(s.without("-blob-dir"), "-blob-s3-endpoint", "http://127.0.0.1:1", "-blob-s3-bucket", "launchway-test", "-blob-s3-region", "test-1",
 		"-blob-s3-role", "-blob-s3-allow-networks", "127.0.0.0/8", "-check")
 	a, err := configure(args)
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.more.store.identity = awsauth.Config{ContainerURI: role.URL}
 	if err = serve(t.Context(), t.Context(), slog.New(slog.DiscardHandler), a, wiring{}, io.Discard); !errors.Is(err, errStore) || asked.Load() == 0 {
 		t.Errorf("a store that does not answer: %v, the role asked %d times", err, asked.Load())
 	}

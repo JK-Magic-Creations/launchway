@@ -53,7 +53,7 @@ type Config struct {
 }
 
 // Credentials sign requests to the object store. SessionToken is only set for temporary credentials.
-type Credentials struct{ AccessKeyID, SecretAccessKey, SessionToken string }
+type Credentials = sigv4.Credentials
 
 // DefaultRegion is the region used when the configuration names none.
 const DefaultRegion = "us-east-1"
@@ -175,8 +175,7 @@ func (s *Store) signer(ctx context.Context) (sigv4.Signer, error) {
 	if err != nil {
 		return sigv4.Signer{}, fmt.Errorf("the object store's credentials: %w: %w", store.ErrTemporary, err)
 	}
-	return sigv4.Signer{Creds: sigv4.Credentials{AccessKeyID: c.AccessKeyID, SecretAccessKey: c.SecretAccessKey, SessionToken: c.SessionToken},
-		Region: s.region, Service: "s3"}, nil
+	return sigv4.Signer{Creds: c, Region: s.region, Service: "s3"}, nil
 }
 
 // Kind returns "s3".

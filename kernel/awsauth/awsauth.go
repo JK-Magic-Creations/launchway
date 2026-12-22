@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/sigv4"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 )
 
 // The errors of a Source.
@@ -42,8 +44,12 @@ const (
 const (
 	// refreshBefore is how long before their end credentials are asked for again. The services give new ones at least five minutes before.
 	refreshBefore = 10 * time.Minute
-	// askAgain is the least time between two asks while the old credentials still work.
-	askAgain = time.Minute
+	// askAgain is the least time between two asks while the old credentials still work, and failPause the least after an ask
+	// that left none that do.
+	askAgain  = time.Minute
+	failPause = 5 * time.Second
+	// askFor bounds one ask, whoever waits for it.
+	askFor = 3 * timeout
 	// longest is the longest credentials are trusted, whatever end an answer names.
 	longest = 12 * time.Hour
 	// timeout bounds each request: the metadata services are on the machine, the token service is near.
@@ -69,8 +75,9 @@ type Config struct {
 	WebIdentityTokenFile, RoleARN, SessionName string
 	// ContainerURI and ContainerTokenFile are set by EKS Pod Identity (and ECS).
 	ContainerURI, ContainerTokenFile, ContainerToken string
-	// NoInstance refuses the instance profile, so a program that was to have a pod's identity never takes its node's.
-	NoInstance bool
+	// Instance allows the machine's instance profile when there is no web identity and no pod endpoint. It is never taken unasked:
+	// in a pod it is the node's role.
+	Instance bool
 	// STSEndpoint and InstanceEndpoint replace the AWS addresses, and Allowed the private ranges they may be in: a private endpoint, or a test.
 	STSEndpoint, InstanceEndpoint string
 	Allowed                       []netip.Prefix
@@ -102,11 +109,19 @@ type Source struct {
 	mu      sync.Mutex
 	creds   sigv4.Credentials
 	expires time.Time
-	asked   time.Time
+	notTill time.Time // no new ask before this
+	failed  error     // why the last ask that left no credentials failed
+	asking  *ask      // the one ask under way, or nil
 }
 
-// New checks the Config and picks the identity: a web identity, then a pod's credentials endpoint, then the instance profile. It asks
-// nothing yet.
+// ask is one request for new credentials, which any number of callers wait for.
+type ask struct {
+	done chan struct{}
+	task *spawn.Task
+}
+
+// New checks the Config and picks the identity: a web identity, then a pod's credentials endpoint, then, when the Config allows it,
+// the instance profile. Half a set of variables is refused, so a mistake never ends in another identity. It asks nothing yet.
 func New(cfg Config) (*Source, error) {
 	if cfg.Clock == nil {
 		return nil, fmt.Errorf("%w: a clock", ErrConfig)
@@ -114,9 +129,13 @@ func New(cfg Config) (*Source, error) {
 	s := &Source{cfg: cfg}
 	allowed := append([]netip.Prefix(nil), cfg.Allowed...)
 	switch {
+	case (cfg.WebIdentityTokenFile == "") != (cfg.RoleARN == ""):
+		return nil, fmt.Errorf("%w: AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN are set together or not at all", ErrConfig)
+	case cfg.ContainerURI == "" && (cfg.ContainerTokenFile != "" || cfg.ContainerToken != ""):
+		return nil, fmt.Errorf("%w: a pod authorization token is set and AWS_CONTAINER_CREDENTIALS_FULL_URI is not", ErrConfig)
 	case cfg.WebIdentityTokenFile != "":
-		if cfg.RoleARN == "" || cfg.Region == "" && cfg.STSEndpoint == "" {
-			return nil, fmt.Errorf("%w: a web identity token needs AWS_ROLE_ARN and AWS_REGION", ErrConfig)
+		if cfg.Region == "" && cfg.STSEndpoint == "" {
+			return nil, fmt.Errorf("%w: a web identity token needs AWS_REGION", ErrConfig)
 		}
 		if strings.ContainsFunc(cfg.Region, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' }) {
 			return nil, fmt.Errorf("%w: the region has lower-case letters, digits and '-'", ErrConfig)
@@ -127,12 +146,10 @@ func New(cfg Config) (*Source, error) {
 		if err != nil {
 			return nil, err
 		}
-		if addr.IsValid() {
-			allowed = append(allowed, netip.PrefixFrom(addr, addr.BitLen()))
-		}
+		allowed = append(allowed, netip.PrefixFrom(addr, addr.BitLen()))
 		s.kind = PodIdentity
-	case cfg.NoInstance:
-		return nil, fmt.Errorf("%w: there is no web identity token and no pod credentials endpoint", ErrConfig)
+	case !cfg.Instance:
+		return nil, fmt.Errorf("%w: there is no web identity token and no pod credentials endpoint, and the machine's instance profile was not asked for", ErrConfig)
 	default:
 		allowed = append(allowed, netip.MustParsePrefix("169.254.169.254/32"), netip.MustParsePrefix("fd00:ec2::254/128"))
 		s.kind = Instance
@@ -149,28 +166,16 @@ func New(cfg Config) (*Source, error) {
 	return s, nil
 }
 
-// checkContainerURI refuses a credentials endpoint that would carry the pod's token in the clear to anywhere but the pod's own
-// addresses, and returns that address when it is one.
+// checkContainerURI allows the pod's credentials endpoint over plain HTTP at the pod's own addresses and nowhere else, so the pod's
+// token never leaves the machine, and returns that address. EKS and ECS use no other.
 func checkContainerURI(raw string) (netip.Addr, error) {
 	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.Hostname() == "" {
-		return netip.Addr{}, fmt.Errorf("%w: the address of the pod's credentials endpoint is not a URL", ErrConfig)
-	}
-	addr, aerr := netip.ParseAddr(u.Hostname())
-	if u.Scheme == "https" {
-		return netip.Addr{}, nil
-	}
-	if u.Scheme == "http" && aerr == nil {
-		for _, a := range podAddresses() {
-			if a == addr {
-				return addr, nil
-			}
-		}
-		if addr.IsLoopback() {
+	if err == nil && u.User == nil && u.Scheme == "http" {
+		if addr, aerr := netip.ParseAddr(u.Hostname()); aerr == nil && (addr.IsLoopback() || slices.Contains(podAddresses(), addr)) {
 			return addr, nil
 		}
 	}
-	return netip.Addr{}, fmt.Errorf("%w: the pod's credentials endpoint is https, or http to the pod identity address", ErrConfig)
+	return netip.Addr{}, fmt.Errorf("%w: the pod's credentials endpoint is http at the pod identity address", ErrConfig)
 }
 
 // Kind says which identity the Source uses.
@@ -179,32 +184,71 @@ func (s *Source) Kind() string { return s.kind }
 // String names the Source and nothing it holds.
 func (s *Source) String() string { return "AWS identity: " + s.kind }
 
-// Credentials are the current credentials, asked for again when they are near their end. When that fails while the old ones still
-// work, the old ones are given.
+// Credentials are the current credentials. Near their end new ones are asked for beside the callers, who go on with the old ones
+// while those work. With none that work, a caller waits for the one ask under way, for as long as its own context lasts.
 func (s *Source) Credentials(ctx context.Context) (sigv4.Credentials, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.cfg.Clock.Now()
 	live := now.Before(s.expires)
-	if live && (now.Before(s.expires.Add(-refreshBefore)) || now.Sub(s.asked) < askAgain) {
+	if live && now.Before(s.expires.Add(-refreshBefore)) {
+		defer s.mu.Unlock()
 		return s.creds, nil
 	}
-	s.asked = now
-	creds, expires, err := s.fetch(ctx)
-	if err == nil && !expires.After(now) {
-		err = errors.New("they have ended already")
+	if s.asking == nil && !now.Before(s.notTill) {
+		s.asking = s.start(ctx)
 	}
-	if err != nil {
-		if live {
-			return s.creds, nil
+	a, creds, failed := s.asking, s.creds, s.failed
+	s.mu.Unlock()
+	switch {
+	case live:
+		return creds, nil
+	case a == nil:
+		return sigv4.Credentials{}, failed
+	}
+	select {
+	case <-a.done:
+	case <-ctx.Done():
+		return sigv4.Credentials{}, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.cfg.Clock.Now().Before(s.expires) {
+		return sigv4.Credentials{}, s.failed
+	}
+	return s.creds, nil
+}
+
+// start makes one ask, which outlives the caller that began it: others wait for it too.
+func (s *Source) start(ctx context.Context) *ask {
+	a := &ask{done: make(chan struct{})}
+	a.task = spawn.Go(context.WithoutCancel(ctx), "aws credentials", func(c context.Context) error {
+		defer close(a.done)
+		within, cancel := context.WithTimeout(c, askFor)
+		defer cancel()
+		creds, expires, err := s.fetch(within)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		now := s.cfg.Clock.Now()
+		if err == nil && !expires.After(now) {
+			err = errors.New("they have ended already")
 		}
-		return sigv4.Credentials{}, fmt.Errorf("%w (%s): %w", ErrUnavailable, s.kind, err)
-	}
-	if most := now.Add(longest); expires.After(most) {
-		expires = most
-	}
-	s.creds, s.expires = creds, expires
-	return creds, nil
+		s.asking = nil
+		if err != nil {
+			s.failed = fmt.Errorf("%w (%s): %w", ErrUnavailable, s.kind, err)
+			s.notTill = now.Add(failPause)
+			if now.Before(s.expires) {
+				s.notTill = now.Add(askAgain)
+			}
+			return s.failed
+		}
+		if most := now.Add(longest); expires.After(most) {
+			expires = most
+		}
+		creds.Expires = expires
+		s.creds, s.expires, s.failed, s.notTill = creds, expires, nil, now.Add(askAgain)
+		return nil
+	})
+	return a
 }
 
 func (s *Source) fetch(ctx context.Context) (sigv4.Credentials, time.Time, error) {

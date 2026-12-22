@@ -133,6 +133,9 @@ imagePullSecrets:
 - {{ printf "-blob-s3-region=%s" $v.blobs.s3.region | quote }}
 {{- if $v.blobs.s3.useRole }}
 - "-blob-s3-role"
+{{- if $v.blobs.s3.instanceProfile }}
+- "-blob-s3-instance-profile"
+{{- end }}
 {{- else }}
 - "-blob-s3-credentials-file=/run/keys/blob-credentials"
 {{- end }}

@@ -11,6 +11,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -28,8 +29,24 @@ const (
 	EmptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 )
 
-// Credentials are an access key pair and, for temporary credentials, the session token.
-type Credentials struct{ AccessKeyID, SecretAccessKey, SessionToken string }
+// Credentials are an access key pair and, for temporary credentials, the session token and when they end. Printed or logged they
+// say nothing of their values.
+type Credentials struct {
+	AccessKeyID, SecretAccessKey, SessionToken string
+	// Expires is when temporary credentials end; zero for a saved key.
+	Expires time.Time
+}
+
+const redacted = "[AWS credentials]"
+
+// String says that these are credentials and nothing of them.
+func (Credentials) String() string { return redacted }
+
+// GoString is String, for %#v.
+func (Credentials) GoString() string { return redacted }
+
+// LogValue is String, for a structured log.
+func (Credentials) LogValue() slog.Value { return slog.StringValue(redacted) }
 
 // Signer signs requests for one service in one region.
 type Signer struct {

@@ -57,7 +57,7 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	code := run(ctx, context.Background(), os.Args[1:], os.Stdout, os.Stderr, wiring{gitRunner: gitRunner{clk: clock.Real()}})
+	code := run(ctx, context.Background(), os.Args[1:], os.Stdout, os.Stderr, wiring{gitRunner: gitRunner{clk: clock.Real()}, aws: awsIdentity()})
 	stop()
 	os.Exit(code)
 }

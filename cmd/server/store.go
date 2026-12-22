@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"log/slog"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -27,22 +27,22 @@ const storeTimeout = httpclient.MaxTimeout
 var errCredentials = errors.New(`server: the blob store's credentials file is not {"access_key_id": "...", "secret_access_key": "..."} (and optionally "session_token")`)
 
 // openStores makes the one store the configuration names. It reaches nothing: the self-check at start does (blob.CheckStores).
-func openStores(a storeArgs, clk clock.Clock) (*blob.Stores, error) {
-	st, err := openStore(a, clk)
+func openStores(a storeArgs, log *slog.Logger, clk clock.Clock) (*blob.Stores, error) {
+	st, err := openStore(a, log, clk)
 	if err != nil {
 		return nil, fmt.Errorf("the blob store: %w", err)
 	}
 	return blob.NewStores(blob.StoreSpec{ID: storeID, Region: a.region, Store: st})
 }
 
-func openStore(a storeArgs, clk clock.Clock) (store.Store, error) {
+func openStore(a storeArgs, log *slog.Logger, clk clock.Clock) (store.Store, error) {
 	if a.dir != "" {
 		return filesystem.New(a.dir)
 	}
 	cfg := s3.Config{Endpoint: a.endpoint, Region: a.s3Region, Bucket: a.bucket, Prefix: a.prefix, Clock: clk}
 	var err error
 	if a.role {
-		cfg.Source, err = roleSource(a, clk)
+		cfg.Source, err = roleSource(a, log, clk)
 	} else {
 		cfg.Credentials, err = readCredentials(a.credentialsFile)
 	}
@@ -62,8 +62,9 @@ func openStore(a storeArgs, clk clock.Clock) (store.Store, error) {
 }
 
 // roleSource signs with the AWS role the server runs as, which the variables AWS sets for a pod, or the machine, describe.
-func roleSource(a storeArgs, clk clock.Clock) (func(context.Context) (s3.Credentials, error), error) {
-	env := awsauth.Env(os.Getenv, clk)
+func roleSource(a storeArgs, log *slog.Logger, clk clock.Clock) (func(context.Context) (s3.Credentials, error), error) {
+	env := a.identity
+	env.Clock, env.Instance = clk, a.instance
 	if env.Region == "" {
 		env.Region = a.s3Region
 	}
@@ -71,10 +72,8 @@ func roleSource(a storeArgs, clk clock.Clock) (func(context.Context) (s3.Credent
 	if err != nil {
 		return nil, err
 	}
-	return func(ctx context.Context) (s3.Credentials, error) {
-		c, err := identity.Credentials(ctx)
-		return s3.Credentials{AccessKeyID: c.AccessKeyID, SecretAccessKey: c.SecretAccessKey, SessionToken: c.SessionToken}, err
-	}, nil
+	log.Info("signing for the object store with an AWS role", "identity", identity.Kind())
+	return identity.Credentials, nil
 }
 
 // readCredentials reads the object store's access key from its file; the values go nowhere but the signer.

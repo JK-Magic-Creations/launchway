@@ -153,7 +153,7 @@ All fields are on `main`. [Limits](limits.md#expression-language) lists the defa
 
 ## Environment variables
 
-No product code reads the environment. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
+Neither program takes configuration from the environment, with two exceptions, each in one place: the Station reads the names its ceiling file allows for secret stores (`cmd/station/env.go`), and the server, for `-blob-s3-role`, reads once at its start the variables AWS sets to hand a pod its identity (`cmd/server/env.go`): `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` and `AWS_CONTAINER_AUTHORIZATION_TOKEN`. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
 
 ## Server flags
 
@@ -178,6 +178,7 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-blob-s3-region` | empty | The signing region. |
 | `-blob-s3-prefix` | empty | A prefix put before every key in the bucket. |
 | `-blob-s3-credentials-file` | none | A file holding `{"access_key_id": ..., "secret_access_key": ..., "session_token": ...}` (the token is optional). |
+| `-blob-s3-instance-profile` | off | With `-blob-s3-role`, take the instance profile of the machine when no pod identity is set. |
 | `-blob-s3-role` | off | Sign with the AWS role the server runs as, and store no access key: in place of `-blob-s3-credentials-file` (chart: `blobs.s3.useRole`). See "AWS roles" below. |
 | `-blob-s3-allow-networks` | empty | Private networks, in CIDR form separated by commas, the object store may be reached in; others are refused. |
 | `-blob-region` | empty | The region of the blob store, for placement policies. |
@@ -218,7 +219,9 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 
 ### AWS roles
 
-With `-blob-s3-role` the server asks AWS for short-lived credentials of its role and asks again before they end. It takes the first of these that the environment describes: a web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN`, which EKS sets for a service account with a role), a pod credentials endpoint (`AWS_CONTAINER_CREDENTIALS_FULL_URI`, EKS Pod Identity), or else the instance profile of the machine, through instance metadata version 2 only. A pod that reaches instance metadata through its node needs a response hop limit of 2 on the node. The role needs the S3 permissions on the bucket that an access key would.
+With `-blob-s3-role` the server asks AWS for short-lived credentials of a role and asks again before they end. It takes a web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` with `AWS_ROLE_ARN`, which EKS sets for a service account with a role: chart `serviceAccount.annotations`) or else a pod credentials endpoint (`AWS_CONTAINER_CREDENTIALS_FULL_URI`, EKS Pod Identity or ECS; plain HTTP to the pod's own addresses only). With neither it does not start, unless `-blob-s3-instance-profile` says it may take the machine's instance profile, through instance metadata version 2 only. Half a set of variables is refused, so a mistake never ends up with the machine's role. The start log says which identity is used.
+
+A pod reaches instance metadata through its node only when the node allows a response hop limit of 2, and then every other pod on that node that no network policy stops can take the node's role as well. Prefer a role for the pod. A signed URL lives no longer than the credentials that signed it. The role needs the S3 permissions on the bucket that an access key would.
 
 ## Behind a public proxy
 

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -17,7 +18,7 @@ import (
 // the SHA-256 of the bytes (the signed headers are the content length and the payload hash, which the object store checks),
 // a read to the whole object (a range is a header the holder may add). It lives for req.Expires, at most the longest S3
 // accepts. No URL is made for a bucket or a prefix, so none can list.
-func (s *Store) Presign(req store.PresignRequest) (store.Presigned, error) {
+func (s *Store) Presign(ctx context.Context, req store.PresignRequest) (store.Presigned, error) {
 	if err := store.ValidateKey(req.Key); err != nil {
 		return store.Presigned{}, err
 	}
@@ -55,19 +56,19 @@ func (s *Store) Presign(req store.PresignRequest) (store.Presigned, error) {
 		headers["Content-Length"] = strconv.FormatInt(req.Size, 10)
 		headers["X-Amz-Content-Sha256"] = req.SHA256
 	}
-	// Signing takes no context: the credentials are held in memory and, when they are not, asked for within signWait.
-	ctx, cancel := context.WithTimeout(context.Background(), signWait)
-	defer cancel()
 	signer, err := s.signer(ctx)
 	if err != nil {
 		return store.Presigned{}, err
 	}
+	// A URL is good no longer than the keys that signed it, and says so.
+	if ends := signer.Creds.Expires; !ends.IsZero() && ends.Sub(req.At) < req.Expires {
+		if req.Expires = ends.Sub(req.At).Truncate(time.Second); req.Expires <= 0 {
+			return store.Presigned{}, fmt.Errorf("the object store's credentials have ended: %w", store.ErrTemporary)
+		}
+	}
 	signer.Presign(hr, payload, req.At, req.Expires)
 	return store.Presigned{Method: method, URL: hr.URL.String(), Headers: headers, ExpiresAt: req.At.Add(req.Expires)}, nil
 }
-
-// signWait bounds the wait for credentials when a URL is signed.
-const signWait = 10 * time.Second
 
 // presignShape is the method and the query string of an operation: the closed set a signed URL can allow.
 func presignShape(req store.PresignRequest) (method, query string, err error) {
