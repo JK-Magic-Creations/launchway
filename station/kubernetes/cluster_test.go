@@ -15,6 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stesting "k8s.io/client-go/testing"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 func TestANodeWithNoRoomIsACapacityWaitWhenTheStartWaitEnds(t *testing.T) {
@@ -37,6 +39,43 @@ func TestANodeWithNoRoomIsACapacityWaitWhenTheStartWaitEnds(t *testing.T) {
 	}
 	if !strings.Contains(c.Reason, "0/3 nodes") {
 		t.Errorf("reason %q does not say what the scheduler said", c.Reason)
+	}
+}
+
+// A step that waits for a node is not running: its own timeout, shorter than the wait, does not end it as timed out, and it is the lack of
+// room that is reported, when the start wait is over or sooner when the room left to it is.
+func TestTheWaitForANodeIsNotTheStepsTimeAndEndsWithTheRoomLeft(t *testing.T) {
+	for name, c := range map[string]struct {
+		roomLeft, want time.Duration
+	}{
+		"the start wait":           {0, 10 * time.Minute},
+		"more room than the wait":  {30 * time.Minute, 10 * time.Minute},
+		"less room than the wait":  {3 * time.Minute, 3 * time.Minute},
+		"no room left for waiting": {time.Nanosecond, time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := fakeCluster(func(*corev1.Pod) corev1.PodStatus {
+				return corev1.PodStatus{Phase: corev1.PodPending, Conditions: []corev1.PodCondition{{
+					Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable,
+				}}}
+			})
+			e, clk, _ := testExecutor(t, client, newFakeHost(t), func(cfg *Config) { cfg.Pacer = beatsAtOnce{} })
+			looks := 0
+			client.PrependReactor("get", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+				looks++
+				clk.Advance(time.Minute)
+				return false, nil, nil
+			})
+			s := stepOf(t, "true")
+			s.Timeout, s.RoomLeft = time.Millisecond, c.roomLeft
+			out, err := e.Run(t.Context(), io.Discard, io.Discard, s)
+			if got, ok := AsCapacity(err); !ok || got.Code != WaitClusterFull || out.TimedOut {
+				t.Fatalf("outcome %+v (%v): want a wait for room in the cluster", out, err)
+			}
+			if waited := time.Duration(looks) * time.Minute; waited != c.want {
+				t.Errorf("waited %v, want %v", waited, c.want)
+			}
+		})
 	}
 }
 
@@ -114,3 +153,16 @@ func TestAClusterThatForbidsReadingTheLimitsIsCheckedAgainstNothing(t *testing.T
 		t.Errorf("a forbidden list stopped the step: %v", err)
 	}
 }
+
+// beatsAtOnce is a pacer whose next beat has always come, so a wait looks again at once and the test's clock alone says how long it was.
+type beatsAtOnce struct{}
+
+func (beatsAtOnce) Beat(time.Duration) wait.Beat { return beatsAtOnce{} }
+
+func (beatsAtOnce) Ticks() <-chan time.Time {
+	c := make(chan time.Time)
+	close(c)
+	return c
+}
+
+func (beatsAtOnce) Stop() {}

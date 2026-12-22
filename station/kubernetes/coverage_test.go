@@ -367,15 +367,21 @@ func TestADeleteThatFailsIsReportedByTheReaper(t *testing.T) {
 	}
 }
 
-func TestAStepTooLongForItsPodIsTimedOutBeforeItStarts(t *testing.T) {
+// A step's timeout is the time its script has: a pod that takes longer than that to start is waited for, up to the start wait, and then
+// cannot start. It is not a step that ran too long.
+func TestAPodThatDoesNotStartIsNotAStepThatTimedOut(t *testing.T) {
 	pending := func(*corev1.Pod) corev1.PodStatus { return corev1.PodStatus{Phase: corev1.PodPending} }
 	client := fakeCluster(pending)
-	e, _, _ := testExecutor(t, client, newFakeHost(t), nil)
+	e, clk, _ := testExecutor(t, client, newFakeHost(t), nil)
+	client.PrependReactor("get", "pods", func(k8stesting.Action) (bool, kruntime.Object, error) {
+		clk.Advance(11 * time.Minute)
+		return false, nil, nil
+	})
 	s := stepOf(t, "true")
-	s.Timeout = 20 * time.Millisecond
+	s.Timeout = time.Nanosecond
 	out, err := e.Run(t.Context(), io.Discard, io.Discard, s)
-	if err != nil || !out.TimedOut {
-		t.Errorf("outcome %+v (%v): want a timeout that is an outcome, not an error", out, err)
+	if !errors.Is(err, ErrCannotStart) || errors.Is(err, agent.ErrNoRoom) || out.TimedOut {
+		t.Errorf("outcome %+v (%v): want a pod that cannot start", out, err)
 	}
 }
 

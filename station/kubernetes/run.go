@@ -39,32 +39,36 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if s.Timeout > 0 {
 		limit = min(s.Timeout, limit)
 	}
-	rctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
+	// sctx is the step's own context, which Cancel ends. The step's timeout starts only when its pod runs (rctx below): the wait for a
+	// node with room is not the step's time.
+	sctx, stop := context.WithCancel(ctx)
+	defer stop()
 	name, err := newPodName()
 	if err != nil {
 		return out, err
 	}
-	st := e.track(cancel, name)
+	st := e.track(stop, name)
 	defer e.untrack(st)
 	if reason := e.cancelled(st); reason != "" {
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
-	// The limits and the pod are checked and made under the step's context, so a step whose deadline or Cancel comes first makes no pod.
+	// The limits and the pod are checked and made under the step's context, so a step whose Cancel comes first makes no pod.
 	pod := e.podFor(s, name)
-	if lerr := e.checkLimits(rctx, pod); lerr != nil {
-		return e.stoppedBeforeStart(ctx, rctx, st, out, lerr)
+	if lerr := e.checkLimits(sctx, pod); lerr != nil {
+		return e.stoppedBeforeStart(ctx, sctx, st, out, lerr)
 	}
-	made, cerr := e.create(rctx, pod)
+	made, cerr := e.create(sctx, pod)
 	if cerr != nil {
-		return e.stoppedBeforeStart(ctx, rctx, st, out, cerr)
+		return e.stoppedBeforeStart(ctx, sctx, st, out, cerr)
 	}
 	defer func() { err = errors.Join(err, e.deletePod(ctx, name, made.UID)) }()
 
 	// A step stopped before its script runs has no output and no exit status: it ends as a timeout, or as cancelled.
-	if werr := e.waitRunning(rctx, name); werr != nil {
-		return e.stoppedBeforeStart(ctx, rctx, st, out, werr)
+	if werr := e.waitRunning(sctx, name, s.RoomLeft); werr != nil {
+		return e.stoppedBeforeStart(ctx, sctx, st, out, werr)
 	}
+	rctx, cancel := context.WithTimeout(sctx, limit)
+	defer cancel()
 	if cerr := e.copyIn(rctx, name, s); cerr != nil {
 		return e.stoppedBeforeStart(ctx, rctx, st, out, cerr)
 	}

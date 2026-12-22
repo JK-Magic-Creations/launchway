@@ -168,3 +168,26 @@ func TestWorkWithNoClockMakesNoWait(t *testing.T) {
 		t.Fatalf("%v after %d runs", err, r.runs)
 	}
 }
+
+// The thirty minutes are the whole wait: the time the executor spends inside a try counts, and each try is told what is left.
+func TestTheTimeInsideATryCountsAgainstTheWait(t *testing.T) {
+	r := newRoomRig(t, 1000, errFull)
+	var left []time.Duration
+	r.ex.script = func(io.Writer, io.Writer) error {
+		r.runs++
+		s := r.ex.steps[len(r.ex.steps)-1]
+		left = append(left, s.RoomLeft)
+		// an executor that waits for a node for ten minutes, or for what is left when that is less
+		r.clk.Advance(min(10*time.Minute, s.RoomLeft))
+		return errFull
+	}
+	start := r.clk.Now()
+	_, err := r.h.Handle(t.Context(), r.work())
+	waited := r.clk.Since(start)
+	if !errors.Is(err, ErrNoRoom) || waited < 30*time.Minute || waited > 30*time.Minute+time.Second {
+		t.Fatalf("%v after %v and %d runs", err, waited, r.runs)
+	}
+	if len(left) != 3 || left[0] != 30*time.Minute || left[1] != 20*time.Minute-5*time.Second || left[2] != 10*time.Minute-15*time.Second {
+		t.Errorf("each try was told %v was left", left)
+	}
+}
