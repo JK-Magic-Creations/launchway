@@ -6675,7 +6675,7 @@ paths:
         - pipelines
       operationId: pipelinesHeldPlan
       summary: Read the plan work a Station holds
-      description: 'Answers where the definition of a Flight is read from, for a plan item the calling Station holds under the fence it names: the repository address, the credential as a reference (store, key and field, never a value; the Station resolves it), the ref and the path of the definition file. It is a PUT, not a GET, because the Station is held for the read by a share lock on its row in the route''s transaction, which a read-only unit cannot take. An item the Station does not hold under that fence, or one that is not plan work, is a conflict.'
+      description: 'Answers where the definition of a Flight is read from, for a plan item the calling Station holds under the fence it names: the repository address, the credential as a reference (store, key and field, never a value; the Station resolves it), for a repository this installation hosts a credential made for this item (clone_token), the ref and the path of the definition file. It is a PUT, not a GET, because the Station is held for the read by a share lock on its row in the route''s transaction, which a read-only unit cannot take. An item the Station does not hold under that fence, or one that is not plan work, is a conflict.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - description: The id of the queue's item.
@@ -6731,8 +6731,8 @@ paths:
         - organization_suspended
       x-launchway-idempotency: none
       x-launchway-permission: stations.work
-      x-launchway-records: []
-      x-launchway-records-reason: 'a Station taking the plan work it holds to run: it changes nothing the ledger keeps; the result records the plan'
+      x-launchway-records:
+        - pipelines.clone_credential_issued
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/flight-work/{item}/plan-result:
@@ -6814,7 +6814,7 @@ paths:
         - pipelines
       operationId: pipelinesHeldStep
       summary: Read the step work a Station holds
-      description: 'Answers everything a Station needs to run one attempt of a step, for a step item it holds under the fence it names: the repository address and commit to clone, the clone options, the image, the commands, the environment, the secrets as references (store, key and field, never a value; the Station resolves them), the time limit and the files to keep. The first read moves the attempt to running, records the Station that took it and starts the Flight; a read again answers the same work. It is a PUT, not a GET, because the Station is held for the read by a share lock on its row in the route''s transaction, which a read-only unit cannot take. An item the Station does not hold under that fence, one that is not step work, and an attempt that ended already are a conflict.'
+      description: 'Answers everything a Station needs to run one attempt of a step, for a step item it holds under the fence it names: the repository address and commit to clone, the clone options, the image, the commands, the environment, the secrets as references (store, key and field, never a value; the Station resolves them), for a repository this installation hosts a credential to clone it made for this item (clone_token), the time limit and the files to keep. The first read moves the attempt to running, records the Station that took it and starts the Flight; a read again answers the same work. It is a PUT, not a GET, because the Station is held for the read by a share lock on its row in the route''s transaction, which a read-only unit cannot take. An item the Station does not hold under that fence, one that is not step work, and an attempt that ended already are a conflict.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - description: The id of the queue's item.
@@ -6883,6 +6883,7 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-records:
         - pipelines.step_started
+        - pipelines.clone_credential_issued
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/flight-work/{item}/step-result:
@@ -6891,7 +6892,7 @@ paths:
         - pipelines
       operationId: pipelinesFinishStep
       summary: Report how a step ended
-      description: Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable or other), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else.
+      description: Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable, other, or, when the checkout could not read the repository, credential_refused or unreachable, which the Flight then says in its problems), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - description: The id of the queue's item.
@@ -8046,6 +8047,8 @@ paths:
               example:
                 name: payments
                 archived: false
+                clone_https: https://git.example.com/acme/payments.git
+                clone_ssh: git@git.example.com:acme/payments.git
                 created_at: "2026-01-02T03:04:05Z"
                 default_branch: main
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
@@ -11918,7 +11921,7 @@ paths:
         - pipelines
       operationId: pipelinesCreatePipeline
       summary: Make a pipeline
-      description: Makes a pipeline in the Organization that reads its definition from a repository address, with an optional credential reference, a default branch and the path of the definition file in the repository. The name is unique among the Organization's live pipelines in any case. The Organization may hold as many pipelines as its setting allows, counting archived pipelines and the trash until each is removed for good. The address is kept as given; the platform never reads the repository here. A credential is a reference to a secret, never its value; an address that holds a password, a user name, a query or a fragment is refused. Send an Idempotency-Key to make a retry safe.
+      description: Makes a pipeline in the Organization that reads its definition from a repository address, with an optional credential reference, a default branch and the path of the definition file in the repository. With no pool_id the pipeline runs on the Organization's only pool of Stations; with none or several, the field is required. Making a pipeline starts no Flight, even when the branch already holds the definition file; start one, or push. The name is unique among the Organization's live pipelines in any case. The Organization may hold as many pipelines as its setting allows, counting archived pipelines and the trash until each is removed for good. The address is kept as given; the platform never reads the repository here. A credential is a reference to a secret, never its value; an address that holds a password, a user name, a query or a fragment is refused. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -12696,6 +12699,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -20331,7 +20335,7 @@ components:
           type: string
           format: uuid
         problems:
-          description: The problems of a definition that could not be planned, at most a hundred, with line and column. Absent otherwise.
+          description: The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise.
           type: array
           items:
             $ref: '#/components/schemas/FlightProblem'
@@ -21542,6 +21546,12 @@ components:
         archived:
           description: Whether the repository is archived.
           type: boolean
+        clone_https:
+          description: The address to clone the repository from over HTTPS. Left out when the server has not been told its own address.
+          type: string
+        clone_ssh:
+          description: The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by.
+          type: string
         created_at:
           description: When the repository was made.
           type: string
@@ -23396,7 +23406,7 @@ components:
           maxLength: 256
           minLength: 1
         pool_id:
-          description: The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one.
+          description: The id of the pool of Stations that run the pipeline's Flights. Leave it out only when the Organization has exactly one pool, which is then used.
           type: string
           maxLength: 36
           minLength: 36
@@ -23608,6 +23618,7 @@ components:
             - file_too_large
             - credential_refused
             - git_failed
+            - unreachable
         commit:
           description: The full commit id the ref named. Present with the outcome succeeded.
           type: string
@@ -23646,6 +23657,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        clone_token:
+          description: 'The credential the Station clones the repository with, over HTTPS, as a bearer token. Present for a repository this installation hosts, that the pipeline is linked to, when the pipeline names no credential of its own. It is made for this item: it reads this one repository and nothing else, never pushes, and works only while this Station holds the item. It is a secret: keep it in memory, never write it to a file or a log.'
+          type: string
         credential:
           $ref: '#/components/schemas/PlanCredentialRef'
         credential_withheld:
@@ -25287,6 +25301,8 @@ components:
             - refused
             - secret_unavailable
             - other
+            - credential_refused
+            - unreachable
         exit_code:
           description: The exit code of the commands, when they ran.
           type: integer
@@ -25302,6 +25318,9 @@ components:
           description: The digest of the image the step ran in. Required with the outcome succeeded.
           type: string
           pattern: ^sha256:[0-9a-f]{64}$
+        log_unfinished:
+          description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.
+          type: boolean
         outcome:
           description: How the step ended.
           type: string
@@ -25387,6 +25406,9 @@ components:
                 - off
                 - on
                 - recursive
+        clone_token:
+          description: 'The credential the Station clones the repository with, over HTTPS, as a bearer token. Present for a repository this installation hosts, that the pipeline is linked to, when the pipeline names no credential of its own. It is made for this item: it reads this one repository and nothing else, never pushes, and works only while this Station holds the item. It is a secret: keep it in memory, never write it to a file or a log.'
+          type: string
         commit:
           description: The full commit id to check out, the one the definition was read at.
           type: string
@@ -26403,6 +26425,11 @@ x-launchway-errors:
     description: The client did not send the whole request within the time the route class allows.
     title: The request took too long to send
     status: 408
+    universal: true
+  sign_in_required:
+    description: The API token is good and the operation takes only a signed-in person, so no token can call it.
+    title: A signed-in person is required
+    status: 403
     universal: true
   step_up_required:
     description: The operation changes something that needs the caller to have used their passkey recently, and they have not. Use the passkey again (the step-up ceremony) and repeat the request.

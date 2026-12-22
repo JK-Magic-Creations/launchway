@@ -171,7 +171,12 @@ function Reading({ look, onAgain }: { readonly look: Look; readonly onAgain: () 
         <Button onClick={onAgain}>Check again</Button>
       </div>
     ) : (
-      <Refused error={read.error} what="This log" permission="pipelines.read" />
+      <Refused
+        error={read.error}
+        what="This log"
+        permission="pipelines.read"
+        action={<Button onClick={onAgain}>Try again</Button>}
+      />
     );
   }
   return <Following look={look} first={read.value} />;

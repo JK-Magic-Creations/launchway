@@ -40,7 +40,7 @@ var maintainer = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61")
 
 // callers makes the caller of a request from its bearer token. Each has made a passkey assertion at the time the clock of the server
 // stands at, but the token "stale", which is the owner whose last assertion is long ago. Each came in with a session, but the token
-// "apitoken", which is the owner with an API token.
+// "apitoken", which is the owner with an API token, and "apitoken-maintainer", the maintainer with one.
 type callers struct{ now time.Time }
 
 func (c callers) Authenticate(_ context.Context, r *http.Request) (api.Principal, error) {
@@ -49,7 +49,7 @@ func (c callers) Authenticate(_ context.Context, r *http.Request) (api.Principal
 		return api.Principal{}, api.ErrUnauthenticated
 	}
 	id := person
-	if token == "maintainer" {
+	if token == "maintainer" || token == "apitoken-maintainer" {
 		id = maintainer
 	}
 	at := c.now
@@ -57,7 +57,7 @@ func (c callers) Authenticate(_ context.Context, r *http.Request) (api.Principal
 		at = c.now.Add(-time.Hour)
 	}
 	via := entry.ViaSession
-	if token == "apitoken" {
+	if strings.HasPrefix(token, "apitoken") {
 		via = entry.ViaToken
 	}
 	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: via, AuthTime: at}, nil

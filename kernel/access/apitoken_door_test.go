@@ -43,7 +43,8 @@ func problemOf(t *testing.T, r reply) map[string]any {
 }
 
 // A bearer token is served only where the contract says it is accepted: on a route that says so it is the holder, and on one that
-// does not (a route that asks for a recent passkey) it is no credential at all, the same refusal as no credential, whoever holds it.
+// does not (a route that asks for a recent passkey) a good token is told that the operation needs a signed-in person, and a bad one
+// gets the answer of no credential.
 func TestABearerIsRefusedOnARouteThatDoesNotSayItAccepts(t *testing.T) {
 	tw := newTokenWorld(t, "acme")
 	m := tw.mint(t, tw.a, tw.member, "owner", access.PersonalLife)
@@ -54,14 +55,20 @@ func TestABearerIsRefusedOnARouteThatDoesNotSayItAccepts(t *testing.T) {
 	path := strings.Replace(roleStepUp, "%s", tw.member.ID.String(), 1)
 	none := tw.a.do(newBrowser("192.0.2.31"), "PUT", path, map[string]string{"role": "viewer"})
 	got := tw.a.do(b, "PUT", path, map[string]string{"role": "viewer"}, as(m)...)
-	if got.status != 401 || got.code(t) != "unauthenticated" || none.status != 401 {
+	if got.status != 403 || got.code(t) != "sign_in_required" || none.status != 401 {
 		t.Fatalf("a token on a route that does not accept one: %d %s", got.status, got.body)
 	}
-	if a, b := problemOf(t, got), problemOf(t, none); !equal(a, b) {
+	bad := m
+	bad.Text = m.Text[:len(m.Text)-1] + "0"
+	if bad.Text == m.Text {
+		bad.Text = m.Text[:len(m.Text)-1] + "1"
+	}
+	refused := tw.a.do(newBrowser("192.0.2.32"), "PUT", path, map[string]string{"role": "viewer"}, as(bad)...)
+	if a, b := problemOf(t, refused), problemOf(t, none); refused.status != 401 || !equal(a, b) {
 		t.Errorf("a refused token is not the answer of no credential:\n%v\n%v", a, b)
 	}
-	// A token for a route of the person's own account is no more accepted.
-	if r := tw.a.do(b, "GET", "/v1/access/member/me", nil, as(m)...); r.status != 401 {
+	// A token for a route of the person's own account is told the same.
+	if r := tw.a.do(b, "GET", "/v1/access/member/me", nil, as(m)...); r.status != 403 || r.code(t) != "sign_in_required" {
 		t.Errorf("a token on the member's own account: %d %s", r.status, r.body)
 	}
 }

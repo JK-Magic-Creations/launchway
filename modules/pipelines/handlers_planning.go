@@ -28,11 +28,13 @@ type PlanWorkBody struct {
 	Credential    *CredentialRefBody `json:"credential,omitempty"`
 	// CredentialWithheld says the pipeline names a credential and no grant covers it, so none is given (no_grant).
 	CredentialWithheld string `json:"credential_withheld,omitempty"`
-	Ref                string `json:"ref"`
-	DefinitionPath     string `json:"definition_path"`
-	FlightRef          string `json:"flight_ref"`
-	RefKind            string `json:"ref_kind,omitempty"`
-	Event              string `json:"event"`
+	// CloneToken is the run-only credential of a repository this installation hosts. It is a secret: keep it in memory.
+	CloneToken     string `json:"clone_token,omitempty"`
+	Ref            string `json:"ref"`
+	DefinitionPath string `json:"definition_path"`
+	FlightRef      string `json:"flight_ref"`
+	RefKind        string `json:"ref_kind,omitempty"`
+	Event          string `json:"event"`
 }
 
 // PlanResultBody is a Station's report of a plan item.
@@ -68,7 +70,7 @@ func (h *handlers) heldPlan(ctx context.Context, call *api.OrgCall, in PlanFence
 	if err != nil {
 		return PlanWorkBody{}, flightProblem(err)
 	}
-	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath, FlightRef: w.FlightRef, RefKind: w.RefKind, Event: w.Event, CredentialWithheld: w.CredentialWithheld}
+	out := PlanWorkBody{RepositoryURL: w.RepositoryURL, Ref: w.Ref, DefinitionPath: w.DefinitionPath, FlightRef: w.FlightRef, RefKind: w.RefKind, Event: w.Event, CredentialWithheld: w.CredentialWithheld, CloneToken: w.CloneToken}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
 	}
@@ -96,6 +98,7 @@ type StepWorkBody struct {
 	Credential    *CredentialRefBody `json:"credential,omitempty"`
 	// CredentialWithheld says the pipeline names a credential for the clone and no grant covers it, so none is given (no_grant).
 	CredentialWithheld string       `json:"credential_withheld,omitempty"`
+	CloneToken         string       `json:"clone_token,omitempty"`
 	Commit             string       `json:"commit"`
 	Ref                string       `json:"ref"`
 	RefKind            string       `json:"ref_kind,omitempty"`
@@ -168,6 +171,8 @@ type StepResultBody struct {
 	ImageDigest string `json:"image_digest,omitempty"`
 	// Artifacts are the artifacts the Station wrote, by the name the definition gave: the files of each.
 	Artifacts []ArtifactResult `json:"artifacts,omitempty"`
+	// LogUnfinished says the Station could not end the step's log.
+	LogUnfinished bool `json:"log_unfinished,omitempty"`
 }
 
 func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence) (StepWorkBody, error) {
@@ -184,7 +189,7 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
 	out := StepWorkBody{
-		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, CredentialWithheld: w.CredentialWithheld, GrantHint: w.GrantHint, Run: w.Run,
+		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, CredentialWithheld: w.CredentialWithheld, CloneToken: w.CloneToken, GrantHint: w.GrantHint, Run: w.Run,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
 		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},

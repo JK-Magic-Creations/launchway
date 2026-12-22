@@ -18,7 +18,7 @@ export type PipelineRow = {
     readonly id?: string;
   } | null;
   /** The last ten runs, oldest first, so the newest is on the right. */
-  readonly strip: readonly Result[];
+  readonly strip: readonly { readonly result: Result; readonly seconds: number | null }[];
 };
 
 export type StepResult = {

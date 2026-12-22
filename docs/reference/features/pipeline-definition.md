@@ -27,7 +27,7 @@ question: "Which capabilities does the platform specify in pipeline definition, 
 | Pipeline name that is required and follows a fixed pattern and length | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Built |
 | On: what starts a Flight; absent means manual only | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Built |
 | Defaults block applying image, container, environment, timeout, retry and cache to every plain step unless it sets its own, with environment merged key by key | Image, environment and timeout are read; container, retry and cache are refused as not yet supported | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Building |
-| Steps mapping with at least one step and a cap on the count | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Built |
+| Steps as a list that runs top to bottom with parallel blocks, or as a mapping, with at least one step and a cap on the count | - | [Pipeline definition: Top-level keys](../../architecture/pipelines/definition.md#top-level-keys) | Built |
 
 ### Steps
 

@@ -1,0 +1,17 @@
+/* The colors of highlighted code (Highlighted.tsx): ink roles that read on every surface in both themes. */
+.syn-comment {
+  color: var(--ink-3);
+}
+
+.syn-string {
+  color: var(--ok-ink);
+}
+
+.syn-number {
+  color: var(--warn-ink);
+}
+
+.syn-keyword,
+.syn-tag {
+  color: var(--signal-ink);
+}

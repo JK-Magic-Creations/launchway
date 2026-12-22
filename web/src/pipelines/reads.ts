@@ -1,8 +1,8 @@
 // What the pages of one pipeline and one run read: each is one operation of the server, for one Organization. The ids that come from
 // an address are checked against the contract's own patterns before anything is asked (a test keeps these the same as the contract's).
-import { memberCall, csrf } from "../access/operatorCall.ts";
+import { csrf, memberCall } from "../access/operatorCall.ts";
+import { operations, type Schemas } from "../api/contract.gen.ts";
 import { address } from "../api/http.ts";
-import { type Schemas, operations } from "../api/contract.gen.ts";
 
 export type Pipeline = Schemas["Pipeline"];
 export type Flight = Schemas["Flight"];
@@ -66,7 +66,8 @@ export type PipelineSource = {
   ) => Promise<LogText>;
   /** The pipeline's file at a ref of its repository. */
   readonly file: (repository: string, ref: string, path: string, signal: AbortSignal) => Promise<Schemas["GitBlob"]>;
-  readonly start: (ref: string | undefined, signal: AbortSignal) => Promise<Flight>;
+  /** Starts a run. The key names the start intended: sent again, it makes no second run. */
+  readonly start: (ref: string | undefined, key: string, signal: AbortSignal) => Promise<Flight>;
 };
 
 /** The pages of steps read at most: a Flight of more attempts than this says so. */
@@ -91,7 +92,7 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
     flight: async (id, signal) =>
       (await memberCall("pipelinesGetFlight", { path: { organization, flight: id } }, signal)).data,
     numbered: async (number, signal) =>
-      (await memberCall("pipelinesGetFlightByNumber", { path: { ...path, number } }, signal)).data,
+      (await memberCall("pipelinesGetFlightByNumber", { path: { ...path, number: String(number) } }, signal)).data,
     steps: async (flight, signal) => {
       const all: FlightStep[] = [];
       let cursor: string | undefined;
@@ -127,11 +128,11 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
       ).data,
     file: async (repository, ref, file, signal) =>
       (await memberCall("gitGetBlob", { path: { organization, repository }, query: { ref, path: file } }, signal)).data,
-    start: async (ref, signal) =>
+    start: async (ref, key, signal) =>
       (
         await memberCall(
           "pipelinesStartFlight",
-          { path, headers: csrf, body: ref === undefined ? {} : { ref } },
+          { path, headers: { ...csrf, "Idempotency-Key": key }, body: ref === undefined ? {} : { ref } },
           signal,
         )
       ).data,

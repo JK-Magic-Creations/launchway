@@ -10,24 +10,6 @@ export function Light({ state, large = false }: { readonly state: LightState; re
   return <span className={large ? `light ${state} large` : `light ${state}`} aria-hidden="true" />;
 }
 
-/** RunwayStrip is the runway at its small size: the last runs of one thing, oldest first, so the newest is on the right. */
-export function RunwayStrip({
-  runs,
-}: {
-  readonly runs: readonly { readonly id: string; readonly state: LightState; readonly words: string }[];
-}) {
-  return (
-    <ol className="strip" aria-label="Last runs, newest last">
-      {runs.map((r) => (
-        <li key={r.id} className="strip-run">
-          <Light state={r.state} />
-          <span className="visually-hidden">{r.words}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 /** Runway is the pavement that steps stand on, at its two full sizes: "large" runs down the page, for a file and for a run of many
  * steps; "medium" runs across it, for a run, and turns down the page on a narrow screen. `all` says that every step passed, so that
  * the whole of it is lit. */

@@ -32,10 +32,11 @@ func bearerText(header string) (string, bool) {
 }
 
 // authenticateBearer is the check of a request that carries an Authorization header on a route that is not a Station's. Every
-// refusal is api.ErrUnauthenticated, the same whatever the reason: a route that does not accept a bearer token, a cookie of the
-// route's kind beside it, a header that is not one bearer token, a text that is no token, or a token that is not good.
+// refusal is api.ErrUnauthenticated, the same whatever the reason: a cookie of the route's kind beside it, a header that is not one
+// bearer token, a text that is no token, or a token that is not good. The one other answer is for a good token on a person's route
+// that does not accept a bearer token: api.ErrNeedsSignIn, which says no more about the token than a route that accepts it would.
 func (s *Service) authenticateBearer(ctx context.Context, r *http.Request) (api.Principal, error) {
-	if !api.Bearer(ctx) || api.Credential(ctx) != api.CredentialPerson {
+	if api.Credential(ctx) != api.CredentialPerson {
 		// An operator's route takes a bearer token only once the host can issue one; until then it takes none.
 		return api.Principal{}, api.ErrUnauthenticated
 	}
@@ -46,6 +47,16 @@ func (s *Service) authenticateBearer(ctx context.Context, r *http.Request) (api.
 	text, ok := bearerText(headers[0])
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
+	}
+	if !api.Bearer(ctx) {
+		// Only the check of the token: no use of it is noted, since the request is served nothing.
+		switch _, err := s.verifyToken(ctx, text); {
+		case errors.Is(err, errTokenRefused):
+			return api.Principal{}, api.ErrUnauthenticated
+		case err != nil:
+			return api.Principal{}, err
+		}
+		return api.Principal{}, api.ErrNeedsSignIn
 	}
 	return s.tokenCaller(ctx, text)
 }

@@ -1,0 +1,34 @@
+# services, resources, retry, station, workspace and supersede, in the production grammar
+pipeline: operations
+supersede: true
+station: { pool: build, labels: [linux] }
+workspace:
+  exclude: [web/node_modules, backend/dist]
+defaults:
+  image: registry.example/golang:1.27
+  retry: 1
+services:
+  db:
+    image: registry.example/postgres:17
+    env: { POSTGRES_PASSWORD: test }
+    ready: { tcp: 5432, every: 2s, within: 60s }
+    memory: 512Mi
+  api:
+    image: registry.example/api:1
+    command: [serve, --port, "8080"]
+    ready: { http: { path: /health, port: 8080 } }
+steps:
+  build:
+    run: go build ./...
+    resources: { cpu: 2, memory: 4Gi, memory_limit: 6Gi }
+    services: []
+  test:
+    needs: build
+    run: go test ./...
+    services: [db]
+    retry: { times: 3, wait: 20s, backoff: 2, on: [timeout, infrastructure] }
+    on_failure: continue
+  arm:
+    run: go test ./...
+    station: { labels: [arm64] }
+    retry: 0

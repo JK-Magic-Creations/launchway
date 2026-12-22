@@ -44,7 +44,7 @@ func (Module) Manifest() module.Manifest {
 		Explain:       "Keeps the records of an Organization's pipelines: the repository each one reads its definition from, the credential reference it uses and the branch and file it names.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
-		Records:       append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...),
+		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), cloneKinds()...),
 		Needs:         []string{"git"},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
@@ -74,7 +74,10 @@ func (Module) Manifest() module.Manifest {
 // Start binds a handler to every operation of the contract.
 func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	records := New(kit.Settings()).WithLookups(kit.Lookups()).WithAuthorizer(kit)
-	flights := NewFlights(records, kit.Stations()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs())
+	if units := kit.Stations(); units != nil {
+		records.WithPools(units)
+	}
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(kit.Jobs()).WithBlobs(kit.Blobs()).WithLogger(kit.Logger())
 	if m.store != nil {
 		flights.blobs = m.store
 	}

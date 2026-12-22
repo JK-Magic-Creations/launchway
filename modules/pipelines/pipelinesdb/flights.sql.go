@@ -91,7 +91,7 @@ func (q *Queries) CountWaitingPushes(ctx context.Context, arg CountWaitingPushes
 
 const endFlight = `-- name: EndFlight :one
 UPDATE pipelines.flights
-SET status = $1, wait_reason = NULL, cause = $2, problems = $3::jsonb,
+SET status = $1, wait_reason = NULL, cause = $2, problems = COALESCE($3::jsonb, problems),
     revision = COALESCE($4, revision), ref_kind = COALESCE($5, ref_kind),
     finished_at = now(), version = version + 1
 WHERE org_id = $6 AND id = $7 AND status IN ('queued', 'running')
@@ -1273,6 +1273,26 @@ func (q *Queries) QueueStepAttempt(ctx context.Context, arg QueueStepAttemptPara
 		&i.ArtifactCount,
 	)
 	return i, err
+}
+
+const setFlightProblems = `-- name: SetFlightProblems :execrows
+UPDATE pipelines.flights SET problems = $1::jsonb
+WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'running')
+`
+
+type SetFlightProblemsParams struct {
+	Problems []byte
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+}
+
+// The problems of a Flight that has not ended. The caller holds the Flight's row lock and has read the ones it holds (noteFlight).
+func (q *Queries) SetFlightProblems(ctx context.Context, arg SetFlightProblemsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setFlightProblems, arg.Problems, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const skipStepAttempt = `-- name: SkipStepAttempt :one

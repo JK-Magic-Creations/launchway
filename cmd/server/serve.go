@@ -99,7 +99,7 @@ var (
 	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...] [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
 		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
 		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
-		"server database-script ... | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
+		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir -git-bundle-dir dir [-git-binary path] | server contract | server setup-code [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
 )
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
@@ -218,9 +218,10 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.Authorizer) {
 // Organizations) are not modules: they are added to the server's Config beside them.
 //
 // disk is the link to the disk of the Git transport, which the Git module is made with when the transport is on and the server
-// serves; nil for every other use of the set, which keeps no repositories on disk.
-func modules(disk *git.DiskLink, cloneBase string) []module.Module {
-	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
+// serves; nil for every other use of the set, which keeps no repositories on disk. cloneBase and sshAddress are where people reach the
+// server's Git over HTTPS and over SSH, empty when the server was not told.
+func modules(disk *git.DiskLink, cloneBase, sshAddress string) []module.Module {
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -239,7 +240,7 @@ func sourcesOf(set *module.Set) []data.Source {
 
 // servedSources loads the modules the server serves and returns their migration sources.
 func servedSources() ([]data.Source, error) {
-	set, err := module.Load(modules(nil, "")...)
+	set, err := module.Load(modules(nil, "", "")...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -276,6 +277,10 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		}
 	case "migrate", "database-script":
 		return command(ctx, args[0], args[1:], out, errOut), true
+	case "git-restore":
+		return gitRestore(ctx, args[1:], out, errOut), true
+	case "backup-mac":
+		return backupMac(args[1:], out, errOut), true
 	case "storage-adopt":
 		return storageAdopt(ctx, args[1:], out, errOut, w), true
 	case "setup-code", "recovery-code":
@@ -356,7 +361,7 @@ func servedContract(set *module.Set) (*contract.Document, error) {
 }
 
 func printContract(out, errOut io.Writer) int {
-	set, err := module.Load(modules(nil, "")...)
+	set, err := module.Load(modules(nil, "", "")...)
 	if err != nil {
 		return fail(errOut, "server: modules", err)
 	}
@@ -505,7 +510,7 @@ func compose(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs
 		return nil, err
 	}
 	fwd := &forward{late: &jobs.Late{}}
-	svc, err := blob.New(&blob.Config{Stores: stores, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk,
+	svc, err := blob.New(&blob.Config{Stores: stores, DefaultStore: storeID, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk,
 		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
@@ -652,8 +657,8 @@ func checkedSchema(ctx context.Context, log *slog.Logger, pool *data.Pool, set *
 // configuredModules loads the modules the server serves and gives them the cell's values of their settings, from the command
 // line (-setting module.name=value): a module or a setting the server does not have, or a value its declaration does not take,
 // refuses the start before anything is opened.
-func configuredModules(values map[string]string, disk *git.DiskLink, cloneBase string, extra []module.Module) (*module.Set, error) {
-	set, err := module.Load(append(modules(disk, cloneBase), extra...)...)
+func configuredModules(values map[string]string, disk *git.DiskLink, cloneBase, sshAddress string, extra []module.Module) (*module.Set, error) {
+	set, err := module.Load(append(modules(disk, cloneBase, sshAddress), extra...)...)
 	if err != nil {
 		return nil, fmt.Errorf("the modules: %w", err)
 	}
@@ -669,7 +674,7 @@ func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *s
 	if err := checkNeededFiles(a.neededFiles()); err != nil {
 		return nil, nil, nil, err
 	}
-	set, err := configuredModules(a.more.settings, a.more.git.disk, a.more.git.publicURL, a.more.extra)
+	set, err := configuredModules(a.more.settings, a.more.git.disk, a.more.git.publicURL, a.more.git.ssh.offered(a.more.git), a.more.extra)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -685,7 +690,7 @@ func loadInputs(a serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *s
 }
 
 func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
-	a.more.git.disk = a.more.git.newDisk()
+	a.more.git.makeLinks()
 	clk := w.clock
 	if clk == nil {
 		clk = clock.Real()
@@ -774,7 +779,7 @@ func startAuxiliary(ctx, base context.Context, log *slog.Logger, clk clock.Clock
 	if err != nil {
 		return auxiliary{}, err
 	}
-	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
+	stopProbe, err := startProbe(ctx, log, a.more.probeListen, probePort{checks: ready, bundles: a.more.git.bundles.link, schema: schema, rec: p.rec, watch: watch, log: log}, w.probe)
 	if err != nil {
 		grace, cancel := context.WithTimeout(base, shutdownGrace)
 		defer cancel()

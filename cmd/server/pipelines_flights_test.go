@@ -188,7 +188,10 @@ func TestARetriedStartWithTheSameKeyMakesOneFlight(t *testing.T) {
 func TestTheRealServerRefusesAFlightStartToACallerWithoutPipelinesRun(t *testing.T) {
 	f := startFlights(t)
 	_, pool := f.joined(f.r, "acme")
-	f.makePipeline(uuid.Nil)
+	f.makePipeline(pool)
+	if status, text, _ := f.r.call("PATCH", pipelinesPath+"/payments", alice, `{"pool_id":""}`, "If-Match", "*"); status != 200 {
+		t.Fatalf("clear the pool: %d %s", status, text)
+	}
 	if status, text := f.start(developer, "start-no-pool", ``); status != 422 || !strings.Contains(text, "pool") {
 		t.Errorf("a start of a pipeline with no pool: %d %s", status, text)
 	}
@@ -251,7 +254,7 @@ func (f flightsWorld) askedFor() {
 // The role table of the served contract gives the permission to start a Flight to a developer and above and never to a viewer, who
 // still reads, and the operation that starts a Flight asks for it.
 func TestAViewerCannotStartAFlight(t *testing.T) {
-	set, err := module.Load(modules(nil, "")...)
+	set, err := module.Load(modules(nil, "", "")...)
 	if err != nil {
 		t.Fatal(err)
 	}

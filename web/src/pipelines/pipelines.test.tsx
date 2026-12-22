@@ -87,7 +87,11 @@ describe("the pipeline list from the server's own operations", () => {
     expect(within(list).getByText("build")).toBeTruthy();
     expect(within(list).getByText("checkout, launchway.yml")).toBeTruthy();
     expect((await within(list).findAllByText("Failed")).length).toBeGreaterThan(0);
-    expect(within(list).getByRole("list", { name: "Last runs, newest last" }).querySelectorAll("li")).toHaveLength(2);
+    expect(
+      within(list)
+        .getByRole("img", { name: /^Last runs, newest last: / })
+        .querySelectorAll("rect"),
+    ).toHaveLength(2);
     expect(
       within(list)
         .getAllByRole("link")

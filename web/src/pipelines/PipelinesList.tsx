@@ -121,7 +121,7 @@ export function PipelinesList() {
   return (
     <Page
       title="Pipelines"
-      lead="What is broken or running now. Each pipeline is a file in one of your repositories."
+      lead="Each pipeline is a file in one of your repositories."
       {...(pipelinesSource() === null ? {} : { badge: <SampleBadge /> })}
     >
       <Reader slug={slug} />

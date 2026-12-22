@@ -106,7 +106,7 @@ func TestATokenNeverMintsAToken(t *testing.T) {
 			{orgPath + "/tokens", map[string]any{"name": "again", "role": "viewer"}},
 			{orgPath + "/service-accounts/" + acc.String() + "/tokens", map[string]any{"name": "again"}},
 		} {
-			if r := f.s.do(anon, "POST", c.path, c.body, bearerOf(text)...); r.status != 401 {
+			if r := f.s.do(anon, "POST", c.path, c.body, bearerOf(text)...); r.status != 403 || r.code(t) != "sign_in_required" {
 				t.Errorf("%s with a token: %d %s", c.path, r.status, r.body)
 			}
 		}

@@ -6,8 +6,8 @@
 //  - index.html holds no inline script, inline style or event attribute; no source map ships.
 //  - The content security policy (security-headers.json) names no origin but the page's own and allows no inline code or eval.
 //  - One font file ships, our own, by its name, its SHA-256 and a size limit of its own (font.json); any other is refused.
-// It then reports the size of each file it ships. The sizes are a report, not a limit.
-import { createHash } from "node:crypto";
+// It then reports the size of each file it ships, and refuses the ones over the budgets of budgets.json (WD-70).
+import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
@@ -199,16 +199,25 @@ function policyFindings(csp: Readonly<Record<string, readonly string[]>>): strin
   return out;
 }
 
-type Budgets = { readonly script: number; readonly style: number; readonly total: number };
+type Budgets = { readonly script: number; readonly later: number; readonly style: number; readonly total: number };
+
+// limitOf is the limit of one built file. A script index.html names is part of the first load; any other script is loaded later.
+function limitOf(file: string, page: string, budgets: Budgets): number | null {
+  if (file.endsWith(".js")) {
+    return page.includes(path.basename(file)) ? budgets.script : budgets.later;
+  }
+  return file.endsWith(".css") ? budgets.style : null;
+}
 
 // budgetFindings judges what the build wrote against the budgets (WD-70): each script, each style sheet and the whole, gzipped.
 function budgetFindings(dist: string, budgets: Budgets): string[] {
   const out: string[] = [];
   let total = 0;
+  const page = readFileSync(path.join(dist, "index.html"), "utf8");
   for (const f of files(dist)) {
     const zipped = gzipSync(readFileSync(f)).length;
     total += zipped;
-    const limit = f.endsWith(".js") ? budgets.script : f.endsWith(".css") ? budgets.style : null;
+    const limit = limitOf(f, page, budgets);
     if (limit !== null && zipped > limit) {
       out.push(`${path.relative(dist, f)} is ${zipped} bytes gzipped, over its budget of ${limit} (WD-70)`);
     }
@@ -218,8 +227,19 @@ function budgetFindings(dist: string, budgets: Budgets): string[] {
     : out;
 }
 
+// builtOf writes what a build writes, a page with its first script and one loaded later, each of random text of about the size
+// asked in bytes, which gzip cannot shrink below three quarters.
+function builtOf(name: string, first: number, later: number): string {
+  const dist = scratch(name);
+  mkdirSync(path.join(dist, "assets"), { recursive: true });
+  writeFileSync(path.join(dist, "index.html"), '<script type="module" src="/assets/index.js"></script>');
+  writeFileSync(path.join(dist, "assets", "index.js"), randomBytes(first).toString("base64"));
+  writeFileSync(path.join(dist, "assets", "Part.js"), randomBytes(later).toString("base64"));
+  return dist;
+}
+
 function report(dist: string): void {
-  console.log("web-build: what ships (a report, not a limit):");
+  console.log("web-build: what ships:");
   let raw = 0;
   let gz = 0;
   for (const f of files(dist).sort()) {
@@ -309,9 +329,24 @@ await gate(
       name: "a bundle over its budget",
       findings: async () => {
         const root = fixture("build/clean");
-        return budgetFindings((await bundle(path.join(root, "dist"), root)).dist, { script: 1, style: 1, total: 1 });
+        return budgetFindings((await bundle(path.join(root, "dist"), root)).dist, {
+          script: 1,
+          later: 1,
+          style: 1,
+          total: 1,
+        });
       },
       want: /over its budget/,
+    },
+    {
+      name: "a script loaded later over its budget",
+      findings: () => Promise.resolve(budgetFindings(builtOf("big-later", 30_000, 30_000), budgets)),
+      want: /^assets\/Part\.js is \d+ bytes gzipped, over its budget of 20000/,
+    },
+    {
+      name: "a first script as large, and a small one loaded later",
+      findings: () => Promise.resolve(budgetFindings(builtOf("big-first", 30_000, 1000), budgets)),
+      want: null,
     },
     {
       name: "sample data in the bundle",

@@ -21,6 +21,11 @@ type defaultsRead struct {
 	envNodes   map[string]*yaml.Node
 	timeout    int // seconds; 0 when not set
 	hasTimeout bool
+	retry      *Retry
+	cache      []Cache
+	hasCache   bool
+	// services are the names of the services the file defines: what a step that names none starts.
+	services []string
 }
 
 func (p *parser) document(root *yaml.Node) *Definition {
@@ -44,6 +49,22 @@ func (p *parser) document(root *yaml.Node) *Definition {
 	if v, ok := nodes["defaults"]; ok {
 		def = p.parseDefaults(v)
 	}
+	if v, ok := nodes["supersede"]; ok {
+		p.parseSupersede(d, v)
+	}
+	if v, ok := nodes["workspace"]; ok {
+		p.parseWorkspace(d, v)
+	}
+	if v, ok := nodes["station"]; ok {
+		d.Station = p.parseStation(v, "station")
+	}
+	if v, ok := nodes["services"]; ok {
+		p.parseServices(d, v)
+	}
+	for name := range d.Services {
+		def.services = append(def.services, name)
+	}
+	slices.Sort(def.services)
 	steps, ok := nodes["steps"]
 	if !ok {
 		p.fail(root, "steps", CodeRequired, "the file has no steps: a pipeline needs at least one", "write steps: { build: { image: registry.example/tool:1, run: make } }")
@@ -273,6 +294,10 @@ func (p *parser) parseDefaults(n *yaml.Node) defaultsRead {
 			if secs, ok := p.duration(v, at); ok {
 				r.timeout, r.hasTimeout = secs, true
 			}
+		case "retry":
+			r.retry = p.parseRetry(v, at)
+		case "cache":
+			r.cache, r.hasCache = p.parseCaches(v, at), true
 		}
 	})
 	return r

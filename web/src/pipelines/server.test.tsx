@@ -33,6 +33,7 @@ vi.mock("./poll.ts", async (original) => ({
   stepsEvery: 20,
   logEvery: 20,
   catchUp: 5,
+  listEvery: 20,
 }));
 
 afterEach(() => {
@@ -215,6 +216,7 @@ async function openRun(
   return sent;
 }
 
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const requests = (sent: { route: string }[], part: string) => sent.filter((s) => s.route.includes(part));
 
 describe("the registration and the contract", () => {
@@ -728,7 +730,7 @@ describe("the page of a run", () => {
   it("shows its state in words, who started it, the commit, the steps in order with their state and time, and artifacts", async () => {
     await openRun();
     expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
-    expect(await screen.findByText("Started by a person.")).toBeTruthy();
+    expect(await screen.findByText(/^Started by a person\. It took /)).toBeTruthy();
     expect(screen.getByRole("region", { name: "How this run stands" }).textContent).toContain("2 of 3 steps passed.");
     const runway = await screen.findByRole("region", { name: "Runway of payments" });
     const names = within(runway)
@@ -839,6 +841,8 @@ describe("the page of a run", () => {
       [`GET ${org}/flights/${fid}/steps?limit=200`]: { status: 200, body: { items: [] } },
     });
     expect(await screen.findByText("Error at line 4: needs a step")).toBeTruthy();
+    // a problem of a run is not always one of its file: a log that was not kept is listed here too
+    expect(screen.getByRole("list", { name: "Problems with this run" })).toBeTruthy();
     expect(screen.getByText("definition_invalid")).toBeTruthy();
   });
 
@@ -917,6 +921,132 @@ describe("the page of a run", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Run 7" })).toBeTruthy();
     expect(sent.some((s) => s.route.includes("flights/.."))).toBe(false);
     expect(requests(sent, "/flights/by-number/7")).toHaveLength(1);
+  });
+});
+
+describe("asking again for a start that was not answered", () => {
+  const post = `POST ${org}/pipelines/payments/flights`;
+  const keys = (sent: { route: string; headers: Headers }[]) =>
+    sent.filter((s) => s.route === post).map((s) => s.headers.get("Idempotency-Key"));
+  const press = async (times: number, sent: { route: string }[]) => {
+    fireEvent.click(await screen.findByRole("button", { name: "Start a run at main" }));
+    await waitFor(() => expect(requests(sent, "POST")).toHaveLength(times));
+    await pause(20);
+  };
+
+  it("sends one key until the server says yes or no, and a new one for the next start", async () => {
+    const sent = await openPipeline("/pipelines/payments", {
+      [post]: [
+        problem(503, "unavailable"),
+        problem(409, "conflict"),
+        problem(422, "unprocessable"),
+        { status: 201, body: flight(9, { status: "queued" }) },
+      ],
+    });
+    for (let n = 1; n <= 4; n += 1) {
+      await press(n, sent);
+    }
+    const [first, again, refused, fresh] = keys(sent);
+    expect(first).toBeTruthy();
+    expect(again).toBe(first);
+    expect(refused).toBe(first);
+    expect(fresh).not.toBe(first);
+  });
+});
+
+describe("the runs of a pipeline while its page is open", () => {
+  const runs = `GET ${org}/pipelines/payments/flights?limit=25`;
+  const page = (items: object[], next?: string): Reply => ({
+    status: 200,
+    body: { items, ...(next === undefined ? {} : { next_cursor: next }) },
+  });
+
+  it("shows a run started since, and keeps the older runs that were read", async () => {
+    await openPipeline("/pipelines/payments", {
+      [runs]: [page([flight(7)], "c2"), page([flight(7)], "c2"), page([flight(8), flight(7)], "c2")],
+      [`${runs}&cursor=c2`]: page([flight(6)]),
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Show older runs" }));
+    expect(await screen.findByRole("link", { name: /Run 6/ })).toBeTruthy();
+    expect(await screen.findByRole("link", { name: /Run 8/ })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: /Run \d/ }).map((a) => a.textContent?.slice(0, 5))).toEqual([
+      "Run 8",
+      "Run 7",
+      "Run 6",
+    ]);
+  });
+
+  it("reads the list from the start when more runs came than one read holds, leaving no silent gap", async () => {
+    await openPipeline("/pipelines/payments", { [runs]: [page([flight(7)]), page([flight(40), flight(39)])] });
+    expect(await screen.findByRole("link", { name: /Run 40/ })).toBeTruthy();
+    await pause(100);
+    expect(screen.queryByRole("link", { name: /Run 7/ })).toBeNull();
+  });
+
+  it("offers to try again when the runs could not be read", async () => {
+    await openPipeline("/pipelines/payments", { [runs]: [problem(503, "unavailable"), page([flight(7)])] });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("link", { name: /Run 7/ })).toBeTruthy();
+  });
+});
+
+describe("a run page that was not all read", () => {
+  const artifacts = `GET ${org}/flights/${fid}/artifacts?limit=50`;
+  const none: Reply = { status: 200, body: { items: [], source: "step output", untrusted: true } };
+
+  it("offers to try the log again", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps/scan/log-text?attempt=1&tail=65536`]: [
+        problem(503, "unavailable"),
+        { status: 200, body: logText("scan failed\n") },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toContain("scan failed");
+  });
+
+  it("offers to try the artifacts again", async () => {
+    await openRun(undefined, { [artifacts]: [problem(503, "unavailable"), none] });
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("No step of this run kept files.")).toBeTruthy();
+  });
+
+  it("does not say a run that is going kept no files", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: { status: 200, body: flight(7, { status: "running", finished_at: undefined }) },
+      [artifacts]: none,
+    });
+    expect(await screen.findByRole("heading", { name: "No artifacts yet" })).toBeTruthy();
+    expect(screen.queryByText("No step of this run kept files.")).toBeNull();
+  });
+
+  it("stays on the log it shows when another step would now be shown first", async () => {
+    const running = { status: "running", finished_at: undefined };
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: { status: 200, body: flight(7, running) },
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: [
+        { status: 200, body: { items: [step("test", "running", { finished_at: undefined })] } },
+        { status: 200, body: { items: [step("test", "succeeded"), step("scan", "failed", { needs: ["test"] })] } },
+      ],
+    });
+    expect(await screen.findByRole("region", { name: "Output of test" })).toBeTruthy();
+    await pause(200);
+    expect(screen.getByRole("region", { name: "Output of test" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Output of scan" })).toBeNull();
+  });
+
+  it("heads what the Station could not read as the repository's trouble, not the file's", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: {
+        status: 200,
+        body: flight(7, {
+          status: "failed",
+          problems: [{ severity: "error", code: "unreachable", message: "the Git server could not be reached" }],
+        }),
+      },
+    });
+    expect(await screen.findByRole("list", { name: "Why the repository could not be read" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Problems with this run" })).toBeNull();
   });
 });
 
@@ -1040,7 +1170,6 @@ describe("following a log while a step runs", () => {
       body: logText(text, { offset: from, next_offset: from + text.length, size: from + text.length, ...extra }),
     },
   });
-  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const hide = (hidden: boolean) => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
     document.dispatchEvent(new Event("visibilitychange"));
@@ -1142,9 +1271,14 @@ describe("following a log while a step runs", () => {
       ...first("done\n", { complete: true }),
     });
     expect(await screen.findByText(/has not started, so it has no log yet/)).toBeTruthy();
+    expect(screen.getByText("Started by a person.")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "How this run stands" }).textContent).toContain("Running");
     expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toBe("done");
     await pause(300);
     expect(requests(sent, `/flights/${fid}/steps?limit=200`)).toHaveLength(2);
+    // The line under the title stands with the rest of the page, not with the first read.
+    expect(screen.getByText(/^Started by a person\. It took /)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "How this run stands" }).textContent).not.toContain("is running");
   });
 });
 

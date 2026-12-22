@@ -10,9 +10,9 @@
 // showing its Owners, issuing its invitation again and deleting it. A person's: joining with an invitation, signing in to an
 // Organization and the way back, recovering with a host code, adding a passkey, giving a role, signing out, and the refusals
 // of each. The API explorer: finding an operation, opening it, trying a read and seeing the answer, Back and a reload, a change
-// confirmed by name and sent after step-up, a narrow screen, and the reference kept for a browser that is signed out. The
-// signed-out pages (sign-in, first run, the Organization's sign-in, joining, recovering) are walked in every view as well, with
-// neither session.
+// confirmed by name and sent after step-up, a narrow screen, and the reference kept without the operator's session. The pages of a
+// visitor (the front page, register, sign-in, first run, the Organization's sign-in, joining, recovering) are walked in every view
+// as well, with neither session.
 //
 // The browser is the one WEB_CHROME names, or else the one the installed playwright-core finds; nothing is downloaded. A
 // machine without a browser fails this gate and says so. The ceremonies need a full Chromium (its headless shell has no
@@ -32,6 +32,8 @@ import { walkPages } from "./walk.ts";
 
 const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const wcag = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
+// walkers is how many pages are walked at once.
+const walkers = 6;
 const views = [
   { name: "wide light", width: 1280, height: 800, scheme: "light" },
   { name: "wide dark", width: 1280, height: 800, scheme: "dark" },
@@ -87,38 +89,72 @@ async function axe(page: Page, where: string): Promise<string[]> {
 
 // inspect opens each address in each view and returns everything found. It follows the links of the application from the first.
 async function inspect(browser: Browser, origin: string, start: readonly string[], expected: readonly string[] = []) {
+  const seen = new Set<string>(start);
+  const queue = [...seen];
+  const found = new Map<string, string[]>();
+  let busy = 0;
+  // Several pages are walked at once: each view is a browser context of its own and only reads. A walker with nothing to take waits while
+  // another is busy, for that page's links may bring more.
+  const walker = async () => {
+    while (queue.length > 0 || busy > 0) {
+      const next = queue.shift();
+      if (next === undefined) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        continue;
+      }
+      busy++;
+      try {
+        const { findings, links } = await inspectPage(browser, origin, next, expected);
+        found.set(next, findings);
+        for (const link of links.filter((l) => !seen.has(l))) {
+          seen.add(link);
+          queue.push(link);
+        }
+      } finally {
+        busy--;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: walkers }, walker));
+  return { findings: [...seen].flatMap((address) => found.get(address) ?? []), seen };
+}
+
+// inspectPage walks one page in every view: what it does wrong, and where its links lead.
+async function inspectPage(browser: Browser, origin: string, address: string, expected: readonly string[]) {
   const findings: string[] = [];
-  const seen = new Set<string>();
-  const queue = [...start];
-  while (queue.length > 0) {
-    const next = queue.shift() ?? "/";
-    if (seen.has(next)) {
-      continue;
+  const links: string[] = [];
+  for (const view of views) {
+    const context = await browser.newContext({
+      viewport: { width: view.width, height: view.height },
+      colorScheme: view.scheme,
+    });
+    const page = await context.newPage();
+    const w: Watch = { findings: [], expected };
+    watch(page, origin, w);
+    await page.goto(origin + address);
+    await settle(page);
+    findings.push(...(await axe(page, `${address} (${view.name})`)));
+    if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
+      findings.push(`${address} (${view.name}): the page scrolls sideways`);
     }
-    seen.add(next);
-    for (const view of views) {
-      const context = await browser.newContext({
-        viewport: { width: view.width, height: view.height },
-        colorScheme: view.scheme,
-      });
-      const page = await context.newPage();
-      const w: Watch = { findings: [], expected };
-      watch(page, origin, w);
-      await page.goto(origin + next);
-      await settle(page);
-      findings.push(...(await axe(page, `${next} (${view.name})`)));
-      if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth)) {
-        findings.push(`${next} (${view.name}): the page scrolls sideways`);
+    if (view.name === "wide light") {
+      const all = await page.$$eval("a[href^='/']", (as) => as.map((a) => a.getAttribute("href") ?? "/"));
+      links.push(...all.filter((l) => !l.startsWith("/v1/")));
+      // A link to the API is a file to keep, not a page to walk: it must be answered, and never as a page. That the server says to keep
+      // it is held by the tests of kernel/api; the test server here sends no such header.
+      for (const file of new Set(all.filter((l) => l.startsWith("/v1/")))) {
+        const answer = await context.request.get(origin + file);
+        if (!answer.ok() || (answer.headers()["content-type"] ?? "").startsWith("text/html")) {
+          findings.push(
+            `${address}: the file ${file} is answered ${answer.status()} as ${answer.headers()["content-type"]}`,
+          );
+        }
       }
-      if (view.name === "wide light") {
-        const links = await page.$$eval("a[href^='/']", (as) => as.map((a) => a.getAttribute("href") ?? "/"));
-        queue.push(...links);
-      }
-      findings.push(...w.findings.map((f) => `${next} (${view.name}): ${f}`));
-      await context.close();
     }
+    findings.push(...w.findings.map((f) => `${address} (${view.name}): ${f}`));
+    await context.close();
   }
-  return { findings, seen };
+  return { findings, links };
 }
 
 // opened opens a page in a browser of its own. expected are the addresses whose failing answer the scenario asked for: a browser with no
@@ -186,11 +222,44 @@ async function behavior(browser: Browser, origin: string, expected: readonly str
   return out;
 }
 
-// signedOutBehavior runs the checks of the shell as a browser with no session: its Home is the state of the server.
-async function signedOutBehavior(browser: Browser, server: Awaited<ReturnType<typeof serve>>): Promise<string[]> {
-  server.answer(nobody);
+// operatorBehavior runs the checks of the shell as the operator alone: its Home is the state of the server.
+async function operatorBehavior(browser: Browser, server: Awaited<ReturnType<typeof serve>>): Promise<string[]> {
+  server.answer(operatorOnly);
   try {
-    return await behavior(browser, server.url, [me, memberMe]);
+    return await behavior(browser, server.url, [memberMe]);
+  } finally {
+    server.answer({});
+  }
+}
+
+// visitorBehavior checks what a browser with no session gets: the front page with no frame of the application, no request but the
+// two that ask who is signed in, its two ways on, and a sign-in in place of any page that is not for a visitor.
+async function visitorBehavior(browser: Browser, server: Awaited<ReturnType<typeof serve>>): Promise<string[]> {
+  server.answer(nobody);
+  const out: string[] = [];
+  try {
+    const { page, w } = await opened(browser, server.url, "/", [me, memberMe]);
+    if ((await text(page, "h1")) !== "Your code’s runway to production.") {
+      out.push("a visitor's / is not the front page");
+    }
+    if ((await page.locator("nav, .search-box, code.request-id").count()) > 0) {
+      out.push("the front page draws the application's navigation or search");
+    }
+    for (const name of ["Sign in", "Register"]) {
+      if ((await page.getByRole("banner").getByRole("link", { name, exact: true }).count()) !== 1) {
+        out.push(`the top of the front page has no one way to ${name}`);
+      }
+    }
+    await page.getByRole("banner").getByRole("link", { name: "Register", exact: true }).click();
+    await arrives(page, server.url, "/register", out);
+    await settle(page);
+    for (const closed of ["/api-explorer", "/installation", "/settings"]) {
+      await page.goto(server.url + closed);
+      await arrives(page, server.url, `/organization/sign-in?next=${encodeURIComponent(closed)}`, out);
+    }
+    await settle(page);
+    out.push(...w.findings);
+    return out.map((f) => `a visitor: ${f}`);
   } finally {
     server.answer({});
   }
@@ -198,11 +267,11 @@ async function signedOutBehavior(browser: Browser, server: Awaited<ReturnType<ty
 
 // notReady checks a refused request: the server answers readiness with its 503 example.
 async function notReady(browser: Browser, dist: string): Promise<string[]> {
-  // A browser with no session: its Home is the state of the server.
-  const server = await serve(dist, { ...nobody, getReadiness: 503 } satisfies Scenario);
+  // The operator alone: their Home is the state of the server.
+  const server = await serve(dist, { ...operatorOnly, getReadiness: 503 } satisfies Scenario);
   try {
     const out: string[] = [];
-    const { page, w } = await opened(browser, server.url, "/", [me, memberMe]);
+    const { page, w } = await opened(browser, server.url, "/", [memberMe]);
     if (!(await text(page, ".summary")).includes("not ready")) {
       out.push("Home does not say the server is not ready when readiness answers 503");
     }
@@ -364,6 +433,8 @@ const me = "/v1/access/me";
 const memberMe = "/v1/access/member/me";
 /** Neither the operator nor a person is signed in. */
 const nobody: Scenario = { ...signedOut, getMemberMe: "unauthenticated" };
+/** The operator is signed in, and no person. */
+const operatorOnly: Scenario = { getMemberMe: "unauthenticated" };
 /** A person who is not signed in yet, and will be once a ceremony ends. */
 const personLater: Scenario = { ...signedOut, getMemberMe: ["unauthenticated"] };
 
@@ -1069,7 +1140,7 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
       expected: [memberMe],
       run: async (page, server, out) => {
         server.answer({ getMemberMe: "unauthenticated" });
-        await press(page, "Sign out of the Organization");
+        await press(page, "Sign out of acme");
         await arrives(page, origin, "/organization/sign-in", out);
       },
     },
@@ -1086,7 +1157,7 @@ async function sidewaysScroll(page: Page, when: string, out: string[]): Promise<
 // explorerFlows check the API explorer against the contract the test server serves: find an operation, open it, try a read
 // and see the answer, keep the search and the operation through Back and a reload, ask before a change (Enter on the form and on
 // the question sends nothing; the question shows the body and starts on Cancel) and send it after the passkey check, send no
-// removal, and keep the reference for a browser that is signed out. Each flow runs again at 360 pixels, where the page must
+// removal, and keep the reference for a person who lacks the session an operation needs. Each flow runs again at 360 pixels, where the page must
 // never scroll sideways.
 function explorerFlows(origin: string): Flow[] {
   const answer = (page: Page) => page.getByRole("group", { name: "The answer" });
@@ -1184,14 +1255,14 @@ function explorerFlows(origin: string): Flow[] {
       },
     },
     {
-      name: "the API explorer signed out: the reference stays, and sending asks to sign in",
+      name: "the API explorer without the operator's session: the reference stays, and sending asks to sign in",
       start: "/api-explorer/listOrganizations",
-      scenario: nobody,
-      expected: [me, memberMe],
+      scenario: signedOut,
+      expected: [me],
       run: async (page, _, out) => {
         await sees(page.getByRole("heading", { level: 2, name: "Parameters" }), "the reference", out);
         const signIn = page.getByRole("link", { name: "Sign in as the operator" });
-        await sidewaysScroll(page, "signed out", out);
+        await sidewaysScroll(page, "without the operator's session", out);
         if (await sees(signIn, "the way to sign in", out)) {
           await signIn.click();
           await arrives(page, origin, "/sign-in?next=%2Fapi-explorer%2FlistOrganizations", out);
@@ -1531,6 +1602,7 @@ try {
           "/learn",
           "/settings",
           "/account/ssh-keys",
+          "/account/tokens",
           "/deploy-keys",
           "/stations",
         ]);
@@ -1539,7 +1611,7 @@ try {
         const out = await inspect(
           browser,
           server.url,
-          ["/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"],
+          ["/", "/register", "/sign-in", "/setup", "/organization/sign-in", "/join", "/recover"],
           [me, memberMe],
         );
         server.answer({});
@@ -1547,7 +1619,8 @@ try {
         return [
           ...walked.findings,
           ...out.findings.map((f) => `signed out: ${f}`),
-          ...(await signedOutBehavior(browser, server)),
+          ...(await operatorBehavior(browser, server)),
+          ...(await visitorBehavior(browser, server)),
           ...(await notReady(browser, built.dist)),
           ...(await ceremonies(built.dist)),
           ...(await walkPages(browser, { update: false })),

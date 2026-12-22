@@ -66,7 +66,7 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	helper := corev1.Container{
 		Name: helperContainer, Image: e.cfg.HelperImage, ImagePullPolicy: corev1.PullIfNotPresent,
 		Command: keepAlive(), WorkingDir: workspaceDir,
-		Resources: e.resources(), SecurityContext: sandbox, VolumeMounts: helperMounts,
+		Resources: helperResources(), SecurityContext: sandbox, VolumeMounts: helperMounts,
 	}
 	memory := func(size string) *resource.Quantity { q := resource.MustParse(size); return &q }
 	pod := &corev1.Pod{
@@ -108,20 +108,28 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 	return pod
 }
 
-// resources is what each container asks of the cluster: the CPU request, the memory request, which is also the memory limit, the ephemeral
-// storage limit, and a CPU limit only when the Config names one. A CPU limit below the request lowers the request to it.
+// resources is what the step's container asks of the cluster: the CPU request, the memory request, which is also the memory limit, and
+// the CPU and ephemeral storage limits. A CPU limit below the request lowers the request to it.
 func (e *Executor) resources() corev1.ResourceRequirements {
 	cpu := e.cpu.DeepCopy()
-	req := corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy()}
-	lim := corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy(), corev1.ResourceEphemeralStorage: e.ephemeral.DeepCopy()}
-	if e.cpuLimit != nil {
-		lim[corev1.ResourceCPU] = e.cpuLimit.DeepCopy()
-		if cpu.Cmp(*e.cpuLimit) > 0 {
-			cpu = e.cpuLimit.DeepCopy()
-		}
+	if cpu.Cmp(e.cpuLimit) > 0 {
+		cpu = e.cpuLimit.DeepCopy()
 	}
-	req[corev1.ResourceCPU] = cpu
-	return corev1.ResourceRequirements{Requests: req, Limits: lim}
+	return corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy(), corev1.ResourceCPU: cpu},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: e.memory.DeepCopy(), corev1.ResourceEphemeralStorage: e.ephemeral.DeepCopy(), corev1.ResourceCPU: e.cpuLimit.DeepCopy()},
+	}
+}
+
+// helperResources is what the helper container asks: enough to stream a workspace in and out, whatever a step is given. Its memory holds
+// the pages of the files it writes only until they reach the disk. Its ephemeral storage is its own logs; the workspace is a volume the
+// pod's limits bound together.
+func helperResources() corev1.ResourceRequirements {
+	q := resource.MustParse
+	return corev1.ResourceRequirements{
+		Requests: corev1.ResourceList{corev1.ResourceMemory: q("128Mi"), corev1.ResourceCPU: q("50m")},
+		Limits:   corev1.ResourceList{corev1.ResourceMemory: q("128Mi"), corev1.ResourceCPU: q("1"), corev1.ResourceEphemeralStorage: q("64Mi")},
+	}
 }
 
 // create makes the pod and returns it as the API server stored it. A quota the API server refuses is the capacity wait, and anything else is

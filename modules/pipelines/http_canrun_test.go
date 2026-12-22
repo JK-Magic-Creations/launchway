@@ -32,7 +32,7 @@ func TestAPipelineIsReadAndWrittenWhenThePoolHasOneConnection(t *testing.T) {
 	s := newFlightServerOn(t, pipelines.Module{}, wall.Pool{MaxConns: 1, AcquireTimeout: 2 * time.Second},
 		func(scope tenancy.Scope) api.Authorizer { return reading{roles: flightRoles, scope: scope} })
 	made, header := s.send(t, "owner", "POST", "/pipelines", `{"name":"payments","repository_url":"https://git.example.com/acme/payments.git"}`)
-	if made.status != 201 || asMap(made.body["can"])["run"] != true {
+	if made.status != 201 || !shownRun(t, made.body) {
 		t.Fatalf("the creation: %d %v", made.status, made.body)
 	}
 	for _, path := range []string{"/pipelines/payments", "/pipelines"} {
@@ -42,40 +42,44 @@ func TestAPipelineIsReadAndWrittenWhenThePoolHasOneConnection(t *testing.T) {
 	}
 	etag := func(h string) []string { return []string{"If-Match", h} }
 	changed, header := s.sendWith(t, "owner", "PATCH", "/pipelines/payments", `{"default_branch":"trunk"}`, etag(header.Get("ETag"))...)
-	if changed.status != 200 || asMap(changed.body["can"])["run"] != true {
+	if changed.status != 200 || !shownRun(t, changed.body) {
 		t.Fatalf("the change: %d %v", changed.status, changed.body)
 	}
 	archived, header := s.sendWith(t, "owner", "POST", "/pipelines/payments/archive", "", etag(header.Get("ETag"))...)
-	if archived.status != 200 || asMap(archived.body["can"])["run"] != false {
+	if archived.status != 200 || shownRun(t, archived.body) {
 		t.Fatalf("the archive: %d %v", archived.status, archived.body)
 	}
-	if back, _ := s.sendWith(t, "owner", "POST", "/pipelines/payments/unarchive", "", etag(header.Get("ETag"))...); back.status != 200 || asMap(back.body["can"])["run"] != true {
+	if back, _ := s.sendWith(t, "owner", "POST", "/pipelines/payments/unarchive", "", etag(header.Get("ETag"))...); back.status != 200 || !shownRun(t, back.body) {
 		t.Errorf("the unarchive: %d %v", back.status, back.body)
 	}
 }
 
-// Nothing is started in an Organization that is not active, and no token starts a Flight while the start takes none: a pipeline says so.
+// What a pipeline says of a caller is what the start would decide: a token may start as a session may, by the permission its caller
+// holds, and nothing is started in an Organization that is not active.
 func TestAPipelineSaysItCannotBeRunWhenTheStartWouldBeRefusedWhateverTheCallerHolds(t *testing.T) {
 	s := newFlightServer(t)
 	s.pipeline(t, "payments", s.pool)
-	canRun := func(token string) []any {
+	canRun := func(token string) [2]bool {
 		one, _ := s.send(t, token, "GET", "/pipelines/payments", "")
 		listed, _ := s.send(t, token, "GET", "/pipelines", "")
 		if one.status != 200 || listed.status != 200 || len(items(listed.body)) != 1 {
 			t.Fatalf("%s: %d %v, %d %v", token, one.status, one.body, listed.status, listed.body)
 		}
-		return []any{asMap(one.body["can"])["run"], asMap(asMap(items(listed.body)[0])["can"])["run"]}
+		return [2]bool{shownRun(t, one.body), shownRun(t, asMap(items(listed.body)[0]))}
 	}
-	if got := canRun("apitoken"); got[0] != false || got[1] != false {
-		t.Errorf("an owner with a token is shown %v", got)
+	if got := canRun("apitoken"); got != [2]bool{true, true} {
+		t.Errorf("a token whose caller holds the right to run is shown %v", got)
 	}
-	if got := canRun("owner"); got[0] != true || got[1] != true {
+	if got := canRun("apitoken-maintainer"); got != [2]bool{false, false} {
+		t.Errorf("a token whose caller does not hold the right to run is shown %v", got)
+	}
+	if got := canRun("owner"); got != [2]bool{true, true} {
 		t.Errorf("the owner with a session is shown %v", got)
 	}
 	if _, err := s.cell.Suspend(t.Context(), s.scope.Organization().ID()); err != nil {
 		t.Fatal(err)
 	}
-	if got := canRun("owner"); got[0] != false || got[1] != false {
+	if got := canRun("owner"); got != [2]bool{false, false} {
 		t.Errorf("the owner of a suspended Organization is shown %v", got)
 	}
 }
@@ -98,4 +102,14 @@ func TestADefinitionIsCheckedOutsideTheUnitOfTheRequest(t *testing.T) {
 	if got.status != 200 || got.body["valid"] == nil {
 		t.Errorf("the check: %d %v", got.status, got.body)
 	}
+}
+
+// shownRun is what a pipeline's answer says of can.run, which every live pipeline says.
+func shownRun(t *testing.T, body map[string]any) bool {
+	t.Helper()
+	run, said := asMap(body["can"])["run"].(bool)
+	if !said {
+		t.Fatalf("the pipeline does not say whether it can be run: %v", body)
+	}
+	return run
 }

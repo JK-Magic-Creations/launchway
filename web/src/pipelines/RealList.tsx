@@ -11,9 +11,11 @@ import { Toolbar } from "../kit/layout.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import type { PipelineRow, Result } from "./model.ts";
+import { keepShown, listEvery, usePoller } from "./poll.ts";
 import { PipelineLine } from "./Row.tsx";
 import { repositoryNameOf } from "./reads.ts";
 import { useInView } from "./useInView.ts";
+import { secondsOf } from "./words.ts";
 
 type Pipeline = Schemas["Pipeline"];
 type Tab = "all" | "mine" | "failing" | "running";
@@ -77,7 +79,7 @@ function rowOf(pipeline: Pipeline, flights: readonly Schemas["Flight"][], me: st
       newest === undefined
         ? null
         : { status: resultOf(newest.status), number: newest.number, at: newest.created_at, id: newest.id },
-    strip: flights.map((f) => resultOf(f.status)).reverse(),
+    strip: flights.map((f) => ({ result: resultOf(f.status), seconds: secondsOf(f) })).reverse(),
   };
 }
 
@@ -99,37 +101,49 @@ function Line({
   /** Whether this row may read its runs now: the first rows may at once, the others once the person has scrolled. */
   readonly may: boolean;
 }) {
-  const [ref, seen] = useInView();
+  const [ref, seen, visible] = useInView();
   const [row, setRow] = useState<PipelineRow | null>(null);
   const [failed, setFailed] = useState(false);
   const [round, setRound] = useState(0);
+  const read = useCallback(
+    async (signal: AbortSignal) => {
+      const { data } = await memberCall(
+        "pipelinesListFlights",
+        { path: { organization: slug, pipeline: pipeline.name }, query: { limit: 10 } },
+        signal,
+      );
+      const made = rowOf(pipeline, data.items, me);
+      setRow(made);
+      setFailed(false);
+      onFailed(pipeline.name, false);
+      onRow(made);
+    },
+    [slug, pipeline, me, onRow, onFailed],
+  );
   useEffect(() => {
     // A row is read once it is seen, and read again when the person asks (round counts the asks).
     if ((!seen || !may) && round === 0) {
       return undefined;
     }
     const stop = new AbortController();
-    memberCall(
-      "pipelinesListFlights",
-      { path: { organization: slug, pipeline: pipeline.name }, query: { limit: 10 } },
-      stop.signal,
-    ).then(
-      ({ data }) => {
-        const made = rowOf(pipeline, data.items, me);
-        setRow(made);
-        setFailed(false);
-        onFailed(pipeline.name, false);
-        onRow(made);
-      },
-      () => {
-        if (!stop.signal.aborted) {
-          setFailed(true);
-          onFailed(pipeline.name, true);
-        }
-      },
-    );
+    read(stop.signal).catch(() => {
+      if (!stop.signal.aborted) {
+        setFailed(true);
+        onFailed(pipeline.name, true);
+      }
+    });
     return () => stop.abort();
-  }, [seen, may, slug, pipeline, me, onRow, onFailed, round]);
+  }, [seen, may, read, pipeline, onFailed, round]);
+  // A row on the screen is read again now and then, so that it says how its pipeline stands: the rows off it wait.
+  usePoller(
+    async (signal) => {
+      await read(signal);
+      return listEvery;
+    },
+    row !== null && visible,
+    listEvery,
+    keepShown,
+  );
   return (
     <PipelineLine
       row={row ?? baseOf(pipeline)}
@@ -217,6 +231,11 @@ function Loaded({ slug, me, onRetry }: { readonly slug: string; readonly me: str
           <SearchField label="Filter by name or repository" value={query} onChange={setQuery} />
         </div>
       </Toolbar>
+      {list.more && (query !== "" || tab !== "all") ? (
+        <p className="muted" role="status">
+          {`The search and the tabs cover the ${list.items.length} pipelines loaded so far. Show more to search the rest.`}
+        </p>
+      ) : null}
       {tab === "all" && broken.size === 0 ? null : (
         <p className="muted">
           {`Counts and these tabs use the ${read} of ${list.items.length} pipelines whose runs have been read: a row's runs are read when it comes into view.`}
@@ -243,6 +262,9 @@ function Loaded({ slug, me, onRetry }: { readonly slug: string; readonly me: str
             />
           ))}
         </ul>
+      )}
+      {list.items.length === 0 ? null : (
+        <p className="muted">Each bar is one run, newest last. A taller bar took longer.</p>
       )}
       <ShowMore
         shown={list.items.length}

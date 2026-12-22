@@ -52,7 +52,8 @@ The rules are written once, here. A rule is worth having only if something fails
 | WD-32 | Meaning is never carried by color alone: a word or an icon goes with it. | browser gate `web-e2e` (axe), checklist |
 | WD-33 | Text and controls meet the Web Content Accessibility Guidelines 2.2 contrast requirements at level AA in both themes. Dark and light are both first class. | browser gate `web-e2e` (axe, both themes) |
 
-| WD-34 | The progress of a run is always drawn as a runway, with one part (`web/src/kit/Runway.tsx`) at three sizes: the last runs of a thing in a row of a list, one run across its page, and a pipeline down its page. It is lit as far as the run came, and a light says each state by its drawing as well as its color. It is never decoration. | kit tests, checklist |
+| WD-34 | The steps of a run are always drawn as a runway, at three sizes: a light each in a row of a list (`web/src/kit/StepStrip.tsx`), one run across its page and a pipeline down its page (`web/src/kit/Runway.tsx`). It is dark as far as the run came, and a light says each state by its drawing as well as its color. The last runs of a thing are bars (`web/src/kit/Charts.tsx`): a taller bar took longer, and one that did not pass carries a mark. Neither is ever decoration. | kit tests, checklist |
+| WD-37 | The surfaces are black and neutral. Blue is only the mark at the top left, a link, the main button, the focus and a running state (with the mark of the page one is on in the sidebar). | checklist |
 | WD-35 | Titles and the one large fact of a page are in the title face; all other text is in the system's face. A label is in sentence case, never in capitals, and facts beside each other are joined by commas or words, not by dots. | gate `web-build` (one font file), checklist |
 | WD-36 | Paper is for a thing that is one thing: what needs the person, a log, a list to work through. What supports it stands on the page under a rule, with no box, and no box stands in a box. | checklist |
 
@@ -88,7 +89,7 @@ The rules are written once, here. A rule is worth having only if something fails
 
 | Id | Rule | Checked by |
 |---|---|---|
-| WD-70 | The bundle and each chunk stay under the numbers in `web/gates/budgets.json`. | gate `web-build` |
+| WD-70 | What ships stays under the numbers in `web/gates/budgets.json`, all gzipped: each script of the first load (those the page names), each script loaded later (a page or a part of one, at most 20,000 bytes), each style sheet, and the sum of every file. | gate `web-build` |
 | WD-71 | A page's first reads are bounded and shared: one read serves every card that asks for it, and a list reads each row only when the row is seen. A page makes at most the number of requests that `requests` in `web/gates/budgets.json` allows while it opens: the requests the page itself causes when a person opens it from inside the app (the reads of its data and any file it loads), counted from when the page before it has finished and gone quiet, not the document, script and style sheet loaded at sign-in; measured on the build that ships against a server that answers the contract's examples (not the sample build). A list reads the runs of its first two rows when it opens and of the others once the person scrolls; Home reads the runs of at most six pipelines. | tests of `useSection` and the lists, browser gate `web-e2e` (request count of every routed page) |
 
 ## Regression
@@ -96,7 +97,7 @@ The rules are written once, here. A rule is worth having only if something fails
 | Id | Rule | Checked by |
 |---|---|---|
 | WD-80 | The layout of every routed page is a text baseline, with no picture committed: for both themes at 1440 and 390 px wide, with fixture data, each landmark and each primitive of the kit with its box (rounded to the 4 px grid), the columns it fills, its weight, heading level, type size, color pair (as tokens) and contrast ratio, in `web/gates/layouts/*.json`. The gate fails on any difference beyond rounding and names each in words ("Home: card 'My recent runs' moved from column 9-12 to 7-12"). A change that was meant is a reviewed update of the files: `WEB_LAYOUTS=update sh scripts/web/gate.sh e2e` (it draws the pages, writes the files and runs nothing else). The run saves a picture of each page in each view outside the repository, for people to look at. | browser gate `web-e2e` (`web/gates/walk.ts`, `layout.ts`), fixtures that fail |
-| WD-81 | Every routed page, signed in with fixture data (the entrances signed out), has no axe violation (contrast and target size included) in both themes at 390, 768 and 1440 px, and does not scroll sideways at 390 px. | browser gate `web-e2e` (`accessibility`) |
+| WD-81 | Every routed page, signed in with fixture data (the entrances and the front page signed out), has no axe violation (contrast and target size included) in both themes at 390, 768 and 1440 px, and does not scroll sideways at 390 px. | browser gate `web-e2e` (`accessibility`) |
 
 ## Page briefs
 

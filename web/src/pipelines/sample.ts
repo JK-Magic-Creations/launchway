@@ -146,7 +146,7 @@ function rowOf(s: Seed): PipelineRow {
     mine: s.mine,
     latest:
       newestFirst[0] === undefined ? null : { status: newestFirst[0], number: s.latestNumber, at: ago(s.minutes) },
-    strip: [...newestFirst].reverse(),
+    strip: [...newestFirst].reverse().map((result, i) => ({ result, seconds: 120 + ((i * 47) % 90) })),
   };
 }
 

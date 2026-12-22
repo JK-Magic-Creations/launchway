@@ -65,6 +65,7 @@ const (
 	CodeFileTooLarge  = "file_too_large"
 	CodeAccessRefused = "credential_refused"
 	CodeGitFailed     = "git_failed"
+	CodeUnreachable   = "unreachable"
 )
 
 // The kinds of ref a Station may report: what the ref named when it read the file.
@@ -102,6 +103,9 @@ type PlanWork struct {
 	FlightRef, RefKind, Event string
 	// CredentialWithheld says the pipeline names a credential for the clone and no grant of the use git covers it, so none is given.
 	CredentialWithheld string
+	// CloneToken is the run-only credential of a repository this installation hosts (see cloneToken). It is a secret: it is in the
+	// answer and nowhere else.
+	CloneToken string
 }
 
 // PlanResult is what a Station reports of a plan item: CodeRead with the commit, the kind of ref and the text of the file, or why it could not.
@@ -130,9 +134,9 @@ func (r PlanResult) check() error {
 		}
 	case stations.OutcomeFailed:
 		switch r.Code {
-		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeAccessRefused, CodeGitFailed:
+		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeAccessRefused, CodeGitFailed, CodeUnreachable:
 		default:
-			return refuse(ErrInvalid, "the code of a definition that could not be read is no_ref, no_file, file_too_large, credential_refused or git_failed")
+			return refuse(ErrInvalid, "the code of a definition that could not be read is no_ref, no_file, file_too_large, credential_refused, git_failed or unreachable")
 		}
 		if r.Commit != "" || r.Definition != "" {
 			return refuse(ErrInvalid, "a definition that could not be read has no commit and no text")
@@ -184,17 +188,22 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return PlanWork{}, notFound(err)
 	}
 	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
+	gitDefault, grants, stale, err := f.linkAndGrants(ctx, u, pr)
+	if err != nil {
+		return PlanWork{}, err
+	}
 	if ref, named := namedCredential(pr); named {
-		_, grants, stale, gerr := f.linkAndGrants(ctx, u, pr)
-		if gerr != nil {
-			return PlanWork{}, gerr
-		}
 		if covered(grants, UseGit, ref) {
 			out.Credential = &ref
 		} else {
 			out.CredentialWithheld = WithheldNoGrant
 		}
 		withholdStale(&out.Credential, &out.CredentialWithheld, stale)
+	}
+	if wantsCloneToken(pr, gitDefault) {
+		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, fl.ID, *pr.RepositoryID); err != nil {
+			return PlanWork{}, err
+		}
 	}
 	return out, nil
 }
@@ -240,7 +249,12 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return false, err
 	}
 	if in.Outcome == stations.OutcomeFailed {
-		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{unreadable(in.Code)}, "", "")
+		why, werr := f.whyUnreadable(ctx, u, fl.PipelineID, in.Code)
+		if werr != nil {
+			return false, werr
+		}
+		f.logUnreadable(ctx, fl.ID, in.Code)
+		return false, endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, []definition.Problem{why}, "", "")
 	}
 	in = forTrigger(fl, in)
 	return false, f.planRead(ctx, u, fl, in)
@@ -314,8 +328,9 @@ func unreadable(code string) definition.Problem {
 		CodeNoRef:         "The ref does not name a branch, a tag or a commit in the repository.",
 		CodeNoFile:        "The repository has no definition file at that path on that ref.",
 		CodeFileTooLarge:  "The definition file is larger than the limit.",
-		CodeAccessRefused: "The repository refused the credential the pipeline names.",
-		CodeGitFailed:     "The Station could not read the repository.",
+		CodeAccessRefused: "The Station could not read the repository: the Git server refused the credential, or the Station had none it may send there.",
+		CodeGitFailed:     "The Station could not read the repository: Git failed.",
+		CodeUnreachable:   "The Station could not read the repository: the Git server could not be reached.",
 	}
 	return definition.Problem{Severity: definition.SeverityError, Code: definition.Code(code), Message: words[code]}
 }

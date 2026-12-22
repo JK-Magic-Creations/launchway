@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
@@ -19,6 +20,8 @@ var _ agent.Handler = (*PlanHandler)(nil)
 type PlanHandler struct {
 	Git    Git
 	Caller CallerOf
+	// Log is the Station's own log; nil says nothing.
+	Log *slog.Logger
 }
 
 // Handle reads the plan work the item holds, reads the file, and reports. A file that cannot be read is a result with a code, not an
@@ -34,6 +37,9 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 	}
 	res := h.read(ctx, work)
 	res.Fence = w.Fence
+	if h.Log != nil && (res.Code == planDenied || res.Code == planUnreachable || res.Code == planGitFailed) && ctx.Err() == nil {
+		h.Log.Warn("the Station could not read the repository", "item", w.Item, "reason", res.Code)
+	}
 	if res.Code == planGitFailed && ctx.Err() != nil {
 		return agent.Result{Started: true}, ctx.Err() // the lease is lost or the Station is stopping: the item is not reported on
 	}
@@ -45,7 +51,7 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 
 // read fetches the file and says what came of it.
 func (h *PlanHandler) read(ctx context.Context, work planWork) planResult {
-	auth, err := authOf(work.Credential, work.RepositoryURL, secrets.Request{Repository: repositoryName(work.RepositoryURL)})
+	auth, err := authOf(work.Credential, work.CloneToken, work.RepositoryURL, secrets.Request{Repository: repositoryName(work.RepositoryURL)})
 	if err != nil {
 		return planFailed(planDenied)
 	}
@@ -68,8 +74,10 @@ func planCodeOf(err error) string {
 		return planNoFile
 	case errors.Is(err, git.ErrTooLarge):
 		return planFileTooLarge
-	case credentialRefused(err):
+	case credentialRefused(err), git.Refused(err):
 		return planDenied
+	case git.Unreachable(err):
+		return planUnreachable
 	}
 	return planGitFailed
 }

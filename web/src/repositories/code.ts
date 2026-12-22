@@ -58,6 +58,14 @@ export function serverCode(organization: string, repository: string): CodeSource
       );
       return { items: data.items, next: data.next_cursor };
     },
+    blame: async (ref, file, from, signal) =>
+      (
+        await memberCall(
+          "gitGetBlame",
+          { path, query: { ...(ref === undefined ? {} : { ref }), path: file, from } },
+          signal,
+        )
+      ).data,
     commit: async (id, signal) => (await memberCall("gitGetCommit", { path: { ...path, commit: id } }, signal)).data,
   };
 }
@@ -71,19 +79,6 @@ export function branchOf(ref: Schemas["GitRef"]): BranchCore {
     behind: ref.behind,
     ahead: ref.ahead,
     bounded: ref.counts_bounded,
-  };
-}
-
-/** The address to clone from over HTTPS and over SSH, as this installation's documentation gives them: the server's own address and
- * the Organization and name. The API names no clone address, so a server that serves Git from another address is not described. */
-export function cloneAddresses(
-  where: { readonly origin: string; readonly hostname: string },
-  organization: string,
-  name: string,
-): { readonly https: string; readonly ssh: string } {
-  return {
-    https: `${where.origin}/${organization}/${name}.git`,
-    ssh: `git@${where.hostname}:${organization}/${name}.git`,
   };
 }
 

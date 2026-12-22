@@ -30,6 +30,10 @@ const Access = "access.sql"
 // and read logins may only use it, and a trigger, in a schema only the administrator owns, refuses any DDL from them.
 const Database = "database.sql"
 
+// Backup is the script of the backup login: it may connect, it is a member of pg_read_all_data and it bypasses row-level security, so
+// that pg_dump of every table keeps every row of every Organization. It has no right to write. It needs Logins.Backup.
+const Backup = "backup.sql"
+
 // Grants is the script the migration runner runs after each migration of a source, for the schema of that source.
 const Grants = "grants.sql"
 
@@ -60,6 +64,9 @@ type Logins struct {
 	// AppendOnly marks erased, reading only the key of a row; read the id, state and cell of the Organizations (binding reads
 	// them); and run the sweep's one statement.
 	Erase string
+	// Backup is the login of the backup job, which is optional: it reads every table and, with BYPASSRLS, every row, and writes nothing
+	// (backup.sql). It is a fifth login, different from the four, and only backup.sql names it.
+	Backup string
 }
 
 func identifier() *regexp.Regexp { return regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`) }
@@ -74,6 +81,11 @@ func (l Logins) Validate() error {
 		}
 		if slices.Contains(names[:i], n) {
 			return fmt.Errorf("setup: the owner, application, read and erase logins are four different logins")
+		}
+	}
+	if l.Backup != "" {
+		if !identifier().MatchString(l.Backup) || slices.Contains(names, l.Backup) {
+			return fmt.Errorf("setup: the backup login %q is not lower-case words joined by underscores, or is one of the four logins", l.Backup)
 		}
 	}
 	return nil
@@ -99,8 +111,11 @@ func Render(name string, l Logins, vars Vars) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("setup: %w", err)
 	}
+	if strings.Contains(string(text), "{{.Backup}}") && l.Backup == "" {
+		return "", fmt.Errorf("setup: %s needs the name of the backup login", name)
+	}
 	all, erased := appendOnlyArrays()
-	out := strings.NewReplacer("{{.Owner}}", l.Owner, "{{.App}}", l.App, "{{.Read}}", l.Read, "{{.Erase}}", l.Erase,
+	out := strings.NewReplacer("{{.Owner}}", l.Owner, "{{.App}}", l.App, "{{.Read}}", l.Read, "{{.Erase}}", l.Erase, "{{.Backup}}", l.Backup,
 		"{{.Schema}}", vars.Schema, "{{.Index}}", vars.Index, "{{.AppendOnly}}", all, "{{.Erased}}", erased,
 		"{{.LongestTransaction}}", strconv.FormatInt(LongestTransaction.Milliseconds(), 10)+"ms").Replace(string(text))
 	if i := strings.Index(out, "{{"); i >= 0 {

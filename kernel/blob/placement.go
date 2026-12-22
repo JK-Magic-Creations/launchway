@@ -157,7 +157,9 @@ func (s *Service) SetPlacement(ctx context.Context, scope tenancy.Scope, p Place
 				return ierr
 			}
 			if ierr = q.InsertPlacement(ctx, blobdb.InsertPlacementParams{OrgID: org, ID: id, KindName: p.Kind, Store: p.Store, AllowedStores: p.AllowedStores,
-				AllowedRegions: p.AllowedRegions, RetentionDays: clamp32(p.RetentionDays), LifetimeDays: p.lifetimeColumn(), UndoMs: p.undoColumn(), SealMode: p.SealMode, Now: s.now()}); ierr != nil {
+				AllowedRegions: p.AllowedRegions, RetentionDays: clamp32(p.RetentionDays), LifetimeDays: p.lifetimeColumn(), UndoMs: p.undoColumn(), SealMode: p.SealMode, Now: s.now()}); tenancy.IsDuplicate(ierr) {
+				return fmt.Errorf("%w: the placement was made at the same time (%w)", ErrBusy, ierr)
+			} else if ierr != nil {
 				return ierr
 			}
 			p.Generation = 1

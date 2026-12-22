@@ -16,6 +16,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitssh"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -35,6 +36,8 @@ type sshArgs struct {
 	listen, hostKeyFile string
 	// generate lets a host key file that does not exist be made. It is for a development server: a server in production is given its key.
 	generate bool
+	// publicAddress is the host, with its port when not 22, people reach the SSH door at (-git-ssh-public-address).
+	publicAddress string
 	// access is what a key is checked against; serve gives it the identity part.
 	access sshAccess
 	// ready, when set, is told the SSH server once it exists, for the readiness check.
@@ -44,11 +47,26 @@ type sshArgs struct {
 func (a *sshArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&a.listen, "git-ssh-listen", "", "the address Git over SSH listens on, such as :2222; empty leaves it off; it needs the Git transport")
 	fs.StringVar(&a.hostKeyFile, "git-ssh-host-key-file", "", "the file that holds the private SSH host key of the server (several keys of different types, one after the other, are all presented): it must exist and must not be readable by every user of the machine; required with -git-ssh-listen")
+	fs.StringVar(&a.publicAddress, "git-ssh-public-address", "", "the host people reach Git over SSH at, with a port when it is not 22, such as git.example.com or ssh.example.com:2222; a repository's SSH clone address is made of it, and with none no SSH address is shown; it is given to the server that answers the API, and is ignored by a server that serves Git with SSH off")
 	fs.BoolVar(&a.generate, "git-ssh-generate-host-key", false, "for development, and only with a loopback -git-ssh-listen: make the host key file when it does not exist")
+}
+
+// offered is the public address of Git over SSH as clients are told it: none when this server serves Git itself and its SSH door is
+// off. A server that serves only the API takes the word it was given.
+func (a sshArgs) offered(g gitArgs) string {
+	if g.listen != "" && a.listen == "" {
+		return ""
+	}
+	return a.publicAddress
 }
 
 // validate refuses an SSH door that is on without the Git transport or a host key.
 func (a sshArgs) validate(g gitArgs) error {
+	if a.publicAddress != "" {
+		if err := gitmodule.CheckSSHAddress(a.publicAddress); err != nil {
+			return fmt.Errorf("server: -git-ssh-public-address %w", err)
+		}
+	}
 	switch {
 	case a.listen == "":
 		return nil

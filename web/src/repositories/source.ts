@@ -33,5 +33,12 @@ export type CodeSource = {
     cursor: string | undefined,
     signal: AbortSignal,
   ) => Promise<Paged<Schemas["GitCommitEntry"]>>;
+  /** Who last changed each line of a file, from one line on; an answer holds at most as many lines as the server allows. */
+  readonly blame: (
+    ref: string | undefined,
+    path: string,
+    from: number,
+    signal: AbortSignal,
+  ) => Promise<Schemas["GitBlame"]>;
   readonly commit: (id: string, signal: AbortSignal) => Promise<Schemas["GitCommit"]>;
 };

@@ -1,349 +1,303 @@
-import type { ReactNode } from "react";
-import { memberSession, membersAddress } from "../../access/memberSession.ts";
+import { memberSession } from "../../access/memberSession.ts";
 import type { Schemas } from "../../api/contract.gen.ts";
 import type { ApiError } from "../../api/http.ts";
 import { Bar } from "../../kit/Bar.tsx";
 import { Button } from "../../kit/Button.tsx";
-import { Card, type Span } from "../../kit/Card.tsx";
+import { Card } from "../../kit/Card.tsx";
+import { DayBars } from "../../kit/Charts.tsx";
 import { EmptyState } from "../../kit/EmptyState.tsx";
 import { ErrorState } from "../../kit/ErrorState.tsx";
 import { Icon } from "../../kit/Icon.tsx";
 import { Link } from "../../kit/Link.tsx";
 import { Loading } from "../../kit/Loading.tsx";
-import { Grid, Page, Split, Stack } from "../../kit/layout.tsx";
+import { Page, Split, Stack } from "../../kit/layout.tsx";
+import { Numbers } from "../../kit/Numbers.tsx";
 import { Pill } from "../../kit/Pill.tsx";
 import { type ListRow, RowList } from "../../kit/RowList.tsx";
-import { type LightState, RunwayStrip } from "../../kit/Runway.tsx";
-import { StatTile } from "../../kit/StatTile.tsx";
 import { Time } from "../../kit/Time.tsx";
-import { runAddress } from "../../pipelines/addresses.ts";
+import { pipelinesAddress, runAddress } from "../../pipelines/addresses.ts";
+import { ResultPill } from "../../pipelines/parts.tsx";
+import { repositoriesAddress } from "../../repositories/addresses.ts";
+import { Name } from "../../repositories/Name.tsx";
 import { sampleDataOn } from "../../sample/flag.ts";
+import { ChangedList } from "./Changed.tsx";
 import "./home.css";
 import {
-  changedToday,
   duration,
-  failedRuns,
   myRuns,
+  onlineMinutes,
   pipelineLimit,
   type Run,
   recentlyChanged,
-  runsOf,
-  stillFailing,
+  rightNow,
+  sentenceOf,
+  stationsOnline,
+  type Week,
   weekOfRuns,
 } from "./data.ts";
+import { NowList } from "./Now.tsx";
 import { type Reads, stepsOf, useReads } from "./reads.ts";
 import type { Section } from "./useSection.ts";
 
 type Me = Schemas["MemberMe"];
+type HomeReads = Omit<Reads, "deployKeys">;
 
-const resultWords: Readonly<Record<Run["status"], { readonly words: string; readonly light: LightState }>> = {
-  succeeded: { words: "Passed", light: "ok" },
-  failed: { words: "Failed", light: "failed" },
-  running: { words: "Running", light: "running" },
-  queued: { words: "Waiting", light: "waiting" },
-  canceled: { words: "Canceled", light: "skipped" },
-};
+const results = {
+  succeeded: "passed",
+  failed: "failed",
+  running: "running",
+  queued: "queued",
+  canceled: "canceled",
+} as const;
 
 function CardError({
   title,
   error,
-  span,
   retry,
 }: {
   readonly title: string;
   readonly error: ApiError;
-  readonly span: Span;
   readonly retry: () => void;
 }) {
   return (
-    <Card title={title} span={span}>
+    <Card title={title}>
       <ErrorState error={error} action={<Button onClick={retry}>Try again</Button>} />
     </Card>
   );
 }
 
-function CardLoading({ title, what, span }: { readonly title: string; readonly what: string; readonly span: Span }) {
+function CardLoading({ title, what }: { readonly title: string; readonly what: string }) {
   return (
-    <Card title={title} span={span}>
+    <Card title={title}>
       <Loading what={what} />
     </Card>
   );
 }
 
-type Tile = { readonly value: string; readonly line: ReactNode } | null;
+type Item = Parameters<typeof Numbers>[0]["items"][number];
 
-/** A tile is left out (null) when its read is, and says it is reading until then. */
-function reading(section: Section<unknown>): Tile {
+/** A number is left out when its read is, and says it is reading, or that it could not, until then. */
+function unread(id: string, label: string, section: Section<unknown>): readonly Item[] {
   if (section.state === "left-out") {
-    return null;
+    return [];
   }
-  if (section.state === "failed") {
-    return {
-      value: "–",
-      line: (
-        <>
-          Could not read it.{" "}
-          <Button kind="quiet" onClick={section.retry}>
-            Try again
-          </Button>
-        </>
-      ),
-    };
-  }
-  return { value: "–", line: "Reading…" };
-}
-
-function repositoryTile(s: Reads["repositories"], now: number): Tile {
-  if (s.state !== "done") {
-    return reading(s);
-  }
-  return {
-    value: `${s.value.items.length}${s.value.more ? "+" : ""}`,
-    line: `${changedToday(s.value.items, now)} changed today`,
-  };
-}
-
-function runTile(s: Reads["runs"], now: number): Tile {
-  if (s.state !== "done") {
-    return reading(s);
-  }
-  const week = weekOfRuns(s.value.runs, now);
-  // The runs are read from the newest of each pipeline, and from at most the first pipelines: a number that is partial says so.
-  const partial = s.value.cut ? `, of the first ${pipelineLimit} pipelines` : "";
-  if (week.finished === 0) {
-    return { value: String(week.total), line: `None finished yet${partial}` };
-  }
-  return {
-    value: String(week.total),
-    line: (
+  const sub =
+    section.state === "failed" ? (
       <>
-        {`${Math.round((week.succeeded / week.finished) * 100)}% passed`}
-        {week.medianSeconds === null ? "" : `, usually in ${duration(week.medianSeconds)}`}
-        {partial}
+        Could not read it.{" "}
+        <Button kind="quiet" onClick={section.retry}>
+          Try again
+        </Button>
       </>
-    ),
-  };
+    ) : (
+      "Reading…"
+    );
+  return [{ id, label, value: "–", sub }];
 }
 
-function stationTile(s: Reads["stations"]): Tile {
-  if (s.state !== "done") {
-    return reading(s);
+const dayName = new Intl.DateTimeFormat("en-US", { weekday: "long" });
+
+function daysSaid(week: Week): string {
+  const days = week.days.map((d) => `${dayName.format(d.at)} ${d.passed} passed and ${d.failed} failed`);
+  return `Runs each day, oldest first: ${days.join("; ")}`;
+}
+
+/** What the runs read cannot speak for is said with the number (WD-44). */
+function partial(runs: { readonly cut: boolean; readonly reach: { readonly week: boolean } }): string {
+  if (runs.cut) {
+    return `, of the first ${pipelineLimit} pipelines`;
   }
-  const { stations, more } = s.value;
-  const active = stations.filter((st) => st.revoked_at === undefined).length;
-  return {
-    value: more ? `${active}+` : String(active),
-    line: `active, ${stations.length - active}${more ? "+" : ""} revoked${more ? " (first pages)" : ""}`,
+  return runs.reach.week ? "" : ", of the newest runs of each pipeline";
+}
+
+function shareChange(share: number, before: number | null): string {
+  if (before === null) {
+    return "of the runs that ended";
+  }
+  return share === before ? "as the week before" : `${share > before ? "up" : "down"} from ${before}%`;
+}
+
+function timeChange(seconds: number, before: number | null): string {
+  if (before === null) {
+    return "from start to end";
+  }
+  const by = Math.round(seconds - before);
+  return by === 0 ? "as the week before" : `${duration(Math.abs(by))} ${by < 0 ? "faster" : "slower"}`;
+}
+
+function runNumbers(section: Reads["runs"], now: number): readonly Item[] {
+  if (section.state !== "done") {
+    return unread("runs", "Runs in the last 7 days", section);
+  }
+  const week = weekOfRuns(section.value.runs, now);
+  // The week before is set beside this one only when both were read whole.
+  const before = section.value.reach.fortnight ? weekOfRuns(section.value.runs, now, 1) : null;
+  const runs: Item = {
+    id: "runs",
+    label: "Runs in the last 7 days",
+    value: String(week.total),
+    sub: `${week.passed} passed, ${week.failed} failed${partial(section.value)}`,
+    chart: <DayBars label={daysSaid(week)} days={week.days} />,
   };
+  return [
+    runs,
+    ...(week.share === null
+      ? []
+      : [
+          {
+            id: "passed",
+            label: "Passed",
+            value: `${week.share}%`,
+            sub: shareChange(week.share, before?.share ?? null),
+          },
+        ]),
+    ...(week.typicalSeconds === null
+      ? []
+      : [
+          {
+            id: "typical",
+            label: "Typical run",
+            value: duration(week.typicalSeconds),
+            sub: timeChange(week.typicalSeconds, before?.typicalSeconds ?? null),
+          },
+        ]),
+  ];
 }
 
-function memberTile(s: Reads["members"]): Tile {
-  return s.state === "done"
-    ? {
-        value: s.value.more ? `${s.value.count}+` : String(s.value.count),
-        line: s.value.more ? `the first ${s.value.count} are counted` : "in this Organization",
-      }
-    : reading(s);
+function stationNumber(section: Reads["stations"], now: number): readonly Item[] {
+  if (section.state !== "done") {
+    return unread("stations", "Stations online", section);
+  }
+  const { stations, more } = section.value;
+  const { online, active } = stationsOnline(stations, now);
+  return [
+    {
+      id: "stations",
+      label: "Stations online",
+      value: `${online} of ${active}${more ? "+" : ""}`,
+      sub:
+        active === 0
+          ? "none connected yet"
+          : `seen in the last ${onlineMinutes} minutes${more ? " (first pages)" : ""}`,
+    },
+  ];
 }
 
-/** The number tiles: one per read the person may make. A tile is a link when the page it opens exists. */
-function Tiles({ all, slug }: { readonly all: Reads; readonly slug: string }) {
+function WeekNumbers({ all }: { readonly all: HomeReads }) {
   const now = Date.now();
-  const tiles: readonly (readonly [string, string, Tile])[] = [
-    ["Repositories", "", repositoryTile(all.repositories, now)],
-    ["Runs, last 7 days", "", runTile(all.runs, now)],
-    ["Stations", "", stationTile(all.stations)],
-    ["Members", membersAddress(slug), memberTile(all.members)],
-  ];
-  return (
-    <>
-      {tiles.map(([label, to, tile]) =>
-        tile === null ? null : (
-          <StatTile key={label} span={3} label={label} value={tile.value} {...(to === "" ? {} : { to })}>
-            {tile.line}
-          </StatTile>
-        ),
-      )}
-    </>
-  );
+  const items = [...runNumbers(all.runs, now), ...stationNumber(all.stations, now)];
+  return items.length === 0 ? null : <Numbers label="The week in numbers" items={items} />;
 }
 
-function runRow(run: Run, detail: string): ListRow {
-  const result = resultWords[run.status];
-  return {
-    id: run.id,
-    light: result.light,
-    title: run.pipeline,
-    detail: `${result.words}, ${detail}`,
-    end: <Time at={run.createdAt} relative={true} />,
-    to: runAddress(run.pipeline, run.number, run.id),
-  };
-}
-
-function runDetail(run: Run): string {
-  const parts = [
-    `run ${run.number} of ${run.repository}`,
-    run.ref,
-    run.commit === null ? null : run.commit.slice(0, 7),
-  ];
-  if (run.startedAt !== null && run.finishedAt !== null) {
-    const s = (new Date(run.finishedAt).getTime() - new Date(run.startedAt).getTime()) / 1000;
-    parts.push(duration(s));
-  } else if (run.status === "queued") {
-    parts.push("waiting for a Station");
-  }
-  return parts.filter((p): p is string => p !== null).join(", ");
-}
-
-function RecentRuns({ me, runs }: { readonly me: Me; readonly runs: Section<{ readonly runs: readonly Run[] }> }) {
+function RightNow({ slug, runs }: { readonly slug: string; readonly runs: Reads["runs"] }) {
   if (runs.state === "left-out") {
     return null;
   }
   if (runs.state === "loading") {
-    return <CardLoading title="My recent runs" what="your runs" span={4} />;
+    return <CardLoading title="Right now" what="what needs you" />;
   }
   if (runs.state === "failed") {
-    return <CardError title="My recent runs" error={runs.error} span={4} retry={runs.retry} />;
+    return <CardError title="Right now" error={runs.error} retry={runs.retry} />;
   }
-  const mine = myRuns(runs.value.runs, me.member, 5);
+  const now = rightNow(runs.value.runs);
   return (
-    <Card title="My recent runs" span={4} weight="quiet">
-      {mine.length === 0 ? (
-        <EmptyState title="You have not started a run yet">
-          Runs you start show here, newest first, with their result.
-        </EmptyState>
+    <Card title="Right now" go={{ label: "All pipelines", to: pipelinesAddress }} focal={true}>
+      {now.length === 0 ? (
+        <p className="muted">No pipeline is failing or running. One that does shows here, with the way to its run.</p>
       ) : (
-        <RowList label="My recent runs" rows={mine.map((r) => runRow(r, runDetail(r)))} />
-      )}
-    </Card>
-  );
-}
-
-function NeedsAttention({
-  runs,
-}: {
-  readonly runs: Section<{ readonly runs: readonly Run[]; readonly cut: boolean }>;
-}) {
-  if (runs.state === "left-out") {
-    return null;
-  }
-  if (runs.state === "loading") {
-    return <CardLoading title="Needs attention" what="what needs you" span={8} />;
-  }
-  if (runs.state === "failed") {
-    return <CardError title="Needs attention" error={runs.error} span={8} retry={runs.retry} />;
-  }
-  const all = runs.value.runs;
-  const failed = failedRuns(all, Date.now());
-  const now = failed.filter((r) => stillFailing(all, r));
-  const since = failed.filter((r) => !now.includes(r));
-  const count = new Set(now.map((r) => r.pipeline)).size;
-  return (
-    <Card
-      title={count === 0 ? "Nothing needs you" : `${count} ${count === 1 ? "pipeline is" : "pipelines are"} failing`}
-      span={8}
-      focal={true}
-    >
-      {count > 0 ? null : (
-        <p className="muted">
-          {failed.length === 0
-            ? "No run failed in the last 7 days. One that does shows here, with the way to its log."
-            : "What failed in the last 7 days has passed since."}
-        </p>
-      )}
-      {failed.length === 0 ? null : (
-        <RowList
-          label="Failed runs of the last 7 days"
-          rows={[...now, ...since].slice(0, mostFailed).map((r) => failedRow(all, r, now.includes(r)))}
-        />
+        <NowList slug={slug} now={now} />
       )}
       {runs.value.cut ? <p className="muted">Only the first {pipelineLimit} pipelines are read.</p> : null}
     </Card>
   );
 }
 
-/** The most failed runs shown: those of a pipeline that still fails come first. */
-const mostFailed = 5;
-/** How many of a pipeline's newest runs its strip shows. */
-const onStrip = 8;
-
-/** failedRow is one failed run. While its pipeline still fails it carries the pipeline's last runs and the way to the reason. */
-function failedRow(all: readonly Run[], run: Run, failing: boolean): ListRow {
-  return {
-    id: run.id,
-    light: failing ? "failed" : "ok",
-    title: failing ? `${run.pipeline} failed` : `${run.pipeline} failed, and passed since`,
-    detail: (
-      <>
-        Run {run.number} on {run.ref} of {run.repository}, <Time at={run.createdAt} relative={true} />
-      </>
-    ),
-    ...(failing
-      ? {
-          aside: (
-            <RunwayStrip
-              runs={runsOf(all, run.pipeline, onStrip)
-                .toReversed()
-                .map((r) => ({ id: r.id, state: resultWords[r.status].light, words: resultWords[r.status].words }))}
-            />
-          ),
-        }
-      : {}),
-    end: <span className="list-go">{failing ? "See why" : "Open run"}</span>,
-    to: runAddress(run.pipeline, run.number, run.id),
-  };
-}
-
-function RecentlyChanged({ repositories }: { readonly repositories: Reads["repositories"] }) {
+function RecentlyChanged({
+  slug,
+  repositories,
+}: {
+  readonly slug: string;
+  readonly repositories: Reads["repositories"];
+}) {
   if (repositories.state === "left-out") {
     return null;
   }
   if (repositories.state === "loading") {
-    return <CardLoading title="Recently changed" what="the repositories" span={8} />;
+    return <CardLoading title="Recently changed" what="the repositories" />;
   }
   if (repositories.state === "failed") {
-    return <CardError title="Recently changed" error={repositories.error} span={8} retry={repositories.retry} />;
+    return <CardError title="Recently changed" error={repositories.error} retry={repositories.retry} />;
   }
   const latest = recentlyChanged(repositories.value.items, 3);
   return (
-    <Card title="Recently changed" span={8} weight="quiet">
+    <Card title="Recently changed" go={{ label: "All repositories", to: repositoriesAddress }}>
       {latest.length === 0 ? (
         <EmptyState title="No repositories yet">
           Make a repository, or push one here, and it shows in this list.
         </EmptyState>
       ) : (
-        <RowList
-          label="The three repositories changed most recently"
-          rows={latest.map((r) => ({
-            id: r.id,
-            icon: { name: "repository", tone: "neutral" },
-            title: (
-              <>
-                {r.name}{" "}
-                <Pill>
-                  {r.visibility === "private" ? "Private" : r.visibility === "internal" ? "Internal" : "Public"}
-                </Pill>
-              </>
-            ),
-            detail: `Default branch ${r.default_branch}${r.archived ? ", archived" : ""}`,
-            end: <Time at={r.updated_at} relative={true} />,
-          }))}
-        />
+        <ChangedList slug={slug} repositories={latest} />
       )}
     </Card>
   );
 }
 
-function GetStarted({ me, all, slug }: { readonly me: Me; readonly all: Reads; readonly slug: string }) {
+function runRow(run: Run): ListRow {
+  return {
+    id: run.id,
+    title: run.pipeline,
+    detail: (
+      <>
+        Run {run.number}, <Name>{run.ref}</Name>
+      </>
+    ),
+    end: (
+      <span className="list-stack">
+        <ResultPill status={results[run.status]} />
+        <Time at={run.createdAt} relative={true} />
+      </span>
+    ),
+    to: runAddress(run.pipeline, run.number, run.id),
+  };
+}
+
+function RecentRuns({ me, runs }: { readonly me: Me; readonly runs: Reads["runs"] }) {
+  if (runs.state === "left-out") {
+    return null;
+  }
+  if (runs.state === "loading") {
+    return <CardLoading title="My recent runs" what="your runs" />;
+  }
+  if (runs.state === "failed") {
+    return <CardError title="My recent runs" error={runs.error} retry={runs.retry} />;
+  }
+  const mine = myRuns(runs.value.runs, me.member, 5);
+  return (
+    <Card title="My recent runs">
+      {mine.length === 0 ? (
+        <EmptyState title="You have not started a run yet">
+          Runs you start show here, newest first, with their result.
+        </EmptyState>
+      ) : (
+        <RowList label="My recent runs" rows={mine.map(runRow)} />
+      )}
+    </Card>
+  );
+}
+
+/** GetStarted is shown to who has steps left, once every read it judges by has come. */
+function GetStarted({ me, all, slug }: { readonly me: Me; readonly all: HomeReads; readonly slug: string }) {
   const { repositories, runs, stations, members, sshKeys } = all;
-  const known = [repositories, runs, stations, members, sshKeys];
-  if (known.some((s) => s.state === "loading")) {
-    return <CardLoading title="Get started" what="your progress" span={4} />;
+  if ([repositories, runs, stations, members, sshKeys].some((s) => s.state === "loading")) {
+    return null;
   }
   const steps = stepsOf(me, all, slug);
   const done = steps.filter((s) => s.done).length;
+  if (done === steps.length) {
+    return null;
+  }
   return (
-    <Card title="Get started" span={4} weight="quiet">
+    <Card title="Get started" weight="quiet">
       <p className="start-count">
         <strong>{`${done} of ${steps.length} done`}</strong>
       </p>
@@ -361,41 +315,44 @@ function GetStarted({ me, all, slug }: { readonly me: Me; readonly all: Reads; r
   );
 }
 
-function Cards({ me, slug }: { readonly me: Me; readonly slug: string }) {
+/** leadOf is the sentence under the title: what stands now, or, when that cannot be told, where the person is. */
+function leadOf(runs: Reads["runs"], slug: string): string {
+  if (runs.state === "done") {
+    return sentenceOf(rightNow(runs.value.runs), runs.value.cut);
+  }
+  return runs.state === "loading" ? "Reading what needs you…" : `Here is ${slug} right now.`;
+}
+
+function Shown({ me, slug }: { readonly me: Me; readonly slug: string }) {
   const all = useReads(slug);
   return (
-    <Stack gap="loose">
+    <Page
+      title="Home"
+      lead={leadOf(all.runs, slug)}
+      {...(sampleDataOn() ? { badge: <Pill tone="info">Sample data</Pill> } : {})}
+    >
+      <WeekNumbers all={all} />
       <Split ratio="2:1">
         <Stack gap="loose">
-          <NeedsAttention runs={all.runs} />
-          <RecentlyChanged repositories={all.repositories} />
+          <RightNow slug={slug} runs={all.runs} />
+          <RecentlyChanged slug={slug} repositories={all.repositories} />
         </Stack>
         <Stack gap="loose">
           <RecentRuns me={me} runs={all.runs} />
           <GetStarted me={me} all={all} slug={slug} />
         </Stack>
       </Split>
-      <Grid>
-        <Tiles all={all} slug={slug} />
-      </Grid>
-    </Stack>
+    </Page>
   );
 }
 
-/** MemberHome is Home for a person signed in to an Organization: what is true of it now, in cards. Every card reads an operation
- * of the contract; a card whose operation does not exist yet is not drawn, and one the person may not read is left out. */
+/** MemberHome is Home for a person signed in to an Organization: what needs them, said first, then what the week came to, what
+ * changed and what they ran. Every part reads operations of the contract; what the server has no operation for is not drawn, and
+ * what the person may not read is left out. */
 export function MemberHome() {
   const session = memberSession.useSession();
   if (session.state !== "signed-in") {
     return null;
   }
-  return (
-    <Page
-      title="Home"
-      lead={`Here is ${session.me.organization.slug} right now.`}
-      {...(sampleDataOn() ? { badge: <Pill tone="info">Sample data</Pill> } : {})}
-    >
-      <Cards me={session.me} slug={session.me.organization.slug} />
-    </Page>
-  );
+  return <Shown me={session.me} slug={session.me.organization.slug} />;
 }

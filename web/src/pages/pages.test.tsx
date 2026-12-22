@@ -1,11 +1,14 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { memberSession } from "../access/memberSession.ts";
+import { operatorSession } from "../access/session.ts";
 import { About } from "./About.tsx";
 import { Crash } from "./Crash.tsx";
 import { Home } from "./Home.tsx";
 import { NotFound } from "./NotFound.tsx";
 import { offered } from "./operations.ts";
 import { contractInfo } from "./server.ts";
+import { me } from "./testing.operator.ts";
 
 const contract = {
   openapi: "3.1.0",
@@ -60,7 +63,27 @@ const unavailable: Reply = {
   },
 };
 
+const signedOut: Reply = {
+  status: 401,
+  body: { type: "t", title: "t", status: 401, code: "unauthenticated", detail: "Sign in.", request_id: "id-401" },
+};
+
 describe("Home", () => {
+  beforeEach(async () => {
+    server({ "/v1/access/me": { status: 200, body: me }, "/v1/access/member/me": signedOut });
+    await operatorSession.read();
+    await memberSession.read();
+  });
+
+  it("asks the server nothing while it is not known whether the operator is a member too", async () => {
+    memberSession.forget();
+    const asked = vi.fn(() => Promise.reject(new TypeError("Failed to fetch")));
+    vi.stubGlobal("fetch", asked);
+    render(<Home />);
+    expect(screen.getByRole("status").textContent).toBe("Reading your session…");
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it("shows a ready server, with each request id", async () => {
     server(ready);
     render(<Home />);
@@ -175,10 +198,12 @@ describe("the other pages", () => {
 
 describe("main", () => {
   it("draws the application in the root element", async () => {
-    vi.stubGlobal("fetch", () => new Promise<Response>(() => undefined));
+    vi.stubGlobal("fetch", () => Promise.resolve(new Response(null, { status: 401 })));
     document.body.innerHTML = '<div id="root"></div>';
     await import("../main.tsx");
-    await waitFor(() => expect(document.querySelector("#root h1")?.textContent).toBe("Home"));
+    await waitFor(() =>
+      expect(document.querySelector("#root h1")?.textContent).toBe("Your code’s runway to production."),
+    );
   });
 
   it("shows the failure page alone when the frame itself fails", async () => {

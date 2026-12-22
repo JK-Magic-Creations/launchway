@@ -78,7 +78,7 @@ func (w *gitTokenWorld) flightsOf(ctx context.Context, t *testing.T, pipeline st
 	t.Helper()
 	var out []pipelines.Flight
 	units := worktest.Units{Module: pipelines.Name, Recorder: w.p.rec, Checker: w.p.units}
-	flights := pipelines.NewFlights(pipelines.New(w.p.set.Settings(pipelines.Name)), nil)
+	flights := pipelines.NewFlights(pipelines.New(w.p.set.Settings(pipelines.Name)), nil, gitDoorClock{})
 	if err := units.Do(actortest.User(ctx, uuid.New(), uuid.New()), w.acme, true, func(ctx context.Context, u *work.Unit) (err error) {
 		out, err = flights.ListFlights(ctx, u, pipeline, 0, 100, false)
 		return err

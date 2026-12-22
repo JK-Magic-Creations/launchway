@@ -91,7 +91,10 @@ export function PipelineLine({
         <span>{row.strip.length === 0 ? null : <Strip runs={row.strip} />}</span>
         <span className="pl-go">
           {latest === null ? null : (
-            <Link to={runAddress(row.name, latest.number, latest.id)}>
+            <Link
+              to={runAddress(row.name, latest.number, latest.id)}
+              className={latest.status === "failed" ? "button primary" : "button secondary"}
+            >
               {next[latest.status]}
               <span className="visually-hidden">
                 {" "}

@@ -962,7 +962,7 @@ export interface Schemas {
     readonly number: number;
     /** The id of the pipeline the Flight runs. */
     readonly pipeline_id: string;
-    /** The problems of a definition that could not be planned, at most a hundred, with line and column. Absent otherwise. */
+    /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise. */
     readonly problems?: readonly Schemas["FlightProblem"][];
     /** The branch, tag or commit the Flight was asked to run at, as given. */
     readonly ref: string;
@@ -1494,6 +1494,10 @@ export interface Schemas {
     readonly name: string;
     /** Whether the repository is archived. */
     readonly archived: boolean;
+    /** The address to clone the repository from over HTTPS. Left out when the server has not been told its own address. */
+    readonly clone_https?: string;
+    /** The address to clone the repository from over SSH. Left out when the server offers no Git over SSH, or has not been told the name people reach it by. */
+    readonly clone_ssh?: string;
     /** When the repository was made. */
     readonly created_at: string;
     /** The default branch, without refs/heads/. */
@@ -2256,7 +2260,7 @@ export interface Schemas {
     readonly default_branch?: string;
     /** The path of the definition file in the repository, relative to its root. .launchway/pipeline.yaml when not given. */
     readonly definition_path?: string;
-    /** The id of the pool of Stations that run the pipeline's Flights. A Flight cannot start until the pipeline names one. */
+    /** The id of the pool of Stations that run the pipeline's Flights. Leave it out only when the Organization has exactly one pool, which is then used. */
     readonly pool_id?: string;
     /** The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start. */
     readonly repository_id?: string;
@@ -2345,7 +2349,14 @@ export interface Schemas {
   /** What a Station reports of the plan work it held. */
   readonly PlanResult: {
     /** read with the outcome succeeded; with failed, why the file could not be read. */
-    readonly code: "read" | "no_ref" | "no_file" | "file_too_large" | "credential_refused" | "git_failed";
+    readonly code:
+      | "read"
+      | "no_ref"
+      | "no_file"
+      | "file_too_large"
+      | "credential_refused"
+      | "git_failed"
+      | "unreachable";
     /** The full commit id the ref named. Present with the outcome succeeded. */
     readonly commit?: string;
     /** The text of the definition file, at most 256 KiB. Present with the outcome succeeded. */
@@ -2359,6 +2370,8 @@ export interface Schemas {
   };
   /** Where the definition of a Flight is read from. */
   readonly PlanWork: {
+    /** The credential the Station clones the repository with, over HTTPS, as a bearer token. Present for a repository this installation hosts, that the pipeline is linked to, when the pipeline names no credential of its own. It is made for this item: it reads this one repository and nothing else, never pushes, and works only while this Station holds the item. It is a secret: keep it in memory, never write it to a file or a log. */
+    readonly clone_token?: string;
     readonly credential?: Schemas["PlanCredentialRef"];
     /** Present when the pipeline names a credential for the clone and none is given, because no grant of the use git covers it (no_grant) or because the pipeline's address is no longer its repository's own (unlinked). */
     readonly credential_withheld?: "no_grant" | "unlinked";
@@ -3015,13 +3028,24 @@ export interface Schemas {
     /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
     readonly artifacts?: readonly Schemas["ArtifactResult"][];
     /** ok with the outcome succeeded; with failed, why the step did not succeed. */
-    readonly code: "ok" | "script_exit" | "timeout" | "could_not_run" | "refused" | "secret_unavailable" | "other";
+    readonly code:
+      | "ok"
+      | "script_exit"
+      | "timeout"
+      | "could_not_run"
+      | "refused"
+      | "secret_unavailable"
+      | "other"
+      | "credential_refused"
+      | "unreachable";
     /** The exit code of the commands, when they ran. */
     readonly exit_code?: number;
     /** The fence of the Station's claim. */
     readonly fence: number;
     /** The digest of the image the step ran in. Required with the outcome succeeded. */
     readonly image_digest?: string;
+    /** The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems. */
+    readonly log_unfinished?: boolean;
     /** How the step ended. */
     readonly outcome: "succeeded" | "failed";
   };
@@ -3047,6 +3071,8 @@ export interface Schemas {
       /** Whether and how submodules are fetched. */
       readonly submodules: "off" | "on" | "recursive";
     };
+    /** The credential the Station clones the repository with, over HTTPS, as a bearer token. Present for a repository this installation hosts, that the pipeline is linked to, when the pipeline names no credential of its own. It is made for this item: it reads this one repository and nothing else, never pushes, and works only while this Station holds the item. It is a secret: keep it in memory, never write it to a file or a log. */
+    readonly clone_token?: string;
     /** The full commit id to check out, the one the definition was read at. */
     readonly commit: string;
     readonly credential?: Schemas["PlanCredentialRef"];
@@ -11074,6 +11100,7 @@ export type ErrorCode =
   | "range_not_satisfiable"
   | "rate_limited"
   | "request_timeout"
+  | "sign_in_required"
   | "step_up_required"
   | "timeout"
   | "trail_archived"

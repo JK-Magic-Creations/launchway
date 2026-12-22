@@ -242,7 +242,7 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 		}
 	}
 	if h.cfg.CloneBase != "" {
-		found.Address = strings.TrimSuffix(h.cfg.CloneBase, "/") + "/" + u.Slug() + "/" + row.Name
+		found.Address = strings.TrimSuffix(h.cfg.cloneHTTPS(u.Slug(), row.Name), ".git")
 	}
 	return found, true, nil
 }

@@ -490,12 +490,16 @@ func TestAStepThatOutlastsItsTimeoutIsKilledAndTimedOut(t *testing.T) {
 func TestAKilledForMemoryIsOOM(t *testing.T) {
 	f := newFakeEngine(t)
 	f.exit = oomStatus
-	out, err := executor(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 0))
+	var said bytes.Buffer
+	out, err := executor(t, f).Run(t.Context(), &bytes.Buffer{}, &said, step(t, 0))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !out.OOM || out.TimedOut || out.Exit != oomStatus {
 		t.Fatalf("outcome = %+v, want OOM with exit 137", out)
+	}
+	if !strings.Contains(said.String(), "--step-memory-mib") {
+		t.Errorf("the step's log does not name the setting to raise: %q", said.String())
 	}
 }
 

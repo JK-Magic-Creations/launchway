@@ -1,6 +1,7 @@
+import { RunBars } from "../kit/Charts.tsx";
 import { Pill } from "../kit/Pill.tsx";
-import { Light, type LightState, RunwayStrip } from "../kit/Runway.tsx";
-import type { Result } from "./model.ts";
+import { Light, type LightState } from "../kit/Runway.tsx";
+import type { PipelineRow, Result } from "./model.ts";
 
 export const resultWords: Readonly<
   Record<Result, { readonly words: string; readonly tone: "ok" | "bad" | "info" | "warn" | "neutral" }>
@@ -31,7 +32,16 @@ export const lights: Readonly<Record<Result, LightState>> = {
   canceled: "skipped",
 };
 
-/** Strip shows the last runs of a pipeline, oldest first, so the newest is on the right. */
-export function Strip({ runs }: { readonly runs: readonly Result[] }) {
-  return <RunwayStrip runs={runs.map((r, n) => ({ id: `run-${n}`, state: lights[r], words: resultWords[r].words }))} />;
+/** Strip shows the last runs of a pipeline, oldest first, so the newest is on the right: a taller bar took longer. */
+export function Strip({ runs }: { readonly runs: PipelineRow["strip"] }) {
+  return (
+    <RunBars
+      runs={runs.map((r, n) => ({
+        id: `run-${n}`,
+        state: lights[r.result],
+        words: resultWords[r.result].words,
+        seconds: r.seconds,
+      }))}
+    />
+  );
 }

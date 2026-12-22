@@ -77,6 +77,12 @@ export function took(from: string | undefined, to: string | undefined): string |
   return `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
+/** secondsOf is how long a run that ended took, from its first step to its end; null while it has not. */
+export function secondsOf(f: Flight): number | null {
+  const s = (new Date(f.finished_at ?? "").getTime() - new Date(f.started_at ?? "").getTime()) / 1000;
+  return Number.isFinite(s) && s >= 0 ? s : null;
+}
+
 /** The start of a Flight for a duration: the first step began, else it was made. */
 export function flightTook(f: Flight): string | null {
   return took(f.started_at ?? f.created_at, f.finished_at);

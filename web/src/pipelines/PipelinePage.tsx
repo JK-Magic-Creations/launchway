@@ -22,7 +22,7 @@ import { pipelinesSource } from "./source.ts";
 
 function Runs({ detail }: { readonly detail: PipelineDetail }) {
   const { latest, strip } = detail.row;
-  const newestFirst = [...strip].reverse();
+  const newestFirst = strip.map((r) => r.result).reverse();
   return (
     <Card title="Runs">
       {latest === null ? (
