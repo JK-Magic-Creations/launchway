@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -580,7 +581,7 @@ func untilTaken(between func(n int)) func(context.Context, string, func(context.
 }
 
 // A server that cannot serve the read of a step or a plan now has begun nothing: the read is sent again. Any other failure ends it at once, one
-// without an answer too, because the step may have begun. A server that never serves it, or a Station that stops, hands the item back.
+// without an answer too, because the step may have begun.
 func TestAReadTheServerCannotServeNowIsSentAgain(t *testing.T) {
 	busy, refused, lost := &client.Error{Status: http.StatusServiceUnavailable}, &client.Error{Status: http.StatusConflict}, errors.New("connection reset")
 	for name, c := range map[string]struct {
@@ -599,12 +600,7 @@ func TestAReadTheServerCannotServeNowIsSentAgain(t *testing.T) {
 		w.Retry = untilTaken(func(int) {})
 		res, err := r.h.Handle(t.Context(), w)
 		res.Digest = ""
-		reads := 0
-		for _, part := range r.m.parts() {
-			if part == "step" {
-				reads++
-			}
-		}
+		reads := len(slices.DeleteFunc(r.m.parts(), func(part string) bool { return part != "step" }))
 		if res != c.want || reads != c.reads || (err == nil) != (c.want.Outcome != "") {
 			t.Errorf("%s: %+v, %v after %d reads, want %+v after %d", name, res, err, reads, c.want, c.reads)
 		}
@@ -615,8 +611,13 @@ func TestAReadTheServerCannotServeNowIsSentAgain(t *testing.T) {
 	if res, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || !res.Reported {
 		t.Errorf("the plan: %+v, %v", res, err)
 	}
+}
+
+// A server that never serves the read, or a Station that stops while it waits, hands the item back.
+func TestAReadTheServerNeverServesHandsTheItemBack(t *testing.T) {
 	r := newRig(t, nil, nil)
-	r.m.failure = map[string]error{"step": busy}
+	r.m.failure = map[string]error{"step": &client.Error{Status: http.StatusServiceUnavailable}}
+	w := work(t, 1)
 	stopping := make(chan struct{})
 	w.Stopping = stopping
 	w.Retry = untilTaken(func(n int) {

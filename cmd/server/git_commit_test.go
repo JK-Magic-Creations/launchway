@@ -210,6 +210,7 @@ func (o *ownerSession) signs(req *http.Request) {
 // colleague is another Owner of acme, with a browser that is signed in and a token of the role owner.
 type colleague struct {
 	o       *ownerSession
+	member  uuid.UUID
 	address string // of the member, in the API
 	token   string
 }
@@ -224,7 +225,7 @@ func (w *gitTokenWorld) colleague(t *testing.T, name string) colleague {
 	if err := json.Unmarshal(body, &made); status != http.StatusCreated || err != nil {
 		t.Fatalf("make a token: %d %s", status, body)
 	}
-	return colleague{o: o, address: "/v1/organizations/acme/members/" + me.Member.String(), token: made.Token}
+	return colleague{o: o, member: me.Member, address: "/v1/organizations/acme/members/" + me.Member.String(), token: made.Token}
 }
 
 // commitHeldBack is sendHeldBack for a commit of files.

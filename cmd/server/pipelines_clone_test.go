@@ -17,6 +17,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -27,8 +28,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
@@ -579,7 +584,7 @@ func TestAStepOfARepeatOutlastsAGitServerThatIsGoneForAMoment(t *testing.T) {
 	w.withStore(t, textOf(t, w.register(t, repo), "id"))
 	storage := w.storageOf(t, repo)
 	var away atomic.Bool // what the first step of the repeat does to the Git server
-	_, stationLog := w.runStation(t, cl, &stationGit{}, func(s agent.Step) {
+	_, stationLog := w.runStation(t, cl, &stationGit{}, func(agent.Step) {
 		if away.CompareAndSwap(true, false) {
 			if err := os.Rename(storage, storage+"-away"); err != nil {
 				t.Error(err)
@@ -604,10 +609,11 @@ func TestAStepOfARepeatOutlastsAGitServerThatIsGoneForAMoment(t *testing.T) {
 	}
 }
 
-// A cancel and a repeat are held to what their caller may do when they are carried out, not when they were let in: a body that is held back until
-// the caller's token was revoked, their role lowered or their membership ended cancels nothing and starts nothing.
-func TestACancelAndARepeatAreHeldToWhatTheirCallerMayDoAtTheirEnd(t *testing.T) {
-	w := newCloneWorld(t)
+// newTwoFlightsWorld is a world with one Flight that ended and one whose step runs until the test ends, and the requests that repeat the first and
+// cancel the second.
+func newTwoFlightsWorld(t *testing.T) (w *cloneWorld, open string, changes map[string]heldChange) {
+	t.Helper()
+	w = newCloneWorld(t)
 	repo := w.hosted(t, "payments", oneStep)
 	cl, _ := w.station(t, "")
 	w.register(t, repo)
@@ -628,10 +634,35 @@ func TestACancelAndARepeatAreHeldToWhatTheirCallerMayDoAtTheirEnd(t *testing.T) 
 	if status != 201 {
 		t.Fatalf("start the second Flight: %d %v", status, started)
 	}
-	open := textOf(t, started, "id")
-	const flights = "/v1/organizations/acme/flights/"
+	open = textOf(t, started, "id")
+	return w, open, map[string]heldChange{
+		"cancel": {flightsOfAcme + open + "/cancel", `{"reason":"not wanted any more"}`},
+		"repeat": {flightsOfAcme + first + "/rerun", `{"failed":false}`},
+	}
+}
+
+const flightsOfAcme = "/v1/organizations/acme/flights/"
+
+// heldChange is a request that changes a Flight: where it goes and its body.
+type heldChange struct{ path, body string }
+
+// wantTwoFlights fails the test when the open Flight was canceled or another was started.
+func (w *cloneWorld) wantTwoFlights(t *testing.T, open string) {
+	t.Helper()
+	if _, got := w.callAs(t, w.owner.Text, "GET", flightsOfAcme+open, "", ""); fmt.Sprint(got["cancel_requested"]) != "false" {
+		t.Errorf("the open Flight was canceled: %v", got)
+	}
+	if _, got := w.callAs(t, w.owner.Text, "GET", paymentsFlights, "", ""); countOf(t, got) != 2 {
+		t.Errorf("a repeat was started: %v", got)
+	}
+}
+
+// A cancel and a repeat are held to what their caller may do when they are carried out, not when they were let in: a body that is held back until
+// the caller's token was revoked, their role lowered or their membership ended cancels nothing and starts nothing.
+func TestACancelAndARepeatAreHeldToWhatTheirCallerMayDoAtTheirEnd(t *testing.T) {
+	w, open, changes := newTwoFlightsWorld(t)
 	owner := w.session.cookies
-	for name, path := range map[string]string{"cancel": flights + open + "/cancel", "repeat": flights + first + "/rerun"} {
+	for name, change := range changes {
 		revoked := w.mint(t, w.acme, access.RoleOwner)
 		removed, lowered := w.colleague(t, "Sam "+name), w.colleague(t, "Kim "+name)
 		for _, c := range []struct {
@@ -652,27 +683,56 @@ func TestACancelAndARepeatAreHeldToWhatTheirCallerMayDoAtTheirEnd(t *testing.T) 
 				}
 			}, http.StatusNotFound},
 		} {
-			if status, body := w.sendHeldBack(t, c.as, http.MethodPost, path, heldBodies[name], c.end); status != c.want {
+			if status, body := w.sendHeldBack(t, c.as, http.MethodPost, change.path, change.body, c.end); status != c.want {
 				t.Errorf("%s, %s: %d %v, want %d", name, c.name, status, body, c.want)
 			}
 		}
 	}
-	if _, got := w.callAs(t, w.owner.Text, "GET", flights+open, "", ""); fmt.Sprint(got["cancel_requested"]) != "false" {
-		t.Errorf("the open Flight was canceled: %v", got)
-	}
-	if _, got := w.callAs(t, w.owner.Text, "GET", paymentsFlights, "", ""); countOf(t, got) != 2 {
-		t.Errorf("a repeat was started: %v", got)
-	}
+	w.wantTwoFlights(t, open)
 	// The same bodies, held back by a caller who may still do it, are carried out.
-	for name, path := range map[string]string{"cancel": flights + open + "/cancel", "repeat": flights + first + "/rerun"} {
-		if status, body := w.sendHeldBack(t, withToken(w.owner.Text), http.MethodPost, path, heldBodies[name], func() {}); status >= 300 {
+	for name, change := range changes {
+		if status, body := w.sendHeldBack(t, withToken(w.owner.Text), http.MethodPost, change.path, change.body, func() {}); status >= 300 {
 			t.Errorf("%s by one who may: %d %v", name, status, body)
 		}
 	}
 }
 
-// heldBodies are the bodies of a cancel and of a repeat.
-var heldBodies = map[string]string{"cancel": `{"reason":"not wanted any more"}`, "repeat": `{"failed":false}`}
+// A cancel and a repeat ask what their caller may do once more in the transaction that carries them out, and hold the answer: one that comes while
+// the caller's role is being lowered waits for the end of that, and then does nothing.
+func TestACancelAndARepeatBesideTheLoweringOfARoleWaitForIt(t *testing.T) {
+	w, open, changes := newTwoFlightsWorld(t)
+	watch := testlib.Watch(t, w.dbURL)
+	for name, change := range changes {
+		lowered := w.colleague(t, "Kim "+name)
+		type reply struct {
+			status int
+			body   []byte
+		}
+		got := make(chan reply, 1)
+		send := func() {
+			status, body := w.r.browse(lowered.o.cookies, http.MethodPost, change.path, json.RawMessage(change.body), "Idempotency-Key", "late-"+name+"-1")
+			got <- reply{status, body}
+		}
+		waited := false
+		if err := wall.InOrg(actortest.User(t.Context(), uuid.New(), uuid.New()), w.acme, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+			if _, err := w.svc.ChangeRole(ctx, tx, w.acme, lowered.member, access.RoleViewer); err != nil {
+				return err
+			}
+			go send()
+			for !waited && len(got) == 0 {
+				waited = watch.LockWaiting(ctx)
+				runtime.Gosched()
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if r := <-got; !waited || r.status != http.StatusNotFound {
+			t.Errorf("%s: waited %v, %d %s", name, waited, r.status, r.body)
+		}
+	}
+	w.wantTwoFlights(t, open)
+}
 
 // A Station that does not hold an item is given no credential for it: another Station of the same pool is told of a conflict.
 func TestAnotherStationIsGivenNoCredentialForAHeldItem(t *testing.T) {
