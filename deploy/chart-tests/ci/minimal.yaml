@@ -23,7 +23,7 @@ ingress:
   className: nginx
   tls: {secretName: launchway-tls}
 server:
-  trustedProxies: [198.51.100.0/24]
+  trustedProxies: [[198.51.100.0/24]]
 backup:
   enabled: true
   keepDaily: 14

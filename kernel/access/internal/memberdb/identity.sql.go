@@ -610,6 +610,49 @@ func (q *Queries) ShareMemberIdentity(ctx context.Context, arg ShareMemberIdenti
 	return i, err
 }
 
+const spendIdentityCeremony = `-- name: SpendIdentityCeremony :execrows
+INSERT INTO kernel.identity_ceremonies (org_id, id, kind, connection_id, binding_sealed, exchange_sealed, session_id, invitation_id, return_path, created_at, expires_at, used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (org_id, id) DO NOTHING
+`
+
+type SpendIdentityCeremonyParams struct {
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+	Kind           string
+	ConnectionID   uuid.UUID
+	BindingSealed  crypt.Sealed
+	ExchangeSealed crypt.Sealed
+	SessionID      *uuid.UUID
+	InvitationID   *uuid.UUID
+	ReturnPath     string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	UsedAt         *time.Time
+}
+
+// The row of a trip that was held in its cookie, written at its end and already used: no row means it was used before.
+func (q *Queries) SpendIdentityCeremony(ctx context.Context, arg SpendIdentityCeremonyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, spendIdentityCeremony,
+		arg.OrgID,
+		arg.ID,
+		arg.Kind,
+		arg.ConnectionID,
+		arg.BindingSealed,
+		arg.ExchangeSealed,
+		arg.SessionID,
+		arg.InvitationID,
+		arg.ReturnPath,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+		arg.UsedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const sweepIdentityCeremonies = `-- name: SweepIdentityCeremonies :execrows
 DELETE FROM kernel.identity_ceremonies
 WHERE (org_id, id) IN (SELECT c.org_id, c.id FROM kernel.identity_ceremonies c WHERE c.org_id = $1 AND c.expires_at < $2 ORDER BY c.expires_at LIMIT $3 FOR UPDATE SKIP LOCKED)

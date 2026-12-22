@@ -21,7 +21,7 @@ func openGrammar() grammar {
 		g.kinds[i].later = ""
 		g.kinds[i].ahead = false
 	}
-	for _, o := range []*object{&g.service, &g.ready, &g.readyHTTP, &g.workspace, &g.retry, &g.resources, &g.station,
+	for _, o := range []*object{&g.service, &g.ready, &g.readyHTTP, &g.workspace, &g.resources, &g.station,
 		&g.cache, &g.cacheKey, &g.cacheVersion, &g.reports, &g.reportsTests, &g.reportsCoverage, &g.reportsFailUnder, &g.reportsHTML} {
 		o.ahead = false
 	}

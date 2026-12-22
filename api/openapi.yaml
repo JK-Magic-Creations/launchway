@@ -54,6 +54,13 @@ paths:
               example:
                 cell: cell-1
                 operators: 1
+                request:
+                  client: 203.0.113.5
+                  forwarded_for:
+                    - 203.0.113.5
+                  peer: 10.0.0.1
+                  proxies: 1
+                  rule: a connection from [10.0.0.0/8] is read through X-Forwarded-For, from the right; the next entry is the client and everything left of it is ignored. A connection from any other address is its own client
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
@@ -7541,6 +7548,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Flight'
               example:
+                allowed_failures: 0
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
@@ -7699,7 +7707,7 @@ paths:
         - pipelines
       operationId: pipelinesCancelFlight
       summary: Cancel a Flight
-      description: 'Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that does not report within two minutes is no longer waited for. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended.'
+      description: 'Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -7721,6 +7729,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Flight'
               example:
+                allowed_failures: 0
                 cancel_cause: canceled
                 cancel_reason: The change was withdrawn.
                 cancel_requested: true
@@ -7766,6 +7775,7 @@ paths:
       x-launchway-permission: pipelines.run
       x-launchway-records:
         - pipelines.flight_cancel_requested
+        - pipelines.flight_stop_forced
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/flights/{flight}/rerun:
@@ -7796,6 +7806,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Flight'
               example:
+                allowed_failures: 0
                 cancel_requested: false
                 commit: 4f0c9d1e2b3a4c5d6e7f8091a2b3c4d5e6f70819
                 created_at: "2026-01-02T03:14:05Z"
@@ -15105,7 +15116,8 @@ paths:
                 $ref: '#/components/schemas/FlightPage'
               example:
                 items:
-                  - cancel_requested: false
+                  - allowed_failures: 0
+                    cancel_requested: false
                     created_at: "2026-01-02T03:04:05Z"
                     deadline: "2026-01-03T03:04:05Z"
                     event: manual
@@ -15168,6 +15180,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Flight'
               example:
+                allowed_failures: 0
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
@@ -15225,6 +15238,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/Flight'
               example:
+                allowed_failures: 0
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
@@ -17291,6 +17305,13 @@ paths:
             type: integer
             maximum: 30
             minimum: 0
+        - description: 'The run of the Station''s program that claims: a UUID of version 7 that the program makes when it starts. What this run claims is left alone by a later word of an earlier run that it is over (station-losses).'
+          name: Station-Start
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: The stream is open. Events are claimed with the items, or empty.
@@ -17301,7 +17322,7 @@ paths:
                 type: string
               example: |+
                 event: claimed
-                data: {"items":[{"item":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74","kind":"build","subject":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75","fence":1,"attempt":1,"lease_expires_at":"2026-01-02T03:05:35Z","renew_in_seconds":10}]}
+                data: {"items":[{"item":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74","kind":"build","subject":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75","fence":1,"attempt":1,"lease_expires_at":"2026-01-02T03:05:35Z","renew_in_seconds":10,"lease_seconds":90}]}
 
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -17607,7 +17628,7 @@ paths:
         - access
       operationId: renewStationItem
       summary: Renew the lease of an item a Station holds
-      description: 'Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes.'
+      description: 'Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end and the length of the lease. The length can differ between items: work that nothing repeats by itself when it is lost is left with its Station for longer, so that it survives an outage. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Item'
@@ -17628,6 +17649,7 @@ paths:
                 $ref: '#/components/schemas/StationLease'
               example:
                 lease_expires_at: "2026-01-02T03:06:35Z"
+                lease_seconds: 90
                 renew_in_seconds: 10
                 stop: false
         "400":
@@ -18022,6 +18044,55 @@ paths:
       x-launchway-records:
         - access.station.key_rotated
       x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-losses:
+    put:
+      tags:
+        - access
+      operationId: dropStationItems
+      summary: Say as a Station that it no longer works on what it held
+      description: 'A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or the run of its program, which is what it says when it starts again (what earlier runs claimed is over) and when it stops (what this run claimed is over too). Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationDrop'
+            example: {}
+      responses:
+        "200":
+          description: What the Station held of it is no longer its own.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationDropped'
+              example:
+                items: 2
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-records:
+        - access.station_items.released
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-pools:
     get:
@@ -19953,8 +20024,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     ContentSHA256:
       description: 'The SHA-256 of the bytes of the body, in lower-case hexadecimal: the server refuses a body that is not these bytes.'
       name: X-Content-SHA256
@@ -20246,8 +20317,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     PersonCookie:
       description: A person's session the browser already holds, which ends when a new one starts.
       name: __Host-lw_session
@@ -20300,8 +20371,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     ResourceID:
       description: The id of the resource, which its module gave it.
       name: resource
@@ -23000,11 +23071,15 @@ components:
         - started_by
         - trigger
         - cancel_requested
+        - allowed_failures
         - deadline
         - created_at
       type: object
       additionalProperties: false
       properties:
+        allowed_failures:
+          description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one.
+          type: integer
         cancel_cause:
           description: 'What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline''s file says supersede. Absent when it was not canceled.'
           type: string
@@ -23129,11 +23204,15 @@ components:
           enum:
             - definition_pending
             - no_station
+            - older_stopping
     FlightCancel:
       description: Why a Flight is canceled.
       type: object
       additionalProperties: false
       properties:
+        force:
+          description: 'True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer.'
+          type: boolean
         reason:
           description: Why, in one line of text for the people who read the Flight. None when not given.
           type: string
@@ -23322,6 +23401,12 @@ components:
         exit_code:
           description: The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen.
           type: integer
+        explanation:
+          description: What a person should know beyond the codes, in words, such as that nobody knows how far a step got whose Station was lost and how to have it repeated. Absent when there is nothing to add.
+          type: string
+        failure_allowed:
+          description: 'True for a step that failed for good and without which the Flight goes on, because its definition says on_failure: continue. Absent otherwise.'
+          type: boolean
         finished_at:
           description: When the attempt ended.
           type: string
@@ -23343,11 +23428,19 @@ components:
         log_complete:
           description: True when the Station ended the log; false when it did not and the log is kept as far as it went.
           type: boolean
+        may_run_until:
+          description: Until when a Station that does not answer may run the attempt. It ends the step then by its own clock. Also on an attempt that was ended here without its Station.
+          type: string
+          format: date-time
         needs:
           description: The names of the steps this one waits for.
           type: array
           items:
             type: string
+        not_before:
+          description: 'When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued.'
+          type: string
+          format: date-time
         skip_kind:
           description: Why a step was skipped.
           type: string
@@ -23362,6 +23455,10 @@ components:
           description: The Station that ran the attempt.
           type: string
           format: uuid
+        station_silent_since:
+          description: When the Station that runs the attempt was last heard of. Set only while the Station does not answer.
+          type: string
+          format: date-time
         status:
           description: Where the attempt is.
           type: string
@@ -25543,6 +25640,7 @@ components:
       required:
         - cell
         - operators
+        - request
       type: object
       additionalProperties: false
       properties:
@@ -25554,6 +25652,8 @@ components:
           description: How many operators the installation has.
           type: integer
           minimum: 0
+        request:
+          $ref: '#/components/schemas/RequestReading'
     InstallationActor:
       description: Who did the work on the installation.
       required:
@@ -28123,6 +28223,40 @@ components:
           type: string
           enum:
             - required
+    RequestReading:
+      description: How this request's own address was read, so that a wrong setting of the proxies is seen.
+      required:
+        - client
+        - peer
+        - forwarded_for
+        - rule
+        - proxies
+      type: object
+      additionalProperties: false
+      properties:
+        client:
+          description: The address the server took you to be.
+          type: string
+          maxLength: 64
+        forwarded_for:
+          description: The entries of X-Forwarded-For as they arrived, the last sixteen.
+          type: array
+          items:
+            type: string
+            maxLength: 64
+          maxItems: 16
+        peer:
+          description: The address that connected to the server.
+          type: string
+          maxLength: 64
+        proxies:
+          description: 'How many proxies are named: the most entries of X-Forwarded-For a request is read past.'
+          type: integer
+          minimum: 0
+        rule:
+          description: How the server reads a forwarded request, in words.
+          type: string
+          maxLength: 8192
     RoleChange:
       description: A role to give.
       required:
@@ -28971,6 +29105,41 @@ components:
           format: uuid
         options:
           $ref: '#/components/schemas/RequestOptions'
+    StationDrop:
+      description: 'What a Station no longer works on: the item and the fence of its claim, or what earlier runs of its program claimed, or, with nothing named, everything it held.'
+      type: object
+      additionalProperties: false
+      properties:
+        fence:
+          description: The fence the claim of the item gave.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 1
+        is_start_over:
+          description: Whether that run itself has ended all it claimed, as a program says when it stops.
+          type: boolean
+        item:
+          description: The item. Its fence goes with it.
+          type: string
+          format: uuid
+        start:
+          description: 'The run of the program that says it, as in Station-Start: what earlier runs claimed is over, and what a later run claimed is left as it is, however late this arrives.'
+          type: string
+          format: uuid
+    StationDropped:
+      description: What changed.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: How many items the Station held and holds no more.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
     StationEchoCanceled:
       description: The answer of a cancel.
       required:
@@ -29269,6 +29438,7 @@ components:
         - lease_expires_at
         - stop
         - renew_in_seconds
+        - lease_seconds
       type: object
       additionalProperties: false
       properties:
@@ -29276,6 +29446,12 @@ components:
           description: When the lease ends unless it is renewed again.
           type: string
           format: date-time
+        lease_seconds:
+          description: How many seconds the lease lasts from this renewal. A Station counts them on its own clock, so that its work ends with the lease when it cannot reach the server.
+          type: integer
+          format: int32
+          maximum: 86400
+          minimum: 0
         renew_in_seconds:
           description: In how many seconds the server expects the next renewal. A stop reaches the Station with it.
           type: integer
@@ -30549,6 +30725,11 @@ x-launchway-errors:
     description: An object with the same unique name already exists.
     title: It already exists
     status: 409
+  clock_skew:
+    description: The credential is good and was signed at a time too far from the server's clock, so the request is not taken. It works once the clock of the machine that sent it is right.
+    title: The clock is wrong
+    status: 401
+    universal: true
   conflict:
     description: The change cannot be made because of the state of the object or because a concurrent change won. Read the object again and decide.
     title: The request conflicts with the current state

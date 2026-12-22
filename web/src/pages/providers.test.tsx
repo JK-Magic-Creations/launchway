@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { StrictMode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { memberSession } from "../access/memberSession.ts";
+import { csrf, memberCall } from "../access/operatorCall.ts";
 import { captureReturn } from "../access/providerReturn.ts";
 import { returnPath } from "../access/returnPath.ts";
 import { StepUpDialog } from "../access/StepUpDialog.tsx";
@@ -293,6 +294,43 @@ describe("confirming it is you after a sign-in through a provider", () => {
     expect(sent.at(-1)?.body).toEqual({ connection, return_to: "/account" });
     expect(screen.queryByRole("button", { name: "Continue with Old ID" })).toBeNull();
     act(() => settleStepUp(false));
+  });
+
+  it("tells a person with no passkey to add one when the change takes nothing else", async () => {
+    await signIn({ ...memberMe, proved_by: "provider", passkeys: 0 });
+    window.history.replaceState(null, "", "/repositories");
+    render(<StepUpDialog />);
+    let refused = 0;
+    const count = () => {
+      refused += 1;
+    };
+    act(() => {
+      askStepUp(undefined, "member").catch(count);
+      askStepUp(undefined, "member", "A provider is not enough for this.").catch(count);
+    });
+    expect(await screen.findByRole("heading", { name: "Add a passkey first" })).toBeTruthy();
+    expect(screen.getByText("A provider is not enough for this.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Continue with/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Go to your account" }));
+    await waitFor(() => expect(refused).toBe(2));
+    expect(window.location.pathname).toBe("/account");
+  });
+
+  it("reads from the server's refusal that only a passkey will do", async () => {
+    await signIn({ ...memberMe, proved_by: "provider", passkeys: 0 });
+    const detail = "A sign-in through an identity provider is not enough to choose where a secret goes.";
+    fakeServer({
+      ...asMember,
+      "DELETE /v1/access/member/passkeys/p1": {
+        status: 401,
+        body: { ...(problem(401, "step_up_required").body as object), detail },
+      },
+    });
+    render(<StepUpDialog />);
+    const sent = memberCall("removeMemberPasskey", { path: { passkey: "p1" }, headers: csrf }).catch(() => undefined);
+    expect(await screen.findByRole("heading", { name: "Add a passkey first" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await sent;
   });
 
   it("says why when their accounts cannot be read, or the provider does not answer", async () => {

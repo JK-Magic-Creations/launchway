@@ -301,7 +301,11 @@ func TestTripsAreSweptAndGoWithTheirConnection(t *testing.T) {
 		return n
 	}
 	b := newBrowser("192.0.2.65")
-	w.signInTrip(s, b, c)
+	back := w.signInTrip(s, b, c)
+	if n := count(); n != 1 {
+		t.Fatalf("%d trips, want the link's alone: one under way keeps nothing", n)
+	}
+	must(t, s.finish(b, back), 200)
 	if n := count(); n != 2 {
 		t.Fatalf("%d trips, want the link's and the sign-in's", n)
 	}
@@ -317,7 +321,10 @@ func TestTripsAreSweptAndGoWithTheirConnection(t *testing.T) {
 	if n := w.ledgerKinds(scope)[access.KindTripsSwept]; n != 1 {
 		t.Errorf("%d entries of the sweeps, want one: a run that removes nothing records nothing", n)
 	}
-	w.signInTrip(s, b, c)
+	must(t, s.finish(b, w.signInTrip(s, b, c)), 200)
+	if n := count(); n != 1 {
+		t.Fatalf("%d trips before the connection goes, want one", n)
+	}
 	fresh := newBrowser("192.0.2.66")
 	must(t, s.memberSignIn(fresh, "acme", a, key), 204)
 	must(t, s.do(fresh, "DELETE", connections+"/"+c.String(), nil), 204)

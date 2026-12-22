@@ -71,6 +71,7 @@ func (s *Service) startSession(ctx context.Context, tx tenancy.Tx, operator uuid
 	if err != nil {
 		return started{}, err
 	}
+	s.fallback.good(id) // a new session is read before a stranger's guess
 	out.token = token
 	out.entries = append(out.entries, directory.Entry{Kind: KindSessionStarted, Operator: operator, Facts: map[string]any{"session": id.String()}})
 	return out, nil

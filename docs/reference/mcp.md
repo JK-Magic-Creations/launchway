@@ -18,6 +18,7 @@ question: "What does the endpoint that serves the operations of an Organization 
 | Rule | Behavior |
 |---|---|
 | Credential | A bearer token (`Authorization: Bearer ...`) and nothing else. A request with any cookie is refused (`invalid_request`). Without a credential the answer is 401 with `WWW-Authenticate: Bearer realm="launchway"`. |
+| Closed | An installation that does not want agents starts the server with `-mcp-closed` (in the chart, `server.toolsEndpoint: false`). The endpoint is then answered 404 to everybody, and the plain API is as it was. |
 | Permission | `mcp.use`, which every built-in role holds. It only lets the token reach the endpoint; each tool is then held to the permission of the operation behind it. |
 | Method | POST only; a GET is answered 405 with `Allow: POST`. There is no session and no stream: any server can answer any request. |
 | Organization | The one in the path. A token that may not use it, or that is not a member, gets the same `not_found` as any route. A tool has no `organization` input, and an argument of that name is refused. |

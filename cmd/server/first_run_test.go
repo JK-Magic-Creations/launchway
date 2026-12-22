@@ -191,8 +191,7 @@ func recoveryCodes(t *testing.T, s setup, r *running, cookies map[string]string)
 	}
 }
 
-// A person's recovery code starts with lwc_, as every code the host prints does, and is told from the code that makes the first
-// operator by its length alone: it carries the code's id, so its text is twice as long.
+// A person's recovery code starts with lwc_, as every code the host prints does, and like each of them carries the code's id.
 func TestAPersonRecoveryCodeStartsWithLwc(t *testing.T) {
 	s := newSetup(t)
 	r := startOn(t, s, wiring{})
@@ -250,15 +249,15 @@ func ownerCodes(t *testing.T, r *running, cookies map[string]string, recovery fu
 	wantPersonCode(t, code, out, setupCode)
 }
 
-// wantPersonCode wants the output of recovery-code to be one line that starts with lwc_ and carries twice the characters of a
-// first-operator code, since it carries its own id.
+// wantPersonCode wants the output of recovery-code to be one line that starts with lwc_ and is as long as a first-operator
+// code: an id and a secret.
 func wantPersonCode(t *testing.T, code int, out, setupCode string) {
 	t.Helper()
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwc_") || strings.HasPrefix(lines[0], "lwp_") {
 		t.Fatalf("the Owner's recovery code: exit %d, printed %d lines", code, len(lines))
 	}
-	if body, first := strings.ReplaceAll(strings.TrimPrefix(lines[0], "lwc_"), "-", ""), strings.ReplaceAll(strings.TrimPrefix(setupCode, "lwc_"), "-", ""); len(body) != 2*len(first) {
+	if body, first := strings.ReplaceAll(strings.TrimPrefix(lines[0], "lwc_"), "-", ""), strings.ReplaceAll(strings.TrimPrefix(setupCode, "lwc_"), "-", ""); len(body) != len(first) {
 		t.Errorf("a person's recovery code has %d characters after its prefix and a first-operator code %d", len(body), len(first))
 	}
 }

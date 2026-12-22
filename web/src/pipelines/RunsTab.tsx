@@ -18,7 +18,7 @@ import { runAddress } from "./addresses.ts";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
 import { Refused } from "./Refused.tsx";
 import type { Flight, FlightStep, PipelineSource } from "./reads.ts";
-import { flightLights, flightTook, flightWords, secondsOf, shortCommit, startedBy } from "./words.ts";
+import { flightLights, flightTook, secondsOf, shortCommit, startedBy, stateWords } from "./words.ts";
 
 /** How many runs are read at a time. */
 export const runsPage = 25;
@@ -36,7 +36,7 @@ function runRow(pipeline: string, f: Flight): ListRow {
     title: `Run ${f.number}`,
     detail: (
       <Listed>
-        {flightWords[f.status]}
+        {stateWords(f)}
         <Name>
           {startedBy(f)
             .replace(/^Started/, "started")
@@ -134,7 +134,7 @@ export function RunsTab({
               .map((f) => ({
                 id: f.id,
                 state: flightLights[f.status],
-                words: flightWords[f.status],
+                words: stateWords(f),
                 seconds: secondsOf(f),
               }))}
           />

@@ -2,6 +2,7 @@ package stations
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,6 +20,8 @@ type Lost struct {
 	Fence   int64
 	// Code is the result code the loss took: station_revoked for an item its revoked Station had begun, else empty.
 	Code string
+	// Until is when the lease the Station was given last ends. A Station that cannot be reached may work on the item until then, and no longer.
+	Until time.Time
 }
 
 // NotifyLost takes at most batch items of the Organization that a claim failed as lost, of the kinds given, that were not handed on
@@ -36,7 +39,7 @@ func (q *Queue) NotifyLost(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 	}
 	out := make([]Lost, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Lost{Item: r.ID, Kind: r.Topic, Subject: r.Subject, Attempt: int(r.Attempts), Fence: r.Fence, Code: deref(r.ResultCode)})
+		out = append(out, Lost{Item: r.ID, Kind: r.Topic, Subject: r.Subject, Attempt: int(r.Attempts), Fence: r.Fence, Code: deref(r.ResultCode), Until: r.DueAt})
 	}
 	return out, nil
 }

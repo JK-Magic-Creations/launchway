@@ -480,7 +480,7 @@ const peopleBatch = 100
 // errNobody ends a removal of people that found nobody: nothing changed, so nothing is recorded.
 var errNobody = errors.New("access: nobody to remove")
 
-// Sweep removes the rows of the feed older than an hour, the ceremonies an hour after they expired, the codes a day after they
+// Sweep removes the rows of the feed older than an hour, the ceremonies that expired, the codes a day after they
 // were made, the join codes of role servers a day after they expired, the sessions a day after they ended, and the people a member of no Organization for UnattachedFor.
 func (s *Service) Sweep(ctx context.Context) error {
 	return errors.Join(s.sweepRows(ctx), s.SweepRoleCodes(ctx), s.RemoveUnattached(ctx))
@@ -539,28 +539,70 @@ func (s *Service) sweepRows(ctx context.Context) error {
 	})
 }
 
-// fallback caps the reads of sessions from the database.
+// knownKept is how many ids of a fallback's generation are remembered before the older ones are let go.
+const knownKept = 1 << 14
+
+// fallback caps the reads of one kind of credential from the database. A junk credential costs a read before it is known to be
+// junk, so half the places are kept for the ids that were lately read and found good: a flood of junk fills the other half and
+// no more.
 type fallback struct {
-	places chan struct{}
-	wait   time.Duration
+	open, kept chan struct{}
+	wait       time.Duration
+
+	mu          sync.Mutex
+	known, last map[uuid.UUID]struct{}
 }
 
 func newFallback(n int, patience time.Duration) *fallback {
-	return &fallback{places: make(chan struct{}, n), wait: patience}
+	kept := n / 2
+	return &fallback{open: make(chan struct{}, n-kept), kept: make(chan struct{}, kept), wait: patience, known: map[uuid.UUID]struct{}{}, last: map[uuid.UUID]struct{}{}}
 }
 
-// take waits for a place up to the wait, and returns the release; false when there was none.
-func (f *fallback) take(ctx context.Context) (func(), bool) {
+// good remembers that the id named something real.
+func (f *fallback) good(id uuid.UUID) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.known) >= knownKept {
+		f.last, f.known = f.known, map[uuid.UUID]struct{}{}
+	}
+	f.known[id] = struct{}{}
+}
+
+func (f *fallback) isKnown(id uuid.UUID) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, now := f.known[id]
+	_, before := f.last[id]
+	return now || before
+}
+
+// take waits for a place to read what id names, up to the wait, and returns the release; false when there was none.
+func (f *fallback) take(ctx context.Context, id uuid.UUID) (func(), bool) {
+	return f.place(ctx, f.isKnown(id))
+}
+
+// takeKnown is take for a read on behalf of a caller whose credential was accepted already.
+func (f *fallback) takeKnown(ctx context.Context) (func(), bool) { return f.place(ctx, true) }
+
+func (f *fallback) place(ctx context.Context, known bool) (func(), bool) {
+	kept := f.kept
+	if !known {
+		kept = nil // a nil channel is never ready
+	}
 	select {
-	case f.places <- struct{}{}:
-		return func() { <-f.places }, true
+	case f.open <- struct{}{}:
+		return func() { <-f.open }, true
+	case kept <- struct{}{}:
+		return func() { <-f.kept }, true
 	default:
 	}
 	ctx, cancel := context.WithTimeout(ctx, f.wait)
 	defer cancel()
 	select {
-	case f.places <- struct{}{}:
-		return func() { <-f.places }, true
+	case f.open <- struct{}{}:
+		return func() { <-f.open }, true
+	case kept <- struct{}{}:
+		return func() { <-f.kept }, true
 	case <-ctx.Done():
 		return nil, false
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 )
@@ -116,6 +117,7 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.IntVar(&m.projects.depth, "project-depth", 0, "how deep Projects nest in an Organization that set nothing; 0 is 8")
 	fs.IntVar(&m.projects.limit, "project-limit", 0, "how many Projects one Organization may have; 0 is 10000")
 	fs.IntVar(&m.projects.aliases, "project-alias-limit", 0, "how many old paths of Projects one Organization keeps, the oldest dropped past it; 0 is 10000")
+	fs.BoolVar(&m.mcp.closed, "mcp-closed", false, "do not serve the tools endpoint for agents: it is answered as a route that does not exist")
 	fs.IntVar(&m.mcp.perToken, "mcp-calls-per-token", 0, "how many tool calls one token may have in progress on this server instance; 0 is 4")
 	fs.IntVar(&m.mcp.calls, "mcp-calls", 0, "how many tool calls this server instance serves at once, all tokens together; 0 is 32")
 	fs.Int64Var(&m.mcp.maxAnswer, "mcp-max-answer", 0, "the most bytes of an operation's answer a tool call returns; 0 is 1 MiB")
@@ -188,6 +190,8 @@ func (p projectArgs) config(cfg projects.Config) projects.Config {
 // mcpArgs are the limits of the tools endpoint. Each server instance has its own: the caps count the calls of the process that serves
 // them, and nothing is shared between instances.
 type mcpArgs struct {
+	// closed leaves the endpoint out: no token reaches a tool, whatever it may do over the plain API.
+	closed          bool
 	perToken, calls int
 	maxAnswer       int64
 }
@@ -197,6 +201,14 @@ func (a mcpArgs) validate() error {
 		return errMCPLimits
 	}
 	return nil
+}
+
+// endpoint is the tools endpoint, or none when it is closed, which the API answers as a route that is not there.
+func (a mcpArgs) endpoint(opts mcp.Options) api.MCPEndpoint {
+	if a.closed {
+		return nil
+	}
+	return mcp.New(a.options(opts))
 }
 
 // options puts the limits into the options of the endpoint; a zero is left for the endpoint's default.

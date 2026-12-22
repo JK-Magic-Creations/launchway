@@ -1,0 +1,15 @@
+# The image of the edge proxy (the chart's edgeProxy): Envoy's own release program on a current base, so that the base's security
+# fixes are taken when this file's digests are moved, not when the next Envoy release is made. Both are named by digest. Build it,
+# scan it, push it to the installation's own registry and name it by digest in edgeProxy.image. Envoy is under Apache-2.0; the
+# base is Debian's C and C++ libraries under their own licences, which the image holds in /usr/share/doc.
+ARG ENVOY_IMAGE=docker.io/envoyproxy/envoy:distroless-v1.40.2@sha256:09ca6f2140a61ad8df11779a4a30d52b48433d444466328494f9188c9c35eded
+ARG BASE_IMAGE=gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+
+FROM ${ENVOY_IMAGE} AS envoy
+
+FROM ${BASE_IMAGE}
+COPY --from=envoy /usr/local/bin/envoy /usr/local/bin/envoy
+USER 65532:65532
+EXPOSE 8443
+ENTRYPOINT ["/usr/local/bin/envoy"]
+CMD ["--version"]

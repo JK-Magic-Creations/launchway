@@ -348,6 +348,7 @@ export function sampleFlights(name: string): {
       started_by: { kind: "person", id: uuid(200), name: "Riley" },
       trigger: "push",
       cancel_requested: false,
+      allowed_failures: 0,
       deadline: ago(-60),
       created_at: at,
       ...(open ? {} : { finished_at: new Date(Date.parse(at) + 250_000).toISOString() }),

@@ -6,6 +6,7 @@ import (
 	"crypto/ed25519"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -417,8 +418,8 @@ func TestRunWaitsForAJoinInProgress(t *testing.T) {
 	}
 }
 
-// flightArgs are the flags of pipeline work that a run needs, for the tests that are about something else: a container executor that is
-// never reached, and the git program of the machine.
+// flightArgs are the flags of pipeline work that a run needs, for the tests that are about something else: a container executor whose
+// runtime says that it has no containers, and the git program of the machine.
 func flightArgs(t *testing.T) []string {
 	t.Helper()
 	return append(executorArgs(t), "--no-secrets")
@@ -427,7 +428,39 @@ func flightArgs(t *testing.T) []string {
 // executorArgs are the flags of an executor and a Git, with nothing said about secrets.
 func executorArgs(t *testing.T) []string {
 	t.Helper()
-	return []string{"--executor", "container", "--runtime", "podman", "--socket", filepath.Join(t.TempDir(), "podman.sock"), "--work-dir", t.TempDir(), "--git", testGit}
+	return []string{"--executor", "container", "--runtime", "podman", "--socket", emptyRuntime(t), "--work-dir", t.TempDir(), "--git", testGit}
+}
+
+// emptyRuntime is the socket of a container runtime that has no containers, which a Station asks before it claims anything.
+func emptyRuntime(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "rt") // short: a socket's path has a limit that a test's own directory can pass
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			t.Error(rmErr)
+		}
+	})
+	socket := filepath.Join(dir, "podman.sock")
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := io.WriteString(w, "[]"); err != nil {
+			t.Error(err)
+		}
+	}))
+	if err := srv.Listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return socket
 }
 
 // testGit is the git program the tests give a Station.

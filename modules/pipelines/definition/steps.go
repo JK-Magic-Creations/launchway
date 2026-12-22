@@ -244,6 +244,8 @@ func (p *parser) operationField(r *stepRead, f *stepFields, key string, val *yam
 		f.retry = p.parseRetry(val, kp)
 	case "on_failure":
 		r.step.OnFailure = p.parseOnFailure(val, kp)
+	case "if_disconnected":
+		r.step.IfDisconnected = p.parseIfDisconnected(val, kp)
 	case "resources":
 		r.step.Resources = p.parseResources(val, kp)
 	case "station":

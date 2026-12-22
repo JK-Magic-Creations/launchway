@@ -30,7 +30,7 @@ func (s *Service) itemCaller(ctx context.Context, text string) (api.Principal, e
 	// A forged text that names an Organization that is not there, or one whose key is gone, is refused as every wrong credential is: the
 	// answer says nothing of whether the Organization exists. The reads it makes are held to the same cap as the reads of API tokens, so a
 	// spray of well-formed texts cannot fill the database's connections.
-	release, ok := s.tokenFallback.take(ctx)
+	release, ok := s.tokenFallback.take(ctx, org)
 	if !ok {
 		return api.Principal{}, ErrBusy
 	}
@@ -46,6 +46,7 @@ func (s *Service) itemCaller(ctx context.Context, text string) (api.Principal, e
 	} else if err != nil {
 		return api.Principal{}, err
 	}
+	s.tokenFallback.good(org)
 	// The ledger names the item, and the Station that holds it is the one it acts for. The credential is bound to one Organization, so a
 	// request for another is answered as for one that does not exist.
 	return api.Principal{ID: grant.Item, Kind: entry.ActorItem, Via: entry.ViaToken, OnBehalfOf: grant.Station, TokenRef: grant.Item, Organization: org.String(),

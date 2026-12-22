@@ -28,9 +28,13 @@ function refusedSession(err: unknown): boolean {
   return err instanceof ApiError && err.kind === "unauthenticated" && err.code !== "step_up_required";
 }
 
-function needsStepUp(err: unknown): boolean {
+function needsStepUp(err: unknown): err is ApiError {
   return err instanceof ApiError && err.code === "step_up_required";
 }
+
+/** The server's words for a change that a provider's word does not open say that it is "not enough", or to add a passkey first. */
+const passkeyOnly = (refusal: ApiError): string | null =>
+  refusal.detail !== null && /not enough|add (one|a passkey) first/i.test(refusal.detail) ? refusal.detail : null;
 
 const sessionOf: Readonly<Record<Who, SessionStore<unknown>>> = { operator: operatorSession, member: memberSession };
 
@@ -51,7 +55,7 @@ export async function asSession<T>(
       if (!needsStepUp(err)) {
         throw err;
       }
-      await askStepUp(signal, who);
+      await askStepUp(signal, who, passkeyOnly(err));
       return await attempt();
     }
   } catch (err) {

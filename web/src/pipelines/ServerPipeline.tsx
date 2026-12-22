@@ -17,19 +17,19 @@ import { RefPicker } from "../repositories/RefPicker.tsx";
 import type { CodeSource } from "../repositories/source.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import type { Committed } from "./CommitForm.tsx";
-import { DefinitionTab, Elsewhere, type FileRead, textOf } from "./DefinitionTab.tsx";
 import { sentenceOf } from "./definition.ts";
+import { Elsewhere, type FileRead, textOf } from "./definitionFile.tsx";
+import { LaterDefinitionTab, LaterRunStarted } from "./later.tsx";
 import { type PageReads, pageReads } from "./pageReads.ts";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
 import { Refused } from "./Refused.tsx";
-import { RunStarted } from "./RunStarted.tsx";
 import { Running, RunsTab, runsPage } from "./RunsTab.tsx";
 import { type Flight, namePattern, type Pipeline, type PipelineSource, refPattern, repositoryToRead } from "./reads.ts";
 import { fallbackName, readRunway } from "./runway.ts";
 import { Saved } from "./Saved.tsx";
 import { StartFailed } from "./StartFailed.tsx";
 import { useStartRun } from "./useStartRun.ts";
-import { flightWords } from "./words.ts";
+import { stateWords } from "./words.ts";
 import "./pipelines.css";
 
 /** useNewest reads the newest runs again now and then while the page is open, so that a run a push started shows, and one that ran
@@ -170,7 +170,7 @@ function summaryOf(pipeline: Pipeline, repository: string | null, branch: string
 function badgeOf(pipeline: Pipeline, latest: Flight | undefined) {
   return (
     <>
-      {latest === undefined ? null : <Pill>Last run: {flightWords[latest.status].toLowerCase()}</Pill>}
+      {latest === undefined ? null : <Pill>Last run: {stateWords(latest).toLowerCase()}</Pill>}
       {pipeline.archived ? <Pill>Archived</Pill> : null}
     </>
   );
@@ -280,7 +280,7 @@ function After({
       {pipeline.archived ? (
         <p>No run starts: this pipeline is archived.</p>
       ) : (
-        <RunStarted
+        <LaterRunStarted
           organization={reads.organization}
           pipeline={pipeline.name}
           pipelineId={pipeline.id}
@@ -418,7 +418,7 @@ function Opened({
         <Sections pipeline={pipeline} tab={tab} branch={branch} latest={latest?.number} />
         {tab === "runs" ? <RunsTab name={pipeline.name} list={list} runs={runs} onAgain={onAgain} /> : null}
         {tab === "definition" && repository !== null ? (
-          <DefinitionTab
+          <LaterDefinitionTab
             pipeline={pipeline}
             repository={repository}
             branch={branch}

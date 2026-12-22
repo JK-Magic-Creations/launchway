@@ -158,7 +158,7 @@ func (s *Service) holderRole(ctx context.Context, k memberKey) (string, error) {
 	if role, ok := s.cache.role(k); ok {
 		return role, nil
 	}
-	release, ok := s.fallback.take(ctx)
+	release, ok := s.fallback.takeKnown(ctx)
 	if !ok {
 		return "", ErrBusy
 	}
@@ -344,7 +344,7 @@ func (s *Service) authorizeMember(ctx context.Context, u *work.Unit, p api.Princ
 // sshKeyStands refuses (api.ErrDenied) a person's Git transfer over SSH whose key was removed since: over SSH the principal names the key
 // where a session's names the session (SSHPrincipal), and no other transfer comes in as one. Each question is a read of the database.
 func (s *Service) sshKeyStands(ctx context.Context, key uuid.UUID) error {
-	release, ok := s.fallback.take(ctx)
+	release, ok := s.fallback.takeKnown(ctx)
 	if !ok {
 		return ErrBusy
 	}

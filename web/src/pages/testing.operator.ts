@@ -74,7 +74,20 @@ export const sessions = (others: 0 | 1 | 2): Reply => ({
 /** The answers of a signed-in operator's account page. */
 export const account: Readonly<Record<string, Reply>> = {
   "GET /v1/access/me": { status: 200, body: me },
-  "GET /v1/access/installation": { status: 200, body: { cell: "cell-1", operators: 1 } },
+  "GET /v1/access/installation": {
+    status: 200,
+    body: {
+      cell: "cell-1",
+      operators: 1,
+      request: {
+        client: "203.0.113.5",
+        peer: "10.0.0.1",
+        forwarded_for: ["203.0.113.5"],
+        rule: "one proxy",
+        proxies: 1,
+      },
+    },
+  },
   "GET /v1/access/passkeys": passkeys(2),
   "GET /v1/access/sessions": sessions(1),
 };
