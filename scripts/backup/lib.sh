@@ -190,7 +190,8 @@ sha256_of() {
 
 # set_dirs prints the finished sets of a kind (daily or weekly), newest first.
 set_dirs() {
-	find "$BACKUP_DIR/$1" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*Z' 2> /dev/null | sort -r | while read -r d; do
+	found=$(find "$BACKUP_DIR/$1" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*Z') || return 1
+	printf '%s\n' "$found" | sort -r | while read -r d; do
 		if [ -f "$d/manifest.json" ]; then printf '%s\n' "$d"; fi
 	done
 }

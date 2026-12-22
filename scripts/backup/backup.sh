@@ -384,35 +384,59 @@ if [ "$(date -u +%u)" = "$weekly_day" ]; then
 	say "weekly copy made"
 fi
 
-# 9. Pruning: only after this set is in place, and never the newest.
-prune() {
-	set_dirs "$1" | tail -n +"$(($2 + 1))" | while read -r d; do
+# 9. Pruning: only after this set is in place, and never the newest. What is removed is what no kept set names, so a listing that
+# fails, or a set that cannot be read, stops all of it: a set that is not seen would lose what it names.
+no_prune() {
+	finished=1
+	record ok "the set is made and nothing older was removed: $1"
+	die "the set $stamp is made, and pruning stopped: $1" 1
+}
+# all_sets KIND FILE writes the set directories of a kind, newest first, and stops the pruning unless every one can be read.
+all_sets() {
+	find "$BACKUP_DIR/$1" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*Z' > "$2.unsorted" || no_prune "the $1 sets cannot be listed"
+	sort -r "$2.unsorted" > "$2"
+	while read -r d; do
+		{ [ -r "$d" ] && [ -x "$d" ] && [ -r "$d/manifest.json" ]; } || no_prune "the set $(basename "$d") of $1 cannot be read"
+	done < "$2"
+	rm -f "${2:?}.unsorted"
+}
+prune() { # KIND KEEP
+	tail -n +"$(($2 + 1))" "$BACKUP_DIR/.sets.$1" > "$BACKUP_DIR/.old"
+	while read -r d; do
 		[ "$(basename "$d")" != "$stamp" ] || continue
 		rm -rf "${d:?}"
 		say "removed the set $(basename "$d") from $1"
-	done
+	done < "$BACKUP_DIR/.old"
+	rm -f "${BACKUP_DIR:?}/.old"
 }
 # prune_copy DIR INDEX removes the files under DIR that the index INDEX of no kept set names.
 prune_copy() {
 	kept="$BACKUP_DIR/.kept"
 	: > "$kept"
 	for kind in daily weekly; do
-		set_dirs "$kind" | while read -r d; do
-			if [ -f "$d/$2" ]; then cut -f1 "$d/$2" >> "$kept"; fi
-		done
+		all_sets "$kind" "$BACKUP_DIR/.sets.$kind"
+		while read -r d; do
+			[ ! -f "$d/$2" ] || cut -f1 "$d/$2" >> "$kept" || no_prune "$2 of the set $(basename "$d") cannot be read"
+		done < "$BACKUP_DIR/.sets.$kind"
 	done
 	sort -u "$kept" -o "$kept"
 	dir=$1
-	(cd "$dir" && find . -type f ! -name '.tmp~*' | sort) | comm -23 - "$kept" | while IFS= read -r rel; do
+	(cd "$dir" && find . -type f ! -name '.tmp~*') > "$BACKUP_DIR/.held" || no_prune "the copy in $dir cannot be listed"
+	sort "$BACKUP_DIR/.held" | comm -23 - "$kept" > "$BACKUP_DIR/.old"
+	while IFS= read -r rel; do
 		rm -f "${dir:?}/${rel:?}"
-	done
-	rm -f "${kept:?}"
+	done < "$BACKUP_DIR/.old"
+	rm -f "${kept:?}" "${BACKUP_DIR:?}/.held" "${BACKUP_DIR:?}/.old"
 }
+# Every set of both kinds is read before anything is removed.
+all_sets daily "$BACKUP_DIR/.sets.daily"
+all_sets weekly "$BACKUP_DIR/.sets.weekly"
 prune daily "$keep_daily"
 prune weekly "$keep_weekly"
 [ -z "${BACKUP_BLOB_DIR:-}" ] || prune_copy "$BACKUP_DIR/blobs/objects" blob.index
 # The Git copy's index names its files under git/, and only they are there.
 prune_copy "$BACKUP_DIR/git" git.index
+rm -f "${BACKUP_DIR:?}/.sets.daily" "${BACKUP_DIR:?}/.sets.weekly"
 
 finished=1
 record ok "a set of $entries dump objects and $blob_files blobs"
