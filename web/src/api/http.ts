@@ -86,6 +86,15 @@ export class ApiError extends Error {
   }
 }
 
+/** settled says whether the server has decided a change: it succeeded or was refused for good. A change that was not answered, that
+ * the server could not take or that it is still working on may have been made, so it is sent again under the same Idempotency-Key. */
+export function settled(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status === null) {
+    return false;
+  }
+  return err.status < 500 && err.status !== 408 && err.status !== 409 && err.status !== 429;
+}
+
 function seconds(header: string | null): number | null {
   if (header === null || !/^\d+$/.test(header)) {
     return null;
