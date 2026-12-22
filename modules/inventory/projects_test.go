@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -299,7 +298,7 @@ func TestOnlyAPersonStarsAndTheNumberOfStarsIsLimited(t *testing.T) {
 
 // The same tags given again are no change, whatever order the database's collation gives them.
 func TestTheSameTagsAreNoChangeWhateverCollationTheDatabaseHas(t *testing.T) {
-	w := newWorldOn(t, testlib.LinguisticDatabaseURL)
+	w := newWorldOn(t, true)
 	p := w.project(t, w.a, uuid.Nil, "checkout")
 	tags := []string{"a-c", "ab"} // in the order of their bytes; a collation that passes punctuation by has them the other way
 	got, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Tags: &tags})
