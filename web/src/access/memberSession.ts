@@ -1,5 +1,5 @@
 // The session of a person signed in to an Organization, as this page knows it (sessionStore.ts): the answer of getMemberMe, kept
-// in memory only. The answer names the Organization the session is for, by id, slug and display name, so no page asks the person
+// in memory only. The answer names the Organization the session is for, by id and slug, so no page asks the person
 // which Organization it is: the routes of an Organization take its slug, and the session has it.
 import { call } from "../api/http.ts";
 import { sessionStore } from "./sessionStore.ts";
