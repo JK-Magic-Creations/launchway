@@ -314,16 +314,38 @@
   }
 }
 
+.clone-panel.menu-panel {
+  padding: var(--sp-2);
+}
+
+/* Each choice is a row of the menu, and all of the row is pressed. */
 .menu-panel a {
   display: block;
-  padding: var(--sp-2) 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r1);
+  color: var(--ink);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.menu-panel a:hover {
+  background: var(--sheet-2);
 }
 
 .pull-meta {
   margin: var(--sp-1) 0 0;
 }
 
+/* The pull request's own title is the largest thing under the repository's name. */
 .pull-heading {
   margin: 0;
+  font-size: var(--fs-fact);
+  overflow-wrap: anywhere;
+}
+
+.glance-files {
+  margin: 0 0 var(--sp-3);
+  padding: 0;
+  list-style: none;
   overflow-wrap: anywhere;
 }

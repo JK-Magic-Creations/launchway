@@ -10,7 +10,7 @@ import { viewAddress } from "./addresses.ts";
 import { hasHidden } from "./code.ts";
 import { type DiffMode, DiffTable } from "./DiffTable.tsx";
 import { Failed } from "./Failed.tsx";
-import { HiddenNote, Name } from "./Name.tsx";
+import { HiddenNote, LineCounts, Name } from "./Name.tsx";
 import type { CodeSource } from "./source.ts";
 import "./diff.css";
 
@@ -96,8 +96,7 @@ function File({ file, startOpen, ...shared }: Shared & { readonly file: Change; 
             </code>
           </h3>
           <span className="muted">
-            {statusWords[file.status] ?? file.status} ·{" "}
-            {file.binary ? "Binary file" : `+${file.additions} −${file.deletions}`}
+            {statusWords[file.status] ?? file.status} · <LineCounts file={file} />
           </span>
           {file.status === "D" ? null : (
             <Link to={viewAddress(repository, { ref: head, file: file.path })}>

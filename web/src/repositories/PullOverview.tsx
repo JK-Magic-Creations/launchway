@@ -93,7 +93,7 @@ export function Description({ mayWrite, ...shared }: Shared & { readonly mayWrit
   const { pull } = held;
   const [editing, setEditing] = useState(false);
   return (
-    <Card title="Description" focal={true}>
+    <Card title="Description">
       {editing ? (
         <Editing {...shared} onCancel={() => setEditing(false)} />
       ) : (

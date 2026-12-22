@@ -3,9 +3,8 @@ import { useMemberId } from "../access/memberSession.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
-import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { Stack, Toolbar } from "../kit/layout.tsx";
+import { Focal, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
@@ -109,35 +108,23 @@ function Rows({ pulls, which, me }: { readonly pulls: Pulls; readonly which: Whi
   );
 }
 
-/** PullList is the pull requests of a repository: the open ones (drafts among them), the person's own, the merged and the closed. */
-export function PullList({
-  pulls,
-  which,
-  mayOpen,
-}: {
-  readonly pulls: Pulls;
-  readonly which: Which;
-  readonly mayOpen: boolean;
-}) {
+/** PullList is the pull requests of a repository: the open ones (drafts among them), the person's own, the merged and the closed.
+ * A new one is opened from "+ New", which stands above on every part of the repository. */
+export function PullList({ pulls, which }: { readonly pulls: Pulls; readonly which: Which }) {
   const me = useMemberId();
   const to = (w: Which) => viewAddress(pulls.repository, { tab: "pulls", ...(w === "open" ? {} : { which: w }) });
   return (
     <Stack>
-      <Toolbar>
-        <Tabs
-          label="Which pull requests"
-          current={which}
-          tabs={(Object.keys(words) as Which[]).map((w) => ({ id: w, label: words[w], to: to(w) }))}
-        />
-        {mayOpen ? (
-          <Link className="button secondary" to={viewAddress(pulls.repository, { tab: "pulls", act: "new" })}>
-            New pull request
-          </Link>
-        ) : null}
-      </Toolbar>
-      <Card title={`${words[which]} pull requests`} focal={true}>
-        <Rows key={which} pulls={pulls} which={which} me={me} />
-      </Card>
+      <Tabs
+        label="Which pull requests"
+        current={which}
+        tabs={(Object.keys(words) as Which[]).map((w) => ({ id: w, label: words[w], to: to(w) }))}
+      />
+      <Focal>
+        <Card title={`${words[which]} pull requests`}>
+          <Rows key={which} pulls={pulls} which={which} me={me} />
+        </Card>
+      </Focal>
     </Stack>
   );
 }

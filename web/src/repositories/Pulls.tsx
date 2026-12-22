@@ -46,5 +46,5 @@ export function PullsScreen({
       </EmptyState>
     );
   }
-  return <PullList pulls={pulls} which={view.which ?? "open"} mayOpen={mayWrite} />;
+  return <PullList pulls={pulls} which={view.which ?? "open"} />;
 }

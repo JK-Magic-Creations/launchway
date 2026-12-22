@@ -168,7 +168,8 @@ describe("the list", () => {
     });
     expect(await screen.findByRole("link", { name: /Retry twice #4/ })).toBeTruthy();
     expect(screen.getByText("Draft")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "New pull request" })).toBeTruthy();
+    // "+ New" above is the one way to open one.
+    expect(screen.queryByRole("link", { name: "New pull request" })).toBeNull();
     type("Filter by title, number or branch", "logs");
     expect(screen.queryByRole("link", { name: /Retry twice/ })).toBeNull();
     expect(screen.getByRole("note").textContent).toContain("Only the 2");
@@ -322,6 +323,38 @@ describe("one pull request", () => {
     expect(await screen.findByRole("link", { name: /build, run 3/ })).toBeTruthy();
     expect(screen.getByRole("link", { name: /build, run 4/ })).toBeTruthy();
     expect(screen.queryByRole("link", { name: /run 2/ })).toBeNull();
+  });
+
+  it("shows what changed and how the runs stand where nothing is said of it", async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({ ...changed, path: `src/f${i}.go` }));
+    const sent = await open("/repositories/payments?tab=pulls&pull=4", {
+      [one]: ok(pull({ body: "" }), 200, '"v1"'),
+      [files]: ok(changes({ files: [...many, { ...changed, path: "logo.png", binary: true }] })),
+      [`GET ${org}/pipelines?limit=100`]: ok({
+        items: ["a", "b", "c"].map((name) => ({ name, repository_id: repository().id })),
+      }),
+      [`GET ${org}/pipelines/a/flights?limit=20`]: ok({
+        items: [
+          {
+            id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91",
+            number: 7,
+            status: "failed",
+            ref: "retry",
+            commit: sha("b"),
+            created_at: "2026-03-01T10:00:00Z",
+          },
+        ],
+      }),
+      [`GET ${org}/pipelines/b/flights?limit=20`]: ok({ items: [] }),
+    });
+    expect(await screen.findByRole("link", { name: /a, run 7/ })).toBeTruthy();
+    expect(await screen.findByText("src/f7.go")).toBeTruthy();
+    expect(screen.queryByText("src/f8.go")).toBeNull();
+    expect(screen.getByText("And 3 more.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "See the differences" }).getAttribute("href")).toContain("show=files");
+    // However many pipelines there are, two are read, so the page keeps within its budget of requests.
+    expect(sent.some((s) => s.route.includes("/pipelines/c/"))).toBe(false);
+    expect(screen.getByText(/more pipelines than were read/)).toBeTruthy();
   });
 
   it("says that no pipeline is linked, or that the runs cannot be read", async () => {

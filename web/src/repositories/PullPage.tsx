@@ -7,7 +7,7 @@ import { Facts } from "../kit/Facts.tsx";
 import { FocusHere } from "../kit/FocusHere.tsx";
 import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { Split, Stack } from "../kit/layout.tsx";
+import { Focal, Split, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
@@ -15,7 +15,7 @@ import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { hasHidden } from "./code.ts";
 import { Failed } from "./Failed.tsx";
-import { HiddenNote, Listed, Name } from "./Name.tsx";
+import { HiddenNote, LineCounts, Listed, Name } from "./Name.tsx";
 import { Description, PullActions } from "./PullOverview.tsx";
 import { PullRuns } from "./PullRuns.tsx";
 import { openedBy, type PullChanges, type Pulls, pullState, type VersionedPull } from "./pulls.ts";
@@ -58,7 +58,7 @@ function Commits({ changes, repository }: { readonly changes: PullChanges; reado
     to: viewAddress(repository, { tab: "commits", commit: c.id }),
   }));
   return (
-    <Card title="Commits" focal={true}>
+    <Card title="Commits">
       <p>
         {changes.ahead} ahead of and {changes.behind} behind the target{changes.counts_bounded ? ", at least" : ""}.
       </p>
@@ -70,6 +70,14 @@ function Commits({ changes, repository }: { readonly changes: PullChanges; reado
         </p>
       ) : null}
     </Card>
+  );
+}
+
+function Totals({ changes }: { readonly changes: PullChanges }) {
+  return (
+    <p>
+      {count(changes.files.length, "file")}, {count(changes.additions, "line")} added and {changes.deletions} removed.
+    </p>
   );
 }
 
@@ -89,10 +97,8 @@ function Files({
     [pulls, number],
   );
   return (
-    <Card title="Files changed" focal={true}>
-      <p>
-        {count(changes.files.length, "file")}, {count(changes.additions, "line")} added and {changes.deletions} removed.
-      </p>
+    <Card title="Files changed">
+      <Totals changes={changes} />
       <Owners owners={changes.owners} />
       <Suspense fallback={<Loading what="the files" />}>
         <Changes
@@ -158,6 +164,58 @@ function Owners({ owners }: { readonly owners: PullChanges["owners"] }) {
   );
 }
 
+/** The most files named on the overview, and the most pipelines whose runs it reads: the page keeps within its budget of
+ * requests however many pipelines a repository has. */
+const glanceFiles = 8;
+const glancePipelines = 2;
+
+/** AtAGlance is what a reviewer wants first of a pull request that says nothing of itself: what it changes and how the runs of
+ * its newest commit stand. */
+function AtAGlance({
+  organization,
+  pulls,
+  repo,
+  number,
+  pull,
+  files,
+  runs,
+}: Props & { readonly pull: VersionedPull["pull"]; readonly files: string; readonly runs: string }) {
+  return (
+    <>
+      <Card title="Files changed" go={{ label: "See the differences", to: files }}>
+        <WithChanges pulls={pulls} number={number}>
+          {(c) => (
+            <>
+              <Totals changes={c} />
+              <ul className="glance-files">
+                {c.files.slice(0, glanceFiles).map((file) => (
+                  <li key={file.path}>
+                    <code>
+                      <Name>{file.path}</Name>
+                    </code>{" "}
+                    <LineCounts file={file} />
+                  </li>
+                ))}
+              </ul>
+              {c.files.length > glanceFiles ? <p className="muted">And {c.files.length - glanceFiles} more.</p> : null}
+              <Owners owners={c.owners} />
+            </>
+          )}
+        </WithChanges>
+      </Card>
+      <Card title="Runs of the newest commit" go={{ label: "All its runs", to: runs }}>
+        <PullRuns
+          organization={organization}
+          repository={repo.id}
+          head={pull.head}
+          branch={pull.source_branch}
+          most={glancePipelines}
+        />
+      </Card>
+    </>
+  );
+}
+
 /** Branches is where the changes come from and go to. */
 function Branches({ held, repository }: { readonly held: VersionedPull; readonly repository: string }) {
   const { pull } = held;
@@ -196,6 +254,9 @@ function Loaded({
   const shared = { pulls, held, onChanged };
   const main = (
     <Stack>
+      {part === "overview" && pull.body.trim() === "" ? (
+        <AtAGlance {...props} pull={pull} files={to("files")} runs={to("runs")} />
+      ) : null}
       {part === "overview" ? <Description {...shared} mayWrite={mayWrite} /> : null}
       {part === "commits" ? (
         <WithChanges pulls={pulls} number={number}>
@@ -208,7 +269,7 @@ function Loaded({
         </WithChanges>
       ) : null}
       {part === "runs" ? (
-        <Card title="Runs" focal={true}>
+        <Card title="Runs">
           <PullRuns organization={organization} repository={repo.id} head={pull.head} branch={pull.source_branch} />
         </Card>
       ) : null}
@@ -223,7 +284,7 @@ function Loaded({
   );
   return (
     <Stack>
-      <div>
+      <Focal>
         <h2 className="pull-heading">
           <Name>{pull.title}</Name> <span className="pull-number">#{pull.number}</span>
         </h2>
@@ -231,7 +292,7 @@ function Loaded({
           <Pill tone={state.tone}>{state.words}</Pill> opened by {openedBy(pull, me)}{" "}
           <Time at={pull.created_at} relative={true} />
         </p>
-      </div>
+      </Focal>
       {done === "" ? null : (
         <FocusHere>
           <p role="status">{done}</p>

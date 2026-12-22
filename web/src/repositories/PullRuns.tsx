@@ -27,6 +27,7 @@ async function runsOf(
   repository: string,
   head: string,
   branch: string,
+  most: number,
   signal: AbortSignal,
 ): Promise<Runs> {
   const { data } = await memberCall(
@@ -36,7 +37,7 @@ async function runsOf(
   );
   const linked = data.items.filter((p) => p.repository_id === repository);
   const read = await Promise.all(
-    linked.slice(0, mostPipelines).map(async (p) => {
+    linked.slice(0, most).map(async (p) => {
       const flights = await memberCall(
         "pipelinesListFlights",
         { path: { organization, pipeline: p.name }, query: { limit: 20 } },
@@ -47,7 +48,7 @@ async function runsOf(
   );
   return {
     rows: read.flat(),
-    unread: linked.length > mostPipelines || data.next_cursor !== undefined,
+    unread: linked.length > most || data.next_cursor !== undefined,
     none: linked.length === 0,
   };
 }
@@ -70,17 +71,20 @@ export function PullRuns({
   repository,
   head,
   branch,
+  most = mostPipelines,
 }: {
   readonly organization: string;
   /** The repository's id, as a pipeline names it. */
   readonly repository: string;
   readonly head: string;
   readonly branch: string;
+  /** The most pipelines whose runs are read here. */
+  readonly most?: number;
 }) {
   const read = useRead(
     useCallback(
-      (signal: AbortSignal) => runsOf(organization, repository, head, branch, signal),
-      [organization, repository, head, branch],
+      (signal: AbortSignal) => runsOf(organization, repository, head, branch, most, signal),
+      [organization, repository, head, branch, most],
     ),
   );
   if (read.state === "loading") {
