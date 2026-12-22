@@ -97,6 +97,8 @@ type Plan struct {
 	Read int64
 	// Sorted is the most rows any one Sort node of the plan was given to sort; zero when nothing is sorted.
 	Sorted int64
+	// Joins is the number of joins in the plan, of any kind.
+	Joins int
 	// Buffers is the number of shared buffers the statement hit or read, as the plan's top node counts them (its children's
 	// included).
 	Buffers int64
@@ -311,6 +313,9 @@ func readPlan(t testing.TB, doc []byte) Plan {
 		}
 		if isScan(n.NodeType) {
 			p.Read += int64((n.ActualRows + n.RemovedByFlt + n.RemovedByRe) * max(n.Loops, 1))
+		}
+		if n.NodeType == "Nested Loop" || n.NodeType == "Hash Join" || n.NodeType == "Merge Join" {
+			p.Joins++
 		}
 		if n.NodeType == "Sort" {
 			for _, c := range n.Plans {

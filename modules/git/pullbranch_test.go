@@ -113,8 +113,8 @@ func TestTheRevisionsOfAPushAreWrittenWithNoJoinOfTheirLists(t *testing.T) {
 		"'"+org+"'::uuid", list("uuid", func(int) string { return uuid.NewString() }), "'"+w.repo.ID.String()+"'::uuid", list("uuid", same(pull.String())),
 		list("int", func(i int) string { return strconv.Itoa(i + 2) }), list("text", same(hex("1"))), list("text", same(hex("2"))), list("text", same("source")),
 		"'person'", "'"+uuid.NewString()+"'::uuid", "now()")
-	if p.Read != 0 {
-		t.Errorf("the statement scanned %d rows to write %d revisions from its lists, want no scan", p.Read, many)
+	if p.Joins != 0 {
+		t.Errorf("the statement that writes %d revisions joins its lists %d times, want no join", many, p.Joins)
 	}
 }
 
