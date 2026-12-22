@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
@@ -91,6 +92,7 @@ func (w *flightWorld) linkedAt(t *testing.T, name string, repository uuid.UUID, 
 	in := pipe(name)
 	in.PoolID, in.RepositoryID, in.DefinitionPath = w.pool, repository, definition
 	in.RepositoryURL = "https://git.example.com/flights-a/" + w.repos.names[repository] + ".git"
+	in.Credential = keys.SecretRef{} // the link alone is what is asked about
 	return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
 		_, err := w.records.Create(ctx, u, in)
 		return err
