@@ -184,3 +184,83 @@ func TestWhatTheScheduleWritesTheGroupReadsAndADamagedBundleIsWrittenAgain(t *te
 		t.Errorf("the file is %s of %d (%v); the entry says %s of %d", sum, size, err, e.Sha256, e.Bytes)
 	}
 }
+
+// A branch named like a full ref name answers to the same lookup as the branch of that name, and a tag to the same short name as a
+// branch: none of them may leave another out of a bundle.
+func TestRefsThatShareANameAreAllInTheBundle(t *testing.T) {
+	src := newStorage(t)
+	org, repo := newID(t), newID(t)
+	if err := src.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	main := push(t, src, org, repo, "main", "a.txt")
+	odd := push(t, src, org, repo, "refs/heads/main", "b.txt")
+	branch := push(t, src, org, repo, "rel", "c.txt")
+	p := mustPath(t, src, org, repo)
+	gitClient(t).must(p, "--git-dir="+p, "update-ref", "refs/tags/rel", odd)
+	dir, _ := openBundleDir(t)
+	e, err := src.Bundle(t.Context(), org, repo, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []BundleRef{{"refs/heads/main", main}, {"refs/heads/refs/heads/main", odd}, {"refs/heads/rel", branch}, {"refs/tags/rel", odd}}
+	if !slices.Equal(e.Refs, want) {
+		t.Fatalf("the bundle holds %v, want %v", e.Refs, want)
+	}
+	dst := newStorage(t)
+	if err = dst.RestoreBundle(t.Context(), e, filepath.Join(dir.Name(), e.File)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := dst.Snapshot(t.Context(), org, repo)
+	if err != nil || !got.Same(e) {
+		t.Errorf("restored %+v (%v), want %+v", got, err, e)
+	}
+}
+
+// onlyRunner makes "git bundle create" take one ref in place of all of them, as a Git that skips refs without failing would.
+type onlyRunner struct {
+	inner  Runner
+	ref    string
+	before func()
+}
+
+func (r onlyRunner) Run(ctx context.Context, p Process) error {
+	if i := slices.Index(p.Args, "--all"); i >= 0 && slices.Contains(p.Args, "create") {
+		p.Args = slices.Clone(p.Args)
+		p.Args[i] = r.ref
+		if r.before != nil {
+			r.before()
+		}
+	}
+	return r.inner.Run(ctx, p)
+}
+
+// Whatever Git leaves out of a bundle, a ref the repository still has fails it; one deleted meanwhile does not.
+func TestABundleThatLacksARefTheRepositoryHoldsIsRefused(t *testing.T) {
+	s := newStorage(t)
+	org, repo := newID(t), newID(t)
+	if err := s.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	push(t, s, org, repo, "main", "a.txt")
+	push(t, s, org, repo, "other", "b.txt")
+	inner := s.git.runner
+	t.Cleanup(func() { s.git.runner = inner })
+	dir, path := openBundleDir(t)
+	s.git.runner = onlyRunner{inner: inner, ref: "refs/heads/main"}
+	var lacks *refLeftOutError
+	if _, err := s.Bundle(t.Context(), org, repo, dir); !errors.Is(err, ErrBundle) || !errors.As(err, &lacks) || lacks.Ref != "refs/heads/other" {
+		t.Fatalf("a bundle without a ref the repository holds: %v", err)
+	}
+	if files, err := os.ReadDir(filepath.Join(path, BundlesDir)); err != nil || len(files) != 0 {
+		t.Errorf("the refused bundle was kept: %d files (%v)", len(files), err)
+	}
+	p := mustPath(t, s, org, repo)
+	s.git.runner = onlyRunner{inner: inner, ref: "refs/heads/main", before: func() {
+		gitClient(t).must(p, "--git-dir="+p, "update-ref", "-d", "refs/heads/other")
+	}}
+	e, err := s.Bundle(t.Context(), org, repo, dir)
+	if err != nil || len(e.Refs) != 1 {
+		t.Fatalf("a ref deleted while the bundle was made: %+v, %v", e.Refs, err)
+	}
+}

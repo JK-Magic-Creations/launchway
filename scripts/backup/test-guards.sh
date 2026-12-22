@@ -76,3 +76,20 @@ says "both targets are dropped after a failure past the commit" "fails after \`p
 says "a restore pod the network rules allow" 'app.kubernetes.io/component: backup'
 alone=$(grep -F "keep = (\$2 == \"backup.sql\")" "$guide" | sed 's/ |$//')
 check "the guide's command takes backup.sql alone from the printout, and it runs on an installation already set up" sh_in "/opt/backup/server database-script $logins -backup-login lw_backup | $alone > /work/backup-only.sql && grep -q 'BYPASSRLS' /work/backup-only.sql && ! grep -q 'event_trigger\\|EVENT TRIGGER' /work/backup-only.sql && psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 --dbname app --file /work/backup-only.sql"
+
+# Incomplete sets do not pile up, and pruning them never takes the newest complete set.
+check "a complete set precedes a run of incomplete ones" backup
+whole=$(newest)
+row org9/log/never-stored 12
+for n in 1 2 3 4 5; do
+	check "incomplete backup $n of five is made" code 4 backup BACKUP_KEEP_DAILY=0
+done
+check "of the incomplete sets only the newest three are left" sh_in "test \$(grep -l '\"complete\": false' /backup/daily/*/manifest.json | wc -l) = 3"
+check "the newest complete set is still there" sh_in "test -f $whole/db.dump.enc && test -f $whole/manifest.json"
+sql "delete from kernel.blob_objects where store_key = 'org9/log/never-stored'" app > /dev/null
+
+# Short of space for what is new, the night's dump is kept in an incomplete set. (The file size limit is a guard of this test: a
+# program that copied the sparse object anyway would be stopped there and not fill the volume.)
+sh_in 'truncate -s 1000000000000 /blobs/objects/org1/log/huge'
+check "a volume too short for a new blob still keeps the dump, in a set that says so" sh_in "ulimit -f 200000; got=0; $as_job sh /opt/backup/backup.sh || got=\$?; set=\$(ls -1d /backup/daily/[0-9]*Z | sort | tail -n 1); test \$got = 4 && test -s \$set/db.dump.enc && grep -q '\"complete\": false' \$set/manifest.json && grep -q 'the new blobs needs' /backup/status && test ! -e /backup/blobs/objects/org1/log/huge"
+sh_in 'rm /blobs/objects/org1/log/huge'

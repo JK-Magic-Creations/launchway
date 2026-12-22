@@ -17,6 +17,7 @@
 #   BACKUP_SERVER_BIN     the server program (default /opt/backup/server): it authenticates the checksums of a set
 #   BACKUP_KEEP_DAILY     how many daily sets to keep (default 7)
 #   BACKUP_KEEP_WEEKLY    how many weekly sets to keep (default 5)
+#   BACKUP_KEEP_INCOMPLETE  how many incomplete daily sets to keep, the newest ones (default 3; at least the one just made)
 #   BACKUP_MIN_FREE_MB    the least free space the volume must have before a backup starts (default 1024)
 #   BACKUP_WEEKLY_DAY     the day of the week (1 Monday to 7 Sunday, UTC) that also makes a weekly copy (default 7)
 #   BACKUP_MAX_AGE_HOURS  how old the newest set may be before the drill calls it stale (default 30)
@@ -73,6 +74,7 @@ check_passphrase() {
 
 keep_daily=${BACKUP_KEEP_DAILY:-7}
 keep_weekly=${BACKUP_KEEP_WEEKLY:-5}
+keep_incomplete=${BACKUP_KEEP_INCOMPLETE:-3}
 min_free_mb=${BACKUP_MIN_FREE_MB:-1024}
 max_age_hours=${BACKUP_MAX_AGE_HOURS:-30}
 weekly_day=${BACKUP_WEEKLY_DAY:-7}
@@ -80,7 +82,7 @@ git_bundle_dir=${BACKUP_GIT_BUNDLE_DIR:-}
 git_max_age_hours=${BACKUP_GIT_BUNDLE_MAX_AGE_HOURS:-24}
 git_margin_minutes=${BACKUP_GIT_BUNDLE_MARGIN_MINUTES:-120}
 export git_bundle_dir git_max_age_hours git_margin_minutes
-export SET_FORMAT BLOB_STORE TAB keep_daily keep_weekly min_free_mb max_age_hours weekly_day
+export SET_FORMAT BLOB_STORE TAB keep_daily keep_weekly keep_incomplete min_free_mb max_age_hours weekly_day
 
 # encrypt reads the plain bytes on standard input and writes the encrypted bytes to the file named.
 encrypt() {

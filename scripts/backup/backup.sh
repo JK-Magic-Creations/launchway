@@ -18,8 +18,10 @@
 #   8. on the weekly day (BACKUP_WEEKLY_DAY, 1 Monday to 7 Sunday; default 7, UTC) copies the set to weekly/;
 #   9. removes sets beyond the keep counts, and blobs and bundles no kept set names, never the newest set, and never when this backup failed.
 #
-# A set that lacks something the database lists is kept, because what it has is worth keeping, but it says "complete": false, the
-# program exits 4 and nothing older is removed.
+# A set that lacks something the database lists is kept, because what it has is worth keeping, but it says "complete": false and the
+# program exits 4. It takes no keep place and removes no newest complete set; of incomplete sets the newest few are kept.
+#
+# A volume too short for the new blobs or bundles makes an incomplete set of what there is room for, the dump among it.
 #
 # Exit codes: 0 done; 1 failed (nothing older was touched); 2 not set up right; 3 too little free space; 4 the set is incomplete.
 # shellcheck source-path=SCRIPTDIR source=lib.sh
@@ -203,14 +205,24 @@ previous_index() {
 	fi
 }
 
+# lack records one thing this set lacks: the set is kept and says it is incomplete.
+lack() { printf '%s\n' "$1" >> "$missing"; }
+
+# room_for BYTES WHAT says whether the volume takes BYTES more and keeps the least free space; when it does not, the set lacks WHAT.
+room_for() {
+	have_mb=$(free_mb "$BACKUP_DIR")
+	needs_mb=$(($1 / 1048576 + 1))
+	[ "$have_mb" -ge "$((min_free_mb + needs_mb))" ] && return 0
+	lack "the volume has $have_mb MiB free and $2 needs $needs_mb above the $min_free_mb that stay free: not copied"
+	return 1
+}
+
 # 5. The blob store.
 blob_mode=external
 blob_files=0
 blob_bytes=0
 if [ -n "${BACKUP_BLOB_DIR:-}" ]; then
 	blob_mode=directory
-	have_mb=$(free_mb "$BACKUP_DIR")
-	[ "$have_mb" -ge "$min_free_mb" ] || fail "the volume has $have_mb MiB free before the blob copy and a backup needs $min_free_mb" 3
 	src="$BACKUP_BLOB_DIR/objects"
 	dst="$BACKUP_DIR/blobs/objects"
 	mkdir -p "$dst"
@@ -229,6 +241,11 @@ if [ -n "${BACKUP_BLOB_DIR:-}" ]; then
 	comm -23 "$work/src.index" "$work/mirror.index" | cut -f1 | comm -12 - "$work/mirror.paths" > "$work/differ"
 	[ ! -s "$work/differ" ] || fail "the copy of an object differs in size from the store's: $(head -n 1 "$work/differ")"
 	comm -23 "$work/src.paths" "$work/mirror.paths" > "$work/new"
+	# Short of space, nothing new is copied: the dump just proven is kept, in a set that says what it lacks.
+	if [ -s "$work/new" ]; then
+		new_bytes=$(comm -23 "$work/src.index" "$work/mirror.index" | awk -F '\t' '{ s += $2 } END { printf "%.0f", s }')
+		room_for "$new_bytes" "the new blobs" || : > "$work/new"
+	fi
 	copied=0
 	while IFS= read -r rel; do
 		mkdir -p "$dst/$(dirname "$rel")"
@@ -261,7 +278,6 @@ fi
 
 # 6. The Git repositories. What is wrong with them makes the set incomplete and does not stop it: the database and the blobs of
 # tonight are still worth keeping while the Git server is being mended.
-lack() { printf '%s\n' "$1" >> "$missing"; }
 git_mode=off
 git_repos=0
 git_carried=0
@@ -302,14 +318,18 @@ else
 			[ "$left_out" = 0 ] || lack "the Git bundle manifest leaves out $left_out of the repositories the database lists"
 			git_too_new=$(($(comm -23 "$work/git.listed" "$work/git.held" | wc -l) - left_out))
 		fi
-		have_mb=$(free_mb "$BACKUP_DIR")
-		[ "$have_mb" -ge "$min_free_mb" ] || fail "the volume has $have_mb MiB free before the Git copy and a backup needs $min_free_mb" 3
 		git_manifest_files "$gm" > "$work/git.files" || fail "the Git bundle manifest names a bundle by something other than its checksum"
+		new_bytes=$(while read -r sha bytes; do
+			[ -f "$BACKUP_DIR/git/bundles/$sha.enc" ] || echo "$bytes"
+		done < "$work/git.files" | awk '{ s += $1 } END { printf "%.0f", s }')
+		room=1
+		[ "$new_bytes" = 0 ] || room_for "$new_bytes" "the new Git bundles" || room=
 		: > "$work/git.held"
 		unread=0
 		while read -r sha bytes; do
 			dst="$BACKUP_DIR/git/bundles/$sha.enc"
 			if [ ! -f "$dst" ]; then
+				[ -n "$room" ] || continue
 				src="$git_bundle_dir/bundles/$sha.bundle"
 				if [ ! -f "$src" ] || [ "$(file_bytes "$src")" != "$bytes" ] || [ "$(sha256_of "$src")" != "$sha" ]; then
 					unread=$((unread + 1))
@@ -371,24 +391,11 @@ sync
 mv "$work" "$BACKUP_DIR/daily/$stamp"
 final="$BACKUP_DIR/daily/$stamp"
 
-if [ "$complete" != true ]; then
-	finished=1
-	record incomplete "$reason"
-	die "the set $stamp is incomplete and nothing older was removed: $reason" 4
-fi
-
-# 8. The weekly copy.
-if [ "$(date -u +%u)" = "$weekly_day" ]; then
-	cp -a "$final" "$BACKUP_DIR/weekly/$stamp.partial"
-	mv "$BACKUP_DIR/weekly/$stamp.partial" "$BACKUP_DIR/weekly/$stamp"
-	say "weekly copy made"
-fi
-
 # 9. Pruning: only after this set is in place, and never the newest. What is removed is what no kept set names, so a listing that
 # fails, or a set that cannot be read, stops all of it: a set that is not seen would lose what it names.
 no_prune() {
 	finished=1
-	record ok "the set is made and nothing older was removed: $1"
+	record "$outcome" "the set is made and nothing older was removed: $1"
 	die "the set $stamp is made, and pruning stopped: $1" 1
 }
 # all_sets KIND FILE writes the set directories of a kind, newest first, and stops the pruning unless every one can be read.
@@ -404,6 +411,7 @@ all_sets() {
 # and is left for the operator; an incomplete one takes none and goes once it is older than every set that is kept.
 prune() { # KIND KEEP
 	places=0
+	lacking=0
 	while read -r d; do
 		name=$(basename "$d")
 		[ "$(printf '%s' "$name" | tr -d TZ)" -le "$(printf '%s' "$stamp" | tr -d TZ)" ] || continue
@@ -412,6 +420,12 @@ prune() { # KIND KEEP
 			say "removed the set $name from $1"
 		elif [ "$(json_get "$d/manifest.json" complete)" = true ]; then
 			places=$((places + 1))
+		else
+			lacking=$((lacking + 1))
+			if [ "$lacking" -gt "$keep_incomplete" ] && [ "$name" != "$stamp" ]; then
+				rm -rf "${d:?}"
+				say "removed the incomplete set $name from $1"
+			fi
 		fi
 	done < "$BACKUP_DIR/.sets.$1"
 }
@@ -434,15 +448,38 @@ prune_copy() {
 	done < "$BACKUP_DIR/.old"
 	rm -f "${kept:?}" "${BACKUP_DIR:?}/.held" "${BACKUP_DIR:?}/.old"
 }
-# Every set of both kinds is read before anything is removed.
-all_sets daily "$BACKUP_DIR/.sets.daily"
-all_sets weekly "$BACKUP_DIR/.sets.weekly"
-prune daily "$keep_daily"
-prune weekly "$keep_weekly"
-[ -z "${BACKUP_BLOB_DIR:-}" ] || prune_copy "$BACKUP_DIR/blobs/objects" blob.index
-# The Git copy's index names its files under git/, and only they are there.
-prune_copy "$BACKUP_DIR/git" git.index
-rm -f "${BACKUP_DIR:?}/.sets.daily" "${BACKUP_DIR:?}/.sets.weekly"
+# prune_all DAILY WEEKLY keeps that many complete sets of each kind, and removes what no set then names from the copies.
+prune_all() {
+	# Every set of both kinds is read before anything is removed.
+	all_sets daily "$BACKUP_DIR/.sets.daily"
+	all_sets weekly "$BACKUP_DIR/.sets.weekly"
+	prune daily "$1"
+	prune weekly "$2"
+	[ -z "${BACKUP_BLOB_DIR:-}" ] || prune_copy "$BACKUP_DIR/blobs/objects" blob.index
+	# The Git copy's index names its files under git/, and only they are there.
+	prune_copy "$BACKUP_DIR/git" git.index
+	rm -f "${BACKUP_DIR:?}/.sets.daily" "${BACKUP_DIR:?}/.sets.weekly"
+}
+
+# An incomplete set is pruned after too, or one repository that cannot be bundled would fill the volume with sets until no backup
+# could be made. Only incomplete sets go then, and what only they named: the keep counts given are more than any volume holds.
+if [ "$complete" != true ]; then
+	outcome=incomplete
+	prune_all 1000000000 1000000000
+	finished=1
+	record incomplete "$reason"
+	die "the set $stamp is incomplete: $reason" 4
+fi
+outcome=ok
+
+# 8. The weekly copy.
+if [ "$(date -u +%u)" = "$weekly_day" ]; then
+	cp -a "$final" "$BACKUP_DIR/weekly/$stamp.partial"
+	mv "$BACKUP_DIR/weekly/$stamp.partial" "$BACKUP_DIR/weekly/$stamp"
+	say "weekly copy made"
+fi
+
+prune_all "$keep_daily" "$keep_weekly"
 
 finished=1
 record ok "a set of $entries dump objects and $blob_files blobs"
