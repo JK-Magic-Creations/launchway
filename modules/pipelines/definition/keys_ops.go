@@ -83,7 +83,7 @@ func retryObject() object {
 		{name: "wait", doc: "The pause before the first retry, 1s to 1h.", shape: durationShape(), example: "20s"},
 		{name: "backoff", doc: "What the pause is multiplied by for each retry after the first, 1 to 10. Goes with wait.",
 			shape: func(Limits) map[string]any { return wholeShape(1, 10) }, example: "2"},
-		{name: "on", doc: "The causes that are retried: exit, timeout, infrastructure. Default: every cause.",
+		{name: "on", doc: "The causes that are retried: exit, timeout, infrastructure. Default: every cause, but not a step whose Station was lost or whose end was not seen: name the cause for that.",
 			shape: func(Limits) map[string]any {
 				return textList(map[string]any{"enum": []any{"exit", "timeout", "infrastructure"}}, 3)
 			}, example: "[timeout]"},

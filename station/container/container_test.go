@@ -59,8 +59,10 @@ type fakeEngine struct {
 	// exit, stdout, stderr, hang and later are what the next container to be created does.
 	exit           int
 	stdout, stderr string
-	hang, later    bool
-	killExit       int
+	// refuse is an action on a container that the engine answers with an error.
+	refuse      string
+	hang, later bool
+	killExit    int
 	// termExit, when set, is the status a container ends with on a TERM; without it a TERM is ignored. terms counts the TERMs asked for, and
 	// termStatus is what the command that sends one ends with.
 	termExit   *int
@@ -81,12 +83,12 @@ type frameOut struct {
 }
 
 type fakeContainer struct {
-	id      string
-	labels  map[string]string
-	exit    int
-	hang    bool
-	later   bool
-	out     []frameOut
+	id     string
+	labels map[string]string
+	exit   int
+	hang   bool
+	later  bool
+	out    []frameOut
 	// follows, when more than zero, is how many lines a followed read gives before it ends, whatever the container has written: what a
 	// runtime does that ends its stream early.
 	follows int
@@ -152,6 +154,10 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.request(w, strings.TrimPrefix(p, "/exec/term-"))
 	case strings.HasPrefix(p, "/containers/"):
 		id, action, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
+		if action != "" && action == f.refuse {
+			http.Error(w, "refused", http.StatusInternalServerError)
+			return
+		}
 		f.container(w, r, id, action)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
@@ -233,15 +239,15 @@ func (f *fakeEngine) list(w http.ResponseWriter, r *http.Request) {
 	if err := json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters); err != nil {
 		f.t.Error(err)
 	}
-	out := []map[string]string{}
+	out := []map[string]any{}
 	for _, c := range f.containers {
 		if c.deleted {
 			continue
 		}
 		for _, want := range filters["label"] {
-			k, v, _ := strings.Cut(want, "=")
-			if c.labels[k] == v {
-				out = append(out, map[string]string{"Id": c.id})
+			k, v, hasValue := strings.Cut(want, "=")
+			if got, is := c.labels[k]; is && (got == v || !hasValue) {
+				out = append(out, map[string]any{"Id": c.id, "Labels": c.labels})
 			}
 		}
 	}
@@ -885,15 +891,18 @@ func TestRunRemovesItsContainerWithItsVolumes(t *testing.T) {
 	})
 }
 
-// TestCleanupRemovesWhatRunCouldNot checks that a container Run could not remove is an error of the run, and that Cleanup removes it
-// once the runtime accepts removals again.
+// TestCleanupRemovesWhatRunCouldNot checks that a container Run could not remove leaves the outcome of its commands as it was, and that
+// Cleanup removes it once the runtime accepts removals again.
 func TestCleanupRemovesWhatRunCouldNot(t *testing.T) {
 	f := newFakeEngine(t)
 	f.locked(func() { f.refuseRemoval = true })
 	e := executor(t, f)
 	s := step(t, 0)
-	if _, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err == nil {
-		t.Fatal("a run whose container could not be removed gave no error")
+	if out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err != nil || out != (agent.Outcome{}) {
+		t.Fatalf("commands that ended with 0, whose container could not be removed: %+v, %v", out, err)
+	}
+	if err := e.Cleanup(t.Context(), s); err == nil {
+		t.Fatal("a clean-up that removed nothing gave no error")
 	}
 	f.locked(func() { f.refuseRemoval = false })
 	if err := e.Cleanup(t.Context(), s); err != nil {
@@ -904,6 +913,46 @@ func TestCleanupRemovesWhatRunCouldNot(t *testing.T) {
 			t.Fatal("cleanup left the container")
 		}
 	})
+}
+
+// TestAFailureAfterTheCommandsBeganSaysSo: a runtime that stops answering while the step runs leaves its end unknown, which is not the same as
+// a step that could not run; one that refuses to start the container is.
+func TestAFailureAfterTheCommandsBeganSaysSo(t *testing.T) {
+	for action, begun := range map[string]bool{"start": false, "wait": true} {
+		f := newFakeEngine(t)
+		f.locked(func() { f.refuse = action })
+		_, err := executor(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 0))
+		if err == nil || errors.Is(err, agent.ErrBegun) != begun {
+			t.Errorf("a refused %s: %v, want it to say that the step had begun: %v", action, err, begun)
+		}
+	}
+}
+
+// TestTheContainersAnEarlierRunLeftAreEnded: only those of this Station's work directory, and all of them.
+func TestTheContainersAnEarlierRunLeftAreEnded(t *testing.T) {
+	f := newFakeEngine(t)
+	const label = "launchway.station.workspace"
+	f.locked(func() {
+		for id, workspace := range map[string]string{"a": "/work/one", "b": "/work/two", "other": "/elsewhere/one", "deeper": "/work/one/in", "none": ""} {
+			f.containers[id] = &fakeContainer{id: id, labels: map[string]string{label: workspace}, done: make(chan struct{})}
+		}
+		delete(f.containers["none"].labels, label)
+	})
+	if err := executor(t, f).EndLeft(t.Context(), "/work/"); err != nil {
+		t.Fatal(err)
+	}
+	f.locked(func() {
+		for id, want := range map[string]bool{"a": true, "b": true, "other": false, "deeper": false, "none": false} {
+			if f.containers[id].deleted != want {
+				t.Errorf("container %s was removed: %v, want %v", id, !want, want)
+			}
+		}
+		f.refuseRemoval = true
+		f.containers["a"].deleted = false
+	})
+	if err := executor(t, f).EndLeft(t.Context(), "/work"); err == nil {
+		t.Error("a container that could not be removed was not told")
+	}
 }
 
 // TestPullReturnsTheDigest checks that a tag is resolved to the digest the runtime holds for it, and that an image given with a digest

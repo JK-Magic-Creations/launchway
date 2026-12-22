@@ -13,10 +13,10 @@ RETURNING (next_number - 1)::bigint AS number;
 
 -- name: CountOpenFlights :one
 -- How many Flights of a pipeline are not final, counted up to most and no further. A Flight a push started that still waits for its
--- definition to be read is not counted: it has not been wanted yet.
+-- definition to be read is not counted: it has not been wanted yet. Nor is one that was canceled and is stopping: it starts nothing more.
 SELECT count(*)::bigint AS open FROM (
     SELECT 1 FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND status IN ('queued', 'running')
-        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) LIMIT @most::int
+        AND NOT (trigger_event IS NOT NULL AND definition_id IS NULL) AND NOT is_cancel_requested LIMIT @most::int
 ) AS held;
 
 -- name: CountWaitingPushes :one
@@ -44,6 +44,32 @@ WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger
 ORDER BY trigger_push_order
 LIMIT @most::int
 FOR UPDATE;
+
+-- name: HasOpenOlderPush :one
+-- Whether a step of a Flight of a push to a branch before the push of the number order may still run: the Flight has not ended, one that is
+-- stopping included, or it ended without the word of a Station that may run a step of it for a while yet.
+SELECT (EXISTS (
+    SELECT 1 FROM pipelines.flights f
+    WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
+        AND f.status IN ('queued', 'running')
+) OR EXISTS (
+    SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
+    WHERE a.org_id = @org_id AND a.may_run_until_at > @now::timestamptz
+        AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
+))::boolean AS open;
+
+-- name: FlightsWaitingForOlder :many
+-- The queued Flights of a pipeline that were planned to wait for older ones and that nobody canceled, at most most of them.
+SELECT * FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND status = 'queued' AND wait_reason = @wait_reason::text AND NOT is_cancel_requested
+ORDER BY number
+LIMIT @most::int;
+
+-- name: SetFlightWait :one
+-- Why a queued Flight that was planned waits. No row when it no longer waits for the reason given before.
+UPDATE pipelines.flights SET wait_reason = @wait_reason::text, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was::text
+RETURNING *;
 
 -- name: NewerPushes :many
 -- The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
@@ -88,15 +114,16 @@ SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND rerun_of = @
 -- name: TakeOverStep :one
 -- An attempt of a Flight that shows how the step ended in an earlier one, with its log and the count of its artifacts: it does not run. A
 -- step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
--- over as done, has succeeded here, and its cause keeps that it was stopped.
+-- over as done, has succeeded here, and its cause keeps that it was stopped. A failure that was allowed stays one.
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
-    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number)
+    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at, after_failure)
 SELECT a.org_id, @id, @flight_id, a.step, 1,
-    CASE WHEN a.exit_code = 0 AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
+    CASE WHEN a.exit_code = 0 AND a.failure_allowed_at IS NULL AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
     a.needs, a.image_reference, a.exit_code,
     CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
     a.skip_kind, a.log_object_id, a.log_bytes,
-    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number)
+    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
+    a.failure_allowed_at, a.after_failure
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = @org_id AND a.id = @source_id
 RETURNING *;
@@ -135,6 +162,14 @@ RETURNING id;
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, created_at)
 SELECT f.org_id, @id, f.id, @step, @attempt, @status, @needs::jsonb, now()
 FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @flight_id
+RETURNING *;
+
+-- name: InsertNextAttempt :one
+-- The attempt after one that failed, waiting until the time given when there is one: it needs what the failed one needed and runs in the image
+-- that one ran in, or was to run in. No row when the attempt has not failed.
+INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_pin, due_at, created_at)
+SELECT a.org_id, @id, a.flight_id, a.step, a.attempt + 1, 'pending', a.needs, COALESCE(a.image_reference, a.image_pin), sqlc.narg('due_at'), now()
+FROM pipelines.step_attempts a WHERE a.org_id = @org_id AND a.id = @failed AND a.status = 'failed'
 RETURNING *;
 
 -- name: GetFlight :one
@@ -232,6 +267,7 @@ RETURNING *;
 UPDATE pipelines.flights
 SET status = @status, wait_reason = NULL, cause = sqlc.narg('cause'), problems = COALESCE(sqlc.narg('problems')::jsonb, problems),
     revision = COALESCE(sqlc.narg('revision'), revision), ref_kind = COALESCE(sqlc.narg('ref_kind'), ref_kind),
+    allowed_failures = (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id AND a.flight_id = @id AND a.failure_allowed_at IS NOT NULL),
     finished_at = now(), version = version + 1
 WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running')
 RETURNING *;
@@ -244,6 +280,26 @@ WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running');
 -- name: GetStepAttempt :one
 -- One attempt of a step, by its id.
 SELECT * FROM pipelines.step_attempts WHERE org_id = @org_id AND id = @id;
+
+-- name: StepMayRunUntil :one
+-- Until when a Station that could not be asked may still run the step in any Flight of the family of the one given: the first, which repeats
+-- none, its repeats and theirs. The latest such time after now, no row when there is none.
+WITH RECURSIVE up AS (
+    SELECT f.id, f.rerun_of FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @flight_id
+    UNION
+    SELECT p.id, p.rerun_of FROM up JOIN pipelines.flights p ON p.org_id = @org_id AND p.id = up.rerun_of
+), family AS (
+    SELECT up.id FROM up
+    UNION
+    SELECT c.id FROM family JOIN pipelines.flights c ON c.org_id = @org_id AND c.rerun_of = family.id
+)
+SELECT a.may_run_until_at FROM family JOIN pipelines.step_attempts a ON a.org_id = @org_id AND a.flight_id = family.id
+WHERE a.step = @step AND a.may_run_until_at > @now::timestamptz
+ORDER BY a.may_run_until_at DESC LIMIT 1;
+
+-- name: DelayStepAttempt :execrows
+-- A pending attempt that is not queued before the time given.
+UPDATE pipelines.step_attempts SET due_at = @due_at::timestamptz WHERE org_id = @org_id AND id = @id AND status = 'pending';
 
 -- name: LatestAttempts :many
 -- The latest attempt of each step of a Flight, by step name: what the graph's
@@ -266,8 +322,10 @@ WHERE org_id = @org_id AND id = @id AND status = 'pending'
 RETURNING *;
 
 -- name: FailStepAttempt :one
--- An attempt that has not ended, ended failed with the code that says why. No row when it had ended.
-UPDATE pipelines.step_attempts SET status = 'failed', cause = @cause, finished_at = now()
+-- An attempt that has not ended, ended failed with the code that says why and whether the Flight goes on without it. No row when it had
+-- ended.
+UPDATE pipelines.step_attempts SET status = 'failed', cause = @cause, failure_allowed_at = CASE WHEN sqlc.arg(is_failure_allowed)::boolean THEN now() END,
+    after_failure = sqlc.narg('after_failure'), may_run_until_at = sqlc.narg('may_run_until'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running')
 RETURNING *;
 
@@ -284,7 +342,7 @@ RETURNING *;
 -- name: CancelStepAttempt :execrows
 -- An attempt that has not ended, ended canceled, with a cause when the cancel had to end it without its Station. No row changes when it had
 -- ended.
-UPDATE pipelines.step_attempts SET status = 'canceled', cause = sqlc.narg('cause'), finished_at = now()
+UPDATE pipelines.step_attempts SET status = 'canceled', cause = sqlc.narg('cause'), may_run_until_at = sqlc.narg('may_run_until'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running');
 
 -- name: GetDefinition :one
@@ -309,7 +367,7 @@ RETURNING *;
 -- row when it had ended (a cancel reached it first), or when success is reported for an attempt that never started.
 UPDATE pipelines.step_attempts
 SET status = @status, exit_code = sqlc.narg('exit_code')::int, image_reference = sqlc.narg('image_reference'), cause = sqlc.narg('cause'),
-    finished_at = now()
+    failure_allowed_at = CASE WHEN sqlc.arg(is_failure_allowed)::boolean THEN now() END, after_failure = sqlc.narg('after_failure'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND (status = 'running' OR (@status::text <> 'succeeded' AND status IN ('queued', 'claimed')))
 RETURNING *;
 

@@ -2,7 +2,6 @@ package definition
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -168,27 +167,27 @@ func TestADefinitionWithoutTheNewKeysStaysSchemaOne(t *testing.T) {
 	}
 }
 
-// A file needs a newer version of the format when it uses any one of the keys that version added, and only then: station needs version 2,
-// which this server reads, and a setting that does not run yet the version no server reads.
+// A file needs a later version of the format when it uses any one of the keys that version added, and only then: version 2 for what runs
+// since, and one that no reader knows for what does not run yet.
 func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
-	for name, src := range map[string]string{
-		"workspace":      withTop("workspace: { exclude: [a] }\n", ""),
-		"services":       withTop("services: { db: { image: "+okImage+" } }\n", ""),
-		"station":        withTop("station: { pool: p }\n", ""),
-		"resources":      withTop("", "    resources: { cpu: 1 }\n"),
-		"retry":          withTop("", "    retry: 1\n"),
-		"on_failure":     withTop("", "    on_failure: continue\n"),
-		"step station":   withTop("", "    station: { pool: p }\n"),
-		"defaults retry": withTop("defaults: { retry: 1 }\n", ""),
+	for name, c := range map[string]struct {
+		src  string
+		want int
+	}{
+		"workspace":      {withTop("workspace: { exclude: [a] }\n", ""), heldSchema},
+		"services":       {withTop("services: { db: { image: "+okImage+" } }\n", ""), heldSchema},
+		"station":        {withTop("station: { pool: p }\n", ""), 2},
+		"resources":      {withTop("", "    resources: { cpu: 1 }\n"), heldSchema},
+		"step station":   {withTop("", "    station: { pool: p }\n"), 2},
+		"retry":          {withTop("", "    retry: 1\n"), 2},
+		"on_failure":     {withTop("", "    on_failure: continue\n"), 2},
+		"defaults retry": {withTop("defaults: { retry: 1 }\n", ""), 2},
+		"both kinds":     {withTop("", "    retry: 1\n    resources: { cpu: 1 }\n"), heldSchema},
 	} {
 		t.Run(name, func(t *testing.T) {
-			want := heldSchema
-			if strings.HasSuffix(name, "station") {
-				want = stationSchema
-			}
-			r := openText(src)
-			if r.Definition == nil || r.Definition.Schema != want {
-				t.Fatalf("got %+v %v", r.Definition, r.Problems)
+			r := openText(c.src)
+			if r.Definition == nil || r.Definition.Schema != c.want {
+				t.Fatalf("got %+v %v, want version %d", r.Definition, r.Problems, c.want)
 			}
 		})
 	}

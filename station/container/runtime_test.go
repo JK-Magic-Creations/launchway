@@ -11,6 +11,35 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/container"
+)
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -327,25 +356,120 @@ type oneItem struct {
 	given bool
 }
 
-func (o *oneItem) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
-	if !o.given {
-		o.given = true
+func (o *cutOff) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
+	if o.given.CompareAndSwap(false, true) {
 		return []client.Item{o.item}, nil
 	}
 	<-ctx.Done()
 	return nil, ctx.Err()
 }
 
-func (o *oneItem) Renew(context.Context, uuid.UUID, int64) (client.Lease, error) {
-	return client.Lease{}, nil
+func (o *cutOff) Renew(ctx context.Context, _ uuid.UUID, _ int64) (client.Lease, error) {
+	if o.answer != nil {
+		return client.Lease{}, o.answer
+	}
+	<-ctx.Done() // nothing comes back
+	return client.Lease{}, ctx.Err()
 }
 
-func (o *oneItem) Finish(context.Context, uuid.UUID, int64, string, string) (bool, error) {
+func (o *cutOff) Finish(context.Context, uuid.UUID, int64, string, string) (bool, error) {
+	o.reported.Add(1)
 	return false, nil
 }
 
-func (o *oneItem) Release(context.Context, uuid.UUID, int64) error {
+func (*oneItem) Drop(context.Context, uuid.UUID, int64) error { return nil }
+
+func (o *cutOff) Release(context.Context, uuid.UUID, int64) error {
+	o.reported.Add(1)
 	return nil
+}
+
+// TestRealStepIsEndedWithItsLease: a step that ignores TERM is gone before the lease of a Station that is cut off ends, and at once when the
+// server says that the lease is lost or that it no longer knows the Station. Nothing is reported for it.
+func TestRealStepIsEndedWithItsLease(t *testing.T) {
+	const lease = 24
+	for name, c := range map[string]struct {
+		answer error
+		within time.Duration
+		ends   error
+	}{
+		"cut off":         {nil, lease * time.Second, nil},
+		"told it is lost": {&client.Error{Status: http.StatusConflict, Code: "conflict"}, 15 * time.Second, nil},
+		"revoked":         {&client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}, 20 * time.Second, client.ErrRefused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			workspaces := filepath.Join(dir, "work")
+			srv := &cutOff{answer: c.answer, item: client.Item{Item: uuid.New(), Kind: "test.step", Subject: uuid.New(), Fence: 1, Attempt: 1, LeaseSeconds: lease, RenewInSeconds: 8}}
+			e := realExecutor(t, 64<<20, 10*time.Minute)
+			if _, err := e.Pull(t.Context(), alpine); err != nil {
+				t.Fatal(err)
+			}
+			plan := func(agent.Work) (agent.Step, error) {
+				return agent.Step{Image: alpine, Commands: []string{"trap '' TERM", "touch /workspace/started", "sleep 300"}}, nil
+			}
+			a, err := agent.New(agent.Config{Server: srv, Clock: clock.Real(), Slots: 1, Grace: time.Second, Pacer: wait.Real()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.Register("test.step", agent.NewStepHandler(e, plan, workspaces, filepath.Join(dir, "logs")))
+			done := make(chan error, 1)
+			began := time.Now()
+			go func() { done <- a.Run(t.Context()) }()
+			ws := filepath.Join(workspaces, srv.item.Item.String())
+			awaitReal(t, "the step to start", began.Add(lease*time.Second), func() bool { _, err := os.Stat(filepath.Join(ws, "started")); return err == nil })
+			awaitReal(t, "the container to be gone", began.Add(c.within), func() bool { return containersOf(t, ws) == 0 })
+			t.Logf("gone %s after the claim", time.Since(began).Round(time.Second))
+			a.Stop()
+			if err := <-done; !errors.Is(err, c.ends) || srv.reported.Load() != 0 {
+				t.Errorf("the agent ended with %v, and reported %d times", err, srv.reported.Load())
+			}
+		})
+	}
+}
+
+// TestRealContainersOfAnEarlierRunAreEnded: a new executor ends the container that another one, as an earlier run of the program, left running.
+func TestRealContainersOfAnEarlierRunAreEnded(t *testing.T) {
+	workspaces := t.TempDir()
+	ws := filepath.Join(workspaces, "one")
+	if err := os.Mkdir(ws, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := realExecutor(t, 64<<20, 10*time.Minute)
+	digest, err := old.Pull(t.Context(), alpine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		_, _ = old.Run(t.Context(), io.Discard, io.Discard, agent.Step{Image: "docker.io/library/alpine@" + digest, Commands: []string{"touch /workspace/started", "sleep 300"}, Workspace: ws, Timeout: 5 * time.Minute})
+	}()
+	limit := time.Now().Add(time.Minute)
+	awaitReal(t, "the step to start", limit, func() bool { _, err := os.Stat(filepath.Join(ws, "started")); return err == nil })
+	if err := realExecutor(t, 64<<20, time.Minute).EndLeft(t.Context(), filepath.Join(workspaces, "another")); err != nil || containersOf(t, ws) != 1 {
+		t.Fatalf("another work directory: %v, %d containers", err, containersOf(t, ws))
+	}
+	if err := realExecutor(t, 64<<20, time.Minute).EndLeft(t.Context(), workspaces); err != nil {
+		t.Fatal(err)
+	}
+	if n := containersOf(t, ws); n != 0 {
+		t.Errorf("%d containers are left", n)
+	}
+	<-ended
+}
+
+// awaitReal waits until a thing is so, at the latest until the time given.
+func awaitReal(t *testing.T, what string, limit time.Time, is func() bool) {
+	t.Helper()
+	for !is() {
+		if time.Now().After(limit) {
+			t.Fatalf("waited too long for %s", what)
+		}
+		if err := wait.For(t.Context(), what, 100*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // TestRealStopEndsTheContainerOfARunningStep runs an agent with a step that is running, stops the agent, and checks that the container
@@ -394,6 +518,14 @@ func TestRealStopEndsTheContainerOfARunningStep(t *testing.T) {
 	if n := containersOf(t, filepath.Join(workspaces, item.Item.String())); n != 0 {
 		t.Fatalf("%d containers of the stopped step are left", n)
 	}
+}
+
+// cutOff is a server that hands out one item and then answers no renewal, as one the network does not reach, or says that the lease is lost.
+type cutOff struct {
+	item     client.Item
+	answer   error
+	given    atomic.Bool
+	reported atomic.Int32
 }
 
 // TestRealShortStepsLoseNoLastLine runs thirty steps that print just before they end, with the driver the executor asks for and with

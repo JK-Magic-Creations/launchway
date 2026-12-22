@@ -942,6 +942,8 @@ export interface Schemas {
   readonly Empty: Record<string, never>;
   /** One run of a pipeline at a ref. */
   readonly Flight: {
+    /** How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one. */
+    readonly allowed_failures: number;
     /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede. Absent when it was not canceled. */
     readonly cancel_cause?: string;
     /** Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given. */
@@ -995,10 +997,12 @@ export interface Schemas {
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
     /** A code that says why a queued Flight waits. Absent when it does not. */
-    readonly wait_reason?: "definition_pending" | "no_station";
+    readonly wait_reason?: "definition_pending" | "no_station" | "older_stopping";
   };
   /** Why a Flight is canceled. */
   readonly FlightCancel: {
+    /** True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer. */
+    readonly force?: boolean;
     /** Why, in one line of text for the people who read the Flight. None when not given. */
     readonly reason?: string;
   };
@@ -1076,6 +1080,10 @@ export interface Schemas {
     readonly cause?: string;
     /** The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen. */
     readonly exit_code?: number;
+    /** What a person should know beyond the codes, in words, such as that nobody knows how far a step got whose Station was lost and how to have it repeated. Absent when there is nothing to add. */
+    readonly explanation?: string;
+    /** True for a step that failed for good and without which the Flight goes on, because its definition says on_failure: continue. Absent otherwise. */
+    readonly failure_allowed?: boolean;
     /** When the attempt ended. */
     readonly finished_at?: string;
     /** True when the attempt kept a log. */
@@ -1088,14 +1096,20 @@ export interface Schemas {
     readonly log_bytes: number;
     /** True when the Station ended the log; false when it did not and the log is kept as far as it went. */
     readonly log_complete: boolean;
+    /** Until when a Station that does not answer may run the attempt. It ends the step then by its own clock. Also on an attempt that was ended here without its Station. */
+    readonly may_run_until?: string;
     /** The names of the steps this one waits for. */
     readonly needs: readonly string[];
+    /** When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued. */
+    readonly not_before?: string;
     /** Why a step was skipped. */
     readonly skip_kind?: "condition" | "upstream";
     /** When the attempt began. */
     readonly started_at?: string;
     /** The Station that ran the attempt. */
     readonly station_id?: string;
+    /** When the Station that runs the attempt was last heard of. Set only while the Station does not answer. */
+    readonly station_silent_since?: string;
     /** Where the attempt is. */
     readonly status: "pending" | "queued" | "claimed" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
     /** The name of the step in the definition. */
@@ -3427,6 +3441,22 @@ export interface Schemas {
     readonly ceremony: string;
     readonly options: Schemas["RequestOptions"];
   };
+  /** What a Station no longer works on: the item and the fence of its claim, or what earlier runs of its program claimed, or, with nothing named, everything it held. */
+  readonly StationDrop: {
+    /** The fence the claim of the item gave. */
+    readonly fence?: number;
+    /** Whether that run itself has ended all it claimed, as a program says when it stops. */
+    readonly is_start_over?: boolean;
+    /** The item. Its fence goes with it. */
+    readonly item?: string;
+    /** The run of the program that says it, as in Station-Start: what earlier runs claimed is over, and what a later run claimed is left as it is, however late this arrives. */
+    readonly start?: string;
+  };
+  /** What changed. */
+  readonly StationDropped: {
+    /** How many items the Station held and holds no more. */
+    readonly items: number;
+  };
   /** The answer of a cancel. */
   readonly StationEchoCanceled: {
     /** True when the echo was queued or leased and is canceled now. */
@@ -3552,6 +3582,8 @@ export interface Schemas {
   readonly StationLease: {
     /** When the lease ends unless it is renewed again. */
     readonly lease_expires_at: string;
+    /** How many seconds the lease lasts from this renewal. A Station counts them on its own clock, so that its work ends with the lease when it cannot reach the server. */
+    readonly lease_seconds: number;
     /** In how many seconds the server expects the next renewal. A stop reaches the Station with it. */
     readonly renew_in_seconds: number;
     /** Whether the Station must stop the work on the item. It ends the work, sends its log and what it made, and reports the end. */
@@ -8540,7 +8572,10 @@ export interface Operations {
       /** The most seconds to wait when there is nothing to claim, none to thirty. The default is twenty. */
       readonly wait?: number;
     };
-    readonly headers: Record<string, never>;
+    readonly headers: {
+      /** The run of the Station's program that claims: a UUID of version 7 that the program makes when it starts. What this run claims is left alone by a later word of an earlier run that it is over (station-losses). */
+      readonly "Station-Start"?: string;
+    };
     readonly body: undefined;
     readonly result: string;
   };
@@ -8737,6 +8772,17 @@ export interface Operations {
     };
     readonly body: Schemas["Empty"];
     readonly result: Schemas["StationKeyVersion"];
+  };
+  /** Say as a Station that it no longer works on what it held */
+  readonly dropStationItems: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StationDrop"];
+    readonly result: Schemas["StationDropped"];
   };
   /** List the pools of Stations of an Organization */
   readonly listStationPools: {
@@ -11598,6 +11644,14 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  dropStationItems: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-losses",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   listStationPools: {
     method: "GET",
     path: "/v1/organizations/{organization}/station-pools",
@@ -11859,6 +11913,7 @@ export const operations = {
 /** The stable codes of the problems the server answers: the contract's catalog, x-launchway-errors. */
 export type ErrorCode =
   | "already_exists"
+  | "clock_skew"
   | "conflict"
   | "default_project"
   | "deletion_refused"

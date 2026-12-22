@@ -1,5 +1,5 @@
 {
-  "schema": 1,
+  "schema": 2,
   "name": "full",
   "on": {
     "push": {
@@ -57,7 +57,17 @@
         "GOFLAGS": "-mod=readonly"
       },
       "secrets": {},
-      "artifacts": []
+      "artifacts": [],
+      "retry": {
+        "times": 2,
+        "wait_seconds": 10,
+        "backoff": 2,
+        "on": [
+          "exit",
+          "timeout"
+        ]
+      },
+      "on_failure": "continue"
     },
     {
       "name": "publish",

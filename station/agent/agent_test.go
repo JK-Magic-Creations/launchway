@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,9 +32,47 @@ type fakeServer struct {
 	// finishErr gives the error of each finish in turn; nil once the list is used up.
 	finishErr []error
 	releases  []uuid.UUID
-	renews    int
+	// releaseErr is the error of each release.
+	releaseErr error
+	renews     int
+	// drops are the calls of Drop and DropEarlier, and dropErr their errors in turn.
+	drops   []dropCall
+	dropErr []error
 	// lease is the answer of each renewal.
 	lease client.Lease
+}
+
+type dropCall struct {
+	item  uuid.UUID
+	fence int64
+	// earlier is the word about earlier runs of the program, and own the one that this run is over too.
+	earlier, own bool
+}
+
+func (f *fakeServer) Drop(_ context.Context, item uuid.UUID, fence int64) error {
+	return f.said(dropCall{item: item, fence: fence})
+}
+
+func (f *fakeServer) DropEarlier(_ context.Context, own bool) error {
+	return f.said(dropCall{earlier: true, own: own})
+}
+
+func (f *fakeServer) said(d dropCall) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.drops = append(f.drops, d)
+	if len(f.dropErr) > 0 {
+		err := f.dropErr[0]
+		f.dropErr = f.dropErr[1:]
+		return err
+	}
+	return nil
+}
+
+func (f *fakeServer) dropped() []dropCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.drops)
 }
 
 type finishCall struct {
@@ -85,7 +124,7 @@ func (f *fakeServer) Release(_ context.Context, item uuid.UUID, _ int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.releases = append(f.releases, item)
-	return nil
+	return f.releaseErr
 }
 
 func (f *fakeServer) counts() (renews, finishes, releases int) {
@@ -158,7 +197,7 @@ func item(clk clock.Clock, kind string) client.Item {
 }
 
 // newAgent makes an agent with the fake server, a fake clock and pacer, and no real waits.
-func newAgent(t *testing.T, srv *fakeServer, clk clock.Clock, cfg Config) *Agent {
+func newAgent(t *testing.T, srv Server, clk clock.Clock, cfg Config) *Agent {
 	t.Helper()
 	cfg.Server, cfg.Clock = srv, clk
 	if cfg.Slots == 0 {
@@ -909,7 +948,7 @@ func TestAnItemWhoseWorkBeganIsNotHandedBackWhenTheProgramStops(t *testing.T) {
 			cancel()
 			runErr = <-done
 			synctest.Wait()
-			decided = lines.has("left to its lease") || lines.has("item handed back")
+			decided = lines.has("the item is given up") || lines.has("left to its lease") || lines.has("item handed back")
 			_, _, handedBack = srv.counts()
 		})
 		if runErr != nil {

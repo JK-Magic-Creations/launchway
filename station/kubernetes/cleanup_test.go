@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"io"
 	"slices"
 	"testing"
 
@@ -87,6 +88,35 @@ func TestCleanupDoesNotDeleteAPodReplacedAfterItWasListed(t *testing.T) {
 	}
 	if got := podNames(t, client); len(got) != 1 || got[0] != "p" {
 		t.Errorf("pods left %v: want the replacement kept", got)
+	}
+}
+
+// TestThePodsAnEarlierRunLeftAreEnded: all of this Station's, whatever their workspace, and nobody else's.
+func TestThePodsAnEarlierRunLeftAreEnded(t *testing.T) {
+	one, two := stepOf(t, "true"), stepOf(t, "true")
+	client := fakeCluster(nil,
+		stepPod("one", one), stepPod("two", two),
+		labelledPod("other-station", "station-other", one, map[string]string{labelManaged: managedBy}),
+		labelledPod("not-managed", "station-test", one, nil),
+	)
+	e, _, _ := testExecutor(t, client, newFakeHost(t), nil)
+	if err := e.EndLeft(context.Background(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := podNames(t, client), []string{"not-managed", "other-station"}; !slices.Equal(got, want) {
+		t.Errorf("pods left %v: want %v", got, want)
+	}
+}
+
+// TestAPodThatCouldNotBeRemovedDoesNotChangeHowItsStepEnded: the commands ended with 0.
+func TestAPodThatCouldNotBeRemovedDoesNotChangeHowItsStepEnded(t *testing.T) {
+	client := fakeCluster(runningStatus)
+	client.PrependReactor("delete", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "pods"}, "stuck", nil)
+	})
+	e, _, _ := testExecutor(t, client, newFakeHost(t), nil)
+	if out, err := e.Run(context.Background(), io.Discard, io.Discard, stepOf(t, "true")); err != nil || out != (agent.Outcome{}) {
+		t.Errorf("%+v, %v", out, err)
 	}
 }
 

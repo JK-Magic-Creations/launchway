@@ -23,6 +23,8 @@ type flightsWorld struct {
 	*stationWorld
 	r     *running
 	asked *[]string
+	// wire is what the server was started with, for one that is started again.
+	wire wiring
 }
 
 func startFlights(t *testing.T) flightsWorld { return startFlightsWith(t) }
@@ -30,15 +32,25 @@ func startFlights(t *testing.T) flightsWorld { return startFlightsWith(t) }
 // startFlightsWith is startFlights with settings of modules given to the server as -setting arguments (module.name=value).
 func startFlightsWith(t *testing.T, settings ...string) flightsWorld {
 	t.Helper()
+	clk := clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))
+	f := startFlightsAt(t, clk, settings...)
+	f.clk = clk
+	return f
+}
+
+// startFlightsAt is startFlightsWith by a clock of the test's choice.
+func startFlightsAt(t *testing.T, clk clock.Clock, settings ...string) flightsWorld {
+	t.Helper()
 	s := newSetup(t)
 	for _, v := range settings {
 		s.args = append(slices.Clone(s.args), "-setting", v)
 	}
-	w := &stationWorld{t: t, setup: s, clk: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
-	w.scopes = organizations(t, s, w.clk, "acme", "globex")
+	w := &stationWorld{t: t, setup: s}
+	w.scopes = organizations(t, s, clk, "acme", "globex")
 	asked := new([]string)
 	wire := wiring{
-		clock: w.clk,
+		clock:      clk,
+		itemsEvery: time.Second, // what the queue lost is handed to its module this often
 		hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
 				alice:     {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run"},
@@ -55,7 +67,7 @@ func startFlightsWith(t *testing.T, settings ...string) flightsWorld {
 			w.parts = append(w.parts, p)
 		},
 	}
-	return flightsWorld{stationWorld: w, r: startOn(t, s, wire), asked: asked}
+	return flightsWorld{stationWorld: w, r: startOn(t, s, wire), asked: asked, wire: wire}
 }
 
 const pipelinesPath = "/v1/organizations/acme/pipelines"

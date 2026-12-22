@@ -113,6 +113,19 @@
           "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
           "type": "string"
         },
+        "retry": {
+          "description": "The retry of a step that sets none, written as for a step.",
+          "oneOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/retry"
+            }
+          ]
+        },
         "timeout": {
           "description": "The timeout of a step that sets none.",
           "minLength": 2,
@@ -123,8 +136,7 @@
       "type": "object",
       "x-not-yet-supported": {
         "cache": "caches are not supported yet",
-        "container": "named containers are not supported yet",
-        "retry": "retrying a step is not supported yet"
+        "container": "named containers are not supported yet"
       }
     },
     "on": {
@@ -163,7 +175,7 @@
         },
         "defaults": {
           "$ref": "#/$defs/defaults",
-          "description": "What every step takes unless it sets its own: image, env and timeout."
+          "description": "What every step takes unless it sets its own: image, env, timeout and retry."
         },
         "on": {
           "$ref": "#/$defs/on",
@@ -379,6 +391,44 @@
       },
       "type": "object"
     },
+    "retry": {
+      "additionalProperties": false,
+      "description": "retry",
+      "properties": {
+        "backoff": {
+          "description": "What the pause is multiplied by for each retry after the first, 1 to 10. Goes with wait.",
+          "maximum": 10,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "on": {
+          "description": "The causes that are retried: exit, timeout, infrastructure. Default: every cause, but not a step whose Station was lost or whose end was not seen: name the cause for that.",
+          "items": {
+            "enum": [
+              "exit",
+              "timeout",
+              "infrastructure"
+            ]
+          },
+          "maxItems": 3,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "times": {
+          "description": "Extra attempts after a failure, 0 to 10.",
+          "maximum": 10,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wait": {
+          "description": "The pause before the first retry, 1s to 1h.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "secret": {
       "additionalProperties": false,
       "description": "a secret reference",
@@ -465,6 +515,13 @@
           },
           "type": "object"
         },
+        "if_disconnected": {
+          "description": "continue (default): the step runs on when its Station cannot reach the server, and its result is taken when it can again. stop: the Station ends the step.",
+          "enum": [
+            "stop",
+            "continue"
+          ]
+        },
         "image": {
           "description": "The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image.",
           "maxLength": 512,
@@ -489,6 +546,26 @@
               },
               "type": "array",
               "uniqueItems": true
+            }
+          ]
+        },
+        "on_failure": {
+          "description": "stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed.",
+          "enum": [
+            "stop",
+            "continue"
+          ]
+        },
+        "retry": {
+          "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
+          "oneOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/retry"
             }
           ]
         },
@@ -542,12 +619,10 @@
         "interpreter": "choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py",
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
-        "on_failure": "letting a failed step pass is not supported yet",
         "outputs": "outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }",
         "reads": "lookup steps are not supported yet",
         "reports": "test, coverage and finding reports are not supported yet",
         "resources": "setting CPU and memory is not supported yet",
-        "retry": "retrying a step is not supported yet",
         "serial": "repeating a step over lists is not supported yet",
         "services": "service containers are not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
@@ -588,6 +663,13 @@
           },
           "type": "object"
         },
+        "if_disconnected": {
+          "description": "continue (default): the step runs on when its Station cannot reach the server, and its result is taken when it can again. stop: the Station ends the step.",
+          "enum": [
+            "stop",
+            "continue"
+          ]
+        },
         "image": {
           "description": "The image the commands run in: a registry address with a tag or a digest. Defaults to defaults.image.",
           "maxLength": 512,
@@ -617,6 +699,26 @@
               },
               "type": "array",
               "uniqueItems": true
+            }
+          ]
+        },
+        "on_failure": {
+          "description": "stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed.",
+          "enum": [
+            "stop",
+            "continue"
+          ]
+        },
+        "retry": {
+          "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
+          "oneOf": [
+            {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "$ref": "#/$defs/retry"
             }
           ]
         },
@@ -671,12 +773,10 @@
         "interpreter": "choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py",
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
-        "on_failure": "letting a failed step pass is not supported yet",
         "outputs": "outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }",
         "reads": "lookup steps are not supported yet",
         "reports": "test, coverage and finding reports are not supported yet",
         "resources": "setting CPU and memory is not supported yet",
-        "retry": "retrying a step is not supported yet",
         "serial": "repeating a step over lists is not supported yet",
         "services": "service containers are not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",

@@ -55,7 +55,7 @@ func TestKeysAreClosed(t *testing.T) {
 		{"unknown top key", "pipeline: a\n‹stepz: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeUnknownKey, path: "stepz", msg: `did you mean "steps"?`}}},
 		{"unknown step key with a near name", step("‹colour: blue\nimage: " + okImage + "\nrun: x"),
-			[]want{{code: CodeUnknownKey, path: "steps.s.colour", msg: "the keys of a step are artifacts, description, env, image, kind, needs, run, secrets, station, timeout, when"}}},
+			[]want{{code: CodeUnknownKey, path: "steps.s.colour", msg: "the keys of a step are artifacts, description, env, if_disconnected, image, kind, needs, on_failure, retry, run, secrets, station, timeout, when"}}},
 		{"a slip of the keys", step("image: " + okImage + "\nrun: x\n‹timout: 5m"),
 			[]want{{code: CodeUnknownKey, path: "steps.s.timout", msg: `did you mean "timeout"?`}}},
 		{"hyphen for underscore", "pipeline: a\non:\n  push:\n    branches: [main]\n    ‹paths-ignore: [docs/**]\nsteps: { s: { image: " + okImage + ", run: x } }\n",
@@ -64,10 +64,10 @@ func TestKeysAreClosed(t *testing.T) {
 			[]want{{code: CodeRequired, path: "steps.s.run", msg: "no commands"}, {code: CodeUnknownKey, path: "steps.s.Run", msg: `did you mean "run"?`}}},
 		{"not yet, top", "pipeline: a\n‹libraries: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeNotYet, path: "libraries", msg: "shared libraries are not supported yet"}}},
-		{"not yet, step", step("image: " + okImage + "\nrun: x\n‹retry: 2"),
-			[]want{{code: CodeNotYet, path: "steps.s.retry", msg: "retrying a step is not supported yet"}}},
-		{"near a key not yet supported", step("image: " + okImage + "\nrun: x\n‹retyr: 2"),
-			[]want{{code: CodeUnknownKey, path: "steps.s.retyr", msg: `did you mean "retry"? It is not supported yet`}}},
+		{"not yet, step", step("image: " + okImage + "\nrun: x\n‹resources: { cpu: 1 }"),
+			[]want{{code: CodeNotYet, path: "steps.s.resources", msg: "setting CPU and memory is not supported yet"}}},
+		{"near a key not yet supported", step("image: " + okImage + "\nrun: x\n‹resuorces: 2"),
+			[]want{{code: CodeUnknownKey, path: "steps.s.resuorces", msg: `did you mean "resources"? It is not supported yet`}}},
 		{"not yet, when", step("image: " + okImage + "\nrun: x\nwhen:\n  ‹branch: main"),
 			[]want{{code: CodeNotYet, path: "steps.s.when.branch", msg: `write when: { if: "flight.branch == 'main'" }`}}},
 		{"not yet, schedule", "pipeline: a\non:\n  ‹schedule: []\nsteps: { s: { image: " + okImage + ", run: x } }\n",
@@ -76,8 +76,8 @@ func TestKeysAreClosed(t *testing.T) {
 			[]want{{code: CodeNotYet, path: "checkout.ref", msg: "always the Flight's commit"}}},
 		{"not yet, artifact when", step("image: " + okImage + "\nrun: x\nartifacts:\n  - name: a\n    paths: [out/]\n    ‹when: always"),
 			[]want{{code: CodeNotYet, path: "steps.s.artifacts[0].when", msg: "when files are kept"}}},
-		{"not yet, defaults retry", "pipeline: a\ndefaults:\n  ‹retry: 2\nsteps: { s: { image: " + okImage + ", run: x } }\n",
-			[]want{{code: CodeNotYet, path: "defaults.retry", msg: "retrying a step is not supported yet"}}},
+		{"not yet, defaults cache", "pipeline: a\ndefaults:\n  ‹cache: [{ name: go, paths: [.cache/go], key: { files: [go.sum] } }]\nsteps: { s: { image: " + okImage + ", run: x } }\n",
+			[]want{{code: CodeNotYet, path: "defaults.cache", msg: "caches are not supported yet"}}},
 		{"a repeated key", "pipeline: a\nsteps:\n  s:\n    image: " + okImage + "\n    run: x\n    ‹run: y\n",
 			[]want{{code: CodeDuplicateKey, path: "steps.s.run", msg: "first is on line 5"}}},
 		{"a repeated step", "pipeline: a\nsteps:\n  s: { image: " + okImage + ", run: x }\n  ‹s: { image: " + okImage + ", run: y }\n",
@@ -170,7 +170,7 @@ steps:
   ‹a: { image: ‹alpine, run: x, needs: [‹zzz] }
   b:
     image: ` + okImage + `
-    ‹retry: 1
+    ‹resources: { cpu: 1 }
     ‹colour: red
 `
 	// five problems and a missing run in a; the order is the order in the file

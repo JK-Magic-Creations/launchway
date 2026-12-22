@@ -303,12 +303,27 @@ func (p *parser) parseOnFailure(n *yaml.Node, at string) string {
 	switch {
 	case !ok:
 		return ""
-	case text == "continue":
+	case text == OnFailureContinue:
 		return text
 	case text == "stop":
 		return ""
 	}
 	p.fail(n, at, CodeValue, fmt.Sprintf("%q is not stop or continue", text), "write on_failure: continue to let the step fail without failing the Flight")
+	return ""
+}
+
+// parseIfDisconnected reads if_disconnected. Continue is the default and is kept as nothing, as parseOnFailure does.
+func (p *parser) parseIfDisconnected(n *yaml.Node, at string) string {
+	text, ok := p.text(n, at)
+	switch {
+	case !ok:
+		return ""
+	case text == IfDisconnectedStop:
+		return text
+	case text == "continue":
+		return ""
+	}
+	p.fail(n, at, CodeValue, fmt.Sprintf("%q is not stop or continue", text), "write if_disconnected: stop to have the step ended when its Station cannot reach the server")
 	return ""
 }
 
