@@ -142,6 +142,9 @@ type Module struct {
 	// Peer is given to a server with no Disk that can ask the server that has it (peer.Client): the module then reads and commits
 	// through it, and makes a repository by the same job, which the server with the disk runs.
 	Peer Browser
+	// SecretsReach says which refs have runs that a granted secret can reach, which the server gives from the part that keeps the pipelines.
+	// With none, an agent writes only to refs that a rule covers.
+	SecretsReach SecretsReach
 }
 
 // Manifest says what the module brings: its tables, its part of the contract, its kinds of entry and its part in the deletion
@@ -220,7 +223,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if err != nil {
 		return err
 	}
-	h.recordsOnly = recordsOnly
+	h.recordsOnly, h.secretsReach = recordsOnly, m.SecretsReach
 	if tune != nil {
 		tune(h)
 	}

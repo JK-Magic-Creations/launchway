@@ -26,6 +26,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
@@ -1032,7 +1033,7 @@ func TestARefusedPullNamesTheRegistry(t *testing.T) {
 		t.Fatalf("got %v, want ErrPull", err)
 	}
 	for _, want := range []string{"registry.example.test", "pull limit", "toomanyrequests"} {
-		if !strings.Contains(fmt.Sprint(err), want) {
+		if !strings.Contains(testlib.ErrorText(err), want) {
 			t.Errorf("the refusal %v does not say %q", err, want)
 		}
 	}

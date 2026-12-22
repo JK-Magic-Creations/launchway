@@ -189,6 +189,7 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-project-limit` | `0` (10,000) | How many Projects one Organization may have. |
 | `-project-alias-limit` | `0` (10,000) | How many old paths of Projects one Organization keeps; the oldest go past it. |
 | `-project-subtree-limit` | `0` (1,000) | The most Projects one move rewrites or one recursive deletion removes. |
+| `-mcp-closed` | false | Do not serve the [tools endpoint](mcp.md): it is answered 404 to everybody. The chart sets it with `server.toolsEndpoint: false`. |
 | `-mcp-calls-per-token` | `0` (4) | How many tool calls of the [tools endpoint](mcp.md) one token may have in progress on this server instance. |
 | `-mcp-calls` | `0` (32) | How many tool calls this server instance serves at once, all tokens together. |
 | `-mcp-max-answer` | `0` (1 MiB) | The most bytes of an operation's answer a tool call returns; a larger answer is refused and the caller is told to page it. |
@@ -196,6 +197,8 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-probe-listen` | none | The address of the probe port, for the installation's monitoring only (see [Run the server](run-the-server.md)). |
 | `-git-bundle-dir` | empty | With `-git-listen`: the absolute directory every Git repository is written into as a verified bundle, with a manifest, for [backups](../guide/backup-and-restore.md). Empty leaves it off. Nothing is written until the check of the storage has passed. |
 | `-git-bundle-every` | `6h` | The time between two runs of the bundles, at least a minute. A run makes only the bundles of repositories that changed. |
+| `-git-peer-listen` | empty | With `-git-listen`: the address the server that keeps the repositories answers the cell's other servers on. TLS 1.3 both ways, each side proving the cell's peer key ([cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers)). Nothing else may reach it: route no traffic to it. |
+| `-git-role-address` | empty | For a server that keeps no repositories: the host and port of that other server's `-git-peer-listen`, through which it reads repositories and commits to them. Empty, those reads answer 503. |
 | `-setting` | none | The cell's value of a setting of a module, `module.name=value`, given once for each setting. A module or a setting the server does not have, a value the declaration does not take, or a setting given twice refuses the start. A change takes a restart; an Organization's own value is the operator's at run time (see [Modules](../architecture/modules/index.md#settings)). |
 | `-station-renew-every` | `10s` | How often a Station renews the lease of a step it runs, from `1s` to `30s`. It is also how soon a running step hears that it was canceled. Each running step costs one request in that time: 1,000 a second for 10,000 running steps at `10s`. |
 

@@ -184,6 +184,8 @@ type Hosting struct {
 	signals signalSender
 	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.
 	stations *stations.Units
+	// secretsReach says which refs have runs that a granted secret can reach (Module.SecretsReach).
+	secretsReach SecretsReach
 	// browse is a Browser given directly, which the tests of the read operations use; the server gives one through the DiskLink.
 	browse Browser
 	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.

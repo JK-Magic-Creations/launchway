@@ -1921,7 +1921,7 @@ paths:
     post:
       operationId: gitCreateRefRule
       summary: Make a rule of refs of a repository
-      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2024,7 +2024,7 @@ paths:
     put:
       operationId: gitUpdateRefRule
       summary: Change a rule of refs of a repository
-      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2089,7 +2089,7 @@ paths:
     delete:
       operationId: gitDeleteRefRule
       summary: Remove a rule of refs of a repository
-      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2238,7 +2238,7 @@ paths:
     post:
       operationId: gitCreateOrgRefRule
       summary: Make a rule of refs of the Organization
-      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe."
+      description: "Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2339,7 +2339,7 @@ paths:
     put:
       operationId: gitUpdateOrgRefRule
       summary: Change a rule of refs of the Organization
-      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2403,7 +2403,7 @@ paths:
     delete:
       operationId: gitDeleteOrgRefRule
       summary: Remove a rule of refs of the Organization
-      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision."
+      description: "Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
