@@ -85,6 +85,9 @@ row org1/log/obj2 2000
 row org1/log/obj3 3000
 row org2/source/src1 5000
 sql "create table public.pair_a (n int); create table public.pair_b (n int); create table public.held (n int); insert into public.pair_a select generate_series(1, 2000); insert into public.pair_b select generate_series(1, 2000)" app > /dev/null
+# Rows that do not compress, more than a pipe and its readers hold: what reads only the start of the dump leaves the decryption cut off,
+# which a small dump hides.
+sql "create table public.bulk (b bytea); insert into public.bulk select string_agg(sha256(convert_to(g || ':' || i, 'UTF8')), '') from generate_series(1, 64) g, generate_series(1, 2048) i group by g" app > /dev/null
 
 # The backup logs in as the job does: the fifth login, from a libpq service file, so no password is in a command line.
 sh_in "printf '[launchway]\nhost=/var/run/postgresql\nuser=lw_backup\ndbname=app\n' > /work/pg_service.conf; chmod 600 /work/pg_service.conf"

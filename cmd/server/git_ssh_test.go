@@ -27,6 +27,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/webauthn/webauthntest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitssh"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -39,6 +40,10 @@ func (p pushDenied) Authorize(_ context.Context, req api.AuthzRequest) error {
 		return api.ErrDenied
 	}
 	return nil
+}
+
+func (p pushDenied) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return p.Authorize(ctx, req)
 }
 
 // sshWorld is a real server with the Git transport and Git over SSH, one Organization acme with its first Owner, and a key of the Owner.
@@ -88,13 +93,13 @@ func startSSHWorld(t *testing.T) *sshWorld {
 }
 
 // startSSHWorldWith is startSSHWorld with the Authorizer given: nil is the identity part's own.
-func startSSHWorldWith(t *testing.T, denied *atomic.Bool, authorizer api.Authorizer) *sshWorld {
+func startSSHWorldWith(t *testing.T, denied *atomic.Bool, authorizer api.UnitAuthorizer) *sshWorld {
 	t.Helper()
 	return startSSHWorldRunning(t, denied, authorizer, gitRunner{clk: gitDoorClock{}})
 }
 
 // startSSHWorldRunning is startSSHWorldWith with what runs Git for the server.
-func startSSHWorldRunning(t *testing.T, denied *atomic.Bool, authorizer api.Authorizer, runner role.Runner) *sshWorld {
+func startSSHWorldRunning(t *testing.T, denied *atomic.Bool, authorizer api.UnitAuthorizer, runner role.Runner) *sshWorld {
 	t.Helper()
 	w := &sshWorld{t: t, cookies: map[string]string{}, denied: denied, binary: testlib.NeedTool(t, "git")}
 	w.sshBinary = testlib.NeedTool(t, "ssh")
@@ -305,20 +310,20 @@ func (w *sshWorld) waitRepository() {
 func TestARealCloneAndPushOverSSHWithARegisteredKey(t *testing.T) {
 	w := startSSHWorld(t)
 	w.waitRepository()
-	work := filepath.Join(t.TempDir(), "work")
-	if err := os.Mkdir(work, 0o700); err != nil {
+	dir := filepath.Join(t.TempDir(), "work")
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"init"}, {"commit", "--allow-empty", "-m", "first"}} {
-		if out, err := w.git(work, w.keyFile, args...); err != nil {
+		if out, err := w.git(dir, w.keyFile, args...); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(work, "README"), []byte("hello over ssh\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "README"), []byte("hello over ssh\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for _, args := range [][]string{{"add", "README"}, {"commit", "-m", "readme"}, {"push", w.url("acme/payments.git"), "HEAD:refs/heads/main"}} {
-		if out, err := w.git(work, w.keyFile, args...); err != nil {
+		if out, err := w.git(dir, w.keyFile, args...); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
@@ -366,13 +371,13 @@ func TestOverSSHEveryOtherWayInIsRefused(t *testing.T) {
 	if out, err = w.git(w.home, w.keyFile, "ls-remote", w.url("acme/payments.git")); err != nil {
 		t.Errorf("a fetch without the right to push: %v %s", err, out)
 	}
-	work := t.TempDir()
+	dir := t.TempDir()
 	for _, args := range [][]string{{"init"}, {"commit", "--allow-empty", "-m", "x"}} {
-		if out, err = w.git(work, w.keyFile, args...); err != nil {
+		if out, err = w.git(dir, w.keyFile, args...); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	if out, err = w.git(work, w.keyFile, "push", w.url("acme/payments.git"), "HEAD:refs/heads/denied"); err == nil {
+	if out, err = w.git(dir, w.keyFile, "push", w.url("acme/payments.git"), "HEAD:refs/heads/denied"); err == nil {
 		t.Errorf("a push without the right was accepted: %s", out)
 	}
 	w.denied.Store(false)

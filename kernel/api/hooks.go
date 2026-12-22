@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // Principal is who a request was made by, as the identity part verified it. ID is the uuid the identity part gives the caller,
@@ -152,6 +153,16 @@ type AuthzRequest struct {
 // to refuse; any other error is a failure of the authorizer and is answered as unavailable.
 type Authorizer interface {
 	Authorize(ctx context.Context, req AuthzRequest) error
+}
+
+// UnitAuthorizer is an Authorizer that also answers a question asked inside a unit of work, in the unit's own transaction, which is bound to
+// the Organization already: a second connection would be asked for while the unit holds one, and under load the two wait for each other, so
+// the tenancy part refuses it (tenancy.ErrNested). The unit is an argument and is never kept. What wraps the Authorizer that modules ask is
+// one of these too, so a wrapper that forgets the question inside a unit does not build; it never answers it with Authorize.
+type UnitAuthorizer interface {
+	Authorizer
+	// AuthorizeIn decides as Authorize does, inside u, a unit of the request's Organization. A unit that is none or has ended is an error.
+	AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzRequest) error
 }
 
 // CallerHolder is an Authorizer that decides once more in the transaction of a change. The door asks it first in the transaction of every
@@ -324,14 +335,27 @@ type ReadyCheck struct {
 // Whatever else the safety is (a decision, a word nobody knows, nothing) is refused, so a mark that is missing or wrong narrows and
 // never widens. The refusal is ErrDenied, so the door answers and records it as any other denial. The wrapped Authorizer is asked
 // first: a caller it would refuse is refused for that, not for this. Below every face, so a raw HTTP client is refused too.
-func RefuseAgentDecisions(next Authorizer) Authorizer { return agentRule{next: next} }
+func RefuseAgentDecisions(next UnitAuthorizer) UnitAuthorizer { return agentRule{next: next} }
 
-type agentRule struct{ next Authorizer }
+type agentRule struct{ next UnitAuthorizer }
 
 func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
 	if err := a.next.Authorize(ctx, req); err != nil {
 		return err
 	}
+	return refuseDriven(req)
+}
+
+// AuthorizeIn holds a question inside a unit to the same rule.
+func (a agentRule) AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzRequest) error {
+	if err := a.next.AuthorizeIn(ctx, u, req); err != nil {
+		return err
+	}
+	return refuseDriven(req)
+}
+
+// refuseDriven refuses a caller driven by an agent what an agent may not do.
+func refuseDriven(req AuthzRequest) error {
 	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
