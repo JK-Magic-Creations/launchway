@@ -72,7 +72,8 @@ The status of each part is the status of its area page. A part that is Building 
 | Vault | Building | `main` | [Vault](vault/index.md): a Station resolves a secret reference from its own stores and masks the value; entries, bindings and connectors are not built. |
 | Registry | Planned | none | [Container registry](registry/index.md): the design and its invariants are written; nothing of it is built. |
 | `kernel/access` | Built | `main` | People, sessions, passkeys, operator access, API tokens, and Station identity, enrollment and claims. |
-| `kernel/events`, `observe`, `storage` | Planned | none | A package with a `doc.go` and no code. |
+| `kernel/observe` | Building | `main` | What keeps secrets and personal data out of what the server logs. |
+| `kernel/events`, `kernel/storage` | Planned | none | No package yet. |
 | Station | Building | `main` | The program that joins with a code, signs its requests, claims, renews and finishes work, runs a Flight's steps in a container or a Kubernetes pod, pushes mirrors, and ships as an image with a Helm chart. See [Stations](../concepts/next/stations.md). |
 | Role servers (Git server, device server) | Building | `main` | The records of role servers, replicas and join codes are built, and the Git role serves repositories. The device server is not built. See [Server roles and placement](server-roles.md). |
 

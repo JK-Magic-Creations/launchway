@@ -101,8 +101,6 @@ sequenceDiagram
 | Limit | State | Consequence |
 |---|---|---|
 | Rate limits are in the memory of one server. | The limiter is a token bucket per server (`api`). | A client that spreads requests over servers gets each server's budget. |
-| Organization limits other than `running_jobs` are stored and not enforced (`running_jobs` is read by the job queue). | `storage_bytes` and `requests_per_minute` have a default and a table row; no code reads them. | The API limiter uses its own buckets, not the Organization's `requests_per_minute`. |
-| No Authenticator or Authorizer is implemented. | `kernel/access` holds no code; the seams exist in `api`, and the server of `cmd/server` wires none. | Every request that needs a credential is refused; see [Identity and access](../concepts/next/identity-and-access.md). |
-| No encryption at rest is built. | Rows and the ledger are stored as PostgreSQL holds them; `kernel/keys` holds no code. | Protection at rest depends on the disk and the database of the deployment. |
-| No classification of data is built. | No column or row carries a sensitivity class. | Every walled row is protected the same way. |
-| No key custody. | `kernel/keys` holds no code. | The database address and cursor keys are read from files named on the command line. |
+| The Organization's `requests_per_minute` limit is stored and not read (`running_jobs` is held by the job queue, `storage_bytes` by the object store). | The API limiter uses buckets set for the whole server. | An Organization's own request limit changes nothing. |
+| Only values classed secret, personal or customer content are encrypted at rest. | `kernel/crypt` seals them with a data key of their Organization; other columns and the ledger's facts are stored as PostgreSQL holds them. | Protection of everything else depends on the disk and the database of the deployment. |
+| The one key provider is a keyring file. | The keys that wrap the data keys are read from a file only its owner may read (`-keyring-file`); no outside key service is connected. | Whoever can read that file and the database can open the sealed values. |
