@@ -85,6 +85,8 @@ type StepResult struct {
 	ImageDigest string
 	// Artifacts are the artifacts the Station says it wrote, by the name the definition gave: the files in each.
 	Artifacts []ArtifactResult
+	// LogUnfinished says the Station could not end the step's log, so none of it is kept.
+	LogUnfinished bool
 }
 
 func (r StepResult) check() error {
@@ -349,7 +351,8 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	return false, f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
 }
 
-// recordFinished writes the entry of an attempt a Station finished, and says on the Flight when its repository could not be read.
+// recordFinished writes the entry of an attempt a Station finished, and says on the Flight when its repository could not be read or its
+// log was not kept.
 func (f *Flights) recordFinished(ctx context.Context, u *work.Unit, s stepOf, in StepResult, status string) error {
 	facts, err := finishedFacts(ctx, u, s, in, status)
 	if err != nil {
@@ -358,7 +361,7 @@ func (f *Flights) recordFinished(ctx context.Context, u *work.Unit, s stepOf, in
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepFinished, Target: flightTarget(s.flight.ID), Facts: facts}); err != nil {
 		return err
 	}
-	return f.noteUnreadable(ctx, u, s.flight.ID, s.flight.PipelineID, in.Code)
+	return f.noteProblems(ctx, u, s, in)
 }
 
 // endAttempt ends the attempt as the Station reported it and says the status it has now. ended is false for an attempt that had ended

@@ -33,7 +33,7 @@ func (s *Service) settlePlacement(ctx context.Context, q *blobdb.Queries, tx ten
 	if err != nil || n == 0 {
 		return err
 	}
-	return s.record(ctx, tx, scope, event{kind: KindPlacementSet, blobKind: kind, store: p.Store, seal: p.SealMode, generation: p.Generation})
+	return s.record(ctx, tx, scope, event{kind: KindPlacementSet, blobKind: kind, store: p.Store, seal: p.SealMode, generation: p.Generation, reason: "default"})
 }
 
 // planWrite plans a write again in its own transaction, after placing the kind on the default store if nothing has placed it. It is

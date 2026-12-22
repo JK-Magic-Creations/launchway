@@ -3,6 +3,7 @@ package pipelines
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -36,7 +37,7 @@ func (f *Flights) logUnreadable(ctx context.Context, flightID uuid.UUID, code st
 }
 
 // whyUnreadable is the problem a Flight keeps of what a Station could not read. A refused or failed read of a pipeline whose address is
-// no longer its repository's own (the repository was renamed or moved) says so: no credential is made for such an address.
+// not its repository's current address says so: no credential is made for such an address.
 func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uuid.UUID, code string) (definition.Problem, error) {
 	why := unreadable(code)
 	if code != CodeAccessRefused && code != CodeGitFailed {
@@ -46,28 +47,43 @@ func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uu
 	if err != nil {
 		return why, err
 	}
+	// A lookup that fails leaves the plain message: the report of the Station is not refused for it. An error of the database has ended the
+	// transaction, so what follows fails with it all the same.
 	_, _, stale, err := f.linkAndGrants(ctx, u, pr)
-	if stale {
-		why.Message = "The Station could not read the repository: the pipeline's address is no longer its repository's (it was renamed or moved). Change the pipeline's repository_url to the repository's address."
+	if err != nil && f.log != nil {
+		f.log.WarnContext(ctx, "the repository of a pipeline could not be looked up", "pipeline", pipelineID, "error", err)
 	}
-	return why, err
+	if stale {
+		why.Message = "The Station could not read the repository: the pipeline's address is not the repository's current address. Change the pipeline's repository_url to it."
+	}
+	return why, nil
 }
 
-// noteUnreadable keeps on the Flight that a step's checkout could not read the repository, where an operator looks; the first such
-// problem stays.
-func (f *Flights) noteUnreadable(ctx context.Context, u *work.Unit, flightID, pipelineID uuid.UUID, code string) error {
-	if code != CodeAccessRefused && code != CodeUnreachable {
+// noteProblems keeps on the Flight what a Station could not do for a step that ended: read its repository, or keep its log.
+func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in StepResult) error {
+	var problems []definition.Problem
+	if in.Code == CodeAccessRefused || in.Code == CodeUnreachable {
+		f.logUnreadable(ctx, s.flight.ID, in.Code)
+		why, err := f.whyUnreadable(ctx, u, s.flight.PipelineID, in.Code)
+		if err != nil {
+			return err
+		}
+		problems = append(problems, why)
+	}
+	if in.LogUnfinished {
+		problems = append(problems, definition.Problem{Severity: definition.SeverityWarning, Code: codeLogNotKept,
+			Message: fmt.Sprintf("The log of step %q was not kept: the server did not store it. The Station that ran the step has it in its work directory.", s.attempt.Step)})
+	}
+	if len(problems) == 0 {
 		return nil
 	}
-	f.logUnreadable(ctx, flightID, code)
-	why, err := f.whyUnreadable(ctx, u, pipelineID, code)
+	raw, err := json.Marshal(problems)
 	if err != nil {
 		return err
 	}
-	raw, err := json.Marshal([]definition.Problem{why})
-	if err != nil {
-		return err
-	}
-	_, err = pipelinesdb.New(u.Tx()).NoteFlightProblems(ctx, pipelinesdb.NoteFlightProblemsParams{OrgID: u.Organization(), ID: flightID, Problems: raw})
+	_, err = pipelinesdb.New(u.Tx()).NoteFlightProblems(ctx, pipelinesdb.NoteFlightProblemsParams{OrgID: u.Organization(), ID: s.flight.ID, Problems: raw})
 	return err
 }
+
+// codeLogNotKept is the code of the problem of a step whose log was not kept.
+const codeLogNotKept definition.Code = "log_not_kept"

@@ -44,9 +44,14 @@ type fakeRepos struct {
 	names map[uuid.UUID]string
 	// branch is the default branch Git says each repository has; "main" for one not named here.
 	branch map[uuid.UUID]string
+	// err is what every look-up fails with, when set.
+	err error
 }
 
 func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {
+	if r.err != nil {
+		return module.Found{}, false, r.err
+	}
 	name, ok := r.names[id]
 	if kind != pipelines.LookupRepository {
 		return module.Found{}, false, errors.New("an unknown lookup")
