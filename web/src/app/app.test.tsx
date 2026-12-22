@@ -117,6 +117,8 @@ describe("the registry", () => {
       "/repositories",
       "/repositories/:repository",
       "/pipelines",
+      "/pipelines/:pipeline",
+      "/pipelines/:pipeline/runs/:number",
       "/learn",
       "/api-explorer",
       "/api-explorer/:operation",

@@ -482,12 +482,27 @@ func TestAReadOfALogThatWaitsIsAnsweredWhenBytesCome(t *testing.T) {
 	}
 }
 
+// A read that waits is not held past the request's own time: with less than the margin left, by the module's clock, it answers with what
+// there is at once.
+func TestAReadOfTextDoesNotWaitWhenTheRequestIsAboutToEnd(t *testing.T) {
+	b := newBytesWorld(t, "ending")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("0123456789", false))
+	read := b.askTextWaiting(t, pipelines.LogRead{Offset: 10, Wait: 20 * time.Second})
+	request, stop := context.WithTimeout(t.Context(), time.Hour)
+	defer stop()
+	end, _ := request.Deadline()
+	b.clk.Set(end.Add(-time.Millisecond))
+	if got, err := read(request); err != nil || got.Text != "" || got.NextOffset != 10 || got.Complete {
+		t.Errorf("a read with no time left: %+v %v", got, err)
+	}
+}
+
 // askText reads the log of the step as text, as an agent's tool does.
 func (b *bytesWorld) askText(t *testing.T, offset, limit, tail int64) (pipelines.LogText, error) {
 	t.Helper()
 	var read func(context.Context) (pipelines.LogText, error)
 	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-		read, err = b.flights.LogTextOf(ctx, u, b.flight.ID, "build", 0, offset, limit, tail)
+		read, err = b.flights.LogTextOf(ctx, u, b.flight.ID, "build", pipelines.LogRead{Offset: offset, Length: limit, Tail: tail})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -804,5 +819,179 @@ func TestAFaultOfTheStoreFailsTheListingAndIsNotLabelledAsQuarantine(t *testing.
 	})
 	if !errors.Is(err, timeout) {
 		t.Fatalf("the listing with a fault of the store: %v, want the fault", err)
+	}
+}
+
+// finish ends the object the way a Station ends its log: no more bytes come, and a read that waits is woken.
+func (o *fakeObject) finish() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.final = true
+	close(o.wake)
+	o.wake = make(chan struct{})
+}
+
+// askTextWaiting decides the text read of the step in a unit, and answers the function that reads it after the unit, as the handler does.
+func (b *bytesWorld) askTextWaiting(t *testing.T, in pipelines.LogRead) func(context.Context) (pipelines.LogText, error) {
+	t.Helper()
+	var read func(context.Context) (pipelines.LogText, error)
+	if err := b.do(t, b.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		read, err = b.flights.LogTextOf(ctx, u, b.flight.ID, "build", in)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return read
+}
+
+// The text of a log that waits is answered when bytes come, with where to go on, and when the Station ends the log it says so at once, as
+// the read of the bytes does.
+func TestTheTextOfALogThatWaitsIsAnsweredWhenBytesComeOrTheLogEnds(t *testing.T) {
+	b := newBytesWorld(t, "textwaiting")
+	live := newObject("0123456789", false)
+	b.store.put(b.held.item, b.held.fence, "log", live)
+	read := b.askTextWaiting(t, pipelines.LogRead{Offset: 10, Wait: 20 * time.Second})
+	done := make(chan pipelines.LogText, 1)
+	go func() {
+		got, err := read(t.Context())
+		if err != nil {
+			t.Error(err)
+		}
+		done <- got
+	}()
+	live.append("abc")
+	got := <-done
+	if got.Text != "abc" || got.Offset != 10 || got.NextOffset != 13 || got.Size != 13 || got.Complete {
+		t.Errorf("the read that waited: %+v", got)
+	}
+	ended := b.askTextWaiting(t, pipelines.LogRead{Offset: 13, Wait: 20 * time.Second})
+	go live.finish()
+	if got, err := ended(t.Context()); err != nil || got.Text != "" || got.NextOffset != 13 || !got.Complete {
+		t.Errorf("the read at the end of a log that ended: %+v %v", got, err)
+	}
+	if got, err := b.askTextWaiting(t, pipelines.LogRead{Offset: 13, Wait: 20 * time.Second})(t.Context()); err != nil || !got.Complete || got.Text != "" {
+		t.Errorf("a wait on a log that has ended waits for nothing: %+v %v", got, err)
+	}
+}
+
+// A read of text that waits ends when its caller goes away, with the caller's error, holding nothing: the unit it was decided in is over, so
+// no transaction is open while it waits. The read of the bytes ends the same way.
+func TestAWaitingReadOfALogEndsWhenTheCallerGoesAway(t *testing.T) {
+	b := newBytesWorld(t, "textgone")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("0123456789", false))
+	readText := b.askTextWaiting(t, pipelines.LogRead{Offset: 10, Wait: 20 * time.Second})
+	var file api.File
+	if err := b.do(t, b.a, true, func(c context.Context, u *work.Unit) (err error) {
+		file, err = b.flights.LogFile(c, u, b.flight.ID, "build", pipelines.LogRead{Offset: 10, Wait: 20 * time.Second})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := readText(gone); !errors.Is(err, context.Canceled) {
+		t.Errorf("the text of a read whose caller went away answered %v", err)
+	}
+	if _, _, err := file.Open(gone, api.ByteRange{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("the bytes of a read whose caller went away answered %v", err)
+	}
+}
+
+// A wait that runs out is the empty answer at the end of the log, not an error, and one that has bytes already does not wait.
+func TestAWaitThatRunsOutIsAnEmptyAnswerAndBytesThereAreNotWaitedFor(t *testing.T) {
+	b := newBytesWorld(t, "textrunout")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("0123456789", false))
+	if got, err := b.askTextWaiting(t, pipelines.LogRead{Offset: 10, Wait: 20 * time.Millisecond})(t.Context()); err != nil || got.Text != "" || got.NextOffset != 10 || got.Complete {
+		t.Errorf("a wait that ran out: %+v %v", got, err)
+	}
+	if got, err := b.askTextWaiting(t, pipelines.LogRead{Offset: 4, Wait: 20 * time.Second})(t.Context()); err != nil || got.Text != "456789" || got.NextOffset != 10 {
+		t.Errorf("a read that had bytes: %+v %v", got, err)
+	}
+	if got, err := b.askTextWaiting(t, pipelines.LogRead{Tail: 4, Wait: 20 * time.Second})(t.Context()); err != nil || got.Text != "6789" {
+		t.Errorf("a tail is not waited for: %+v %v", got, err)
+	}
+}
+
+// While a log grows, the first bytes of a character the Station has not finished writing are not given: the reader would see a broken
+// one, and go on from the middle of it. They are given with the rest of it, and a log that has ended gives whatever it holds.
+func TestTheTextOfALiveLogHoldsBackAnUnfinishedCharacter(t *testing.T) {
+	b := newBytesWorld(t, "partial")
+	live := newObject("ab\xc3", false)
+	b.store.put(b.held.item, b.held.fence, "log", live)
+	got, err := b.askText(t, 0, 0, 0)
+	if err != nil || got.Text != "ab" || got.NextOffset != 2 || got.Size != 3 {
+		t.Errorf("a live log that ends inside a character: %+v %v", got, err)
+	}
+	if got, err = b.askText(t, 2, 0, 0); err != nil || got.Text != "" || got.NextOffset != 2 {
+		t.Errorf("from the character: %+v %v", got, err)
+	}
+	read := b.askTextWaiting(t, pipelines.LogRead{Offset: 2, Wait: 20 * time.Second})
+	done := make(chan pipelines.LogText, 1)
+	go func() {
+		waited, werr := read(t.Context())
+		if werr != nil {
+			t.Error(werr)
+		}
+		done <- waited
+	}()
+	live.append("\xa9!")
+	if got = <-done; got.Text != "\u00e9!" || got.NextOffset != 5 {
+		t.Errorf("a read that waits for the rest: %+v", got)
+	}
+}
+
+// The unfinished character is held back from a read that waits for no longer than its time, and a log that has ended gives it as it is.
+func TestAnUnfinishedCharacterIsGivenWhenTheLogEnds(t *testing.T) {
+	b := newBytesWorld(t, "unfinished")
+	live := newObject("ab\xc3\xa9!", false)
+	b.store.put(b.held.item, b.held.fence, "log", live)
+	live.append("\xe2\x82")
+	got, err := b.askText(t, 5, 0, 0)
+	if err != nil || got.Text != "" || got.NextOffset != 5 {
+		t.Errorf("two bytes of three: %+v %v", got, err)
+	}
+	if got, err = b.askTextWaiting(t, pipelines.LogRead{Offset: 5, Wait: 50 * time.Millisecond})(t.Context()); err != nil || got.Text != "" || got.NextOffset != 5 {
+		t.Errorf("a wait that ends before the rest comes: %+v %v", got, err)
+	}
+	live.finish()
+	if got, err = b.askText(t, 5, 0, 0); err != nil || got.Text != "\ufffd" || got.NextOffset != 7 || !got.Complete {
+		t.Errorf("an ended log that stops inside a character: %+v %v", got, err)
+	}
+}
+
+// A limit that falls inside the only character there is still moves the reader on.
+func TestAPieceTooSmallForACharacterStillGoesOn(t *testing.T) {
+	b := newBytesWorld(t, "tiny")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("\u00e9\u00e9", true))
+	if got, err := b.askText(t, 0, 1, 0); err != nil || got.NextOffset != 1 {
+		t.Errorf("one byte: %+v %v", got, err)
+	}
+}
+
+// A step that runs and has written nothing has an empty log. A read that waits is held for a while before it says so, in both forms of
+// the read, so that a reader following the log does not ask again without a pause.
+func TestAReadThatWaitsIsHeldBeforeTheFirstByteOfALog(t *testing.T) {
+	b := newBytesWorld(t, "nothing")
+	const wait = 120 * time.Millisecond
+	for name, read := range map[string]func() (string, error){
+		"as text": func() (string, error) {
+			got, err := b.askTextWaiting(t, pipelines.LogRead{Wait: wait})(t.Context())
+			return got.Text, err
+		},
+		"as bytes": func() (string, error) {
+			got, _, err := b.readLog(t, pipelines.LogRead{Wait: wait}, api.ByteRange{})
+			return got, err
+		},
+	} {
+		began := time.Now()
+		got, err := read()
+		if held := time.Since(began); err != nil || got != "" || held < wait {
+			t.Errorf("%s: %q %v after %v, want nothing after at least %v", name, got, err, held, wait)
+		}
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := b.askTextWaiting(t, pipelines.LogRead{Wait: wait})(gone); !errors.Is(err, context.Canceled) {
+		t.Errorf("a reader that went away: %v", err)
 	}
 }

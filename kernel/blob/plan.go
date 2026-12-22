@@ -3,6 +3,7 @@ package blob
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"time"
 
@@ -133,6 +134,10 @@ func (s *Service) makePlan(ctx context.Context, q *blobdb.Queries, scope tenancy
 		return plan{}, err
 	}
 	pl, err := placementIn(ctx, q, scope, p.Kind)
+	// The look before the first write of a kind decides by the placement that write will make (settlePlacement).
+	if def, ok := s.defaultPlacement(p.Kind); ok && errors.Is(err, ErrNoPlacement) {
+		pl, err = def, nil
+	}
 	if err != nil {
 		return plan{}, err
 	}

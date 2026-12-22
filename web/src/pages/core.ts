@@ -11,7 +11,7 @@ import {
   LazyOrganizationTrail,
   LazyStations,
 } from "../app/lazyPages.tsx";
-import { pipelineListPages, pipelineSamplePages } from "../pipelines/pages.ts";
+import { pipelineListPages, pipelineSamplePages, pipelineServerPages } from "../pipelines/pages.ts";
 import { projectSamplePages } from "../projects/pages.ts";
 import { repositoryListPages, repositorySamplePages, repositoryServerPages } from "../repositories/pages.ts";
 import { Home } from "./Home.tsx";
@@ -40,7 +40,7 @@ export const pages = definePages([
   ...repositoryListPages,
   ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? repositorySamplePages : repositoryServerPages),
   ...pipelineListPages,
-  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? pipelineSamplePages : []),
+  ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? pipelineSamplePages : pipelineServerPages),
   ...learnListPages,
   ...(import.meta.env.VITE_SAMPLE_DATA === "1" ? learnSamplePages : []),
   {

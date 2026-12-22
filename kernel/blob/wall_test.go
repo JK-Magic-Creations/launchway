@@ -112,6 +112,8 @@ func tuneBlob(known *parents, _ string, params any) {
 	switch p := params.(type) {
 	case *blobdb.InsertPlacementParams:
 		p.KindName, p.SealMode, p.AllowedStores, p.AllowedRegions = "cache", "hosted", []string{"x"}, []string{}
+	case *blobdb.InsertPlacementIfNoneParams:
+		p.KindName, p.SealMode, p.AllowedStores, p.AllowedRegions = "cache", "hosted", []string{"x"}, []string{}
 	case *blobdb.UpdatePlacementParams:
 		p.SealMode, p.AllowedStores, p.AllowedRegions = "hosted", []string{"x"}, []string{}
 	case *blobdb.InsertObjectParams:

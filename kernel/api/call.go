@@ -45,6 +45,8 @@ type Call struct {
 	readFacts map[string]any
 	// later, when set (Later), is run after the unit of the call has ended and gives the answer.
 	later func(ctx context.Context) (any, error)
+	// may answers, for each operation the call's operation asks about (AlsoAsks), whether the caller could call it (May).
+	may map[string]bool
 	// kept, when set, is what an idempotency key keeps of the answer instead of the answer's body (KeepAnswerAs).
 	kept []byte
 }

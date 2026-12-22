@@ -79,6 +79,23 @@ export const shippedTargets: readonly Target[] = [
       from: "/",
       expected: ["/v1/access/me"],
     },
+    // A pipeline's page and a run's page on real data: the pipeline "payments" and its run 7, as the contract's own examples give them.
+    {
+      path: "/pipelines/:pipeline",
+      address: "/pipelines/payments",
+      baseline: "shipped /pipelines/:pipeline",
+      counted: true,
+      from: "/",
+      expected: ["/v1/access/me"],
+    },
+    {
+      path: "/pipelines/:pipeline/runs/:number",
+      address: "/pipelines/payments/runs/7",
+      baseline: "shipped /pipelines/:pipeline/runs/:number",
+      counted: true,
+      from: "/",
+      expected: ["/v1/access/me"],
+    },
   ]);
 
 /** targets lists every routed page that a signed-in browser can open, with an address that has fixture data. The Organization of the

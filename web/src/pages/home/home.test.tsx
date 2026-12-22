@@ -326,16 +326,25 @@ describe("Settings", () => {
   });
 });
 
-describe("Home with sample data on, and with runs that have not finished", () => {
+describe("Home with runs that open their page, and with runs that have not finished", () => {
   it("opens a run page from a run row", async () => {
     vi.stubEnv("VITE_SAMPLE_DATA", "1");
     await openHome(full);
     const mine = await screen.findByRole("list", { name: "My recent runs" });
-    expect(within(mine).getAllByRole("link")[0]?.getAttribute("href")).toBe("/pipelines/build/runs/3");
+    expect(within(mine).getAllByRole("link")[0]?.getAttribute("href")).toMatch(/^\/pipelines\/build\/runs\/3\?flight=/);
     expect(
       within(await screen.findByRole("list", { name: "Failed runs of the last 7 days" })).getAllByRole("link"),
     ).toHaveLength(1);
     expect(screen.getByText("Sample data")).toBeTruthy();
+  });
+
+  it("opens the run page from a run row in a build without sample data too, with the id of its Flight", async () => {
+    vi.unstubAllEnvs();
+    await openHome(full);
+    const mine = await screen.findByRole("list", { name: "My recent runs" });
+    const href = within(mine).getAllByRole("link")[0]?.getAttribute("href") ?? "";
+    expect(href).toMatch(/^\/pipelines\/build\/runs\/3\?flight=/);
+    expect(screen.queryByText("Sample data")).toBeNull();
   });
 
   it("says none has finished when the week holds only a running run", async () => {

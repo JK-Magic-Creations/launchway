@@ -37,6 +37,8 @@ type pipe struct {
 	// mcp says the request was made in process by the tools endpoint for a tool: the way in the ledger names is MCP, and the
 	// token's own limit was spent by the endpoint's call, not by this one.
 	mcp bool
+	// may is the answer to each question the route's operation asks (AlsoAsks).
+	may map[string]bool
 }
 
 // pipeline runs the steps in their fixed order, inside the task that respond runs under the class's timeout. A step that
@@ -47,7 +49,7 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 		p.values["path:"+k] = v
 	}
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.bindBody, p.checkBody,
+		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.bindBody, p.checkBody, p.asked,
 	}
 	if rq.route.stream != nil {
 		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}
@@ -88,6 +90,23 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 		}
 	}
 	who, err := p.s.cfg.Authenticator.Authenticate(withAddress(withOperation(withBearer(withCredential(ctx, p.rt.op.Credential), p.rt.op.Bearer), p.rt.op.ID), p.rq.addr), p.r)
+	if e := p.refusal(ctx, who, err, pair, whole); e != nil {
+		return e
+	}
+	if !who.valid() {
+		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
+		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
+	}
+	p.principal = who
+	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
+		p.mcp = true
+	}
+	p.rq.setPrincipal(who.ID.String())
+	return nil
+}
+
+// refusal is the answer for what the Authenticator said of the caller, nil when it named one.
+func (p *pipe) refusal(ctx context.Context, who Principal, err error, pair, whole RateKey) *Error {
 	switch {
 	case errors.Is(err, ErrUnauthenticated) || err == nil && who.IsZero():
 		if e := p.recordRefusal(ctx, pair, whole); e != nil {
@@ -100,18 +119,14 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 			return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 		return NewError("unauthenticated", "A valid credential is required.")
+	case errors.Is(err, ErrNeedsSignIn):
+		if e := p.limit(ctx, RateKey{Address: p.rq.addr}); e != nil {
+			return e
+		}
+		return NewError("sign_in_required", "This operation needs a signed-in person: an API token cannot call it.")
 	case err != nil:
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(err).WithRetryAfter(1)
 	}
-	if !who.valid() {
-		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
-		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
-	}
-	p.principal = who
-	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
-		p.mcp = true
-	}
-	p.rq.setPrincipal(who.ID.String())
 	return nil
 }
 
