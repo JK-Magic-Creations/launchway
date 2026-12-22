@@ -187,6 +187,9 @@ func (freshWhenAsked) Authenticate(ctx context.Context, r *http.Request) (api.Pr
 	if err == nil && r.Header.Get("X-Test-Fresh") == "yes" {
 		p.AuthTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(-time.Minute) // a minute before the clock of the test server
 	}
+	if err == nil && r.Header.Get("X-Test-Provider") == "yes" { // the proof was an identity provider's word
+		p.Provider = uuid.New()
+	}
 	return p, err
 }
 
@@ -230,12 +233,16 @@ func TestAMirrorIsSentElsewhereWithAFreshPasskeyAndStoppedWithout(t *testing.T) 
 		}
 	}
 	refused("making a mirror", w.call(t, "POST", "/repositories/payments/mirrors", body(here, "k", ""), "Idempotency-Key", key()))
+	provider := []string{"X-Test-Fresh", "yes", "X-Test-Provider", "yes"}
+	refused("making a mirror, by the word of a provider,", w.call(t, "POST", "/repositories/payments/mirrors", body(here, "k", ""), append([]string{"Idempotency-Key", key()}, provider...)...))
 	made := w.call(t, "POST", "/repositories/payments/mirrors", body(here, "k", ""), "Idempotency-Key", key(), "X-Test-Fresh", "yes")
 	expect(t, "making a mirror", made, 201)
 	change := func(b string, h ...string) answer {
 		return w.call(t, "PATCH", "/repositories/payments/mirrors/"+fmt.Sprint(made.body["id"]), b, append([]string{"Idempotency-Key", key()}, h...)...)
 	}
 	refused("another address", change(body(there, "k", "")))
+	refused("another address, by the word of a provider,", change(body(there, "k", ""), provider...))
+	expect(t, "an address no mirror takes is refused before a passkey is asked for", change(body("https://127.0.0.1/o/r.git", "k", "")), 422)
 	refused("another credential", change(body(here, "other", "")))
 	refused("another pool", change(strings.Replace(body(here, "k", ""), pool, uuid.NewString(), 1)))
 	refused("another address, stopped at once", change(body(there, "k", `,"enabled":false`)))
@@ -286,6 +293,28 @@ func TestAStationIsToldWhetherTheMirrorChoseAnInsideTarget(t *testing.T) {
 		held, _, _ := w.held(t)
 		if held.AllowInternal != chosen {
 			t.Errorf("chosen %v: the Station is told %v", chosen, held.AllowInternal)
+		}
+	}
+}
+
+// The ledger says where a mirror sent the repository before a change, and that another credential was named; the credential is in none.
+func TestTheEntryOfAChangedMirrorSaysWhereItWentBefore(t *testing.T) {
+	w := newMirrorWorld(t)
+	was := w.settings()
+	m := w.create(t, was)
+	if got := w.lastFacts(t, "git.push_mirror_created"); !strings.Contains(got, was.Credential.Key) {
+		t.Errorf("the entry of the making names no credential: %s", got)
+	}
+	is := was
+	is.URL, is.Credential.Key = "https://git.example.net/o/r.git", "another/key"
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.UpdateMirror(ctx, u, m.Repository, m.ID, is)
+		return err
+	})
+	got := w.lastFacts(t, "git.push_mirror_changed")
+	for _, want := range []string{was.URL, is.URL, was.Pool.String(), "another/key", "credential_changed"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the entry of the change does not say %q: %s", want, got)
 		}
 	}
 }

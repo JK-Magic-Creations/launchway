@@ -237,8 +237,9 @@ func (w *mirrorWorld) checkPushedEntries(t *testing.T) {
 		t.Errorf("the entries: %v, want %v", k, want)
 	}
 	for _, e := range w.rec.Entries() {
-		if strings.Contains(string(e.Facts), "mirrors/github") || strings.Contains(string(e.Facts), "token") {
-			t.Errorf("an entry holds the credential reference: %s", e.Facts)
+		// The entry of the choice names the credential that was chosen; the entries of the pushes have no business with it.
+		if e.Kind != git.KindMirrorCreated && strings.Contains(string(e.Facts), "mirrors/github") || strings.Contains(string(e.Facts), "token") {
+			t.Errorf("an entry of a push names the credential: %s", e.Facts)
 		}
 	}
 }

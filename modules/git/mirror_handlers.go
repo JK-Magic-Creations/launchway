@@ -177,6 +177,12 @@ func (h *Hosting) createMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	if err != nil {
 		return MirrorBody{}, problem(err)
 	}
+	if s, err = h.validSettings(s); err != nil {
+		return MirrorBody{}, mirrorProblem(err)
+	}
+	if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+		return MirrorBody{}, err
+	}
 	m, err := h.CreateMirror(ctx, call.Unit, r.ID, s)
 	if err != nil {
 		return MirrorBody{}, mirrorProblem(err)
@@ -195,22 +201,9 @@ func sendsElsewhere(old gitdb.GitPushMirror, in MirrorSettings) bool {
 	return in.AllowInternal && (!old.AllowInternal || in.Enabled && !old.IsEnabled)
 }
 
-// stepUpSeconds is how recent the caller's last passkey assertion must be for a change that sends a mirror
+// stepUpWithin is how recent the caller's last passkey assertion must be for a change that sends a mirror
 // elsewhere; gitCreateMirror asks for the same in its contract.
-const stepUpSeconds = 300
-
-// freshPasskey refuses a widening choice (needed true) from a caller whose last passkey assertion is older than five minutes, or that has
-// none, as the contract's step-up does for a whole operation: here only the request that makes the choice needs it.
-func freshPasskey(call *api.OrgCall, needed bool) error {
-	if !needed {
-		return nil
-	}
-	age := call.Now().Sub(call.Principal.AuthTime)
-	if call.Principal.AuthTime.IsZero() || age < 0 || age > stepUpSeconds*time.Second {
-		return api.NewError("step_up_required", "Use your passkey again, then repeat the request.")
-	}
-	return nil
-}
+const stepUpWithin = 5 * time.Minute
 
 func (h *Hosting) getMirror(ctx context.Context, call *api.OrgCall, _ api.None) (MirrorBody, error) {
 	r, err := h.repositoryOf(ctx, call, false)
@@ -241,12 +234,21 @@ func (h *Hosting) updateMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	if err != nil {
 		return MirrorBody{}, problem(err)
 	}
+	// What cannot be made is refused before a passkey is asked for.
+	if s, err = h.validSettings(s); err == nil {
+		err = h.poolMustExist(ctx, call.Unit, s.Pool)
+	}
+	if err != nil {
+		return MirrorBody{}, mirrorProblem(err)
+	}
 	was, err := lockMirror(ctx, call.Unit, r.ID, id)
 	if err != nil {
 		return MirrorBody{}, mirrorProblem(err)
 	}
-	if err = freshPasskey(call, sendsElsewhere(was.set, s)); err != nil {
-		return MirrorBody{}, err
+	if sendsElsewhere(was.set, s) {
+		if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+			return MirrorBody{}, err
+		}
 	}
 	m, err := h.UpdateMirror(ctx, call.Unit, r.ID, id, s)
 	if err != nil {
