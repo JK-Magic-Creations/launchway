@@ -270,6 +270,7 @@ describe("the audit trail of an Organization", () => {
     await screen.findByRole("heading", { level: 2, name: "This is not your Organization" });
     expect(screen.getByRole("link", { name: "Open its audit trail" }).getAttribute("href")).toBe("/o/acme/trail");
     expect(sent.some((s) => s.route.includes("/organizations/beta"))).toBe(false);
+    expect(sent.filter((s) => s.route.includes("/v1/organizations/"))).toEqual([]);
   });
 
   it("tells a Viewer that the role does not read the trail", async () => {

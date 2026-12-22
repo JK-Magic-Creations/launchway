@@ -29,6 +29,18 @@ describe("the person's session", () => {
     expect(await memberSession.read()).toEqual({ state: "signed-out", why: "ended" });
   });
 
+  it("keeps the newer answer when an older question about the session is answered late", async () => {
+    fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
+    await memberSession.read();
+    let answer: (r: Response) => void = () => undefined;
+    vi.stubGlobal("fetch", () => new Promise<Response>((resolve) => (answer = resolve)));
+    const late = memberSession.recheck();
+    memberSession.signedOut();
+    answer(new Response(JSON.stringify(memberMe), { headers: { "Content-Type": "application/json" } }));
+    await late;
+    expect(memberSession.now()).toEqual({ state: "signed-out", why: "signed_out" });
+  });
+
   it("names the slug of its Organization the moment it is signed in, and only while signed in", async () => {
     fakeServer({ "GET /v1/access/member/me": { status: 200, body: memberMe } });
     const { result } = renderHook(() => useOrganizationSlug());

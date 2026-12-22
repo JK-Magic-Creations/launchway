@@ -170,6 +170,25 @@ async function openHome(routes: Readonly<Record<string, Reply | readonly Reply[]
 }
 
 describe("Home for a person in an Organization", () => {
+  it("counts another member's SSH keys for them, not the ones it just read for the member before", async () => {
+    const one = {
+      id: `${id}a1`,
+      name: "laptop",
+      type: "ssh-ed25519",
+      fingerprint: "SHA256:a",
+      created_at: "2026-01-02T03:04:05Z",
+    };
+    await openHome({ ...full, "GET /v1/access/member/ssh-keys": { status: 200, body: { keys: [one] } } });
+    expect(await screen.findByText("6 of 6 done")).toBeTruthy();
+    const other = { ...memberMe, member: `${id}b0` };
+    const sent = fakeServer({ ...full, "GET /v1/access/member/me": { status: 200, body: other } });
+    await act(async () => {
+      await memberSession.recheck();
+    });
+    expect(await screen.findByText("5 of 6 done")).toBeTruthy();
+    expect(sent.some((s) => s.route === "GET /v1/access/member/ssh-keys")).toBe(true);
+  });
+
   it("shows the tiles and the cards from the server's own operations", async () => {
     await openHome(full);
     expect(await screen.findByRole("heading", { level: 1, name: "Home" })).toBeTruthy();
