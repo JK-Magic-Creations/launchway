@@ -11,9 +11,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
 
-// Which refs may use secrets is asked of every pipeline linked to the repository, archived ones included and those in the trash not, by the
+// Which refs may use secrets is asked of every pipeline linked to the repository, archived ones and those in the trash included, by the
 // same reading of a pattern as the hand-out of the secrets: a star, and two, stay within one part of the name.
-func TestTheRefsThatMayUseSecretsAreThoseOfEveryPipelineThatCanRun(t *testing.T) {
+func TestTheRefsThatMayUseSecretsAreThoseOfEveryPipelineThatCanComeToRun(t *testing.T) {
 	w := newFlightWorld(t)
 	repo, other := w.repository("repo"), w.repository("other")
 	first := w.linked(t, "first", repo)
@@ -34,17 +34,17 @@ func TestTheRefsThatMayUseSecretsAreThoseOfEveryPipelineThatCanRun(t *testing.T)
 	}); err != nil {
 		t.Fatal(err)
 	}
-	asked := []string{"refs/heads/release/1", "refs/heads/release/1/2", "refs/heads/release", "refs/tags/v2", "refs/heads/v2", "refs/heads/old", "refs/heads/gone", "refs/heads/topic"}
+	asked := []string{"refs/heads/main", "refs/tags/main", "refs/heads/release/1", "refs/heads/release/1/2", "refs/heads/release", "refs/tags/v2", "refs/heads/v2", "refs/heads/old", "refs/heads/gone", "refs/heads/topic"}
 	among := func(repository uuid.UUID) (got map[string]string) {
 		if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-			got, err = pipelines.SecretRefsAmong(ctx, u, repository, asked)
+			got, _, err = pipelines.SecretsReach(ctx, u, repository, "main", asked)
 			return err
 		}); err != nil {
 			t.Fatal(err)
 		}
 		return got
 	}
-	want := map[string]string{"refs/heads/release/1": "first", "refs/tags/v2": "first", "refs/heads/old": "archived"}
+	want := map[string]string{"refs/heads/release/1": "first", "refs/tags/v2": "first", "refs/heads/old": "archived", "refs/heads/gone": "trashed", "refs/heads/main": "first"}
 	if got := among(repo); !maps.Equal(got, want) {
 		t.Errorf("the refs %v, want %v", got, want)
 	}

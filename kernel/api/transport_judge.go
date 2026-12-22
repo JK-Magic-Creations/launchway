@@ -8,7 +8,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/internal/door"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -98,7 +97,7 @@ func (d *transportDoor) judgeFunc(org tenancy.Organization, repository uuid.UUID
 			if errors.As(err, &refused) {
 				if judged.tellOnce() {
 					// Whoever asked may give up on the answer, or be ended by it: the entry is written all the same.
-					kept, done := data.Cleanup(request)
+					kept, done := tenancy.Cleanup(request)
 					d.recordRefusal(kept, org, caller, refused)
 					done()
 				}

@@ -306,6 +306,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `createPersonalToken` | the route does not take a bearer token |
 | `createRoleServer` | the route does not take a bearer token |
 | `createServiceAccountToken` | the route does not take a bearer token |
+| `dropStationItems` | route of a Station, which signs its own requests |
 | `finishInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishInvitationWithPasskey` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |

@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -452,7 +454,7 @@ func TestTheTransportTellsItsAuthenticatorWhereTheRequestCameFrom(t *testing.T) 
 		return api.Principal{}, nil
 	})
 	tune := func(cfg *api.TransportConfig) {
-		network, err := forwarded.New([]netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")})
+		network, err := forwarded.New([][]netip.Prefix{{netip.MustParsePrefix("192.0.2.0/24")}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -612,5 +614,68 @@ func TestAPushIsRecordedWhenWhatThePusherHoldsCannotBeRead(t *testing.T) {
 	handler.ServeHTTP(httptest.NewRecorder(), req)
 	if len(recorded) != 1 || len(recorded[0].Held) != 0 || !recorded[0].HeldUnknown {
 		t.Errorf("what was recorded: %+v", recorded)
+	}
+}
+
+// Each decision holds a database connection, so only so many are made at once; the rest wait, and are told to come back when
+// their time runs out.
+func TestTheTransportDecidesOnlySoManyAtOnce(t *testing.T) {
+	w := newTransportWorld(t)
+	inside, leave := make(chan struct{}), make(chan struct{})
+	authn := transportAuthnFunc(func(context.Context, string) (api.Principal, error) {
+		inside <- struct{}{}
+		<-leave
+		return api.Principal{}, nil
+	})
+	var errs sync.Map
+	cfg := w.config(transportBackendFunc(func(out http.ResponseWriter, r *http.Request, call api.TransportCall) {
+		errs.Store(r.RemoteAddr, call.Resolve(r.Context()).Err)
+		out.WriteHeader(http.StatusOK)
+	}))
+	cfg.Authenticator, cfg.MaxDeciding, cfg.DecideTimeout = authn, 1, time.Second
+	handler, err := api.NewTransport(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var first sync.WaitGroup
+	first.Go(func() { transportGet(handler, "198.51.100.4:1", nil) })
+	<-inside
+	transportGet(handler, "198.51.100.5:1", nil)
+	close(leave)
+	first.Wait()
+	got, _ := errs.Load("198.51.100.5:1")
+	if refusal, ok := got.(error); !ok || !errors.Is(refusal, api.ErrRateLimited) {
+		t.Errorf("a decision past the cap: %v", got)
+	}
+}
+
+// A refused token over Git counts against its address as over the API: past the limit no more are looked at, and one lately
+// accepted still is.
+func TestRefusedTokensOverGitAreCountedByAddress(t *testing.T) {
+	w := newTransportWorld(t)
+	asked := 0
+	good := api.Principal{ID: uuid.New(), Kind: entry.ActorPerson, Via: entry.ViaToken, TokenRef: uuid.New()}
+	authn := transportAuthnFunc(func(_ context.Context, header string) (api.Principal, error) {
+		asked++
+		if header == "good" {
+			return good, nil
+		}
+		return api.Principal{}, api.ErrUnauthenticated
+	})
+	tune := func(cfg *api.TransportConfig) {
+		cfg.Limiter = api.NewTokenBucket(cfg.Clock, api.BucketConfig{Token: api.Bucket{PerSecond: 100, Burst: 100}, AuthFailure: api.Bucket{PerSecond: 100, Burst: 100}, AuthFailureAddress: api.Bucket{PerSecond: 0.001, Burst: 3}, MaxKeys: 100})
+	}
+	handler := transportHandler(t, w, authn, api.DenyAll(), tune)
+	send := func(token string) { transportGet(handler, "198.51.100.4:1", http.Header{"Authorization": {token}}) }
+	send("good")
+	for i := range 10 {
+		send("junk-" + strconv.Itoa(i))
+	}
+	if asked != 4 {
+		t.Errorf("%d credentials were looked at, want the good one and three refused", asked)
+	}
+	send("good")
+	if asked != 5 {
+		t.Errorf("the accepted token was not looked at: %d", asked)
 	}
 }

@@ -112,9 +112,9 @@ func TestTheStepStateMachineAllowsOnlyItsTransitions(t *testing.T) {
 	}
 }
 
-// The outcome of the steps is failed when any failed, else canceled when any was canceled, else succeeded, and a Flight with a step
+// The outcome of the steps is canceled when a cancel ended any, else failed when any failed, else succeeded, and a Flight with a step
 // still open or with no step has none yet. A skipped step is done, and so is a failed step whose failure is allowed.
-func TestTheFlightOutcomeIsFailedThenCanceledThenSucceeded(t *testing.T) {
+func TestTheFlightOutcomeIsCanceledThenFailedThenSucceeded(t *testing.T) {
 	r := func(s flight.StepStatus) flight.StepResult { return flight.StepResult{Status: s} }
 	allowed := flight.StepResult{Status: flight.StepFailed, AllowedFailure: true}
 	ok, bad, stop, skip := r(flight.StepSucceeded), r(flight.StepFailed), r(flight.StepCanceled), r(flight.StepSkipped)
@@ -129,7 +129,7 @@ func TestTheFlightOutcomeIsFailedThenCanceledThenSucceeded(t *testing.T) {
 		{"only skipped", []flight.StepResult{skip}, flight.Succeeded, true},
 		{"one failed", []flight.StepResult{ok, bad, ok}, flight.Failed, true},
 		{"one canceled", []flight.StepResult{ok, stop}, flight.Canceled, true},
-		{"failed beats canceled", []flight.StepResult{stop, bad, ok}, flight.Failed, true},
+		{"canceled beats failed", []flight.StepResult{stop, bad, ok}, flight.Canceled, true},
 		{"failed with a skipped downstream", []flight.StepResult{bad, skip}, flight.Failed, true},
 		{"an allowed failure does not fail the Flight", []flight.StepResult{ok, allowed}, flight.Succeeded, true},
 		{"only an allowed failure", []flight.StepResult{allowed}, flight.Succeeded, true},
@@ -163,23 +163,26 @@ func TestEveryWaitReasonHasASentence(t *testing.T) {
 	}
 }
 
-// A pending step is open when every step it needs succeeded, blocked as soon as one needed step ended without succeeding (failed,
+// A pending step is open when every step it needs succeeded or failed with leave, blocked as soon as one needed step ended without succeeding (failed,
 // skipped or canceled), and waiting otherwise: a step that needs nothing is open.
 func TestAPendingStepIsGatedByTheStepsItNeeds(t *testing.T) {
-	ok, bad := flight.StepSucceeded, flight.StepFailed
+	r := func(s flight.StepStatus) flight.StepResult { return flight.StepResult{Status: s} }
+	ok, bad, allowed := r(flight.StepSucceeded), r(flight.StepFailed), flight.StepResult{Status: flight.StepFailed, AllowedFailure: true}
 	for _, c := range []struct {
 		name  string
-		needs []flight.StepStatus
+		needs []flight.StepResult
 		want  flight.Gate
 	}{
 		{"nothing needed", nil, flight.GateOpen},
-		{"every need succeeded", []flight.StepStatus{ok, ok}, flight.GateOpen},
-		{"a need still pending", []flight.StepStatus{ok, flight.StepPending}, flight.GateWait},
-		{"a need queued, claimed or running", []flight.StepStatus{flight.StepQueued, flight.StepClaimed, flight.StepRunning}, flight.GateWait},
-		{"a need failed", []flight.StepStatus{ok, bad}, flight.GateBlocked},
-		{"a need skipped", []flight.StepStatus{flight.StepSkipped}, flight.GateBlocked},
-		{"a need canceled", []flight.StepStatus{flight.StepCanceled}, flight.GateBlocked},
-		{"a need failed while another still runs", []flight.StepStatus{flight.StepRunning, bad}, flight.GateBlocked},
+		{"every need succeeded", []flight.StepResult{ok, ok}, flight.GateOpen},
+		{"a need still pending", []flight.StepResult{ok, r(flight.StepPending)}, flight.GateWait},
+		{"a need queued, claimed or running", []flight.StepResult{r(flight.StepQueued), r(flight.StepClaimed), r(flight.StepRunning)}, flight.GateWait},
+		{"a need failed", []flight.StepResult{ok, bad}, flight.GateBlocked},
+		{"a need failed and is allowed to", []flight.StepResult{ok, allowed}, flight.GateOpen},
+		{"an allowed failure beside a need that runs", []flight.StepResult{allowed, r(flight.StepRunning)}, flight.GateWait},
+		{"a need skipped", []flight.StepResult{r(flight.StepSkipped)}, flight.GateBlocked},
+		{"a need canceled", []flight.StepResult{r(flight.StepCanceled)}, flight.GateBlocked},
+		{"a need failed while another still runs", []flight.StepResult{r(flight.StepRunning), bad}, flight.GateBlocked},
 	} {
 		if got := flight.GateOf(c.needs); got != c.want {
 			t.Errorf("%s: gate %d, want %d", c.name, got, c.want)

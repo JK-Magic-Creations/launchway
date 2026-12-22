@@ -38,6 +38,7 @@ describe("readReference, on the contract the server serves", () => {
       "appendStationObject",
       "claimStationItems",
       "commitStationObject",
+      "dropStationItems",
       "finishStationItem",
       "getRoleSelf",
       "gitFinishMirrorPush",

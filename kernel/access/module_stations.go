@@ -59,6 +59,22 @@ type StationLease struct {
 	// Stop asks the Station to end the work, send what it has and report it. RenewInSeconds is when it renews next.
 	Stop           bool `json:"stop"`
 	RenewInSeconds int  `json:"renew_in_seconds"`
+	// LeaseSeconds is the length of the lease, which a Station counts on its own clock.
+	LeaseSeconds int `json:"lease_seconds"`
+}
+
+// StationDrop is the body of a Station's word that it no longer works on what it held: the item and the fence of its claim, or a run of its
+// program, whose earlier runs are over (and it too, when it says so), or nothing, which is everything it held.
+type StationDrop struct {
+	Item        *uuid.UUID `json:"item,omitempty"`
+	Fence       int64      `json:"fence,omitempty"`
+	Start       *uuid.UUID `json:"start,omitempty"`
+	IsStartOver bool       `json:"is_start_over,omitempty"`
+}
+
+// StationDropped is the answer: how many items the Station held and holds no more.
+type StationDropped struct {
+	Items int64 `json:"items"`
 }
 
 // StationResult is the body of a finish.
@@ -92,6 +108,7 @@ type StationItem struct {
 	Attempt        int       `json:"attempt"`
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
 	RenewInSeconds int       `json:"renew_in_seconds"`
+	LeaseSeconds   int       `json:"lease_seconds"`
 }
 
 // The events of the claim's stream, and the longest one claim waits when the request does not say (seconds).
@@ -115,6 +132,7 @@ func (s *Service) registerStations(r *api.Registry) error {
 		api.HandlePart(r, "renewStationItem", s.renewItemCall),
 		api.HandlePart(r, "finishStationItem", s.finishItemCall),
 		api.HandlePart(r, "releaseStationItem", s.releaseItemCall),
+		api.HandlePart(r, "dropStationItems", s.dropItemsCall),
 		api.HandlePart(r, "rotateStationKey", s.rotateKeyCall),
 		s.registerObjects(r),
 	)
@@ -309,6 +327,12 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 	if !ok {
 		seconds = defaultClaimWait
 	}
+	start := uuid.Nil
+	if text, given := call.Header("Station-Start"); given {
+		if start, err = uuid.Parse(text); err != nil {
+			return api.NewError("invalid_request", "Station-Start is the id of a run of the Station's program.")
+		}
+	}
 	var org uuid.UUID
 	var row stationdb.GetStationRow
 	if err = api.PartWork(ctx, call, false, func(ctx context.Context, c *api.PartCall) error {
@@ -328,7 +352,7 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 		var got []stations.Claim
 		cerr := api.PartWork(ctx, call, false, func(ctx context.Context, c *api.PartCall) error {
 			var qerr error
-			got, qerr = s.claimIn(ctx, c.Tx, c.Scope, call.Principal, limit)
+			got, qerr = s.claimIn(ctx, c.Tx, c.Scope, call.Principal, start, limit)
 			return qerr
 		})
 		return got, cerr
@@ -348,7 +372,7 @@ func (s *Service) claimItemsCall(ctx context.Context, call *api.StreamCall, st *
 	}
 	out := StationClaimed{Items: make([]StationItem, 0, len(got))}
 	for _, c := range got {
-		out.Items = append(out.Items, StationItem{Item: c.Item, Kind: c.Kind, Subject: c.Subject, Fence: c.Fence, Attempt: c.Attempt, LeaseExpiresAt: c.LeaseExpires.UTC(), RenewInSeconds: renewSeconds(queue)})
+		out.Items = append(out.Items, StationItem{Item: c.Item, Kind: c.Kind, Subject: c.Subject, Fence: c.Fence, Attempt: c.Attempt, LeaseExpiresAt: c.LeaseExpires.UTC(), RenewInSeconds: renewSeconds(queue), LeaseSeconds: leaseSeconds(queue)})
 	}
 	return st.Send(eventClaimed, out)
 }
@@ -406,7 +430,7 @@ func (s *Service) releaseIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	return queue.Release(ctx, tx, scope, p.ID, item, fence)
 }
 
-func (s *Service) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, want int) ([]stations.Claim, error) {
+func (s *Service) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, start uuid.UUID, want int) ([]stations.Claim, error) {
 	queue, err := s.queueFor()
 	if err != nil {
 		return nil, err
@@ -414,7 +438,7 @@ func (s *Service) claimIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	if err = s.holdStation(ctx, tx, scope, p); err != nil {
 		return nil, err
 	}
-	return queue.Claim(ctx, tx, scope, p.ID, want)
+	return queue.Claim(ctx, tx, scope, stations.Claimer{Station: p.ID, Start: start}, want)
 }
 
 func (s *Service) renewItemCall(ctx context.Context, call *api.PartCall, in StationFence) (StationLease, error) {
@@ -430,11 +454,47 @@ func (s *Service) renewItemCall(ctx context.Context, call *api.PartCall, in Stat
 	if err != nil {
 		return StationLease{}, stationAnswer(err)
 	}
-	return StationLease{LeaseExpiresAt: got.LeaseExpires.UTC(), Stop: got.Stop, RenewInSeconds: renewSeconds(queue)}, nil
+	return StationLease{LeaseExpiresAt: got.LeaseExpires.UTC(), Stop: got.Stop, RenewInSeconds: renewSeconds(queue), LeaseSeconds: int(got.Lease / time.Second)}, nil
 }
 
 // renewSeconds is how many seconds a Station waits before it renews the lease of an item, one at least.
 func renewSeconds(q *stations.Queue) int { return max(1, int(q.Limits().RenewEvery/time.Second)) }
+
+// leaseSeconds is how long a lease lasts, in whole seconds, rounded down so that a Station never counts on more than it has.
+func leaseSeconds(q *stations.Queue) int { return int(q.Limits().Lease / time.Second) }
+
+// dropIn is what the Station's word does in the transaction of its unit of work, as the operations above.
+func (s *Service) dropIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, what stations.Dropped) (int64, error) {
+	queue, err := s.queueFor()
+	if err != nil {
+		return 0, err
+	}
+	if err = s.holdStation(ctx, tx, scope, p); err != nil {
+		return 0, err
+	}
+	if err = queue.Seen(ctx, tx, scope, p.ID); err != nil {
+		return 0, err
+	}
+	return queue.Drop(ctx, tx, scope, p.ID, what)
+}
+
+func (s *Service) dropItemsCall(ctx context.Context, call *api.PartCall, in StationDrop) (StationDropped, error) {
+	if (in.Item != nil) != (in.Fence > 0) || in.Item != nil && in.Start != nil || in.IsStartOver && in.Start == nil {
+		return StationDropped{}, api.NewError("unprocessable", "Name the item and its fence, or a run of the program, or nothing for everything the Station held.")
+	}
+	var what stations.Dropped
+	if in.Item != nil {
+		what = stations.Dropped{Item: *in.Item, Fence: in.Fence}
+	}
+	if in.Start != nil {
+		what.Start, what.IsStartOver = *in.Start, in.IsStartOver
+	}
+	n, err := s.dropIn(ctx, call.Tx, call.Scope, call.Principal, what)
+	if err != nil {
+		return StationDropped{}, stationAnswer(err)
+	}
+	return StationDropped{Items: n}, nil
+}
 
 func (s *Service) finishItemCall(ctx context.Context, call *api.PartCall, in StationResult) (StationFinished, error) {
 	item, err := itemOf(call.Call)

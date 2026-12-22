@@ -26,17 +26,7 @@ import (
 )
 
 // HoldReads takes every place to read sessions from the database, as a flood of requests would, and returns their release.
-func (s *Service) HoldReads() func() {
-	n := cap(s.fallback.places)
-	for range n {
-		s.fallback.places <- struct{}{}
-	}
-	return func() {
-		for range n {
-			<-s.fallback.places
-		}
-	}
-}
+func (s *Service) HoldReads() func() { return holdPlaces(s.fallback) }
 
 // AddOperatorUnrecorded tries to add an operator in a transaction that records nothing, as a change that bypassed the trail would.
 func (s *Service) AddOperatorUnrecorded(ctx context.Context) error {
@@ -180,8 +170,11 @@ func (s *Service) AssertFor(ctx context.Context, challenge []byte, a AssertionJS
 	})
 }
 
-// ParseCode reads a host code as a person typed it.
-var ParseCode = parseCode
+// ParseCode reads a typed code as a person typed it: the id and the secret together.
+func ParseCode(text string) ([]byte, bool) {
+	id, secret, ok := parseTypedCode(text)
+	return append(id[:], secret...), ok
+}
 
 // NewTokenText is the text of a session cookie that names no session.
 func NewTokenText(t *testing.T) string {
@@ -314,11 +307,11 @@ func (s *Service) QueueOnlyForTest(ctx context.Context, n Notice) error {
 
 // WrongSecretFor is the text of a person's recovery code with the id of code and another secret: a wrong try of that code.
 func WrongSecretFor(code string) string {
-	id, _, ok := parsePersonCode(code)
+	id, _, ok := parseTypedCode(code)
 	if !ok {
 		return ""
 	}
-	return personCodeText(id, make([]byte, codeBytes))
+	return typedCodeText(id, make([]byte, codeBytes))
 }
 
 // SessionIDForTest is the id of the session a cookie carries.
@@ -367,7 +360,7 @@ func (s *Service) PurgeClaimsForTest(ctx context.Context, org uuid.UUID, now tim
 // ClaimInForTest, RenewInForTest and HoldStationForTest run what the operations of a Station do in a transaction the test holds
 // open, for the tests of how a revocation and those operations serialize.
 func (s *Service) ClaimInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, want int) ([]stations.Claim, error) {
-	return s.claimIn(ctx, tx, scope, p, want)
+	return s.claimIn(ctx, tx, scope, p, uuid.Nil, want)
 }
 
 func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (stations.Renewal, error) {
@@ -425,17 +418,7 @@ func (s *Service) FailTokenCryptForTest(err error) {
 }
 
 // HoldTokenReads takes every place to read API tokens from the database, as a spray of tokens would, and returns their release.
-func (s *Service) HoldTokenReads() func() {
-	n := cap(s.tokenFallback.places)
-	for range n {
-		s.tokenFallback.places <- struct{}{}
-	}
-	return func() {
-		for range n {
-			<-s.tokenFallback.places
-		}
-	}
-}
+func (s *Service) HoldTokenReads() func() { return holdPlaces(s.tokenFallback) }
 
 // TokenCachedForTest says whether the memory holds the token.
 func (s *Service) TokenCachedForTest(id uuid.UUID) bool {
@@ -860,6 +843,89 @@ func (s *Service) StartSessionForTest(ctx context.Context, person, org, member u
 		return asMember(ctx, member, st.session), st.entries, nil
 	})
 	return token, err
+}
+
+func holdPlaces(f *fallback) func() {
+	lanes := []chan struct{}{f.open, f.kept}
+	for _, lane := range lanes {
+		for range cap(lane) {
+			lane <- struct{}{}
+		}
+	}
+	return func() {
+		for _, lane := range lanes {
+			for range cap(lane) {
+				<-lane
+			}
+		}
+	}
+}
+
+// HoldOpenReads takes the places to read sessions that are open to any id, as a flood of junk would, and returns their release.
+func (s *Service) HoldOpenReads() func() {
+	for range cap(s.fallback.open) {
+		s.fallback.open <- struct{}{}
+	}
+	return func() {
+		for range cap(s.fallback.open) {
+			<-s.fallback.open
+		}
+	}
+}
+
+// AsRowCeremony makes of a sealed ceremony the one a server of an earlier version would have started: a row with the same
+// challenge, and the cookie that binds it.
+func (s *Service) AsRowCeremony(ctx context.Context, cookie string) (string, error) {
+	var out string
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		_, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+			return s.open(ctx, tx, s.cols.ceremony, id, sealed)
+		})
+		if err != nil {
+			return err
+		}
+		id, secret, token, err := newToken()
+		if err != nil {
+			return err
+		}
+		p := accessdb.InsertCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife)}
+		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.ceremony, id, verifier(purposeCeremony, secret)); err != nil {
+			return err
+		}
+		out = token
+		return accessdb.New(tx).InsertCeremony(ctx, p)
+	})
+	return out, err
+}
+
+// CarriedOfOrigin is the ceremony of the cookie sealed again as a server of another origin would have sealed it.
+func (s *Service) CarriedOfOrigin(ctx context.Context, cookie, origin string) (string, error) {
+	var out string
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		id, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+			return s.open(ctx, tx, s.cols.ceremony, id, sealed)
+		})
+		if err != nil {
+			return err
+		}
+		own := s.rp.Origin
+		s.rp.Origin = origin
+		defer func() { s.rp.Origin = own }()
+		out, err = s.carry(id, c, func(plain []byte) (crypt.Sealed, error) { return s.seal(ctx, tx, s.cols.ceremony, id, plain) })
+		return err
+	})
+	return out, err
+}
+
+// CountCeremonies is how many ceremonies are kept.
+func (s *Service) CountCeremonies(ctx context.Context) (int, error) {
+	var n int32
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		var err error
+		n, err = accessdb.New(tx).CountCeremonies(ctx)
+		return err
+	})
+	return int(n), err
 }
 
 // NotACopyForTest is what a question inside a unit that only reads makes of the answer of the database it is on.

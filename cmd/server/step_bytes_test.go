@@ -44,12 +44,18 @@ const stepDefinition = "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  
 func startStepBytes(t *testing.T, settings ...string) *stepWorld {
 	t.Helper()
 	w := planStepBytes(t, settings...)
-	w.hold(w.st, true)
+	w.hold(w.st)
 	return w
 }
 
 // planStepBytes starts the server (with settings of the module, when given), and takes a Flight of acme as far as a step item that waits for a Station of its pool.
 func planStepBytes(t *testing.T, settings ...string) *stepWorld {
+	t.Helper()
+	return planStep(t, stepDefinition, settings...)
+}
+
+// planStep is planStepBytes for a definition whose first step is build.
+func planStep(t *testing.T, source string, settings ...string) *stepWorld {
 	t.Helper()
 	f := startFlightsWith(t, settings...)
 	st, pool := f.joined(f.r, "acme")
@@ -62,15 +68,15 @@ func planStepBytes(t *testing.T, settings ...string) *stepWorld {
 	}
 	base := "/v1/organizations/acme/flight-work/" + claimed[0].Item.String()
 	if status, body := st.do(f.r, "PUT", base+"/plan-result", map[string]any{"fence": claimed[0].Fence, "outcome": "succeeded", "code": "read",
-		"commit": strings.Repeat("ef", 20), "ref_kind": "branch", "definition": stepDefinition}); status != 200 {
+		"commit": strings.Repeat("ef", 20), "ref_kind": "branch", "definition": source}); status != 200 {
 		t.Fatalf("plan: %d %s", status, body)
 	}
 	return w
 }
 
-// hold has the Station claim the step item and, when read is set, read it, which begins the step: a begun step is never handed to another
-// Station, one that was only claimed is.
-func (w *stepWorld) hold(st *program, read bool) {
+// hold has the Station claim the step item and read it, which begins the step: a begun step is never handed to another Station by itself, one
+// that was only claimed is.
+func (w *stepWorld) hold(st *program) {
 	w.t.Helper()
 	status, claimed := st.claim(w.r, "?wait=0")
 	if status != 200 || len(claimed) != 1 || claimed[0].Kind != "pipelines.step" {
@@ -79,9 +85,6 @@ func (w *stepWorld) hold(st *program, read bool) {
 	w.item, w.fence = claimed[0].Item, claimed[0].Fence
 	w.target = "/v1/organizations/acme/station-items/" + w.item.String() + "/objects/"
 	w.st = st
-	if !read {
-		return
-	}
 	if status, held := st.do(w.r, "PUT", "/v1/organizations/acme/flight-work/"+w.item.String()+"/step", map[string]int64{"fence": w.fence}); status != 200 {
 		w.t.Fatalf("read the step: %d %s", status, held)
 	}
@@ -429,14 +432,14 @@ func (w *stepWorld) objectsOf(fence int64) map[string][]byte {
 }
 
 // A Station that loses its hold of a step in the middle of an upload never gets a byte into the finished step. The Station holds the item
-// under a fence and has written part of the log and an artifact; its lease ends, and the next claim fails the item as lost (a step is
-// offered once: it may have had effects). A part of the Station whose request had passed the check just before still lands, in an object
+// under a fence and has written part of the log and an artifact; its lease ends, and the next claim fails the item as lost (a step
+// that was begun is offered once: it may have had effects). A part of the Station whose request had passed the check just before still lands, in an object
 // of its own fence, and the Station even ends the log; what it sends afterwards, and its result, are refused at once. The step has no
 // log and no artifact: what the Station wrote is read by nothing.
 func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) {
 	w := planStepBytes(t)
 	first := w.st
-	w.hold(first, false) // the Station holds the item and has not read it
+	w.hold(first) // the Station holds the item and has read it: one that nobody began would be offered again
 	old := w.fence
 	staleOne, staleTwo := []byte("first Station, first part\n"), []byte("first Station, a part that was already on its way\n")
 	if status, body := w.appendLog(old, 0, staleOne); status != 200 {
@@ -481,16 +484,59 @@ func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) 
 	}); status != 409 {
 		t.Errorf("a result after the hold was lost: %d %s, want 409", status, body)
 	}
-	// The step has no log and no artifact, though the Station wrote both: they are in objects of its own fence, which nothing reads.
-	if status, _, _ := w.getBytes(w.logPath()); status != 404 {
-		t.Errorf("the log of a step whose Station lost it: %d, want 404", status)
-	}
-	if list := w.artifacts(); len(list) != 0 {
-		t.Errorf("the step kept %+v", list)
-	}
+	// What the Station wrote is in objects of its own fence, and nothing else is there.
 	if got := w.objectsOf(old); !bytes.Equal(got["log"], append(append([]byte{}, staleOne...), staleTwo...)) || len(got["artifact-1"]) == 0 {
 		t.Errorf("the objects of the lost fence hold %q and %d bytes: they are the Station's own, and nothing else is there", got["log"], len(got["artifact-1"]))
 	}
+	// The step has no log and no artifact, though the Station wrote both: its objects are let go of with the loss.
+	// The loss is handed to a job, which fails the step; until it ran, the step counts as running and its log is read as it grows. The job is
+	// due by the clock of the test.
+	eventually(t, "the log of a step whose Station lost it is read by nobody", func() bool {
+		w.clk.Advance(time.Second)
+		status, _, _ := w.getBytes(w.logPath())
+		return status == 404
+	})
+	if list := w.artifacts(); len(list) != 0 {
+		t.Errorf("the step kept %+v", list)
+	}
+}
+
+// A Station is revoked in the middle of a step that is run again after its Station is lost. The server refuses it at once. It may be cut off
+// and hear nothing of it, and then it runs the step until its lease ends: no Station is handed the next attempt before that, and one is then.
+func TestARevokedStationsStepIsRunAgainOnlyWhenItsLeaseIsOver(t *testing.T) {
+	w := planStep(t, "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make, retry: {times: 1, on: [infrastructure]}}\n")
+	first := w.st
+	w.hold(first)
+	ends := w.clk.Now().Add(stations.Defaults().Lease)
+	second := w.another()
+	w.clk.Advance(20 * time.Second)
+	if status, body := w.asAlice(w.r, "DELETE", "/v1/organizations/acme/stations/"+first.id.String(), nil); status != 204 {
+		t.Fatalf("the revocation: %d %s", status, body)
+	}
+	if status, body := first.do(w.r, "PUT", "/v1/organizations/acme/station-items/"+w.item.String()+"/lease", map[string]int64{"fence": w.fence}); status != 401 {
+		t.Fatalf("a renewal of the revoked Station: %d %s, want 401", status, body)
+	}
+	steps := func() string {
+		_, text, _ := w.r.call("GET", "/v1/organizations/acme/flights/"+w.flight.ID+"/steps", viewer, "")
+		return text
+	}
+	lookUntil(t, "a second attempt that waits", func() bool { // the clock stands before the lease ends
+		if w.clk.Now().Before(ends.Add(-5 * time.Second)) {
+			w.clk.Advance(3 * time.Second)
+		}
+		return strings.Contains(steps(), `"attempt":2`)
+	})
+	for w.clk.Now().Before(ends) {
+		if status, claimed := second.claim(w.r, "?wait=0"); status != 200 || len(claimed) != 0 {
+			t.Fatalf("%s before the lease of the revoked Station ends another one is handed %+v (%d)", ends.Sub(w.clk.Now()), claimed, status)
+		}
+		w.clk.Advance(time.Second)
+	}
+	eventually(t, "the second attempt", func() bool {
+		w.clk.Advance(time.Second)
+		status, claimed := second.claim(w.r, "?wait=0")
+		return status == 200 && len(claimed) == 1 && claimed[0].Kind == "pipelines.step"
+	})
 }
 
 // A log past the Organization's limit stops at it: the part that would pass it is refused whole, what was kept stays, and the step goes on

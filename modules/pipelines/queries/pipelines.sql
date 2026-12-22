@@ -139,14 +139,10 @@ WHERE org_id = @org_id AND ((target_kind = 'pipeline' AND target_id = @pipeline_
 -- Removes at most batch grants of the Organization, for its deletion.
 DELETE FROM pipelines.secret_grants WHERE (org_id, id) IN (SELECT g.org_id, g.id FROM pipelines.secret_grants g WHERE g.org_id = @org_id LIMIT @batch);
 
--- name: GetPipelineForGrant :one
--- The id of the live pipeline of an id, read and not locked, to say whether a grant may be made to it: a pipeline in the trash keeps its
--- grants, which are listed, but is not granted to.
-SELECT id FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live';
-
--- name: LinkedDefinitionPaths :many
--- The definition paths of the live pipelines linked to a repository, which a grant to the repository covers by default.
-SELECT definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id AND state = 'live' ORDER BY definition_path;
+-- name: LockPipelineForGrant :one
+-- Where the live pipeline of an id reads from, held as it is until the grant to it stands: a pipeline in the trash keeps its grants, which
+-- are listed, but is not granted to.
+SELECT repository_url, definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live' FOR SHARE;
 
 -- name: ListNamedClonePipelines :many
 -- The live pipelines of an Organization that name what their repository is cloned with, by id after the one given.
@@ -156,14 +152,17 @@ ORDER BY id LIMIT @page_size;
 
 -- name: ListGuardedRefPipelines :many
 -- The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
--- after the one given. An archived one counts, because it can be taken out of the archive; one in the trash does not.
+-- after the one given. An archived one and one in the trash count, because each can be brought back as it was.
 SELECT id, repository_id, secret_refs FROM pipelines.pipelines
-WHERE org_id = @org_id AND id > @after AND state = 'live' AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
+WHERE org_id = @org_id AND id > @after AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
 ORDER BY id LIMIT @page_size;
 
--- name: GuardedRefsOfRepository :many
--- What the pipelines linked to a repository name for their secrets besides its default branch, archived pipelines included: asked for each
--- push. At most as many as an Organization may hold.
-SELECT name, secret_refs FROM pipelines.pipelines
-WHERE org_id = @org_id AND repository_id = @repository_id::uuid AND state = 'live' AND cardinality(secret_refs) > 0
-ORDER BY id;
+-- name: PipelinesOfRepository :many
+-- Every pipeline linked to a repository. An archived one and one in the trash are among them, because each can be brought back as it was.
+SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id::uuid ORDER BY id;
+
+-- name: GrantsAround :many
+-- The grants of secrets made to a repository or to a pipeline linked to it.
+SELECT * FROM pipelines.secret_grants g
+WHERE g.org_id = @org_id AND g.use = 'secret' AND ((g.target_kind = 'repository' AND g.target_id = @repository_id::uuid)
+    OR (g.target_kind = 'pipeline' AND g.target_id IN (SELECT p.id FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.repository_id = @repository_id::uuid)));

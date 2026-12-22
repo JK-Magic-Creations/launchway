@@ -5,7 +5,9 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -39,33 +41,48 @@ func reply(w http.ResponseWriter, text string) {
 	}
 }
 
+// refuse answers with a problem as the server writes it: the Station takes nothing else for the server's word.
+func refuse(w http.ResponseWriter, status int, code string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	reply(w, fmt.Sprintf(`{"type":"urn:launchway:problem:%s","title":"t","status":%d,"code":%q}`, code, status, code))
+}
+
 func (f fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/v1/stations/join":
-		if f.refuseJoin {
-			w.WriteHeader(http.StatusUnauthorized)
-			reply(w, `{"title":"t","code":"unauthenticated"}`)
-			return
-		}
-		if f.joins != nil {
-			f.joins.Add(1)
-		}
-		if f.gate != nil {
-			f.entered <- struct{}{}
-			<-f.gate
-		}
-		reply(w, `{"station":"`+f.station.String()+`","organization":"`+f.org.String()+`","pool":"`+f.pool.String()+`","key_version":1,"labels":["linux"]}`)
+		f.join(w)
 	case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/station-claims"):
 		if f.revoked != nil && f.revoked.Load() {
 			reply(w, "event: close\ndata: {\"reason\":\"identity_revoked\"}\n\n")
 			return
 		}
 		reply(w, "event: empty\ndata: {}\n\n")
+	case f.revoked != nil && f.revoked.Load():
+		refuse(w, http.StatusUnauthorized, "unauthenticated")
+	case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/station-losses"):
+		reply(w, `{"items":0}`)
 	case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/station-key"):
 		reply(w, `{"key_version":2}`)
 	default:
-		w.WriteHeader(http.StatusNotFound)
+		refuse(w, http.StatusNotFound, "not_found")
 	}
+}
+
+// join takes a Station in, or refuses it.
+func (f fakeServer) join(w http.ResponseWriter) {
+	if f.refuseJoin {
+		refuse(w, http.StatusUnauthorized, "unauthenticated")
+		return
+	}
+	if f.joins != nil {
+		f.joins.Add(1)
+	}
+	if f.gate != nil {
+		f.entered <- struct{}{}
+		<-f.gate
+	}
+	reply(w, `{"station":"`+f.station.String()+`","organization":"`+f.org.String()+`","pool":"`+f.pool.String()+`","key_version":1,"labels":["linux"]}`)
 }
 
 // serverAt starts the fake server and returns it with its address.
@@ -417,8 +434,8 @@ func TestRunWaitsForAJoinInProgress(t *testing.T) {
 	}
 }
 
-// flightArgs are the flags of pipeline work that a run needs, for the tests that are about something else: a container executor that is
-// never reached, and the git program of the machine.
+// flightArgs are the flags of pipeline work that a run needs, for the tests that are about something else: a container executor whose
+// runtime says that it has no containers, and the git program of the machine.
 func flightArgs(t *testing.T) []string {
 	t.Helper()
 	return append(executorArgs(t), "--no-secrets")
@@ -427,7 +444,39 @@ func flightArgs(t *testing.T) []string {
 // executorArgs are the flags of an executor and a Git, with nothing said about secrets.
 func executorArgs(t *testing.T) []string {
 	t.Helper()
-	return []string{"--executor", "container", "--runtime", "podman", "--socket", filepath.Join(t.TempDir(), "podman.sock"), "--work-dir", t.TempDir(), "--git", testGit}
+	return []string{"--executor", "container", "--runtime", "podman", "--socket", emptyRuntime(t), "--work-dir", t.TempDir(), "--git", testGit}
+}
+
+// emptyRuntime is the socket of a container runtime that has no containers, which a Station asks before it claims anything.
+func emptyRuntime(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "rt") // short: a socket's path has a limit that a test's own directory can pass
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if rmErr := os.RemoveAll(dir); rmErr != nil {
+			t.Error(rmErr)
+		}
+	})
+	socket := filepath.Join(dir, "podman.sock")
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := io.WriteString(w, "[]"); err != nil {
+			t.Error(err)
+		}
+	}))
+	if err := srv.Listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	srv.Listener = l
+	srv.Start()
+	t.Cleanup(srv.Close)
+	return socket
 }
 
 // testGit is the git program the tests give a Station.

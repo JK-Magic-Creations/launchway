@@ -72,8 +72,9 @@ type Grant struct {
 	CreatedAt       time.Time
 }
 
-// NewGrant is what a grant is made with. An empty Use is UseSecret. A grant to a repository covers, when AnyPipeline is not set, the
-// pipelines in DefinitionPaths, or when that is empty too, the definition paths of the pipelines linked to the repository when it is made.
+// NewGrant is what a grant is made with. An empty Use is UseSecret. A grant to a repository says what it covers: any pipeline, or those in
+// DefinitionPaths. One to a pipeline says what the one who grants saw of it, the address it reads from and its file (Seen), and is refused
+// when that is not what it reads now: whoever may change a pipeline, an agent among them, does not so choose where a secret goes.
 type NewGrant struct {
 	Store, Key, Field string
 	Use               string
@@ -81,7 +82,14 @@ type NewGrant struct {
 	TargetID          uuid.UUID
 	AnyPipeline       bool
 	DefinitionPaths   []string
+	Seen              PipelineSource
 }
+
+// PipelineSource is where a pipeline comes from: the address of its repository and the file in it.
+type PipelineSource struct{ RepositoryURL, DefinitionPath string }
+
+// ErrGrantMoved means the pipeline reads from elsewhere than the one who grants saw.
+var ErrGrantMoved = errors.New("pipelines: the pipeline reads from another place than the one that was shown")
 
 func grantOf(r pipelinesdb.PipelinesSecretGrant) Grant {
 	return Grant{ID: r.ID, Store: r.Store, Key: r.KeyPattern, Field: r.Field, Use: r.Use, TargetKind: r.TargetKind, TargetID: r.TargetID,
@@ -132,10 +140,30 @@ func validGrant(in NewGrant) error {
 // validGrantTarget holds what a grant is made to, and what it covers there, to the rules.
 func validGrantTarget(in NewGrant) error {
 	switch {
-	case in.TargetKind != GrantToRepository && in.TargetKind != GrantToPipeline || in.TargetID == uuid.Nil:
-		return refuse(ErrInvalid, "a grant is made to a repository or a pipeline, by its id (a Project can be granted to once pipelines are placed in Projects)")
-	case in.TargetKind == GrantToPipeline && (in.AnyPipeline || len(in.DefinitionPaths) > 0):
+	case in.TargetID != uuid.Nil && in.TargetKind == GrantToPipeline:
+		return validPipelineGrant(in)
+	case in.TargetID != uuid.Nil && in.TargetKind == GrantToRepository:
+		return validRepositoryGrant(in)
+	}
+	return refuse(ErrInvalid, "a grant is made to a repository or a pipeline, by its id (a Project can be granted to once pipelines are placed in Projects)")
+}
+
+func validPipelineGrant(in NewGrant) error {
+	if in.AnyPipeline || len(in.DefinitionPaths) > 0 {
 		return refuse(ErrInvalid, "a grant to a pipeline covers that pipeline; the definition paths and any_pipeline are for a grant to a repository")
+	}
+	if in.Seen.RepositoryURL == "" || in.Seen.DefinitionPath == "" {
+		return refuse(ErrInvalid, "a grant to a pipeline names the repository_url and the definition_path the pipeline has now, as you were shown them")
+	}
+	return nil
+}
+
+func validRepositoryGrant(in NewGrant) error {
+	switch {
+	case in.Seen != (PipelineSource{}):
+		return refuse(ErrInvalid, "repository_url and definition_path are for a grant to a pipeline; a grant to a repository names its definition_paths, or any_pipeline")
+	case !in.AnyPipeline && len(in.DefinitionPaths) == 0:
+		return refuse(ErrInvalid, "a grant to a repository names the definition_paths of the pipelines it covers, or any_pipeline")
 	case in.AnyPipeline && len(in.DefinitionPaths) > 0:
 		return refuse(ErrInvalid, "a grant covers any pipeline of the repository, or the definition paths it names, not both")
 	}
@@ -149,9 +177,9 @@ func validGrantTarget(in NewGrant) error {
 
 // CreateGrant grants a secret reference to a repository or a pipeline of the unit's Organization and records it. The target must exist; a
 // repository the Git module does not know, or a pipeline that is not live (one in the trash keeps its grants and is not granted to), is
-// not found. A grant to a repository covers the pipelines whose definition paths it names, by default those linked to it now, or any
-// pipeline of it when the one who grants says so, which the entry shows. The Organization holds a limited number of grants, counted on
-// a row that is held while the grant is made. The one who grants is the unit's actor; the route that calls this holds secrets.grant.
+// not found, and a pipeline that is not what the one who grants saw is refused. A grant to a repository covers the pipelines whose
+// definition paths it names, or any pipeline of it when the one who grants says so, which the entry shows. The
+// Organization holds a limited number of grants, counted on a row that is held while the grant is made. The one who grants is the unit's actor; the route that calls this holds secrets.grant.
 func (r *Records) CreateGrant(ctx context.Context, u *work.Unit, in NewGrant) (Grant, error) {
 	if in.Use == "" {
 		in.Use = UseSecret
@@ -163,13 +191,6 @@ func (r *Records) CreateGrant(ctx context.Context, u *work.Unit, in NewGrant) (G
 		return Grant{}, err
 	}
 	q := pipelinesdb.New(u.Tx())
-	if in.TargetKind == GrantToRepository && !in.AnyPipeline && len(in.DefinitionPaths) == 0 {
-		paths, err := q.LinkedDefinitionPaths(ctx, pipelinesdb.LinkedDefinitionPathsParams{OrgID: u.Organization(), RepositoryID: &in.TargetID})
-		if err != nil {
-			return Grant{}, err
-		}
-		in.DefinitionPaths = slices.Compact(paths)
-	}
 	most, err := r.settings.Int(ctx, u, SettingMaxSecretGrants)
 	if err != nil {
 		return Grant{}, err
@@ -218,14 +239,20 @@ func grantFacts(g Grant) map[string]any {
 		"any_pipeline": g.AnyPipeline, "paths": truncate(strings.Join(g.DefinitionPaths, ","), 256)}
 }
 
-// grantTargetExists says the repository or the pipeline a grant is made to is one of the unit's Organization.
+// grantTargetExists says the repository or the pipeline a grant is made to is one of the unit's Organization. A pipeline is held as it was
+// seen until the grant stands, so no change of it comes in between.
 func (r *Records) grantTargetExists(ctx context.Context, u *work.Unit, in NewGrant) error {
 	if in.TargetKind == GrantToPipeline {
-		_, err := pipelinesdb.New(u.Tx()).GetPipelineForGrant(ctx, pipelinesdb.GetPipelineForGrantParams{OrgID: u.Organization(), ID: in.TargetID})
-		if tenancy.IsNoRows(err) {
+		row, err := pipelinesdb.New(u.Tx()).LockPipelineForGrant(ctx, pipelinesdb.LockPipelineForGrantParams{OrgID: u.Organization(), ID: in.TargetID})
+		switch {
+		case tenancy.IsNoRows(err):
 			return ErrNotFound
+		case err != nil:
+			return err
+		case in.Seen != PipelineSource{RepositoryURL: row.RepositoryUrl, DefinitionPath: row.DefinitionPath}:
+			return ErrGrantMoved
 		}
-		return err
+		return nil
 	}
 	if r.lookups == nil {
 		return fmt.Errorf("%w: there is no way to ask the Git module", ErrNoRepository)
@@ -273,12 +300,19 @@ func grantsFor(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeli
 	out := make([]Grant, 0, len(rows))
 	for _, r := range rows {
 		g := grantOf(r)
-		if g.TargetKind == GrantToRepository && !g.AnyPipeline && !slices.Contains(g.DefinitionPaths, pr.DefinitionPath) {
-			continue
+		if g.reaches(pr) {
+			out = append(out, g)
 		}
-		out = append(out, g)
 	}
 	return out, err
+}
+
+// reaches says whether a grant that was made to a pipeline, or to the repository it is linked to, is for that pipeline.
+func (g Grant) reaches(pr pipelinesdb.PipelinesPipeline) bool {
+	if g.TargetKind == GrantToPipeline {
+		return g.TargetID == pr.ID
+	}
+	return pr.RepositoryID != nil && g.TargetID == *pr.RepositoryID && (g.AnyPipeline || slices.Contains(g.DefinitionPaths, pr.DefinitionPath))
 }
 
 // covered says whether some grant for a use covers the secret reference.

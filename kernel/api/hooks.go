@@ -224,6 +224,8 @@ type RateKey struct {
 	Address    string
 	Failed     bool
 	Credential string
+	// Site is the IPv6 /48 of a request nobody has been identified for, counted beside its Address.
+	Site string
 	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
 	Token string
 	// Ending says, with a Caller, that the request ends a session (the route class ending): it is counted apart from the caller's others, so

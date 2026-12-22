@@ -88,7 +88,14 @@ export type PipelineSource = {
   /** The pipeline's file at a ref of its repository. */
   readonly file: (repository: string, ref: string, path: string, signal: AbortSignal) => Promise<Schemas["GitBlob"]>;
   /** Cancels a run that is open, with a reason or none. */
-  readonly cancel: (flight: string, reason: string, key: string, signal: AbortSignal) => Promise<Flight>;
+  readonly cancel: (
+    flight: string,
+    reason: string,
+    key: string,
+    signal: AbortSignal,
+    /** Ends a canceled run although a Station does not answer. It takes no reason. */
+    force?: boolean,
+  ) => Promise<Flight>;
   /** What running a run again would run and take over; it starts nothing. */
   readonly plan: (flight: string, repeat: Repeat, signal: AbortSignal) => Promise<Schemas["FlightRerunPlan"]>;
   /** Runs a run that ended again, as a new run of the same commit. */
@@ -155,14 +162,14 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
       ).data,
     file: async (repository, ref, file, signal) =>
       (await memberCall("gitGetBlob", { path: { organization, repository }, query: { ref, path: file } }, signal)).data,
-    cancel: async (flight, reason, key, signal) =>
+    cancel: async (flight, reason, key, signal, force) =>
       (
         await memberCall(
           "pipelinesCancelFlight",
           {
             path: { organization, flight },
             headers: { ...csrf, "Idempotency-Key": key },
-            body: reason === "" ? {} : { reason },
+            body: force === true ? { force } : reason === "" ? {} : { reason },
           },
           signal,
         )
@@ -204,6 +211,12 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
  * session cookie to its own origin; nothing that authorizes the download is ever put in the address. */
 export function artifactAddress(organization: string, flight: string, artifact: string): string {
   return address(operations.pipelinesDownloadArtifact.path, { path: { organization, flight, artifact } });
+}
+
+/** Every attempt of the step of the latest one given, the latest first. */
+export function triesOf(steps: readonly FlightStep[], latest: FlightStep): readonly [FlightStep, ...FlightStep[]] {
+  const earlier = steps.filter((s) => s.step === latest.step && s.attempt < latest.attempt);
+  return [latest, ...earlier.sort((a, b) => b.attempt - a.attempt)];
 }
 
 /** The latest attempt of each step, in the order the server listed the steps. */

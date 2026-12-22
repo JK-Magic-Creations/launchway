@@ -137,7 +137,7 @@ components:
           description: The id of the Organization.
 `
 
-type agentModule struct{}
+type agentModule struct{ refuse error }
 
 func (agentModule) Name() string { return "agentry" }
 
@@ -145,8 +145,11 @@ func (agentModule) Contract() contract.Fragment {
 	return contract.Fragment{Name: "agentry", Data: []byte(agentContract)}
 }
 
-func (agentModule) Register(r *api.Registry) error {
+func (m agentModule) Register(r *api.Registry) error {
 	answer := func(_ context.Context, call *api.PartCall, _ api.None) (peeked, error) {
+		if m.refuse != nil {
+			return peeked{}, m.refuse
+		}
 		return peeked{ID: call.Scope.Organization().ID().String()}, nil
 	}
 	if err := api.HandlePart(r, "agentryDecide", answer); err != nil {

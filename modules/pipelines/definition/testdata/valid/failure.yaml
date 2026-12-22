@@ -1,0 +1,20 @@
+# retry, defaults.retry, on_failure and if_disconnected
+pipeline: failure
+defaults:
+  image: registry.example/golang:1.27
+  retry: 1
+steps:
+  lint:
+    run: make lint
+    on_failure: continue
+    if_disconnected: continue
+  test:
+    needs: lint
+    run: make test
+    retry: { times: 3, wait: 20s, backoff: 2, on: [timeout, infrastructure] }
+  publish:
+    needs: test
+    run: make publish
+    retry: 0
+    on_failure: stop
+    if_disconnected: stop

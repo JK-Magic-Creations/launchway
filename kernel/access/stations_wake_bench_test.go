@@ -145,7 +145,7 @@ func enqueueUntilClaimed(ctx context.Context, b *testing.B, q *stations.Queue, s
 func benchWaitLoop(ctx context.Context, scope tenancy.Scope, q *stations.Queue, w *stations.Waiters, want stations.Want, claimed chan<- uuid.UUID) error {
 	claim := func(ctx context.Context) (got []stations.Claim, err error) {
 		err = wall.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-			got, err = q.Claim(ctx, tx, scope, want.Station, 1)
+			got, err = q.Claim(ctx, tx, scope, stations.Claimer{Station: want.Station}, 1)
 			return err
 		})
 		return got, err

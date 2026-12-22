@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -269,6 +270,7 @@ func (e *fakeExec) Run(_ context.Context, stdout, _ io.Writer, s agent.Step) (ag
 func (*fakeExec) Cancel(string)                                  {}
 func (*fakeExec) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*fakeExec) ForceCleanup(context.Context, agent.Step) error { return nil }
+func (*fakeExec) EndLeft(context.Context, string) error          { return nil }
 
 func stepJSON(t *testing.T, mutate func(*stepWork)) string {
 	t.Helper()
@@ -478,6 +480,57 @@ func TestASuccessWithNoDigestIsNotReportedAsOne(t *testing.T) {
 	_, sent, err := r.handle(work(t, 1))
 	if err != nil || sent.Outcome != "failed" || sent.Code != "other" || sent.ImageDigest != "" {
 		t.Fatalf("%+v, %v", sent, err)
+	}
+}
+
+// A step whose commands had begun and whose end nobody saw is not said to be one that could not run, which would be repeated by itself.
+func TestAStepWhoseEndIsUnknownIsNotSaidNotToHaveRun(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		code string
+	}{
+		"it had begun": {fmt.Errorf("%w: the runtime is gone", agent.ErrBegun), "other"},
+		"it had not":   {errors.New("no such image"), "could_not_run"},
+	} {
+		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, c.err })
+		_, sent, err := r.handle(work(t, 1))
+		if err != nil || sent.Outcome != "failed" || sent.Code != c.code || sent.ExitCode != nil {
+			t.Errorf("%s: %+v, %v", name, sent, err)
+		}
+	}
+}
+
+// A step that was lost while it ran, or by the time its report was due, is not reported. One that is still held is, after the agent heard
+// that nothing of it runs any more.
+func TestAStepThatWasLostIsNotReported(t *testing.T) {
+	lost := make(chan struct{})
+	for name, c := range map[string]struct {
+		during, ended bool
+		parts         int
+	}{"while it ran": {true, true, 1}, "when it ended": {false, false, 1}, "never": {false, true, 2}} {
+		w := work(t, 1)
+		held := make(chan struct{})
+		w.Lost = held
+		if c.during {
+			w.Lost = lost
+		}
+		asked := false
+		w.Ended = func() bool { asked = true; return c.ended }
+		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+			if c.during {
+				close(lost)
+			}
+			return agent.Outcome{}, nil
+		})
+		objs := newFakeObjects()
+		r.withObjects(objs)
+		res, err := r.h.Handle(t.Context(), w)
+		if ended := len(objs.callsOf("commit")) != 0; ended == c.during {
+			t.Errorf("%s: its log was ended: %v", name, ended)
+		}
+		if got := r.m.parts(); err != nil || res.Started == res.Reported || len(got) != c.parts || asked == c.during {
+			t.Errorf("%s: %+v, %v after the calls %v; asked %v", name, res, err, got, asked)
+		}
 	}
 }
 

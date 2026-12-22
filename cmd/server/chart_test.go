@@ -864,7 +864,9 @@ func TestChartSecretsReachOnlyTheCopyingStep(t *testing.T) {
 		secrets, out := secretVolumes(o.pod)
 		for _, c := range o.pod.Containers {
 			for _, m := range c.Mounts {
-				if secrets[m.Name] {
+				// The edge proxy reads its own certificate and the client authority from the live mount, to take up a changed one
+				// with no restart (TestChartTheEdgeProxyAsksForAClientCertificate holds the rest).
+				if secrets[m.Name] && o.component() != "edge" {
 					out = append(out, c.Name+" mounts the secret volume "+m.Name+", which its group can read")
 				}
 			}
@@ -1059,7 +1061,7 @@ func TestChartTheGitRoleIsOneProcessOnOneVolume(t *testing.T) {
 			return gitRoleProblems(o)
 		case mountsGit:
 			return []string{o.label() + " mounts the Git volume"}
-		case o.Kind == "Deployment":
+		case o.Kind == "Deployment" && o.component() != "edge":
 			if a, err := configure(o.pod.Containers[0].Args); err != nil || a.more.git.listen != "" || a.more.git.root != "" {
 				return []string{o.label() + " runs the Git transport"}
 			}
@@ -1755,6 +1757,11 @@ func TestChartEachWorkloadHoldsExactlyItsSecretKeys(t *testing.T) {
 		"dev-single/backup-drill":        drill,
 		"full/backup":                    backup,
 		"full/backup-drill":              drill,
+		"edge/server":                    server,
+		"edge/migrate":                   owner,
+		"edge/backup":                    backup,
+		"edge/backup-drill":              drill,
+		"edge/edge":                      {"launchway-edge-tls/tls.crt", "launchway-edge-tls/tls.key", "launchway-edge-clients/ca.crt"},
 	}
 	seen := map[string]bool{}
 	eachPod(t, func(r chartRender, o chartObject) []string {
@@ -1982,7 +1989,7 @@ func TestChartTheBackupJobsRunOneAtATimeAndAreNotRetried(t *testing.T) {
 	eachRender(t, func(r chartRender) []string {
 		jobs := backupJobs(r)
 		var out []string
-		if want := map[string]int{"minimal": 2, "dev-single": 2, "full": 2, "s3-cilium": 0, "station-standalone": 0}[r.name]; len(jobs) != want {
+		if want := map[string]int{"minimal": 2, "dev-single": 2, "edge": 2, "full": 2, "s3-cilium": 0, "station-standalone": 0}[r.name]; len(jobs) != want {
 			out = append(out, fmt.Sprintf("%d backup CronJobs, and %d are expected", len(jobs), want))
 		}
 		for _, o := range jobs {
@@ -2167,4 +2174,20 @@ func TestChartTheBackupReadsTheBundlesOfTheGitRoleAndNotItsDisk(t *testing.T) {
 		}
 		return out
 	})
+}
+
+// The edge proxy refuses a connection with no client certificate of the named authority, has no admin port, and holds two
+// replicas with a disruption budget.
+func TestChartTheEdgeProxyAsksForAClientCertificate(t *testing.T) {
+	text := string(repoFile(t, "cmd/server/testdata/chart/edge.yaml"))
+	for _, want := range []string{"require_client_certificate: true", "replicas: 2", "kind: PodDisruptionBudget", "tls_minimum_protocol_version: TLSv1_2"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the render with the edge proxy lacks %q", want)
+		}
+	}
+	for _, bad := range []string{"admin:", "require_client_certificate: false"} {
+		if strings.Contains(text, bad) {
+			t.Errorf("the render with the edge proxy holds %q", bad)
+		}
+	}
 }

@@ -1994,7 +1994,7 @@ func collectgitdbGitPullThread(dst *[]string, v gitdb.GitPullThread) {
 	call.ID(dst, v.ID)
 	call.ID(dst, v.RepositoryID)
 	call.ID(dst, v.PullRequestID)
-	call.Text(dst, v.CommitID)
+	call.Text(dst, v.AtCommit)
 	call.Text(dst, v.Path)
 	call.Text(dst, v.Side)
 	call.Text(dst, v.SeenCommit)
@@ -2843,7 +2843,7 @@ func makegitdbInsertPullThreadParams(v call.Values) gitdb.InsertPullThreadParams
 	out.RepositoryID = v.ID()
 	out.PullRequestID = v.ID()
 	out.Revision = int32(100)
-	out.CommitID = v.Text()
+	out.AtCommit = v.Text()
 	out.Path = v.Text()
 	out.Side = v.Text()
 	out.StartLine = int32(100)
@@ -2857,7 +2857,7 @@ func collectgitdbInsertPullThreadParams(dst *[]string, v gitdb.InsertPullThreadP
 	call.ID(dst, v.ID)
 	call.ID(dst, v.RepositoryID)
 	call.ID(dst, v.PullRequestID)
-	call.Text(dst, v.CommitID)
+	call.Text(dst, v.AtCommit)
 	call.Text(dst, v.Path)
 	call.Text(dst, v.Side)
 }
@@ -3332,7 +3332,7 @@ func makegitdbMarkPullViewedParams(v call.Values) gitdb.MarkPullViewedParams {
 	out.PullRequestID = v.ID()
 	out.Person = v.ID()
 	out.Path = v.Text()
-	out.ChangeID = v.Text()
+	out.Change = v.Text()
 	out.Most = int32(100)
 	return out
 }
@@ -3344,7 +3344,7 @@ func collectgitdbMarkPullViewedParams(dst *[]string, v gitdb.MarkPullViewedParam
 	call.ID(dst, v.PullRequestID)
 	call.ID(dst, v.Person)
 	call.Text(dst, v.Path)
-	call.Text(dst, v.ChangeID)
+	call.Text(dst, v.Change)
 }
 
 func makegitdbMirrorByIDParams(v call.Values) gitdb.MirrorByIDParams {
@@ -3632,7 +3632,7 @@ func collectgitdbPullViewedByParams(dst *[]string, v gitdb.PullViewedByParams) {
 
 func collectgitdbPullViewedByRow(dst *[]string, v gitdb.PullViewedByRow) {
 	call.Text(dst, v.Path)
-	call.Text(dst, v.ChangeID)
+	call.Text(dst, v.Change)
 }
 
 func makegitdbPullsNameBranchParams(v call.Values) gitdb.PullsNameBranchParams {

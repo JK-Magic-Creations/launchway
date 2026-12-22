@@ -108,6 +108,7 @@ func (e *proofExec) Run(_ context.Context, stdout, _ io.Writer, s agent.Step) (a
 func (*proofExec) Cancel(string)                                  {}
 func (*proofExec) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*proofExec) ForceCleanup(context.Context, agent.Step) error { return nil }
+func (*proofExec) EndLeft(context.Context, string) error          { return nil }
 
 // startVaultProof is startFlights with the Git module's transport on, so a repository can be hosted and a pipeline linked to it, and with
 // the permissions to grant a secret and to name the refs it may be used on.
@@ -193,7 +194,7 @@ func runProof(t *testing.T, c proofCase) proofRun {
 		}
 	}
 	if c.grant {
-		grant := fmt.Sprintf(`{"store":"local","key":%q,"use":"secret","target":{"kind":"pipeline","id":%q}}`, cmpOr(c.grantKey, "db"), made.ID)
+		grant := fmt.Sprintf(`{"store":"local","key":%q,"use":"secret","target":{"kind":"pipeline","id":%q},"repository_url":%q,"definition_path":".launchway/pipeline.yaml"}`, cmpOr(c.grantKey, "db"), made.ID, proofAddress)
 		var g struct {
 			ID string `json:"id"`
 		}

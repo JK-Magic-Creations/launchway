@@ -96,7 +96,7 @@ check "a complete set with Git follows" with_git
 
 # One byte of the bundle the newest set names. The bytes are encrypted, so the byte written may be the one that is there: then another is.
 named=/backup/git/$(sh_in "head -n 1 $(newest)/git.index | cut -f1")
-check "a byte of a bundle of the copy is changed" sh_in "cp $named /work/enc.good; for c in x y; do printf \$c | dd of=$named bs=1 seek=40 conv=notrunc; cmp -s $named /work/enc.good || exit 0; done; exit 1"
+check "a byte of a bundle of the copy is changed" sh_in "cp $named /work/enc.good; for c in x y; do printf \$c | dd of=$named bs=1 seek=40 conv=notrunc; if ! cmp -s $named /work/enc.good; then exit 0; fi; done; exit 1"
 refuse_for "the drill refuses a bundle of the copy that changed" "missing from the copy or is not the one recorded" sh_in "sh /opt/backup/restore-drill.sh"
 sh_in "cp /work/enc.good $named"
 check "the drill passes again with the bundle put back" sh_in 'sh /opt/backup/restore-drill.sh'

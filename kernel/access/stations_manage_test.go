@@ -118,8 +118,9 @@ func TestTheJoinRouteRefusesAWrongCodeTheSameWayAndAnAddressThatTriesTooOften(t 
 			t.Errorf("another wrong join: %d %s, not as a wrong code: %d %s", r.status, r.body, first.status, first.body)
 		}
 	}
+	// Junk shuts nobody out; wrong tries of this code, from this address, do.
 	for range 10 {
-		send("lwj_nonsense", "x")
+		send(code.Code, stationkey.JoinProof(newStationKey(t).key, code.Code))
 	}
 	// A try beyond the address's tries is refused without being compared, so the right code is refused too.
 	if r := send(code.Code, stationkey.JoinProof(st.key, code.Code)); r.status == 200 {

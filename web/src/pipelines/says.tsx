@@ -44,7 +44,9 @@ function passed(flight: Flight, steps: readonly FlightStep[]): Said {
     return { says: "Every step passed", next: time };
   }
   const rest = count === steps.length ? "It had no steps." : `${count} of ${steps.length} steps passed.`;
-  return { says: "This run passed", next: `${rest} ${time}`.trim() };
+  const allowed = flight.allowed_failures;
+  const failures = allowed === 0 ? "" : `${allowed} failed, which the pipeline allows.`;
+  return { says: "This run passed", next: [rest, failures, time].filter((w) => w !== "").join(" ") };
 }
 
 function canceled(flight: Flight): Said {
@@ -63,7 +65,7 @@ function canceled(flight: Flight): Said {
 export function verdictOf(flight: Flight, steps: readonly FlightStep[]): Said {
   switch (flight.status) {
     case "failed":
-      return failed(steps.find((s) => s.status === "failed"));
+      return failed(steps.find((s) => s.status === "failed" && !s.failure_allowed));
     case "running":
       return flight.stopping === true
         ? {
@@ -74,6 +76,12 @@ export function verdictOf(flight: Flight, steps: readonly FlightStep[]): Said {
     case "succeeded":
       return passed(flight, steps);
     case "queued":
+      if (flight.wait_reason === "older_stopping") {
+        return {
+          says: "Waiting for an older run to stop",
+          next: "A step of an older push may still be running. This run starts when it can no longer run.",
+        };
+      }
       return {
         says: "Waiting to start",
         next:

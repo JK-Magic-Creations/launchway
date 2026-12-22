@@ -61,17 +61,30 @@ func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, log
 	h.inner.Waiting = func(w agent.Work, why error) {
 		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
 	}
+	h.inner.Left = func(w agent.Work, why error) {
+		h.logger().Warn("something of a step that ended was not removed; it is removed when the Station starts again", "item", w.Item.String(), "error", why)
+	}
 	return h
 }
 
-// The handlers are the agent's: the step handler also stops what it runs.
+// The handlers are the agent's: the step handler also stops what it runs, all of it or one item's, and what an earlier run left.
 var (
-	_ agent.Stopper = (*StepHandler)(nil)
-	_ agent.Handler = (*StepHandler)(nil)
+	_ agent.Stopper     = (*StepHandler)(nil)
+	_ agent.ItemStopper = (*StepHandler)(nil)
+	_ agent.Recoverer   = (*StepHandler)(nil)
+	_ agent.Handler     = (*StepHandler)(nil)
 )
 
 // StopAll ends the containers of the steps that run, under ctx. It makes the handler a Stopper.
 func (h *StepHandler) StopAll(ctx context.Context) error { return h.inner.StopAll(ctx) }
+
+// StopItem ends the containers of one item's step. It makes the handler an ItemStopper.
+func (h *StepHandler) StopItem(ctx context.Context, item uuid.UUID) error {
+	return h.inner.StopItem(ctx, item)
+}
+
+// Recover ends the containers an earlier run of the program left. It makes the handler a Recoverer.
+func (h *StepHandler) Recover(ctx context.Context) error { return h.inner.Recover(ctx) }
 
 // plan gives the inner handler the step this handler prepared for the item.
 func (h *StepHandler) plan(w agent.Work) (agent.Step, error) {
@@ -104,6 +117,9 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	if err = readWork(ctx, c, w, "step", &work); err != nil {
 		return readFailed(ctx, err)
 	}
+	if w.Began != nil {
+		w.Began(ctx)
+	}
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
 	defer func() { err = errors.Join(err, os.RemoveAll(workspace)) }()
@@ -116,7 +132,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		defer h.setPrepared(w.Item, nil)
 		stream := h.startLog(ctx, w)
 		inner, herr := h.inner.Handle(ctx, w)
-		if herr != nil && ctx.Err() != nil {
+		if w.IsLost() || (herr != nil && ctx.Err() != nil) {
 			stream.abandon(ctx)
 			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
 		}
@@ -125,6 +141,10 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		}
 		out = resultOf(inner, herr)
 		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
+	}
+	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
+	if w.IsLost() || (w.Ended != nil && !w.Ended()) {
+		return agent.Result{Started: true}, nil
 	}
 	out.Fence = w.Fence
 	if err = report(ctx, c, w, "step-result", out); err != nil {
@@ -391,12 +411,17 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 // resultOf is the module's result for what the agent's step handler gave: the outcome, the code the module knows, the exit status and the
 // digest of the image.
 func resultOf(r agent.Result, err error) stepResult {
-	if err != nil {
+	if err != nil && !errors.Is(err, agent.ErrBegun) {
 		return stepResult{Outcome: outcomeFailed, Code: stepCouldNotRun}
 	}
 	out := stepResult{}
 	if digestPattern.MatchString(r.Digest) {
 		out.ImageDigest = r.Digest
+	}
+	if err != nil {
+		// The commands had begun and nobody knows how they ended: it is not said that they did not run, which would have them repeated.
+		out.Outcome, out.Code = outcomeFailed, stepOther
+		return out
 	}
 	switch {
 	case r.Outcome == outcomeSucceeded && r.Code == "exit_0" && digestPattern.MatchString(r.Digest):
@@ -456,10 +481,10 @@ func closed(c <-chan struct{}) bool {
 
 // readFailed is the result of a read of an item's work that failed. A server that refused the read knows what it decided, and nothing is
 // written. One that could not serve it, or could not be reached, gets the item back: it takes it back unless the read did arrive and begun
-// the step (the lease then ends it).
+// the step, and then hears that nothing of it runs here (agent.handBack).
 func readFailed(ctx context.Context, err error) (agent.Result, error) {
 	var answer *client.Error
-	if errors.As(err, &answer) && !errors.Is(err, client.ErrUnavailable) {
+	if errors.As(err, &answer) && !client.MayTryAgain(err) {
 		return agent.Result{Reported: true}, fmt.Errorf("flight: reading the step work: %w", err)
 	}
 	if ctx.Err() != nil {

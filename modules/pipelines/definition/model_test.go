@@ -78,7 +78,7 @@ func TestDecodeRefusesWhatItDoesNotUnderstand(t *testing.T) {
 		text string
 		is   error
 	}{
-		{"a newer version", strings.Replace(string(good), `"schema": 1`, `"schema": 2`, 1), ErrNewerSchema},
+		{"a newer version", strings.Replace(string(good), `"schema": 1`, `"schema": 3`, 1), ErrNewerSchema},
 		{"an unknown field", strings.Replace(string(good), `"schema": 1,`, `"schema": 1, "extra": true,`, 1), nil},
 		{"no version", strings.Replace(string(good), `"schema": 1`, `"schema": 0`, 1), nil},
 		{"text after the end", string(good) + "{}", nil},
@@ -111,8 +111,9 @@ func TestOtherToolsWordsGetAPointer(t *testing.T) {
 		{"requires", step("image: " + okImage + "\nrun: x\nrequires: a"), "needs: [other-step]"},
 		{"script", step("image: " + okImage + "\nscript: x"), "written as run:"},
 		{"variables", step("image: " + okImage + "\nrun: x\nvariables: {}"), "env: { NAME: value }"},
-		{"allow_failure", step("image: " + okImage + "\nrun: x\nallow_failure: true"), "not supported yet"},
-		{"continue-on-error", step("image: " + okImage + "\nrun: x\ncontinue-on-error: true"), "not supported yet"},
+		{"allow_failure", step("image: " + okImage + "\nrun: x\nallow_failure: true"), "on_failure: continue"},
+		{"continue-on-error", step("image: " + okImage + "\nrun: x\ncontinue-on-error: true"), "on_failure: continue"},
+		{"retries", step("image: " + okImage + "\nrun: x\nretries: 2"), "retry: 2"},
 		{"runs-on", step("image: " + okImage + "\nrun: x\nruns-on: x"), "called station"},
 		{"timeout-minutes", step("image: " + okImage + "\nrun: x\ntimeout-minutes: 5"), "timeout: 10m"},
 		{"shell", step("image: " + okImage + "\nrun: x\nshell: bash"), "interpreter: python3"},

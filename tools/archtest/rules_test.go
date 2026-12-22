@@ -198,6 +198,7 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 		"cell-walk":                   {"kernel/tenancy/internal/core", "cmd/server"},
 		"records-kinds":               {"kernel/records"},
 		"org-door":                    {"kernel/tenancy", "kernel/api/internal/door", "kernel/jobs/operate", "kernel/work", "kernel/blob", "kernel/crypt", "internal/testlib", "internal/testlib/wall", "internal/testlib/worktest", "internal/testlib/recordtest"},
+		"org-read":                    {"kernel/tenancy", "cmd/server"},
 		"work-mint":                   {"kernel/api/internal/door", "kernel/jobs/operate", "kernel/work", "internal/testlib/worktest"},
 		"unit-kernel":                 {"kernel/work", "kernel/blob", "kernel/crypt/sealer", "kernel/jobs", "kernel/projects", "kernel/access/stations"},
 		"call-platform":               {"kernel/api"},

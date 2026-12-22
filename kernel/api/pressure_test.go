@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -69,16 +70,17 @@ func (w *world) from(peer, who string, headers ...string) *httptest.ResponseReco
 
 func addressWorld(t *testing.T, buckets api.BucketConfig, trusted ...string) (*world, *addrLimiter, *countingAuthn) {
 	lim, authn := &addrLimiter{}, &countingAuthn{}
-	var prefixes []netip.Prefix
+	// Each of trusted is one proxy, its networks separated by commas, the one nearest the server first.
+	var proxies [][]netip.Prefix
 	for _, p := range trusted {
-		prefixes = append(prefixes, netip.MustParsePrefix(p))
+		proxies = append(proxies, prefixesOf(strings.Split(p, ",")...))
 	}
 	w := newWorld(t, options{tweak: func(w *world, cfg *api.Config) {
 		lim.RateLimiter = api.NewTokenBucket(w.clk, buckets)
 		cfg.Limiter = lim
 		authn.Authenticator = cfg.Authenticator
 		cfg.Authenticator = authn
-		cfg.TrustedProxies = prefixes
+		cfg.TrustedProxies = proxies
 	}})
 	return w, lim, authn
 }
@@ -168,7 +170,7 @@ func TestAuthenticatedRequestsAreNotCountedAgainstTheirAddress(t *testing.T) {
 }
 
 func TestTheForwardedHeaderIsBelievedOnlyFromATrustedProxyAndReadFromTheRight(t *testing.T) {
-	w, lim, _ := addressWorld(t, api.BucketConfig{Caller: generous(), Organization: generous(), Address: generous(), AuthFailure: generous(), MaxKeys: 100}, "10.0.0.0/8")
+	w, lim, _ := addressWorld(t, api.BucketConfig{Caller: generous(), Organization: generous(), Address: generous(), AuthFailure: generous(), MaxKeys: 100}, "10.0.0.0/8", "10.1.0.0/16")
 	cases := []struct {
 		name, peer string
 		headers    []string
@@ -295,16 +297,23 @@ func TestEveryRouteHasATimeToReadAndATimeToWrite(t *testing.T) {
 	if lim.ReadHeader <= 0 || lim.Read < lim.ReadHeader || lim.Write <= 0 || lim.Idle <= 0 {
 		t.Errorf("the limits of the connection: %+v", lim)
 	}
-	for _, path := range []string{whoamiPath, thingsPath, "/v1/health", "/no/such/route"} {
+	// A time to read is set for a request with a body; net/http is already reading the connection of one without, and it is
+	// given none.
+	for _, c := range []struct {
+		method, path, body string
+	}{{"GET", whoamiPath, ""}, {"POST", thingsPath, `{"name":"one"}`}, {"GET", "/v1/health", ""}, {"GET", "/no/such/route", ""}} {
 		rec := &deadlines{ResponseRecorder: httptest.NewRecorder()}
-		req := httptest.NewRequestWithContext(t.Context(), "GET", path, nil)
+		req := httptest.NewRequestWithContext(t.Context(), c.method, c.path, strings.NewReader(c.body))
 		req.Header.Set("Authorization", "Bearer alice")
+		if c.body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		w.srv.ServeHTTP(rec, req)
 		if len(rec.write) == 0 || rec.write[0].IsZero() {
-			t.Errorf("%s: no time to write was set: %v", path, rec.write)
+			t.Errorf("%s: no time to write was set: %v", c.path, rec.write)
 		}
-		if path != "/no/such/route" && (len(rec.read) == 0 || rec.read[0].IsZero()) {
-			t.Errorf("%s: no time to read was set: %v", path, rec.read)
+		if set := len(rec.read) != 0 && !rec.read[0].IsZero(); set != (c.body != "") {
+			t.Errorf("%s with a body of %d bytes: the times to read set are %v", c.path, len(c.body), rec.read)
 		}
 	}
 }
@@ -343,7 +352,7 @@ func TestRefusedCredentialsAreNeverLeftUncountedWhenTheTablesAreFull(t *testing.
 // forwardedTable is the table of cases kept in testdata/forwarded.json, which the Git transport's tests read too, so that the two
 // places that read X-Forwarded-For answer alike.
 type forwardedTable struct {
-	Trusted []string `json:"trusted"`
+	Trusted [][]string `json:"trusted"`
 	Cases   []struct {
 		Name      string   `json:"name"`
 		Peer      string   `json:"peer"`
@@ -362,7 +371,11 @@ func TestTheSharedTableOfForwardedAddressesHolds(t *testing.T) {
 	if err = json.Unmarshal(raw, &table); err != nil {
 		t.Fatal(err)
 	}
-	w, lim, _ := addressWorld(t, api.BucketConfig{Caller: generous(), Organization: generous(), Address: generous(), AuthFailure: generous(), MaxKeys: 100}, table.Trusted...)
+	var proxies []string
+	for _, networks := range table.Trusted {
+		proxies = append(proxies, strings.Join(networks, ","))
+	}
+	w, lim, _ := addressWorld(t, api.BucketConfig{Caller: generous(), Organization: generous(), Address: generous(), AuthFailure: generous(), MaxKeys: 100}, proxies...)
 	for _, c := range table.Cases {
 		var headers []string
 		for _, h := range c.Forwarded {

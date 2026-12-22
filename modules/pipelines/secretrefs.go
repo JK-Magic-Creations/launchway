@@ -51,24 +51,6 @@ func anySecretRefCovers(patterns []string, ref string) bool {
 	return slices.ContainsFunc(patterns, func(p string) bool { return secretRefCovers(p, ref) })
 }
 
-// SecretRefsAmong says, for the server's wiring, which of the full refs may be used for the secrets of a pipeline linked to the repository,
-// in the unit of the caller, each with the name of the first such pipeline.
-func SecretRefsAmong(ctx context.Context, u *work.Unit, repository uuid.UUID, refs []string) (map[string]string, error) {
-	rows, err := pipelinesdb.New(u.Tx()).GuardedRefsOfRepository(ctx, pipelinesdb.GuardedRefsOfRepositoryParams{OrgID: u.Organization(), RepositoryID: repository})
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]string{}
-	for _, r := range rows {
-		for _, ref := range refs {
-			if _, named := out[ref]; !named && anySecretRefCovers(r.SecretRefs, ref) {
-				out[ref] = r.Name
-			}
-		}
-	}
-	return out, nil
-}
-
 // SecretRefPipeline is a pipeline whose secrets may be used on more refs than the default branch of its repository.
 type SecretRefPipeline struct {
 	ID, Repository uuid.UUID
