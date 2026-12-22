@@ -6,11 +6,13 @@ RETURNING next_number - 1 AS number;
 
 -- name: InsertPullRequest :one
 -- A new pull request, open or a draft. Both sides start at the push number that was the last issued before its branches were read: a push
--- numbered at or below it is already in what was read and is ignored when it is followed.
+-- numbered at or below it is already in what was read and is ignored when it is followed. No row when another between the two branches is open:
+-- that ends no transaction, so what the unit did before stands.
 INSERT INTO git.pull_requests (org_id, id, repository_id, number, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base,
     author_actor_kind, author_principal, author_on_behalf_of, reverts_number, source_push_order, target_push_order, created_at, updated_at)
 VALUES (@org_id, @id, @repository_id, @number, @is_draft, @title, @body_sealed, @source_branch, @target_branch, @head, @base, @merge_base,
     @author_actor_kind, @author_principal, @author_on_behalf_of, @reverts_number, @push_floor::bigint, @push_floor::bigint, @now, @now)
+ON CONFLICT (org_id, repository_id, source_branch, target_branch) WHERE state IN ('open', 'queued') DO NOTHING
 RETURNING *;
 
 -- name: GetPullRequest :one

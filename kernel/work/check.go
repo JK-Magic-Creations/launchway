@@ -131,11 +131,16 @@ func wallState(ctx context.Context, q *workdb.Queries) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("work: read the policies: %w", err)
 	}
-	slices.Sort(policies)
-	if !slices.Equal(held, policies) {
+	if !sameStatements(held, policies) {
 		bad = append(bad, "the policies")
 	}
 	return bad, nil
+}
+
+// sameStatements says whether two lists hold the same statements. The database orders text by its own collation, which need not
+// be the order of the bytes, so both are sorted here before they are compared.
+func sameStatements(have, want []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(have)), slices.Sorted(slices.Values(want)))
 }
 
 // wallTriggersHeld says whether the triggers a table has ("<enabled> <definition>", sorted by name) are exactly those kernel.wall
@@ -207,7 +212,7 @@ func foreignState(ctx context.Context, q *workdb.Queries, schema tenancy.KernelS
 		return nil, fmt.Errorf("work: read the triggers: %w", err)
 	}
 	var bad []string
-	if !slices.Equal(others, schema.Triggers(others)) {
+	if !sameStatements(others, schema.Triggers(others)) {
 		bad = append(bad, "the triggers outside the wall")
 	}
 	off, err := q.OffTriggers(ctx)

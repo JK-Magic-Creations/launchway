@@ -391,12 +391,13 @@ describe("the page of a pipeline", () => {
     expect((screen.getByLabelText("The file") as HTMLTextAreaElement).value).toContain("go test ./...");
     const edit = screen.getByRole("link", { name: /open \.launchway\/pipeline\.yaml in payments/ });
     expect(edit.getAttribute("href")).toBe("/repositories/payments?ref=main&file=.launchway%2Fpipeline.yaml");
-    expect(screen.getByText(/Saving from this page is not possible yet/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
     await waitFor(() => expect(requests(sent, "/pipelines/validate")).toHaveLength(1));
     expect(requests(sent, "/pipelines/validate")[0]).toMatchObject({
       body: { definition: file, path: ".launchway/pipeline.yaml", pipeline: "payments" },
     });
+    // The server refuses a key on a check.
+    expect(sent.find((r) => r.route.includes("/pipelines/validate"))?.headers.get("Idempotency-Key")).toBeNull();
   });
 
   it("lists the runs newest first, each a link with its state in words and no icon", async () => {
@@ -1453,12 +1454,14 @@ describe("more of what the server answers", () => {
             step("test", "succeeded"),
             step("scan", "skipped", { needs: ["test"], skip_kind: "upstream", has_log: false }),
             step("publish", "canceled", { needs: ["scan"], has_log: false }),
+            step("upload", "canceled", { needs: ["scan"], exit_code: 143 }),
           ],
         },
       },
     });
     expect(await screen.findByText("Skipped: a step before it did not pass")).toBeTruthy();
     expect(screen.getAllByText("Canceled").length).toBeGreaterThan(0);
+    expect(screen.getByText("Canceled, exit code 143")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^scan/ }));
     expect(await screen.findByText("This step was skipped, so it has no log.")).toBeTruthy();
   });

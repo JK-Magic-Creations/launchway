@@ -7,6 +7,7 @@ package records_test
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -17,7 +18,7 @@ import (
 // recordsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb.
 func recordsCalls() call.Table[recordsdb.Queries] {
 	return call.Table[recordsdb.Queries]{
-		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EdgesNotAsGiven", "EdgeAtTheCap", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphProjectsHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphNodesHolding", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "LockNodes", "MissingNodes", "MonthsEnd", "NodesNotAsGiven", "RecreatedNodes", "ReopenEdges", "ValidIndexes", "OpenScope", "LockScope", "ReadScope", "SaveScope", "ListScopesOfSource", "ListEvidenceRange", "InsertEvidence", "UpdateEvidence", "DeleteEvidence", "LockSubjects", "AddSubjects", "ScopeSaysNodes", "DropSubjects", "NodesStillSaidAbout", "GraphFrontierInAmong", "GraphFrontierOutAmong", "GraphInEndedAfterAmong", "GraphInHoldingAmong", "GraphOutEndedAfterAmong", "GraphOutHoldingAmong", "UnfilledEdges", "FillEdgeFarIDs", "ReopenEdgesAtTheCap", "CountScopes", "ForgetClosedScopes"},
+		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EdgesNotAsGiven", "EdgeAtTheCap", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphProjectsHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphNodesHolding", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "LockNodes", "MissingNodes", "MonthsEnd", "NodesNotAsGiven", "RecreatedNodes", "ReopenEdges", "ValidIndexes", "OpenScope", "LockScope", "ReadScope", "SaveScope", "ListScopesOfSource", "ListEvidenceRange", "InsertEvidence", "UpdateEvidence", "DeleteEvidence", "LockSubjects", "AddSubjects", "ScopeSaysNodes", "DropSubjects", "NodesStillSaidAbout", "GraphFrontierInAmong", "GraphFrontierOutAmong", "GraphInEndedAfterAmong", "GraphInHoldingAmong", "GraphOutEndedAfterAmong", "GraphOutHoldingAmong", "UnfilledEdges", "FillEdgeFarIDs", "ReopenEdgesAtTheCap", "CountScopes", "ForgetEmptyScopes"},
 		Calls: append(amongCalls(), []call.Call[recordsdb.Queries]{
 			{Name: "OpenScope", Run: runOpenScope},
 			{Name: "LockScope", Run: runLockScope},
@@ -35,7 +36,7 @@ func recordsCalls() call.Table[recordsdb.Queries] {
 			{Name: "NodesStillSaidAbout", Run: runNodesStillSaidAbout},
 			{Name: "ReopenEdgesAtTheCap", Run: runReopenEdgesAtTheCap},
 			{Name: "CountScopes", Run: runCountScopes},
-			{Name: "ForgetClosedScopes", Run: runForgetClosedScopes},
+			{Name: "ForgetEmptyScopes", Run: runForgetEmptyScopes},
 			{Name: "UnfilledEdges", Run: runUnfilledEdges},
 			{Name: "FillEdgeFarIDs", Run: runFillEdgeFarIDs},
 			{Name: "ChangeEdgesBegunHere", Run: runChangeEdgesBegunHere},
@@ -1318,12 +1319,12 @@ func runReopenEdgesAtTheCap(ctx context.Context, qr *recordsdb.Queries, v call.V
 	return out
 }
 
-func runForgetClosedScopes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+func runForgetEmptyScopes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := recordsdb.ForgetClosedScopesParams{OrgID: v.OrgID(), Most: 10}
-	call.Tune(tune, "ForgetClosedScopes", &a1)
+	a1 := recordsdb.ForgetEmptyScopesParams{OrgID: v.OrgID(), Most: 10}
+	call.Tune(tune, "ForgetEmptyScopes", &a1)
 	call.ID(&out.Given, a1.OrgID)
-	out.Err = qr.ForgetClosedScopes(ctx, a1)
+	out.Err = qr.ForgetEmptyScopes(ctx, a1)
 	return out
 }
 
@@ -1338,14 +1339,33 @@ func runCountScopes(ctx context.Context, qr *recordsdb.Queries, v call.Values, t
 	return out
 }
 
+// amongFields are the columns of the rows of the reads of some kinds of node, the same for all of them.
+type amongFields = struct {
+	ID           uuid.UUID
+	KindName     string
+	FromID       uuid.UUID
+	ToID         uuid.UUID
+	Props        string
+	How          string
+	Writer       string
+	Operation    string
+	Request      string
+	BegunAt      time.Time
+	EndsAt       time.Time
+	EndedRequest *string
+	EndKind      string
+	EndKey       string
+	EndGone      bool
+}
+
 // answeredAmong is the outcome of one of the reads of some kinds of node, which all answer edges with the key at their far end.
-func answeredAmong[R any](org uuid.UUID, rows []R, err error, of func(R) ([]uuid.UUID, string)) call.Outcome {
+func answeredAmong[R ~amongFields](org uuid.UUID, rows []R, err error) call.Outcome {
 	out := call.Outcome{Err: err}
 	call.ID(&out.Given, org)
 	call.Each(&out.Returned, rows, func(dst *[]string, r R) {
-		ids, key := of(r)
-		call.IDs(dst, ids)
-		call.Text(dst, key)
+		f := amongFields(r)
+		call.IDs(dst, []uuid.UUID{f.ID, f.FromID, f.ToID})
+		call.Text(dst, f.EndKey)
 	})
 	return out
 }
@@ -1366,54 +1386,42 @@ func runGraphFrontierInAmong(ctx context.Context, qr *recordsdb.Queries, v call.
 	a := recordsdb.GraphFrontierInAmongParams{OrgID: v.OrgID()}
 	call.Tune(tune, "GraphFrontierInAmong", &a)
 	rows, err := qr.GraphFrontierInAmong(ctx, a)
-	return answeredAmong(a.OrgID, rows, err, func(r recordsdb.GraphFrontierInAmongRow) ([]uuid.UUID, string) {
-		return []uuid.UUID{r.ID, r.FromID, r.ToID}, r.EndKey
-	})
+	return answeredAmong(a.OrgID, rows, err)
 }
 
 func runGraphFrontierOutAmong(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a := recordsdb.GraphFrontierOutAmongParams{OrgID: v.OrgID()}
 	call.Tune(tune, "GraphFrontierOutAmong", &a)
 	rows, err := qr.GraphFrontierOutAmong(ctx, a)
-	return answeredAmong(a.OrgID, rows, err, func(r recordsdb.GraphFrontierOutAmongRow) ([]uuid.UUID, string) {
-		return []uuid.UUID{r.ID, r.FromID, r.ToID}, r.EndKey
-	})
+	return answeredAmong(a.OrgID, rows, err)
 }
 
 func runGraphInEndedAfterAmong(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a := recordsdb.GraphInEndedAfterAmongParams{OrgID: v.OrgID()}
 	call.Tune(tune, "GraphInEndedAfterAmong", &a)
 	rows, err := qr.GraphInEndedAfterAmong(ctx, a)
-	return answeredAmong(a.OrgID, rows, err, func(r recordsdb.GraphInEndedAfterAmongRow) ([]uuid.UUID, string) {
-		return []uuid.UUID{r.ID, r.FromID, r.ToID}, r.EndKey
-	})
+	return answeredAmong(a.OrgID, rows, err)
 }
 
 func runGraphInHoldingAmong(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a := recordsdb.GraphInHoldingAmongParams{OrgID: v.OrgID()}
 	call.Tune(tune, "GraphInHoldingAmong", &a)
 	rows, err := qr.GraphInHoldingAmong(ctx, a)
-	return answeredAmong(a.OrgID, rows, err, func(r recordsdb.GraphInHoldingAmongRow) ([]uuid.UUID, string) {
-		return []uuid.UUID{r.ID, r.FromID, r.ToID}, r.EndKey
-	})
+	return answeredAmong(a.OrgID, rows, err)
 }
 
 func runGraphOutEndedAfterAmong(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a := recordsdb.GraphOutEndedAfterAmongParams{OrgID: v.OrgID()}
 	call.Tune(tune, "GraphOutEndedAfterAmong", &a)
 	rows, err := qr.GraphOutEndedAfterAmong(ctx, a)
-	return answeredAmong(a.OrgID, rows, err, func(r recordsdb.GraphOutEndedAfterAmongRow) ([]uuid.UUID, string) {
-		return []uuid.UUID{r.ID, r.FromID, r.ToID}, r.EndKey
-	})
+	return answeredAmong(a.OrgID, rows, err)
 }
 
 func runGraphOutHoldingAmong(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	a := recordsdb.GraphOutHoldingAmongParams{OrgID: v.OrgID()}
 	call.Tune(tune, "GraphOutHoldingAmong", &a)
 	rows, err := qr.GraphOutHoldingAmong(ctx, a)
-	return answeredAmong(a.OrgID, rows, err, func(r recordsdb.GraphOutHoldingAmongRow) ([]uuid.UUID, string) {
-		return []uuid.UUID{r.ID, r.FromID, r.ToID}, r.EndKey
-	})
+	return answeredAmong(a.OrgID, rows, err)
 }
 
 func runUnfilledEdges(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {

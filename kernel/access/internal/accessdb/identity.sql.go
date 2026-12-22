@@ -35,7 +35,7 @@ func (q *Queries) AnyMemberHasOwnKey(ctx context.Context, arg AnyMemberHasOwnKey
 
 const endConnectionSessions = `-- name: EndConnectionSessions :execrows
 UPDATE kernel.person_sessions SET ended_at = $1::timestamptz, end_reason = 'revoked'
-WHERE organization_id = $2 AND connection_id = $3::uuid AND ended_at IS NULL
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.organization_id = $2 AND s.connection_id = $3::uuid AND s.ended_at IS NULL ORDER BY s.id FOR UPDATE)
 `
 
 type EndConnectionSessionsParams struct {
@@ -55,7 +55,7 @@ func (q *Queries) EndConnectionSessions(ctx context.Context, arg EndConnectionSe
 
 const endPersonConnectionSessions = `-- name: EndPersonConnectionSessions :many
 UPDATE kernel.person_sessions SET ended_at = $1::timestamptz, end_reason = 'revoked'
-WHERE organization_id = $2 AND connection_id = $3::uuid AND person_id = $4 AND ended_at IS NULL
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.organization_id = $2 AND s.connection_id = $3::uuid AND s.person_id = $4 AND s.ended_at IS NULL ORDER BY s.id FOR UPDATE)
 RETURNING id
 `
 

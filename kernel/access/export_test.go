@@ -91,6 +91,50 @@ func (s *Service) EndSessionHeld(ctx context.Context, operator, session uuid.UUI
 	})
 }
 
+// LockSessionForTest takes a person's session as what ends it does, and ends it when asked.
+func (s *Service) LockSessionForTest(ctx context.Context, tx tenancy.Tx, person, session uuid.UUID) error {
+	return s.endPersonSession(ctx, tx, person, session, endRevoked)
+}
+
+// EndAllForTest ends every session of a person, as a recovery does.
+func (s *Service) EndAllForTest(ctx context.Context, tx tenancy.Tx, person uuid.UUID) error {
+	if _, err := accessdb.New(tx).LockPerson(ctx, person); err != nil {
+		return err
+	}
+	_, err := s.endPersonSessions(ctx, tx, person, endRecovery)
+	return err
+}
+
+// LockConnectionForTest takes a connection as turning it off does first.
+func LockConnectionForTest(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) error {
+	_, err := memberdb.New(tx).LockIdentityConnection(ctx, memberdb.LockIdentityConnectionParams{OrgID: org, ID: id})
+	return err
+}
+
+// LockPersonForTest takes a person as a recovery does first.
+func LockPersonForTest(ctx context.Context, tx tenancy.Tx, person uuid.UUID) error {
+	_, err := accessdb.New(tx).LockPerson(ctx, person)
+	return err
+}
+
+// SweepForTest removes the old rows, as the server's loop does.
+func (s *Service) SweepForTest(ctx context.Context) error { return s.sweepRows(ctx) }
+
+// OperatorHeld holds an operator's row in a transaction held open by HoldWrite, and changes nothing of theirs.
+func (s *Service) OperatorHeld(ctx context.Context, operator uuid.UUID) (commit func() error) {
+	return s.HoldWrite(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		_, err := accessdb.New(tx).LockOperator(ctx, operator)
+		return []directory.Entry{{Kind: KindSessionRevoked, Operator: operator, Facts: map[string]any{"session": operator.String()}}}, err
+	})
+}
+
+// ChangeByOperatorHeld makes a change as the operator of the context, in a transaction held open.
+func (s *Service) ChangeByOperatorHeld(ctx context.Context, operator uuid.UUID) (commit func() error) {
+	return s.HoldWrite(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		return []directory.Entry{{Kind: KindSessionRevoked, Operator: operator, Facts: map[string]any{"session": operator.String()}}}, s.holdOperator(ctx, tx)
+	})
+}
+
 // RemovePasskeyHeld removes a passkey in a transaction held open by HoldWrite.
 func (s *Service) RemovePasskeyHeld(ctx context.Context, operator, passkey uuid.UUID) (commit func() error) {
 	return s.HoldWrite(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
@@ -326,7 +370,7 @@ func (s *Service) ClaimInForTest(ctx context.Context, tx tenancy.Tx, scope tenan
 	return s.claimIn(ctx, tx, scope, p, want)
 }
 
-func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (time.Time, error) {
+func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (stations.Renewal, error) {
 	return s.renewIn(ctx, tx, scope, p, item, fence)
 }
 

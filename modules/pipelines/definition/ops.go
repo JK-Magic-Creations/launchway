@@ -25,11 +25,19 @@ const (
 	maxWorkspaceEx = 50
 )
 
-// parseSupersede reads supersede.
+// parseSupersede reads supersede: true or false, or the mapping that is true for more branches.
 func (p *parser) parseSupersede(d *Definition, n *yaml.Node) {
-	if v, ok := p.boolean(n, "supersede"); ok {
-		d.Supersede = &v
+	if n.Kind != yaml.MappingNode {
+		if v, ok := p.boolean(n, "supersede"); ok {
+			d.Supersede = &v
+		}
+		return
 	}
+	on := true
+	d.Supersede = &on
+	p.object(n, "supersede", p.g.supersede, func(name string, _, v *yaml.Node) {
+		d.SupersedeDefaultBranch, _ = p.boolean(v, "supersede."+name)
+	})
 }
 
 // parseWorkspace reads workspace.exclude. A path that leaves out everything is refused: the steps would have

@@ -1338,6 +1338,77 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "503":
           $ref: "#/components/responses/Unavailable"
+    put:
+      operationId: gitCommitFiles
+      summary: Commit files to a branch
+      description: "Makes one commit that adds, changes, deletes or renames up to 100 text files, on a branch or on a new branch made from what was read, and opens a pull request with it when one is asked for. It is a push in every respect: the rules of the refs, the bounds, the record, the pull requests that follow the branch and the pipelines that start are those of any push, and the permission is that of a push (git.push). Name what you read: the commit (base), or the version of each file (blob). A branch that moved since is no conflict when none of the files of this request changed: the commit goes on the new tip and base_moved says so. When one of them did change nothing is written, and the conflict says where the branch is (a violation at /base) and which files changed and to what (one at each /changes entry). A new branch starts at the commit that was read. An empty repository takes its first commit on its default branch, with no base. The author and the committer are the caller, named by the kind of principal and an id, with an address that takes no mail; for an agent the message names the member it acts for. What is in a commit stays in its history. A rule of the refs that refuses the commit is answered as unprocessable, in the words a push is given. It is idempotent by itself and takes no Idempotency-Key: two requests are the same when the caller, the branch, the base, the title and body, and the changes are the same, and the second answers the commit the first made (200, repeated). The same change sent by two people is two requests: one is made, and the other is told what changed."
+      tags: [git]
+      x-launchway-class: bulk
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.push
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [git.push_ref_updated, git.ref_rule_bypassed, git.push_refused, git.pull_opened]
+      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GitNewCommit"
+            example:
+              branch: main
+              new_branch: retry-budget
+              base: 0123456789abcdef0123456789abcdef01234567
+              title: Add a retry budget
+              changes:
+                - action: update
+                  path: .launchway/pipeline.yaml
+                  text: "name: payments\n"
+              pull_request:
+                target_branch: main
+      responses:
+        "200":
+          description: An earlier request like this one made the commit, and nothing was written now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitCommitMade"
+              example:
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                branch: retry-budget
+                base_moved: false
+                repeated: true
+                pull_request: { number: 7 }
+        "201":
+          description: The commit was made and recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GitCommitMade"
+              example:
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                branch: retry-budget
+                base_moved: false
+                repeated: false
+                pull_request: { number: 7 }
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
   /v1/organizations/{organization}/git/repositories/{repository}/commits/{commit}:
     get:
       operationId: gitGetCommit
@@ -4057,6 +4128,127 @@ components:
           description: The commits the lines point at.
           items:
             $ref: "#/components/schemas/GitBlameCommit"
+    GitNewCommit:
+      type: object
+      description: A commit of files to make.
+      additionalProperties: false
+      required: [branch, title, changes]
+      properties:
+        branch:
+          type: string
+          description: The branch the files were read from, and that the commit goes to when no new_branch is given. Without refs/heads/.
+          minLength: 1
+          maxLength: 255
+        new_branch:
+          type: string
+          description: A branch to make for the commit, which starts at base. Without refs/heads/.
+          minLength: 1
+          maxLength: 255
+        base:
+          type: string
+          description: The whole id of the commit that was read. Needed unless every change names the blob it read or the repository is empty.
+          pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        title:
+          type: string
+          description: The first line of the message.
+          minLength: 1
+          maxLength: 256
+        body:
+          type: string
+          description: The rest of the message.
+          maxLength: 65536
+        changes:
+          type: array
+          description: What the commit does, at most one change for a path. The text of all files together is at most 5 MiB.
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/GitFileEdit"
+        pull_request:
+          $ref: "#/components/schemas/GitCommitPull"
+    GitFileEdit:
+      type: object
+      description: What a commit does to one file.
+      additionalProperties: false
+      required: [action, path]
+      properties:
+        action:
+          type: string
+          description: "add makes a file that is not there, update gives a file new text, delete takes it away, and rename gives it another path (with new text when text is given). A changed or renamed file keeps its mode, so a program stays one."
+          enum: [add, update, delete, rename]
+        path:
+          type: string
+          description: The path of the file in the repository; for a rename, the new one.
+          minLength: 1
+          maxLength: 1024
+        from:
+          type: string
+          description: The path a renamed file has now.
+          minLength: 1
+          maxLength: 1024
+        text:
+          type: string
+          description: The whole new text, in UTF-8, at most 1 MiB.
+          maxLength: 1048576
+        blob:
+          type: string
+          description: The id of the version of the file that was read, as the read of a file gives it.
+          pattern: "^([0-9a-f]{40}|[0-9a-f]{64})$"
+    GitCommitPull:
+      type: object
+      description: The pull request to open from the branch the commit goes to.
+      additionalProperties: false
+      required: [target_branch]
+      properties:
+        target_branch:
+          type: string
+          description: The branch the changes are proposed for, without refs/heads/.
+          minLength: 1
+          maxLength: 255
+        title:
+          type: string
+          description: The title; the title of the commit when not given.
+          minLength: 1
+          maxLength: 256
+        body:
+          type: string
+          description: The description, in Markdown. It is kept sealed.
+          maxLength: 262144
+        draft:
+          type: boolean
+          description: Opens it as a draft.
+    GitCommitMade:
+      type: object
+      description: The commit that was made.
+      additionalProperties: false
+      required: [commit, branch, base_moved, repeated]
+      properties:
+        commit:
+          type: string
+          description: The id of the commit.
+        parent:
+          type: string
+          description: The commit it follows. Absent for the first commit of a repository.
+        branch:
+          type: string
+          description: The branch it is on.
+        base_moved:
+          type: boolean
+          description: The branch had moved since base, and none of the files of this commit had changed in between.
+        repeated:
+          type: boolean
+          description: An earlier request like this one made the commit.
+        pull_request:
+          type: object
+          description: What became of the pull request that was asked for. The commit is made whatever it says.
+          additionalProperties: false
+          properties:
+            number:
+              type: integer
+              description: The number of the pull request, one that was open already between the two branches or a new one.
+            problem:
+              type: string
+              description: Why there is none.
     GitNewPull:
       type: object
       description: What a pull request is opened with.

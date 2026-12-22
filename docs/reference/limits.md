@@ -118,6 +118,7 @@ Every row names the file and the identifier that define the value. The column "W
 | Time a readiness answer is reused | 2 s | `server.go`, `Config.ReadyCacheFor` | `api` |
 | Shutdown grace | 20 s | `cmd/server/serve.go`, `shutdownGrace` | `api` |
 | Rate of a caller, an Organization, an address | 50, 200 and 100 a second; bursts 100, 400 and 200 | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
+| Rate of ending sessions, of one caller | 1 a second, burst 30, apart from the caller's other requests: a sign-out and the end of a session from another device | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
 | Rate of one API token | 2 a second, burst 120, asked before its holder's; what it allows counts against its holder's too | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
 | Rate of refused credentials | 0.5 a second for one address and credential, burst 10; 20 a second for one address, burst 500 | `limiter.go`, `DefaultBuckets` | `api` |
 | Keys in each table of the limiter | 100,000 | `limiter.go`, `DefaultBuckets().MaxKeys` | `api` |
@@ -194,7 +195,7 @@ A scope is what one source says about one thing (the manifests of one repository
 |---|---|---|---|
 | Pieces of evidence in one scope | 200,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopeRows` | `graph2` |
 | Bytes of text in the evidence of one scope | 100 MiB | `kernel/records/graph/graph.go`, `Settings.MaxScopeBytes` | `graph2` |
-| Open scopes of one Organization (a dropped one does not count) | 100,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopes` | `graph2` |
+| Open scopes of one Organization (one dropped, or that only failed, does not count) | 100,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopes` | `graph2` |
 | Spans one edge keeps | 1,000 | `kernel/records/graph/graph.go`, `Settings.MaxEdgeSpans` | `main` |
 
 ### Projects

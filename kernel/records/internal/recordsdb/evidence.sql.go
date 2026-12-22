@@ -53,7 +53,7 @@ func (q *Queries) AddSubjects(ctx context.Context, arg AddSubjectsParams) ([]Add
 }
 
 const countScopes = `-- name: CountScopes :one
-SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = $1 AND NOT is_closed ORDER BY org_id, id LIMIT $2) AS counted
+SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = $1 AND NOT is_closed AND (is_running OR done_number > 0 OR row_count > 0) ORDER BY org_id, id LIMIT $2) AS counted
 `
 
 type CountScopesParams struct {
@@ -61,8 +61,8 @@ type CountScopesParams struct {
 	Bound int32
 }
 
-// How many open scopes the Organization has, counted up to a bound: at most bound entries of graph_scopes_org_id_id_idx, in its
-// order.
+// How many open scopes that said something the Organization has, counted up to a bound: at most bound entries of
+// graph_scopes_org_id_id_idx, in its order.
 func (q *Queries) CountScopes(ctx context.Context, arg CountScopesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countScopes, arg.OrgID, arg.Bound)
 	var count int64
@@ -105,14 +105,14 @@ func (q *Queries) DropSubjects(ctx context.Context, arg DropSubjectsParams) (int
 	return result.RowsAffected(), nil
 }
 
-const forgetClosedScopes = `-- name: ForgetClosedScopes :exec
+const forgetEmptyScopes = `-- name: ForgetEmptyScopes :exec
 WITH due AS MATERIALIZED (
-    SELECT s.id, s.about_id, s.row_count FROM kernel.graph_scopes AS s
-    WHERE s.org_id = $1 AND s.is_closed AND s.updated_at < now() - make_interval(secs => $2::float8)
+    SELECT s.id, s.about_id FROM kernel.graph_scopes AS s
+    WHERE s.org_id = $1 AND s.row_count = 0 AND s.updated_at < now() - make_interval(secs => $2::float8)
     ORDER BY s.updated_at, s.id LIMIT $3::int
     FOR UPDATE SKIP LOCKED
 ), seen AS MATERIALIZED (
-    SELECT d.id, (d.row_count = 0 AND (h.ended_at IS NULL OR h.ended_at < now() - make_interval(secs => $2::float8))) AS is_gone
+    SELECT d.id, (h.ended_at IS NULL OR h.ended_at < now() - make_interval(secs => $2::float8)) AS is_gone
     FROM due AS d
     LEFT JOIN LATERAL (
         SELECT n.ended_at FROM kernel.graph_nodes AS n
@@ -126,17 +126,17 @@ WITH due AS MATERIALIZED (
 UPDATE kernel.graph_scopes AS u SET updated_at = now() WHERE u.org_id = $1 AND u.id = ANY (ARRAY(SELECT seen.id FROM seen WHERE NOT seen.is_gone))
 `
 
-type ForgetClosedScopesParams struct {
+type ForgetEmptyScopesParams struct {
 	OrgID       uuid.UUID
 	KeepSeconds float64
 	Most        int32
 }
 
-// Looks at the closed scopes that have been left longest, at most @most: one with no evidence left, whose node has held nothing
+// Looks at the scopes with no evidence that have been left longest, at most @most: one whose node has held nothing
 // for the time given, is removed; the others are marked as looked at, so the next look takes others. A scope another transaction
 // holds is passed by.
-func (q *Queries) ForgetClosedScopes(ctx context.Context, arg ForgetClosedScopesParams) error {
-	_, err := q.db.Exec(ctx, forgetClosedScopes, arg.OrgID, arg.KeepSeconds, arg.Most)
+func (q *Queries) ForgetEmptyScopes(ctx context.Context, arg ForgetEmptyScopesParams) error {
+	_, err := q.db.Exec(ctx, forgetEmptyScopes, arg.OrgID, arg.KeepSeconds, arg.Most)
 	return err
 }
 
@@ -451,7 +451,7 @@ type OpenScopeParams struct {
 	AboutID       uuid.UUID
 }
 
-// The statements of the evidence of the software graph (see 0088). Every one names the Organization, takes a batch as arrays where it
+// The statements of the evidence of the software graph (see 0089). Every one names the Organization, takes a batch as arrays where it
 // writes, and finds each row by a key.
 // Makes the row of a scope when it has none; a second writer of the same new scope waits for the first here.
 func (q *Queries) OpenScope(ctx context.Context, arg OpenScopeParams) (int64, error) {

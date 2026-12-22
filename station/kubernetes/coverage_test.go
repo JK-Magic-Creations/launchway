@@ -340,6 +340,35 @@ func TestACopyBackThatFailsIsAnErrorOnlyForASuccessfulStep(t *testing.T) {
 	}
 }
 
+// A step that ended with 0 after it was stopped is not a success, so a workspace that cannot be copied back is a note, and it keeps its status.
+func TestACopyBackThatFailsLeavesAStoppedStepCanceled(t *testing.T) {
+	host := newFakeHost(t)
+	e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+	stop := make(chan struct{})
+	host.script = func(ctx context.Context, _, _ io.Writer) (int, error) {
+		close(stop)
+		select {
+		case <-host.signals:
+			return 0, nil
+		case <-ctx.Done():
+			return -1, ctx.Err()
+		}
+	}
+	e.exec = func(ctx context.Context, pod, container string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) error {
+		if len(cmd) > 1 && cmd[1] == "cf" {
+			return errors.New("the helper could not archive")
+		}
+		return host.exec(ctx, pod, container, cmd, stdin, stdout, stderr)
+	}
+	s := stepOf(t, "sleep 100")
+	s.Stop = stop
+	var stderr syncBuf
+	out, err := e.Run(t.Context(), io.Discard, &stderr, s)
+	if err != nil || out != (agent.Outcome{Canceled: true}) || !strings.Contains(stderr.String(), "could not be copied back") {
+		t.Errorf("outcome %+v, %v, output %q: want canceled with 0 and a note", out, err, stderr.String())
+	}
+}
+
 func TestTheReaperRunsUntilItsContextEnds(t *testing.T) {
 	client := fakeCluster(runningStatus)
 	e, _, pacer := testExecutor(t, client, newFakeHost(t), nil)

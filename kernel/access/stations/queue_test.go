@@ -397,9 +397,9 @@ func TestARenewalNeverShortensALease(t *testing.T) {
 	claim := f.claim(st, 1)[0]
 	f.clk.Set(wallStart.Add(-time.Hour))
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
-		until, err := f.q.Renew(ctx, tx, f.scope, st, claim.Item, claim.Fence)
-		if err == nil && !until.Equal(claim.LeaseExpires) {
-			t.Errorf("a renewal by a clock an hour behind answered %v, want the lease as it was, %v", until, claim.LeaseExpires)
+		got, err := f.q.Renew(ctx, tx, f.scope, st, claim.Item, claim.Fence)
+		if err == nil && !got.LeaseExpires.Equal(claim.LeaseExpires) {
+			t.Errorf("a renewal by a clock an hour behind answered %v, want the lease as it was, %v", got.LeaseExpires, claim.LeaseExpires)
 		}
 		return err
 	})
@@ -425,9 +425,9 @@ func TestTheQueueClaimsRenewsAndHandsBack(t *testing.T) {
 	}
 	f.clk.Advance(time.Minute)
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
-		until, err := f.q.Renew(ctx, tx, f.scope, st, item, claims[0].Fence)
-		if err == nil && !until.Equal(f.clk.Now().Add(stations.Defaults().Lease)) {
-			t.Errorf("renewed to %v", until)
+		got, err := f.q.Renew(ctx, tx, f.scope, st, item, claims[0].Fence)
+		if err == nil && (!got.LeaseExpires.Equal(f.clk.Now().Add(stations.Defaults().Lease)) || got.Stop) {
+			t.Errorf("renewed to %+v", got)
 		}
 		return err
 	})
@@ -667,4 +667,19 @@ func TestOnlyClaimsRenewalsAndTheTimeSeenGoUnrecorded(t *testing.T) {
 		_, err := f.q.Sweep(ctx, tx, f.scope)
 		return err
 	})
+}
+
+// A Station is asked for a renewal often enough to hear of a stop soon, and never so rarely that two that fail lose the lease.
+func TestTheTimeBetweenRenewalsIsWithinAThirdOfTheLease(t *testing.T) {
+	for _, c := range []struct{ lease, every, want time.Duration }{
+		{0, 0, 10 * time.Second}, {0, 20 * time.Second, 20 * time.Second}, {0, time.Hour, 30 * time.Second}, {15 * time.Second, 0, 5 * time.Second},
+	} {
+		q, err := stations.New(stations.Config{Clock: clock.NewFake(wallStart), Recorder: &recorder{}, Limits: stations.Limits{Lease: c.lease, RenewEvery: c.every}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := q.Limits().RenewEvery; got != c.want {
+			t.Errorf("a lease of %s and a renewal every %s: %s, want %s", c.lease, c.every, got, c.want)
+		}
+	}
 }

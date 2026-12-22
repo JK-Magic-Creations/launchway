@@ -34,7 +34,7 @@ func TestEveryStatementOnTheEvidenceWalksOnlyItsIndexes(t *testing.T) {
 func (w *world) seedEvidencePlans() {
 	t := w.t
 	t.Helper()
-	const scopes, small, packages = 4, 400, 3000
+	const scopes, small, packages = 4, 2000, 3000
 	var names, shared []string
 	for i := range scopes {
 		names = append(names, fmt.Sprint("r", i))
@@ -45,7 +45,9 @@ func (w *world) seedEvidencePlans() {
 	for i := range small {
 		names = append(names, fmt.Sprint("s", i))
 	}
-	w.repos(names...)
+	for chunk := range slices.Chunk(names, 500) {
+		w.repos(chunk...)
+	}
 	for i, name := range names {
 		says := shared
 		if i >= scopes {
@@ -102,7 +104,7 @@ func (w *world) evidenceCases() []planCase {
 		{"a scope", "readScope", []string{uid(org), uid(scope)}, []string{scopesKey}, 1},
 		{"the scopes of a source", "listScopesOfSource", []string{uid(org), "'notes'", "'notes.manifests'", uid(uuid.Nil), "100"}, []string{scopesBy}, 100},
 		{"the scopes of an Organization counted", "countScopes", []string{uid(org), "101"}, []string{scopesOpen}, 101},
-		{"closed scopes forgotten", "forgetClosedScopes", []string{uid(org), "0", "10"}, []string{scopesShut, scopesKey, nodesByID}, 40},
+		{"empty scopes forgotten", "forgetEmptyScopes", []string{uid(org), "0", "10"}, []string{scopesShut, scopesKey, nodesByID}, 40},
 		{"a range of a scope", "listEvidenceRange", []string{uid(org), uid(scope), "-1", uid(uuid.Nil), uid(uuid.Nil), "2", uid(uuid.Nil), uid(uuid.Nil), "101"}, []string{evidenceBy}, 101},
 		{"evidence changed", "updateEvidence", []string{uid(org), uids(rows...), texts(hows...), array(props, "jsonb"), array(slices.Repeat([]string{"1"}, len(rows)), "int")}, []string{evidenceKey}, most},
 		{"evidence taken away", "deleteEvidence", []string{uid(org), uids(rows...)}, []string{evidenceKey}, most},

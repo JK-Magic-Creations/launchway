@@ -56,6 +56,18 @@ flowchart LR
 
    The first time you connect, your computer shows the server's host key fingerprint and asks whether to trust it. Compare it with the fingerprint your administrator publishes before you answer yes. Keys of DSA type and RSA keys shorter than 3072 bits are refused, and `ssh git@launchway.example` prints a greeting and no shell: the server runs only Git.
 
+   To change a few files without a clone, write what to change in a file and send it; the pipeline page saves the same way:
+
+   ```sh
+   cat > change.json <<'JSON'
+   {"branch": "main", "new_branch": "add-retry", "base": "<the commit you read>", "title": "Add retry",
+    "changes": [{"action": "update", "path": "retry.txt", "text": "3\n"}], "pull_request": {"target_branch": "main"}}
+   JSON
+   launchway git commit-files payments --body change.json
+   ```
+
+   You should see the commit and the number of the pull request. The commit names you by an id and an address that takes no mail. That name stays in the history of the repository for good, also after you leave.
+
 3. **Open a pull request from the terminal** with push options:
 
    ```sh

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/mcp"
@@ -25,6 +26,8 @@ var (
 	errTwoStores = errors.New("server: two blob stores: name -blob-dir or the -blob-s3 flags, not both")
 	// errSecretFile: a file of a secret (an address, a key, an access key) is not a plain file readable by its owner only.
 	errSecretFile = errors.New("server: a secret file must be a plain file readable by its owner only")
+	// errRenewEvery: the time between two renewals of a Station is out of its bounds.
+	errRenewEvery = errors.New("server: -station-renew-every is between 1s and 30s")
 	// errProjectLimits: a limit of the Projects part is below zero, or the default depth is above its ceiling.
 	errProjectLimits = errors.New("server: the limits of Projects: none below zero, -project-depth at most -project-depth-ceiling, the ceiling at most 64")
 )
@@ -49,6 +52,9 @@ type moreArgs struct {
 	mcp mcpArgs
 	// git is the Git transport: where it listens, where its repositories are, and which Git program runs.
 	git gitArgs
+	// renewEvery is how often a Station renews the lease of an item it works on, and so how soon it hears that the work was stopped; zero is
+	// the queue's default.
+	renewEvery time.Duration
 	// extra are modules served besides the server's own, set by wiring and never by the command line.
 	extra []module.Module
 }
@@ -94,6 +100,7 @@ func (m *moreArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&m.headersFile, "web-headers-file", "", "the file of the headers the web application is served with (web/security-headers.json)")
 	fs.BoolVar(&m.check, "check", false, "check the configuration and every connection, report, and exit without serving")
 	fs.DurationVar(&m.drain, "drain", drainDefault, "how long the server keeps serving, saying it is not ready, after it is told to stop")
+	fs.DurationVar(&m.renewEvery, "station-renew-every", 0, "how often a Station renews the lease of a step it runs, which is also how soon it hears of a stop: 1s to 30s; 0 is 10s, which is 1,000 requests a second for 10,000 running steps")
 	fs.StringVar(&m.probeListen, "probe-listen", "", "the address of the probe port, which tells the installation's monitoring each check, the schema and the ledger's months; never expose it")
 	fs.BoolVar(&m.roleEntries, "role-entries-enabled", false, "set once every instance of the installation runs a build that reads the entries a role server's replica makes; until then a replica cannot rotate its key and nothing is recorded in its name")
 	fs.Var(&m.settings, "setting", "the cell's value of a setting of a module, module.name=value; once for each setting (a change takes a restart)")
@@ -128,20 +135,24 @@ func (m *moreArgs) validate() error {
 	case m.store.dir == "" && (m.store.endpoint == "" || m.store.bucket == "" || m.store.credentialsFile == ""):
 		return errNoStore
 	}
-	if err := m.projects.validate(); err != nil {
-		return err
-	}
-	if err := m.mcp.validate(); err != nil {
-		return err
-	}
-	if err := m.git.validate(); err != nil {
-		return err
+	for _, part := range []func() error{m.validateRenewal, m.projects.validate, m.mcp.validate, m.git.validate} {
+		if err := part(); err != nil {
+			return err
+		}
 	}
 	allowed, err := parseProxies(m.store.allow)
 	if err != nil {
 		return fmt.Errorf("the networks of the object store: %w", err)
 	}
 	m.store.allowed = allowed
+	return nil
+}
+
+// validateRenewal refuses a time between the renewals of an item that is no time, or that leaves a Station fewer than three in a lease.
+func (m *moreArgs) validateRenewal() error {
+	if m.renewEvery != 0 && (m.renewEvery < time.Second || m.renewEvery > stations.Defaults().Lease/3) {
+		return errRenewEvery
+	}
 	return nil
 }
 

@@ -130,6 +130,8 @@ const (
 	stepCouldNotRun       = "could_not_run"
 	stepSecretUnavailable = "secret_unavailable"
 	stepOther             = "other"
+	// stepCanceled: the server asked for the step to be stopped, and it did not end by itself before.
+	stepCanceled = "canceled"
 	// stepRefused and stepUnreachable: the step's checkout could not read the repository, by the reason.
 	stepRefused     = planDenied
 	stepUnreachable = planUnreachable

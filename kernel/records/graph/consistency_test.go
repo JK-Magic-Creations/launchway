@@ -311,40 +311,60 @@ func TestTheNodeProbesOfAWriteWalkTheKeyWithNoStatistics(t *testing.T) {
 	}
 }
 
-// The limit of scopes counts the open ones, is asked by what opens a scope, and never stands in the way of recording a failure or
-// of a drop.
-func TestOnlyOpeningAScopeIsHeldToTheLimit(t *testing.T) {
-	w := newWorld(t, graph.Settings{MaxScopes: 1})
-	w.repos("one", "two", "three")
-	w.mustSay("one", 1, 10, uses("one", "go.mod", "a"))
+// Only a scope that said something counts toward the most an Organization has: a failure, a drop and a failed scope said for
+// the first time are never locked out by the failures before them, and a scope that says something past the limit is refused.
+func TestOnlyAScopeThatSaidSomethingIsHeldToTheLimit(t *testing.T) {
+	w := newWorld(t, graph.Settings{MaxScopes: 1, MaxBatch: 2})
+	w.repos("one", "two")
+	w.repos("three", "four")
 	do := func(fn func(context.Context, *graph.Units, *work.Unit) error) error { return w.speak(w.a, fn) }
-	if err := do(func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
-		return u.FailIn(ctx, unit, manifests("two"), 1, "c1", "refused")
-	}); err != nil {
-		t.Errorf("a failure at the limit: %v", err)
+	fail := func(name string) {
+		if err := do(func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
+			return u.FailIn(ctx, unit, manifests(name), 1, "c1", "refused")
+		}); err != nil {
+			t.Errorf("a failure of %s: %v", name, err)
+		}
 	}
-	if err := w.drop(w.a, manifests("three")); err != nil {
-		t.Errorf("a drop at the limit: %v", err)
+	drop := func(name string) (more bool) {
+		if err := do(func(ctx context.Context, u *graph.Units, unit *work.Unit) (err error) {
+			_, more, err = u.DropIn(ctx, unit, manifests(name))
+			return err
+		}); err != nil {
+			t.Errorf("a drop of %s: %v", name, err)
+		}
+		return more
 	}
 	reopen := func(name string) error {
 		return do(func(ctx context.Context, u *graph.Units, unit *work.Unit) error {
 			return u.ReopenIn(ctx, unit, manifests(name))
 		})
 	}
-	if err := reopen("three"); !errors.Is(err, graph.ErrTooManyScopes) {
-		t.Errorf("a reopen past the limit: %v", err)
+	fail("two")
+	fail("three")
+	w.mustSay("one", 1, 1, uses("one", "go.mod", "a"))
+	if _, err := w.say(w.a, manifests("two"), 2, 1, uses("two", "go.mod", "a")); !errors.Is(err, graph.ErrTooManyScopes) {
+		t.Errorf("a scope said for the first time past the limit: %v", err)
 	}
-	for _, name := range []string{"one", "two"} {
-		if err := w.drop(w.a, manifests(name)); err != nil {
-			t.Errorf("a drop of %s: %v", name, err)
-		}
+	fail("four")
+	if !drop("one") {
+		t.Fatal("the drop was done in one call: nothing is left to reopen")
+	}
+	w.mustSay("two", 3, 1, uses("two", "go.mod", "a")) // a scope being dropped does not count
+	if err := reopen("one"); !errors.Is(err, graph.ErrTooManyScopes) {
+		t.Errorf("a reopen of a scope that still holds, past the limit: %v", err)
+	}
+	for drop("two") {
+	}
+	if err := reopen("one"); err != nil {
+		t.Errorf("a reopen within the limit: %v", err)
 	}
 	if err := reopen("three"); err != nil {
-		t.Errorf("a reopen within the limit: %v", err)
+		t.Errorf("a reopen of a scope that holds nothing: %v", err)
 	}
 }
 
-// The row of a dropped scope goes once the node it is about has been gone for a while, and stays while the node holds.
+// The row of a scope that holds nothing, dropped or said empty, goes once the node it is about has been gone for a while, and
+// stays while the node holds.
 func TestTheRowOfADroppedScopeGoesAfterItsNode(t *testing.T) {
 	w := newWorld(t, graph.Settings{KeepClosedScopes: time.Microsecond})
 	w.repos("one", "two", "three", "four")
@@ -354,8 +374,9 @@ func TestTheRowOfADroppedScopeGoesAfterItsNode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	w.mustWrite(graph.Batch{Removes: []graph.Ref{repo("one")}})
-	w.mustSay("three", 1, 10, uses("three", "go.mod", "a")) // a new scope looks at what was dropped
+	w.mustSay("four", 1, 10, nil)
+	w.mustWrite(graph.Batch{Removes: []graph.Ref{repo("one"), repo("four")}})
+	w.mustSay("three", 1, 10, uses("three", "go.mod", "a")) // a new scope looks at what holds nothing
 	closed := func(name string) (state graph.EvidenceState) {
 		if err := w.speak(w.a, func(ctx context.Context, u *graph.Units, unit *work.Unit) (err error) {
 			state, err = u.EvidenceIn(ctx, unit, manifests(name))
@@ -367,6 +388,9 @@ func TestTheRowOfADroppedScopeGoesAfterItsNode(t *testing.T) {
 	}
 	if closed("one").Closed {
 		t.Error("the scope of a removed node is still there")
+	}
+	if closed("four").Run != 0 {
+		t.Error("the scope said empty of a removed node is still there")
 	}
 	if !closed("two").Closed {
 		t.Error("the scope of a node that holds was removed")

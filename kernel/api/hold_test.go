@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 
@@ -80,5 +81,46 @@ func TestTheCallerIsAskedAboutAgainOnceTheBodyIsRead(t *testing.T) {
 	f.asked.Store(0)
 	if r := w.do("GET", thingsPath, "alice", ""); r.status != 200 {
 		t.Errorf("a request without a body is asked about once: %d %s", r.status, r.body)
+	}
+}
+
+// revocable is the world's authenticator whose credentials can end while a request is under way.
+type revocable struct {
+	api.Authenticator
+	ended atomic.Pointer[error]
+	asked atomic.Int64
+}
+
+func (r *revocable) RecheckCredential(context.Context, api.Principal) error {
+	r.asked.Add(1)
+	if err := r.ended.Load(); err != nil {
+		return *err
+	}
+	return nil
+}
+
+// Whether the credential still holds is asked once the body is there, before what the caller may do: one that ended is answered as it would
+// be at the start, and a failure to ask lets nobody through. A request with no body is not asked about again.
+func TestTheCredentialIsAskedAboutAgainOnceTheBodyIsRead(t *testing.T) {
+	r := &revocable{}
+	w := newWorld(t, options{tweak: func(_ *world, cfg *api.Config) {
+		r.Authenticator = cfg.Authenticator
+		cfg.Authenticator = r
+	}})
+	for _, c := range []struct {
+		err    error
+		status int
+		code   string
+	}{{api.ErrUnauthenticated, 401, "unauthenticated"}, {errors.New("the database is away"), 503, "unavailable"}} {
+		r.ended.Store(&c.err)
+		if got := w.do("POST", thingsPath, "alice", `{"name":"one"}`, keyHeader, "key-0000041"); got.status != c.status || got.code(t) != c.code || w.things.created.Load() != 0 {
+			t.Errorf("%v: %d %s", c.err, got.status, got.body)
+		}
+	}
+	if n := r.asked.Load(); n != 2 {
+		t.Errorf("asked %d times", n)
+	}
+	if got := w.do("GET", thingsPath, "alice", ""); got.status != 200 || r.asked.Load() != 2 {
+		t.Errorf("a request without a body: %d, asked %d times", got.status, r.asked.Load())
 	}
 }

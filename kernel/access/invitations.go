@@ -420,7 +420,7 @@ func (s *Service) acceptHeld(ctx context.Context, c personCeremonyRow, a Asserti
 		st, aerr := s.startPersonSession(ctx, tx, person, c.org, member, s.clock.Now(), old)
 		token = st.token
 		return asMember(ctx, member, st.session), append(entries, st.entries...), aerr
-	})
+	}, sessionStart())
 	return token, gone(err)
 }
 

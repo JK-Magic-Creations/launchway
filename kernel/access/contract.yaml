@@ -246,7 +246,7 @@ paths:
       summary: Sign out
       description: "Ends the caller's session on every server within two seconds and clears its cookie."
       tags: [access]
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: operator
@@ -380,7 +380,7 @@ paths:
       summary: Revoke one of the caller's sessions
       description: "Ends a session of the caller, which may be the one it calls from, on every server within two seconds. A session of another operator is not found."
       tags: [access]
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: operator
@@ -1114,7 +1114,7 @@ paths:
       summary: Sign a member out
       description: "Ends the caller's session on every server within two seconds and clears its cookie."
       tags: [access]
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: person
@@ -1251,7 +1251,7 @@ paths:
       summary: Revoke one of the member's sessions
       description: "Ends a session of the caller in this Organization, which may be the one it calls from, on every server within two seconds. Any other session is not found."
       tags: [access]
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-scope: global
       x-launchway-auth: required
       x-launchway-credential: person
@@ -3154,7 +3154,7 @@ paths:
               schema:
                 type: string
                 description: "Server-sent events."
-              example: "event: claimed\ndata: {\"items\":[{\"item\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74\",\"kind\":\"build\",\"subject\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75\",\"fence\":1,\"attempt\":1,\"lease_expires_at\":\"2026-01-02T03:05:35Z\"}]}\n\n"
+              example: "event: claimed\ndata: {\"items\":[{\"item\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74\",\"kind\":\"build\",\"subject\":\"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75\",\"fence\":1,\"attempt\":1,\"lease_expires_at\":\"2026-01-02T03:05:35Z\",\"renew_in_seconds\":10}]}\n\n"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3169,7 +3169,7 @@ paths:
     put:
       operationId: renewStationItem
       summary: Renew the lease of an item a Station holds
-      description: "Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes."
+      description: "Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -3202,6 +3202,8 @@ paths:
                 $ref: "#/components/schemas/StationLease"
               example:
                 lease_expires_at: "2026-01-02T03:06:35Z"
+                stop: false
+                renew_in_seconds: 10
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6451,11 +6453,13 @@ components:
         fence: {type: integer, format: int64, description: "The fence the claim gave.", minimum: 1, maximum: 9007199254740991}
     StationLease:
       type: object
-      description: "The new end of a lease."
+      description: "The new end of a lease, and what the Station does next."
       additionalProperties: false
-      required: [lease_expires_at]
+      required: [lease_expires_at, stop, renew_in_seconds]
       properties:
         lease_expires_at: {type: string, format: date-time, description: "When the lease ends unless it is renewed again."}
+        stop: {type: boolean, description: "Whether the Station must stop the work on the item. It ends the work, sends its log and what it made, and reports the end."}
+        renew_in_seconds: {type: integer, format: int32, description: "In how many seconds the server expects the next renewal. A stop reaches the Station with it.", minimum: 1, maximum: 86400}
     StationResult:
       type: object
       description: "How an item ended."

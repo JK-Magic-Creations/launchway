@@ -45,6 +45,11 @@ type Call struct {
 	readFacts map[string]any
 	// later, when set (Later), is run after the unit of the call has ended and gives the answer.
 	later func(ctx context.Context) (any, error)
+	// refusal, when set (KeepAndRefuse), is the answer once the unit of the call has committed.
+	refusal error
+	// away and record are the two steps LaterUnit left for after the unit.
+	away   func(ctx context.Context) error
+	record func(ctx context.Context, call *OrgCall) (any, error)
 	// may answers, for each operation the call's operation asks about (AlsoAsks), whether the caller could call it (May).
 	may map[string]bool
 	// holds answers, for each permission the call's operation asks about (AlsoHolds), whether the caller holds it (Holds).

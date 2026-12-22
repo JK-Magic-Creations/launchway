@@ -554,6 +554,21 @@ tbody tr:last-child td {
   color: var(--ink);
 }
 
+/* The buttons of a dialog taller than the window stay at its foot while the rest scrolls, and what takes the focus is scrolled
+ * clear of them. */
+.dialog {
+  scroll-padding-bottom: 5rem;
+}
+
+.dialog > .actions.foot {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-5));
+  margin-bottom: calc(-1 * var(--sp-5));
+  padding: var(--sp-3) 0 var(--sp-5);
+  border-top: 1px solid var(--line);
+  background: var(--sheet);
+}
+
 .dialog::backdrop {
   background: var(--scrim);
 }

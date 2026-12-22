@@ -1,4 +1,4 @@
--- The statements of the evidence of the software graph (see 0088). Every one names the Organization, takes a batch as arrays where it
+-- The statements of the evidence of the software graph (see 0089). Every one names the Organization, takes a batch as arrays where it
 -- writes, and finds each row by a key.
 
 -- name: OpenScope :execrows
@@ -95,21 +95,21 @@ CROSS JOIN LATERAL (
 LIMIT 1;
 
 -- name: CountScopes :one
--- How many open scopes the Organization has, counted up to a bound: at most bound entries of graph_scopes_org_id_id_idx, in its
--- order.
-SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = @org_id AND NOT is_closed ORDER BY org_id, id LIMIT @bound) AS counted;
+-- How many open scopes that said something the Organization has, counted up to a bound: at most bound entries of
+-- graph_scopes_org_id_id_idx, in its order.
+SELECT count(*) FROM (SELECT 1 FROM kernel.graph_scopes WHERE org_id = @org_id AND NOT is_closed AND (is_running OR done_number > 0 OR row_count > 0) ORDER BY org_id, id LIMIT @bound) AS counted;
 
--- name: ForgetClosedScopes :exec
--- Looks at the closed scopes that have been left longest, at most @most: one with no evidence left, whose node has held nothing
+-- name: ForgetEmptyScopes :exec
+-- Looks at the scopes with no evidence that have been left longest, at most @most: one whose node has held nothing
 -- for the time given, is removed; the others are marked as looked at, so the next look takes others. A scope another transaction
 -- holds is passed by.
 WITH due AS MATERIALIZED (
-    SELECT s.id, s.about_id, s.row_count FROM kernel.graph_scopes AS s
-    WHERE s.org_id = @org_id AND s.is_closed AND s.updated_at < now() - make_interval(secs => @keep_seconds::float8)
+    SELECT s.id, s.about_id FROM kernel.graph_scopes AS s
+    WHERE s.org_id = @org_id AND s.row_count = 0 AND s.updated_at < now() - make_interval(secs => @keep_seconds::float8)
     ORDER BY s.updated_at, s.id LIMIT @most::int
     FOR UPDATE SKIP LOCKED
 ), seen AS MATERIALIZED (
-    SELECT d.id, (d.row_count = 0 AND (h.ended_at IS NULL OR h.ended_at < now() - make_interval(secs => @keep_seconds::float8))) AS is_gone
+    SELECT d.id, (h.ended_at IS NULL OR h.ended_at < now() - make_interval(secs => @keep_seconds::float8)) AS is_gone
     FROM due AS d
     LEFT JOIN LATERAL (
         SELECT n.ended_at FROM kernel.graph_nodes AS n

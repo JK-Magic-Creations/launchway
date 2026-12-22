@@ -220,10 +220,16 @@ type bytesWorld struct {
 
 func newBytesWorld(t *testing.T, name string) *bytesWorld {
 	t.Helper()
+	return newBytesWorldOf(t, name, bytesDefinition)
+}
+
+// newBytesWorldOf is newBytesWorld with a definition whose one root is a step that keeps artifacts as bytesDefinition's does.
+func newBytesWorldOf(t *testing.T, name, source string) *bytesWorld {
+	t.Helper()
 	w := newFlightWorld(t)
 	store := newStore()
 	w.flights.UseByteStore(store)
-	f := w.planFlight(t, name, bytesDefinition)
+	f := w.planFlight(t, name, source)
 	h := w.take(t)
 	store.current[h.item] = h.fence
 	return &bytesWorld{flightWorld: w, store: store, flight: f, held: h}
@@ -739,8 +745,12 @@ func purgedWorld(t *testing.T, name string) (*bytesWorld, noted, uuid.UUID, pipe
 	b := newBytesWorld(t, name)
 	b.records.WithBytes(b.store, b.queued)
 	n := b.endWithBytes(t)
-	logID := b.stepsOf(t, b.flight.ID)["build"].ID
-	var p pipelines.Pipeline
+	return b, n, b.stepsOf(t, b.flight.ID)["build"].ID, b.trash(t, name)
+}
+
+// trash moves a pipeline to the trash and forgets what the store let go of before.
+func (b *bytesWorld) trash(t *testing.T, name string) (p pipelines.Pipeline) {
+	t.Helper()
 	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) (err error) {
 		found, err := b.records.Find(ctx, u, name)
 		if err != nil {
@@ -752,7 +762,7 @@ func purgedWorld(t *testing.T, name string) (*bytesWorld, noted, uuid.UUID, pipe
 		t.Fatal(err)
 	}
 	b.store.released = nil
-	return b, n, logID, p
+	return p
 }
 
 func (b *bytesWorld) purge(t *testing.T, p pipelines.Pipeline, confirm string) error {
