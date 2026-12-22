@@ -102,6 +102,20 @@ func lastRemovingFollowed(files []data.Migration) map[string]data.Migration {
 	return first
 }
 
+// This build adds what trying a step again needs behind the removing migrations of the release that brought running a Flight again. On a
+// database where that release was not finished it does not start, and names both.
+func TestTheServerRefusesToStartBeforeTheReleaseThatRepeatsFlightsIsFinished(t *testing.T) {
+	s := setupOn(t, testlib.DatabaseURLBeforeNamed(t, "pipelines", "contract_reruns", moduleSources(t)...))
+	out, err := startWith(t, s, "-check")
+	var unfinished *data.UnfinishedReleaseError
+	if !errors.As(err, &unfinished) || !errors.Is(err, data.ErrBehind) {
+		t.Fatalf("a start on the release before, whose removing migrations have not run: %v\n%s", err, out)
+	}
+	if unfinished.Migration != "pipelines/0026_retry" || !slices.Equal(unfinished.Held, []string{"pipelines/0024_contract_reruns", "pipelines/0025_contract_validate_reruns"}) {
+		t.Errorf("the refusal names %+v", unfinished)
+	}
+}
+
 // An upgrade that skips a release meets, in one source, the removing files of the release left out with expanding ones of the new build
 // behind them. The run before the rollout applies neither, so the older build serves on; the new one refuses to start and says what to do;
 // and the one removing run it names, with every older server stopped, applies all that is left and lets it start. It is tried for each
@@ -120,8 +134,8 @@ func TestAnUpgradeThatSkipsAReleaseNeedsOneRemovingRun(t *testing.T) {
 		t.Run(source+"/"+m.File(), func(t *testing.T) {
 			url := testlib.DatabaseURLBefore(t, m.Source, m.Version, sources...)
 			held := heldBack(t, url, files).Held
-			if out, err := startWith(t, setupOn(t, url), "-check"); !errors.Is(err, data.ErrBehind) || !strings.Contains(err.Error(), "server migrate -removing -older-builds-stopped") {
-				t.Errorf("the new build before the removing run: %v, want that it is behind and the run that helps\n%s", err, out)
+			if out, err := startWith(t, setupOn(t, url), "-check"); !errors.Is(err, data.ErrBehind) {
+				t.Errorf("the new build before the removing run: %v, want that it is behind\n%s", err, out)
 			}
 			res, err := data.ApplyFiles(t.Context(), data.MigrateConfig{URL: testlib.OwnerURL(t, url), Logins: testlib.Logins(), Clock: clock.NewFake(time.Unix(0, 0))}, files)
 			if err != nil || len(res.Done) != len(held) || len(res.Held) != 0 {

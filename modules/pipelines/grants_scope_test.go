@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
@@ -91,14 +92,14 @@ func (w *flightWorld) linkedAt(t *testing.T, name string, repository uuid.UUID, 
 	in := pipe(name)
 	in.PoolID, in.RepositoryID, in.DefinitionPath = w.pool, repository, definition
 	in.RepositoryURL = "https://git.example.com/flights-a/" + w.repos.names[repository] + ".git"
+	in.Credential = keys.SecretRef{} // the link alone is what is asked about
 	return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
 		_, err := w.records.Create(ctx, u, in)
 		return err
 	})
 }
 
-// A grant to a repository covers the pipelines linked to it when it is made, by their definition paths, and not a pipeline a developer
-// links later; "any pipeline of the repository" is a choice made out loud, and the entry shows it.
+// A grant to a repository covers the pipelines whose definition paths it names, and not a pipeline a developer links later with another; "any pipeline of the repository" is a choice made out loud, and the entry shows it.
 func TestAGrantToARepositoryIsNotPickedUpByAPipelineLinkedLater(t *testing.T) {
 	w := newFlightWorld(t)
 	repo := w.repository("repo")
@@ -144,13 +145,17 @@ func (w *flightWorld) checkGrantTrail(t *testing.T) {
 // A grant to a repository may name the definition paths it covers, and can not name both them and any pipeline.
 func TestAGrantToARepositoryNamesItsDefinitionPathsOrAnyPipeline(t *testing.T) {
 	w := newFlightWorld(t)
-	repo := w.repository("repo")
+	repo, seen := w.repository("repo"), w.pipeline(t, w.a, "p")
 	for name, in := range map[string]pipelines.NewGrant{
 		"the paths and any":            {Store: "vault", Key: "k", TargetKind: pipelines.GrantToRepository, TargetID: repo, AnyPipeline: true, DefinitionPaths: []string{"a.yaml"}},
 		"a path that climbs":           {Store: "vault", Key: "k", TargetKind: pipelines.GrantToRepository, TargetID: repo, DefinitionPaths: []string{"../a.yaml"}},
-		"paths on a pipeline's grant":  {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: w.pipeline(t, w.a, "p").ID, DefinitionPaths: []string{"a.yaml"}},
+		"paths on a pipeline's grant":  {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: seen.ID, DefinitionPaths: []string{"a.yaml"}},
 		"any pipeline on a pipeline's": {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: uuid.New(), AnyPipeline: true},
-		"a use that is not one":        {Store: "vault", Key: "k", Use: "write", TargetKind: pipelines.GrantToRepository, TargetID: repo},
+		"a use that is not one":        {Store: "vault", Key: "k", Use: "write", TargetKind: pipelines.GrantToRepository, TargetID: repo, AnyPipeline: true},
+		"neither paths nor any":        {Store: "vault", Key: "k", TargetKind: pipelines.GrantToRepository, TargetID: repo},
+		"a pipeline that was not seen": {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: seen.ID},
+		"a pipeline seen in part":      {Store: "vault", Key: "k", TargetKind: pipelines.GrantToPipeline, TargetID: seen.ID, Seen: pipelines.PipelineSource{RepositoryURL: seen.RepositoryURL}},
+		"what was seen of a pipeline":  {Store: "vault", Key: "k", TargetKind: pipelines.GrantToRepository, TargetID: repo, AnyPipeline: true, Seen: pipelines.PipelineSource{DefinitionPath: "a.yaml"}},
 	} {
 		if _, err := w.grantNew(t, in); !errors.Is(err, pipelines.ErrInvalid) {
 			t.Errorf("%s: %v", name, err)
@@ -162,28 +167,28 @@ func TestAGrantToARepositoryNamesItsDefinitionPathsOrAnyPipeline(t *testing.T) {
 	}
 }
 
-// Linking a new pipeline to a repository that has grants needs pipelines.admin; a repository with none does not, and neither does a
+// Linking a new pipeline to a repository that has grants needs pipelines.credentials; a repository with none does not, and neither does a
 // pipeline that is linked to nothing and names no credential.
-func TestLinkingAPipelineToARepositoryWithGrantsNeedsAdmin(t *testing.T) {
+func TestLinkingAPipelineToARepositoryWithGrantsNeedsTheRight(t *testing.T) {
 	w := newFlightWorld(t)
 	withGrants, without := w.repository("granted"), w.repository("plain")
 	w.mustGrant(t, "vault", "apps/*", pipelines.GrantToRepository, withGrants)
-	w.auth.denied["pipelines.admin"] = true
-	if err := w.linkedAt(t, "p1", withGrants, ".launchway/p1.yaml"); !errors.Is(err, pipelines.ErrNeedsAdmin) {
-		t.Errorf("a link to a repository with grants, without admin: %v", err)
+	w.auth.denied[pipelines.PermissionCredentials] = true
+	if err := w.linkedAt(t, "p1", withGrants, ".launchway/p1.yaml"); !errors.Is(err, pipelines.ErrNeedsCredentials) {
+		t.Errorf("a link to a repository with grants, without the right: %v", err)
 	}
 	if err := w.linkedAt(t, "p2", without, ".launchway/p2.yaml"); err != nil {
 		t.Errorf("a link to a repository with no grants: %v", err)
 	}
-	delete(w.auth.denied, "pipelines.admin")
+	delete(w.auth.denied, pipelines.PermissionCredentials)
 	if err := w.linkedAt(t, "p3", withGrants, ".launchway/p3.yaml"); err != nil {
-		t.Errorf("a link to a repository with grants, with admin: %v", err)
+		t.Errorf("a link to a repository with grants, with it: %v", err)
 	}
 }
 
 // The credential that clones a repository is covered by a grant of the use git: with none the pipeline's step and plan are given no
 // credential and told no_grant; a grant of the use secret does not cover it, and a grant of the use git covers no secret of a step. A
-// pipeline linked to nothing cannot name a credential without pipelines.admin.
+// pipeline linked to nothing cannot name a credential without pipelines.credentials.
 func TestTheCloneCredentialIsGivenOnlyByAGrantOfTheUseGit(t *testing.T) {
 	w := newFlightWorld(t)
 	repo := w.repository("repo")
@@ -214,12 +219,12 @@ func TestTheCloneCredentialIsGivenOnlyByAGrantOfTheUseGit(t *testing.T) {
 	}
 }
 
-func TestAPipelineLinkedToNothingNamesACredentialOnlyWithAdmin(t *testing.T) {
+func TestAPipelineLinkedToNothingNamesACredentialOnlyWithTheRight(t *testing.T) {
 	w := newFlightWorld(t)
-	w.auth.denied["pipelines.admin"] = true
+	w.auth.denied[pipelines.PermissionCredentials] = true
 	in := pipe("loose")
-	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { _, err := w.records.Create(ctx, u, in); return err }); !errors.Is(err, pipelines.ErrNeedsAdmin) {
-		t.Errorf("a credential on a pipeline linked to nothing, without admin: %v", err)
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { _, err := w.records.Create(ctx, u, in); return err }); !errors.Is(err, pipelines.ErrNeedsCredentials) {
+		t.Errorf("a credential on a pipeline linked to nothing, without the right: %v", err)
 	}
 	in.Credential = pipelines.SecretRef{}
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { _, err := w.records.Create(ctx, u, in); return err }); err != nil {

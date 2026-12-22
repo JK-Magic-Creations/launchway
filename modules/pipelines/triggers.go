@@ -132,6 +132,12 @@ func secretRefPatterns(pr pipelinesdb.PipelinesPipeline, gitDefault string) []st
 	return append([]string{"refs/heads/" + gitDefault}, pr.SecretRefs...)
 }
 
+// mayUseSecretsOn says whether a pipeline linked to a repository with that default branch may use its secrets on a full ref. It is the one
+// rule of it, for the steps that are given secrets and for whoever asks beforehand (SecretsReach).
+func mayUseSecretsOn(pr pipelinesdb.PipelinesPipeline, gitDefault, full string) bool {
+	return anyMatch(secretRefPatterns(pr, gitDefault), full)
+}
+
 // secretsWithheldFor says why a Flight may not be given its pipeline's secrets, or nothing when it may: the pipeline is linked to a
 // repository the Git module knows, the Flight's full ref is known, is not a commit, and matches a pattern. The patterns are matched on the
 // whole name, so a tag named main never matches the rule for the branch main.
@@ -142,7 +148,7 @@ func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.Pipelin
 		return *fl.SecretsWithheld // decided when the Flight was started as a repeat of another
 	case pr.RepositoryID == nil || gitDefault == "":
 		return WithheldUnlinked
-	case full == "" || refKindOf(fl) == RefCommit || !anyMatch(secretRefPatterns(pr, gitDefault), full):
+	case full == "" || refKindOf(fl) == RefCommit || !mayUseSecretsOn(pr, gitDefault, full):
 		return WithheldRef
 	}
 	return ""

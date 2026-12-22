@@ -40,11 +40,12 @@ type flightServer struct {
 	scope tenancy.Scope
 	units worktest.Units
 	cell  *wall.Cell
+	fix   *stationsfix.Fixture
 }
 
 // The caller "reader" holds pipelines.read only; any other token of callers holds what the contract's roles give, here with the right to run.
 var flightRoles = roles{byCaller: map[uuid.UUID][]string{
-	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.run"},
+	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.credentials", "pipelines.run"},
 	maintainer: {"pipelines.read"},
 }}
 
@@ -96,7 +97,7 @@ func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, autho
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &flightServer{server: &server{ts: ts}, pool: pool, scope: scope, cell: cell,
+	return &flightServer{server: &server{ts: ts}, pool: pool, scope: scope, cell: cell, fix: fix,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clock.NewFake(fixedNow)}}
 }
 

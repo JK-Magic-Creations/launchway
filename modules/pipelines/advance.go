@@ -5,11 +5,11 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/expression"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -191,24 +191,64 @@ func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipel
 	return f.queueStep(ctx, u, fl, pr, def, r)
 }
 
-// waitForEarlier has a step of a repeat wait while a Station that could not be asked may still run it for the Flight it repeats, or for
-// another repeat of the same first one: two attempts of a step never run at once. It says whether the step waits; the job JobRetry queues it when the time has come.
+// waitForEarlier has a step of a repeat wait while a Station may still run it for the Flight it repeats, or for another repeat of the same first
+// one that ended without the word of its Station or is stopping: two attempts of a step never run at once. It says whether the step waits; the
+// job JobRetry queues it when that is over.
 func (f *Flights) waitForEarlier(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt) (bool, error) {
+	until, look, err := f.earlierMayRun(ctx, u, fl, r.Step)
+	if err != nil || until.IsZero() {
+		return false, err
+	}
+	if _, err = pipelinesdb.New(u.Tx()).DelayStepAttempt(ctx, pipelinesdb.DelayStepAttemptParams{OrgID: u.Organization(), ID: r.ID, DueAt: until}); err != nil {
+		return false, err
+	}
+	return true, f.wakeAt(ctx, u, retryJob{Flight: fl.ID, Attempt: r.ID}, look)
+}
+
+// earlierMayRun says until when at the latest a Station may still run the step for another Flight of the family of a repeat, zero when none does,
+// and when to look again: a Station that is stopping a step can say before that time that it ended.
+func (f *Flights) earlierMayRun(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, step string) (until, look time.Time, err error) {
 	if fl.RerunOf == nil {
-		return false, nil
+		return until, look, nil
 	}
-	db := pipelinesdb.New(u.Tx())
-	until, err := db.StepMayRunUntil(ctx, pipelinesdb.StepMayRunUntilParams{OrgID: u.Organization(), FlightID: *fl.RerunOf, Step: r.Step, Now: u.Now()})
-	if tenancy.IsNoRows(err) {
-		return false, nil
+	rows, err := pipelinesdb.New(u.Tx()).AttemptsThatMayRun(ctx, pipelinesdb.AttemptsThatMayRunParams{OrgID: u.Organization(), FlightID: *fl.RerunOf, Step: step, Now: u.Now()})
+	if err != nil {
+		return until, look, err
 	}
-	if err != nil || until == nil {
-		return false, err
+	var stopping []uuid.UUID
+	for _, r := range rows {
+		switch {
+		case r.MayRunUntilAt != nil:
+			until = laterOf(until, *r.MayRunUntilAt)
+		case r.ItemID != nil:
+			stopping = append(stopping, *r.ItemID)
+		}
 	}
-	if _, err = db.DelayStepAttempt(ctx, pipelinesdb.DelayStepAttemptParams{OrgID: u.Organization(), ID: r.ID, DueAt: *until}); err != nil {
-		return false, err
+	look = until
+	if len(stopping) == 0 || f.units == nil {
+		return until, look, nil
 	}
-	return true, f.wakeAt(ctx, u, retryJob{Flight: fl.ID, Attempt: r.ID}, *until)
+	kept, err := f.units.KeptIn(ctx, u, stopping)
+	for _, k := range kept {
+		if k.Until.After(u.Now()) {
+			until, look = laterOf(until, k.Until), laterOf(look, earlierOf(k.Until, u.Now().Add(olderRecheck)))
+		}
+	}
+	return until, look, err
+}
+
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+func earlierOf(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
 }
 
 // queueStep queues a pending attempt for a Station of the pool its step runs on, with the labels it asks for, and answers the status the

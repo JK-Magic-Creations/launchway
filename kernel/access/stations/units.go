@@ -350,6 +350,9 @@ const silentRenewals = 3
 
 // KeptIn says how each of the items of the module's kinds is kept by its Station. An item that is not there, or that no Station holds, is not in
 // the answer.
+//
+// It is on the kernel's surface for modules because a module must say of its work since when its Station is silent and until when that Station may
+// still run it: a new attempt before that would run beside the old one. It reads, and only items of the module's own kinds.
 func (x *Units) KeptIn(ctx context.Context, u *work.Unit, items []uuid.UUID) (map[uuid.UUID]Kept, error) {
 	if err := x.ready(); err != nil || len(items) == 0 {
 		return nil, err

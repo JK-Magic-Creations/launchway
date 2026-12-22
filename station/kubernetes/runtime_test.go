@@ -156,6 +156,8 @@ func (o *cutOff) Finish(context.Context, uuid.UUID, int64, string, string) (bool
 
 func (*cutOff) Drop(context.Context, uuid.UUID, int64) error { return nil }
 
+func (*cutOff) DropEarlier(context.Context, bool) error { return nil }
+
 func (o *cutOff) Release(context.Context, uuid.UUID, int64) error {
 	o.reported.Add(1)
 	return nil
@@ -192,6 +194,15 @@ func TestRealPodIsEndedWhenItsStationIsRevoked(t *testing.T) {
 	podIsEnded(t, &client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}, client.ErrRefused)
 }
 
+// begunSteps are steps whose work the server has begun, as those of a Flight are: such a one is never handed back.
+type begunSteps struct{ *agent.StepHandler }
+
+func (h begunSteps) Handle(ctx context.Context, w agent.Work) (agent.Result, error) {
+	res, err := h.StepHandler.Handle(ctx, w)
+	res.Started = true
+	return res, err
+}
+
 // podIsEnded runs a step on a Station whose renewals get the answer given (none when it is nil), and checks that the pod is gone before the
 // lease ends, that the agent ends with the error given and that nothing was reported.
 func podIsEnded(t *testing.T, answer, ends error) {
@@ -207,7 +218,7 @@ func podIsEnded(t *testing.T, answer, ends error) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.Register("test.step", h)
+	a.Register("test.step", begunSteps{h})
 	done := make(chan error, 1)
 	claimed := time.Now()
 	go func() { done <- a.Run(t.Context()) }()

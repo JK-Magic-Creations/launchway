@@ -192,8 +192,16 @@ func (f *Flights) Retry(ctx context.Context, u *work.Unit, raw []byte) error {
 		return err
 	case flight.StepStatus(att.Status) != flight.StepPending || att.DueAt == nil:
 		return nil
-	case u.Now().Before(*att.DueAt):
+	case u.Now().Before(*att.DueAt) && att.Attempt > 1:
 		return f.wakeAt(ctx, u, in, *att.DueAt)
+	}
+	// The first attempt of a step has no pause: it waits for one of another Flight, which can have ended before the time it was said to end by.
+	until, look, err := f.earlierMayRun(ctx, u, fl, att.Step)
+	if err != nil {
+		return err
+	}
+	if !until.IsZero() {
+		return f.wakeAt(ctx, u, in, look)
 	}
 	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
@@ -236,7 +244,7 @@ func (s Step) explain() string {
 	case s.MayRunUntil != nil && s.Cause == CauseStationSilent:
 		return fmt.Sprintf("The step was ended here without its Station, which did not answer. It may still have been running there until %s. ", clockTime(*s.MayRunUntil))
 	case s.Status == flight.StepPending && s.NotBefore != nil && s.Attempt == 1:
-		return fmt.Sprintf("A Station that does not answer may still be running this step from before. It is queued at %s, when that is over for certain.", clockTime(*s.NotBefore))
+		return fmt.Sprintf("A Station may still be running this step for a Flight before this one. It is queued when that is over, by %s at the latest.", clockTime(*s.NotBefore))
 	case s.Status == flight.StepPending && s.NotBefore != nil:
 		return fmt.Sprintf("Attempt %d failed. This one is queued when the pause between the attempts is over.", s.Attempt-1)
 	case s.Status == flight.StepFailed && s.FailureAllowed:

@@ -19,7 +19,7 @@ import (
 )
 
 // twoPools is a step on the pipeline's own pool and then one that needs it on the pool "cloud", on a Station with a GPU.
-const twoPools = head + "  build: {run: make}\n  train: {run: make train, needs: build, station: {pool: cloud, labels: [gpu]}}\n"
+const twoPools = head + "  build: {run: make}\n  train: {run: make train, needs: build, station: {pool: cloud, labels: [gpu]}, secrets: {TOKEN: {store: local, key: db}}}\n"
 
 // cloudWorld is a flight world with a second pool "cloud", a Station of it with no labels and one with gpu.
 type cloudWorld struct {
@@ -282,6 +282,18 @@ func TestRunAgainAndCancelAcrossPools(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.nothingFor(t, w.gpu)
+}
+
+// A step with a secret sent to a pool that does not serve its pipeline is refused by the check of the file and by the planning (the case
+// above, and the claim in TestAPoolThatStopsServingIsGivenNoMoreSteps): all with the same definition, whose second step has a secret.
+func TestACheckRefusesASecretStepSentToAPoolThatDoesNotServe(t *testing.T) {
+	s := newFlightServer(t)
+	s.pipeline(t, "payments", s.pool)
+	s.fix.NewPool(t, "other")
+	got, _ := s.send(t, "owner", "POST", "/pipelines/validate", `{"pipeline":"payments","definition":`+jsonString("steps:\n  a: {image: registry.example.com/i:1, run: x, station: {pool: builders}, secrets: {TOKEN: {store: local, key: db}}}\n  b: {image: registry.example.com/i:1, run: x, station: {pool: other}, secrets: {TOKEN: {store: local, key: db}}}\n")+`}`)
+	if got.status != 200 || got.body["valid"] != false || !strings.Contains(fmt.Sprint(got.body["problems"]), `the pool "other" does not serve this pipeline`) {
+		t.Errorf("the check: %d %v", got.status, got.body)
+	}
 }
 
 // The check of a text says what a Flight would: a pool that is not there, and, for a pipeline named, a pool that does not serve it.

@@ -66,8 +66,12 @@ func pipe(name string) pipelines.NewPipeline {
 	return pipelines.NewPipeline{
 		Name: name, RepositoryURL: "https://git.example.com/acme/" + name + ".git",
 		Credential: keys.SecretRef{Store: "vault", Key: "apps/git/robot", Field: "token"},
+		Proof:      proved,
 	}
 }
+
+// proved is the proof of one who used a passkey a moment ago.
+func proved() error { return nil }
 
 func (w *world) mustCreate(t *testing.T, scope tenancy.Scope, in pipelines.NewPipeline) pipelines.Pipeline {
 	t.Helper()

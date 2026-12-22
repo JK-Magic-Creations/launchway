@@ -197,6 +197,20 @@ func (f *Flights) newerReplacing(ctx context.Context, u *work.Unit, fl pipelines
 	return nil, nil
 }
 
+// replacedByNewer cancels the Flight of a push that is being planned when a newer push to its branch was planned before it and takes its place, and
+// says so: no step of it is queued. A definition can be read late, after an outage. A newer one that is planned at the same moment finds this
+// Flight open, waits for it and cancels it.
+func (f *Flights) replacedByNewer(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (bool, error) {
+	if !fl.TriggerPushOrder.Valid || deref(fl.TriggerRefKind) != RefBranch {
+		return false, nil
+	}
+	newer, err := f.newerReplacing(ctx, u, fl)
+	if err != nil || newer == nil {
+		return false, err
+	}
+	return true, f.stop(ctx, u, fl, Cancel{Cause: CauseReplaced, ReplacedBy: newer})
+}
+
 // replaceBy cancels a Flight for a newer one, unless it ended or was canceled meanwhile.
 func (f *Flights) replaceBy(ctx context.Context, u *work.Unit, id uuid.UUID, newer FlightRef) error {
 	fl, open, err := lockOpen(ctx, u, id)

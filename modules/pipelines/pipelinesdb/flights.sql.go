@@ -13,6 +13,63 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const attemptsThatMayRun = `-- name: AttemptsThatMayRun :many
+WITH RECURSIVE up AS (
+    SELECT f.id, f.rerun_of FROM pipelines.flights f WHERE f.org_id = $1 AND f.id = $4
+    UNION
+    SELECT p.id, p.rerun_of FROM up JOIN pipelines.flights p ON p.org_id = $1 AND p.id = up.rerun_of
+), family AS (
+    SELECT up.id FROM up
+    UNION
+    SELECT c.id FROM family JOIN pipelines.flights c ON c.org_id = $1 AND c.rerun_of = family.id
+)
+SELECT a.may_run_until_at, a.item_id FROM family
+JOIN pipelines.flights f ON f.org_id = $1 AND f.id = family.id
+JOIN pipelines.step_attempts a ON a.org_id = $1 AND a.flight_id = family.id
+WHERE a.step = $2 AND (a.may_run_until_at > $3::timestamptz OR (a.status = 'running' AND f.is_cancel_requested AND f.status IN ('queued', 'running')))
+ORDER BY a.may_run_until_at DESC NULLS LAST, a.id LIMIT 1000
+`
+
+type AttemptsThatMayRunParams struct {
+	OrgID    uuid.UUID
+	Step     string
+	Now      time.Time
+	FlightID uuid.UUID
+}
+
+type AttemptsThatMayRunRow struct {
+	MayRunUntilAt *time.Time
+	ItemID        *uuid.UUID
+}
+
+// The attempts of the step that a Station may still run although nobody wants them any more, in every Flight of the family of the one given: the
+// first, which repeats none, its repeats and theirs. One ended without the word of its Station, which may run it until the time it says; another
+// runs in a canceled Flight that has not ended, for as long as the Station keeps its item.
+func (q *Queries) AttemptsThatMayRun(ctx context.Context, arg AttemptsThatMayRunParams) ([]AttemptsThatMayRunRow, error) {
+	rows, err := q.db.Query(ctx, attemptsThatMayRun,
+		arg.OrgID,
+		arg.Step,
+		arg.Now,
+		arg.FlightID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AttemptsThatMayRunRow{}
+	for rows.Next() {
+		var i AttemptsThatMayRunRow
+		if err := rows.Scan(&i.MayRunUntilAt, &i.ItemID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const cancelStepAttempt = `-- name: CancelStepAttempt :execrows
 UPDATE pipelines.step_attempts SET status = 'canceled', cause = $1, may_run_until_at = $2, finished_at = now()
 WHERE org_id = $3 AND id = $4 AND status IN ('pending', 'queued', 'claimed', 'running')
@@ -2391,42 +2448,6 @@ func (q *Queries) StartStepAttempt(ctx context.Context, arg StartStepAttemptPara
 		&i.PoolID,
 	)
 	return i, err
-}
-
-const stepMayRunUntil = `-- name: StepMayRunUntil :one
-WITH RECURSIVE up AS (
-    SELECT f.id, f.rerun_of FROM pipelines.flights f WHERE f.org_id = $1 AND f.id = $4
-    UNION
-    SELECT p.id, p.rerun_of FROM up JOIN pipelines.flights p ON p.org_id = $1 AND p.id = up.rerun_of
-), family AS (
-    SELECT up.id FROM up
-    UNION
-    SELECT c.id FROM family JOIN pipelines.flights c ON c.org_id = $1 AND c.rerun_of = family.id
-)
-SELECT a.may_run_until_at FROM family JOIN pipelines.step_attempts a ON a.org_id = $1 AND a.flight_id = family.id
-WHERE a.step = $2 AND a.may_run_until_at > $3::timestamptz
-ORDER BY a.may_run_until_at DESC LIMIT 1
-`
-
-type StepMayRunUntilParams struct {
-	OrgID    uuid.UUID
-	Step     string
-	Now      time.Time
-	FlightID uuid.UUID
-}
-
-// Until when a Station that could not be asked may still run the step in any Flight of the family of the one given: the first, which repeats
-// none, its repeats and theirs. The latest such time after now, no row when there is none.
-func (q *Queries) StepMayRunUntil(ctx context.Context, arg StepMayRunUntilParams) (*time.Time, error) {
-	row := q.db.QueryRow(ctx, stepMayRunUntil,
-		arg.OrgID,
-		arg.Step,
-		arg.Now,
-		arg.FlightID,
-	)
-	var may_run_until_at *time.Time
-	err := row.Scan(&may_run_until_at)
-	return may_run_until_at, err
 }
 
 const takeFlightNumber = `-- name: TakeFlightNumber :one

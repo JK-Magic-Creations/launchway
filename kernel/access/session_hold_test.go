@@ -509,6 +509,47 @@ func TestARemovalOfOneselfTakesThePersonBeforeTheSession(t *testing.T) {
 	}
 }
 
+// A sign-in ends the session its browser held, which may be another person's: it takes that person first, as whatever ends a session
+// does. Here a removal stands in for that: it holds Sam and Sam's sessions while Kim signs in with Sam's browser, and then wants Kim. The
+// sign-in waits with nothing of Kim's in its hands, so the two do not wait for each other.
+func TestASignInTakesThePersonOfTheSessionItReplacesFirst(t *testing.T) {
+	w := newWorld(t)
+	s := w.server()
+	scope, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	sam, _, _, me := s.invited(owner, "Sam Example", "owner")
+	_, a, key, other := s.invited(owner, "Kim Example", "viewer")
+	person := func(member uuid.UUID) uuid.UUID {
+		p, err := s.svc.PersonOf(t.Context(), scope.Organization().ID(), member)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	removing, removed := person(me.Member), person(other.Member)
+	shared := newBrowser("192.0.2.89")
+	maps.Copy(shared.cookies, sam.cookies)
+	var blocked bool
+	var answer func() reply
+	ask := func() {
+		blocked, answer = w.whileWaiting(func() reply { return s.memberSignIn(shared, "acme", a, key) })
+	}
+	write(t, scope, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := s.svc.EndAllForTest(ctx, tx, removing); err != nil {
+			return err
+		}
+		ask()
+		// Longer than the database takes to look for a deadlock, so the sign-in has looked, and it is this transaction that is ended if
+		// the two wait for each other.
+		pause, done := context.WithTimeout(ctx, 1500*time.Millisecond)
+		defer done()
+		<-pause.Done()
+		return access.LockPersonForTest(ctx, tx, removed)
+	})
+	if r := answer(); !blocked || r.status != http.StatusNoContent {
+		t.Errorf("waited %v, %d %s", blocked, r.status, r.body)
+	}
+}
+
 // Whoever uses up what a member may do, a program on a lost laptop say, cannot keep the member from ending that session or signing out: these
 // have a limit of their own, which holds them too.
 func TestASessionIsEndedWhenItsMembersRequestsAreUsedUp(t *testing.T) {

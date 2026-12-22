@@ -72,6 +72,18 @@ type settings struct {
 	hosts     []string
 	roots     *x509.CertPool
 	socket    string
+	streams   bool
+}
+
+// WithStreams lets an answer's body last as long as its request's context: the timeout then bounds the connection and the wait for the
+// answer's headers, not the whole request. It is for a stream that lasts as long as what it streams, such as the output of a container.
+// New refuses it without WithUnixSocket, so no request to the network is ever without a bound, and a request whose context can never
+// end is refused.
+func WithStreams() Option {
+	return func(s *settings) error {
+		s.streams = true
+		return nil
+	}
 }
 
 // WithAllowedRange lets connections to addresses inside the range, which are refused by default.
@@ -212,7 +224,7 @@ func (s *settings) redirect(req *http.Request, via []*http.Request) error {
 	return nil
 }
 
-// New returns a client whose requests end after timeout, however slow the server is.
+// New returns a client whose requests end after timeout, however slow the server is (WithStreams excepted).
 func New(timeout time.Duration, opts ...Option) (*Client, error) {
 	switch {
 	case timeout <= 0:
@@ -247,7 +259,25 @@ func New(timeout time.Duration, opts ...Option) (*Client, error) {
 			return nil, fmt.Errorf("%w: no TLS over a unix socket", ErrBlockedAddress)
 		}
 	}
-	return &Client{c: &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: s.redirect}}, nil
+	client := &http.Client{Timeout: timeout, Transport: transport, CheckRedirect: s.redirect}
+	if s.streams {
+		if s.socket == "" {
+			return nil, fmt.Errorf("%w: only a client of a unix socket may stream without a limit of time", ErrBadOption)
+		}
+		client.Timeout, client.Transport = 0, endless{transport}
+	}
+	return &Client{c: client}, nil
+}
+
+// endless is the transport of a client that streams: its requests have no limit of time of their own, so each must come with a context
+// that can end.
+type endless struct{ next http.RoundTripper }
+
+func (e endless) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Context().Done() == nil {
+		return nil, fmt.Errorf("%w: a request that may stream needs a context that ends", ErrBadOption)
+	}
+	return e.next.RoundTrip(req)
 }
 
 // HTTPClient returns the configured *http.Client, for a library that needs one. It has the same limits, guard

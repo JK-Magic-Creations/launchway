@@ -90,6 +90,9 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 	if !sent {
 		// A request that carries no credential is from nobody: its address is asked first, so a flood of them costs no check.
 		peeks = append(peeks, RateKey{Address: p.rq.addr})
+		if site := siteOf(p.rq.addr); site != p.rq.addr {
+			peeks = append(peeks, RateKey{Site: site})
+		}
 	}
 	for _, k := range peeks {
 		k.Peek = true
@@ -128,9 +131,7 @@ func (p *pipe) refusal(ctx context.Context, who Principal, err error, pair, whol
 			return e
 		}
 		// A request that is from nobody is counted against its address like any other.
-		d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
-		p.rq.noteRate(d)
-		if !d.Allowed {
+		if d := p.s.countNobody(ctx, p.rq); !d.Allowed {
 			return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 		return NewError("unauthenticated", "A valid credential is required.")
@@ -516,8 +517,8 @@ func (p *pipe) readBody(ctx context.Context) *Error {
 		return NewError("payload_too_large", "The body is larger than this route allows.")
 	}
 	if p.rt.op.Auth == "none" && p.r.ContentLength != 0 {
-		done := p.s.holdBody(ctx, p.rt, p.rq)
-		defer func() { done(p.hasBody) }()
+		done := p.s.holdBody(ctx, p.rq)
+		defer done()
 	}
 	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error
