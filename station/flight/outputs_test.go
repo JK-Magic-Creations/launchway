@@ -73,8 +73,12 @@ func TestFilesPassFromOneStepToAnother(t *testing.T) {
 		return agent.Outcome{}, checkSite(s.Workspace)
 	})
 	r.m.files = map[string][]byte{"one": dist, "two": version}
-	r.g.cloning = nil
-	if _, got, err := r.handle(work(t, 9)); err != nil || got.Outcome != "succeeded" || seen.Workspace == "" {
+	w := work(t, 9)
+	r.g.cloning = func(context.Context) error { // the checkout has files of its own there
+		writeWorkspace(t, filepath.Join(r.dirs.ws, w.Item.String()), map[string]string{"out/dist/run.sh": "an old one\n", "out/dist/stale": "old\n", "version.txt": "1.0\n"})
+		return nil
+	}
+	if _, got, err := r.handle(w); err != nil || got.Outcome != "succeeded" || seen.Workspace == "" {
 		t.Fatalf("the step that needs them: %+v, %v", got, err)
 	}
 	if !strings.Contains(r.m.allBodies(), "/inputs/one fence 9, ") {
@@ -104,8 +108,10 @@ func checkSite(dir string) error {
 	if info.Mode().Perm() != 0o755 || link != "../run.sh" || len(app) != 2100 || string(version) != "2.1\n" {
 		return errors.New("the files are not as they were: " + info.Mode().String() + " " + link + " " + string(version))
 	}
-	if _, err = os.Stat(filepath.Join(dir, "out/other")); err == nil {
-		return errors.New("a file that was not handed on is there")
+	for _, name := range []string{"out/other", "out/dist/stale"} {
+		if _, err = os.Stat(filepath.Join(dir, name)); err == nil {
+			return errors.New("a file that was not handed on is there: " + name)
+		}
 	}
 	return nil
 }
