@@ -88,7 +88,7 @@ The Station keeps one signed session of the API's stream class ([streams](../api
 | `join` | Exchange a one-time join code and a new public key for a Station identity in a pool. |
 | `session` | The long-lived stream on which the server offers work for the classes the Station advertised and tells it to cancel. |
 | `claim` | Take a step of a class; returns the step, the lease and the fence. |
-| `renew` | Renew every lease the Station holds in one call, only past half of their life. |
+| `renew` | Renew the lease of a held item, as often as the server asks; the answer says whether the item was stopped. |
 | `start`, `finish` | Mark the attempt running; report the result with the fence. |
 | `log_part` | Write the next part of the attempt's log object at an offset. |
 | `artifact_begin`, `artifact_part`, `artifact_commit`, `artifact_read` | Resumable, checked file transfer. |
@@ -118,7 +118,7 @@ A step's class is its pool plus its canonical label set. A claim is one indexed 
 | Container engine | One container per step, an init process, capabilities dropped, no new privileges, a process limit, tools mounted read-only. |
 | Host | A process group of the Station user; for trusted pipelines only; refuses services, resource requests and custom steps. |
 
-Cancel stops the step (terminate, a grace period, then kill) and reports `canceled`. An out-of-memory kill is detected and reported as such. The Station measures CPU and memory use for automatic sizing. A Station shutting down lets running steps finish within a grace period, then hands the rest back.
+A cancel is an answer to the renewal of the step's lease (`stopped`). The Station then ends what the step is at (the clone, the pull, the wait for room, the commands: TERM, 10 seconds, KILL), sends the log and the files there are, and reports `canceled`; the lease is renewed until it has. The server says in each answer when to renew next (`renew_in_seconds`), so an operator sets how soon a cancel is heard of ([`-station-renew-every`](../../reference/configuration.md)). An out-of-memory kill is detected and reported as such. The Station measures CPU and memory use for automatic sizing. A Station shutting down lets running steps finish within a grace period, then hands the rest back.
 
 ### Checkout
 
@@ -210,7 +210,7 @@ A grant is made, listed and taken away through the contract (`pipelinesCreateSec
 
 A grant lives as long as its target. A repository removed for good takes its grants with it, and a pipeline purged does, each recorded as revoked. A repository or pipeline in the trash keeps its grants (they are listed, and none is made to a trashed pipeline), and a restore gets them back.
 
-The server gives a step a secret only when both hold: a grant of the use `secret` covers it for the step's pipeline, and the ref rule below allows the Flight's ref. The clone credential is given only when a grant of the use `git` covers it; with none the work says `credential_withheld: no_grant` and the clone runs without it. A pipeline whose address is no longer its repository's own (the repository was renamed, and the old name may now belong to another) is treated as linked to nothing: it is given no secret from a grant to the repository, and no credential (`unlinked`). Otherwise a secret is withheld, and the step work says why in `secrets_withheld`: `unlinked`, `ref_not_allowed` or `no_grant`. For `no_grant` it lists the secrets withheld (`withheld`) and says in `grant_hint` exactly which grant is missing and how to make it, so the first run that needs a secret tells whoever reads its log what to grant; the trail records the withholding once for each attempt of a step (`pipelines.secret_withheld`), which is read once. Taking a grant away takes the secret from the steps read after.
+The server gives a step a secret only when both hold: a grant of the use `secret` covers it for the step's pipeline, and the ref rule below allows the Flight's ref. The clone credential is given only when a grant of the use `git` covers it; with none the work says `credential_withheld: no_grant` and the clone runs without it. A pipeline whose address is no longer its repository's own (the repository was renamed, and the old name may now belong to another) is treated as linked to nothing: it is given no secret from a grant to the repository, and no credential (`unlinked`). Otherwise a secret is withheld, and the step work says why in `secrets_withheld`: `unlinked`, `ref_not_allowed`, `no_grant`, or, for a Flight that was run again after its commit was taken off its branch or tag, `commit_not_on_ref`. For `no_grant` it lists the secrets withheld (`withheld`) and says in `grant_hint` exactly which grant is missing and how to make it, so the first run that needs a secret tells whoever reads its log what to grant; the trail records the withholding once for each attempt of a step (`pipelines.secret_withheld`), which is read once. Taking a grant away takes the secret from the steps read after.
 
 #### Before pipelines carry production secrets
 
@@ -270,7 +270,7 @@ erDiagram
 
 | Limit | Planned default |
 |---|---|
-| Lease life | 90 seconds, renewed past half |
+| Lease life | 90 seconds, renewed as often as the server asks: every 10 seconds unless an operator sets another time |
 | Station-loss budget | 3 |
 | Log line length | 64 KiB |
 | One part of a log | at most 1 MiB, a beat of 2 seconds |

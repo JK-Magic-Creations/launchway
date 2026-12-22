@@ -13,7 +13,8 @@ import (
 )
 
 const artifactObjectsOfAttempts = `-- name: ArtifactObjectsOfAttempts :many
-SELECT attempt_id, object_id FROM pipelines.artifacts WHERE org_id = $1 AND attempt_id = ANY($2::uuid[])
+SELECT x.attempt_id, x.object_id FROM pipelines.artifacts x JOIN pipelines.step_attempts a ON a.org_id = x.org_id AND a.id = x.attempt_id
+WHERE x.org_id = $1 AND x.attempt_id = ANY($2::uuid[]) AND a.taken_from IS NULL
 `
 
 type ArtifactObjectsOfAttemptsParams struct {
@@ -26,7 +27,7 @@ type ArtifactObjectsOfAttemptsRow struct {
 	ObjectID  uuid.UUID
 }
 
-// The stored objects the artifacts of some attempts hold, each with its attempt.
+// The stored objects the artifacts of some attempts hold, each with its attempt. An attempt that was taken over holds none: the one that ran does.
 func (q *Queries) ArtifactObjectsOfAttempts(ctx context.Context, arg ArtifactObjectsOfAttemptsParams) ([]ArtifactObjectsOfAttemptsRow, error) {
 	rows, err := q.db.Query(ctx, artifactObjectsOfAttempts, arg.OrgID, arg.AttemptIds)
 	if err != nil {
@@ -47,8 +48,43 @@ func (q *Queries) ArtifactObjectsOfAttempts(ctx context.Context, arg ArtifactObj
 	return items, nil
 }
 
+const artifactsOfAttempt = `-- name: ArtifactsOfAttempt :many
+SELECT name, object_id FROM pipelines.artifacts WHERE org_id = $1 AND attempt_id = $2 ORDER BY name LIMIT 100
+`
+
+type ArtifactsOfAttemptParams struct {
+	OrgID     uuid.UUID
+	AttemptID uuid.UUID
+}
+
+type ArtifactsOfAttemptRow struct {
+	Name     string
+	ObjectID uuid.UUID
+}
+
+// The artifacts of one attempt, by name: a step keeps at most the ten its definition names.
+func (q *Queries) ArtifactsOfAttempt(ctx context.Context, arg ArtifactsOfAttemptParams) ([]ArtifactsOfAttemptRow, error) {
+	rows, err := q.db.Query(ctx, artifactsOfAttempt, arg.OrgID, arg.AttemptID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ArtifactsOfAttemptRow{}
+	for rows.Next() {
+		var i ArtifactsOfAttemptRow
+		if err := rows.Scan(&i.Name, &i.ObjectID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const attemptOfStep = `-- name: AttemptOfStep :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
 ORDER BY attempt DESC LIMIT 1
 `
 
@@ -88,12 +124,15 @@ func (q *Queries) AttemptOfStep(ctx context.Context, arg AttemptOfStepParams) (P
 		&i.FinishedAt,
 		&i.LogBytes,
 		&i.ArtifactCount,
+		&i.TakenFrom,
+		&i.TakenFromNumber,
+		&i.ImagePin,
 	)
 	return i, err
 }
 
 const attemptsOfFlightAfter = `-- name: AttemptsOfFlightAfter :many
-SELECT id, step, attempt, log_object_id, artifact_count FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
+SELECT id, step, attempt, log_object_id, artifact_count, taken_from FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2
   AND ($3::text = '' OR (step, attempt) > ($3::text, $4::int))
 ORDER BY step, attempt
 LIMIT $5::int
@@ -113,6 +152,7 @@ type AttemptsOfFlightAfterRow struct {
 	Attempt       int32
 	LogObjectID   *uuid.UUID
 	ArtifactCount pgtype.Int4
+	TakenFrom     *uuid.UUID
 }
 
 // A page of the attempts of a Flight that a purge lets go of, by step and attempt after the place given (no step for the first page), each
@@ -138,6 +178,7 @@ func (q *Queries) AttemptsOfFlightAfter(ctx context.Context, arg AttemptsOfFligh
 			&i.Attempt,
 			&i.LogObjectID,
 			&i.ArtifactCount,
+			&i.TakenFrom,
 		); err != nil {
 			return nil, err
 		}
@@ -205,8 +246,9 @@ func (q *Queries) DeletePushSkipsByID(ctx context.Context, arg DeletePushSkipsBy
 
 const flightBytes = `-- name: FlightBytes :one
 SELECT
-    (SELECT COALESCE(SUM(x.bytes), 0) FROM pipelines.artifacts x WHERE x.org_id = $1 AND x.flight_id = $2)::int8 AS artifact_bytes,
-    (SELECT COALESCE(SUM(a.log_bytes), 0) FROM pipelines.step_attempts a WHERE a.org_id = $1 AND a.flight_id = $2)::int8 AS log_bytes
+    (SELECT COALESCE(SUM(x.bytes), 0) FROM pipelines.artifacts x JOIN pipelines.step_attempts t ON t.org_id = x.org_id AND t.id = x.attempt_id
+        WHERE x.org_id = $1 AND x.flight_id = $2 AND t.taken_from IS NULL)::int8 AS artifact_bytes,
+    (SELECT COALESCE(SUM(a.log_bytes), 0) FROM pipelines.step_attempts a WHERE a.org_id = $1 AND a.flight_id = $2 AND a.taken_from IS NULL)::int8 AS log_bytes
 `
 
 type FlightBytesParams struct {
@@ -219,7 +261,7 @@ type FlightBytesRow struct {
 	LogBytes      int64
 }
 
-// How many bytes the artifacts and the logs of a Flight hold, all of its attempts together.
+// How many bytes the artifacts and the logs of a Flight hold, all of its attempts together. What it took over is held by the Flight it ran in.
 func (q *Queries) FlightBytes(ctx context.Context, arg FlightBytesParams) (FlightBytesRow, error) {
 	row := q.db.QueryRow(ctx, flightBytes, arg.OrgID, arg.FlightID)
 	var i FlightBytesRow
@@ -352,7 +394,7 @@ const keepAttemptLog = `-- name: KeepAttemptLog :one
 UPDATE pipelines.step_attempts
 SET log_object_id = $1, log_bytes = $2, artifact_count = $3
 WHERE org_id = $4 AND id = $5
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin
 `
 
 type KeepAttemptLogParams struct {
@@ -393,6 +435,9 @@ func (q *Queries) KeepAttemptLog(ctx context.Context, arg KeepAttemptLogParams) 
 		&i.FinishedAt,
 		&i.LogBytes,
 		&i.ArtifactCount,
+		&i.TakenFrom,
+		&i.TakenFromNumber,
+		&i.ImagePin,
 	)
 	return i, err
 }

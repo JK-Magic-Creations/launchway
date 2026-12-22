@@ -149,7 +149,7 @@ func (m Module) Manifest() module.Manifest {
 		Contract:      contractYAML,
 		Records:       append(kinds(), pullKinds()...),
 		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
-		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
+		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
 		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
@@ -229,7 +229,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
 	}
-	if err = kit.Lookup(LookupRepository, h.lookupRepository); err != nil {
+	if err = errors.Join(kit.Lookup(LookupRepository, h.lookupRepository), kit.Lookup(LookupCommitOnRef, byKeyOnly), kit.LookupByKey(LookupCommitOnRef, h.lookupCommitOnRef)); err != nil {
 		return err
 	}
 	r := kit.API()

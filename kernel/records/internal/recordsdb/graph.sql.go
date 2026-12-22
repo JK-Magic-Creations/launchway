@@ -13,35 +13,43 @@ import (
 )
 
 const changeEdgesBegunHere = `-- name: ChangeEdgesBegunHere :execrows
-UPDATE kernel.graph_edges AS e SET props = w.props, how = w.how
-FROM (SELECT unnest($4::uuid[]) AS from_id, unnest($5::text[]) AS kind, unnest($6::uuid[]) AS to_id, unnest($7::jsonb[]) AS props, unnest($8::text[]) AS how) AS w
-WHERE e.org_id = $1 AND e.begun_at = now() AND e.from_id = w.from_id AND e.kind_name = w.kind AND e.ended_at = 'infinity'::timestamptz
-    AND e.to_id = w.to_id AND e.writer = $2 AND e.request = $3
-    AND (e.props <> w.props OR e.how <> w.how)
+WITH c AS MATERIALIZED (
+    SELECT h.id, w.props, w.how
+    FROM (SELECT unnest($2::uuid[]) AS from_id, unnest($3::text[]) AS kind, unnest($4::uuid[]) AS to_id, unnest($5::jsonb[]) AS props, unnest($6::text[]) AS how) AS w
+    CROSS JOIN LATERAL (
+        SELECT x.id FROM kernel.graph_edges AS x
+        WHERE x.org_id = $1 AND x.from_id = w.from_id AND x.kind_name = w.kind AND x.ended_at = 'infinity'::timestamptz AND x.to_id = w.to_id
+            AND x.begun_at = now() AND x.writer = $7 AND x.request = $8 AND (x.props <> w.props OR x.how <> w.how)
+        LIMIT 1
+    ) AS h
+)
+UPDATE kernel.graph_edges AS e SET props = c.props, how = c.how
+FROM c
+WHERE e.org_id = $1 AND e.id = ANY (ARRAY(SELECT c.id FROM c)) AND e.id = c.id
 `
 
 type ChangeEdgesBegunHereParams struct {
 	OrgID   uuid.UUID
-	Writer  string
-	Request string
 	FromIds []uuid.UUID
 	Kinds   []string
 	ToIds   []uuid.UUID
 	Props   [][]byte
 	Hows    []string
+	Writer  string
+	Request string
 }
 
 // An edge begun in this transaction whose properties or how changed is changed in place.
 func (q *Queries) ChangeEdgesBegunHere(ctx context.Context, arg ChangeEdgesBegunHereParams) (int64, error) {
 	result, err := q.db.Exec(ctx, changeEdgesBegunHere,
 		arg.OrgID,
-		arg.Writer,
-		arg.Request,
 		arg.FromIds,
 		arg.Kinds,
 		arg.ToIds,
 		arg.Props,
 		arg.Hows,
+		arg.Writer,
+		arg.Request,
 	)
 	if err != nil {
 		return 0, err
@@ -50,32 +58,43 @@ func (q *Queries) ChangeEdgesBegunHere(ctx context.Context, arg ChangeEdgesBegun
 }
 
 const changeNodesBegunHere = `-- name: ChangeNodesBegunHere :execrows
-UPDATE kernel.graph_nodes AS n SET props = w.props, how = w.how
-FROM (SELECT unnest($4::uuid[]) AS node_id, unnest($5::jsonb[]) AS props, unnest($6::text[]) AS how) AS w
-WHERE n.org_id = $1 AND n.begun_at = now() AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
-    AND n.writer = $2 AND n.request = $3
-    AND (n.props <> w.props OR n.how <> w.how)
+WITH c AS MATERIALIZED (
+    SELECT h.id, w.props, w.how
+    FROM (SELECT unnest($2::uuid[]) AS node_id, unnest($3::jsonb[]) AS props, unnest($4::text[]) AS how) AS w
+    CROSS JOIN LATERAL (
+        SELECT l.id FROM (
+            SELECT x.id, x.ended_at, x.begun_at, x.writer, x.request, x.props, x.how FROM kernel.graph_nodes AS x
+            WHERE x.org_id = $1 AND x.node_id = w.node_id
+            ORDER BY x.ended_at DESC
+            LIMIT 1
+        ) AS l WHERE l.ended_at = 'infinity'::timestamptz AND l.begun_at = now() AND l.writer = $5::text AND l.request = $6::text
+            AND (l.props <> w.props OR l.how <> w.how)
+    ) AS h
+)
+UPDATE kernel.graph_nodes AS n SET props = c.props, how = c.how
+FROM c
+WHERE n.org_id = $1 AND n.id = ANY (ARRAY(SELECT c.id FROM c)) AND n.id = c.id
 `
 
 type ChangeNodesBegunHereParams struct {
 	OrgID   uuid.UUID
-	Writer  string
-	Request string
 	NodeIds []uuid.UUID
 	Props   [][]byte
 	Hows    []string
+	Writer  string
+	Request string
 }
 
-// A node begun in this transaction whose properties or how changed is changed in place: the spans begun in this transaction are a
-// range of the index of the times spans began.
+// A node begun in this transaction whose properties or how changed is changed in place. The spans are found by a probe each and
+// then named by id, both to the index and to the join, so no plan walks the nodes of the Organization.
 func (q *Queries) ChangeNodesBegunHere(ctx context.Context, arg ChangeNodesBegunHereParams) (int64, error) {
 	result, err := q.db.Exec(ctx, changeNodesBegunHere,
 		arg.OrgID,
-		arg.Writer,
-		arg.Request,
 		arg.NodeIds,
 		arg.Props,
 		arg.Hows,
+		arg.Writer,
+		arg.Request,
 	)
 	if err != nil {
 		return 0, err
@@ -85,7 +104,7 @@ func (q *Queries) ChangeNodesBegunHere(ctx context.Context, arg ChangeNodesBegun
 
 const deleteEdgesBegunHere = `-- name: DeleteEdgesBegunHere :execrows
 DELETE FROM kernel.graph_edges AS e
-WHERE e.org_id = $1 AND e.id = ANY ($2::uuid[]) AND e.begun_at = now() AND e.writer = $3 AND e.request = $4
+WHERE e.org_id = $1 AND e.id = ANY ($2::uuid[]) AND (e.begun_at = now()) IS TRUE AND e.writer = $3 AND e.request = $4
 `
 
 type DeleteEdgesBegunHereParams struct {
@@ -111,13 +130,15 @@ func (q *Queries) DeleteEdgesBegunHere(ctx context.Context, arg DeleteEdgesBegun
 
 const deleteNodesBegunHere = `-- name: DeleteNodesBegunHere :execrows
 DELETE FROM kernel.graph_nodes AS n
-WHERE n.org_id = $1 AND n.begun_at = now() AND n.id = ANY (ARRAY(
+WHERE n.org_id = $1 AND (n.begun_at = now()) IS TRUE AND n.id = ANY (ARRAY(
     SELECT h.id FROM unnest($2::uuid[]) AS w (node_id)
     CROSS JOIN LATERAL (
-        SELECT x.id FROM kernel.graph_nodes AS x
-        WHERE x.org_id = $1 AND x.node_id = w.node_id AND x.ended_at = 'infinity'::timestamptz
-            AND x.begun_at = now() AND x.writer = $3 AND x.request = $4
-        LIMIT 1
+        SELECT l.id FROM (
+            SELECT x.id, x.ended_at, x.begun_at, x.writer, x.request FROM kernel.graph_nodes AS x
+            WHERE x.org_id = $1 AND x.node_id = w.node_id
+            ORDER BY x.ended_at DESC
+            LIMIT 1
+        ) AS l WHERE l.ended_at = 'infinity'::timestamptz AND l.begun_at = now() AND l.writer = $3::text AND l.request = $4::text
     ) AS h
 ))
 `
@@ -245,7 +266,7 @@ func (q *Queries) EdgesNotAsGiven(ctx context.Context, arg EdgesNotAsGivenParams
 
 const endChangedEdges = `-- name: EndChangedEdges :execrows
 UPDATE kernel.graph_edges AS e SET ended_at = now(), ended_request = $1::text
-WHERE e.org_id = $2 AND e.ended_at = 'infinity'::timestamptz AND e.id = ANY (ARRAY(
+WHERE e.org_id = $2 AND (e.ended_at = 'infinity'::timestamptz) IS TRUE AND e.id = ANY (ARRAY(
     SELECT h.id
     FROM (SELECT unnest($3::uuid[]) AS from_id, unnest($4::text[]) AS kind, unnest($5::uuid[]) AS to_id, unnest($6::jsonb[]) AS props, unnest($7::text[]) AS how) AS w
     CROSS JOIN LATERAL (
@@ -288,15 +309,16 @@ func (q *Queries) EndChangedEdges(ctx context.Context, arg EndChangedEdgesParams
 
 const endChangedNodes = `-- name: EndChangedNodes :execrows
 UPDATE kernel.graph_nodes AS n SET ended_at = now(), ended_request = $1::text
-WHERE n.org_id = $2 AND n.ended_at = 'infinity'::timestamptz AND n.id = ANY (ARRAY(
+WHERE n.org_id = $2 AND (n.ended_at = 'infinity'::timestamptz) IS TRUE AND n.id = ANY (ARRAY(
     SELECT h.id
     FROM (SELECT unnest($3::uuid[]) AS node_id, unnest($4::jsonb[]) AS props, unnest($5::text[]) AS how) AS w
     CROSS JOIN LATERAL (
-        SELECT x.id, x.props, x.how, x.begun_at, x.writer, x.request FROM kernel.graph_nodes AS x
-        WHERE x.org_id = $2 AND x.node_id = w.node_id AND x.ended_at = 'infinity'::timestamptz
+        SELECT x.id, x.props, x.how, x.begun_at, x.writer, x.request, x.ended_at FROM kernel.graph_nodes AS x
+        WHERE x.org_id = $2 AND x.node_id = w.node_id
+        ORDER BY x.ended_at DESC
         LIMIT 1
     ) AS h
-    WHERE (h.begun_at < now() OR h.writer <> $6::text OR h.request <> $1::text) AND (h.props <> w.props OR h.how <> w.how)
+    WHERE h.ended_at = 'infinity'::timestamptz AND (h.begun_at < now() OR h.writer <> $6::text OR h.request <> $1::text) AND (h.props <> w.props OR h.how <> w.how)
 ))
 `
 
@@ -327,7 +349,7 @@ func (q *Queries) EndChangedNodes(ctx context.Context, arg EndChangedNodesParams
 
 const endEdges = `-- name: EndEdges :execrows
 UPDATE kernel.graph_edges AS e SET ended_at = now(), ended_request = $1::text
-WHERE e.org_id = $2 AND e.id = ANY ($3::uuid[]) AND e.ended_at = 'infinity'::timestamptz
+WHERE e.org_id = $2 AND e.id = ANY ($3::uuid[]) AND (e.ended_at = 'infinity'::timestamptz) IS TRUE
 `
 
 type EndEdgesParams struct {
@@ -347,12 +369,15 @@ func (q *Queries) EndEdges(ctx context.Context, arg EndEdgesParams) (int64, erro
 
 const endNodes = `-- name: EndNodes :execrows
 UPDATE kernel.graph_nodes AS n SET ended_at = now(), ended_request = $1::text
-WHERE n.org_id = $2 AND n.ended_at = 'infinity'::timestamptz AND n.id = ANY (ARRAY(
+WHERE n.org_id = $2 AND (n.ended_at = 'infinity'::timestamptz) IS TRUE AND n.id = ANY (ARRAY(
     SELECT h.id FROM unnest($3::uuid[]) AS w (node_id)
     CROSS JOIN LATERAL (
-        SELECT x.id FROM kernel.graph_nodes AS x
-        WHERE x.org_id = $2 AND x.node_id = w.node_id AND x.ended_at = 'infinity'::timestamptz
-        LIMIT 1
+        SELECT l.id FROM (
+            SELECT x.id, x.ended_at FROM kernel.graph_nodes AS x
+            WHERE x.org_id = $2 AND x.node_id = w.node_id
+            ORDER BY x.ended_at DESC
+            LIMIT 1
+        ) AS l WHERE l.ended_at = 'infinity'::timestamptz
     ) AS h
 ))
 `
@@ -1454,9 +1479,12 @@ INSERT INTO kernel.graph_nodes (org_id, id, node_id, kind_name, key, props, how,
 SELECT $1, w.id, w.node_id, w.kind, w.key, w.props, w.how, $2, $3, $4, 'infinity'::timestamptz
 FROM (SELECT unnest($5::uuid[]) AS id, unnest($6::uuid[]) AS node_id, unnest($7::text[]) AS kind, unnest($8::text[]) AS key, unnest($9::jsonb[]) AS props, unnest($10::text[]) AS how) AS w
 LEFT JOIN LATERAL (
-    SELECT n.id FROM kernel.graph_nodes AS n
-    WHERE n.org_id = $1 AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
-    LIMIT 1
+    SELECT l.id FROM (
+        SELECT n.id, n.ended_at FROM kernel.graph_nodes AS n
+        WHERE n.org_id = $1 AND n.node_id = w.node_id
+        ORDER BY n.ended_at DESC
+        LIMIT 1
+    ) AS l WHERE l.ended_at = 'infinity'::timestamptz
 ) AS h ON true
 WHERE h.id IS NULL
 ON CONFLICT DO NOTHING
@@ -1626,12 +1654,15 @@ func (q *Queries) LiveEdgesTo(ctx context.Context, arg LiveEdgesToParams) ([]uui
 }
 
 const lockNodes = `-- name: LockNodes :many
-SELECT h.id FROM unnest($1::uuid[]) AS w (node_id)
+SELECT w.node_id::uuid AS node_id FROM unnest($1::uuid[]) AS w (node_id)
 CROSS JOIN LATERAL (
-    SELECT x.id FROM kernel.graph_nodes AS x
-    WHERE x.org_id = $2 AND x.node_id = w.node_id AND x.ended_at = 'infinity'::timestamptz
-    LIMIT 1
-    FOR UPDATE
+    SELECT l.id FROM (
+        SELECT x.id, x.ended_at FROM kernel.graph_nodes AS x
+        WHERE x.org_id = $2 AND x.node_id = w.node_id
+        ORDER BY x.ended_at DESC
+        LIMIT 1
+        FOR UPDATE
+    ) AS l WHERE l.ended_at = 'infinity'::timestamptz
 ) AS h
 `
 
@@ -1650,11 +1681,11 @@ func (q *Queries) LockNodes(ctx context.Context, arg LockNodesParams) ([]uuid.UU
 	defer rows.Close()
 	items := []uuid.UUID{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var node_id uuid.UUID
+		if err := rows.Scan(&node_id); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, node_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1667,10 +1698,13 @@ const missingNodes = `-- name: MissingNodes :many
 SELECT w.node_id::uuid AS node_id
 FROM unnest($1::uuid[]) AS w (node_id)
 LEFT JOIN LATERAL (
-    SELECT n.id FROM kernel.graph_nodes AS n
-    WHERE n.org_id = $2 AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
-    LIMIT 1
-    FOR KEY SHARE
+    SELECT l.id FROM (
+        SELECT n.id, n.ended_at FROM kernel.graph_nodes AS n
+        WHERE n.org_id = $2 AND n.node_id = w.node_id
+        ORDER BY n.ended_at DESC
+        LIMIT 1
+        FOR KEY SHARE
+    ) AS l WHERE l.ended_at = 'infinity'::timestamptz
 ) AS h ON true
 WHERE h.id IS NULL
 `
@@ -1689,7 +1723,10 @@ type MissingNodesParams struct {
 // the primary key each.
 // The ids among those given that have no span holding now: the ends of an edge must be nodes that hold. Each span found is locked
 // against its end (FOR KEY SHARE: ended_at is a column of a unique index) until the transaction ends, so a removal of the node and an
-// edge to it are made one after the other: the removal ends the edge, or the edge is refused. The ids are given in order.
+// edge to it are made one after the other: the removal ends the edge, or the edge is refused. The ids are given in order. The span that
+// holds is the node's latest, and is found as that: a condition on ended_at alone lets a planner with no statistics yet (a first
+// large write) walk every holding span of the Organization for each node, and so do InsertNodes, EndChangedNodes and
+// NodesNotAsGiven.
 func (q *Queries) MissingNodes(ctx context.Context, arg MissingNodesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, missingNodes, arg.NodeIds, arg.OrgID)
 	if err != nil {
@@ -1714,9 +1751,12 @@ const nodesNotAsGiven = `-- name: NodesNotAsGiven :many
 SELECT w.node_id::uuid AS node_id, (coalesce(h.begun_at > now(), false) OR l.ended_at IS NOT NULL)::boolean AS is_late
 FROM (SELECT unnest($1::uuid[]) AS node_id, unnest($2::jsonb[]) AS props, unnest($3::text[]) AS how) AS w
 LEFT JOIN LATERAL (
-    SELECT n.id, n.props, n.how, n.begun_at FROM kernel.graph_nodes AS n
-    WHERE n.org_id = $4 AND n.node_id = w.node_id AND n.ended_at = 'infinity'::timestamptz
-    LIMIT 1
+    SELECT l.id, l.props, l.how, l.begun_at FROM (
+        SELECT n.id, n.props, n.how, n.begun_at, n.ended_at FROM kernel.graph_nodes AS n
+        WHERE n.org_id = $4 AND n.node_id = w.node_id
+        ORDER BY n.ended_at DESC
+        LIMIT 1
+    ) AS l WHERE l.ended_at = 'infinity'::timestamptz
 ) AS h ON true
 LEFT JOIN LATERAL (
     SELECT x.ended_at FROM kernel.graph_nodes AS x
@@ -1842,6 +1882,45 @@ func (q *Queries) ReopenEdges(ctx context.Context, arg ReopenEdgesParams) (int64
 		arg.Props,
 		arg.Hows,
 		arg.GapSeconds,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reopenEdgesAtTheCap = `-- name: ReopenEdgesAtTheCap :execrows
+UPDATE kernel.graph_edges AS e SET ended_at = 'infinity'::timestamptz, ended_request = NULL
+WHERE e.org_id = $1 AND e.ended_at < 'infinity'::timestamptz AND e.id = ANY (ARRAY(
+    SELECT h.id
+    FROM (SELECT unnest($2::uuid[]) AS from_id, unnest($3::text[]) AS kind, unnest($4::uuid[]) AS to_id) AS w
+    CROSS JOIN LATERAL (
+        SELECT x.id, x.ended_at, x.spans FROM kernel.graph_edges AS x
+        WHERE x.org_id = $1 AND x.from_id = w.from_id AND x.kind_name = w.kind AND x.to_id = w.to_id
+        ORDER BY x.ended_at DESC
+        LIMIT 1
+    ) AS h
+    WHERE h.ended_at < 'infinity'::timestamptz AND h.spans >= $5::int
+))
+`
+
+type ReopenEdgesAtTheCapParams struct {
+	OrgID   uuid.UUID
+	FromIds []uuid.UUID
+	Kinds   []string
+	ToIds   []uuid.UUID
+	Most    int32
+}
+
+// Of the edges given, those that hold no span and whose last is the most they may have are held by that span again, whatever the
+// gap: what an edge that evidence says does at the limit, where a next span would be refused.
+func (q *Queries) ReopenEdgesAtTheCap(ctx context.Context, arg ReopenEdgesAtTheCapParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reopenEdgesAtTheCap,
+		arg.OrgID,
+		arg.FromIds,
+		arg.Kinds,
+		arg.ToIds,
+		arg.Most,
 	)
 	if err != nil {
 		return 0, err

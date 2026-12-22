@@ -210,6 +210,7 @@ func (o *ownerSession) signs(req *http.Request) {
 // colleague is another Owner of acme, with a browser that is signed in and a token of the role owner.
 type colleague struct {
 	o       *ownerSession
+	member  uuid.UUID
 	address string // of the member, in the API
 	token   string
 }
@@ -224,23 +225,30 @@ func (w *gitTokenWorld) colleague(t *testing.T, name string) colleague {
 	if err := json.Unmarshal(body, &made); status != http.StatusCreated || err != nil {
 		t.Fatalf("make a token: %d %s", status, body)
 	}
-	return colleague{o: o, address: "/v1/organizations/acme/members/" + me.Member.String(), token: made.Token}
+	return colleague{o: o, member: me.Member, address: "/v1/organizations/acme/members/" + me.Member.String(), token: made.Token}
 }
 
-// commitHeldBack sends the first half of a commit of files, runs between once the server has let the caller in, and sends the rest.
+// commitHeldBack is sendHeldBack for a commit of files.
 func (w *gitTokenWorld) commitHeldBack(t *testing.T, as func(req *http.Request), file, base string, between func()) (int, map[string]any) {
+	t.Helper()
+	body := fmt.Sprintf(`{"branch":"main","base":%q,"title":"Late","changes":[{"action":"add","path":%q,"text":"late\n"}]}`, base, file)
+	return w.sendHeldBack(t, as, http.MethodPut, "/v1/organizations/acme/git"+commitsOf, body, between)
+}
+
+// sendHeldBack sends the first half of the body of a request to an operation that the world watches, runs between once the server has let the
+// caller in, and sends the rest.
+func (w *gitTokenWorld) sendHeldBack(t *testing.T, as func(req *http.Request), method, path, body string, between func()) (int, map[string]any) {
 	t.Helper()
 	for len(w.rights.asked) > 0 {
 		<-w.rights.asked
 	}
 	rest, send := io.Pipe()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, w.base+"/v1/organizations/acme/git"+commitsOf, rest)
+	req, err := http.NewRequestWithContext(t.Context(), method, w.base+path, rest)
 	if err != nil {
 		t.Fatal(err)
 	}
 	as(req)
 	req.Header.Set("Content-Type", "application/json")
-	body := fmt.Sprintf(`{"branch":"main","base":%q,"title":"Late","changes":[{"action":"add","path":%q,"text":"late\n"}]}`, base, file)
 	sent := make(chan error, 1)
 	go func() {
 		_, werr := io.WriteString(send, body[:len(body)/2])

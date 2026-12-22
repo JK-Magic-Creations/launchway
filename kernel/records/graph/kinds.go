@@ -49,6 +49,9 @@ type NodeKind struct {
 	Name    string
 	Explain string
 	Props   []Prop
+	// Evidenced makes a node of the kind hold while any source says it (Units.SayIn), and only then: it is not written directly. Its
+	// properties belong to each piece of evidence, not to the node, so two sources never fight.
+	Evidenced bool
 }
 
 // EdgeKind is a kind of directed edge: the kinds of node it may go from and to (of any owner) and its properties.
@@ -68,6 +71,9 @@ type EdgeKind struct {
 	// KeepsEveryGap makes an edge of the kind never reopen, whatever Settings.ReopenGap says: each time it holds is a span of its
 	// own, for an edge whose gaps matter (where a resource was, and when).
 	KeepsEveryGap bool
+	// Evidenced makes an edge of the kind hold while any source says it (Units.SayIn), and only then: it is not written directly and
+	// has no properties.
+	Evidenced bool
 }
 
 // Shared is a kind of node or of edge a kernel part lets modules read though they did not declare it and do not need its owner: a
@@ -159,6 +165,9 @@ func (r *Registry) Declare(owner string, d Decl) error {
 		}
 		if err := checkEnds(k); err != nil {
 			return err
+		}
+		if k.Evidenced && len(k.Props) > 0 {
+			return fmt.Errorf("%w: edge kind %s holds by evidence and so has no properties", ErrDeclaration, k.Name)
 		}
 	}
 	if err := checkShared(owner, d); err != nil {

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-132 tables and 1292 columns.
+136 tables and 1356 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1242 |
+| operational | 1306 |
 | public | 6 |
 
 ## Tables
@@ -84,7 +84,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.directory_keys` | secret | the wrapped keys that seal the values of the identity part, which belong to no Organization |
 | `kernel.external_identities` | personal | which account at a provider each member signs in with |
 | `kernel.graph_edges` | operational | the spans of the edges of the software graph of each Organization: which thing related to which, how, from when to when, and who recorded it |
+| `kernel.graph_evidence` | operational | what says that a node or an edge of the software graph is: which scope, at which file |
 | `kernel.graph_nodes` | operational | the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it |
+| `kernel.graph_scopes` | operational | what each source of the software graph says about one thing: the run it is at and the last it finished |
+| `kernel.graph_subjects` | operational | how many pieces of evidence each node and edge of the software graph has |
+| `kernel.graph_sweeps` | operational | how far the look at every Organization of the cell, made once for each change of build, has come |
 | `kernel.host_codes` | secret | the one-time codes the host issues to make the first operator or to recover one |
 | `kernel.idempotency_keys` | personal | the first answer to a request a caller named with a key, kept for a day so a retry gets it |
 | `kernel.identity_ceremonies` | secret | the trips of browsers to a provider under way, each used once |
@@ -754,6 +758,22 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_edges` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_edges` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
 | `kernel.graph_edges` | `spans` | operational | clear | - | - | how many spans this edge has had, this one included, and a span with none counts one |
+| `kernel.graph_evidence` | `org_id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `scope_id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `rank` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `subject_id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `file_id` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `file` | operational | clear | - | - | a path in a repository |
+| `kernel.graph_evidence` | `kind_name` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_evidence` | `from_key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_evidence` | `from_kind_name` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `to_kind_name` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `to_key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_evidence` | `how` | operational | clear | - | - | - |
+| `kernel.graph_evidence` | `props` | operational | clear | - | - | only the typed properties the kind declares, bounded |
+| `kernel.graph_evidence` | `size` | operational | clear | - | - | the bytes of text of the row, counted against the limit of its scope |
 | `kernel.graph_nodes` | `org_id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `id` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `node_id` | operational | clear | - | - | derived from the Organization, the kind and the key |
@@ -767,6 +787,39 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.graph_nodes` | `begun_at` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `ended_at` | operational | clear | - | - | - |
 | `kernel.graph_nodes` | `ended_request` | operational | clear | - | - | the id of the request or job, made by the server |
+| `kernel.graph_scopes` | `org_id` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `id` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `writer` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `source` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `about_kind_name` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `about_key` | operational | clear | - | - | the stable external name of a thing of the platform |
+| `kernel.graph_scopes` | `about_id` | operational | clear | - | - | the id of the node |
+| `kernel.graph_scopes` | `run_number` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `run_commit` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `cursor_rank` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `cursor_subject` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `cursor_file_id` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `is_running` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `is_closed` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `row_count` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `byte_count` | operational | clear | - | - | the bytes of text of the evidence the scope holds |
+| `kernel.graph_scopes` | `done_number` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `done_commit` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `done_at` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `failed_commit` | operational | clear | - | - | - |
+| `kernel.graph_scopes` | `failure` | operational | clear | - | - | why the last try of a run failed, bounded, written by the source, which puts no file contents in it |
+| `kernel.graph_scopes` | `updated_at` | operational | clear | - | - | - |
+| `kernel.graph_subjects` | `org_id` | operational | clear | - | - | - |
+| `kernel.graph_subjects` | `id` | operational | clear | - | - | the id of the node or edge |
+| `kernel.graph_subjects` | `holds` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `id` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `name` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `build` | operational | clear | - | - | a digest of the server program that looks |
+| `kernel.graph_sweeps` | `after_id` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `is_done` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `has_failed` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `began_at` | operational | clear | - | - | - |
+| `kernel.graph_sweeps` | `seen_at` | operational | clear | - | - | - |
 | `kernel.host_codes` | `id` | operational | clear | - | - | - |
 | `kernel.host_codes` | `purpose` | operational | clear | - | - | - |
 | `kernel.host_codes` | `operator_id` | operational | clear | - | - | - |
@@ -1220,6 +1273,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_items` | `finished_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `lost_notified_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `begun_at` | operational | clear | - | - | - |
+| `kernel.station_items` | `stopped_at` | operational | clear | - | - | when the Station that works on the item was asked to stop it |
 | `kernel.station_join_codes` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `pool_id` | operational | clear | - | - | - |
@@ -1351,6 +1405,17 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `trigger_changed` | operational | clear | - | - | the paths the push changed, in order, or null when the server could not list them |
 | `pipelines.flights` | `trigger_push` | operational | clear | - | - | the id of the push that started the Flight, the same for every ref of one push |
 | `pipelines.flights` | `trigger_push_order` | operational | clear | - | - | the number the push was given in its Organization, which orders it against another push to the same ref |
+| `pipelines.flights` | `plan_item_id` | operational | clear | - | - | the queue item that reads the definition of the Flight, empty for one an earlier build started |
+| `pipelines.flights` | `cancel_requested_at` | operational | clear | - | - | when the cancel was asked for, the first time |
+| `pipelines.flights` | `cancel_requested_by_kind` | operational | clear | - | - | the kind of the principal that asked for the cancel, system for a deadline |
+| `pipelines.flights` | `cancel_requested_by` | operational | clear | - | - | the id of the principal that asked for the cancel |
+| `pipelines.flights` | `cancel_cause` | operational | clear | - | - | a code for what the cancel is for, such as canceled or deadline, which the Flight ends with once its steps have stopped |
+| `pipelines.flights` | `event` | operational | clear | - | - | push or manual, what started the Flight that this one repeats, empty when this one repeats none |
+| `pipelines.flights` | `rerun_of` | operational | clear | - | - | the id of the Flight this one repeats, none for one that repeats none |
+| `pipelines.flights` | `rerun_of_number` | operational | clear | - | - | the number of the Flight this one repeats |
+| `pipelines.flights` | `secrets_withheld` | operational | clear | - | - | a code for why no step of the Flight is given a secret, decided when it was started |
+| `pipelines.flights` | `replaced_by` | operational | clear | - | - | the id of the Flight of a newer push for which this one was canceled, none for any other |
+| `pipelines.flights` | `replaced_by_number` | operational | clear | - | - | the number of the Flight for which this one was canceled |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |
@@ -1415,6 +1480,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `finished_at` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `log_bytes` | operational | clear | - | - | how many bytes the log of the attempt holds, set when its result is accepted |
 | `pipelines.step_attempts` | `artifact_count` | operational | clear | - | - | how many named artifacts the attempt kept |
+| `pipelines.step_attempts` | `taken_from` | operational | clear | - | - | the id of the Flight the step ran in, none for a step of this Flight itself |
+| `pipelines.step_attempts` | `taken_from_number` | operational | clear | - | - | the number of the Flight the step ran in |
+| `pipelines.step_attempts` | `image_pin` | operational | clear | - | - | the digest of the image the step ran in before, which this attempt runs in too |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |
