@@ -222,15 +222,11 @@ RETURNING *;
 
 -- name: InsertPendingPullRevisions :exec
 -- The revisions a push gave the pull requests it moved, in one statement from lists of equal length: their facts are marked pending for the
--- job that reads them (a rewrite and the merge base need the repository's history).
+-- job that reads them (a rewrite and the merge base need the repository's history). The lists are read side by side: joined by their positions
+-- they cost the square of their length, and a push to a busy target moves thousands.
 INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, created_at)
-SELECT @org_id, a.id, @repository_id, b.pull_request_id, c.seq, d.head, e.base, true, f.side, @actor_kind, @actor, @now
-FROM unnest(@ids::uuid[]) WITH ORDINALITY AS a(id, n)
-JOIN unnest(@pull_request_ids::uuid[]) WITH ORDINALITY AS b(pull_request_id, n) ON b.n = a.n
-JOIN unnest(@seqs::int[]) WITH ORDINALITY AS c(seq, n) ON c.n = a.n
-JOIN unnest(@heads::text[]) WITH ORDINALITY AS d(head, n) ON d.n = a.n
-JOIN unnest(@bases::text[]) WITH ORDINALITY AS e(base, n) ON e.n = a.n
-JOIN unnest(@sides::text[]) WITH ORDINALITY AS f(side, n) ON f.n = a.n;
+SELECT @org_id::uuid, unnest(@ids::uuid[]), @repository_id::uuid, unnest(@pull_request_ids::uuid[]), unnest(@seqs::int[]), unnest(@heads::text[]), unnest(@bases::text[]),
+    true, unnest(@sides::text[]), @actor_kind::text, @actor::uuid, @now::timestamptz;
 
 -- name: PushFloor :one
 -- The number of the last push of the Organization that was recorded, as far as this statement can see: what a pull request holds as the

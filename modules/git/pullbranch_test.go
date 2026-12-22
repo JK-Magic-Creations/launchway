@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -54,13 +55,13 @@ func orderOf(t *testing.T, raw []byte) (order int64, retries int) {
 // A push to a branch many pull requests name queues one read of the branch and no read of any pull request, and what the read found is written
 // by one statement on the pull requests and one on their revisions, whatever their number: three cost what forty do.
 func TestAPushCostsOneReadAndTheSameStatementsWhateverTheNumberOfPullRequests(t *testing.T) {
-	const few, many = 3, 40
-	queued := map[int]int{}
-	for _, n := range []int{few, many} {
+	const few, many = int32(3), int32(40)
+	queued := map[int32]int{}
+	for _, n := range []int32{few, many} {
 		w := newMirrorWorld(t)
 		w.h.SetBrowserForTest(&cmpBrowser{tip: hex("7")})
 		for i := range n {
-			w.pull(t, int32(i+1), fmt.Sprintf("topic-%d", i), "main", "open")
+			w.pull(t, i+1, fmt.Sprintf("topic-%d", i), "main", "open")
 		}
 		// The push does not begin where the pull requests are: the numbers do not say where the branch is.
 		w.moved(t, "refs/heads/main", hex("5"), hex("6"))
@@ -81,7 +82,7 @@ func TestAPushCostsOneReadAndTheSameStatementsWhateverTheNumberOfPullRequests(t 
 			return nil
 		})
 		queued[n] = len(w.jobs.kinds()) - before
-		for _, number := range []int32{1, int32(n)} {
+		for _, number := range []int32{1, n} {
 			w.wants(t, "at the branch", number, hex("1"), hex("7"), hex("2"), 3)
 		}
 		if !strings.Contains(lastFacts(w, git.KindPullsRetipped), fmt.Sprintf(`"pulls":%d`, n)) {
@@ -90,6 +91,30 @@ func TestAPushCostsOneReadAndTheSameStatementsWhateverTheNumberOfPullRequests(t 
 	}
 	if queued[few] != queued[many] {
 		t.Errorf("the write queued %d jobs for %d pull requests and %d for %d", queued[few], few, queued[many], many)
+	}
+}
+
+// The lists of the revisions a push gives are read side by side, once: joined by their positions they were read again for every row, and a push to
+// a branch thousands of pull requests name ran into the limit of a statement.
+func TestTheRevisionsOfAPushAreWrittenWithNoJoinOfTheirLists(t *testing.T) {
+	w := newMirrorWorld(t)
+	pull := w.pull(t, 1, "topic", "main", "open")
+	const many = 200
+	list := func(kind string, item func(i int) string) string {
+		items := make([]string, 0, many)
+		for i := range many {
+			items = append(items, item(i))
+		}
+		return "'{" + strings.Join(items, ",") + "}'::" + kind + "[]"
+	}
+	same := func(v string) func(int) string { return func(int) string { return v } }
+	org := w.scope.Organization().ID().String()
+	p := testlib.ExplainGenericBound(t, w.appURL, org, "modules/git/gitdb", "insertPendingPullRevisions",
+		"'"+org+"'::uuid", list("uuid", func(int) string { return uuid.NewString() }), "'"+w.repo.ID.String()+"'::uuid", list("uuid", same(pull.String())),
+		list("int", func(i int) string { return strconv.Itoa(i + 2) }), list("text", same(hex("1"))), list("text", same(hex("2"))), list("text", same("source")),
+		"'person'", "'"+uuid.NewString()+"'::uuid", "now()")
+	if p.Read != 0 {
+		t.Errorf("the statement scanned %d rows to write %d revisions from its lists, want no scan", p.Read, many)
 	}
 }
 

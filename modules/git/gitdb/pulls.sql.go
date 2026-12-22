@@ -518,44 +518,40 @@ func (q *Queries) GetPullRevision(ctx context.Context, arg GetPullRevisionParams
 
 const insertPendingPullRevisions = `-- name: InsertPendingPullRevisions :exec
 INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, created_at)
-SELECT $1, a.id, $2, b.pull_request_id, c.seq, d.head, e.base, true, f.side, $3, $4, $5
-FROM unnest($6::uuid[]) WITH ORDINALITY AS a(id, n)
-JOIN unnest($7::uuid[]) WITH ORDINALITY AS b(pull_request_id, n) ON b.n = a.n
-JOIN unnest($8::int[]) WITH ORDINALITY AS c(seq, n) ON c.n = a.n
-JOIN unnest($9::text[]) WITH ORDINALITY AS d(head, n) ON d.n = a.n
-JOIN unnest($10::text[]) WITH ORDINALITY AS e(base, n) ON e.n = a.n
-JOIN unnest($11::text[]) WITH ORDINALITY AS f(side, n) ON f.n = a.n
+SELECT $1::uuid, unnest($2::uuid[]), $3::uuid, unnest($4::uuid[]), unnest($5::int[]), unnest($6::text[]), unnest($7::text[]),
+    true, unnest($8::text[]), $9::text, $10::uuid, $11::timestamptz
 `
 
 type InsertPendingPullRevisionsParams struct {
 	OrgID          uuid.UUID
-	RepositoryID   uuid.UUID
-	ActorKind      string
-	Actor          uuid.UUID
-	Now            time.Time
 	Ids            []uuid.UUID
+	RepositoryID   uuid.UUID
 	PullRequestIds []uuid.UUID
 	Seqs           []int32
 	Heads          []string
 	Bases          []string
 	Sides          []string
+	ActorKind      string
+	Actor          uuid.UUID
+	Now            time.Time
 }
 
 // The revisions a push gave the pull requests it moved, in one statement from lists of equal length: their facts are marked pending for the
-// job that reads them (a rewrite and the merge base need the repository's history).
+// job that reads them (a rewrite and the merge base need the repository's history). The lists are read side by side: joined by their positions
+// they cost the square of their length, and a push to a busy target moves thousands.
 func (q *Queries) InsertPendingPullRevisions(ctx context.Context, arg InsertPendingPullRevisionsParams) error {
 	_, err := q.db.Exec(ctx, insertPendingPullRevisions,
 		arg.OrgID,
-		arg.RepositoryID,
-		arg.ActorKind,
-		arg.Actor,
-		arg.Now,
 		arg.Ids,
+		arg.RepositoryID,
 		arg.PullRequestIds,
 		arg.Seqs,
 		arg.Heads,
 		arg.Bases,
 		arg.Sides,
+		arg.ActorKind,
+		arg.Actor,
+		arg.Now,
 	)
 	return err
 }

@@ -345,16 +345,14 @@ func CheckRev(rev string) error {
 		name = strings.TrimPrefix(rev, "refs/tags/")
 	}
 	if name == "" || len(name) > maxRevName || rev == "@" || strings.HasPrefix(rev, "-") || strings.HasSuffix(rev, ".") || strings.HasSuffix(rev, ".lock") ||
-		strings.ContainsAny(rev, "\x00 \t\r\n~^:?*[\\") || strings.Contains(rev, "@{") || strings.Contains(rev, "..") || strings.Contains(rev, "//") || strings.HasPrefix(rev, "/") {
+		strings.ContainsFunc(rev, notInRev) || strings.Contains(rev, "@{") || strings.Contains(rev, "..") || strings.Contains(rev, "//") || strings.HasPrefix(rev, "/") {
 		return Invalid("%q is not a branch, a tag or a commit", rev)
-	}
-	for _, r := range rev {
-		if r < 0x20 || r == 0x7f {
-			return Invalid("%q is not a branch, a tag or a commit", rev)
-		}
 	}
 	return nil
 }
+
+// notInRev says whether a character may be in no ref name: a space, a control character, or one that Git reads as part of an expression.
+func notInRev(r rune) bool { return r < 0x20 || r == 0x7f || strings.ContainsRune(" ~^:?*[\\", r) }
 
 // CheckCommitID says whether s is a full commit id: 40 or 64 lower-case hexadecimal digits.
 func CheckCommitID(s string) error {

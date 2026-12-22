@@ -1789,28 +1789,28 @@ func collectgitdbGitPullRevision(dst *[]string, v gitdb.GitPullRevision) {
 func makegitdbInsertPendingPullRevisionsParams(v call.Values) gitdb.InsertPendingPullRevisionsParams {
 	var out gitdb.InsertPendingPullRevisionsParams
 	out.OrgID = v.OrgID()
-	out.RepositoryID = v.ID()
-	out.ActorKind = v.Text()
-	out.Actor = v.ID()
 	out.Ids = v.IDs()
+	out.RepositoryID = v.ID()
 	out.PullRequestIds = v.IDs()
 	out.Seqs = []int32{100}
 	out.Heads = v.Texts()
 	out.Bases = v.Texts()
 	out.Sides = v.Texts()
+	out.ActorKind = v.Text()
+	out.Actor = v.ID()
 	return out
 }
 
 func collectgitdbInsertPendingPullRevisionsParams(dst *[]string, v gitdb.InsertPendingPullRevisionsParams) {
 	call.ID(dst, v.OrgID)
-	call.ID(dst, v.RepositoryID)
-	call.Text(dst, v.ActorKind)
-	call.ID(dst, v.Actor)
 	call.IDs(dst, v.Ids)
+	call.ID(dst, v.RepositoryID)
 	call.IDs(dst, v.PullRequestIds)
 	call.Texts(dst, v.Heads)
 	call.Texts(dst, v.Bases)
 	call.Texts(dst, v.Sides)
+	call.Text(dst, v.ActorKind)
+	call.ID(dst, v.Actor)
 }
 
 func makegitdbInsertPullRequestParams(v call.Values) gitdb.InsertPullRequestParams {
