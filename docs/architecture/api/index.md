@@ -186,6 +186,16 @@ sequenceDiagram
 
 If the first request fails, its claim rolls back with its transaction, the second claim inserts the row, and the second request runs. The same key with another operation, path, query or body is `idempotency_key_reuse`. The record of a change is one `api.call` entry of the Organization's ledger for an Organization route and a stream, and one entry of the installation's trail of kind `api.<operation in snake case>` for a global route. [Idempotency and audit](../../internals/api/idempotency-and-audit.md) holds the statements.
 
+### A change made outside the database
+
+Some changes are made where no transaction of the database reaches: a ref of a Git repository is moved by Git. The handler of such an operation must not hold its transaction while that happens, and the change must not be left without its record. The operation runs in three steps (`api.LaterUnit`):
+
+1. The unit of the request decides, writes down what is about to be done, queues a job that will look whether it was done, and commits.
+2. The server does the work with no transaction open. An error here is the answer.
+3. The server records what was done in a second unit, of the same Organization, principal and request, and answers.
+
+The permission of the request stands for the second unit and is not asked for again, since what was done is to be recorded whoever may do it now. Once the second step is done the caller's leaving ends nothing: the second unit runs to its end, for ten seconds at most. It is still not a promise: a server may stop between the steps, and an Organization may be suspended there. The job of the first step alone is therefore enough: it finds out whether the work was done and does all that the second unit does, and the first of the two to run ends the other's. Such an operation takes no `Idempotency-Key`, since its answer is not known in the unit that would keep it; it has to know a repeated request by what it finds.
+
 ### Optimistic concurrency
 
 A resource that can be updated carries an ETag, set with `call.SetETag(api.ETagOf(parts...))`: a quoted prefix of 32 hexadecimal digits of a SHA-256 over the parts. An operation declared `x-launchway-concurrency: etag` is answered `precondition_required` without `If-Match`, and its handler calls `call.CheckIfMatch(current)`, which answers `precondition_failed` for a stale version. `If-Match` compares strongly and accepts `*`. A `GET` that sets an ETag is answered `304` without a body when `If-None-Match` names it, with a weak comparison.

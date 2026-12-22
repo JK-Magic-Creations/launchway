@@ -154,7 +154,42 @@ func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, 
 			return p.success(call, after)
 		}}, nil
 	}
+	if call.away != nil {
+		if op := p.rt.op; op.Safe() || op.Scope != "organization" || op.Idempotency != "none" {
+			return nil, internal().WithCause(fmt.Errorf("%s records after its unit, which only a change in an Organization that takes no idempotency key may", op.ID))
+		}
+		return &response{later: func(ctx context.Context) (*response, error) { return p.secondUnit(ctx, call) }}, nil
+	}
 	return p.success(call, value)
+}
+
+// secondUnit runs the two steps of LaterUnit: away with no transaction open, and record in a unit of its own that the caller's leaving does
+// not end.
+func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
+	away, record := call.away, call.record
+	call.away, call.record = nil, nil
+	if err := away(ctx); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LaterUnitTime)
+	defer cancel()
+	var out *response
+	err := door.Org(ctx, p.scope, false, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+		value, err := record(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope})
+		if err == nil && (call.later != nil || call.away != nil) {
+			err = internal().WithCause(fmt.Errorf("the second unit of %s left work for later", p.rt.op.ID))
+		}
+		if err != nil {
+			return false, err
+		}
+		out, err = p.success(call, value)
+		return false, err
+	})
+	if err != nil {
+		p.s.cfg.Logger.Error("a change was made and its record was not written; the job of the operation records it", "operation", p.rt.op.ID, "request", p.rq.id, "error", err)
+		return nil, err
+	}
+	return out, nil
 }
 
 func (p *pipe) success(call *Call, value any) (*response, error) {
