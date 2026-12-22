@@ -14,24 +14,24 @@ import (
 )
 
 const beginItem = `-- name: BeginItem :execrows
-UPDATE kernel.station_items SET begun_at = $1::timestamptz, hold_seconds = $2
+UPDATE kernel.station_items SET begun_at = $1::timestamptz, hold_ms = $2
 WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'leased' AND station_id = $6 AND begun_at IS NULL
 `
 
 type BeginItemParams struct {
-	Now         time.Time
-	HoldSeconds pgtype.Int4
-	OrgID       uuid.UUID
-	ID          uuid.UUID
-	Fence       int64
-	StationID   *uuid.UUID
+	Now       time.Time
+	HoldMs    pgtype.Int8
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	Fence     int64
+	StationID *uuid.UUID
 }
 
 // Marks an item the Station holds under this fence as begun, once: from then on it is not handed back. The hold counts from the next renewal.
 func (q *Queries) BeginItem(ctx context.Context, arg BeginItemParams) (int64, error) {
 	result, err := q.db.Exec(ctx, beginItem,
 		arg.Now,
-		arg.HoldSeconds,
+		arg.HoldMs,
 		arg.OrgID,
 		arg.ID,
 		arg.Fence,
@@ -524,10 +524,10 @@ func (q *Queries) ReleaseStationItems(ctx context.Context, arg ReleaseStationIte
 
 const renewLease = `-- name: RenewLease :one
 UPDATE kernel.station_items SET renewed_at = $1::timestamptz,
-    lease_expires_at = GREATEST(lease_expires_at, CASE WHEN hold_seconds IS NULL THEN $2::timestamptz ELSE hold_seconds * interval '1 second' + $1::timestamptz END),
-    due_at = GREATEST(due_at, CASE WHEN hold_seconds IS NULL THEN $2::timestamptz ELSE hold_seconds * interval '1 second' + $1::timestamptz END)
+    lease_expires_at = GREATEST(lease_expires_at, CASE WHEN hold_ms IS NULL THEN $2::timestamptz ELSE hold_ms * interval '1 millisecond' + $1::timestamptz END),
+    due_at = GREATEST(due_at, CASE WHEN hold_ms IS NULL THEN $2::timestamptz ELSE hold_ms * interval '1 millisecond' + $1::timestamptz END)
 WHERE org_id = $3 AND id = $4 AND fence = $5 AND state = 'leased' AND station_id = $6
-RETURNING lease_expires_at, (stopped_at IS NOT NULL)::boolean AS stopped, hold_seconds
+RETURNING lease_expires_at, (stopped_at IS NOT NULL)::boolean AS stopped, hold_ms
 `
 
 type RenewLeaseParams struct {
@@ -542,7 +542,7 @@ type RenewLeaseParams struct {
 type RenewLeaseRow struct {
 	LeaseExpiresAt *time.Time
 	Stopped        bool
-	HoldSeconds    pgtype.Int4
+	HoldMs         pgtype.Int8
 }
 
 // Extends the lease of an item the Station holds under this fence; it never shortens one. The fence is the judge, not the time: a lease that ended and
@@ -558,7 +558,7 @@ func (q *Queries) RenewLease(ctx context.Context, arg RenewLeaseParams) (RenewLe
 		arg.StationID,
 	)
 	var i RenewLeaseRow
-	err := row.Scan(&i.LeaseExpiresAt, &i.Stopped, &i.HoldSeconds)
+	err := row.Scan(&i.LeaseExpiresAt, &i.Stopped, &i.HoldMs)
 	return i, err
 }
 

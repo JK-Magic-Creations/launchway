@@ -45,10 +45,10 @@ RETURNING i.id, i.topic, i.subject, i.state, i.fence, i.attempts, i.lease_expire
 -- that no other Station has claimed yet is still the holder's. It also says whether the item was stopped, which is how its Station hears of it.
 -- An item with a hold of its own gets a lease of that length.
 UPDATE kernel.station_items SET renewed_at = @now::timestamptz,
-    lease_expires_at = GREATEST(lease_expires_at, CASE WHEN hold_seconds IS NULL THEN @lease_until::timestamptz ELSE hold_seconds * interval '1 second' + @now::timestamptz END),
-    due_at = GREATEST(due_at, CASE WHEN hold_seconds IS NULL THEN @lease_until::timestamptz ELSE hold_seconds * interval '1 second' + @now::timestamptz END)
+    lease_expires_at = GREATEST(lease_expires_at, CASE WHEN hold_ms IS NULL THEN @lease_until::timestamptz ELSE hold_ms * interval '1 millisecond' + @now::timestamptz END),
+    due_at = GREATEST(due_at, CASE WHEN hold_ms IS NULL THEN @lease_until::timestamptz ELSE hold_ms * interval '1 millisecond' + @now::timestamptz END)
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id
-RETURNING lease_expires_at, (stopped_at IS NOT NULL)::boolean AS stopped, hold_seconds;
+RETURNING lease_expires_at, (stopped_at IS NOT NULL)::boolean AS stopped, hold_ms;
 
 -- name: FinishItem :execrows
 -- Finishes an item the Station holds under this fence, once, with its outcome and result code.
@@ -64,7 +64,7 @@ WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND 
 
 -- name: BeginItem :execrows
 -- Marks an item the Station holds under this fence as begun, once: from then on it is not handed back. The hold counts from the next renewal.
-UPDATE kernel.station_items SET begun_at = @now::timestamptz, hold_seconds = sqlc.narg('hold_seconds')
+UPDATE kernel.station_items SET begun_at = @now::timestamptz, hold_ms = sqlc.narg('hold_ms')
 WHERE org_id = @org_id AND id = @id AND fence = @fence AND state = 'leased' AND station_id = @station_id AND begun_at IS NULL;
 
 -- name: StopItem :execrows

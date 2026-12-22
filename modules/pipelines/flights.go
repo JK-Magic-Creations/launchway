@@ -294,7 +294,7 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
 	s := Step{
 		ID: r.ID, FlightID: r.FlightID, Name: r.Step, Attempt: int(r.Attempt), Status: flight.StepStatus(r.Status),
-		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, NotBefore: r.DueAt, FailureAllowed: r.FailureAllowedAt != nil, MayRunUntil: r.MayRunUntil,
+		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt, NotBefore: r.DueAt, FailureAllowed: r.FailureAllowedAt != nil, MayRunUntil: r.MayRunUntilAt,
 	}
 	if err := json.Unmarshal(r.Needs, &s.Needs); err != nil {
 		return Step{}, fmt.Errorf("the needs of a step attempt: %w", err)

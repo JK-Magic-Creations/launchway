@@ -1274,7 +1274,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_items` | `lost_notified_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `begun_at` | operational | clear | - | - | - |
 | `kernel.station_items` | `stopped_at` | operational | clear | - | - | when the Station that works on the item was asked to stop it |
-| `kernel.station_items` | `hold_seconds` | operational | clear | - | - | the length of the lease from the first renewal after the item was begun, when it is not the length every item has |
+| `kernel.station_items` | `hold_ms` | operational | clear | - | - | the length of the lease from the first renewal after the item was begun, when it is not the length every item has |
 | `kernel.station_items` | `renewed_at` | operational | clear | - | - | when the lease was given last, which is when the Station was last heard of about the item |
 | `kernel.station_items` | `claimed_start` | operational | clear | - | - | the id of the run of the Station program that claimed the item, null in a row an earlier build wrote, so that the word that an earlier run ended does not reach what a later one works on |
 | `kernel.station_join_codes` | `org_id` | operational | clear | - | - | - |
@@ -1490,7 +1490,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `due_at` | operational | clear | - | - | when an attempt that follows a failed one is queued, for a step that waits between its attempts |
 | `pipelines.step_attempts` | `failure_allowed_at` | operational | clear | - | - | when the attempt failed for good with leave of the definition, so that the Flight goes on without it |
 | `pipelines.step_attempts` | `after_failure` | operational | clear | - | - | what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight) |
-| `pipelines.step_attempts` | `may_run_until` | operational | clear | - | - | until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again |
+| `pipelines.step_attempts` | `may_run_until_at` | operational | clear | - | - | until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

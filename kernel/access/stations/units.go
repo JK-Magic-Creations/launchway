@@ -175,7 +175,7 @@ func (x *Units) BeginIn(ctx context.Context, u *work.Unit, station, item uuid.UU
 	}
 	in := itemdb.BeginItemParams{OrgID: k.Scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, Now: x.q.clock.Now()}
 	if hold > x.q.limits.Lease {
-		in.HoldSeconds.Int32, in.HoldSeconds.Valid = clamp32(int(hold/time.Second)), true
+		in.HoldMs.Int64, in.HoldMs.Valid = hold.Milliseconds(), true
 	}
 	n, err := itemdb.New(k.Tx).BeginItem(ctx, in)
 	if err != nil {

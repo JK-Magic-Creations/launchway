@@ -365,8 +365,8 @@ func (q *Queue) Renew(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, s
 		return Renewal{}, errors.Join(err, ErrFence)
 	}
 	length := q.limits.Lease
-	if row.HoldSeconds.Valid {
-		length = time.Duration(row.HoldSeconds.Int32) * time.Second
+	if row.HoldMs.Valid {
+		length = time.Duration(row.HoldMs.Int64) * time.Millisecond
 	}
 	return Renewal{LeaseExpires: *row.LeaseExpiresAt, Lease: length, Stop: row.Stopped}, nil
 }

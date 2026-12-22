@@ -54,7 +54,7 @@ SELECT (EXISTS (
         AND f.status IN ('queued', 'running')
 ) OR EXISTS (
     SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
-    WHERE a.org_id = @org_id AND a.may_run_until > @now::timestamptz
+    WHERE a.org_id = @org_id AND a.may_run_until_at > @now::timestamptz
         AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
 ))::boolean AS open;
 
@@ -293,9 +293,9 @@ WITH RECURSIVE up AS (
     UNION
     SELECT c.id FROM family JOIN pipelines.flights c ON c.org_id = @org_id AND c.rerun_of = family.id
 )
-SELECT a.may_run_until FROM family JOIN pipelines.step_attempts a ON a.org_id = @org_id AND a.flight_id = family.id
-WHERE a.step = @step AND a.may_run_until > @now::timestamptz
-ORDER BY a.may_run_until DESC LIMIT 1;
+SELECT a.may_run_until_at FROM family JOIN pipelines.step_attempts a ON a.org_id = @org_id AND a.flight_id = family.id
+WHERE a.step = @step AND a.may_run_until_at > @now::timestamptz
+ORDER BY a.may_run_until_at DESC LIMIT 1;
 
 -- name: DelayStepAttempt :execrows
 -- A pending attempt that is not queued before the time given.
@@ -325,7 +325,7 @@ RETURNING *;
 -- An attempt that has not ended, ended failed with the code that says why and whether the Flight goes on without it. No row when it had
 -- ended.
 UPDATE pipelines.step_attempts SET status = 'failed', cause = @cause, failure_allowed_at = CASE WHEN sqlc.arg(is_failure_allowed)::boolean THEN now() END,
-    after_failure = sqlc.narg('after_failure'), may_run_until = sqlc.narg('may_run_until'), finished_at = now()
+    after_failure = sqlc.narg('after_failure'), may_run_until_at = sqlc.narg('may_run_until'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running')
 RETURNING *;
 
@@ -342,7 +342,7 @@ RETURNING *;
 -- name: CancelStepAttempt :execrows
 -- An attempt that has not ended, ended canceled, with a cause when the cancel had to end it without its Station. No row changes when it had
 -- ended.
-UPDATE pipelines.step_attempts SET status = 'canceled', cause = sqlc.narg('cause'), may_run_until = sqlc.narg('may_run_until'), finished_at = now()
+UPDATE pipelines.step_attempts SET status = 'canceled', cause = sqlc.narg('cause'), may_run_until_at = sqlc.narg('may_run_until'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status IN ('pending', 'queued', 'claimed', 'running');
 
 -- name: GetDefinition :one
