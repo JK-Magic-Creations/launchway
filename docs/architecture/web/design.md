@@ -52,6 +52,11 @@ The rules are written once, here. A rule is worth having only if something fails
 | WD-32 | Meaning is never carried by color alone: a word or an icon goes with it. | browser gate `web-e2e` (axe), checklist |
 | WD-33 | Text and controls meet the Web Content Accessibility Guidelines 2.2 contrast requirements at level AA in both themes. Dark and light are both first class. | browser gate `web-e2e` (axe, both themes) |
 
+| WD-34 | The steps of a run are always drawn as a runway, at three sizes: a light each in a row of a list (`web/src/kit/StepStrip.tsx`), one run across its page and a pipeline down its page (`web/src/kit/Runway.tsx`). It is dark as far as the run came, and a light says each state by its drawing as well as its color. The last runs of a thing are bars (`web/src/kit/Charts.tsx`): a taller bar took longer, and one that did not pass carries a mark. Neither is ever decoration. | kit tests, checklist |
+| WD-37 | The surfaces are black and neutral. Blue is only the mark at the top left, a link, the main button, the focus and a running state (with the mark of the page one is on in the sidebar). | checklist |
+| WD-35 | Titles and the one large fact of a page are in the title face; all other text is in the system's face. A label is in sentence case, never in capitals, and facts beside each other are joined by commas or words, not by dots. | gate `web-build` (one font file), checklist |
+| WD-36 | Paper is for a thing that is one thing: what needs the person, a log, a list to work through. What supports it stands on the page under a rule, with no box, and no box stands in a box. | checklist |
+
 ## Hierarchy and states
 
 | Id | Rule | Checked by |

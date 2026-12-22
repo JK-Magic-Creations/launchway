@@ -1,5 +1,12 @@
-/** An option of a filter: its name, and how many things it holds when that is known. */
-type FilterOption<T extends string> = { readonly id: T; readonly label: string; readonly count?: number };
+import { Light, type LightState } from "./Runway.tsx";
+
+/** An option of a filter: its name, how many things it holds when that is known, and the light of the state it chooses. */
+type FilterOption<T extends string> = {
+  readonly id: T;
+  readonly label: string;
+  readonly count?: number;
+  readonly light?: LightState;
+};
 
 /** FilterTabs choose which part of a list to show, on the same page. Each is a button that says whether it is pressed. */
 export function FilterTabs<T extends string>({
@@ -24,6 +31,7 @@ export function FilterTabs<T extends string>({
           className={o.id === value ? "on" : undefined}
           onClick={() => onChange(o.id)}
         >
+          {o.light === undefined ? null : <Light state={o.light} />}
           {o.label}
           {o.count === undefined ? null : <span className="tab-count">{o.count}</span>}
         </button>

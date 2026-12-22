@@ -13,6 +13,7 @@ import { Cell, Page, Split, Stack } from "../kit/layout.tsx";
 import { Notice } from "../kit/Notice.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { RowList } from "../kit/RowList.tsx";
+import type { LightState } from "../kit/Runway.tsx";
 import { Time } from "../kit/Time.tsx";
 import { SampleBadge } from "../projects/parts.tsx";
 import { pipelineAddress, pipelinesAddress } from "./addresses.ts";
@@ -21,16 +22,19 @@ import type { RunDetail } from "./model.ts";
 import { Picture } from "./Picture.tsx";
 import { ResultPill } from "./parts.tsx";
 import { pipelinesSource } from "./source.ts";
+import { Verdict } from "./Verdict.tsx";
+import "./pipelines.css";
+import "./editor.surface.css";
 
 function Log({ run }: { readonly run: RunDetail }) {
   const keyed = (run.log?.lines ?? []).map((l, n) => ({ ...l, id: `log-${n}` }));
   return (
-    <Card title={run.log === null ? "Log" : `${run.log.step} · log`} span={8}>
+    <Card title={run.log === null ? "Log" : `Log of ${run.log.step}`} span={8}>
       {run.log === null ? (
         <p className="empty-line">Nothing failed, so there is no log to look at first. Open a step to read its log.</p>
       ) : (
-        <section aria-label={`Log of ${run.log.step}`}>
-          <pre className="log">
+        <section aria-label={`Output of ${run.log.step}`}>
+          <pre className="log-text">
             {keyed.map((l) => (
               <span key={l.id} className={`log-${l.tone}`}>
                 {l.at} {l.text}
@@ -69,7 +73,7 @@ function Side({ run }: { readonly run: RunDetail }) {
               </Pill>
             </p>
             <p className="branch-line">
-              {run.coverage.against} · gate {run.coverage.gate}%
+              {run.coverage.against}, and the gate asks {run.coverage.gate}%
             </p>
             <Bar label={`Coverage ${run.coverage.percent}% of 100`} value={run.coverage.percent} max={100} />
           </Card>
@@ -80,6 +84,31 @@ function Side({ run }: { readonly run: RunDetail }) {
       </Stack>
     </Cell>
   );
+}
+
+/** verdictOf says how the run stands and what comes next. */
+function verdictOf(run: RunDetail): { readonly state: LightState; readonly says: string; readonly next: string } {
+  const at = (state: string) => run.steps.find((s) => s.state === state)?.name ?? "a step";
+  switch (run.status) {
+    case "failed":
+      return {
+        state: "failed",
+        says: `${at("failed")} failed`,
+        next: `${run.why ?? "A step failed."} Read its log, fix the cause and push, or run it again.`,
+      };
+    case "waiting":
+      return {
+        state: "hold",
+        says: `Waiting at ${at("waiting")}`,
+        next: "Nothing after this step starts until an owner says yes.",
+      };
+    case "running":
+      return { state: "running", says: `${at("running")} is running`, next: `Started from ${run.ref}.` };
+    case "passed":
+      return { state: "ok", says: "Every step passed", next: `It took ${run.took}.` };
+    default:
+      return { state: "skipped", says: "This run did not finish", next: "It was stopped before its last step." };
+  }
 }
 
 function Content({ run }: { readonly run: RunDetail }) {
@@ -107,7 +136,7 @@ function Content({ run }: { readonly run: RunDetail }) {
       ]}
       here={`Run ${run.number}`}
       title={`Run ${run.number}`}
-      lead={`Started by a push from ${run.startedBy} to ${run.ref} · ${run.commit} ${run.subject} · ${run.took}`}
+      lead={`${run.startedBy} pushed "${run.subject}" to ${run.ref} at ${run.commit}. It took ${run.took}.`}
       badge={
         <>
           <ResultPill status={run.status} />
@@ -131,18 +160,13 @@ function Content({ run }: { readonly run: RunDetail }) {
         </Notice>
       )}
       <Stack>
-        {run.why === null ? null : (
-          <Card title="Why it failed" span={12} focal={true}>
-            <p className="why">{run.why}</p>
-          </Card>
-        )}
-        <Card title="Steps" span={12} focal={run.why === null}>
+        <Verdict {...verdictOf(run)}>
           {parsed?.ok === true ? (
-            <Picture definition={parsed.definition} results={run.steps} focal={false} />
+            <Picture definition={parsed.definition} results={run.steps} focal={false} across={true} />
           ) : (
             <p className="empty-line">The file of this run cannot be read as a pipeline.</p>
           )}
-        </Card>
+        </Verdict>
         <Split ratio="2:1">
           <Log run={run} />
           <Side run={run} />

@@ -30,6 +30,7 @@ import {
 } from "./request.ts";
 import { typeWords } from "./SchemaView.tsx";
 import { type Outcome, tryIt } from "./tryIt.ts";
+import "./explorer.css";
 
 type Access = { readonly canSend: boolean; readonly note: ReactNode };
 

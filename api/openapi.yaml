@@ -22046,7 +22046,7 @@ components:
       additionalProperties: false
       properties:
         ref:
-          description: The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref starts with a letter or digit and uses only letters, digits and . _ / @ + -.
+          description: The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -.
           type: string
           maxLength: 256
           minLength: 1
@@ -25138,11 +25138,12 @@ components:
           type: string
           format: date-time
         origin:
-          description: 'How it became a member: by the invitation of its Organization''s first Owner, or made by the host''s command.'
+          description: 'How it became a member: by the invitation of its Organization''s first Owner, made by the host''s command, or by another member''s invitation.'
           type: string
           enum:
             - first_owner
             - host
+            - invited
         role:
           description: Its role.
           type: string
@@ -25584,7 +25585,7 @@ components:
       additionalProperties: false
       properties:
         default_branch:
-          description: The new default branch, without refs/heads/.
+          description: The new default branch, without refs/heads/, held to what a new pipeline is. The branch the pipeline has is always taken.
           type: string
           maxLength: 200
           minLength: 1
@@ -25650,7 +25651,7 @@ components:
         credential:
           $ref: '#/components/schemas/SecretReference'
         default_branch:
-          description: The default branch, without refs/heads/. main when not given.
+          description: 'The default branch, without refs/heads/: main when not given. A Flight must be able to run at it, so it holds only letters a to z, digits and . _ / @ + { } -, and does not read as a full commit id.'
           type: string
           maxLength: 200
           minLength: 1

@@ -5,6 +5,7 @@ import { Cell, Grid, Split } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { ResultPill } from "../pipelines/parts.tsx";
 import "./front.css";
+import "../pipelines/pipelines.css";
 
 // The front page: what a visitor who is not signed in sees at "/". It reads nothing from the server. What it says works is held to
 // docs/status.json: a part that is not built is said under "Coming next", never among the rest.

@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import type { Located, Span } from "./definition.ts";
+import "./editor.surface.css";
 
 const comment = /^(\s*)(#.*)$/;
 const keyed = /^(\s*(?:- )*)([A-Za-z_][\w-]*)(:)(.*)$/;

@@ -11,6 +11,7 @@ import { type Chunk, joined, linesOf, plain, trimmed } from "./log.ts";
 import { catchUp, logEvery, usePoller } from "./poll.ts";
 import { Refused } from "./Refused.tsx";
 import { type FlightStep, type LogText, logChunk, type PipelineSource } from "./reads.ts";
+import "./pipelines.css";
 
 /** How many lines are drawn at first, and how many more each press adds: a log of a million lines is never drawn whole at once. */
 const page = 2000;

@@ -3,6 +3,7 @@ package git_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -11,6 +12,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
+
+// maxDedupKey is the longest deduplication key the kernel's queue takes.
+const maxDedupKey = 200
 
 // queuedJob is a job the module added to its queue.
 type queuedJob struct {
@@ -36,9 +40,13 @@ func (q *fakeQueue) EnqueueFor(ctx context.Context, u *work.Unit, kind string, p
 			return jobs.JobID{}, err
 		}
 	}
+	key := jobtest.DedupKeyOf(opts)
+	if len(key) > maxDedupKey {
+		return jobs.JobID{}, fmt.Errorf("a deduplication key of %d bytes, which the queue refuses: %q", len(key), key)
+	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.jobs = append(q.jobs, queuedJob{Kind: kind, Payload: payload, Dedup: jobtest.DedupKeyOf(opts)})
+	q.jobs = append(q.jobs, queuedJob{Kind: kind, Payload: payload, Dedup: key})
 	return jobs.JobID{}, nil
 }
 

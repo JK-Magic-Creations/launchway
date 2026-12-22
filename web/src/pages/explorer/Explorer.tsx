@@ -10,6 +10,7 @@ import { SearchField } from "../../kit/SearchField.tsx";
 import { matches, type Operation, type Part } from "./reference.ts";
 import { isChange, whyNot } from "./request.ts";
 import { explorerAddress, partTitle, senderPill, useReference } from "./words.ts";
+import "./explorer.css";
 
 /** OperationPills marks what an operation needs: a read or a change, whose session, a passkey check, and whether the explorer
  * sends it at all. */

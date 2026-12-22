@@ -14,6 +14,8 @@ import { projectAddress } from "./addresses.ts";
 import type { Component, Portfolio, Project, Relationship, Severity } from "./model.ts";
 import { ResultPill } from "./parts.tsx";
 import { kindCounts, kindWords, severities } from "./rollup.ts";
+import "./projects.css";
+import "./relations.surface.css";
 
 const severityWords: Readonly<Record<Severity, string>> = {
   critical: "Critical",

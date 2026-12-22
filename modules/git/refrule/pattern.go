@@ -14,7 +14,7 @@ const MaxPattern = 200
 var ErrPattern = errors.New("refs: the pattern is not a ref pattern")
 
 // ValidPattern says whether p is a pattern of full ref names: it starts with "refs/", holds no control character, space or any of
-// `\ ? [ ] ~ ^ : { }`, no empty or dot-led segment, and "**" only as a whole segment. "*" stands for any run of characters within one
+// `\ ? [ ] ~ ^ :`, no empty or dot-led segment, and "**" only as a whole segment. "*" stands for any run of characters within one
 // segment of the name (not across a "/"), and a segment that is "**" for any number of whole segments, none included. A pattern covers a
 // ref when it matches the whole name, not a part of it.
 func ValidPattern(p string) error {
@@ -22,7 +22,7 @@ func ValidPattern(p string) error {
 		return fmt.Errorf("%w: it starts with refs/ and is at most %d bytes", ErrPattern, MaxPattern)
 	}
 	for _, r := range p {
-		if r < 0x20 || r == 0x7f || strings.ContainsRune(" \\?[]~^:{}", r) {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune(" \\?[]~^:", r) {
 			return fmt.Errorf("%w: %q holds a character a ref name cannot", ErrPattern, r)
 		}
 	}

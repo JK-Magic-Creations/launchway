@@ -288,7 +288,7 @@
       "description": "on.push",
       "properties": {
         "branches": {
-          "description": "Patterns of the branches that start a Flight.",
+          "description": "Patterns of the branches that start a Flight: * stays within one part of the name, ** goes across slashes.",
           "oneOf": [
             {
               "maxLength": 256,

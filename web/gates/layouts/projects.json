@@ -5,40 +5,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1056],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Projects",
         "kind": "main",
-        "box": [248, 60, 1192, 1056],
+        "box": [248, 60, 1192, 1080],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Projects",
         "kind": "page",
-        "box": [284, 92, 1120, 960],
+        "box": [284, 84, 1120, 992],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 876],
+        "box": [284, 208, 1120, 868],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,7 +49,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [284, 176, 1120, 136],
+        "box": [284, 208, 1120, 120],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,7 +60,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 328, 1120, 724],
+        "box": [284, 340, 1120, 732],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -71,13 +71,13 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 352, 1120, 176],
+        "box": [284, 368, 1120, 176],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       }
     ]
   },
@@ -87,40 +87,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:Projects",
         "kind": "main",
-        "box": [0, 60, 392, 2640],
+        "box": [0, 60, 392, 2740],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:Projects",
         "kind": "page",
-        "box": [16, 76, 360, 2608],
+        "box": [16, 76, 360, 2708],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 208, 360, 2476],
+        "box": [16, 224, 360, 2560],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -131,7 +131,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [16, 208, 360, 292],
+        "box": [16, 224, 360, 324],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -142,7 +142,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 516, 360, 2168],
+        "box": [16, 564, 360, 2220],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -153,13 +153,13 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 568, 360, 592],
+        "box": [16, 616, 360, 604],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       }
     ]
   },
@@ -169,40 +169,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1056],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Projects",
         "kind": "main",
-        "box": [248, 60, 1192, 1056],
+        "box": [248, 60, 1192, 1080],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Projects",
         "kind": "page",
-        "box": [284, 92, 1120, 960],
+        "box": [284, 84, 1120, 992],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 176, 1120, 876],
+        "box": [284, 208, 1120, 868],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -213,7 +213,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [284, 176, 1120, 136],
+        "box": [284, 208, 1120, 120],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -224,7 +224,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 328, 1120, 724],
+        "box": [284, 340, 1120, 732],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -235,13 +235,13 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 352, 1120, 176],
+        "box": [284, 368, 1120, 176],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       }
     ]
   },
@@ -251,40 +251,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:Projects",
         "kind": "main",
-        "box": [0, 60, 392, 2640],
+        "box": [0, 60, 392, 2740],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:Projects",
         "kind": "page",
-        "box": [16, 76, 360, 2608],
+        "box": [16, 76, 360, 2708],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 208, 360, 2476],
+        "box": [16, 224, 360, 2560],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -295,7 +295,7 @@
       {
         "id": "toolbar",
         "kind": "toolbar",
-        "box": [16, 208, 360, 292],
+        "box": [16, 224, 360, 324],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -306,7 +306,7 @@
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 516, 360, 2168],
+        "box": [16, 564, 360, 2220],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -317,13 +317,13 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 568, 360, 592],
+        "box": [16, 616, 360, 604],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       }
     ]
   }

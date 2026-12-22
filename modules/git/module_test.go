@@ -144,6 +144,10 @@ func tunePullParams(params any) bool {
 		p.NewID, p.PushOrder = "f"+sha[1:], 1<<40
 	case *gitdb.PullsToFollowParams:
 		p.PushOrder = 1 << 40
+	case *gitdb.SetPullsToBranchTipParams:
+		p.Tip, p.PushOrder = "f"+sha[1:], 1<<40
+	case *gitdb.PullsPastPushElsewhereParams:
+		p.Tip, p.PushOrder = "f"+sha[1:], -1
 	case *gitdb.SetPullRequestTipsParams:
 		p.Head, p.Base = "e"+sha[1:], "e"+sha[1:]
 	default:
