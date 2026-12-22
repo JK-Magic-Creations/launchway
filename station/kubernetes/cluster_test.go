@@ -55,8 +55,8 @@ func TestTheQuotaHasNoRoomForThePodNowIsACapacityWait(t *testing.T) {
 	quota := &corev1.ResourceQuota{
 		ObjectMeta: metav1.ObjectMeta{Name: "steps", Namespace: "launch"},
 		Status: corev1.ResourceQuotaStatus{
-			Hard: corev1.ResourceList{corev1.ResourceRequestsCPU: resource.MustParse("100m")},
-			Used: corev1.ResourceList{corev1.ResourceRequestsCPU: resource.MustParse("80m")},
+			Hard: corev1.ResourceList{corev1.ResourceRequestsCPU: resource.MustParse("400m")},
+			Used: corev1.ResourceList{corev1.ResourceRequestsCPU: resource.MustParse("380m")},
 		},
 	}
 	client := fakeCluster(runningStatus, quota)
@@ -64,7 +64,7 @@ func TestTheQuotaHasNoRoomForThePodNowIsACapacityWait(t *testing.T) {
 	_, err := e.Run(context.Background(), io.Discard, io.Discard, stepOf(t, "true"))
 	c, ok := AsCapacity(err)
 	if !ok || c.Code != WaitQuotaFull {
-		t.Fatalf("err %v: want a quota-full CapacityError: the pod asks 100m of CPU with 20m left", err)
+		t.Fatalf("err %v: want a quota-full CapacityError: the pod asks 300m of CPU with 20m left", err)
 	}
 	list, err := client.CoreV1().Pods("launch").List(context.Background(), metav1.ListOptions{})
 	if err != nil || len(list.Items) != 0 {

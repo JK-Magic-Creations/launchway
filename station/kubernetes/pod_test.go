@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"cmp"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -216,22 +218,7 @@ func TestThePodIsLabelledByTheStationRunAndWorkspace(t *testing.T) {
 	}
 }
 
-func TestTheResourcesAreTheDefaultsAndTheMemoryLimitIsTheRequest(t *testing.T) {
-	pod := podUnderTest(t, nil)
-	for _, c := range pod.Spec.Containers {
-		if got := c.Resources.Requests.Cpu().String(); got != "50m" {
-			t.Errorf("%s cpu request %s: want 50m", c.Name, got)
-		}
-		if got := c.Resources.Requests.Memory().String(); got != "64Mi" {
-			t.Errorf("%s memory request %s: want 64Mi", c.Name, got)
-		}
-		if got := c.Resources.Limits.Memory().String(); got != "64Mi" {
-			t.Errorf("%s memory limit %s: want the request", c.Name, got)
-		}
-		if _, ok := c.Resources.Limits[corev1.ResourceCPU]; ok {
-			t.Errorf("%s has a cpu limit it was not asked for", c.Name)
-		}
-	}
+func TestACPULimitBelowTheRequestLowersTheRequest(t *testing.T) {
 	limited := podUnderTest(t, func(c *Config) { c.CPULimit = "200m"; c.CPU = "500m" })
 	c := limited.Spec.Containers[0]
 	if got := c.Resources.Limits.Cpu().String(); got != "200m" {
@@ -243,14 +230,33 @@ func TestTheResourcesAreTheDefaultsAndTheMemoryLimitIsTheRequest(t *testing.T) {
 }
 
 func TestTheEphemeralStorageLimitIsFromConfig(t *testing.T) {
-	for _, c := range podUnderTest(t, nil).Spec.Containers {
-		if got := c.Resources.Limits.StorageEphemeral().String(); got != "20Gi" {
-			t.Errorf("%s ephemeral storage limit %s: want the 20Gi default", c.Name, got)
+	for want, set := range map[string]string{"20Gi": "", "3Gi": "3Gi"} {
+		c := podUnderTest(t, func(c *Config) { c.EphemeralStorage = cmp.Or(set, c.EphemeralStorage) }).Spec.Containers[0]
+		if got := c.Resources.Limits.StorageEphemeral().String(); got != want {
+			t.Errorf("%s ephemeral storage limit %s: want %s", c.Name, got, want)
 		}
 	}
-	for _, c := range podUnderTest(t, func(c *Config) { c.EphemeralStorage = "3Gi" }).Spec.Containers {
-		if got := c.Resources.Limits.StorageEphemeral().String(); got != "3Gi" {
-			t.Errorf("%s ephemeral storage limit %s: want 3Gi as configured", c.Name, got)
+}
+
+// A step's container has the sizes of the Config, and the helper keeps small ones of its own whatever a step is given.
+func TestAStepsSizeIsNotGivenToItsHelper(t *testing.T) {
+	sizes := func(c corev1.Container) string {
+		return fmt.Sprintf("%s/%s/%s/%s/%s", c.Resources.Requests.Cpu(), c.Resources.Limits.Cpu(), c.Resources.Requests.Memory(), c.Resources.Limits.Memory(),
+			c.Resources.Limits.StorageEphemeral())
+	}
+	for name, c := range map[string]struct {
+		set  func(*Config)
+		step string
+	}{
+		"the defaults": {func(*Config) {}, "250m/2/2Gi/2Gi/20Gi"},
+		"set values":   {func(c *Config) { c.Memory, c.CPULimit, c.EphemeralStorage = "8Gi", "4", "40Gi" }, "250m/4/8Gi/8Gi/40Gi"},
+	} {
+		pod := podUnderTest(t, c.set)
+		if got := sizes(pod.Spec.Containers[0]); got != c.step {
+			t.Errorf("%s: the step is given %s, want %s", name, got, c.step)
+		}
+		if got := sizes(pod.Spec.Containers[1]); got != "50m/1/128Mi/128Mi/64Mi" {
+			t.Errorf("%s: the helper is given %s", name, got)
 		}
 	}
 }

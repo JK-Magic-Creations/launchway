@@ -388,7 +388,7 @@ func TestTheConfigReadsItsDefaultsAndRefusesAnUnreadableQuantity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.HelperImage != defaultHelper || cfg.CPU != "50m" || cfg.Memory != "64Mi" || cfg.MaxPodAge != 24*time.Hour || cfg.ReapEvery != time.Minute {
+	if cfg.HelperImage != defaultHelper || cfg.CPU != "250m" || cfg.CPULimit != "2" || cfg.Memory != "2Gi" || cfg.MaxPodAge != 24*time.Hour || cfg.ReapEvery != time.Minute {
 		t.Errorf("defaults %+v", cfg)
 	}
 	if cfg.EphemeralStorage != "20Gi" || cfg.MaxArchiveBytes != 10<<30 || cfg.MaxExtractedBytes != 10<<30 || cfg.MaxEntries != 1_000_000 {
