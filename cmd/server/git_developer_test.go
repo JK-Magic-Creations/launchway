@@ -233,11 +233,11 @@ func (d defaultDenied) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.Au
 func TestTheDefaultBranchIsHeldOverSSH(t *testing.T) {
 	w := startSSHWorldWith(t, new(atomic.Bool), defaultDenied{})
 	w.waitRepository()
-	work := filepath.Join(t.TempDir(), "work")
-	if err := os.Mkdir(work, 0o700); err != nil {
+	dir := filepath.Join(t.TempDir(), "work")
+	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s := &sshTour{t: t, w: w, work: work, remote: w.url("acme/payments.git")}
+	s := &sshTour{t: t, w: w, work: dir, remote: w.url("acme/payments.git")}
 	s.must("init")
 	s.must("commit", "--allow-empty", "-m", "first")
 	s.refused("a push to the default branch", []string{s.remote, "HEAD:refs/heads/main"}, "it is the default branch", "open a pull request")

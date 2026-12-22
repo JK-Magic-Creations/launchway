@@ -60,6 +60,7 @@ Before this version only an Owner could push. From it on, the roles **developer*
 2. **Those with the role maintainer** may push the default branch too, and so reach the secrets of the runs of that branch.
 3. **Deploy keys that may write** lose the default branch. They push every other branch. A tool that writes to the default branch needs an Owner to open that branch, or a service account with the role maintainer.
 4. **Refs that a pipeline names for its secrets** (`secret_refs`) are made and moved by maintainers and Owners only. A deploy key or a developer's token that pushes such a ref today is refused.
+5. **Pipelines whose address changed after their credential was named** keep it. From this version on, a new address takes the credential off, and a person names it again.
 
 To see whom and what this touches, run the report of the new version on the server, before the upgrade. It only reads:
 
@@ -67,7 +68,7 @@ To see whom and what this touches, run the report of the new version on the serv
 server branch-rights-report -database-url-file /run/secrets/database-url
 ```
 
-It prints one line for each: `gains-push`, `gains-default-branch`, `loses-default-branch` or `needs-maintainer`, with the ids. Revoke or lower what should not push. For each `needs-maintainer` line, check who pushes that ref, and what is on it now: the secrets go to that.
+It prints one line for each: `gains-push`, `gains-default-branch`, `loses-default-branch`, `needs-maintainer` or `credential-kept-after-move`, with the ids. Revoke or lower what should not push. For each `needs-maintainer` line, check who pushes that ref, and what is on it now: the secrets go to that. For each `credential-kept-after-move` line, look at the address the pipeline reads from: the credential is sent there. If it is not the place you named it for, take the credential off and replace its value.
 
 ## Names of those who left
 

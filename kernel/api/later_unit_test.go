@@ -104,7 +104,7 @@ func TestTheLastLookRunsInAReadOnlyUnitRightBeforeAway(t *testing.T) {
 	for name, fails := range map[string]bool{"it ends well": false, "it fails": true} {
 		t.Run(name, func(t *testing.T) {
 			var steps []string
-			w := laterWorld(t, func(w *world, call *api.PartCall) {
+			w := laterWorld(t, func(_ *world, call *api.PartCall) {
 				first := call.Unit
 				org, actor, request := first.Organization(), first.Actor(), first.Call()
 				var looked *work.Unit

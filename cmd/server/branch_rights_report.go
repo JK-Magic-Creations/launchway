@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
@@ -23,7 +25,8 @@ var errNoBranchRightsFlag = errors.New("usage: server branch-rights-report -data
 
 // branchRightsReport is the host's command that says, before or after the upgrade to the build in which developers push, whom and what it
 // changes: the tokens, service accounts and agents that gain a right, the deploy keys that lose the default branch, and the refs that
-// only maintainers and Owners may then push because they may use the secrets of a pipeline. It only reads, needs no key and no other file, and does not ask whether the schema is
+// only maintainers and Owners may then push because they may use the secrets of a pipeline; and the pipelines that kept a credential when
+// their address changed. It only reads, needs no key and no other file, and does not ask whether the schema is
 // this build's, because it is for the time before the upgrade: every table and column it reads is there in the build before. It prints ids
 // and roles, one line each, and no name a person chose. A line starts with a word that is stable, so that it can be counted.
 func branchRightsReport(ctx context.Context, args []string, out, errOut io.Writer, w wiring) int {
@@ -66,12 +69,12 @@ func reportBranchRights(ctx context.Context, name, file string, out io.Writer, w
 			return fmt.Errorf("list the Organizations: %w", err)
 		}
 		for _, o := range page.Items {
-			found, err := branchRightsOf(ctx, admin.OrgScope(o), clk.Now())
+			found, ferr := branchRightsOf(ctx, admin.OrgScope(o), clk.Now())
 			switch {
-			case errors.Is(err, tenancy.ErrGone), errors.Is(err, tenancy.ErrNotFound): // being deleted
+			case errors.Is(ferr, tenancy.ErrGone), errors.Is(ferr, tenancy.ErrNotFound): // being deleted
 				continue
-			case err != nil:
-				return fmt.Errorf("organization %s: %w", o.ID(), err)
+			case ferr != nil:
+				return fmt.Errorf("organization %s: %w", o.ID(), ferr)
 			}
 			looked, lines = looked+1, lines+len(found)
 			for _, line := range found {
@@ -93,9 +96,9 @@ func branchRightsOf(ctx context.Context, scope tenancy.Scope, now time.Time) (li
 	org := scope.Organization().ID()
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		lines = nil
-		holders, err := access.BranchHolders(ctx, tx, org, now)
-		if err != nil {
-			return err
+		holders, herr := access.BranchHolders(ctx, tx, org, now)
+		if herr != nil {
+			return herr
 		}
 		for _, h := range holders {
 			switch {
@@ -107,9 +110,13 @@ func branchRightsOf(ctx context.Context, scope tenancy.Scope, now time.Time) (li
 				lines = append(lines, fmt.Sprintf("gains-push %s=%s role=%s", h.Kind, h.ID, h.Role))
 			}
 		}
-		open, err := secretRefLines(ctx, tx, org)
-		lines = append(lines, open...)
-		return err
+		open, rerr := secretRefLines(ctx, tx, org)
+		if rerr != nil {
+			return rerr
+		}
+		moved, merr := movedCredentialLines(ctx, tx, scope, now)
+		lines = append(append(lines, open...), moved...)
+		return merr
 	})
 	return lines, err
 }
@@ -125,4 +132,58 @@ func secretRefLines(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]string
 		}
 	}
 	return lines, err
+}
+
+// movedCredentialLines names the pipelines whose address was changed after their credential was named. From this build on such a change takes
+// the credential off; one made before kept it, so it is sent to an address that nobody named it for.
+func movedCredentialLines(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, now time.Time) ([]string, error) {
+	var lines []string
+	found, err := pipelines.CredentialPipelines(ctx, tx, scope.Organization().ID())
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range found {
+		last, lerr := lastPlaceChange(ctx, tx, scope, p, now)
+		if lerr != nil {
+			return nil, lerr
+		}
+		if last == "repository_url" {
+			lines = append(lines, fmt.Sprintf("credential-kept-after-move pipeline=%s", p.ID))
+		}
+	}
+	return lines, nil
+}
+
+// lastPlaceChange is which of the address and the credential of a pipeline the ledger says changed last, or nothing when neither did. It reads
+// back to when the pipeline was made, some months at a time.
+func lastPlaceChange(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p pipelines.CredentialPipeline, now time.Time) (string, error) {
+	const months = 6
+	for until := now.AddDate(0, 0, 1); until.After(p.CreatedAt); until = until.AddDate(0, -months, 0) {
+		q := records.Query{Target: p.ID, From: until.AddDate(0, -months, 0), Until: until, Limit: records.MaxPageSize}
+		for {
+			page, err := records.Read(ctx, tx, scope, q)
+			if err != nil {
+				return "", err
+			}
+			for _, row := range page.Rows {
+				var facts struct {
+					Field string `json:"field"`
+				}
+				if row.Kind != pipelines.KindChanged {
+					continue
+				}
+				if err = json.Unmarshal(row.Facts, &facts); err != nil {
+					return "", err
+				}
+				if facts.Field == "repository_url" || facts.Field == "credential" {
+					return facts.Field, nil
+				}
+			}
+			if page.Next == nil {
+				break
+			}
+			q.After = page.Next
+		}
+	}
+	return "", nil
 }
