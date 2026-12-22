@@ -51,7 +51,7 @@ func startFlightsAt(t *testing.T, clk clock.Clock, settings ...string) flightsWo
 	wire := wiring{
 		clock:      clk,
 		itemsEvery: time.Second, // what the queue lost is handed to its module this often
-		hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
+		hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
 				alice:     {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run"},
 				developer: {"pipelines.read", "pipelines.create", "pipelines.run"},

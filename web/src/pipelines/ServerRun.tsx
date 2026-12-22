@@ -1,15 +1,17 @@
-import { useCallback, useMemo, useState } from "react";
-import { useOrganizationSlug } from "../access/memberSession.ts";
+import { lazy, Suspense, useCallback, useMemo, useState } from "react";
+import { useMemberId, useOrganizationSlug } from "../access/memberSession.ts";
 import { ApiError } from "../api/http.ts";
 import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
+import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { Facts } from "../kit/Facts.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
+import { FocusHere } from "../kit/FocusHere.tsx";
 import { Link, navigate } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Split, Stack } from "../kit/layout.tsx";
@@ -39,6 +41,7 @@ import {
   serverPipeline,
   triesOf,
 } from "./reads.ts";
+import { PastNotes, pastFacts } from "./runPast.tsx";
 import { definitionOf, layersOf } from "./runway.ts";
 import { ServerLog } from "./ServerLog.tsx";
 import { StartFailed } from "./StartFailed.tsx";
@@ -56,6 +59,7 @@ import {
   stepEnded,
   stepWords,
   took,
+  who,
 } from "./words.ts";
 import "./pipelines.css";
 
@@ -94,7 +98,20 @@ function waitingNote(s: FlightStep): string {
   return `Try ${s.attempt}: ${s.not_before === undefined ? "waiting for a Station" : "after a pause"}`;
 }
 
+function canceledNote(s: FlightStep): string {
+  if (s.cause === "station_silent") {
+    return "Canceled; its Station did not say that it stopped";
+  }
+  return s.exit_code === undefined ? "Canceled" : `Canceled, exit code ${s.exit_code}`;
+}
+
 function noteOf(s: FlightStep): string {
+  if (s.taken_from !== undefined) {
+    return `taken over from run ${s.taken_from.number}`;
+  }
+  if (s.stopping === true) {
+    return "Stopping";
+  }
   if (s.status === "skipped") {
     return s.skip_kind === "upstream" ? "Skipped: a step before it did not pass" : "Skipped: its condition was not met";
   }
@@ -102,7 +119,7 @@ function noteOf(s: FlightStep): string {
     return waitingNote(s);
   }
   if (s.status === "canceled") {
-    return s.exit_code === undefined ? "Canceled" : `Canceled, exit code ${s.exit_code}`;
+    return canceledNote(s);
   }
   return [
     s.failure_allowed ? "allowed to fail" : null,
@@ -140,19 +157,22 @@ function FileAtCommit({ file, commit }: { readonly file: PipelineFile; readonly 
 
 function About({
   flight,
+  pipeline,
   steps,
   file,
 }: {
   readonly flight: Flight;
+  readonly pipeline: string;
   readonly steps: number;
   readonly file: PipelineFile | null;
 }) {
+  const me = useMemberId();
   return (
     <Card title="This run" weight="quiet">
       <Facts
         items={[
           { name: "State", value: stateWords(flight) },
-          { name: "Started by", value: <Name>{startedBy(flight).replace("Started by ", "")}</Name> },
+          { name: "Started by", value: <Name>{who(flight.started_by, me)}</Name> },
           {
             name: "Ref",
             value: (
@@ -178,6 +198,7 @@ function About({
           { name: "Made", value: <Time at={flight.created_at} relative={true} /> },
           ...(flight.finished_at === undefined ? [] : [{ name: "Took", value: flightTook(flight) ?? "Not known" }]),
           { name: "Steps", value: String(steps) },
+          ...pastFacts(flight, pipeline, me),
         ]}
       />
       {flight.wait === undefined ? null : (
@@ -185,19 +206,8 @@ function About({
           <Name>{flight.wait}</Name>
         </p>
       )}
-      {flight.cancel_requested ? (
-        <p>
-          A cancel was asked for
-          {flight.cancel_reason === undefined ? (
-            "."
-          ) : (
-            <>
-              : <Name>{flight.cancel_reason}</Name>
-            </>
-          )}
-        </p>
-      ) : null}
-      {flight.cause === undefined ? null : (
+      <PastNotes flight={flight} />
+      {flight.cause === undefined || flight.cause === flight.cancel_cause ? null : (
         <p>
           It ended because:{" "}
           <code>
@@ -329,6 +339,9 @@ type Held = {
   readonly more: boolean;
   /** Whether the caller may start a run of the pipeline, as the pipeline's answer says. */
   readonly mayRun: boolean;
+  /** Who may run may also stop. An archived pipeline starts nothing, so `can.run` says no of it, and its open runs may still be
+   * stopped: the answer has no word of its own for that. */
+  readonly stops: boolean;
   /** Where the pipeline's file is, when its repository is one this server can look up. */
   readonly file: PipelineFile | null;
 };
@@ -357,7 +370,9 @@ function useRun(source: PipelineSource, first: Held) {
     [source, id],
   );
   usePoller(round, !flightEnded(held.flight.status), stepsEvery, setTrouble);
-  return { held, trouble };
+  /** Reads the run and its steps now: after something was done to it. */
+  const refresh = () => void round(new AbortController().signal).catch(setTrouble);
+  return { held, trouble, refresh };
 }
 
 /** The steps as rows of the runway: each on the row after the last step it waits for, with how each stands. */
@@ -400,10 +415,13 @@ function LogCard({
   source,
   flight,
   tries,
+  onFrom,
 }: {
   readonly source: PipelineSource;
   readonly flight: string;
   readonly tries: readonly [FlightStep, ...FlightStep[]];
+  /** Runs the run again from this step, when that can be asked for. */
+  readonly onFrom: ((step: string) => void) | undefined;
 }) {
   const [chosen, setChosen] = useState("");
   const step = tries.find((s) => s.id === chosen) ?? tries[0];
@@ -443,6 +461,15 @@ function LogCard({
         ended={stepEnded(step.status)}
         begun={stepBegun(step.status)}
       />
+      {onFrom === undefined ? null : (
+        <div className="actions">
+          <Button onClick={() => onFrom(step.step)}>
+            <span>
+              Run again from <Name>{step.step}</Name>
+            </span>
+          </Button>
+        </div>
+      )}
     </Card>
   );
 }
@@ -470,11 +497,13 @@ function Body({
   slug,
   pipeline,
   run,
+  onFrom,
 }: {
   readonly source: PipelineSource;
   readonly slug: string;
   readonly pipeline: string;
   readonly run: ReturnType<typeof useRun>;
+  readonly onFrom: ((step: string) => void) | undefined;
 }) {
   const { held, trouble } = run;
   const [chosen, setChosen] = useState<string | null>(null);
@@ -511,11 +540,17 @@ function Body({
       <Split ratio="2:1">
         <Stack>
           {step === undefined ? null : (
-            <LogCard key={step.step} source={source} flight={flight.id} tries={triesOf(held.steps, step)} />
+            <LogCard
+              key={step.step}
+              source={source}
+              flight={flight.id}
+              tries={triesOf(held.steps, step)}
+              onFrom={onFrom}
+            />
           )}
         </Stack>
         <Stack gap="loose">
-          <About flight={flight} steps={latest.length} file={held.file} />
+          <About flight={flight} pipeline={pipeline} steps={latest.length} file={held.file} />
           <Artifacts
             key={String(flightEnded(flight.status))}
             source={source}
@@ -536,11 +571,14 @@ function Again({
   pipeline,
   flight,
   action,
+  plain,
 }: {
   readonly source: PipelineSource;
   readonly pipeline: string;
   readonly flight: Flight;
   readonly action: ReturnType<typeof useAction>;
+  /** Running this run again is offered too, and is the main action. */
+  readonly plain: boolean;
 }) {
   const startRun = useStartRun(source);
   const start = () =>
@@ -549,8 +587,10 @@ function Again({
       navigate(runAddress(pipeline, made.number, made.id));
     });
   return (
-    <Button kind="primary" onClick={start} busy={action.busy}>
-      Start a new run at <Name>{flight.ref}</Name>
+    <Button kind={plain ? "secondary" : "primary"} onClick={start} busy={action.busy}>
+      <span>
+        Start a new run at <Name>{flight.ref}</Name>
+      </span>
     </Button>
   );
 }
@@ -584,6 +624,7 @@ function Loaded({
         steps: steps.items,
         more: steps.more,
         mayRun: pipeline.can?.run === true,
+        stops: pipeline.can?.run === true || pipeline.archived,
         file: fileOf(pipeline),
       };
     },
@@ -629,6 +670,44 @@ function leadOf(flight: Flight): string {
     : `${startedBy(flight)}. It took ${took}.`;
 }
 
+/** What the person asked to do with the run. */
+type Asked = { readonly what: "cancel" } | { readonly what: "repeat"; readonly from: string | null } | null;
+
+// What can be done to a run is loaded when it is asked for.
+const Cancel = lazy(() => import("./RunControls.tsx").then((m) => ({ default: m.CancelDialog })));
+const Repeating = lazy(() => import("./RunControls.tsx").then((m) => ({ default: m.RepeatDialog })));
+
+function Controls({
+  asked,
+  source,
+  pipeline,
+  flight,
+  steps,
+  onClose,
+  onCanceled,
+}: {
+  readonly asked: NonNullable<Asked>;
+  readonly source: PipelineSource;
+  readonly pipeline: string;
+  readonly flight: Flight;
+  readonly steps: readonly FlightStep[];
+  readonly onClose: () => void;
+  readonly onCanceled: () => void;
+}) {
+  return asked.what === "cancel" ? (
+    <Cancel source={source} flight={flight} onDone={onCanceled} onClose={onClose} />
+  ) : (
+    <Repeating
+      source={source}
+      flight={flight}
+      steps={steps}
+      from={asked.from}
+      onClose={onClose}
+      onStarted={(made) => navigate(runAddress(pipeline, made.number, made.id))}
+    />
+  );
+}
+
 /** Followed is a run that was read, followed while it is open: the line under its title and its verdict change as the run does. */
 function Followed({
   source,
@@ -644,14 +723,32 @@ function Followed({
   const run = useRun(source, first);
   const { flight } = run.held;
   const action = useAction();
-  const again = run.held.mayRun && flightEnded(flight.status) && refPattern.test(flight.ref);
+  const ended = flightEnded(flight.status);
+  const again = run.held.mayRun && ended && refPattern.test(flight.ref);
+  // The server repeats a run that ended at a commit it knows, and that its definition wanted.
+  const repeats = run.held.mayRun && ended && flight.commit !== undefined && flight.cause !== "not_triggered";
+  // A Viewer stops nothing; of an archived pipeline the server is left to decide.
+  const cancels = useMayChange() && run.held.stops && !ended && !flight.cancel_requested;
+  const [asked, setAsked] = useState<Asked>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  const actions = (
+    <div className="page-actions">
+      {repeats ? (
+        <Button kind="primary" onClick={() => setAsked({ what: "repeat", from: null })}>
+          Run again…
+        </Button>
+      ) : null}
+      {again ? <Again source={source} pipeline={name} flight={flight} action={action} plain={repeats} /> : null}
+      {cancels ? <Button onClick={() => setAsked({ what: "cancel" })}>Cancel run…</Button> : null}
+    </div>
+  );
   return (
     <Page
       crumbs={crumbsOf(name)}
       here={`Run ${flight.number}`}
       title={`Run ${flight.number}`}
       lead={leadOf(flight)}
-      {...(again ? { actions: <Again source={source} pipeline={name} flight={flight} action={action} /> } : {})}
+      {...(again || repeats || cancels ? { actions } : {})}
     >
       {action.error === null ? null : <StartFailed error={action.error} />}
       {again ? (
@@ -659,7 +756,35 @@ function Followed({
           A new run at <Name>{flight.ref}</Name> takes the newest commit there, which may not be this run's.
         </p>
       ) : null}
-      <Body source={source} slug={slug} pipeline={name} run={run} />
+      {said === null ? null : (
+        <FocusHere>
+          <p role="status">{said}</p>
+        </FocusHere>
+      )}
+      <Body
+        source={source}
+        slug={slug}
+        pipeline={name}
+        run={run}
+        onFrom={repeats ? (from) => setAsked({ what: "repeat", from }) : undefined}
+      />
+      {asked === null ? null : (
+        <Suspense fallback={<Loading what="the run" />}>
+          <Controls
+            asked={asked}
+            source={source}
+            pipeline={name}
+            flight={flight}
+            steps={latestAttempts(run.held.steps)}
+            onClose={() => setAsked(null)}
+            onCanceled={() => {
+              setAsked(null);
+              setSaid("Cancel asked for.");
+              run.refresh();
+            }}
+          />
+        </Suspense>
+      )}
     </Page>
   );
 }

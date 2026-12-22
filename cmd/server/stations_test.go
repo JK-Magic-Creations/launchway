@@ -35,6 +35,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // peopleAndStations is the authenticator of these tests: a Station's signed request is the real identity part's, whatever else is a
@@ -69,6 +70,13 @@ func (s stationsOrRoles) Authorize(ctx context.Context, req api.AuthzRequest) er
 		return s.ids.Authorize(ctx, req)
 	}
 	return s.roles.Authorize(ctx, req)
+}
+
+func (s stationsOrRoles) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
+	if req.Principal.Kind == "station" || req.Principal.Kind == "role" {
+		return s.ids.AuthorizeIn(ctx, u, req)
+	}
+	return s.roles.AuthorizeIn(ctx, u, req)
 }
 
 // stationWorld is two Organizations in a database, and servers of the cell on it that share a fake clock.
@@ -160,7 +168,7 @@ func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntri
 		wire := wiring{
 			clock:      w.clk,
 			itemsEvery: itemsEvery, extraModules: extra,
-			hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
+			hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 				w.mu.Lock()
 				w.ids = append(w.ids, ids)
 				w.mu.Unlock()

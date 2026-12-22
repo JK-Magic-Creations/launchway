@@ -50,7 +50,7 @@ func (f *unitFixture) drop(st uuid.UUID, what stations.Dropped) (n int64) {
 func (f *unitFixture) offered(q *stations.Queue, st uuid.UUID) (n int) {
 	f.t.Helper()
 	f.inOrg(f.acme, func(ctx context.Context, tx tenancy.Tx) error {
-		got, err := q.Claim(ctx, tx, f.acme, st, 10)
+		got, err := q.Claim(ctx, tx, f.acme, stations.Claimer{Station: st}, 10)
 		n = len(got)
 		return err
 	})
@@ -253,5 +253,37 @@ func TestAReadCredentialEndsBeforeALongLease(t *testing.T) {
 	f.renew(st, claim)
 	if _, err = f.verify(f.acme, cred.Text); err != nil {
 		t.Errorf("a Station that renewed again: %v", err)
+	}
+}
+
+// The word that earlier runs of a Station's program are over lets go of what those claimed, and of nothing a later run claimed, however late
+// it arrives; the word of a run that stops lets go of its own too. A claim that names no run is one of an earlier build.
+func TestTheWordOfARunReachesNoLaterRun(t *testing.T) {
+	first, second, third := uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7()), uuid.Must(uuid.NewV7())
+	for name, c := range map[string]struct {
+		by   uuid.UUID
+		what stations.Dropped
+		gone bool
+	}{
+		"a start after it":        {first, stations.Dropped{Start: second}, true},
+		"its own start, late":     {second, stations.Dropped{Start: second}, false},
+		"its own stop":            {second, stations.Dropped{Start: second, IsStartOver: true}, true},
+		"the stop of an earlier":  {third, stations.Dropped{Start: second, IsStartOver: true}, false},
+		"the start of an earlier": {third, stations.Dropped{Start: second}, false},
+		"no run was named":        {uuid.Nil, stations.Dropped{Start: second}, true},
+		"a word without a run":    {third, stations.Dropped{}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newUnitFixture(t)
+			st := f.station(f.acme)
+			item := f.enqueueIn(f.acme, "ping.echo")
+			f.inOrg(f.acme, func(ctx context.Context, tx tenancy.Tx) error {
+				_, err := f.q.Claim(ctx, tx, f.acme, stations.Claimer{Station: st, Start: c.by}, 1)
+				return err
+			})
+			if n := f.drop(st, c.what); (n == 1) != c.gone || (f.state(item).State == "queued") != c.gone {
+				t.Errorf("the word let go of %d items and the item is %s, want it gone: %v", n, f.state(item).State, c.gone)
+			}
+		})
 	}
 }

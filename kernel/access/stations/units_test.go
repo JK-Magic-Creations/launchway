@@ -135,7 +135,7 @@ func (f *unitFixture) claim(scope tenancy.Scope, station uuid.UUID) stations.Cla
 	var got []stations.Claim
 	f.inOrg(scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		got, err = f.q.Claim(ctx, tx, scope, station, 1)
+		got, err = f.q.Claim(ctx, tx, scope, stations.Claimer{Station: station}, 1)
 		return err
 	})
 	if len(got) != 1 {

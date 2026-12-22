@@ -22,7 +22,7 @@ import (
 
 // seen is a request the test server received, with what the verifier needs.
 type seen struct {
-	method, path, rawQuery, auth, proof, body, idem string
+	method, path, rawQuery, auth, proof, body, idem, start string
 }
 
 // fakeServer answers the Station's operations, and records each request it gets.
@@ -42,6 +42,7 @@ func (f *fakeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.requests = append(f.requests, seen{
 		method: r.Method, path: r.URL.EscapedPath(), rawQuery: r.URL.RawQuery, auth: r.Header.Get("Authorization"),
 		proof: r.Header.Get("Station-Key-Proof"), body: string(raw), idem: r.Header.Get("Idempotency-Key"),
+		start: r.Header.Get(client.StartHeader),
 	})
 	f.mu.Unlock()
 	if f.answer != nil {
@@ -274,6 +275,7 @@ func TestTheAnswersOfTheServerAreTypedErrors(t *testing.T) {
 		want   error
 	}{
 		{http.StatusUnauthorized, "unauthenticated", client.ErrRefused},
+		{http.StatusUnauthorized, "clock_skew", client.ErrClock},
 		{http.StatusConflict, "conflict", client.ErrConflict},
 		{http.StatusNotFound, "not_found", client.ErrNotFound},
 		{http.StatusTooManyRequests, "rate_limited", client.ErrRateLimited},
@@ -285,7 +287,7 @@ func TestTheAnswersOfTheServerAreTypedErrors(t *testing.T) {
 		s := newStation(t, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/problem+json")
 			w.WriteHeader(c.status)
-			reply(t, w, `{"title":"t","code":"`+c.code+`"}`)
+			reply(t, w, problem(c.status, c.code))
 		})
 		_, err := s.client.Renew(t.Context(), uuid.New(), 1)
 		if !errors.Is(err, c.want) || client.IsNetwork(err) {
@@ -294,6 +296,98 @@ func TestTheAnswersOfTheServerAreTypedErrors(t *testing.T) {
 		var answer *client.Error
 		if !errors.As(err, &answer) || answer.Status != c.status || answer.Code != c.code {
 			t.Errorf("status %d: the answer is %+v", c.status, answer)
+		}
+	}
+}
+
+// problem is a problem document as the server writes it.
+func problem(status int, code string) string {
+	return fmt.Sprintf(`{"type":"urn:launchway:problem:%s","title":"t","status":%d,"code":%q}`, code, status, code)
+}
+
+// An answer is the server's only when its body is one of the server's problems, under the status it names and, for the statuses that end work,
+// with a code that means it. Whatever else answers stands between the two: the server was not reached, and the call can be made again.
+func TestAnAnswerThatIsNotTheServersIsOneThatDidNotReachIt(t *testing.T) {
+	const page = "<html><body>no server is available to handle this request</body></html>"
+	bodies := map[string]func(status int) string{
+		"no body":                 func(int) string { return "" },
+		"a page":                  func(int) string { return page },
+		"another program's":       func(s int) string { return fmt.Sprintf(`{"error":"nope","status":%d}`, s) },
+		"a code without a type":   func(s int) string { return fmt.Sprintf(`{"code":"conflict","status":%d}`, s) },
+		"a problem of another":    func(s int) string { return fmt.Sprintf(`{"type":"about:blank","status":%d,"code":"conflict"}`, s) },
+		"the status of another":   func(int) string { return problem(http.StatusTeapot, "conflict") },
+		"a code nothing ends for": func(s int) string { return problem(s, "something_new") },
+	}
+	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusConflict} {
+		for name, body := range bodies {
+			s := newStation(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(status)
+				reply(t, w, body(status))
+			})
+			_, rerr := s.client.Renew(t.Context(), uuid.New(), 1)
+			_, ferr := s.client.Finish(t.Context(), uuid.New(), 1, "succeeded", "ok")
+			_, merr := s.client.Module(t.Context(), http.MethodPut, "/flight-work/x/step-result", []byte("{}"))
+			_, cerr := s.client.Claim(t.Context(), 1, 0)
+			for call, err := range map[string]error{"renew": rerr, "finish": ferr, "module": merr, "claim": cerr} {
+				if !client.IsNetwork(err) || !client.MayTryAgain(err) || errors.Is(err, client.ErrRefused) || errors.Is(err, client.ErrConflict) || errors.Is(err, client.ErrNotFound) {
+					t.Errorf("%s answered %d with %s: %v, want a server that was not reached", call, status, name, err)
+				}
+			}
+		}
+	}
+}
+
+// What may be tried again is what another try can change.
+func TestWhatMayBeTriedAgain(t *testing.T) {
+	for err, want := range map[error]bool{
+		&client.Error{Status: 503, Code: "unavailable"}:     true,
+		&client.Error{Status: 429, Code: "rate_limited"}:    true,
+		&client.Error{Status: 401, Code: "clock_skew"}:      true,
+		&client.Unreached{Status: 502}:                      true,
+		errors.New("reset"):                                 true,
+		&client.Error{Status: 401, Code: "unauthenticated"}: false,
+		&client.Error{Status: 404, Code: "not_found"}:       false,
+		&client.Error{Status: 409, Code: "conflict"}:        false,
+		&client.Error{Status: 422, Code: "unprocessable"}:   false,
+	} {
+		if got := client.MayTryAgain(err); got != want {
+			t.Errorf("%v: %v, want %v", err, got, want)
+		}
+	}
+}
+
+// The codes that end work, and the type of a problem, are the server's own.
+func TestTheFinalCodesAreInTheCatalogue(t *testing.T) {
+	for status, codes := range client.FinalCodes() {
+		for _, code := range codes {
+			e := api.NewError(code, "words")
+			if e.Status() != status || e.Type() != "urn:launchway:problem:"+code {
+				t.Errorf("%s is a %d of the type %s, want a %d", code, e.Status(), e.Type(), status)
+			}
+		}
+	}
+}
+
+// A claim names the run of the program, and the word about earlier runs names it too, with whether it is over itself.
+func TestTheRunOfTheProgramIsNamed(t *testing.T) {
+	s := newStation(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			reply(t, w, "event: empty\ndata: {}\n\n")
+			return
+		}
+		reply(t, w, `{"items":0}`)
+	})
+	start := uuid.New()
+	c, err := client.New(client.Config{Server: s.server.URL, Organization: "acme", Clock: s.clk, Key: s.key, OrganizationID: s.org, Station: s.id, KeyVersion: 1, Start: start})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = c.Claim(t.Context(), 1, 0); err != nil || s.handler.last(t).start != start.String() {
+		t.Errorf("the claim names the run %q (%v)", s.handler.last(t).start, err)
+	}
+	for own, want := range map[bool]string{false: `{"is_start_over":false,"start":"` + start.String() + `"}`, true: `{"is_start_over":true,"start":"` + start.String() + `"}`} {
+		if err = c.DropEarlier(t.Context(), own); err != nil || s.handler.last(t).body != want {
+			t.Errorf("the word is %s (%v), want %s", s.handler.last(t).body, err, want)
 		}
 	}
 }

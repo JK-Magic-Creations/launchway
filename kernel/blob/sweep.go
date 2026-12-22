@@ -55,17 +55,11 @@ func (s *Service) sweep(ctx context.Context, scope tenancy.Scope) error {
 	}
 	// One that cannot be ended or removed does not stop the rest: the errors are collected, and the job fails with them at its end.
 	failed := s.endDue(ctx, scope, sessions, tombstones)
+	// Each round runs whatever became of the one before it.
+	collected := s.collect(ctx, scope)
+	more, rounded := s.rounds(ctx, scope)
+	failed = errors.Join(failed, collected, rounded, s.fold(ctx, scope))
 	retried := failed != nil
-	if err = s.collect(ctx, scope); err != nil {
-		return err
-	}
-	more, err := s.rounds(ctx, scope)
-	if err != nil {
-		return err
-	}
-	if err = s.fold(ctx, scope); err != nil {
-		return err
-	}
 	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		if eerr := s.enqueue(ctx, tx, scope, jobReconcile, reconcilePayload{}, dedup("blob.reconcile"), jobRunAt(s.now().Add(s.cfg.ReconcileInterval))); eerr != nil {
 			return eerr
@@ -175,9 +169,6 @@ func (s *Service) recheck(ctx context.Context, scope tenancy.Scope, payload []by
 // a page was full.
 func (s *Service) rounds(ctx context.Context, scope tenancy.Scope) (bool, error) {
 	more, err := s.lifecycleRound(ctx, scope)
-	if err != nil {
-		return false, err
-	}
-	moreGrowing, err := s.growSweep(ctx, scope)
-	return more || moreGrowing, err
+	moreGrowing, gerr := s.growSweep(ctx, scope)
+	return more || moreGrowing, errors.Join(err, gerr)
 }

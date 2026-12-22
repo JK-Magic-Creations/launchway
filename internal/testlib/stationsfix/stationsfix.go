@@ -141,7 +141,7 @@ func (f *Fixture) ReleaseStation(t testing.TB, st Station) int64 {
 func (f *Fixture) NothingQueued(t testing.TB, st Station) {
 	t.Helper()
 	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		got, err := f.Queue.Claim(ctx, tx, f.scope, st.ID, 1)
+		got, err := f.Queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.ID}, 1)
 		if len(got) != 0 {
 			t.Errorf("the Station was given %d items, want none", len(got))
 		}
@@ -154,7 +154,7 @@ func (f *Fixture) NothingQueued(t testing.TB, st Station) {
 func (f *Fixture) Claim2(t testing.TB, st Station) {
 	t.Helper()
 	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.Queue.Claim(ctx, tx, f.scope, st.ID, 1)
+		_, err := f.Queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.ID}, 1)
 		return err
 	}))
 }
@@ -211,7 +211,7 @@ func (f *Fixture) ClaimQueued(t testing.TB, st Station) (uuid.UUID, int64) {
 	var got []stations.Claim
 	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		got, err = f.Queue.Claim(ctx, tx, f.scope, st.ID, 1)
+		got, err = f.Queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.ID}, 1)
 		return err
 	}))
 	if len(got) != 1 {

@@ -401,7 +401,13 @@ func ensureTemplate(ctx context.Context, admin string, sources []data.Source, em
 
 // ensureFilesTemplate is ensureTemplate for migrations already loaded, which may be a part of a build's (DatabaseURLBefore).
 func ensureFilesTemplate(ctx context.Context, admin string, files []data.Migration, empty bool) (string, error) {
-	name, err := templateName(files)
+	return ensureTemplateMade(ctx, admin, "create_database.sql", files, empty)
+}
+
+// ensureTemplateMade is ensureFilesTemplate for a database made by the script named (of internal/testlib/ddl), which says what
+// its collation is.
+func ensureTemplateMade(ctx context.Context, admin, creation string, files []data.Migration, empty bool) (string, error) {
+	name, err := templateName(creation, files)
 	if err != nil {
 		return "", err
 	}
@@ -419,7 +425,7 @@ func ensureFilesTemplate(ctx context.Context, admin string, files []data.Migrati
 		if serr := sweep(ctx, c, name); serr != nil {
 			return serr
 		}
-		return buildTemplate(ctx, c, admin, name, files, empty)
+		return buildTemplate(ctx, c, admin, creation, name, files, empty)
 	})
 	if err != nil {
 		return "", err
@@ -428,11 +434,11 @@ func ensureFilesTemplate(ctx context.Context, admin string, files []data.Migrati
 	return name, nil
 }
 
-// templateName names the template by a hash of everything that goes into it: the logins, the setup script and the
-// migrations, so a change to any of them makes a new template and nothing stale is ever reused.
-func templateName(files []data.Migration) (string, error) {
+// templateName names the template by a hash of everything that goes into it: how the database is made, the logins, the setup
+// script and the migrations, so a change to any of them makes a new template and nothing stale is ever reused.
+func templateName(creation string, files []data.Migration) (string, error) {
 	sum := sha256.New()
-	for _, part := range [][]byte{[]byte(rolesSQL), renderedOrNil(setup.Database), renderedOrNil(setup.Access), renderedOrNil(setup.Grants), renderedOrNil(setup.Ledger), []byte(data.Fingerprint(files))} {
+	for _, part := range [][]byte{[]byte(ddlText(creation)), []byte(rolesSQL), renderedOrNil(setup.Database), renderedOrNil(setup.Access), renderedOrNil(setup.Grants), renderedOrNil(setup.Ledger), []byte(data.Fingerprint(files))} {
 		if _, err := sum.Write(part); err != nil {
 			return "", err
 		}
@@ -473,7 +479,7 @@ func renderBoth() (string, error) {
 // buildTemplate makes the template under a temporary name, so a binary that dies half way leaves nothing another
 // binary mistakes for a finished one, then renames it. The migrations run through the data layer's own runner, as the
 // owner login.
-func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, files []data.Migration, empty bool) error {
+func buildTemplate(ctx context.Context, c *pgx.Conn, admin, creation, name string, files []data.Migration, empty bool) error {
 	building := name + "_building"
 	if _, err := c.Exec(ctx, rolesSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
 		return fmt.Errorf("make the logins: %w", err)
@@ -481,7 +487,7 @@ func buildTemplate(ctx context.Context, c *pgx.Conn, admin, name string, files [
 	if err := runDDL(ctx, c, "drop_database.sql", map[string]string{"Name": quote(building)}); err != nil {
 		return err
 	}
-	if err := runDDL(ctx, c, "create_database.sql", map[string]string{"Name": quote(building), "Template": quote("template0")}); err != nil {
+	if err := runDDL(ctx, c, creation, map[string]string{"Name": quote(building), "Template": quote("template0")}); err != nil {
 		return err
 	}
 	if err := stamp(ctx, c, building); err != nil {

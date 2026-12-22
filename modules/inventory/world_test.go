@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
@@ -68,9 +69,20 @@ func start(t *testing.T) (*module.Set, *module.Started, *projects.Service, *reco
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldOn(t, false)
+}
+
+// newWorldOn is newWorld on a database whose collation is a linguistic one, when asked.
+func newWorldOn(t *testing.T, linguistic bool) *world {
+	t.Helper()
+	database := testlib.DatabaseURL
+	if linguistic {
+		database = testlib.LinguisticDatabaseURL
+	}
 	set, _, svc, rec := start(t)
 	man := inventory.Module{}.Manifest()
-	cell, appURL := wall.NewCellWith(t, wall.Pool{Settings: set, Participants: set.Participants(clock.NewFake(moduletest.Deps().Clock.Now()))}, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
+	source := wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir})
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Database: database(t, source), Settings: set, Participants: set.Participants(clock.NewFake(moduletest.Deps().Clock.Now()))}, source)
 	return &world{
 		r: inventory.New(set.Settings(inventory.Name), svc.Units()), svc: svc, set: set, rec: rec, appURL: appURL, settings: cell,
 		a: wall.NewOrganization(t, cell, "inventory-a"), b: wall.NewOrganization(t, cell, "inventory-b"),

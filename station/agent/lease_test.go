@@ -360,7 +360,7 @@ func TestAStationThatEndedWorkByItselfTellsTheServer(t *testing.T) {
 	until(t, "the word that got through", func() bool { return len(r.srv.dropped()) == 4 })
 	r.end()
 	got := r.srv.dropped()
-	if got[0] != (dropCall{}) || got[1].item == uuid.Nil || got[1].fence == 0 || got[3] != got[1] {
+	if got[0] != (dropCall{earlier: true}) || got[1].item == uuid.Nil || got[1].fence == 0 || got[3] != got[1] {
 		t.Errorf("the Station said %+v, want that it started, and three times that it ended the item", got)
 	}
 }
@@ -412,7 +412,7 @@ func TestAStationSaysThatItStartedBeforeItClaims(t *testing.T) {
 			if err := <-done; !errors.Is(err, c.ends) {
 				t.Fatalf("the agent ended with %v, want %v", err, c.ends)
 			}
-			if got := srv.dropped(); len(got) != c.words || slices.ContainsFunc(got, func(d dropCall) bool { return d != dropCall{} }) || early != 0 {
+			if got := srv.dropped(); len(got) != c.words || slices.ContainsFunc(got, func(d dropCall) bool { return d != dropCall{earlier: true} }) || early != 0 {
 				t.Errorf("the Station said %+v, and claimed %d times before that", got, early)
 			}
 		})
@@ -441,7 +441,7 @@ func TestAStationThatStopsSaysWhatItLeftBehind(t *testing.T) {
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
-			if got := srv.dropped(); len(got) != c.words || got[len(got)-1] != (dropCall{}) {
+			if got := srv.dropped(); len(got) != c.words || got[len(got)-1] != (dropCall{earlier: true, own: c.words > 1}) {
 				t.Errorf("the Station said %+v, want %d times that nothing runs", got, c.words)
 			}
 		})
@@ -481,5 +481,86 @@ func TestTheLeaseIsRenewedAtOnceWhenTheWorkBegins(t *testing.T) {
 	}
 	if n, _, _ := srv.counts(); n != 1 || before != 90*time.Second || after != 30*time.Minute {
 		t.Errorf("%d renewals, and a lease of %s before and %s after", n, before, after)
+	}
+}
+
+// A proxy that answers for a server that is away, with whatever status, has said nothing of an item: the work goes on, and the report is made
+// until the server has it.
+func TestAnAnswerThatIsNotTheServersEndsNoWork(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusNotFound, http.StatusConflict, http.StatusBadGateway} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			h := newOutside()
+			r := newLeaseRig(t, h, nil)
+			r.beat()
+			r.setErr(&client.Unreached{Status: status})
+			r.srv.mu.Lock()
+			r.srv.finishErr = []error{&client.Unreached{Status: status}, &client.Unreached{Status: status}}
+			r.srv.mu.Unlock()
+			for range 3 {
+				r.beat()
+			}
+			if got := h.noted(); !slices.Equal(got, []string{"recovered"}) {
+				t.Fatalf("what happened: %v, want work that runs on", got)
+			}
+			h.kill() // the work ends
+			until(t, "the third report", func() bool { _, n, _ := r.srv.counts(); return n == 3 })
+			r.stop()
+			if err := <-r.done; err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// A machine whose clock is wrong has not lost its identity: the program goes on, and says what to set.
+func TestAWrongClockDoesNotEndTheStation(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	skew := &client.Error{Status: http.StatusUnauthorized, Code: "clock_skew"}
+	srv := &fakeServer{dropErr: []error{skew}, claimErr: []error{skew, skew}}
+	a := newAgent(t, srv, clk, Config{Wait: func(ctx context.Context, _ string, _ time.Duration) error { return ctx.Err() }})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "a third claim", func() bool { srv.mu.Lock(); defer srv.mu.Unlock(); return srv.claims >= 3 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// givesBack is work whose first request may have arrived without its answer: it hands the item back.
+type givesBack struct{}
+
+func (givesBack) Handle(context.Context, Work) (Result, error) { return Result{Release: true}, nil }
+
+// An item that cannot be handed back because the request whose answer was lost had begun it is given up at once, by its fence: nobody waits
+// for the end of a long lease for work that never ran.
+func TestAnItemThatWasBegunWithoutAnAnswerIsGivenUpAtOnce(t *testing.T) {
+	for name, c := range map[string]struct {
+		releaseErr error
+		drops      int
+	}{
+		"begun":     {&client.Error{Status: http.StatusConflict, Code: "conflict"}, 2},
+		"not begun": {nil, 1},
+		"not there": {&client.Error{Status: http.StatusNotFound, Code: "not_found"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+			it := item(clk, "test.step")
+			srv := &fakeServer{script: [][]client.Item{{it}}, releaseErr: c.releaseErr}
+			a := newAgent(t, srv, clk, Config{})
+			a.Register("test.step", givesBack{})
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			done := runAgent(ctx, a)
+			until(t, "the hand-back and the word", func() bool { _, _, n := srv.counts(); return n == 1 && len(srv.dropped()) == c.drops })
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if got := srv.dropped(); c.drops == 2 && got[1] != (dropCall{item: it.Item, fence: it.Fence}) {
+				t.Errorf("the Station said %+v, want the item and its fence", got)
+			}
+		})
 	}
 }

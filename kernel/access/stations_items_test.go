@@ -42,7 +42,7 @@ func TestALostItemIsHandedToItsJobOnceAndAnotherKindIsNot(t *testing.T) {
 	item := f.enqueue(f.pool.ID, "linux")
 	for range 3 {
 		write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
-			got, err := f.s.queue.Claim(ctx, tx, f.scope, st.joined.Station, 1)
+			got, err := f.s.queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.joined.Station}, 1)
 			if err == nil && (len(got) != 1 || got[0].Item != item) {
 				t.Fatalf("claimed %v, want the item", got)
 			}
@@ -51,7 +51,7 @@ func TestALostItemIsHandedToItsJobOnceAndAnotherKindIsNot(t *testing.T) {
 		f.w.clk.Advance(stations.Defaults().Lease + time.Second)
 	}
 	write(t, f.scope, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.s.queue.Claim(ctx, tx, f.scope, st.joined.Station, 1) // the fourth claim fails the item as lost
+		_, err := f.s.queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.joined.Station}, 1) // the fourth claim fails the item as lost
 		return err
 	})
 	lostState, err := getState(t, f, item)

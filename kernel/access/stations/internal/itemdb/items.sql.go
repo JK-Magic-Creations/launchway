@@ -75,12 +75,12 @@ const claimItems = `-- name: ClaimItems :many
 WITH c AS MATERIALIZED (
     SELECT q.org_id, q.id, (q.attempts >= q.max_attempts OR q.begun_at IS NOT NULL) AS lost
     FROM kernel.station_items q
-    WHERE q.org_id = $4
-        AND q.pool_id = (SELECT s.pool_id FROM kernel.stations s WHERE s.org_id = $4 AND s.id = $1 AND s.revoked_at IS NULL)
-        AND q.state IN ('queued', 'leased') AND q.due_at <= $3 AND (q.state = 'queued' OR $5::boolean)
-        AND q.labels <@ (SELECT s.labels FROM kernel.stations s WHERE s.org_id = $4 AND s.id = $1)
+    WHERE q.org_id = $5
+        AND q.pool_id = (SELECT s.pool_id FROM kernel.stations s WHERE s.org_id = $5 AND s.id = $1 AND s.revoked_at IS NULL)
+        AND q.state IN ('queued', 'leased') AND q.due_at <= $3 AND (q.state = 'queued' OR $6::boolean)
+        AND q.labels <@ (SELECT s.labels FROM kernel.stations s WHERE s.org_id = $5 AND s.id = $1)
     ORDER BY q.due_at
-    LIMIT $6
+    LIMIT $7
     FOR UPDATE SKIP LOCKED
 )
 UPDATE kernel.station_items i SET
@@ -91,6 +91,7 @@ UPDATE kernel.station_items i SET
     due_at = CASE WHEN c.lost THEN i.due_at ELSE $2::timestamptz END,
     attempts = CASE WHEN c.lost THEN i.attempts ELSE i.attempts + 1 END,
     renewed_at = CASE WHEN c.lost THEN i.renewed_at ELSE $3::timestamptz END,
+    claimed_start = CASE WHEN c.lost THEN i.claimed_start ELSE $4::uuid END,
     outcome = CASE WHEN c.lost THEN 'lost' END,
     finished_at = CASE WHEN c.lost THEN $3::timestamptz END
 FROM c
@@ -102,6 +103,7 @@ type ClaimItemsParams struct {
 	StationID  uuid.UUID
 	LeaseUntil time.Time
 	Now        time.Time
+	Start      *uuid.UUID
 	OrgID      uuid.UUID
 	Expire     bool
 	Want       int32
@@ -132,6 +134,7 @@ func (q *Queries) ClaimItems(ctx context.Context, arg ClaimItemsParams) ([]Claim
 		arg.StationID,
 		arg.LeaseUntil,
 		arg.Now,
+		arg.Start,
 		arg.OrgID,
 		arg.Expire,
 		arg.Want,
@@ -465,17 +468,21 @@ UPDATE kernel.station_items SET
     due_at = CASE WHEN begun_at IS NOT NULL AND NOT $3::boolean THEN due_at ELSE $2::timestamptz END
 WHERE org_id = $4 AND state = 'leased' AND station_id = $5 AND (begun_at IS NOT NULL OR due_at > $2::timestamptz)
     AND ($6::uuid IS NULL OR id = $6::uuid AND fence = $7)
+    AND ($8::uuid IS NULL OR claimed_start IS NULL OR claimed_start < $8::uuid
+        OR ($9::boolean AND claimed_start = $8::uuid))
 RETURNING state
 `
 
 type ReleaseStationItemsParams struct {
-	ResultCode *string
-	Now        time.Time
-	IsOver     bool
-	OrgID      uuid.UUID
-	StationID  *uuid.UUID
-	Item       *uuid.UUID
-	Fence      int64
+	ResultCode  *string
+	Now         time.Time
+	IsOver      bool
+	OrgID       uuid.UUID
+	StationID   *uuid.UUID
+	Item        *uuid.UUID
+	Fence       int64
+	Start       *uuid.UUID
+	IsStartOver bool
 }
 
 // What a Station's revocation does to the items it holds, and what its own word does that it no longer works on them (all of them, or the one
@@ -494,6 +501,8 @@ func (q *Queries) ReleaseStationItems(ctx context.Context, arg ReleaseStationIte
 		arg.StationID,
 		arg.Item,
 		arg.Fence,
+		arg.Start,
+		arg.IsStartOver,
 	)
 	if err != nil {
 		return nil, err

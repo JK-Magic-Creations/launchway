@@ -29,6 +29,7 @@ const (
 	KindObjectRestored     entry.Kind = "blob.object.restored"
 	KindObjectVerified     entry.Kind = "blob.object.verified"
 	KindObjectQuarantined  entry.Kind = "blob.object.quarantined"
+	KindObjectReleased     entry.Kind = "blob.object.released"
 	KindHoldPlaced         entry.Kind = "blob.hold.placed"
 	KindHoldReleased       entry.Kind = "blob.hold.released"
 	KindSuspended          entry.Kind = "blob.platform_hold.placed"
@@ -89,6 +90,7 @@ func Kinds() []entry.Spec {
 		KindObjectRestored:     "A deleted object was taken back within its undo window.",
 		KindObjectVerified:     "The content of an object was read and found to be what its uploader declared.",
 		KindObjectQuarantined:  "An object was set apart: its content was not what its uploader declared, or it could not be made from the parts it was written in.",
+		KindObjectReleased:     "An object that had been set apart was read again, found to be sound and put back.",
 		KindHoldPlaced:         "A hold was placed on an object: it cannot be deleted while the hold is on.",
 		KindHoldReleased:       "A hold on an object was released.",
 		KindSuspended:          "The platform placed a hold on the Organization: its storage can be read and not written.",
@@ -106,7 +108,7 @@ func Kinds() []entry.Spec {
 	out := make([]entry.Spec, 0, len(explain))
 	for _, k := range []entry.Kind{KindSessionCreated, KindUploadStarted, KindPartRecorded, KindObjectCommitted, KindSessionClosing, KindSessionClosed,
 		KindSessionPurged, KindQuotaCreated, KindObjectLinked, KindObjectUnlinked, KindObjectTombstoned, KindObjectRemoved, KindObjectExpired,
-		KindObjectRestored, KindObjectVerified, KindObjectQuarantined, KindHoldPlaced, KindHoldReleased, KindSuspended, KindSuspensionReleased,
+		KindObjectRestored, KindObjectVerified, KindObjectQuarantined, KindObjectReleased, KindHoldPlaced, KindHoldReleased, KindSuspended, KindSuspensionReleased,
 		KindPlacementSet, KindURLIssued, KindOrphanRemoved, KindGrowingStarted, KindGrowingLeaseTaken, KindGrowingCommitted, KindGrowingComposed,
 		KindGrowingAbandoned, KindGrowingRemoved} {
 		out = append(out, entry.Spec{Kind: k, Explain: explain[k], Fields: factFields()})

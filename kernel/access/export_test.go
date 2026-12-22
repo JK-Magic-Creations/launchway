@@ -367,7 +367,7 @@ func (s *Service) PurgeClaimsForTest(ctx context.Context, org uuid.UUID, now tim
 // ClaimInForTest, RenewInForTest and HoldStationForTest run what the operations of a Station do in a transaction the test holds
 // open, for the tests of how a revocation and those operations serialize.
 func (s *Service) ClaimInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, want int) ([]stations.Claim, error) {
-	return s.claimIn(ctx, tx, scope, p, want)
+	return s.claimIn(ctx, tx, scope, p, uuid.Nil, want)
 }
 
 func (s *Service) RenewInForTest(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, p api.Principal, item uuid.UUID, fence int64) (stations.Renewal, error) {

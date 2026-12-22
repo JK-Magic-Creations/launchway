@@ -119,6 +119,9 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	if kind == pipelines.JobReplace {
 		list = &r.replaces
 	}
+	if kind == pipelines.JobStartWaiting {
+		list = &r.starts
+	}
 	if kind == pipelines.JobRetry {
 		list = &r.retries
 	}

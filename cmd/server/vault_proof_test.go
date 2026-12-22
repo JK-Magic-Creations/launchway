@@ -122,7 +122,7 @@ func startVaultProof(t *testing.T) flightsWorld {
 	wire := wiring{
 		clock:     w.clk,
 		gitRunner: versionRunner{},
-		hooksOf: func(ids *access.Service) (api.Authenticator, api.Authorizer) {
+		hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
 			roles := holds{asked: asked, byCaller: map[string][]string{
 				alice: {"stations.manage", "stations.read", "pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.purge", "pipelines.run",
 					"secrets.grant", "git.read", "git.create", "vault.read", "vault.admin"},

@@ -3425,12 +3425,16 @@ export interface Schemas {
     readonly ceremony: string;
     readonly options: Schemas["RequestOptions"];
   };
-  /** What a Station no longer works on: the item and the fence of its claim, or neither for everything it held. */
+  /** What a Station no longer works on: the item and the fence of its claim, or what earlier runs of its program claimed, or, with nothing named, everything it held. */
   readonly StationDrop: {
     /** The fence the claim of the item gave. */
     readonly fence?: number;
+    /** Whether that run itself has ended all it claimed, as a program says when it stops. */
+    readonly is_start_over?: boolean;
     /** The item. Its fence goes with it. */
     readonly item?: string;
+    /** The run of the program that says it, as in Station-Start: what earlier runs claimed is over, and what a later run claimed is left as it is, however late this arrives. */
+    readonly start?: string;
   };
   /** What changed. */
   readonly StationDropped: {
@@ -8552,7 +8556,10 @@ export interface Operations {
       /** The most seconds to wait when there is nothing to claim, none to thirty. The default is twenty. */
       readonly wait?: number;
     };
-    readonly headers: Record<string, never>;
+    readonly headers: {
+      /** The run of the Station's program that claims: a UUID of version 7 that the program makes when it starts. What this run claims is left alone by a later word of an earlier run that it is over (station-losses). */
+      readonly "Station-Start"?: string;
+    };
     readonly body: undefined;
     readonly result: string;
   };
@@ -11890,6 +11897,7 @@ export const operations = {
 /** The stable codes of the problems the server answers: the contract's catalog, x-launchway-errors. */
 export type ErrorCode =
   | "already_exists"
+  | "clock_skew"
   | "conflict"
   | "default_project"
   | "deletion_refused"

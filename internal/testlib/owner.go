@@ -10,7 +10,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 )
 
-// The changes of the kernel's triggers a test makes, as the owner login, to see what the start-up check refuses: each is a script
+// The changes of the kernel's triggers and columns a test makes, as the owner login: each is a script
 // of ddl/ run on the database of an address of DatabaseURL.
 const (
 	// DropSettingsTrigger drops the trigger of the module settings (kernel.module_settings_recorded).
@@ -22,9 +22,12 @@ const (
 	SettingsTriggerOnInsert      = "trigger_settings_fewer_events"
 	SettingsTriggerOff           = "trigger_settings_off"
 	SettingsTriggerOtherFunction = "trigger_settings_other_function"
+	// SweepNamesLinguistic gives the names of the records of a look a collation that ignores punctuation at first, as en_US.UTF-8
+	// does with some C libraries: no statement may take a range of names to be a prefix of them.
+	SweepNamesLinguistic = "sweep_names_linguistic"
 )
 
-// ChangeTriggers runs one of the changes of triggers as the owner login on the database of appURL, as an administrator's change by
+// ChangeTriggers runs one of these changes as the owner login on the database of appURL, as an administrator's change by
 // hand would be.
 func ChangeTriggers(t testing.TB, appURL, change string) {
 	t.Helper()
@@ -78,6 +81,22 @@ func DatabaseURLBeforeNamed(t testing.TB, source, name string, sources ...data.S
 	}
 	t.Fatalf("%s has no migration %s", source, name)
 	return ""
+}
+
+// LinguisticDatabaseURL is DatabaseURL for a database whose collation orders text by language and passes punctuation by, as a
+// server's own locale may: what the database orders is then not in the order of the bytes.
+func LinguisticDatabaseURL(t testing.TB, sources ...data.Source) string {
+	t.Helper()
+	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
+	if err != nil {
+		t.Fatalf("load the migrations: %v", err)
+	}
+	admin := NeedPostgres(t)
+	tmpl, err := ensureTemplateMade(t.Context(), admin, "create_database_linguistic.sql", files, false)
+	if err != nil {
+		t.Fatalf("template database: %v", err)
+	}
+	return cloneTemplate(t, admin, tmpl, AppLogin)
 }
 
 // DatabaseURLBetweenBuilds is a database as the run before a rollout leaves it, for every source at once: it lacks the removing migrations at

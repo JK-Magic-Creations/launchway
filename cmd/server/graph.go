@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
@@ -30,7 +29,7 @@ func graphPart(trail context.Context, set *module.Set, log *slog.Logger, record 
 
 // registerParts builds the two parts that keep what the modules declare of what they own: the Projects part, with the kinds of
 // resource, and the software graph, with the kinds of node and edge.
-func registerParts(base context.Context, a serveArgs, log *slog.Logger, rec *records.Recorder, record graph.RecordFunc, clk clock.Clock, set *module.Set, reg *operate.Registry, cell *admin.Cell, every time.Duration) (*projects.Service, *graph.Graph, error) {
+func registerParts(base context.Context, a serveArgs, log *slog.Logger, rec *records.Recorder, record graph.RecordFunc, clk clock.Clock, set *module.Set, reg *operate.Registry, cell *admin.Cell) (*projects.Service, *graph.Graph, error) {
 	softwareGraph, err := graphPart(base, set, log, record)
 	if err != nil {
 		return nil, nil, err
@@ -42,7 +41,11 @@ func registerParts(base context.Context, a serveArgs, log *slog.Logger, rec *rec
 	if err = places.RegisterJobs(jobs.RegistryOf(reg), 0); err != nil {
 		return nil, nil, err
 	}
-	if err = reg.Every(resweepName, every, newResweeper(cell, places, clk, places.Limits().SettleDelay).run); err != nil {
+	build, err := buildOfThisProgram()
+	if err != nil {
+		return nil, nil, fmt.Errorf("the build of this server: %w", err)
+	}
+	if err = reg.Singleton(resweepName, newResweeper(cell, places, clk, places.Limits().SettleDelay, build).run); err != nil {
 		return nil, nil, fmt.Errorf("the look at every Organization's graph: %w", err)
 	}
 	return places, softwareGraph, nil

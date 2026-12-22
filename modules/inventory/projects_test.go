@@ -295,3 +295,18 @@ func TestOnlyAPersonStarsAndTheNumberOfStarsIsLimited(t *testing.T) {
 		t.Errorf("a star that is there already at the limit: %v", err)
 	}
 }
+
+// The same tags given again are no change, whatever order the database's collation gives them.
+func TestTheSameTagsAreNoChangeWhateverCollationTheDatabaseHas(t *testing.T) {
+	w := newWorldOn(t, true)
+	p := w.project(t, w.a, uuid.Nil, "checkout")
+	tags := []string{"a-c", "ab"} // in the order of their bytes; a collation that passes punctuation by has them the other way
+	got, err := w.updateProject(t, w.a, p.ID, 0, inventory.FactsChange{Tags: &tags})
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := w.updateProject(t, w.a, p.ID, got.Facts.Version, inventory.FactsChange{Tags: &tags})
+	if err != nil || again.Facts.Version != got.Facts.Version || !slices.Equal(again.Facts.Tags, tags) {
+		t.Errorf("the same tags again: version %d, then %+v %v", got.Facts.Version, again.Facts, err)
+	}
+}

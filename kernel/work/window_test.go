@@ -80,3 +80,16 @@ func TestTheCheckerRefusesWhatIsNotTheKernelsInEveryState(t *testing.T) {
 		}
 	}
 }
+
+// The start-up check compares lists that the database orders by its own collation with the kernel's: a database that does not
+// order text as bytes is accepted all the same, and a change in it is still seen.
+func TestTheCheckerStartsWhateverCollationTheDatabaseHas(t *testing.T) {
+	url := testlib.LinguisticDatabaseURL(t)
+	if err := checkerOn(t, url); err != nil {
+		t.Fatalf("a database with a linguistic collation: %v", err)
+	}
+	testlib.ChangeTriggers(t, url, testlib.DropSettingsTrigger)
+	if got := refusedFor(checkerOn(t, url)); !slices.Equal(got, []string{"the triggers outside the wall"}) {
+		t.Errorf("a trigger dropped from it: %v", got)
+	}
+}

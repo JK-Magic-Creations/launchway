@@ -419,6 +419,86 @@ func (q *Queries) FinishStepAttempt(ctx context.Context, arg FinishStepAttemptPa
 	return i, err
 }
 
+const flightsWaitingForOlder = `-- name: FlightsWaitingForOlder :many
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures FROM pipelines.flights
+WHERE org_id = $1 AND pipeline_id = $2 AND status = 'queued' AND wait_reason = $3::text AND NOT is_cancel_requested
+ORDER BY number
+LIMIT $4::int
+`
+
+type FlightsWaitingForOlderParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	WaitReason string
+	Most       int32
+}
+
+// The queued Flights of a pipeline that were planned to wait for older ones and that nobody canceled, at most most of them.
+func (q *Queries) FlightsWaitingForOlder(ctx context.Context, arg FlightsWaitingForOlderParams) ([]PipelinesFlight, error) {
+	rows, err := q.db.Query(ctx, flightsWaitingForOlder,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.WaitReason,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesFlight{}
+	for rows.Next() {
+		var i PipelinesFlight
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.PipelineID,
+			&i.Number,
+			&i.Status,
+			&i.WaitReason,
+			&i.Ref,
+			&i.Revision,
+			&i.DefinitionID,
+			&i.StartedByKind,
+			&i.StartedBy,
+			&i.IsCancelRequested,
+			&i.CancelReason,
+			&i.DeadlineAt,
+			&i.Version,
+			&i.CreatedAt,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.RefKind,
+			&i.Cause,
+			&i.Problems,
+			&i.TriggerEvent,
+			&i.TriggerCommit,
+			&i.TriggerRefKind,
+			&i.TriggerChanged,
+			&i.TriggerPush,
+			&i.TriggerPushOrder,
+			&i.PlanItemID,
+			&i.CancelRequestedAt,
+			&i.CancelRequestedByKind,
+			&i.CancelRequestedBy,
+			&i.CancelCause,
+			&i.Event,
+			&i.RerunOf,
+			&i.RerunOfNumber,
+			&i.SecretsWithheld,
+			&i.ReplacedBy,
+			&i.ReplacedByNumber,
+			&i.AllowedFailures,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getDefinition = `-- name: GetDefinition :one
 SELECT org_id, id, sha256, body, schema_version, created_at FROM pipelines.definitions WHERE org_id = $1 AND id = $2
 `
@@ -645,11 +725,15 @@ func (q *Queries) GetStepAttempt(ctx context.Context, arg GetStepAttemptParams) 
 }
 
 const hasOpenOlderPush = `-- name: HasOpenOlderPush :one
-SELECT EXISTS (
-    SELECT 1 FROM pipelines.flights
-    WHERE org_id = $1 AND pipeline_id = $2 AND ref = $3 AND trigger_ref_kind = 'branch' AND trigger_push_order < $4::bigint
-        AND status IN ('queued', 'running')
-)::boolean AS open
+SELECT (EXISTS (
+    SELECT 1 FROM pipelines.flights f
+    WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.ref = $3 AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < $4::bigint
+        AND f.status IN ('queued', 'running')
+) OR EXISTS (
+    SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
+    WHERE a.org_id = $1 AND a.may_run_until > $5::timestamptz
+        AND f.pipeline_id = $2 AND f.ref = $3 AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < $4::bigint
+))::boolean AS open
 `
 
 type HasOpenOlderPushParams struct {
@@ -657,15 +741,18 @@ type HasOpenOlderPushParams struct {
 	PipelineID uuid.UUID
 	Ref        string
 	PushOrder  int64
+	Now        time.Time
 }
 
-// Whether a Flight of a push to a branch before the push of the number order has not ended, one that is stopping included.
+// Whether a step of a Flight of a push to a branch before the push of the number order may still run: the Flight has not ended, one that is
+// stopping included, or it ended without the word of a Station that may run a step of it for a while yet.
 func (q *Queries) HasOpenOlderPush(ctx context.Context, arg HasOpenOlderPushParams) (bool, error) {
 	row := q.db.QueryRow(ctx, hasOpenOlderPush,
 		arg.OrgID,
 		arg.PipelineID,
 		arg.Ref,
 		arg.PushOrder,
+		arg.Now,
 	)
 	var open bool
 	err := row.Scan(&open)
@@ -2291,26 +2378,35 @@ func (q *Queries) StartStepAttempt(ctx context.Context, arg StartStepAttemptPara
 }
 
 const stepMayRunUntil = `-- name: StepMayRunUntil :one
-SELECT a.may_run_until FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
-WHERE a.org_id = $1 AND (f.id = $2 OR f.rerun_of = $2) AND a.step = $3 AND a.may_run_until > $4::timestamptz
+WITH RECURSIVE up AS (
+    SELECT f.id, f.rerun_of FROM pipelines.flights f WHERE f.org_id = $1 AND f.id = $4
+    UNION
+    SELECT p.id, p.rerun_of FROM up JOIN pipelines.flights p ON p.org_id = $1 AND p.id = up.rerun_of
+), family AS (
+    SELECT up.id FROM up
+    UNION
+    SELECT c.id FROM family JOIN pipelines.flights c ON c.org_id = $1 AND c.rerun_of = family.id
+)
+SELECT a.may_run_until FROM family JOIN pipelines.step_attempts a ON a.org_id = $1 AND a.flight_id = family.id
+WHERE a.step = $2 AND a.may_run_until > $3::timestamptz
 ORDER BY a.may_run_until DESC LIMIT 1
 `
 
 type StepMayRunUntilParams struct {
-	OrgID   uuid.UUID
-	FirstID uuid.UUID
-	Step    string
-	Now     time.Time
+	OrgID    uuid.UUID
+	Step     string
+	Now      time.Time
+	FlightID uuid.UUID
 }
 
-// Until when a Station that could not be asked may still run the step in a Flight or in one of its repeats: the latest such time after now, no
-// row when there is none.
+// Until when a Station that could not be asked may still run the step in any Flight of the family of the one given: the first, which repeats
+// none, its repeats and theirs. The latest such time after now, no row when there is none.
 func (q *Queries) StepMayRunUntil(ctx context.Context, arg StepMayRunUntilParams) (*time.Time, error) {
 	row := q.db.QueryRow(ctx, stepMayRunUntil,
 		arg.OrgID,
-		arg.FirstID,
 		arg.Step,
 		arg.Now,
+		arg.FlightID,
 	)
 	var may_run_until *time.Time
 	err := row.Scan(&may_run_until)

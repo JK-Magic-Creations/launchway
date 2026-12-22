@@ -49,13 +49,30 @@ function passed(flight: Flight, steps: readonly FlightStep[]): Said {
   return { says: "This run passed", next: [rest, failures, time].filter((w) => w !== "").join(" ") };
 }
 
+function canceled(flight: Flight): Said {
+  return {
+    says: "This run was canceled",
+    next:
+      flight.replaced_by === undefined
+        ? flight.cancel_cause === "deadline"
+          ? "It had not ended at its deadline."
+          : "Start a new run when you are ready."
+        : `A newer push to the branch replaced it: see run ${flight.replaced_by.number}.`,
+  };
+}
+
 /** verdictOf says how a run stands and what comes next, from what the server answered and nothing else. */
 export function verdictOf(flight: Flight, steps: readonly FlightStep[]): Said {
   switch (flight.status) {
     case "failed":
       return failed(steps.find((s) => s.status === "failed" && !s.failure_allowed));
     case "running":
-      return running(steps);
+      return flight.stopping === true
+        ? {
+            says: "This run is being stopped",
+            next: "It was canceled. It ends when the Stations have stopped its steps.",
+          }
+        : running(steps);
     case "succeeded":
       return passed(flight, steps);
     case "queued":
@@ -67,6 +84,6 @@ export function verdictOf(flight: Flight, steps: readonly FlightStep[]): Said {
             : "It starts when a Station is free. This page follows it by itself.",
       };
     default:
-      return { says: "This run was canceled", next: "Start a new run when you are ready." };
+      return canceled(flight);
   }
 }

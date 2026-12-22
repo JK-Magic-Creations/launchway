@@ -14374,6 +14374,7 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - forbidden
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.create
       x-launchway-records:
@@ -17171,6 +17172,13 @@ paths:
             type: integer
             maximum: 30
             minimum: 0
+        - description: 'The run of the Station''s program that claims: a UUID of version 7 that the program makes when it starts. What this run claims is left alone by a later word of an earlier run that it is over (station-losses).'
+          name: Station-Start
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: The stream is open. Events are claimed with the items, or empty.
@@ -17910,7 +17918,7 @@ paths:
         - access
       operationId: dropStationItems
       summary: Say as a Station that it no longer works on what it held
-      description: 'A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or neither for everything it held, which is what it says when it starts again and when it stops. Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed.'
+      description: 'A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or the run of its program, which is what it says when it starts again (what earlier runs claimed is over) and when it stops (what this run claimed is over too). Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed.'
       parameters:
         - $ref: '#/components/parameters/Organization'
       requestBody:
@@ -28822,7 +28830,7 @@ components:
         options:
           $ref: '#/components/schemas/RequestOptions'
     StationDrop:
-      description: 'What a Station no longer works on: the item and the fence of its claim, or neither for everything it held.'
+      description: 'What a Station no longer works on: the item and the fence of its claim, or what earlier runs of its program claimed, or, with nothing named, everything it held.'
       type: object
       additionalProperties: false
       properties:
@@ -28832,8 +28840,15 @@ components:
           format: int64
           maximum: 9.007199254740991e+15
           minimum: 1
+        is_start_over:
+          description: Whether that run itself has ended all it claimed, as a program says when it stops.
+          type: boolean
         item:
           description: The item. Its fence goes with it.
+          type: string
+          format: uuid
+        start:
+          description: 'The run of the program that says it, as in Station-Start: what earlier runs claimed is over, and what a later run claimed is left as it is, however late this arrives.'
           type: string
           format: uuid
     StationDropped:
@@ -30434,6 +30449,11 @@ x-launchway-errors:
     description: An object with the same unique name already exists.
     title: It already exists
     status: 409
+  clock_skew:
+    description: The credential is good and was signed at a time too far from the server's clock, so the request is not taken. It works once the clock of the machine that sent it is right.
+    title: The clock is wrong
+    status: 401
+    universal: true
   conflict:
     description: The change cannot be made because of the state of the object or because a concurrent change won. Read the object again and decide.
     title: The request conflicts with the current state

@@ -4,7 +4,8 @@
 #   - the program starts (the start refuses a file its user cannot read, in words that name the file, the user, its mode and its owner),
 #   - the liveness and the readiness answers are 200 (readiness includes the "files" check of what the program reads at run time),
 #   - the Git role starts on an empty volume, as a new installation has it, and makes its storage root,
-#   - the Git role clones and pushes a scratch repository through its transport, and a second clone sees the push.
+#   - the Git role clones and pushes a scratch repository through its transport, and a second clone sees the push,
+#     and the push did not wait: the job that makes the repository's directory went to the Git role at once (PUSH_WAIT_MS, 3000).
 # It contacts nothing but localhost: rootless podman, containers on the host's loopback, no image is pulled (--pull=never), the database
 # is the PostgreSQL image you already hold, and every secret is made here and thrown away. It needs podman, git (2.55.1 or newer), curl and
 # openssl or head/od for random bytes. Usage:
@@ -14,6 +15,9 @@
 # -k keeps the work directory and the containers on a failure, for looking. Exit 0 when every check passed, 1 when one failed, 2 when the
 # test could not be set up (a missing tool or image).
 set -u
+
+# now_ms is the time in milliseconds (GNU date).
+now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
 server_image='' git_image='' pg_image=docker.io/library/postgres:17.12-alpine keep=0
 while getopts s:g:p:k opt; do
@@ -178,6 +182,7 @@ case $token in lwp_*) ;; *) cat "$work/org.err" >&2; fail "no Organization was m
 code=$(curl -s -o "$work/repo.out" -w '%{http_code}' -X POST "http://127.0.0.1:$gitapi/v1/organizations/$orgslug/git/repositories" \
 	-H "Authorization: Bearer $token" -H 'Content-Type: application/json' -H 'Idempotency-Key: smoke-repository-1' -d '{"name":"scratch"}')
 [ "$code" = 201 ] || { cat "$work/repo.out" >&2; fail "a repository was not made ($code)"; exit 1; }
+made_at=$(now_ms)
 ok "a scratch repository is made"
 
 # The client is the host's Git, with nothing of the host's configuration; the transport sits behind a TLS terminator in a deployment, so
@@ -191,14 +196,21 @@ if ! { g "$work/a" init -q . && echo smoke >"$work/a/README" && g "$work/a" add 
 	fail "the scratch working copy"
 	exit 1
 fi
-# The directory of a new repository is made by a job a moment after the record, so the first answer may be "not found".
-n=0
+# The directory of a new repository is made by a job a moment after the record, so the first answer may be "not found". The server and the
+# Git role share one queue and only the role has the disk, so how long the push waited says whether the job went to the right one at once:
+# more than PUSH_WAIT_MS is a failure. The wait counts from the answer that the repository is made.
+push_wait_ms=${PUSH_WAIT_MS:-3000}
 until g "$work/a" push -q "$remote" main >"$work/push.log" 2>&1; do
-	n=$((n + 1))
-	if [ "$n" -ge 30 ]; then cat "$work/push.log" >&2; fail "the push was refused"; exit 1; fi
-	sleep 1
+	waited=$(($(now_ms) - made_at))
+	if [ "$waited" -ge 40000 ]; then cat "$work/push.log" >&2; fail "the push was refused for $waited ms after the repository was made"; exit 1; fi
+	sleep 0.1
 done
-ok "a push over the transport"
+waited=$(($(now_ms) - made_at))
+if [ "$waited" -le "$push_wait_ms" ]; then
+	ok "a push over the transport ($waited ms after the repository was made)"
+else
+	fail "the push to a new repository waited $waited ms, more than $push_wait_ms: did the job that makes its directory go to a server with no disk?"
+fi
 if g "$work/b" clone -q "$remote" clone >"$work/clone.log" 2>&1 && [ "$(cat "$work/b/clone/README")" = smoke ]; then ok "a clone sees the push"; else cat "$work/clone.log" >&2; fail "the clone"; exit 1; fi
 
 # The script ends on this test, so its status is 0 when nothing failed and 1 otherwise (failed is only ever 0 or 1).
