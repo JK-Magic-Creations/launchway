@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-128 tables and 1263 columns.
+128 tables and 1265 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 16 |
 | personal | 16 |
 | customer-content | 9 |
-| operational | 1216 |
+| operational | 1218 |
 | public | 6 |
 
 ## Tables
@@ -1315,6 +1315,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `rerun_of` | operational | clear | - | - | the id of the Flight this one repeats, none for one that repeats none |
 | `pipelines.flights` | `rerun_of_number` | operational | clear | - | - | the number of the Flight this one repeats |
 | `pipelines.flights` | `secrets_withheld` | operational | clear | - | - | a code for why no step of the Flight is given a secret, decided when it was started |
+| `pipelines.flights` | `replaced_by` | operational | clear | - | - | the id of the Flight of a newer push for which this one was canceled, none for any other |
+| `pipelines.flights` | `replaced_by_number` | operational | clear | - | - | the number of the Flight for which this one was canceled |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |

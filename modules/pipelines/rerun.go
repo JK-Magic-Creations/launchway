@@ -182,15 +182,11 @@ func (f *Flights) workOut(ctx context.Context, u *work.Unit, first pipelinesdb.P
 
 // chooseSteps works out the steps of a repeat from the attempts of the first Flight.
 func (f *Flights) chooseSteps(ctx context.Context, u *work.Unit, r *rerun, sel RerunSelection) error {
-	db := pipelinesdb.New(u.Tx())
-	row, err := db.GetDefinition(ctx, pipelinesdb.GetDefinitionParams{OrgID: u.Organization(), ID: *r.first.DefinitionID})
-	if err != nil {
-		return fmt.Errorf("the definition of a Flight: %w", err)
+	var err error
+	if r.def, err = definitionOf(ctx, u, *r.first.DefinitionID); err != nil {
+		return err
 	}
-	if r.def, err = definition.Decode(row.Body); err != nil {
-		return fmt.Errorf("the definition of a Flight: %w", err)
-	}
-	rows, err := db.LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: r.first.ID})
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: r.first.ID})
 	if err != nil {
 		return err
 	}
@@ -218,6 +214,19 @@ func (f *Flights) chooseSteps(ctx context.Context, u *work.Unit, r *rerun, sel R
 		r.Taken, r.taken[s.Name] = append(r.Taken, TakenStep{Step: s.Name, Status: flight.StepStatus(a.Status), From: from}), a.ID
 	}
 	return nil
+}
+
+// definitionOf reads the definition a Flight was planned from.
+func definitionOf(ctx context.Context, u *work.Unit, id uuid.UUID) (*definition.Definition, error) {
+	row, err := pipelinesdb.New(u.Tx()).GetDefinition(ctx, pipelinesdb.GetDefinitionParams{OrgID: u.Organization(), ID: id})
+	if err != nil {
+		return nil, fmt.Errorf("the definition of a Flight: %w", err)
+	}
+	def, err := definition.Decode(row.Body)
+	if err != nil {
+		return nil, fmt.Errorf("the definition of a Flight: %w", err)
+	}
+	return def, nil
 }
 
 // pinOf is the digest of the image an attempt ran in, or was to run in.

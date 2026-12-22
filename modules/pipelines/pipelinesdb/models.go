@@ -129,6 +129,10 @@ type PipelinesFlight struct {
 	RerunOfNumber pgtype.Int8
 	// class=operational; note=a code for why no step of the Flight is given a secret, decided when it was started
 	SecretsWithheld *string
+	// class=operational; note=the id of the Flight of a newer push for which this one was canceled, none for any other
+	ReplacedBy *uuid.UUID
+	// class=operational; note=the number of the Flight for which this one was canceled
+	ReplacedByNumber pgtype.Int8
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

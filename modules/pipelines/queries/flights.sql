@@ -35,6 +35,25 @@ WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger
     AND status = 'queued' AND trigger_event IS NOT NULL AND definition_id IS NULL
 FOR UPDATE;
 
+-- name: LockOlderPushes :many
+-- The open Flights of a pipeline that pushes to a branch started before the push of the number order, locked, oldest first, at most most of
+-- them. One that was canceled and is stopping is left out.
+SELECT * FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order < @push_order::bigint
+    AND status IN ('queued', 'running') AND NOT is_cancel_requested
+ORDER BY trigger_push_order
+LIMIT @most::int
+FOR UPDATE;
+
+-- name: NewestPushAfter :one
+-- The Flight of the newest push to a branch after the push of the number order that the definition wanted and nobody canceled, open or
+-- ended: a start that waited for room can come after the start of a newer push.
+SELECT id, number FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order > @push_order::bigint
+    AND definition_id IS NOT NULL AND NOT is_cancel_requested
+ORDER BY trigger_push_order DESC
+LIMIT 1;
+
 -- name: InsertFlight :one
 -- A new Flight, queued and waiting for its definition: no row when there is no such pipeline.
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, started_by_kind, started_by, deadline_at, plan_item_id, created_at)
@@ -250,10 +269,11 @@ RETURNING *;
 -- name: RequestCancel :one
 -- An open Flight that a cancel was asked for, with who asked, when, why and for what. The first one stands: no row when one was asked for
 -- before, or when the Flight had ended.
-UPDATE pipelines.flights
+UPDATE pipelines.flights f
 SET is_cancel_requested = true, cancel_requested_at = @now::timestamptz, cancel_requested_by_kind = @by_kind::text, cancel_requested_by = @by::uuid,
-    cancel_cause = @cause::text, cancel_reason = sqlc.narg('reason'), wait_reason = NULL, version = version + 1
-WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running') AND NOT is_cancel_requested
+    cancel_cause = @cause::text, cancel_reason = sqlc.narg('reason'), replaced_by = sqlc.narg('replaced_by'), replaced_by_number = (SELECT n.number FROM pipelines.flights n WHERE n.org_id = @org_id AND n.id = sqlc.narg('replaced_by')),
+    wait_reason = NULL, version = f.version + 1
+WHERE f.org_id = @org_id AND f.id = @id AND f.status IN ('queued', 'running') AND NOT f.is_cancel_requested
 RETURNING *;
 
 -- name: CancelStepAttempt :execrows

@@ -278,10 +278,14 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if res.Err() != nil {
 		return endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
 	}
-	if wanted, err := f.decideTrigger(ctx, u, fl, pr, res.Definition, in); err != nil || !wanted {
+	wanted, err := f.decideTrigger(ctx, u, fl, pr, res.Definition, in)
+	if err != nil || !wanted {
 		return err
 	}
-	return f.plan(ctx, u, fl, pr, res.Definition, in)
+	if err = f.plan(ctx, u, fl, pr, res.Definition, in); err != nil {
+		return err
+	}
+	return f.queueReplace(ctx, u, fl, res.Definition)
 }
 
 // planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, the commit

@@ -54,6 +54,7 @@ type FlightBody struct {
 	CanceledBy        *PrincipalBody `json:"canceled_by,omitempty"`
 	CancelCause       string         `json:"cancel_cause,omitempty"`
 	CancelReason      string         `json:"cancel_reason,omitempty"`
+	ReplacedBy        *FlightRefBody `json:"replaced_by,omitempty"`
 	Deadline          time.Time      `json:"deadline"`
 	CreatedAt         time.Time      `json:"created_at"`
 	StartedAt         *time.Time     `json:"started_at,omitempty"`
@@ -137,7 +138,7 @@ func flightBodyOf(f Flight) FlightBody {
 		StartedAt: utc(f.StartedAt), FinishedAt: utc(f.FinishedAt),
 	}
 	if c := f.Cancel; c != nil {
-		out.CancelRequested, out.CancelRequestedAt, out.CancelCause, out.CancelReason = true, utc(c.At), c.Cause, c.Reason
+		out.CancelRequested, out.CancelRequestedAt, out.CancelCause, out.CancelReason, out.ReplacedBy = true, utc(c.At), c.Cause, c.Reason, flightRefOf(c.ReplacedBy)
 		if c.ByKind != "" {
 			out.CanceledBy = &PrincipalBody{Kind: string(c.ByKind), ID: c.By.String()}
 		}

@@ -942,7 +942,7 @@ export interface Schemas {
   readonly Empty: Record<string, never>;
   /** One run of a pipeline at a ref. */
   readonly Flight: {
-    /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline. Absent when it was not canceled. */
+    /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede. Absent when it was not canceled. */
     readonly cancel_cause?: string;
     /** Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given. */
     readonly cancel_reason?: string;
@@ -977,6 +977,7 @@ export interface Schemas {
     readonly ref: string;
     /** What the ref named when a Station read the definition. Absent before that. */
     readonly ref_kind?: "branch" | "tag" | "commit";
+    readonly replaced_by?: Schemas["FlightRef"];
     readonly rerun_of?: Schemas["FlightRef"];
     /** The Flights that repeat this one, newest first. A list of Flights leaves them out. */
     readonly reruns?: readonly Schemas["FlightRef"][];
@@ -1032,7 +1033,7 @@ export interface Schemas {
     /** What to write instead, when that is cheap to know. */
     readonly suggestion?: string;
   };
-  /** Another Flight of the same pipeline. As rerun_of it is the Flight that was repeated; as taken_from the one a step ran in, whose end, log and artifacts this Flight shows without running the step. */
+  /** Another Flight of the same pipeline. As rerun_of it is the Flight that was repeated; as taken_from the one a step ran in, whose end, log and artifacts this Flight shows without running the step; as replaced_by the one of a newer push, for which this Flight was canceled with the cause replaced. */
   readonly FlightRef: {
     /** The id of the Flight. */
     readonly id: string;

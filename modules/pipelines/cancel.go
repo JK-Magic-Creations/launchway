@@ -67,13 +67,19 @@ type Cancel struct {
 	By     uuid.UUID
 	Cause  string
 	Reason string
+	// ReplacedBy is the Flight of a newer push that took its place, for the cause CauseReplaced; nil for any other.
+	ReplacedBy *FlightRef
 }
 
 func cancelOf(r pipelinesdb.PipelinesFlight) *Cancel {
 	if !r.IsCancelRequested {
 		return nil
 	}
-	return &Cancel{At: r.CancelRequestedAt, ByKind: entry.ActorKind(deref(r.CancelRequestedByKind)), By: deref2(r.CancelRequestedBy), Cause: deref(r.CancelCause), Reason: deref(r.CancelReason)}
+	out := &Cancel{At: r.CancelRequestedAt, ByKind: entry.ActorKind(deref(r.CancelRequestedByKind)), By: deref2(r.CancelRequestedBy), Cause: deref(r.CancelCause), Reason: deref(r.CancelReason)}
+	if r.ReplacedBy != nil {
+		out.ReplacedBy = &FlightRef{ID: *r.ReplacedBy, Number: r.ReplacedByNumber.Int64}
+	}
+	return out
 }
 
 // Stopping says the Flight was canceled and a Station has not yet said that its step stopped.
@@ -101,7 +107,7 @@ func (f *Flights) Cancel(ctx context.Context, u *work.Unit, id uuid.UUID, reason
 	if s := flight.Status(fl.Status); s.Final() {
 		return Flight{}, refuse(ErrEnded, fmt.Sprintf("Flight %d has ended already: it %s", fl.Number, endedAs(s)))
 	}
-	if err = f.stop(ctx, u, fl, CauseCanceled, reason); err != nil {
+	if err = f.stop(ctx, u, fl, Cancel{Cause: CauseCanceled, Reason: reason}); err != nil {
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)
@@ -142,7 +148,12 @@ func openFlight(ctx context.Context, u *work.Unit, raw []byte) (fl pipelinesdb.P
 	if err = json.Unmarshal(raw, &in); err != nil {
 		return fl, false, fmt.Errorf("the payload of a job about a Flight: %w", err)
 	}
-	fl, err = pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: in.Flight})
+	return lockOpen(ctx, u, in.Flight)
+}
+
+// lockOpen locks a Flight and says whether it is there and has not ended.
+func lockOpen(ctx context.Context, u *work.Unit, id uuid.UUID) (fl pipelinesdb.PipelinesFlight, ok bool, err error) {
+	fl, err = pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id})
 	if tenancy.IsNoRows(err) {
 		return fl, false, nil
 	}
@@ -159,7 +170,7 @@ func (f *Flights) Deadline(ctx context.Context, u *work.Unit, raw []byte) error 
 	case u.Now().Before(fl.DeadlineAt):
 		return f.watch(ctx, u, JobDeadline, fl.ID, fl.DeadlineAt)
 	}
-	return f.stop(ctx, u, fl, CauseDeadline, "")
+	return f.stop(ctx, u, fl, Cancel{Cause: CauseDeadline})
 }
 
 // Silent is the job of a canceled Flight some of whose steps ran: those that have not stopped by now are ended without their Station.
@@ -184,7 +195,7 @@ func (f *Flights) endOverdue(ctx context.Context, u *work.Unit, pipeline uuid.UU
 	for _, fl := range rows {
 		switch {
 		case !fl.IsCancelRequested:
-			err = f.stop(ctx, u, fl, CauseDeadline, "")
+			err = f.stop(ctx, u, fl, Cancel{Cause: CauseDeadline})
 		case fl.CancelRequestedAt == nil || !u.Now().Before(fl.CancelRequestedAt.Add(silentAfter)):
 			err = f.endSilent(ctx, u, fl)
 		}
@@ -198,11 +209,14 @@ func (f *Flights) endOverdue(ctx context.Context, u *work.Unit, pipeline uuid.UU
 // stop cancels an open Flight that was not canceled before, as the actor of the unit. What no Station works on ends now: the reading of the
 // definition, and the steps that wait or that a Station claimed and did not begin. The Stations of the others are told to stop them. The
 // caller holds the Flight's row lock, and takes it before the lock of any item, as every unit that needs both does.
-func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, cause, reason string) error {
+func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, why Cancel) error {
 	db, by := pipelinesdb.New(u.Tx()), u.Actor()
-	params := pipelinesdb.RequestCancelParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now(), ByKind: string(by.Kind), By: by.Ref, Cause: cause}
-	if reason != "" {
-		params.Reason = &reason
+	params := pipelinesdb.RequestCancelParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now(), ByKind: string(by.Kind), By: by.Ref, Cause: why.Cause}
+	if why.Reason != "" {
+		params.Reason = &why.Reason
+	}
+	if r := why.ReplacedBy; r != nil {
+		params.ReplacedBy = &r.ID
 	}
 	fl, err := db.RequestCancel(ctx, params)
 	if err != nil {
@@ -218,7 +232,7 @@ func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 		return err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindCancelRequested, Target: flightTarget(fl.ID), Facts: map[string]any{
-		"flight": fl.ID, "cause": cause, "reason_given": reason != "", "stopping": int64(stopping),
+		"flight": fl.ID, "cause": why.Cause, "reason_given": why.Reason != "", "stopping": int64(stopping),
 	}}); err != nil {
 		return err
 	}

@@ -21970,7 +21970,7 @@ components:
       additionalProperties: false
       properties:
         cancel_cause:
-          description: 'What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline. Absent when it was not canceled.'
+          description: 'What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline''s file says supersede. Absent when it was not canceled.'
           type: string
           maxLength: 64
         cancel_reason:
@@ -22042,6 +22042,8 @@ components:
             - branch
             - tag
             - commit
+        replaced_by:
+          $ref: '#/components/schemas/FlightRef'
         rerun_of:
           $ref: '#/components/schemas/FlightRef'
         reruns:
@@ -22176,7 +22178,7 @@ components:
           type: string
           maxLength: 2048
     FlightRef:
-      description: Another Flight of the same pipeline. As rerun_of it is the Flight that was repeated; as taken_from the one a step ran in, whose end, log and artifacts this Flight shows without running the step.
+      description: Another Flight of the same pipeline. As rerun_of it is the Flight that was repeated; as taken_from the one a step ran in, whose end, log and artifacts this Flight shows without running the step; as replaced_by the one of a newer push, for which this Flight was canceled with the cause replaced.
       required:
         - id
         - number

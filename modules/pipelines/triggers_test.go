@@ -89,6 +89,8 @@ type recordedJobs struct {
 	deadlines []queuedJob
 	// silent are the jobs that end what a Station did not stop.
 	silent []queuedJob
+	// replaces are the jobs that cancel the Flights of older pushes.
+	replaces []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
 }
@@ -110,6 +112,9 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	}
 	if kind == pipelines.JobSilent {
 		list = &r.silent
+	}
+	if kind == pipelines.JobReplace {
+		list = &r.replaces
 	}
 	*list = append(*list, queuedJob{kind, raw, len(opts)})
 	return jobs.JobID{}, err
