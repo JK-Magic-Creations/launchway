@@ -1014,6 +1014,9 @@ func (h *Hosting) listPullRevisions(ctx context.Context, call *api.OrgCall, _ ap
 	return out, nil
 }
 
+// int32Of is a count or the number of a line as the database keeps it.
+func int32Of(n int) int32 { return int32(min(max(n, 0), math.MaxInt32)) }
+
 // pageSize is how many rows to read for a page of limit items: one more, to know whether another page follows.
 func pageSize(limit int) int32 {
 	if limit < 0 || limit >= math.MaxInt32 {

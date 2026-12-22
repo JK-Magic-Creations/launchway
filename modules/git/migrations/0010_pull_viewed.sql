@@ -8,14 +8,14 @@ CREATE TABLE git.pull_viewed (
     pull_request_id uuid NOT NULL,
     person uuid NOT NULL,
     path text NOT NULL,
-    change_id text NOT NULL,
+    change text NOT NULL,
     viewed_at timestamptz NOT NULL,
     CONSTRAINT pull_viewed_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT pull_viewed_person_key UNIQUE (org_id, pull_request_id, person, path),
     CONSTRAINT pull_viewed_pull_request_fkey FOREIGN KEY (org_id, pull_request_id) REFERENCES git.pull_requests (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT pull_viewed_path_check CHECK (octet_length(path) BETWEEN 1 AND 2000),
-    CONSTRAINT pull_viewed_change_id_check CHECK (length(change_id) = 64)
+    CONSTRAINT pull_viewed_change_check CHECK (length(change) = 64)
 );
 
 CREATE INDEX pull_viewed_org_id_repository_id_idx ON git.pull_viewed (org_id, repository_id);
@@ -29,5 +29,5 @@ COMMENT ON COLUMN git.pull_viewed.repository_id IS 'class=operational';
 COMMENT ON COLUMN git.pull_viewed.pull_request_id IS 'class=operational';
 COMMENT ON COLUMN git.pull_viewed.person IS 'class=operational; note=the id of the person whose mark it is, never a name';
 COMMENT ON COLUMN git.pull_viewed.path IS 'class=operational; note=the path of a file, as in the Git tree';
-COMMENT ON COLUMN git.pull_viewed.change_id IS 'class=operational; note=the id of the change to the file that was viewed, the same as long as its two versions are';
+COMMENT ON COLUMN git.pull_viewed.change IS 'class=operational; note=the id of the change to the file that was viewed, the same as long as its two versions are';
 COMMENT ON COLUMN git.pull_viewed.viewed_at IS 'class=operational';

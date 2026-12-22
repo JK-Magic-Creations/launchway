@@ -174,13 +174,13 @@ func tuneReviewParams(params any) bool {
 	case *gitdb.AskPullReviewerParams:
 		p.PullRequestID = anchorPull(p.OrgID)
 	case *gitdb.InsertPullThreadParams:
-		p.RepositoryID, p.PullRequestID, p.Revision, p.CommitID, p.LinesSealed = anchorRepo(p.OrgID), anchorPull(p.OrgID), 1, sha, crypttest.Envelope()
+		p.RepositoryID, p.PullRequestID, p.Revision, p.AtCommit, p.LinesSealed = anchorRepo(p.OrgID), anchorPull(p.OrgID), 1, sha, crypttest.Envelope()
 		p.Path, p.Side, p.StartLine, p.Line = "b.txt", "new", 1, 2
 	case *gitdb.InsertPullCommentParams:
 		p.RepositoryID, p.PullRequestID, p.ThreadID, p.Seq = anchorRepo(p.OrgID), anchorPull(p.OrgID), anchorThread(p.OrgID), 9000
 		p.BodySealed, p.ActorKind = crypttest.Envelope(), "person"
 	case *gitdb.MarkPullViewedParams:
-		p.RepositoryID, p.PullRequestID, p.Path, p.ChangeID, p.Most = anchorRepo(p.OrgID), anchorPull(p.OrgID), "b.txt", strings.Repeat("d", 64), 100
+		p.RepositoryID, p.PullRequestID, p.Path, p.Change, p.Most = anchorRepo(p.OrgID), anchorPull(p.OrgID), "b.txt", strings.Repeat("d", 64), 100
 	case *gitdb.CountPullCommentParams:
 		p.Cap = 100
 	case *gitdb.EditPullCommentParams:
@@ -695,12 +695,12 @@ func seedThread(ctx context.Context, q *gitdb.Queries, org, repo, pull uuid.UUID
 	if pull == anchorPull(org) {
 		id = anchorThread(org)
 	}
-	if _, err := q.InsertPullThread(ctx, gitdb.InsertPullThreadParams{OrgID: org, ID: id, RepositoryID: repo, PullRequestID: pull, Revision: 1, CommitID: head,
+	if _, err := q.InsertPullThread(ctx, gitdb.InsertPullThreadParams{OrgID: org, ID: id, RepositoryID: repo, PullRequestID: pull, Revision: 1, AtCommit: head,
 		Path: "a.txt", Side: "new", StartLine: 1, Line: 1, LinesSealed: crypttest.Envelope(), Now: time.Now()}); err != nil {
 		return err
 	}
 	if _, err := q.MarkPullViewed(ctx, gitdb.MarkPullViewedParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: pull, Person: uuid.New(),
-		Path: "a.txt", ChangeID: strings.Repeat("b", 64), Now: time.Now(), Most: 10}); err != nil {
+		Path: "a.txt", Change: strings.Repeat("b", 64), Now: time.Now(), Most: 10}); err != nil {
 		return err
 	}
 	_, err := q.InsertPullComment(ctx, gitdb.InsertPullCommentParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: pull, ThreadID: id, Seq: 1,

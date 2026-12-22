@@ -79,7 +79,7 @@ func (q *Queries) CountOpenPullThreads(ctx context.Context, arg CountOpenPullThr
 const countPullComment = `-- name: CountPullComment :one
 UPDATE git.pull_threads SET comment_count = comment_count + 1
 WHERE org_id = $1 AND pull_request_id = $2 AND id = $3 AND comment_count < $4::int
-RETURNING org_id, id, repository_id, pull_request_id, seq, revision, commit_id, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at
+RETURNING org_id, id, repository_id, pull_request_id, seq, revision, at_commit, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at
 `
 
 type CountPullCommentParams struct {
@@ -105,7 +105,7 @@ func (q *Queries) CountPullComment(ctx context.Context, arg CountPullCommentPara
 		&i.PullRequestID,
 		&i.Seq,
 		&i.Revision,
-		&i.CommitID,
+		&i.AtCommit,
 		&i.Path,
 		&i.Side,
 		&i.StartLine,
@@ -318,7 +318,7 @@ func (q *Queries) GetPullComment(ctx context.Context, arg GetPullCommentParams) 
 }
 
 const getPullThread = `-- name: GetPullThread :one
-SELECT org_id, id, repository_id, pull_request_id, seq, revision, commit_id, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at FROM git.pull_threads WHERE org_id = $1 AND pull_request_id = $2 AND id = $3
+SELECT org_id, id, repository_id, pull_request_id, seq, revision, at_commit, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at FROM git.pull_threads WHERE org_id = $1 AND pull_request_id = $2 AND id = $3
 `
 
 type GetPullThreadParams struct {
@@ -338,7 +338,7 @@ func (q *Queries) GetPullThread(ctx context.Context, arg GetPullThreadParams) (G
 		&i.PullRequestID,
 		&i.Seq,
 		&i.Revision,
-		&i.CommitID,
+		&i.AtCommit,
 		&i.Path,
 		&i.Side,
 		&i.StartLine,
@@ -414,12 +414,12 @@ func (q *Queries) InsertPullComment(ctx context.Context, arg InsertPullCommentPa
 }
 
 const insertPullThread = `-- name: InsertPullThread :one
-INSERT INTO git.pull_threads (org_id, id, repository_id, pull_request_id, seq, revision, commit_id, path, side, start_line, line, lines_sealed,
+INSERT INTO git.pull_threads (org_id, id, repository_id, pull_request_id, seq, revision, at_commit, path, side, start_line, line, lines_sealed,
     seen_commit, seen_start_line, seen_line, comment_count, created_at)
 SELECT $1, $2, $3, $4,
     (SELECT COALESCE(MAX(t.seq), 0) + 1 FROM git.pull_threads t WHERE t.org_id = $1 AND t.pull_request_id = $4),
     $5, $6, $7, $8, $9, $10, $11, $6, $9, $10, 1, $12::timestamptz
-RETURNING org_id, id, repository_id, pull_request_id, seq, revision, commit_id, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at
+RETURNING org_id, id, repository_id, pull_request_id, seq, revision, at_commit, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at
 `
 
 type InsertPullThreadParams struct {
@@ -428,7 +428,7 @@ type InsertPullThreadParams struct {
 	RepositoryID  uuid.UUID
 	PullRequestID uuid.UUID
 	Revision      int32
-	CommitID      string
+	AtCommit      string
 	Path          string
 	Side          string
 	StartLine     int32
@@ -445,7 +445,7 @@ func (q *Queries) InsertPullThread(ctx context.Context, arg InsertPullThreadPara
 		arg.RepositoryID,
 		arg.PullRequestID,
 		arg.Revision,
-		arg.CommitID,
+		arg.AtCommit,
 		arg.Path,
 		arg.Side,
 		arg.StartLine,
@@ -461,7 +461,7 @@ func (q *Queries) InsertPullThread(ctx context.Context, arg InsertPullThreadPara
 		&i.PullRequestID,
 		&i.Seq,
 		&i.Revision,
-		&i.CommitID,
+		&i.AtCommit,
 		&i.Path,
 		&i.Side,
 		&i.StartLine,
@@ -480,7 +480,7 @@ func (q *Queries) InsertPullThread(ctx context.Context, arg InsertPullThreadPara
 }
 
 const listPullThreads = `-- name: ListPullThreads :many
-SELECT org_id, id, repository_id, pull_request_id, seq, revision, commit_id, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at FROM git.pull_threads
+SELECT org_id, id, repository_id, pull_request_id, seq, revision, at_commit, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at FROM git.pull_threads
 WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int AND (NOT $4::boolean OR resolved_at IS NULL)
 ORDER BY seq LIMIT $5::int
 `
@@ -516,7 +516,7 @@ func (q *Queries) ListPullThreads(ctx context.Context, arg ListPullThreadsParams
 			&i.PullRequestID,
 			&i.Seq,
 			&i.Revision,
-			&i.CommitID,
+			&i.AtCommit,
 			&i.Path,
 			&i.Side,
 			&i.StartLine,
@@ -635,7 +635,7 @@ const resolvePullThread = `-- name: ResolvePullThread :one
 UPDATE git.pull_threads
 SET resolved_by = $1::uuid, resolved_at = CASE WHEN $1::uuid IS NULL THEN NULL ELSE $2::timestamptz END
 WHERE org_id = $3 AND pull_request_id = $4 AND id = $5 AND (resolved_by IS NULL) <> ($1::uuid IS NULL)
-RETURNING org_id, id, repository_id, pull_request_id, seq, revision, commit_id, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at
+RETURNING org_id, id, repository_id, pull_request_id, seq, revision, at_commit, path, side, start_line, line, lines_sealed, seen_commit, seen_start_line, seen_line, is_outdated, comment_count, resolved_at, resolved_by, created_at
 `
 
 type ResolvePullThreadParams struct {
@@ -663,7 +663,7 @@ func (q *Queries) ResolvePullThread(ctx context.Context, arg ResolvePullThreadPa
 		&i.PullRequestID,
 		&i.Seq,
 		&i.Revision,
-		&i.CommitID,
+		&i.AtCommit,
 		&i.Path,
 		&i.Side,
 		&i.StartLine,

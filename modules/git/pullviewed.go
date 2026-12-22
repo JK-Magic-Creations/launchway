@@ -66,7 +66,7 @@ func (h *Hosting) markViewed(ctx context.Context, call *api.OrgCall, in ViewedBo
 		return ViewedStateBody{}, err
 	}
 	n, err := q.MarkPullViewed(ctx, gitdb.MarkPullViewedParams{OrgID: u.Organization(), ID: id, RepositoryID: row.RepositoryID, PullRequestID: row.ID, Person: u.Actor().Ref,
-		Path: in.Path, ChangeID: in.Change, Now: u.Now(), Most: maxViewed})
+		Path: in.Path, Change: in.Change, Now: u.Now(), Most: maxViewed})
 	if err == nil && n == 0 {
 		err = api.NewError("unprocessable", "You marked as many files of this pull request as a person may.")
 	}
@@ -88,7 +88,7 @@ func viewedOf(ctx context.Context, u *work.Unit, pull uuid.UUID, files []PullFil
 	}
 	seen := make(map[string]string, len(marks))
 	for _, m := range marks {
-		seen[m.Path] = m.ChangeID
+		seen[m.Path] = m.Change
 	}
 	for i := range files {
 		change, ok := seen[files[i].Path]

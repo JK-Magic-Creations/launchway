@@ -53,10 +53,10 @@ func (q *Queries) ErasePullViewedOfRepository(ctx context.Context, arg ErasePull
 }
 
 const markPullViewed = `-- name: MarkPullViewed :execrows
-INSERT INTO git.pull_viewed (org_id, id, repository_id, pull_request_id, person, path, change_id, viewed_at)
+INSERT INTO git.pull_viewed (org_id, id, repository_id, pull_request_id, person, path, change, viewed_at)
 SELECT $1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $6::text, $7::text, $8::timestamptz
 WHERE (SELECT count(*) FROM git.pull_viewed v WHERE v.org_id = $1 AND v.pull_request_id = $4 AND v.person = $5) < $9::int
-ON CONFLICT (org_id, pull_request_id, person, path) DO UPDATE SET change_id = excluded.change_id, viewed_at = excluded.viewed_at
+ON CONFLICT (org_id, pull_request_id, person, path) DO UPDATE SET change = excluded.change, viewed_at = excluded.viewed_at
 `
 
 type MarkPullViewedParams struct {
@@ -66,7 +66,7 @@ type MarkPullViewedParams struct {
 	PullRequestID uuid.UUID
 	Person        uuid.UUID
 	Path          string
-	ChangeID      string
+	Change        string
 	Now           time.Time
 	Most          int32
 }
@@ -81,7 +81,7 @@ func (q *Queries) MarkPullViewed(ctx context.Context, arg MarkPullViewedParams) 
 		arg.PullRequestID,
 		arg.Person,
 		arg.Path,
-		arg.ChangeID,
+		arg.Change,
 		arg.Now,
 		arg.Most,
 	)
@@ -92,7 +92,7 @@ func (q *Queries) MarkPullViewed(ctx context.Context, arg MarkPullViewedParams) 
 }
 
 const pullViewedBy = `-- name: PullViewedBy :many
-SELECT path, change_id FROM git.pull_viewed
+SELECT path, change FROM git.pull_viewed
 WHERE org_id = $1 AND pull_request_id = $2 AND person = $3 AND path = ANY($4::text[])
 `
 
@@ -104,8 +104,8 @@ type PullViewedByParams struct {
 }
 
 type PullViewedByRow struct {
-	Path     string
-	ChangeID string
+	Path   string
+	Change string
 }
 
 // The marks of a person on the files of a pull request whose paths are given.
@@ -123,7 +123,7 @@ func (q *Queries) PullViewedBy(ctx context.Context, arg PullViewedByParams) ([]P
 	items := []PullViewedByRow{}
 	for rows.Next() {
 		var i PullViewedByRow
-		if err := rows.Scan(&i.Path, &i.ChangeID); err != nil {
+		if err := rows.Scan(&i.Path, &i.Change); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

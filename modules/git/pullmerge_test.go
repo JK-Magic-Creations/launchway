@@ -226,6 +226,28 @@ func TestAnApprovalLiftsNothingOnceItsGiverMayNotMoveTheBranch(t *testing.T) {
 	s.published(t, 0)
 }
 
+// What the refusal says is the same whoever approved and whatever became of them: it tells roles, and nobody's rights.
+func TestTheRefusalOfAMergeTellsNobodysRights(t *testing.T) {
+	s := newMergeServer(t)
+	said := func() string {
+		t.Helper()
+		a := s.w.as(t, "ann", "GET", pullOne+"/mergeability", "")
+		expect(t, "mergeability", a, 200)
+		return fmt.Sprint(a.body["blockers"])
+	}
+	want := said()
+	if !strings.Contains(want, "only maintainers and Owners move trunk") {
+		t.Fatalf("the reason: %s", want)
+	}
+	for _, who := range []string{"bob", "cy"} {
+		expect(t, who+" approves", s.review(t, who, "approve", tipSource, ""), 201)
+		s.who.leaves(cy)
+		if got := said(); got != want {
+			t.Errorf("after %s approved: %s, want %s", who, got, want)
+		}
+	}
+}
+
 // A rule that takes no direct push takes a merge, and one that lets nobody delete the source keeps it without holding the merge back.
 func TestABranchThatTakesNoDirectPushTakesAMerge(t *testing.T) {
 	s := newMergeServer(t)

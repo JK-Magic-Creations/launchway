@@ -1,10 +1,10 @@
 -- name: InsertPullThread :one
 -- A thread, numbered after the last of its pull request, whose row the unit holds.
-INSERT INTO git.pull_threads (org_id, id, repository_id, pull_request_id, seq, revision, commit_id, path, side, start_line, line, lines_sealed,
+INSERT INTO git.pull_threads (org_id, id, repository_id, pull_request_id, seq, revision, at_commit, path, side, start_line, line, lines_sealed,
     seen_commit, seen_start_line, seen_line, comment_count, created_at)
 SELECT @org_id, @id, @repository_id, @pull_request_id,
     (SELECT COALESCE(MAX(t.seq), 0) + 1 FROM git.pull_threads t WHERE t.org_id = @org_id AND t.pull_request_id = @pull_request_id),
-    @revision, @commit_id, @path, @side, @start_line, @line, @lines_sealed, @commit_id, @start_line, @line, 1, @now::timestamptz
+    @revision, @at_commit, @path, @side, @start_line, @line, @lines_sealed, @at_commit, @start_line, @line, 1, @now::timestamptz
 RETURNING *;
 
 -- name: InsertPullComment :one

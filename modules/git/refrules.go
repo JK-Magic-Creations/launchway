@@ -217,7 +217,7 @@ func (*Hosting) insertRefRule(ctx context.Context, u *work.Unit, q *gitdb.Querie
 	row, err := q.CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern, AllowDelete: in.AllowDelete,
 		AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass, BypassReason: in.BypassReason,
 		IsDefault: isDefault, Now: u.Now(), MadeBy: u.Actor().Ref,
-		ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32(in.Approvals.Required)}) //nolint:gosec // validRefRule holds it to MaxRequired
+		ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32Of(in.Approvals.Required)})
 	if err != nil {
 		return RefRule{}, taken(err, "a rule of this place already covers that pattern")
 	}
@@ -243,7 +243,7 @@ func (*Hosting) UpdateRefRule(ctx context.Context, u *work.Unit, repo, id uuid.U
 	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := gitdb.New(u.Tx()).UpdateRefRule(ctx, gitdb.UpdateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern,
 		AllowDelete: in.AllowDelete, AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass,
-		BypassReason: in.BypassReason, ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32(in.Approvals.Required)}) //nolint:gosec // validRefRule holds it to MaxRequired
+		BypassReason: in.BypassReason, ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32Of(in.Approvals.Required)})
 	if tenancy.IsNoRows(err) {
 		return RefRule{}, ErrRefRuleNotFound
 	}

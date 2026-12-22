@@ -9,7 +9,7 @@ CREATE TABLE git.pull_threads (
     pull_request_id uuid NOT NULL,
     seq integer NOT NULL,
     revision integer NOT NULL,
-    commit_id text NOT NULL,
+    at_commit text NOT NULL,
     path text NOT NULL,
     side text NOT NULL,
     start_line integer NOT NULL,
@@ -28,7 +28,7 @@ CREATE TABLE git.pull_threads (
     CONSTRAINT pull_threads_pull_request_fkey FOREIGN KEY (org_id, pull_request_id) REFERENCES git.pull_requests (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT pull_threads_count_check CHECK (seq >= 1 AND revision >= 1 AND comment_count >= 1),
-    CONSTRAINT pull_threads_commit_check CHECK (length(commit_id) BETWEEN 40 AND 64 AND length(seen_commit) BETWEEN 40 AND 64),
+    CONSTRAINT pull_threads_commit_check CHECK (length(at_commit) BETWEEN 40 AND 64 AND length(seen_commit) BETWEEN 40 AND 64),
     CONSTRAINT pull_threads_side_check CHECK (side IN ('new', 'old')),
     CONSTRAINT pull_threads_path_check CHECK (octet_length(path) <= 4096),
     CONSTRAINT pull_threads_lines_check CHECK (start_line BETWEEN 0 AND line AND (line = 0) = (start_line = 0) AND (path <> '' OR line = 0)),
@@ -76,7 +76,7 @@ COMMENT ON COLUMN git.pull_threads.repository_id IS 'class=operational';
 COMMENT ON COLUMN git.pull_threads.pull_request_id IS 'class=operational';
 COMMENT ON COLUMN git.pull_threads.seq IS 'class=operational; note=the number of the thread in its pull request';
 COMMENT ON COLUMN git.pull_threads.revision IS 'class=operational; note=the revision the thread was started at';
-COMMENT ON COLUMN git.pull_threads.commit_id IS 'class=operational; note=the commit whose file the lines are numbered in';
+COMMENT ON COLUMN git.pull_threads.at_commit IS 'class=operational; note=the commit whose file the lines are numbered in';
 COMMENT ON COLUMN git.pull_threads.path IS 'class=operational; note=the path of a file, as in the Git tree, empty for a thread about the whole pull request';
 COMMENT ON COLUMN git.pull_threads.side IS 'class=operational; note=the file as the source branch has it or as it was at the merge base';
 COMMENT ON COLUMN git.pull_threads.start_line IS 'class=operational; note=zero for the whole file';

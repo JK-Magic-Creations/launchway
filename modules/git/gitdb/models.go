@@ -286,7 +286,7 @@ type GitPullThread struct {
 	// class=operational; note=the revision the thread was started at
 	Revision int32
 	// class=operational; note=the commit whose file the lines are numbered in
-	CommitID string
+	AtCommit string
 	// class=operational; note=the path of a file, as in the Git tree, empty for a thread about the whole pull request
 	Path string
 	// class=operational; note=the file as the source branch has it or as it was at the merge base
@@ -330,7 +330,7 @@ type GitPullViewed struct {
 	// class=operational; note=the path of a file, as in the Git tree
 	Path string
 	// class=operational; note=the id of the change to the file that was viewed, the same as long as its two versions are
-	ChangeID string
+	Change string
 	// class=operational
 	ViewedAt time.Time
 }

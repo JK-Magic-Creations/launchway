@@ -3,7 +3,6 @@ package git
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 	"time"
@@ -151,34 +150,33 @@ type newThread struct {
 	text        string
 }
 
-// threadMaker makes threads of comments of one pull request, and reads each file once.
+// threadMaker makes threads of comments of one pull request, and reads each file once. Its refusals are those of the pull request rules.
 type threadMaker struct {
 	h     *Hosting
-	call  *api.OrgCall
 	row   gitdb.GitPullRequest
 	files map[string]gitview.Blob
 }
 
 // make checks a comment and seals it. It reads Git and may call the key service, so it is done before any lock.
-func (m *threadMaker) make(ctx context.Context, in NewCommentBody) (newThread, error) {
+func (m *threadMaker) make(ctx context.Context, call *api.OrgCall, in NewCommentBody) (newThread, error) {
 	t := newThread{at: pulls.Anchor{Path: in.Path, Side: pulls.Side(in.Side), StartLine: in.StartLine, Line: in.Line}, text: in.Body, commit: m.row.Head}
 	if err := pulls.CheckComment(in.Body); err != nil {
-		return t, pullProblem(err)
+		return t, err
 	}
 	var err error
 	if in.Path == "" {
 		if !t.at.WholeFile() {
-			return t, api.NewError("unprocessable", "Name the file whose lines the comment is about.")
+			return t, pulls.Invalid("Name the file whose lines the comment is about.")
 		}
 		t.at.Side = pulls.SideNew
 	} else if err = t.at.Validate(); err != nil {
-		return t, pullProblem(err)
+		return t, err
 	}
 	if t.at.Side == pulls.SideOld {
 		t.commit = m.row.MergeBase
 	}
 	if in.Path != "" {
-		if t.quoted, err = m.quote(ctx, t); err != nil {
+		if t.quoted, err = m.quote(ctx, call, t); err != nil {
 			return t, err
 		}
 	}
@@ -189,19 +187,31 @@ func (m *threadMaker) make(ctx context.Context, in NewCommentBody) (newThread, e
 		return t, err
 	}
 	if t.quoted != "" {
-		if t.lines, err = m.h.sealIn(ctx, m.call.Unit, pullThreadTable, pullThreadLinesColumn, t.id, t.quoted); err != nil {
+		if t.lines, err = m.h.sealIn(ctx, call.Unit, pullThreadTable, pullThreadLinesColumn, t.id, t.quoted); err != nil {
 			return t, err
 		}
 	}
-	t.body, err = m.h.sealIn(ctx, m.call.Unit, pullCommentTable, pullCommentBodyColumn, t.comment, in.Body)
+	t.body, err = m.h.sealIn(ctx, call.Unit, pullCommentTable, pullCommentBodyColumn, t.comment, in.Body)
 	return t, err
 }
 
+// commentProblem is the answer to a comment that was not made, the n-th of those sent together: a refusal of one of several says which.
+func commentProblem(err error, n, of int) error {
+	var refused *pulls.Refused
+	if !errors.As(err, &refused) {
+		return err
+	}
+	if of > 1 {
+		return pullProblem(pulls.Invalid("Comment %d of %d: %s", n, of, refused.Words))
+	}
+	return pullProblem(err)
+}
+
 // quote reads the lines a comment is about from the file at its commit, and refuses the comment when they are not there.
-func (m *threadMaker) quote(ctx context.Context, t newThread) (string, error) {
-	blob, err := m.file(ctx, t.commit, t.at.Path)
+func (m *threadMaker) quote(ctx context.Context, call *api.OrgCall, t newThread) (string, error) {
+	blob, err := m.file(ctx, call, t.commit, t.at.Path)
 	if errors.Is(err, gitview.ErrNoPath) {
-		return "", api.NewError("unprocessable", fmt.Sprintf("There is no file %s on the %s side of the pull request.", t.at.Path, t.at.Side))
+		return "", pulls.Invalid("There is no file %s on the %s side of the pull request.", t.at.Path, t.at.Side)
 	}
 	if err != nil {
 		return "", pullReadProblem(err, m.row)
@@ -210,28 +220,28 @@ func (m *threadMaker) quote(ctx context.Context, t newThread) (string, error) {
 		return "", nil
 	}
 	if blob.Kind != "file" || blob.Binary || blob.Encoding != "utf8" {
-		return "", api.NewError("unprocessable", t.at.Path+" is not a text file, so a comment is about the whole of it: leave the line out.")
+		return "", pulls.Invalid("%s is not a text file, so a comment is about the whole of it: leave the line out.", t.at.Path)
 	}
 	lines := pulls.Lines(blob.Content)
 	if blob.Truncated && t.at.Line >= len(lines) {
-		return "", api.NewError("unprocessable", t.at.Path+" is too large to be read as far as that line. Comment on the whole file: leave the line out.")
+		return "", pulls.Invalid("%s is too large to be read as far as that line. Comment on the whole file: leave the line out.", t.at.Path)
 	}
 	if err = t.at.Within(len(lines)); err != nil {
-		return "", pullProblem(err)
+		return "", err
 	}
 	quoted := strings.Join(lines[t.at.StartLine-1:t.at.Line], "\n")
 	if len(quoted) > maxQuotedLines {
-		return "", api.NewError("unprocessable", fmt.Sprintf("Those lines are %d KiB; a comment is about at most %d KiB of code. Choose fewer lines.", len(quoted)/1024, maxQuotedLines/1024))
+		return "", pulls.Invalid("Those lines are %d KiB; a comment is about at most %d KiB of code. Choose fewer lines.", len(quoted)/1024, maxQuotedLines/1024)
 	}
 	return quoted + "\n", nil
 }
 
-func (m *threadMaker) file(ctx context.Context, commit, path string) (gitview.Blob, error) {
+func (m *threadMaker) file(ctx context.Context, call *api.OrgCall, commit, path string) (gitview.Blob, error) {
 	key := commit + ":" + path
 	if blob, ok := m.files[key]; ok {
 		return blob, nil
 	}
-	b, c, _, err := m.h.target(ctx, m.call)
+	b, c, _, err := m.h.target(ctx, call)
 	if err != nil {
 		return gitview.Blob{}, err
 	}
@@ -245,7 +255,7 @@ func (m *threadMaker) file(ctx context.Context, commit, path string) (gitview.Bl
 // insertThread writes a thread and its first comment under the lock of the pull request, and records it.
 func insertThread(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, t newThread, review *uuid.UUID) (gitdb.GitPullThread, gitdb.GitPullComment, error) {
 	made, err := gitdb.New(u.Tx()).InsertPullThread(ctx, gitdb.InsertPullThreadParams{OrgID: u.Organization(), ID: t.id, RepositoryID: row.RepositoryID, PullRequestID: row.ID,
-		Revision: row.RevisionCount, CommitID: t.commit, Path: t.at.Path, Side: string(t.at.Side), StartLine: int32(t.at.StartLine), Line: int32(t.at.Line), LinesSealed: t.lines, Now: u.Now()}) //nolint:gosec // a line of a file that was read, far below the bound
+		Revision: row.RevisionCount, AtCommit: t.commit, Path: t.at.Path, Side: string(t.at.Side), StartLine: int32Of(t.at.StartLine), Line: int32Of(t.at.Line), LinesSealed: t.lines, Now: u.Now()})
 	if err != nil {
 		return made, gitdb.GitPullComment{}, err
 	}
@@ -286,10 +296,10 @@ func (h *Hosting) startThread(ctx context.Context, call *api.OrgCall, in NewThre
 	if err = fresh(seen); err != nil {
 		return ThreadBody{}, err
 	}
-	m := threadMaker{h: h, call: call, row: seen, files: map[string]gitview.Blob{}}
-	t, err := m.make(ctx, in.NewCommentBody)
+	m := threadMaker{h: h, row: seen, files: map[string]gitview.Blob{}}
+	t, err := m.make(ctx, call, in.NewCommentBody)
 	if err != nil {
-		return ThreadBody{}, err
+		return ThreadBody{}, commentProblem(err, 1, 1)
 	}
 	if err = h.warmKeys(ctx, call.Unit); err != nil {
 		return ThreadBody{}, err
@@ -578,7 +588,7 @@ func (h *Hosting) threadBodies(ctx context.Context, u *work.Unit, row gitdb.GitP
 }
 
 func threadBodyOf(t gitdb.GitPullThread, row gitdb.GitPullRequest, lines string, said []CommentBody) ThreadBody {
-	out := ThreadBody{ID: t.ID.String(), Seq: int(t.Seq), Revision: int(t.Revision), Path: t.Path, Commit: t.CommitID, StartLine: int(t.StartLine), Line: int(t.Line),
+	out := ThreadBody{ID: t.ID.String(), Seq: int(t.Seq), Revision: int(t.Revision), Path: t.Path, Commit: t.AtCommit, StartLine: int(t.StartLine), Line: int(t.Line),
 		Lines: lines, Resolved: t.ResolvedAt != nil, CreatedAt: t.CreatedAt.UTC(), Comments: said}
 	if t.ResolvedAt != nil && t.ResolvedBy != nil {
 		at := t.ResolvedAt.UTC()

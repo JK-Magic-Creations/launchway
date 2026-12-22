@@ -250,16 +250,12 @@ func (h *Hosting) preparedReview(ctx context.Context, call *api.OrgCall, seen gi
 
 // makeThreads makes the comments of a review ready to be written, and says which of them is refused.
 func (h *Hosting) makeThreads(ctx context.Context, call *api.OrgCall, seen gitdb.GitPullRequest, in []NewCommentBody) ([]newThread, error) {
-	m := threadMaker{h: h, call: call, row: seen, files: map[string]gitview.Blob{}}
+	m := threadMaker{h: h, row: seen, files: map[string]gitview.Blob{}}
 	out := make([]newThread, 0, len(in))
 	for i, c := range in {
-		t, err := m.make(ctx, c)
-		var refused *api.Error
-		if len(in) > 1 && errors.As(err, &refused) && refused.Code() == "unprocessable" {
-			return nil, api.NewError("unprocessable", fmt.Sprintf("Comment %d of %d: %s", i+1, len(in), strings.TrimPrefix(refused.Error(), "api: unprocessable: ")))
-		}
+		t, err := m.make(ctx, call, c)
 		if err != nil {
-			return nil, err
+			return nil, commentProblem(err, i+1, len(in))
 		}
 		out = append(out, t)
 	}

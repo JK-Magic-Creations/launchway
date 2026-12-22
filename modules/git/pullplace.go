@@ -182,7 +182,7 @@ func (h *Hosting) writePlaces(ctx context.Context, u *work.Unit, t placeTask, fo
 	n, outdated := int64(0), int64(0)
 	for _, f := range found {
 		done, err := q.PlacePullThread(ctx, gitdb.PlacePullThreadParams{OrgID: org, ID: parseOrNil(f.item.ID), Was: f.item.Seen, SeenCommit: f.in,
-			SeenStartLine: int32(f.at.StartLine), SeenLine: int32(f.at.Line), IsOutdated: f.gone}) //nolint:gosec // a line of a file that was read, far below the bound
+			SeenStartLine: int32Of(f.at.StartLine), SeenLine: int32Of(f.at.Line), IsOutdated: f.gone})
 		if err != nil {
 			return err
 		}
