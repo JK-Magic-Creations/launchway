@@ -5,7 +5,7 @@ import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { Link, navigate, warnBeforeLeaving } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { Stack } from "../kit/layout.tsx";
+import { Focal, Stack } from "../kit/layout.tsx";
 import { TextAreaField } from "../kit/TextAreaField.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import { CommitPanel, type Committed } from "../pipelines/CommitForm.tsx";
@@ -111,19 +111,29 @@ function useDraft(act: Act, held: Held | null, folder: string, file: string): Dr
 function Fields({ act, draft }: { readonly act: Act; readonly draft: Draft }) {
   if (act === "delete") {
     return (
-      <p>
-        <code>
-          <Name>{draft.path}</Name>
-        </code>{" "}
-        is removed from the branch in a new commit. It stays in the history.
-      </p>
+      <Focal>
+        <p>
+          <code>
+            <Name>{draft.path}</Name>
+          </code>{" "}
+          is removed from the branch in a new commit. It stays in the history.
+        </p>
+      </Focal>
     );
   }
   return (
     <>
-      {act === "new" ? (
-        <TextField label="File name, with its folders" value={draft.name} onChange={draft.setName} maxLength={1024} />
-      ) : null}
+      <Focal>
+        {act === "new" ? (
+          <TextField label="File name, with its folders" value={draft.name} onChange={draft.setName} maxLength={1024} />
+        ) : (
+          <p>
+            <code>
+              <Name>{draft.path}</Name>
+            </code>
+          </p>
+        )}
+      </Focal>
       <TextAreaField label="Text of the file" value={draft.text} onChange={draft.setText} rows={14} />
     </>
   );
@@ -277,7 +287,7 @@ export function FileChange({
     );
   }
   return (
-    <Card title={`${titles[act]} on ${branch}`} focal={true}>
+    <Card title={`${titles[act]} on ${branch}`}>
       <Reading source={source} view={view} act={act} where={{ saving, branch, target, back }} />
     </Card>
   );
