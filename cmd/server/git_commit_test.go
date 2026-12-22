@@ -110,28 +110,44 @@ func TestACommitWhoseBodyIsHeldBackIsHeldToWhatItsCallerMayDoAtItsEnd(t *testing
 	p.push("main")
 	revoked := w.mint(t, w.acme, access.RoleOwner)
 	// A body that is held back costs a caller who may still commit nothing.
-	status, made := w.commitHeldBack(t, revoked.Text, "first.txt", first, func() {})
+	status, made := w.commitHeldBack(t, withToken(revoked.Text), "first.txt", first, func() {})
 	if status != http.StatusCreated {
 		t.Fatalf("a commit whose body was held back: %d %v", status, made)
 	}
+	removed, alsoRemoved, lowered := w.colleague(t, "Sam Example"), w.colleague(t, "Ada Example"), w.colleague(t, "Kim Example")
+	owner := w.session.cookies
 	for _, c := range []struct {
-		name, token string
-		end         func()
-		status      int
+		name string
+		as   func(req *http.Request)
+		end  func()
+		want int
 	}{
-		{"the token is revoked", revoked.Text, func() { w.revoke(t, revoked.ID) }, http.StatusNotFound},
-		{"the member is removed", w.owner.Text, func() { w.rights.keep(func(string) bool { return false }) }, http.StatusNotFound},
-		{"the role is lowered", w.owner.Text, func() {
-			w.rights.keep(func(permission string) bool { return strings.HasSuffix(permission, ".read") })
+		{"the token is revoked", withToken(revoked.Text), func() { w.revoke(t, revoked.ID) }, http.StatusNotFound},
+		{"the member is removed", removed.o.signs, func() {
+			if status, body := w.r.browse(owner, "DELETE", removed.address, nil); status != http.StatusNoContent {
+				t.Errorf("remove the member: %d %s", status, body)
+			}
+		}, http.StatusUnauthorized}, // their session ended with them
+		{"the role is lowered", lowered.o.signs, func() {
+			if status, body := w.r.browse(owner, "PUT", lowered.address+"/role", map[string]string{"role": "viewer"}); status >= 300 {
+				t.Errorf("lower the role: %d %s", status, body)
+			}
 		}, http.StatusNotFound},
-		{"the repository is archived", w.owner.Text, func() {
-			w.archive(t, "payments")
-		}, http.StatusConflict},
+		{"the member is removed, by their token", withToken(alsoRemoved.token), func() {
+			if status, body := w.r.browse(owner, "DELETE", alsoRemoved.address, nil); status != http.StatusNoContent {
+				t.Errorf("remove the member: %d %s", status, body)
+			}
+		}, http.StatusNotFound},
+		{"the repository is archived", withToken(w.owner.Text), func() { w.archive(t, "payments") }, http.StatusConflict},
 	} {
-		w.rights.keep(nil)
-		if status, body := w.commitHeldBack(t, c.token, strings.ReplaceAll(c.name, " ", "-"), first, c.end); status != c.status {
-			t.Errorf("%s: %d %v, want %d", c.name, status, body, c.status)
+		if status, body := w.commitHeldBack(t, c.as, strings.ReplaceAll(c.name, " ", "-"), first, c.end); status != c.want {
+			t.Errorf("%s: %d %v, want %d", c.name, status, body, c.want)
 		}
+	}
+	// Lowering a role ends the tokens of the member, so the door knows none of them any more.
+	late := fmt.Sprintf(`{"branch":"main","base":%q,"title":"Late","changes":[{"action":"add","path":"late.txt","text":"late\n"}]}`, first)
+	if status, _, body := w.r.call(http.MethodPut, "/v1/organizations/acme/git"+commitsOf, lowered.token, late); status != http.StatusUnauthorized {
+		t.Errorf("the token of one whose role was lowered: %d %s", status, body)
 	}
 	if got := w.remoteRef(t, dir, "payments", "refs/heads/main"); !strings.HasPrefix(got, text(made["commit"])) {
 		t.Errorf("main moved to %s", got)
@@ -178,8 +194,41 @@ func TestACommitWhoseSessionEndedBeforeGitIsAskedMovesNoBranch(t *testing.T) {
 	}
 }
 
+func withToken(token string) func(req *http.Request) {
+	return func(req *http.Request) { req.Header.Set("Authorization", "Bearer "+token) }
+}
+
+// signs makes the request one of the person's browser.
+func (o *ownerSession) signs(req *http.Request) {
+	req.Header.Set("Origin", publicOrigin)
+	req.Header.Set(access.CSRFHeader, "1")
+	for name, value := range o.cookies {
+		req.AddCookie(&http.Cookie{Name: name, Value: value, Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	}
+}
+
+// colleague is another Owner of acme, with a browser that is signed in and a token of the role owner.
+type colleague struct {
+	o       *ownerSession
+	address string // of the member, in the API
+	token   string
+}
+
+func (w *gitTokenWorld) colleague(t *testing.T, name string) colleague {
+	t.Helper()
+	w.session.stepUp(t, w.r)
+	o, me := w.r.invited(t, w.session.cookies, "acme", name, "owner")
+	o.stepUp(t, w.r)
+	status, body := w.r.browse(o.cookies, "POST", "/v1/organizations/acme/tokens", map[string]any{"name": "tool", "role": "owner"})
+	var made access.CreatedToken
+	if err := json.Unmarshal(body, &made); status != http.StatusCreated || err != nil {
+		t.Fatalf("make a token: %d %s", status, body)
+	}
+	return colleague{o: o, address: "/v1/organizations/acme/members/" + me.Member.String(), token: made.Token}
+}
+
 // commitHeldBack sends the first half of a commit of files, runs between once the server has let the caller in, and sends the rest.
-func (w *gitTokenWorld) commitHeldBack(t *testing.T, token, file, base string, between func()) (int, map[string]any) {
+func (w *gitTokenWorld) commitHeldBack(t *testing.T, as func(req *http.Request), file, base string, between func()) (int, map[string]any) {
 	t.Helper()
 	for len(w.rights.asked) > 0 {
 		<-w.rights.asked
@@ -189,7 +238,7 @@ func (w *gitTokenWorld) commitHeldBack(t *testing.T, token, file, base string, b
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	as(req)
 	req.Header.Set("Content-Type", "application/json")
 	body := fmt.Sprintf(`{"branch":"main","base":%q,"title":"Late","changes":[{"action":"add","path":%q,"text":"late\n"}]}`, base, file)
 	sent := make(chan error, 1)

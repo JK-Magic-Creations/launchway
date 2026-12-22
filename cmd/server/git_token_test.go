@@ -132,30 +132,15 @@ func (s *watchedSessions) RecheckCredential(ctx context.Context, p api.Principal
 	return s.Service.RecheckCredential(ctx, p)
 }
 
-// watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches, and which can leave
-// the callers only some of what they hold: what the removal of a member and the change of a role do, for an Organization whose one member is
-// its Owner.
+// watchedRights is the server's own Authorizer, which tells a test of each question about an operation it watches.
 type watchedRights struct {
 	*access.Service
 	watch string
 	asked chan struct{}
-	kept  atomic.Pointer[func(permission string) bool]
-}
-
-// keep leaves the callers the permissions kept says yes to, and all of them with nil.
-func (r *watchedRights) keep(kept func(permission string) bool) {
-	if kept == nil {
-		r.kept.Store(nil)
-		return
-	}
-	r.kept.Store(&kept)
 }
 
 func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	err := r.Service.Authorize(ctx, req)
-	if kept := r.kept.Load(); err == nil && kept != nil && !(*kept)(req.Permission) {
-		err = api.ErrDenied
-	}
 	if req.OperationID == r.watch {
 		r.asked <- struct{}{}
 	}
