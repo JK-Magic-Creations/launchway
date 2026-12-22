@@ -89,6 +89,8 @@ edgeProxy:
   drainSeconds: 200
 server:
   trustedProxies: [[10.244.0.0/16]]
+ingress:
+  enabled: false
 git:
   enabled: true
   publicURL: https://launchway.example.com

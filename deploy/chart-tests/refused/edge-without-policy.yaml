@@ -11,3 +11,5 @@ server:
 global:
   networkPolicy:
     enabled: false
+ingress:
+  enabled: false

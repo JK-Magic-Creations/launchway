@@ -74,7 +74,18 @@ edgeProxy:
     parentRefs: [{name: <gateway>, namespace: <namespace of the gateway>, sectionName: <passthrough listener>}]
 ```
 
-Give the gateway a listener in TLS passthrough mode for the public name **alone**, and give no `HTTPRoute` or Ingress for that name, or requests go round the proxy.
+Give the gateway a listener in TLS passthrough mode for the public name **alone**, and give no `HTTPRoute` or Ingress for that name, or requests go round the proxy: the chart refuses `ingress.enabled` and `gateway.enabled` beside `edgeProxy.enabled`.
+
+**Behind Cilium's own gateway** its traffic does not carry a namespace: it has the identity `ingress`. With `global.networkPolicy.provider: cilium`, name it as the caller:
+
+```yaml
+edgeProxy:
+  from: [{entity: ingress}]
+```
+
+The refused lines of the proxy's log then show the gateway's address, not the caller's.
+
+This proxy was proven on a test cluster with its own Service taking the connections, not through a real gateway's passthrough listener: check yours with both requests of *Check it* below.
 
 The chart renders no edge proxy without the network policy (`global.networkPolicy.enabled`), without `edgeProxy.from` (unless the proxy holds the public port itself), and without `server.trustedProxies`. It also refuses a trusted network that holds any of Cloudflare's addresses. A port in `publicOrigin` is not part of the public name: the client certificate carries the name alone.
 
@@ -126,8 +137,8 @@ A push through the proxy is one request, so Cloudflare's size limit applies to i
 
 ## 6. Check it
 
-1. From outside, `curl https://launchway.example.com/v1/health` answers.
-2. From a machine that can reach the edge proxy's address directly, `curl --resolve launchway.example.com:443:<address> https://launchway.example.com/v1/health` **fails** during the TLS handshake. Run it where the port is reachable: a firewall that blocks you looks like success too, so first see that the connection opens (`curl -v` shows `Connected to` before it fails).
+1. From outside, `curl https://launchway.example.com/v1/health` answers. This is the request **with** the certificate: Cloudflare shows it.
+2. The request **without** the certificate: from a machine that can reach the edge proxy's address directly, `curl --resolve launchway.example.com:443:<address> https://launchway.example.com/v1/health` **fails** during the TLS handshake. Run it where the port is reachable: a firewall that blocks you looks like success too, so first see that the connection opens (`curl -v` shows `Connected to` before it fails).
 3. Sign in as the operator from outside your network, open *Your account*, *Account details*, and press **Check the forwarded addresses**.
 4. Clone and push over HTTPS.
 

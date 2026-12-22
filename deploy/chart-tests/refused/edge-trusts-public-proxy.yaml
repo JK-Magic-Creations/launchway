@@ -8,3 +8,5 @@ edgeProxy:
   from: [{namespace: gateways}]
 server:
   trustedProxies: [["10.0.0.0/8"], ["104.16.0.0/12"]]
+ingress:
+  enabled: false

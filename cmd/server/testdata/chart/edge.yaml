@@ -1207,38 +1207,6 @@ spec:
                 claimName: "lw-launchway-backup"
                 readOnly: true
 ---
-# Source: launchway/templates/ingress.yaml
-# The public address: HTTPS only (ingress.tls), the API and the web application on /, the Git transport on its path prefix.
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: lw-launchway
-  labels:
-    app.kubernetes.io/name: launchway
-    app.kubernetes.io/instance: lw
-    app.kubernetes.io/component: server
-    app.kubernetes.io/managed-by: Helm
-    app.kubernetes.io/part-of: launchway
-    helm.sh/chart: launchway-0.1.0
-spec:
-  ingressClassName: "nginx"
-  tls:
-    - hosts:
-        - "launchway.example.com"
-      secretName: "launchway-tls"
-  rules:
-    - host: "launchway.example.com"
-      http:
-        paths:
-          - path: /
-            pathType: Prefix
-            backend:
-              service:
-                name: lw-launchway-server
-                port:
-                  name: http
-
----
 # Source: launchway/templates/edge-proxy.yaml
 # The passthrough listener of the Gateway must be for this name alone: the other names of the Gateway are not asked for a
 # certificate.

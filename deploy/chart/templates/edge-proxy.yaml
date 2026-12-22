@@ -9,6 +9,7 @@
 {{- if not $e.clientAuthority.name }}{{ fail "edgeProxy.clientAuthority.name is required: the Secret with the authority of the client certificates to accept" }}{{ end }}
 {{- if not $v.global.networkPolicy.enabled }}{{ fail "edgeProxy needs global.networkPolicy.enabled: without the rules any pod can hand the server a forwarded address of its own" }}{{ end }}
 {{- if and (not $e.from) (not $e.publicService.enabled) }}{{ fail "edgeProxy.from is required: who may connect to the edge proxy, such as the gateway's namespace" }}{{ end }}
+{{- if or $v.ingress.enabled $v.gateway.enabled }}{{ fail "edgeProxy takes the public name: turn ingress.enabled and gateway.enabled off, or the same name is served beside the proxy with no certificate asked" }}{{ end }}
 {{- if not $v.server.trustedProxies }}{{ fail "edgeProxy needs server.trustedProxies: the network of the edge proxy's pods, or every visitor is counted as the proxy" }}{{ end }}
 {{- /* The name the client certificate must carry, so that an authority named by mistake, such as the one a public proxy shares
        among all its customers, still lets nobody in. */}}
@@ -30,6 +31,8 @@
        wrote: refused. */}}
 {{- range $hop := $v.server.trustedProxies }}
 {{- range $network := $hop }}
+{{- if not (contains "/" $network) }}{{ fail (printf "server.trustedProxies: write %s as a network, an address and its bits, such as 10.1.0.0/16" $network) }}{{ end }}
+{{- if and (contains ":" $network) (hasPrefix "0,0,0,0,0,65535," (include "launchway.addressGroups" (first (splitList "/" $network)))) }}{{ fail (printf "server.trustedProxies: write the IPv4 network %s as IPv4" $network) }}{{ end }}
 {{- range splitList "\n" ($.Files.Get "files/cloudflare-networks.txt") }}
 {{- if and (trim .) (not (hasPrefix "#" .)) }}
 {{- if include "launchway.networksOverlap" (dict "a" $network "b" (trim .)) }}{{ fail (printf "server.trustedProxies: %s holds addresses of the public proxy (%s): name only the edge proxy's and the gateway's own networks" $network (trim .)) }}{{ end }}

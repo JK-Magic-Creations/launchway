@@ -3,6 +3,7 @@
 {{/* The groups of a network's address as numbers, joined by commas: four of 8 bits for IPv4, eight of 16 for IPv6. */}}
 {{- define "launchway.addressGroups" -}}
 {{- $groups := list -}}
+{{- if and (contains ":" .) (contains "." .) }}{{ fail (printf "write the IPv4 address in %s as IPv4" .) }}{{ end -}}
 {{- if contains ":" . -}}
 {{- $halves := splitList "::" . -}}
 {{- $head := compact (splitList ":" (index $halves 0)) -}}
