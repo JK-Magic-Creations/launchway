@@ -270,8 +270,17 @@ func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 	var org string
 	if err := w.units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.a, true, func(ctx context.Context, u *work.Unit) error {
 		who, org = u.Actor(), u.Slug()
-		_, err := kit.Authorize(ctx, u, "things.write")
-		return err
+		if _, err := kit.Authorize(ctx, u, "things.write"); err != nil {
+			return err
+		}
+		// Inside the unit it is refused whatever the authorizer would say, so that a module that asks so fails at its first call.
+		if held, err := kit.AuthorizeFor(ctx, who, org, "things.write"); held || !errors.Is(err, module.ErrAuthorize) {
+			t.Errorf("asked for values inside a unit: %v %v", held, err)
+		}
+		if asked[0].Within != u {
+			t.Error("the question of a unit does not carry the unit")
+		}
+		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -282,6 +291,9 @@ func TestAModuleAsksForTheActorOfAUnitThatIsOver(t *testing.T) {
 		t.Fatalf("%d questions, want 2", len(asked))
 	}
 	of, by := asked[0], asked[1]
+	if by.Within != nil {
+		t.Error("the question of values carries a unit")
+	}
 	if by.Principal.ID != of.Principal.ID || by.Principal.Kind != of.Principal.Kind || by.Principal.Organization != of.Principal.Organization || by.Organization.ID() != of.Organization.ID() || by.Permission != of.Permission {
 		t.Errorf("the unit asked %+v and the values %+v", of, by)
 	}

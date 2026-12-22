@@ -228,6 +228,8 @@ func readServiceRole(ctx context.Context, tx tenancy.Tx, org, account uuid.UUID)
 //     replicas: roles.replica for the routes every replica calls and roles.replica.<kind> for those of its server's kind. A
 //     replica that is pending may read itself and nothing else, and one whose key ended within the grace may read itself and rotate;
 //     every other route needs an active replica with a key within its life.
+//   - Asked inside a unit of work (AuthzRequest.Within), the same rules are answered in the unit's transaction, and only for members and
+//     service accounts, by session or token (authorizeWithin).
 //   - Nothing else is allowed. A member's role is read from the database, or from memory while the feed is fresh; when neither
 //     can answer, the request is refused as unavailable, never allowed.
 func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
@@ -284,6 +286,9 @@ func (s *Service) authorizeMember(ctx context.Context, p api.Principal, req api.
 	if p.Organization != org.String() || req.Permission == "" {
 		return api.ErrDenied
 	}
+	if req.Within != nil {
+		return s.authorizeWithin(ctx, p, req)
+	}
 	role, err := s.roleOf(ctx, org, p.ID)
 	if errors.Is(err, errNotMember) {
 		return api.ErrDenied
@@ -328,6 +333,9 @@ func (s *Service) authorizeToken(ctx context.Context, p api.Principal, req api.A
 	if p.Organization != org.String() {
 		return api.ErrDenied
 	}
+	if req.Within != nil {
+		return s.authorizeWithin(ctx, p, req)
+	}
 	grant, err := s.grantOf(ctx, org, p.TokenRef)
 	if errors.Is(err, errTokenRefused) {
 		return api.ErrDenied
@@ -354,6 +362,54 @@ func (s *Service) authorizeToken(ctx context.Context, p api.Principal, req api.A
 		return api.ErrDenied
 	}
 	return nil
+}
+
+// authorizeWithin is the answer for a member or a service account when the question is asked inside a unit of work: the token's grant and the
+// holder's role are read in the unit's own transaction, which is bound to the Organization, so no second connection is taken while the unit
+// holds one. It is as strict as the answer outside: the unit must be the Organization's, a token this server is ending or the feed told of
+// is refused before the read, and a memory that is trusted and says the role holds less refuses too (a unit that only reads may be on a
+// login whose data comes later). What is read here is never kept: the unit may yet roll back the change that made it so.
+func (s *Service) authorizeWithin(ctx context.Context, p api.Principal, req api.AuthzRequest) error {
+	org := req.Organization.ID()
+	if req.Within.Organization() != org || p.Organization != org.String() || req.OperationID == "gitTransport" {
+		return api.ErrDenied
+	}
+	service := p.Kind == entry.ActorService || p.Kind == entry.ActorAgent
+	if !service && p.Kind != entry.ActorPerson {
+		return api.ErrDenied
+	}
+	tx := req.Within.Tx()
+	if p.Via == entry.ViaToken {
+		if s.cache.tokenEnded(p.TokenRef) {
+			return api.ErrDenied
+		}
+		if err := s.liveGrant(ctx, tx, org, p.TokenRef, req.Permission); err != nil {
+			return deniedNotMember(err)
+		}
+	}
+	k := memberKey{org: org, member: p.ID, service: service}
+	if role, ok := s.cache.role(k); ok && !s.holds[role][req.Permission] {
+		return api.ErrDenied
+	}
+	read := readMemberRole
+	if service {
+		read = readServiceRole
+	}
+	role, err := read(ctx, tx, org, p.ID)
+	if err != nil {
+		return deniedNotMember(err)
+	}
+	if !s.holds[role][req.Permission] {
+		return api.ErrDenied
+	}
+	return nil
+}
+
+func deniedNotMember(err error) error {
+	if errors.Is(err, errNotMember) {
+		return api.ErrDenied
+	}
+	return err
 }
 
 // dropMember forgets what this server knew of a member's rights, after a change it made.
