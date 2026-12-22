@@ -74,7 +74,7 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 const kindSecretRef = "secret_ref"
 
 // writtenByAgent is what an agent is told then: what to do instead.
-const writtenByAgent = "runs of it are given secrets and nobody has set a rule for it, so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
+const writtenByAgent = "runs of it are given secrets and nobody has set a rule for it (the rule a repository is made with counts once a person has changed it), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
 
 // SecretsReach says which of the full refs of a repository have runs that a granted secret can reach, in the unit given and with the default
 // branch the repository has.
