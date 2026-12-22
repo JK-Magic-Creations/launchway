@@ -1413,7 +1413,7 @@ paths:
     get:
       operationId: gitGetCommit
       summary: Read a commit
-      description: "Returns one commit: its whole message, parents, whether it carries a signature (the signature is not checked) and the files it changed with their line counts, against its first parent, or against nothing for a first commit. The file list is cut at a bound (300 files unless the installation sets another) and says so."
+      description: "Returns one commit: its whole message, parents, whether it carries a signature (the signature is not checked) and the files it changed with their line counts, against its first parent, or against nothing for a first commit. The file list is cut at a bound (300 files unless the installation sets another) and says so. With path the patch of that one file is given too, against the same, cut at a bound."
       tags: [git]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1435,6 +1435,13 @@ paths:
             type: string
             maxLength: 200
             pattern: "^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$"
+        - name: path
+          in: query
+          required: false
+          description: "A file whose patch is wanted."
+          schema:
+            type: string
+            maxLength: 4096
       responses:
         "200":
           description: The answer.
@@ -1584,6 +1591,56 @@ paths:
                 truncated: false
                 encoding: utf8
                 content: "package a\n"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/organizations/{organization}/git/repositories/{repository}/raw:
+    get:
+      operationId: gitGetRawFile
+      summary: Download a file of a repository
+      description: "Gives the bytes of one file at a ref as the repository holds them, saved as its name and never shown (an attachment, of the type application/octet-stream, which a browser is told not to guess). A file larger than a bound (16 MiB unless the installation sets another) is refused: clone the repository for it."
+      tags: [git]
+      x-launchway-class: bytes
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: git.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-answer: bytes
+      x-launchway-error-codes: [not_found, unprocessable, unavailable]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/GitRepositoryName"
+        - name: ref
+          in: query
+          required: false
+          description: "A branch, a tag or a commit id. The default branch when left out."
+          schema:
+            type: string
+            maxLength: 200
+        - name: path
+          in: query
+          required: true
+          description: "The file."
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 4096
+      responses:
+        "200":
+          description: The file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
         "422":
@@ -3836,6 +3893,8 @@ components:
         deletions:
           type: integer
           description: Lines removed in the files listed.
+        patch:
+          $ref: "#/components/schemas/GitPatch"
     GitTreeEntry:
       type: object
       description: An entry of a directory.

@@ -5,40 +5,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 20288],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [248, 60, 1192, 20288],
+        "box": [248, 60, 1192, 22652],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [284, 92, 1120, 20192],
+        "box": [284, 84, 1120, 22564],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 20072],
+        "box": [284, 240, 1120, 22408],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,13 +49,13 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 276, 1120, 20008],
+        "box": [284, 308, 1120, 22340],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       }
     ]
   },
@@ -65,40 +65,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [0, 60, 392, 38456],
+        "box": [0, 60, 392, 43836],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [16, 76, 360, 38424],
+        "box": [16, 76, 360, 43804],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 240, 360, 38260],
+        "box": [16, 260, 360, 43620],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -109,13 +109,13 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 308, 360, 38192],
+        "box": [16, 328, 360, 43552],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       }
     ]
   },
@@ -125,40 +125,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 20288],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [248, 60, 1192, 20288],
+        "box": [248, 60, 1192, 22652],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [284, 92, 1120, 20192],
+        "box": [284, 84, 1120, 22564],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 20072],
+        "box": [284, 240, 1120, 22408],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -169,13 +169,13 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 276, 1120, 20008],
+        "box": [284, 308, 1120, 22340],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       }
     ]
   },
@@ -185,40 +185,40 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [0, 60, 392, 38456],
+        "box": [0, 60, 392, 43836],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [16, 76, 360, 38424],
+        "box": [16, 76, 360, 43804],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 240, 360, 38260],
+        "box": [16, 260, 360, 43620],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -229,13 +229,13 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 308, 360, 38192],
+        "box": [16, 328, 360, 43552],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       }
     ]
   }

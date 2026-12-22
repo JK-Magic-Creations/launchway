@@ -23,12 +23,13 @@ svg.icon.large {
 .button {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: var(--sp-2);
-  min-height: 36px;
+  min-height: 38px;
   padding: 0 var(--sp-4);
-  border: 1px solid var(--control-line);
-  border-radius: var(--r1);
-  background: var(--sheet);
+  border: 2px solid var(--ink);
+  border-radius: var(--r2);
+  background: transparent;
   color: var(--ink);
   font: inherit;
   font-weight: 600;
@@ -36,7 +37,9 @@ svg.icon.large {
 }
 
 .button:hover {
-  background: var(--sheet-2);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
 }
 
 .button.primary {
@@ -48,15 +51,19 @@ svg.icon.large {
 .button.quiet {
   border-color: transparent;
   background: transparent;
+  color: var(--ink);
   padding: 0 var(--sp-2);
 }
 
-.button:disabled {
-  cursor: progress;
+.button.quiet:hover {
+  border-color: transparent;
+  background: var(--sheet-2);
+  color: var(--ink);
 }
 
 a {
   color: var(--signal-ink);
+  text-underline-offset: 3px;
 }
 
 .field {
@@ -79,10 +86,10 @@ a {
 
 .field input,
 .field select {
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 var(--sp-3);
-  border: 1px solid var(--control-line);
-  border-radius: var(--r1);
+  border: 2px solid var(--control-line);
+  border-radius: var(--r2);
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
@@ -90,6 +97,7 @@ a {
 
 .page-header {
   margin-bottom: var(--sp-5);
+  max-width: 100%;
 }
 
 .page-title {
@@ -98,6 +106,18 @@ a {
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
+}
+
+/* A time stays in one piece. */
+time {
+  white-space: nowrap;
+}
+
+.page-badge {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
 }
 
 .page-title h1:focus {
@@ -109,7 +129,8 @@ a {
 }
 
 .lead {
-  margin: var(--sp-1) 0 0;
+  max-width: 46rem;
+  margin: var(--sp-2) 0 0;
   overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--fs-lead);
@@ -128,8 +149,7 @@ a {
 .state {
   margin: var(--sp-4) 0;
   padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -142,7 +162,6 @@ a {
 }
 
 .state.error {
-  border-color: var(--bad);
   background: var(--bad-wash);
 }
 
@@ -189,8 +208,8 @@ a {
   gap: var(--sp-3);
   margin: var(--sp-4) 0;
   padding: var(--sp-2) var(--sp-4);
-  border-radius: var(--r2);
-  background: var(--signal-wash);
+  border-radius: var(--r-sheet);
+  background: var(--sheet-2);
   color: var(--ink);
 }
 
@@ -207,8 +226,7 @@ a {
 }
 
 .table-box {
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -220,7 +238,7 @@ table {
 th,
 td {
   padding: var(--sp-2) var(--sp-4);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--hair);
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
@@ -282,13 +300,11 @@ tbody tr:last-child td {
 .callout {
   margin: var(--sp-4) 0;
   padding: var(--sp-3) var(--sp-4);
-  border-left: 4px solid var(--signal);
-  border-radius: var(--r1);
-  background: var(--signal-wash);
+  border-radius: var(--r-sheet);
+  background: var(--sheet-2);
 }
 
 .callout.warn {
-  border-left-color: var(--warn-ink);
   background: var(--warn-wash);
 }
 
@@ -332,15 +348,14 @@ tbody tr:last-child td {
 .rows {
   margin: var(--sp-3) 0;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   list-style: none;
 }
 
 .row {
   padding: var(--sp-3) var(--sp-4);
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hair);
 }
 
 .row:first-child {
@@ -367,8 +382,19 @@ tbody tr:last-child td {
 
 .row-meta {
   margin: 0;
+  /* It may name an address longer than a narrow screen. */
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--fs-small);
+}
+
+.row-meta code {
+  overflow-wrap: anywhere;
+}
+
+.empty-line {
+  margin: 0;
+  color: var(--ink-3);
 }
 
 .row-pills {
@@ -392,39 +418,47 @@ tbody tr:last-child td {
   cursor: pointer;
 }
 
+/* A pill sits on the baseline of the words beside it, whatever mark it carries. */
 .pill {
-  display: inline-block;
-  padding: 0 var(--sp-2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-pill);
+  display: inline-flex;
+  align-items: baseline;
+  width: fit-content;
+  gap: var(--sp-2);
   color: var(--ink-2);
   font-size: var(--fs-small);
   font-weight: 600;
   white-space: nowrap;
 }
 
+.pill.neutral {
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+}
+
 .pill.ok {
-  border-color: transparent;
-  background: var(--ok-wash);
   color: var(--ok-ink);
 }
 
 .pill.info {
-  border-color: transparent;
-  background: var(--signal-wash);
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
   color: var(--signal-ink);
 }
 
 .pill.warn {
-  border-color: transparent;
-  background: var(--warn-wash);
   color: var(--warn-ink);
 }
 
 .pill.bad {
-  border-color: transparent;
-  background: var(--bad-wash);
   color: var(--bad-ink);
+}
+
+.pill:has(.light) {
+  padding: 0;
+  border: 0;
+  background: none;
 }
 
 .section-head p {
@@ -434,8 +468,7 @@ tbody tr:last-child td {
 .disclosure {
   margin: var(--sp-4) 0;
   padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -448,8 +481,7 @@ tbody tr:last-child td {
   max-width: 30rem;
   margin: var(--sp-5) auto;
   padding: var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -467,8 +499,7 @@ tbody tr:last-child td {
 .confirm {
   margin-top: var(--sp-3);
   padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--bad);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--bad-wash);
 }
 
@@ -477,7 +508,6 @@ tbody tr:last-child td {
 }
 
 .confirm.quiet {
-  border-color: var(--line);
   background: var(--sheet-2);
 }
 
@@ -502,8 +532,7 @@ tbody tr:last-child td {
 .dialog {
   max-width: min(32rem, calc(100vw - 2 * var(--sp-4)));
   padding: var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   color: var(--ink);
 }
@@ -528,7 +557,7 @@ tbody tr:last-child td {
 
   .table-box tr {
     padding: var(--sp-2) 0;
-    border-bottom: 1px solid var(--line);
+    border-bottom: 1px solid var(--hair);
   }
 
   .table-box td {
@@ -569,8 +598,7 @@ a.button {
 
 .choice {
   padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   min-width: 0;
 }
@@ -587,8 +615,7 @@ a.button {
 .panel {
   margin: var(--sp-4) 0;
   padding: var(--sp-4);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -665,11 +692,11 @@ a.button {
 .field textarea {
   min-height: 8rem;
   padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--control-line);
-  border-radius: var(--r1);
+  border: 2px solid var(--control-line);
+  border-radius: var(--r2);
   background: var(--sheet);
   color: var(--ink);
-  font-family: ui-monospace, monospace;
+  font-family: var(--mono);
   font-size: var(--fs-small);
   resize: vertical;
 }
@@ -684,7 +711,7 @@ a.button {
   min-width: 0;
   padding: var(--sp-4) var(--sp-5);
   border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -698,12 +725,8 @@ a.button {
 
 .card-title {
   min-width: 0;
+  color: var(--ink);
   overflow-wrap: anywhere;
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 a.card-go {
@@ -716,12 +739,10 @@ a.card-go {
 .tile {
   display: flex;
   flex-direction: column;
-  gap: var(--sp-2);
+  gap: var(--sp-1);
   min-width: 0;
-  padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
-  background: var(--sheet);
+  padding: var(--sp-3) 0 0;
+  border-top: 2px solid var(--line);
   color: var(--ink);
   text-decoration: none;
 }
@@ -731,28 +752,28 @@ a.tile:hover {
 }
 
 .tile-label {
-  color: var(--ink-2);
-  font-size: var(--fs-small);
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  order: 1;
+  font-weight: 600;
 }
 
 .tile-value {
-  font-size: 2.125rem;
-  font-weight: 700;
+  font-family: var(--title);
+  font-size: var(--fs-title);
+  font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1;
 }
 
 .tile-unit {
   color: var(--ink-3);
+  font-family: var(--font);
   font-size: var(--fs-lead);
   font-weight: 500;
   letter-spacing: 0;
 }
 
 .tile-sub {
+  order: 2;
   color: var(--ink-3);
   font-size: var(--fs-small);
 }
@@ -765,7 +786,7 @@ a.tile:hover {
 }
 
 .list li + li {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--hair);
 }
 
 .list-row {
@@ -778,11 +799,13 @@ a.tile:hover {
   text-decoration: none;
 }
 
+.card > .list:last-child > li:last-child .list-row {
+  padding-bottom: 0;
+}
+
 .list-title {
-  overflow: hidden;
   font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .card.span-4 .list-title {
@@ -798,30 +821,24 @@ a.list-row:hover .list-title {
   display: grid;
   place-items: center;
   flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--r1);
-  background: var(--sheet-2);
-  color: var(--ink-2);
+  width: 24px;
+  height: 24px;
+  color: var(--ink-3);
 }
 
 .list-icon.info {
-  background: var(--signal-wash);
   color: var(--signal-ink);
 }
 
 .list-icon.ok {
-  background: var(--ok-wash);
   color: var(--ok-ink);
 }
 
 .list-icon.warn {
-  background: var(--warn-wash);
   color: var(--warn-ink);
 }
 
 .list-icon.bad {
-  background: var(--bad-wash);
   color: var(--bad-ink);
 }
 
@@ -838,19 +855,13 @@ a.list-row:hover .list-title {
 }
 
 .list-detail {
-  overflow: hidden;
   color: var(--ink-3);
   font-size: var(--fs-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .list-detail.code {
-  overflow: visible;
   font-family: var(--mono);
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-  white-space: normal;
 }
 
 .list-end {
@@ -863,13 +874,13 @@ a.list-row:hover .list-title {
 /* Tabs: the parts of one page, each at its own address. */
 .tabs {
   margin-bottom: var(--sp-5);
-  border-bottom: 1px solid var(--line);
+  border-bottom: 2px solid var(--line);
   overflow-x: auto;
 }
 
 .tabs ul {
   display: flex;
-  gap: var(--sp-1);
+  gap: var(--sp-5);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -879,9 +890,8 @@ a.list-row:hover .list-title {
   display: flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 40px;
-  padding: 0 var(--sp-3);
-  border-bottom: 2px solid transparent;
+  min-height: 42px;
+  border-bottom: 4px solid transparent;
   color: var(--ink-2);
   font-weight: 600;
   text-decoration: none;
@@ -894,14 +904,11 @@ a.list-row:hover .list-title {
 
 .tabs a[aria-current="page"] {
   border-bottom-color: var(--signal);
-  color: var(--signal-ink);
+  color: var(--ink);
 }
 
 .tab-count {
-  padding: 0 var(--sp-2);
-  border-radius: var(--r-pill);
-  background: var(--sheet-2);
-  color: var(--ink-2);
+  color: inherit;
   font-size: var(--fs-small);
   font-weight: 600;
 }
@@ -910,68 +917,70 @@ a.list-row:hover .list-title {
 .filter-tabs {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--sp-1);
+  gap: var(--sp-2);
   margin: 0;
-  padding: var(--sp-1);
-  border: 1px solid var(--line);
-  border-radius: var(--r1);
-  background: var(--sheet);
+  padding: 0;
+  border: 0;
 }
 
 .filter-tabs button {
   display: inline-flex;
   align-items: center;
   gap: var(--sp-2);
-  min-height: 30px;
+  min-height: 40px;
   padding: 0 var(--sp-3);
-  border: 0;
-  border-radius: var(--r1);
-  background: transparent;
-  color: var(--ink-2);
+  border: 2px solid var(--line);
+  border-radius: var(--r2);
+  background: var(--sheet);
+  color: var(--ink);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
 }
 
 .filter-tabs button:hover {
-  background: var(--sheet-2);
-  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .filter-tabs button.on {
-  background: var(--signal-wash);
-  color: var(--signal-ink);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--bg);
 }
 
 /* Bar: how much of a whole. */
 progress.bar {
   display: block;
   width: 100%;
-  height: 8px;
+  height: 10px;
   appearance: none;
   border: 0;
   border-radius: var(--sp-1);
-  background: var(--line);
+  background: var(--way-soft);
   overflow: hidden;
 }
 
 progress.bar::-webkit-progress-bar {
-  background: var(--line);
+  background: var(--way-soft);
 }
 
 progress.bar::-webkit-progress-value {
-  background: var(--signal);
+  background: var(--ok);
 }
 
 progress.bar::-moz-progress-bar {
-  background: var(--signal);
+  background: var(--ok);
 }
 
 /* Facts: what is known about one thing. */
 .fact-list {
   display: grid;
-  gap: var(--sp-3);
+  gap: var(--sp-2);
   margin: 0;
+}
+
+.fact-list + * {
+  margin-block-start: var(--sp-2);
 }
 
 .fact-list > div {
@@ -1064,7 +1073,7 @@ svg.graph {
   padding: 0 var(--sp-5);
   border: 0;
   border-bottom: 1px solid var(--line);
-  border-radius: var(--r2) var(--r2) 0 0;
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   color: var(--ink);
   font: inherit;
@@ -1089,8 +1098,6 @@ svg.graph {
   color: var(--ink-3);
   font-size: var(--fs-small);
   font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
 }
 
 .palette-item {
@@ -1110,8 +1117,8 @@ svg.graph {
 }
 
 .palette-item[aria-selected="true"] {
-  background: var(--signal-wash);
-  color: var(--signal-ink);
+  background: var(--sheet-2);
+  color: var(--ink);
 }
 
 .palette-label {
@@ -1246,8 +1253,7 @@ svg.graph {
   gap: var(--sp-4);
   margin-bottom: var(--sp-4);
   padding: var(--sp-4) var(--sp-5);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
 }
 
@@ -1256,8 +1262,6 @@ svg.graph {
   color: var(--ink-3);
   font-size: var(--fs-small);
   font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .branch-line {
@@ -1275,22 +1279,317 @@ svg.graph {
   list-style: none;
 }
 
-/* In a third of the page a list row has room for words, not for a line: the title wraps and the time goes under it. */
-.card.span-4 .list-row {
+/* What stands inside paper draws no paper of its own. */
+.card .state,
+.panel .state {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.card .state.error {
+  color: var(--bad-ink);
+}
+
+/* The quiet weight has no paper: its lines are rows on the page, under a rule. */
+.card.quiet {
+  background: none;
+  padding: var(--sp-3) 0 0;
+  border-width: 2px 0 0;
+  border-radius: 0;
+}
+
+.card.quiet .list li + li {
+  border-top-color: var(--line);
+}
+
+/* The state of a thing as one round light, the same on a runway, in a row and beside a word. The drawing differs with the state, so
+   color is never the only difference: a tick, a cross, a pause, a ring with a dot, a broken ring. */
+.light,
+.pill:not(.neutral, .info, :has(.light))::before {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--sheet);
+  color: var(--on-signal);
+}
+
+.pill:not(.neutral, .info, :has(.light))::before {
+  content: "";
+  align-self: center;
+}
+
+.light::after {
+  width: 62.5%;
+  height: 62.5%;
+  background: currentColor;
+  content: "";
+}
+
+.light.ok,
+.pill.ok::before {
+  background: var(--ok);
+}
+
+.light.ok::after {
+  clip-path: polygon(8% 50%, 22% 36%, 41% 55%, 79% 17%, 93% 31%, 41% 83%);
+}
+
+.light.failed,
+.pill.bad::before {
+  background: var(--bad);
+}
+
+.light.failed::after {
+  clip-path: polygon(
+    14% 26%,
+    26% 14%,
+    50% 38%,
+    74% 14%,
+    86% 26%,
+    62% 50%,
+    86% 74%,
+    74% 86%,
+    50% 62%,
+    26% 86%,
+    14% 74%,
+    38% 50%
+  );
+}
+
+.light.hold,
+.pill.warn::before {
+  background: var(--wait);
+  color: var(--on-wait);
+}
+
+.light.hold::after {
+  clip-path: polygon(22% 14%, 42% 14%, 42% 86%, 22% 86%, 22% 14%, 58% 14%, 78% 14%, 78% 86%, 58% 86%, 58% 14%);
+}
+
+/* Running is as easy to find as failed: a full disc in the color of what goes, with a dot that beats where motion is welcome. */
+.light.running {
+  background: var(--signal);
+}
+
+.light.running::after {
+  width: 40%;
+  height: 40%;
+  border-radius: 50%;
+}
+
+.light.idle::after,
+.light.waiting::after,
+.light.skipped::after {
+  content: none;
+}
+
+.light.idle {
+  border: 4px solid var(--ink);
+}
+
+.light.waiting,
+.light.skipped {
+  border: 2px dashed var(--control-line);
+}
+
+.light.large {
+  width: var(--way-mark);
+  height: var(--way-mark);
+  box-shadow: var(--light-ring);
+}
+
+.light.large.running,
+.light.large.idle {
+  border-width: 9px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .light.running::after {
+    animation: lights 1.6s ease-in-out infinite;
+  }
+}
+
+@keyframes lights {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+/* The word at the end of a row that opens it: what the person does next. */
+.list-go {
+  color: var(--signal-ink);
+  font-weight: 600;
+}
+
+.pill > .light {
+  align-self: center;
+}
+
+/* Numbers: a few figures of one period side by side on one sheet, the first of them with its chart. */
+.numbers {
+  display: flex;
   flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sheet);
+  background: var(--sheet);
 }
 
-.card.span-4 .list-main {
-  flex: 1 1 100%;
-  order: 3;
+.number {
+  display: flex;
+  flex: 1 1 10rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  min-width: 0;
+  padding: var(--sp-4) var(--sp-5);
 }
 
-.card.span-4 .list-end {
-  order: 2;
-  margin-inline-start: auto;
+.number + .number {
+  border-inline-start: 1px solid var(--line);
 }
 
-.card.span-4 .list-detail {
-  overflow-wrap: anywhere;
-  white-space: normal;
+.number.charted {
+  flex: 1.5 1 20rem;
+}
+
+.number > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.number-label,
+.number-sub {
+  color: var(--ink-3);
+  font-size: var(--fs-small);
+}
+
+.number-value {
+  font-family: var(--title);
+  font-size: var(--fs-fact);
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+/* The bars of runs: green passed, red failed, blue running, amber waiting; what did not pass also carries a mark. */
+.day-bars,
+.run-bars {
+  flex: none;
+  max-width: 100%;
+}
+
+.day-passed,
+.bar-ok {
+  fill: var(--ok);
+}
+
+.day-failed,
+.bar-failed {
+  fill: var(--bad);
+}
+
+.day-none {
+  fill: var(--line);
+}
+
+.bar-running {
+  fill: var(--signal);
+}
+
+.bar-waiting,
+.bar-hold {
+  fill: var(--wait);
+}
+
+.bar-skipped {
+  fill: var(--control-line);
+}
+
+.run-bars path {
+  fill: none;
+  stroke: var(--on-signal);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.run-bars .mark-waiting,
+.run-bars .mark-hold {
+  stroke: var(--on-wait);
+}
+
+/* A run's steps at their smallest: a light each, on pavement that is dark as far as the run came. */
+.step-strip {
+  display: flex;
+  flex: none;
+  width: var(--strip);
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--r0);
+  list-style: none;
+}
+
+.way-step {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 22px;
+  background: var(--way);
+}
+
+.way-step.flown {
+  background: var(--way-done);
+}
+
+.step-strip .light {
+  width: 14px;
+  height: 14px;
+  box-shadow: var(--lamp-ring);
+}
+
+/* What a row ends with when it is two things: how it stands, over when. */
+.list-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--sp-half);
+}
+
+/* A link that looks like a button inside a line that is itself the link: the line's hover says it. */
+a.list-row:hover .button.secondary {
+  border-color: var(--ink);
+}
+
+@media (max-width: 48rem) {
+  .number {
+    flex-basis: 8rem;
+  }
+
+  .number + .number {
+    border-inline-start: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .number.charted {
+    flex-basis: 100%;
+  }
+
+  /* The steps go under the words on a narrow screen. */
+  .list-row:has(.step-strip) {
+    flex-wrap: wrap;
+  }
+
+  .list-row:has(.step-strip) .list-main {
+    flex: 1 1 calc(100% - 3rem);
+  }
+
+  .list-row .step-strip {
+    order: 1;
+    width: 100%;
+  }
 }

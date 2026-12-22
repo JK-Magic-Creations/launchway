@@ -37,18 +37,20 @@ export function Settings() {
       {shown.map((g, n) => (
         <Card key={g.section} title={g.title} focal={n === 0} weight={n === 0 ? "supporting" : "quiet"}>
           <p className="muted">{g.lead}</p>
-          <RowList
-            label={g.title}
-            rows={settingsPages()
-              .filter((p) => p.settings.section === g.section)
-              .map((p) => ({
-                id: p.path,
-                title: p.settings.label,
-                detail: p.settings.description,
-                icon: { name: p.settings.icon, tone: "info" as const },
-                to: p.settings.address === undefined ? p.path : p.settings.address(slug),
-              }))}
-          />
+          <div className="settings-group">
+            <RowList
+              label={g.title}
+              rows={settingsPages()
+                .filter((p) => p.settings.section === g.section)
+                .map((p) => ({
+                  id: p.path,
+                  title: p.settings.label,
+                  detail: p.settings.description,
+                  icon: { name: p.settings.icon, tone: "info" as const },
+                  to: p.settings.address === undefined ? p.path : p.settings.address(slug),
+                }))}
+            />
+          </div>
         </Card>
       ))}
     </Page>

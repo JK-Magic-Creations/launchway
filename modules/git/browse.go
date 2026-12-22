@@ -1,8 +1,10 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -17,7 +19,8 @@ import (
 type Browser interface {
 	Refs(ctx context.Context, c gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error)
 	Commits(ctx context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error)
-	Commit(ctx context.Context, c gitview.Caller, rev string) (gitview.Commit, error)
+	Commit(ctx context.Context, c gitview.Caller, rev, path string) (gitview.Commit, error)
+	Raw(ctx context.Context, c gitview.Caller, rev, path string) ([]byte, error)
 	Tree(ctx context.Context, c gitview.Caller, q gitview.TreeQuery) (gitview.Tree, error)
 	Blob(ctx context.Context, c gitview.Caller, rev, path string) (gitview.Blob, error)
 	Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error)
@@ -171,7 +174,8 @@ func (h *Hosting) getCommit(ctx context.Context, call *api.OrgCall, _ api.None) 
 	if err != nil {
 		return gitview.Commit{}, err
 	}
-	out, err := b.Commit(ctx, c, call.Path("commit"))
+	path, _ := call.Query("path")
+	out, err := b.Commit(ctx, c, call.Path("commit"), path)
 	out.Parents, out.Files = orEmpty(out.Parents), orEmpty(out.Files)
 	return out, browseProblem(err)
 }
@@ -196,6 +200,49 @@ func (h *Hosting) getBlob(ctx context.Context, call *api.OrgCall, _ api.None) (g
 	path, _ := call.Query("path")
 	out, err := b.Blob(ctx, c, queryOr(call, "ref", defaultRev(r)), path)
 	return out, browseProblem(err)
+}
+
+// getRaw gives a file's bytes as a download: an attachment of the type that is never shown, so that what a repository holds is never
+// run as a page of this installation.
+func (h *Hosting) getRaw(ctx context.Context, call *api.OrgCall, _ api.None) (api.File, error) {
+	b, c, r, err := h.target(ctx, call)
+	if err != nil {
+		return api.File{}, err
+	}
+	rev := queryOr(call, "ref", r.DefaultBranch)
+	path, _ := call.Query("path")
+	return api.File{Open: func(ctx context.Context, _ api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
+		data, err := b.Raw(ctx, c, rev, path)
+		if err != nil {
+			return nil, api.FileInfo{}, browseProblem(err)
+		}
+		size := int64(len(data))
+		info := api.FileInfo{Media: "application/octet-stream", Name: downloadName(path), Total: size, Length: size}
+		return io.NopCloser(bytes.NewReader(data)), info, nil
+	}}, nil
+}
+
+// downloadName is the name a file of a repository is saved as: its own, from its first letter or digit on, with every character a
+// header's file name may not hold made an underscore, so that no name a repository holds reaches the header as it is.
+func downloadName(path string) string {
+	name := []byte(path[strings.LastIndexByte(path, '/')+1:])
+	name = name[max(0, len(name)-128):]
+	for len(name) > 0 && !plainByte(name[0]) {
+		name = name[1:]
+	}
+	for i, b := range name {
+		if !plainByte(b) && b != '.' && b != '-' && b != '_' {
+			name[i] = '_'
+		}
+	}
+	if len(name) == 0 {
+		return "file"
+	}
+	return string(name)
+}
+
+func plainByte(b byte) bool {
+	return b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9'
 }
 
 func (h *Hosting) compare(ctx context.Context, call *api.OrgCall, _ api.None) (gitview.Compare, error) {

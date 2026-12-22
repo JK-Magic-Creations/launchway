@@ -961,6 +961,14 @@ spec:
         - ports:
             - port: "9000"
               protocol: TCP
+    - toEndpoints:
+        - matchLabels:
+            "k8s:io.kubernetes.pod.namespace": "identity"
+            "k8s:app": "identity"
+      toPorts:
+        - ports:
+            - port: "443"
+              protocol: TCP
 
 ---
 # Source: launchway/templates/networkpolicy.yaml

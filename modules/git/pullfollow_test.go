@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -158,6 +159,51 @@ func TestTheSubscriberDoesNothingForARepositoryBeingPurged(t *testing.T) {
 	}
 	if n := w.entriesOf(git.KindPullsMoved); n != 0 {
 		t.Errorf("%d entries of a push followed in a repository that is being purged", n)
+	}
+}
+
+// A read of a branch that was made before the purge of its repository began writes nothing after it: no pull request the purge has not erased yet
+// is moved, no revision made and no job queued.
+func TestTheReadOfABranchWritesNothingInARepositoryBeingPurged(t *testing.T) {
+	w := newMirrorWorldWith(t, git.Config{EraseBatch: 1})
+	w.h.SetBrowserForTest(&cmpBrowser{tip: hex("4")})
+	w.pull(t, 1, "topic", "main", "open")
+	w.pull(t, 2, "other", "topic", "open")
+	w.moved(t, "refs/heads/topic", hex("1"), hex("3"))
+	write := w.readBranch(t)
+	trashed := w.repo
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		trashed, err = w.h.Trash(ctx, u, trashed.ID, trashed.Version)
+		return err
+	})
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+		return err
+	})
+	queued := len(w.branchJobs())
+	w.do(t, write)
+	left := 0
+	for _, number := range []int32{1, 2} {
+		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			row, err := gitdb.New(u.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: w.repo.ID, Number: number})
+			if tenancy.IsNoRows(err) {
+				return nil // the first batch of the purge erased it
+			}
+			if err != nil {
+				return err
+			}
+			left++
+			if at := map[int32]string{1: row.Head, 2: row.Base}[number]; at != hex("3") {
+				t.Errorf("pull request %d was moved to %s in a repository that is being purged", number, at)
+			}
+			return nil
+		})
+	}
+	if left == 0 {
+		t.Fatal("the purge left no pull request to look at")
+	}
+	if n := w.entriesOf(git.KindPullsRetipped); n != 0 || len(w.branchJobs()) != queued {
+		t.Errorf("%d entries of pull requests brought to the branch, %d jobs queued", n, len(w.branchJobs())-queued)
 	}
 }
 

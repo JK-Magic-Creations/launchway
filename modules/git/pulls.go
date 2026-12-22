@@ -386,7 +386,7 @@ func branchTip(ctx context.Context, b Browser, c gitview.Caller, branch string) 
 // missing route.
 func missingBranch(ctx context.Context, b Browser, c gitview.Caller, n pulls.New) error {
 	for _, f := range []struct{ field, branch string }{{"source_branch", n.SourceBranch}, {"target_branch", n.TargetBranch}} {
-		if _, err := b.Commit(ctx, c, "refs/heads/"+f.branch); errors.Is(err, gitview.ErrNotFound) {
+		if _, err := b.Commit(ctx, c, "refs/heads/"+f.branch, ""); errors.Is(err, gitview.ErrNotFound) {
 			return api.NewError("unprocessable", fmt.Sprintf("The %s %q is not a branch of this repository.", f.field, f.branch))
 		} else if err != nil {
 			return browseProblem(err)

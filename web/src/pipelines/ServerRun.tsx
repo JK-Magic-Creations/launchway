@@ -2,24 +2,26 @@ import { useCallback, useMemo, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { ApiError } from "../api/http.ts";
 import { useParam, useQuery } from "../app/router.ts";
+import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
 import { Facts } from "../kit/Facts.tsx";
-import { Link } from "../kit/Link.tsx";
+import { Link, navigate } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Split, Stack } from "../kit/layout.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { hasHidden, sizeWords } from "../repositories/code.ts";
 import { HiddenNote, Name } from "../repositories/Name.tsx";
-import { pipelineAddress, pipelinesAddress } from "./addresses.ts";
+import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import type { StepRef } from "./definition.ts";
 import type { StepResult } from "./model.ts";
 import { Picture } from "./Picture.tsx";
 import { type Next, stepsEvery, usePoller } from "./poll.ts";
+import { Refused } from "./Refused.tsx";
 import {
   artifactAddress,
   type Flight,
@@ -29,13 +31,18 @@ import {
   namePattern,
   numberPattern,
   type PipelineSource,
+  refPattern,
   serverPipeline,
 } from "./reads.ts";
-import { Refused } from "./Refused.tsx";
 import { definitionOf, layersOf } from "./runway.ts";
 import { ServerLog } from "./ServerLog.tsx";
+import { StartFailed } from "./StartFailed.tsx";
+import { verdictOf } from "./says.tsx";
+import { useStartRun } from "./useStartRun.ts";
+import { Verdict } from "./Verdict.tsx";
 import {
   flightEnded,
+  flightLights,
   flightTook,
   flightWords,
   shortCommit,
@@ -45,6 +52,7 @@ import {
   stepWords,
   took,
 } from "./words.ts";
+import "./pipelines.css";
 
 /** hintedRun reads the run a link names by its id, or nothing when there is no such run (the link is only a shortcut: a stale or wrong
  * id falls back to the number). */
@@ -88,7 +96,7 @@ function noteOf(s: FlightStep): string {
     s.started_at === undefined ? null : s.finished_at === undefined ? "running" : took(s.started_at, s.finished_at),
   ]
     .filter((w): w is string => w !== null)
-    .join(" · ");
+    .join(", ");
 }
 
 /** The step to show a log of when none is chosen: the first that failed, else one that runs, else the last. */
@@ -105,7 +113,7 @@ const unread: readonly string[] = ["credential_refused", "unreachable", "git_fai
 
 function About({ flight, steps }: { readonly flight: Flight; readonly steps: number }) {
   return (
-    <Card title="This run">
+    <Card title="This run" weight="quiet">
       <Facts
         items={[
           { name: "State", value: flightWords[flight.status] },
@@ -211,7 +219,7 @@ function Kept({
     ),
   );
   return (
-    <Card title="Artifacts">
+    <Card title="Artifacts" weight="quiet">
       {list.state === "loading" ? <Loading what="the artifacts" /> : null}
       {list.state === "failed" ? (
         <Refused
@@ -239,7 +247,7 @@ function Kept({
                         <Name>{a.name}</Name>
                       </span>
                       <span className="list-detail">
-                        <Name>{a.step}</Name> · {a.files} {a.files === 1 ? "file" : "files"} · {sizeWords(a.bytes)}
+                        <Name>{a.step}</Name>, {a.files} {a.files === 1 ? "file" : "files"}, {sizeWords(a.bytes)}
                       </span>
                     </span>
                     <span className="list-end">
@@ -273,7 +281,13 @@ function Kept({
   );
 }
 
-type Held = { readonly flight: Flight; readonly steps: readonly FlightStep[]; readonly more: boolean };
+type Held = {
+  readonly flight: Flight;
+  readonly steps: readonly FlightStep[];
+  readonly more: boolean;
+  /** Whether the caller may start a run of the pipeline, as the pipeline's answer says. */
+  readonly mayRun: boolean;
+};
 
 type Row = FlightStep & { readonly name: string };
 
@@ -285,7 +299,7 @@ function useRun(source: PipelineSource, first: Held) {
   const round = useCallback(
     async (signal: AbortSignal): Promise<Next> => {
       const [f, s] = await Promise.all([source.flight(id, signal), source.steps(id, signal)]);
-      setHeld({ flight: f, steps: s.items, more: s.more });
+      setHeld((was) => ({ ...was, flight: f, steps: s.items, more: s.more }));
       return flightEnded(f.status) ? "stop" : stepsEvery;
     },
     [source, id],
@@ -350,7 +364,7 @@ function LogCard({
     >
       <p className="muted">
         {stepWords[step.status]}
-        {note === "" || stepWords[step.status] === note ? "" : ` · ${note}`}
+        {note === "" || stepWords[step.status] === note ? "" : `, ${note}`}
       </p>
       <ServerLog
         key={`${flight}/${step.step}/${step.attempt}/${stepBegun(step.status)}`}
@@ -405,17 +419,9 @@ function Body({
     setChosen(step.step);
   }
   return (
-    <Split ratio="2:1">
-      <Stack>
-        {latest.length === 0 ? (
-          <Card title="The steps" focal={true}>
-            <p>
-              {flight.status === "queued"
-                ? "This run has no steps yet: a Station reads the pipeline file at the ref first, and then the steps appear here."
-                : "This run has no steps."}
-            </p>
-          </Card>
-        ) : (
+    <>
+      <Verdict state={flightLights[flight.status]} {...verdictOf(flight, latest)}>
+        {latest.length === 0 ? null : (
           <Picture
             definition={definition}
             results={results}
@@ -426,24 +432,53 @@ function Body({
                 Run {flight.number} at <Name>{flight.ref}</Name>
               </>
             }
-            focal={true}
+            focal={false}
+            across={true}
           />
         )}
-        {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
-        <Notes held={held} trouble={trouble} />
-        {step === undefined ? null : <LogCard source={source} flight={flight.id} step={step} />}
-      </Stack>
-      <Stack>
-        <About flight={flight} steps={latest.length} />
-        <Artifacts
-          key={String(flightEnded(flight.status))}
-          source={source}
-          slug={slug}
-          flight={flight.id}
-          ended={flightEnded(flight.status)}
-        />
-      </Stack>
-    </Split>
+      </Verdict>
+      {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
+      <Notes held={held} trouble={trouble} />
+      <Split ratio="2:1">
+        <Stack>{step === undefined ? null : <LogCard source={source} flight={flight.id} step={step} />}</Stack>
+        <Stack gap="loose">
+          <About flight={flight} steps={latest.length} />
+          <Artifacts
+            key={String(flightEnded(flight.status))}
+            source={source}
+            slug={slug}
+            flight={flight.id}
+            ended={flightEnded(flight.status)}
+          />
+        </Stack>
+      </Split>
+    </>
+  );
+}
+
+/** Again is the one action of the page of a run that ended, for a person the pipeline says may run it: a new run at the same ref. The
+ * ref may have moved since, and the button says what it does: a new run at the ref, not this one once more. */
+function Again({
+  source,
+  pipeline,
+  flight,
+  action,
+}: {
+  readonly source: PipelineSource;
+  readonly pipeline: string;
+  readonly flight: Flight;
+  readonly action: ReturnType<typeof useAction>;
+}) {
+  const startRun = useStartRun(source);
+  const start = () =>
+    action.run(async (signal) => {
+      const made = await startRun(flight.ref, flight.ref, signal);
+      navigate(runAddress(pipeline, made.number, made.id));
+    });
+  return (
+    <Button kind="primary" onClick={start} busy={action.busy}>
+      Start a new run at <Name>{flight.ref}</Name>
+    </Button>
   );
 }
 
@@ -471,7 +506,7 @@ function Loaded({
           ? hinted
           : await source.numbered(number, signal);
       const steps = await source.steps(flight.id, signal);
-      return { flight, steps: steps.items, more: steps.more };
+      return { flight, steps: steps.items, more: steps.more, mayRun: pipeline.can?.run === true };
     },
     [source, number, hint],
   );
@@ -506,8 +541,16 @@ function crumbsOf(pipeline: string) {
   ];
 }
 
-/** Followed is a run that was read, followed while it is open: the line under its title says how it stands now, as the rest of the
- * page does. */
+/** leadOf is the line under a run's title: who started it and, once it has ended, how long it took. How it stands is the verdict's
+ * to say. */
+function leadOf(flight: Flight): string {
+  const took = flightTook(flight);
+  return took === null || !flightEnded(flight.status)
+    ? `${startedBy(flight)}.`
+    : `${startedBy(flight)}. It took ${took}.`;
+}
+
+/** Followed is a run that was read, followed while it is open: the line under its title and its verdict change as the run does. */
 function Followed({
   source,
   slug,
@@ -521,13 +564,17 @@ function Followed({
 }) {
   const run = useRun(source, first);
   const { flight } = run.held;
+  const action = useAction();
+  const again = run.held.mayRun && flightEnded(flight.status) && refPattern.test(flight.ref);
   return (
     <Page
       crumbs={crumbsOf(name)}
       here={`Run ${flight.number}`}
       title={`Run ${flight.number}`}
-      lead={`${flightWords[flight.status]}. ${startedBy(flight)}.`}
+      lead={leadOf(flight)}
+      {...(again ? { actions: <Again source={source} pipeline={name} flight={flight} action={action} /> } : {})}
     >
+      {action.error === null ? null : <StartFailed error={action.error} />}
       <Body source={source} slug={slug} pipeline={name} run={run} />
     </Page>
   );

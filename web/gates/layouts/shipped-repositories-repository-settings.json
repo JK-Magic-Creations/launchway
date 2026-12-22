@@ -1,0 +1,726 @@
+{
+  "light-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "main:payments",
+        "kind": "main",
+        "box": [248, 60, 1192, 2736],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:payments",
+        "kind": "page",
+        "box": [284, 84, 1120, 2648],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "nav:Breadcrumb",
+        "kind": "nav",
+        "box": [284, 84, 1120, 20],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-small",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 212, 1120, 2516],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "nav:payments sections",
+        "kind": "nav",
+        "box": [284, 212, 1120, 44],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 296, 1120, 2432],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [284, 296, 1120, 2432],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:Name and default branch",
+        "kind": "card",
+        "box": [284, 296, 1120, 376],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "26px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Who may read it",
+        "kind": "card",
+        "box": [284, 692, 1120, 236],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Protected branches and tags",
+        "kind": "card",
+        "box": [284, 944, 1120, 696],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Deploy keys",
+        "kind": "card",
+        "box": [284, 1656, 1120, 148],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Push mirrors",
+        "kind": "card",
+        "box": [284, 1820, 1120, 272],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Release an old name",
+        "kind": "card",
+        "box": [284, 2108, 1120, 260],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Archive",
+        "kind": "card",
+        "box": [284, 2384, 1120, 164],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Move to the trash",
+        "kind": "card",
+        "box": [284, 2564, 1120, 164],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      }
+    ]
+  },
+  "light-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 784],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "main:payments",
+        "kind": "main",
+        "box": [0, 60, 392, 2980],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:payments",
+        "kind": "page",
+        "box": [16, 76, 360, 2948],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "nav:Breadcrumb",
+        "kind": "nav",
+        "box": [16, 76, 360, 20],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-small",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 204, 360, 2820],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "nav:payments sections",
+        "kind": "nav",
+        "box": [16, 204, 360, 44],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 288, 360, 2736],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [16, 288, 360, 2736],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:Name and default branch",
+        "kind": "card",
+        "box": [16, 288, 360, 424],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "26px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Who may read it",
+        "kind": "card",
+        "box": [16, 728, 360, 236],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Protected branches and tags",
+        "kind": "card",
+        "box": [16, 980, 360, 768],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Deploy keys",
+        "kind": "card",
+        "box": [16, 1764, 360, 148],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Push mirrors",
+        "kind": "card",
+        "box": [16, 1928, 360, 368],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Release an old name",
+        "kind": "card",
+        "box": [16, 2312, 360, 280],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Archive",
+        "kind": "card",
+        "box": [16, 2612, 360, 188],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "card:Move to the trash",
+        "kind": "card",
+        "box": [16, 2816, 360, 212],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      }
+    ]
+  },
+  "dark-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "main:payments",
+        "kind": "main",
+        "box": [248, 60, 1192, 2736],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:payments",
+        "kind": "page",
+        "box": [284, 84, 1120, 2648],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "nav:Breadcrumb",
+        "kind": "nav",
+        "box": [284, 84, 1120, 20],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-small",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 212, 1120, 2516],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "nav:payments sections",
+        "kind": "nav",
+        "box": [284, 212, 1120, 44],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 296, 1120, 2432],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [284, 296, 1120, 2432],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:Name and default branch",
+        "kind": "card",
+        "box": [284, 296, 1120, 376],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "26px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Who may read it",
+        "kind": "card",
+        "box": [284, 692, 1120, 236],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Protected branches and tags",
+        "kind": "card",
+        "box": [284, 944, 1120, 696],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Deploy keys",
+        "kind": "card",
+        "box": [284, 1656, 1120, 148],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Push mirrors",
+        "kind": "card",
+        "box": [284, 1820, 1120, 272],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Release an old name",
+        "kind": "card",
+        "box": [284, 2108, 1120, 260],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Archive",
+        "kind": "card",
+        "box": [284, 2384, 1120, 164],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Move to the trash",
+        "kind": "card",
+        "box": [284, 2564, 1120, 164],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      }
+    ]
+  },
+  "dark-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 784],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "main:payments",
+        "kind": "main",
+        "box": [0, 60, 392, 2980],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:payments",
+        "kind": "page",
+        "box": [16, 76, 360, 2948],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "nav:Breadcrumb",
+        "kind": "nav",
+        "box": [16, 76, 360, 20],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-small",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 204, 360, 2820],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "nav:payments sections",
+        "kind": "nav",
+        "box": [16, 204, 360, 44],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 288, 360, 2736],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "stack #3",
+        "kind": "stack",
+        "box": [16, 288, 360, 2736],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "card:Name and default branch",
+        "kind": "card",
+        "box": [16, 288, 360, 424],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "26px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Who may read it",
+        "kind": "card",
+        "box": [16, 728, 360, 236],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Protected branches and tags",
+        "kind": "card",
+        "box": [16, 980, 360, 768],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Deploy keys",
+        "kind": "card",
+        "box": [16, 1764, 360, 148],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Push mirrors",
+        "kind": "card",
+        "box": [16, 1928, 360, 368],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Release an old name",
+        "kind": "card",
+        "box": [16, 2312, 360, 280],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Archive",
+        "kind": "card",
+        "box": [16, 2612, 360, 188],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "card:Move to the trash",
+        "kind": "card",
+        "box": [16, 2816, 360, 212],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      }
+    ]
+  }
+}

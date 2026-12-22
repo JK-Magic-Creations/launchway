@@ -79,7 +79,8 @@ describe("Stations page", () => {
     fakeServer({ ...asMember });
     await memberSession.read();
     render(<App />);
-    expect(await screen.findByRole("link", { name: /Stations/ })).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "Your Organization" });
+    expect(within(list).getByRole("link", { name: /Stations/ })).toBeTruthy();
   });
 
   it("teaches what a Station is when there is no pool, and makes a pool by the contract's name rule", async () => {
@@ -219,6 +220,24 @@ describe("Stations page", () => {
       life_seconds: 86400,
       labels: ["linux", "x64"],
     });
+  });
+
+  it("asks a person who came through a provider for their passkey, then shows the code", async () => {
+    const path = `POST ${org}/station-pools/${poolId}/join-codes`;
+    const sent = await open({
+      ...withPool([]),
+      "GET /v1/access/member/me": { status: 200, body: { ...memberMe, proved_by: "provider" } },
+      [path]: [
+        problem(401, "step_up_required"),
+        { status: 201, body: { id: poolId, code: secret, uses: 1, expires_at: "2026-01-02T04:04:05Z" } },
+      ],
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Issue a join code" }));
+    const dialog = await screen.findByRole("dialog", { name: "Confirm it is you" });
+    expect(dialog.textContent).toContain("a sign-in through an identity provider is not enough for it");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Use your passkey" }));
+    expect(await screen.findByText(secret, {}, { timeout: 5000 })).toBeTruthy();
+    expect(sent.filter((s) => s.route === path)).toHaveLength(2);
   });
 
   it("shows the server's refusal with the app's problem component, and no code", async () => {

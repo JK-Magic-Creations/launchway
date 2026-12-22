@@ -223,7 +223,7 @@ func TestALogIsNotPagedIntoDeeperThanTheBound(t *testing.T) {
 func TestACommitHasItsFilesWithCountsRenamesAndBinaries(t *testing.T) {
 	hs := newHistory(t)
 	_, second, _ := hs.standard()
-	c, err := hs.h.srv.Commit(t.Context(), hs.caller, second)
+	c, err := hs.h.srv.Commit(t.Context(), hs.caller, second, "")
 	if err != nil || c.Subject != "second: change a, add docs" || c.Message != "second: change a, add docs" || len(c.Parents) != 1 || c.Signature.Present {
 		t.Fatalf("the commit: %+v %v", c, err)
 	}
@@ -239,7 +239,7 @@ func TestACommitHasItsFilesWithCountsRenamesAndBinaries(t *testing.T) {
 func TestACommitOfABinaryFileSaysSo(t *testing.T) {
 	hs := newHistory(t)
 	_, _, third := hs.standard()
-	b, err := hs.h.srv.Commit(t.Context(), hs.caller, third)
+	b, err := hs.h.srv.Commit(t.Context(), hs.caller, third, "")
 	if err != nil || len(b.Files) != 1 || !b.Files[0].Binary || b.Files[0].Path != "logo.bin" {
 		t.Errorf("a binary file: %+v %v", b.Files, err)
 	}
@@ -251,7 +251,7 @@ func TestACommitSaysWhatWasRenamed(t *testing.T) {
 	hs.git("mv", "src/b.go", "src/renamed.go")
 	hs.git("commit", "--quiet", "-m", "rename")
 	hs.push()
-	r, err := hs.h.srv.Commit(t.Context(), hs.caller, "main")
+	r, err := hs.h.srv.Commit(t.Context(), hs.caller, "main", "")
 	if err != nil || len(r.Files) != 1 || r.Files[0].Status != "R" || r.Files[0].OldPath != "src/b.go" || r.Files[0].Path != "src/renamed.go" {
 		t.Errorf("a rename: %+v %v", r.Files, err)
 	}
@@ -260,13 +260,21 @@ func TestACommitSaysWhatWasRenamed(t *testing.T) {
 func TestAFirstCommitListsEveryFileAndAMergeIsReadAgainstItsFirstParent(t *testing.T) {
 	hs := newHistory(t)
 	first, _, _ := hs.standard()
-	c, err := hs.h.srv.Commit(t.Context(), hs.caller, first)
-	if err != nil || len(c.Parents) != 0 || len(c.Files) != 3 {
+	c, err := hs.h.srv.Commit(t.Context(), hs.caller, first, "")
+	if err != nil || len(c.Parents) != 0 || len(c.Files) != 3 || c.Patch != nil {
 		t.Errorf("the first commit: %+v %v", c, err)
+	}
+	// A first commit has nothing before it: its patch is against the empty tree.
+	one, err := hs.h.srv.Commit(t.Context(), hs.caller, first, "src/a.go")
+	if err != nil || one.Patch == nil || !strings.Contains(one.Patch.Text, "\n+package a") || one.Patch.Truncated {
+		t.Errorf("a file of the first commit: %+v %v", one.Patch, err)
+	}
+	if _, err = hs.h.srv.Commit(t.Context(), hs.caller, first, "nothing"); !errors.Is(err, gitview.ErrNotFound) {
+		t.Errorf("a file the commit did not change: %v", err)
 	}
 	hs.git("merge", "--quiet", "--no-ff", "-m", "merge feature", "feature")
 	hs.push()
-	m, err := hs.h.srv.Commit(t.Context(), hs.caller, "main")
+	m, err := hs.h.srv.Commit(t.Context(), hs.caller, "main", "")
 	if err != nil || len(m.Parents) != 2 || len(m.Files) != 1 || m.Files[0].Path != "src/c.go" {
 		t.Errorf("the merge: %+v %v", m, err)
 	}
@@ -275,7 +283,7 @@ func TestAFirstCommitListsEveryFileAndAMergeIsReadAgainstItsFirstParent(t *testi
 func TestTheFilesOfACommitStopAtTheBound(t *testing.T) {
 	hs := newHistory(t, func(c *Config) { c.Limits.Browse.MaxFiles = 2 })
 	first, _, _ := hs.standard()
-	c, err := hs.h.srv.Commit(t.Context(), hs.caller, first)
+	c, err := hs.h.srv.Commit(t.Context(), hs.caller, first, "")
 	if err != nil || len(c.Files) != 2 || !c.FilesTruncated {
 		t.Errorf("a commit with three files and a bound of two: %+v %v", c.Files, err)
 	}
@@ -295,7 +303,7 @@ func TestACommitSaysItIsSignedWithoutCheckingIt(t *testing.T) {
 	id := hs.git("hash-object", "-t", "commit", "-w", "--literally", path)
 	hs.git("update-ref", "refs/heads/signed", id)
 	hs.push()
-	c, err := hs.h.srv.Commit(t.Context(), hs.caller, "signed")
+	c, err := hs.h.srv.Commit(t.Context(), hs.caller, "signed", "")
 	if err != nil || !c.Signature.Present || c.Signature.Kind != "ssh" {
 		t.Errorf("the signature: %+v %v", c.Signature, err)
 	}
@@ -513,7 +521,7 @@ func TestNothingHostileReachesGit(t *testing.T) {
 	before := len(hs.h.runner.processes())
 	bad := []string{"--upload-pack=x", "-n1", "a..b", "main@{1}", "@", "@{-1}", "@{upstream}", "refs/heads/main@{1}", "main^", "main~1", "HEAD:README.md", "ma*", "a b", "", "/etc/passwd", "main\n", "a\\b", "refs//x"}
 	for _, rev := range bad {
-		if _, err := hs.h.srv.Commit(t.Context(), hs.caller, rev); !errors.Is(err, gitview.ErrInvalid) {
+		if _, err := hs.h.srv.Commit(t.Context(), hs.caller, rev, ""); !errors.Is(err, gitview.ErrInvalid) {
 			t.Errorf("commit %q: %v, want ErrInvalid", rev, err)
 		}
 		if _, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: rev, Limit: 1}); !errors.Is(err, gitview.ErrInvalid) {
@@ -607,10 +615,10 @@ func TestAnUnknownRepositoryAndAnUnknownRefAreNotFound(t *testing.T) {
 	hs := newHistory(t)
 	hs.standard()
 	stranger := gitview.Caller{Key: "ann", Organization: hs.org, Repository: uuid.New()}
-	if _, err := hs.h.srv.Commit(t.Context(), stranger, "main"); !errors.Is(err, gitview.ErrNotFound) {
+	if _, err := hs.h.srv.Commit(t.Context(), stranger, "main", ""); !errors.Is(err, gitview.ErrNotFound) {
 		t.Errorf("a repository that is not there: %v", err)
 	}
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "nope"); !errors.Is(err, gitview.ErrNotFound) {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "nope", ""); !errors.Is(err, gitview.ErrNotFound) {
 		t.Errorf("a ref that is not there: %v", err)
 	}
 }
@@ -659,7 +667,7 @@ func TestReadsHaveAShareOfTheirOwnAndNeverTakeTheWholeServer(t *testing.T) {
 	<-slow.started
 	other := hs.caller
 	other.Key = "bob"
-	if _, err := hs.h.srv.Commit(t.Context(), other, "main"); !errors.Is(err, gitview.ErrBusy) {
+	if _, err := hs.h.srv.Commit(t.Context(), other, "main", ""); !errors.Is(err, gitview.ErrBusy) {
 		t.Errorf("a second read while the share of reads is taken: %v, want ErrBusy", err)
 	}
 	// One shared slot is free for a fetch while the read holds its own.
@@ -691,12 +699,12 @@ func TestOneCallerHasAShareOfTheReads(t *testing.T) {
 		done <- err
 	}()
 	<-slow.started
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "main"); !errors.Is(err, gitview.ErrBusy) {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "main", ""); !errors.Is(err, gitview.ErrBusy) {
 		t.Errorf("a second read of one caller: %v, want ErrBusy", err)
 	}
 	other := hs.caller
 	other.Key = "bob"
-	if _, err := hs.h.srv.Commit(t.Context(), other, "main"); err != nil {
+	if _, err := hs.h.srv.Commit(t.Context(), other, "main", ""); err != nil {
 		t.Errorf("a read of another caller: %v", err)
 	}
 	close(slow.release)
@@ -726,7 +734,7 @@ func TestEveryGitProcessOfAReadHasTheHardenedSettings(t *testing.T) {
 	hs := newHistory(t)
 	hs.standard()
 	before := len(hs.h.runner.processes())
-	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "main"); err != nil {
+	if _, err := hs.h.srv.Commit(t.Context(), hs.caller, "main", ""); err != nil {
 		t.Fatal(err)
 	}
 	ran := hs.h.runner.processes()[before:]
@@ -771,11 +779,25 @@ func TestAReadNeedsASharedSlotToo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = hs.h.srv.Commit(t.Context(), hs.caller, "main"); !errors.Is(err, gitview.ErrBusy) {
+	if _, err = hs.h.srv.Commit(t.Context(), hs.caller, "main", ""); !errors.Is(err, gitview.ErrBusy) {
 		t.Errorf("a read with every shared slot taken: %v, want ErrBusy", err)
 	}
 	release()
-	if _, err = hs.h.srv.Commit(t.Context(), hs.caller, "main"); err != nil {
+	if _, err = hs.h.srv.Commit(t.Context(), hs.caller, "main", ""); err != nil {
 		t.Errorf("a read once a slot is free: %v", err)
+	}
+}
+
+func TestAFileIsReadAsItIsUpToTheBoundOfADownload(t *testing.T) {
+	hs := newHistory(t, func(c *Config) { c.Limits.Browse.MaxRaw = 10 })
+	_, _, third := hs.standard()
+	got, err := hs.h.srv.Raw(t.Context(), hs.caller, third, "logo.bin")
+	if err != nil || string(got) != "\x00\x01\x02binary" {
+		t.Errorf("a binary file: %q %v", got, err)
+	}
+	for path, want := range map[string]error{"src/a.go": gitview.ErrTooLarge, "src": gitview.ErrInvalid, "nothing": gitview.ErrNotFound, "": gitview.ErrInvalid} {
+		if _, err = hs.h.srv.Raw(t.Context(), hs.caller, "main", path); !errors.Is(err, want) {
+			t.Errorf("%q: %v, want %v", path, err, want)
+		}
 	}
 }

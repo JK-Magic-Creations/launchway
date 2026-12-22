@@ -50,7 +50,7 @@ func (s *Service) Authenticate(ctx context.Context, r *http.Request) (api.Princi
 	}
 	if person {
 		// The ledger and every decision name the member, never the person: the person's id would tie the member to their others.
-		return api.Principal{ID: e.member, Kind: entry.ActorPerson, Via: entry.ViaSession, TokenRef: id, Organization: e.org.String(), AuthTime: e.authAt}, nil
+		return api.Principal{ID: e.member, Kind: entry.ActorPerson, Via: entry.ViaSession, TokenRef: id, Organization: e.org.String(), AuthTime: e.authAt, Provider: e.provider}, nil
 	}
 	return api.Principal{ID: e.operator, Kind: entry.ActorOperator, Via: entry.ViaSession, TokenRef: id, AuthTime: e.authAt}, nil
 }
@@ -170,8 +170,12 @@ func (s *Service) readPersonSession(ctx context.Context, tx tenancy.Tx, id uuid.
 	if err != nil {
 		return cached{}, err
 	}
+	var provider uuid.UUID
+	if row.ProvedBy != provedByPasskey {
+		provider = valueOf(row.ConnectionID)
+	}
 	return cached{
-		operator: row.PersonID, person: true, org: row.OrganizationID, member: row.MemberID, verifier: plain, authAt: row.AuthenticatedAt,
+		operator: row.PersonID, person: true, org: row.OrganizationID, member: row.MemberID, provider: provider, verifier: plain, authAt: row.AuthenticatedAt,
 		expiresAt: row.ExpiresAt, lastSeen: row.LastSeenAt, lastStored: row.LastSeenAt,
 	}, nil
 }

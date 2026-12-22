@@ -23,6 +23,7 @@ import {
   weekOf,
   worstSeverity,
 } from "./rollup.ts";
+import "./projects.css";
 
 const columns: readonly Column<Project>[] = [
   {

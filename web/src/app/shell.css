@@ -42,11 +42,15 @@
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--sp-3);
-  width: 12.5rem;
+  gap: var(--sp-2);
+  width: 15.25rem;
+  padding-inline-start: var(--sp-2);
   color: var(--ink);
-  font-size: 1.125rem;
-  font-weight: 700;
+  font-family: var(--title);
+  font-size: 1.45rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
   text-decoration: none;
 }
 
@@ -71,13 +75,12 @@
   align-items: center;
   gap: var(--sp-3);
   max-width: 32.5rem;
-  min-height: 38px;
-  margin-inline: auto;
+  min-height: 40px;
   padding: 0 var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r1);
-  background: var(--bg);
-  color: var(--ink-3);
+  background: var(--sheet-2);
+  color: var(--ink-2);
   font: inherit;
   text-align: start;
   cursor: pointer;
@@ -108,33 +111,33 @@ kbd {
   align-items: center;
   gap: var(--sp-2);
   min-height: 38px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r1);
-  background: var(--sheet);
-  color: var(--ink-2);
-  font: inherit;
   font-weight: 600;
 }
 
 .org-mark {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: var(--r0);
-  background: var(--signal-wash);
-  color: var(--signal-ink);
-  font-size: 0.6875rem;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r1);
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
 .side {
+  position: sticky;
+  top: 0;
   grid-area: side;
   display: flex;
   flex-direction: column;
+  align-self: start;
   justify-content: space-between;
+  min-height: calc(100vh - 60px);
+  max-height: 100vh;
   padding: var(--sp-4) var(--sp-3);
+  overflow-y: auto;
   border-right: 1px solid var(--line);
   background: var(--sheet);
 }
@@ -143,6 +146,18 @@ kbd {
   list-style: none;
   margin: 0;
   padding: 0;
+}
+
+/* The links of Settings stand in two columns where there is room, so a group fits a low screen. */
+.settings-group > ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+  column-gap: var(--sp-6);
+}
+
+/* Both columns begin with a line, not only the second. */
+.settings-group li {
+  border-top: 1px solid var(--line);
 }
 
 .side li + li {
@@ -160,11 +175,11 @@ kbd {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  min-height: 38px;
+  min-height: 40px;
   padding: 0 var(--sp-3);
   border-radius: var(--r1);
   color: var(--ink-2);
-  font-weight: 500;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -174,9 +189,13 @@ kbd {
 }
 
 .side a[aria-current="page"] {
-  background: var(--signal-wash);
-  color: var(--signal-ink);
-  font-weight: 600;
+  background: var(--sheet-2);
+  box-shadow: var(--here-mark);
+  color: var(--ink);
+}
+
+.side a[aria-current="page"] .icon {
+  color: var(--signal);
 }
 
 .side-foot {
@@ -191,7 +210,7 @@ main {
   grid-area: main;
   min-width: 0;
   max-width: 1500px;
-  padding: var(--sp-6) calc(var(--sp-6) + var(--sp-1)) calc(var(--sp-6) * 2);
+  padding: var(--sp-5) calc(var(--sp-6) + var(--sp-1)) calc(var(--sp-6) * 2);
 }
 
 main:focus {
@@ -219,6 +238,18 @@ main:focus {
   color: var(--bad-ink);
 }
 
+/* The front page's top bar keeps the name as that page sets it. */
+.frame.bare:has(.front) .brand {
+  gap: var(--sp-3);
+  width: 12.5rem;
+  padding-inline-start: 0;
+  font-family: var(--font);
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: normal;
+  line-height: inherit;
+}
+
 @media (max-width: 48rem) {
   .frame {
     grid-template-columns: minmax(0, 1fr);
@@ -236,6 +267,12 @@ main:focus {
   }
 
   .brand {
+    width: auto;
+    margin-inline-end: auto;
+    padding-inline-start: 0;
+  }
+
+  .frame.bare:has(.front) .brand {
     width: auto;
   }
 
@@ -257,10 +294,6 @@ main:focus {
     margin-inline-start: 0;
   }
 
-  .org-button {
-    padding: 0 var(--sp-2);
-  }
-
   /* The name stays for a screen reader when only the mark is drawn. */
   .org-name {
     position: absolute;
@@ -279,6 +312,8 @@ main:focus {
     width: min(18rem, 86vw);
     overflow-y: auto;
     transform: translateX(-100%);
+    max-height: none;
+    background: var(--sheet);
     visibility: hidden;
     transition:
       transform 0.18s ease,
@@ -326,18 +361,16 @@ main:focus {
 
 /* The account block at the foot of the sidebar. */
 .side-identity {
-  margin-bottom: var(--sp-2);
-  padding: var(--sp-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  padding: var(--sp-3) var(--sp-3) 0;
+  border-top: 2px solid var(--line);
 }
 
 .side-who {
   display: flex;
   align-items: center;
   gap: var(--sp-3);
-  margin: 0 0 var(--sp-2);
-  color: var(--ink-2);
+  margin: 0;
+  font-weight: 600;
 }
 
 .side-error {
@@ -345,24 +378,14 @@ main:focus {
   color: var(--bad-ink);
 }
 
+/* Its icon and words stand under those of the lines above. */
 .side-identity .button {
   width: 100%;
+  gap: var(--sp-3);
+  padding: 0;
+  border: 0;
   justify-content: flex-start;
   text-align: start;
-}
-
-/* A page that is Settings: groups of links with a line about each. */
-.settings-group {
-  margin-bottom: var(--sp-6);
-}
-
-.settings-group > h2 {
-  margin-bottom: var(--sp-1);
-}
-
-.settings-group > p {
-  margin: 0 0 var(--sp-3);
-  color: var(--ink-2);
 }
 
 .side-foot-links {
@@ -375,8 +398,7 @@ main:focus {
 .key-list {
   margin: 0 0 var(--sp-5);
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r2);
+  border-radius: var(--r-sheet);
   background: var(--sheet);
   list-style: none;
 }

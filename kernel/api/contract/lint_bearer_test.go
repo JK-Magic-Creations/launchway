@@ -165,6 +165,10 @@ var (
 		"StartedCreation":      "the options of a passkey ceremony, public by design",
 		"StartedRequest":       "the options of a passkey ceremony, public by design",
 
+		"IdentityConnectionAdd": "the client secret of a provider, sent to the server and never answered",
+		"IdentityCredentials":   "the client secret of a provider, sent to the server and never answered",
+		"ProviderReturn":        "the provider's one-time code, sent to the server to be traded once",
+
 		"InventoryProject":       "the labelled web addresses of a Project (runbook, dashboard), typed by a person, never a way in",
 		"InventoryProjectChange": "the labelled web addresses of a Project, sent to the server",
 	}

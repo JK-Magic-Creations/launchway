@@ -8,6 +8,7 @@ export const memberMe = {
   role: "owner",
   session: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61",
   authenticated_at: "2026-01-02T03:04:05Z",
+  proved_by: "passkey",
   passkeys: 2,
 };
 
@@ -44,6 +45,8 @@ export const asMember: Readonly<Record<string, Reply>> = {
   "GET /v1/access/member/me": { status: 200, body: memberMe },
   "GET /v1/access/member/passkeys": passkeys(2),
   "GET /v1/access/member/sessions": sessions(1),
+  "GET /v1/access/member/identities": { status: 200, body: { identities: [] } },
+  "GET /v1/access/member/sign-in/providers?organization=acme": { status: 200, body: { providers: [] } },
 };
 
 export const memberStepUp: Readonly<Record<string, Reply>> = {

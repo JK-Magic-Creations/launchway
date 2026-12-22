@@ -1,0 +1,74 @@
+/* The changes of a commit and of a comparison. Long lines wrap: the page never scrolls sideways. */
+.diff-files {
+  margin: var(--sp-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diff-file {
+  margin-block-end: var(--sp-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  overflow-wrap: anywhere;
+}
+
+.diff-file:last-child {
+  margin-block-end: 0;
+}
+
+.diff-head {
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--sheet-2);
+}
+
+.diff-head h3 {
+  margin: 0;
+  font-size: var(--fs-small);
+}
+
+.diff {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font-family: var(--mono);
+  font-size: var(--fs-small);
+  line-height: var(--sp-5);
+}
+
+.diff td {
+  padding: 0 var(--sp-2);
+  vertical-align: top;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-split-view td:not(.diff-no) {
+  width: 50%;
+}
+
+.diff .diff-no {
+  width: 1%;
+  color: var(--ink-2);
+  text-align: end;
+  user-select: none;
+}
+
+.diff-sign {
+  user-select: none;
+}
+
+.diff tr.diff-add,
+.diff td.diff-add {
+  background: var(--ok-wash);
+}
+
+.diff tr.diff-del,
+.diff td.diff-del {
+  background: var(--bad-wash);
+}
+
+.diff .diff-hunk td,
+.diff td.diff-none {
+  color: var(--ink-2);
+  background: var(--sheet-2);
+}

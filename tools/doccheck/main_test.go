@@ -30,6 +30,13 @@ func TestRunRefusesBrokenLinks(t *testing.T) {
 	}
 }
 
+func TestRunRefusesAQuotedNameThatIsNotThere(t *testing.T) {
+	var out, errOut bytes.Buffer
+	if code := run([]string{docDir(t, "---\nstatus: exists\n---\n\n`MadeUpNameGone`\n")}, &out, &errOut); code != 1 {
+		t.Fatalf("code %d, want 1: %s", code, errOut.String())
+	}
+}
+
 func TestRunRefusesBadUsage(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run(nil, &out, &errOut); code != 2 {

@@ -68,8 +68,11 @@ export function RefPicker({
   source,
   current,
   to,
+  what = "Branch or tag",
 }: {
   readonly source: CodeSource;
+  /** What the choice is for, as the button is named. */
+  readonly what?: string;
   /** The ref shown now, as words. */
   readonly current: string;
   readonly to: (ref: string) => string;
@@ -113,7 +116,7 @@ export function RefPicker({
   }, [open]);
   return (
     <div className="ref-picker" ref={wrap}>
-      <Button expanded={open} controls={panel} onClick={() => setOpen(!open)} label={`Branch or tag: ${current}`}>
+      <Button expanded={open} controls={panel} onClick={() => setOpen(!open)} label={`${what}: ${current}`}>
         <Name>{current}</Name>
       </Button>
       {open ? (

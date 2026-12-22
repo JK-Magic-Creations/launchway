@@ -5,51 +5,51 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1852],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:checkout-api",
         "kind": "main",
-        "box": [248, 60, 1192, 1852],
+        "box": [248, 60, 1192, 1896],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:checkout-api",
         "kind": "page",
-        "box": [284, 92, 1120, 1756],
+        "box": [284, 84, 1120, 1808],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
         "kind": "nav",
-        "box": [284, 92, 1120, 20],
+        "box": [284, 84, 1120, 20],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 228, 1120, 1620],
+        "box": [284, 224, 1120, 1664],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -60,18 +60,18 @@
       {
         "id": "nav:checkout-api sections",
         "kind": "nav",
-        "box": [284, 228, 1120, 40],
+        "box": [284, 224, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 308, 1120, 1540],
+        "box": [284, 308, 1120, 1580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -82,18 +82,18 @@
       {
         "id": "focal:Status of main",
         "kind": "focal",
-        "box": [284, 396, 1120, 128],
+        "box": [284, 404, 1120, 128],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 556, 1120, 1292],
+        "box": [284, 564, 1120, 1328],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -104,7 +104,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [1036, 556, 368, 1292],
+        "box": [1040, 564, 364, 1328],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -115,46 +115,46 @@
       {
         "id": "card:Pipelines in this repository",
         "kind": "card",
-        "box": [1036, 556, 368, 236],
+        "box": [1040, 564, 364, 232],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Quality gates",
         "kind": "card",
-        "box": [1036, 808, 368, 384],
+        "box": [1040, 812, 364, 396],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Security by branch",
         "kind": "card",
-        "box": [1036, 1204, 368, 328],
+        "box": [1040, 1228, 364, 352],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1036, 1548, 368, 300],
+        "box": [1040, 1592, 364, 296],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -164,35 +164,35 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "main:checkout-api",
         "kind": "main",
-        "box": [0, 60, 392, 3196],
+        "box": [0, 60, 392, 3400],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "page:checkout-api",
         "kind": "page",
-        "box": [16, 76, 360, 3164],
+        "box": [16, 76, 360, 3368],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
@@ -203,12 +203,12 @@
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 320, 360, 2920],
+        "box": [16, 328, 360, 3116],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -219,18 +219,18 @@
       {
         "id": "nav:checkout-api sections",
         "kind": "nav",
-        "box": [16, 320, 360, 40],
+        "box": [16, 328, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.8
+        "contrast": 16.1
       },
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 400, 360, 2840],
+        "box": [16, 412, 360, 3032],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -241,18 +241,18 @@
       {
         "id": "focal:Status of main",
         "kind": "focal",
-        "box": [16, 552, 360, 468],
+        "box": [16, 568, 360, 476],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 17.4
+        "contrast": 17.6
       },
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1052, 360, 2188],
+        "box": [16, 1076, 360, 2368],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -263,7 +263,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 1888, 360, 1356],
+        "box": [16, 2048, 360, 1396],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -274,46 +274,46 @@
       {
         "id": "card:Pipelines in this repository",
         "kind": "card",
-        "box": [16, 1888, 360, 236],
+        "box": [16, 2048, 360, 232],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Quality gates",
         "kind": "card",
-        "box": [16, 2140, 360, 384],
+        "box": [16, 2296, 360, 396],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:Security by branch",
         "kind": "card",
-        "box": [16, 2536, 360, 328],
+        "box": [16, 2712, 360, 352],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       },
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 2880, 360, 360],
+        "box": [16, 3080, 360, 364],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.9
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
       }
     ]
   },
@@ -323,51 +323,51 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [0, 60, 248, 1852],
+        "box": [0, 60, 248, 840],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:checkout-api",
         "kind": "main",
-        "box": [248, 60, 1192, 1852],
+        "box": [248, 60, 1192, 1896],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:checkout-api",
         "kind": "page",
-        "box": [284, 92, 1120, 1756],
+        "box": [284, 84, 1120, 1808],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
         "kind": "nav",
-        "box": [284, 92, 1120, 20],
+        "box": [284, 84, 1120, 20],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 228, 1120, 1620],
+        "box": [284, 224, 1120, 1664],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -378,18 +378,18 @@
       {
         "id": "nav:checkout-api sections",
         "kind": "nav",
-        "box": [284, 228, 1120, 40],
+        "box": [284, 224, 1120, 44],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [284, 308, 1120, 1540],
+        "box": [284, 308, 1120, 1580],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -400,18 +400,18 @@
       {
         "id": "focal:Status of main",
         "kind": "focal",
-        "box": [284, 396, 1120, 128],
+        "box": [284, 404, 1120, 128],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "split",
         "kind": "split",
-        "box": [284, 556, 1120, 1292],
+        "box": [284, 564, 1120, 1328],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -422,7 +422,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [1036, 556, 368, 1292],
+        "box": [1040, 564, 364, 1328],
         "cols": "9-12",
         "weight": "",
         "level": 0,
@@ -433,46 +433,46 @@
       {
         "id": "card:Pipelines in this repository",
         "kind": "card",
-        "box": [1036, 556, 368, 236],
+        "box": [1040, 564, 364, 232],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Quality gates",
         "kind": "card",
-        "box": [1036, 808, 368, 384],
+        "box": [1040, 812, 364, 396],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Security by branch",
         "kind": "card",
-        "box": [1036, 1204, 368, 328],
+        "box": [1040, 1228, 364, 352],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:About",
         "kind": "card",
-        "box": [1036, 1548, 368, 300],
+        "box": [1040, 1592, 364, 296],
         "cols": "9-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   },
@@ -482,35 +482,35 @@
       {
         "id": "nav:Main",
         "kind": "nav",
-        "box": [-288, 0, 288, 844],
+        "box": [-288, 0, 288, 784],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "main:checkout-api",
         "kind": "main",
-        "box": [0, 60, 392, 3196],
+        "box": [0, 60, 392, 3400],
         "cols": "",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "page:checkout-api",
         "kind": "page",
-        "box": [16, 76, 360, 3164],
+        "box": [16, 76, 360, 3368],
         "cols": "1-12",
         "weight": "",
         "level": 1,
         "size": "fs-title",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "nav:Breadcrumb",
@@ -521,12 +521,12 @@
         "level": 0,
         "size": "fs-small",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 320, 360, 2920],
+        "box": [16, 328, 360, 3116],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -537,18 +537,18 @@
       {
         "id": "nav:checkout-api sections",
         "kind": "nav",
-        "box": [16, 320, 360, 40],
+        "box": [16, 328, 360, 44],
         "cols": "",
         "weight": "",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on bg",
-        "contrast": 15.7
+        "contrast": 16.1
       },
       {
         "id": "stack #2",
         "kind": "stack",
-        "box": [16, 400, 360, 2840],
+        "box": [16, 412, 360, 3032],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -559,18 +559,18 @@
       {
         "id": "focal:Status of main",
         "kind": "focal",
-        "box": [16, 552, 360, 468],
+        "box": [16, 568, 360, 476],
         "cols": "1-12",
         "weight": "focal",
         "level": 0,
         "size": "fs-body",
         "ink": "ink on sheet",
-        "contrast": 14.5
+        "contrast": 14.7
       },
       {
         "id": "split",
         "kind": "split",
-        "box": [16, 1052, 360, 2188],
+        "box": [16, 1076, 360, 2368],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -581,7 +581,7 @@
       {
         "id": "stack #3",
         "kind": "stack",
-        "box": [16, 1888, 360, 1356],
+        "box": [16, 2048, 360, 1396],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -592,46 +592,46 @@
       {
         "id": "card:Pipelines in this repository",
         "kind": "card",
-        "box": [16, 1888, 360, 236],
+        "box": [16, 2048, 360, 232],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Quality gates",
         "kind": "card",
-        "box": [16, 2140, 360, 384],
+        "box": [16, 2296, 360, 396],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:Security by branch",
         "kind": "card",
-        "box": [16, 2536, 360, 328],
+        "box": [16, 2712, 360, 352],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       },
       {
         "id": "card:About",
         "kind": "card",
-        "box": [16, 2880, 360, 360],
+        "box": [16, 3080, 360, 364],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
-        "size": "fs-small",
-        "ink": "ink-2 on sheet",
-        "contrast": 8.6
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
       }
     ]
   }

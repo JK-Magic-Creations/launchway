@@ -43,16 +43,6 @@ func written(base string, changes ...gitview.Change) gitview.Write {
 		By: gitview.Person{Name: "Member 0a1b", Address: "0a1b@users.noreply.example.test"}, When: time.Unix(1_790_000_000, 0)}
 }
 
-// bare runs Git on the server's repository and gives what it wrote.
-func (hs *history) bare(args ...string) string {
-	hs.t.Helper()
-	path, err := hs.h.storage.path(hs.org, hs.repo)
-	if err != nil {
-		hs.t.Fatal(err)
-	}
-	return hs.git(append([]string{"--git-dir=" + path}, args...)...)
-}
-
 func (hs *history) prepare(w gitview.Write) gitview.Prepared {
 	hs.t.Helper()
 	p, err := hs.h.srv.PrepareWrite(hs.t.Context(), hs.caller, w)

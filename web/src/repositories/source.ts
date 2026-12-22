@@ -40,5 +40,13 @@ export type CodeSource = {
     from: number,
     signal: AbortSignal,
   ) => Promise<Schemas["GitBlame"]>;
-  readonly commit: (id: string, signal: AbortSignal) => Promise<Schemas["GitCommit"]>;
+  /** One commit; with path, the patch of that file against its first parent too. */
+  readonly commit: (id: string, signal: AbortSignal, path?: string) => Promise<Schemas["GitCommit"]>;
+  /** Where the browser downloads a file as the repository holds it. */
+  readonly rawAddress: (ref: string, path: string) => string;
+  /** What the head has that the base lacks; with path, the patch of that file too. */
+  readonly compare: (
+    query: { readonly base: string; readonly head: string; readonly path?: string },
+    signal: AbortSignal,
+  ) => Promise<Schemas["GitCompare"]>;
 };

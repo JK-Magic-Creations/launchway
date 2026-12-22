@@ -3,8 +3,9 @@
 // with the steps it waits for and the line it says it is for. A file the page does not fully understand is refused, never guessed at: the
 // picture is the graph the server reads from the file, or none. A server operation that checks a file and answers its steps is coming;
 // this reader is then what draws a file the server cannot be asked about.
-import { entriesOf, type Entry, flowItems, flowPairs, type Node, shapeOf, unquoted } from "./fileshape.ts";
+
 import type { Definition } from "./definition.ts";
+import { type Entry, entriesOf, flowItems, flowPairs, type Node, shapeOf, unquoted } from "./fileshape.ts";
 
 /** A step as the picture needs it: its name, the steps it waits for, and the words that go under its name. */
 type LayerStep = { readonly name: string; readonly needs: readonly string[] };

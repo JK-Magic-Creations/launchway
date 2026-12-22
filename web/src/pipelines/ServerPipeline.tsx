@@ -1,17 +1,14 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { Failure } from "../access/Failure.tsx";
-import { ApiError, settled } from "../api/http.ts";
+import { useCallback, useMemo, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
-import { navigate } from "../kit/Link.tsx";
 import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
+import { RunBars } from "../kit/Charts.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
-import { ErrorState } from "../kit/ErrorState.tsx";
-import { Link } from "../kit/Link.tsx";
+import { Link, navigate } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Split, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
@@ -19,15 +16,15 @@ import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "../repositories/addresses.ts";
-import { serverCode } from "../repositories/code.ts";
-import type { CodeSource } from "../repositories/source.ts";
+import { hasHidden, serverCode } from "../repositories/code.ts";
 import { FileView } from "../repositories/FileView.tsx";
-import { Dotted, HiddenNote, Name } from "../repositories/Name.tsx";
+import { HiddenNote, Listed, Name } from "../repositories/Name.tsx";
 import { RefPicker } from "../repositories/RefPicker.tsx";
-import { hasHidden } from "../repositories/code.ts";
+import type { CodeSource } from "../repositories/source.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import { Picture } from "./Picture.tsx";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
+import { Refused } from "./Refused.tsx";
 import {
   type Flight,
   namePattern,
@@ -37,28 +34,33 @@ import {
   repositoryToRead,
   serverPipeline,
 } from "./reads.ts";
-import { Refused } from "./Refused.tsx";
 import { fallbackName, readRunway, tooLong } from "./runway.ts";
-import { flightTook, flightWords, shortCommit, startedBy } from "./words.ts";
+import { StartFailed } from "./StartFailed.tsx";
+import { useStartRun } from "./useStartRun.ts";
+import { flightLights, flightTook, flightWords, secondsOf, shortCommit, startedBy } from "./words.ts";
 
 /** How many runs are read at a time. */
 const runsPage = 25;
 
-/** RunRow is one run as a plain line: its number, then in words what state it is in, who started it, the ref and commit, and how
+/** How many of the newest runs the strip above the list shows. */
+const onStrip = 10;
+
+/** RunRow is one run as a plain line: its light and number, then in words what state it is in, who started it, the ref and commit, and how
  * long it took; the time it began is at the end. Opening it opens the run. The ref and the commit come from the server, and each is
  * in a Name of its own. */
 export function runRow(pipeline: string, f: Flight): ListRow {
   return {
     id: f.id,
+    light: flightLights[f.status],
     title: `Run ${f.number}`,
     detail: (
-      <Dotted>
+      <Listed>
         {flightWords[f.status]}
-        <Name>{startedBy(f)}</Name>
+        <Name>{startedBy(f).replace("S", "s")}</Name>
         <Name>{f.ref}</Name>
         {f.commit === undefined ? null : <Name>{shortCommit(f.commit)}</Name>}
         {flightTook(f)}
-      </Dotted>
+      </Listed>
     ),
     end: <Time at={f.created_at} relative={true} />,
     to: runAddress(pipeline, f.number, f.id),
@@ -114,7 +116,7 @@ function RunList({
   );
   const runs = useNewest(source, list.state === "done" ? list.items : null, onAgain);
   return (
-    <Card title="Recent runs">
+    <Card title="Recent runs" weight="quiet">
       {list.state === "loading" ? <Loading what="the runs" /> : null}
       {list.state === "failed" ? (
         <Refused
@@ -129,7 +131,20 @@ function RunList({
           {runs.length === 0 ? (
             <EmptyState title="No run yet">Start one, or push to the repository.</EmptyState>
           ) : (
-            <RowList label={`Runs of ${name}, newest first`} rows={runs.map((f) => runRow(name, f))} />
+            <>
+              <RunBars
+                runs={runs
+                  .slice(0, onStrip)
+                  .reverse()
+                  .map((f) => ({
+                    id: f.id,
+                    state: flightLights[f.status],
+                    words: flightWords[f.status],
+                    seconds: secondsOf(f),
+                  }))}
+              />
+              <RowList label={`Runs of ${name}, newest first`} rows={runs.map((f) => runRow(name, f))} />
+            </>
           )}
           {hasHidden(...runs.map((f) => f.ref)) ? <HiddenNote what="name" /> : null}
           <ShowMore
@@ -315,22 +330,6 @@ function useStartAt(code: CodeSource | null, pipeline: Pipeline): StartAt {
   return check.state === "done" && check.value ? { ref: asked, ignored: null } : { ref: home, ignored: asked };
 }
 
-/** StartFailed says why a run did not start: for a role that may not, the permission it lacks; for a refusal of the pipeline's state, the
- * server's own words; for anything else, what the kind of failure says. */
-function StartFailed({ error }: { readonly error: unknown }) {
-  return error instanceof ApiError && error.kind === "forbidden" ? (
-    <ErrorState
-      error={error}
-      wording={{
-        title: "Your role does not let you start a run",
-        advice: "Starting a run needs the pipelines.run permission. Ask an Owner to give you a role that has it.",
-      }}
-    />
-  ) : (
-    <Failure error={error} />
-  );
-}
-
 /** Start is the one primary action of the page: a run at the default branch, or at a branch or tag the repository has (a pipeline whose
  * repository is hosted here offers them to choose from). The button names the ref it runs at.
  *
@@ -350,23 +349,12 @@ function Start({
   readonly action: ReturnType<typeof useAction>;
 }) {
   const { ref } = at;
-  // One key for each start intended, kept until the server says yes or no to it: a press again after no answer makes no second run.
-  const intent = useRef<{ readonly at: string | null; readonly key: string } | null>(null);
+  const startRun = useStartRun(source);
   const start = () =>
     action.run(async (signal) => {
-      const asked = intent.current?.at === ref ? intent.current : { at: ref, key: crypto.randomUUID() };
-      intent.current = asked;
-      try {
-        const chosen = ref === pipeline.default_branch ? undefined : (ref ?? undefined);
-        const flight = await source.start(chosen, asked.key, signal);
-        intent.current = null;
-        navigate(runAddress(pipeline.name, flight.number, flight.id));
-      } catch (err) {
-        if (settled(err)) {
-          intent.current = null;
-        }
-        throw err;
-      }
+      const chosen = ref === pipeline.default_branch ? undefined : (ref ?? undefined);
+      const flight = await startRun(ref, chosen, signal);
+      navigate(runAddress(pipeline.name, flight.number, flight.id));
     });
   return (
     <>
@@ -400,7 +388,7 @@ function headerOf(
   repository: string | null,
 ) {
   return {
-    lead: `${pipeline.definition_path} on ${pipeline.default_branch}${repository === null ? "" : ` in ${repository}`}.`,
+    lead: `The file ${pipeline.definition_path} on ${pipeline.default_branch}${repository === null ? "" : ` of ${repository}`}.`,
     ...(pipeline.archived ? { badge: <Pill>Archived</Pill> } : {}),
     ...(pipeline.can?.run === true ? { actions: <Start {...props} pipeline={pipeline} /> } : {}),
   };

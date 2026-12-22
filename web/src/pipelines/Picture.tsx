@@ -1,10 +1,12 @@
 import { type DragEvent, Fragment, type ReactNode, useState } from "react";
 import { Icon } from "../kit/Icon.tsx";
-import { Dotted, Name } from "../repositories/Name.tsx";
+import { Light, type LightState, Runway } from "../kit/Runway.tsx";
+import { Listed, Name } from "../repositories/Name.tsx";
 import type { Block, Definition, Step, StepKind, StepRef } from "./definition.ts";
 import type { Place } from "./edit.ts";
 import type { StepResult } from "./model.ts";
 import { schemas } from "./schema.ts";
+import "./editor.surface.css";
 
 const kinds = Object.values(schemas);
 
@@ -57,6 +59,15 @@ function rowState(results: readonly StepResult[] | undefined, block: number): St
   const has = (s: StepResult["state"]) => mine.some((r) => r.state === s);
   const order = ["failed", "running", "waiting", "skipped"] as const;
   return mine.length === 0 ? "" : (order.find(has) ?? "ok");
+}
+
+/** lightOf is the light of a step: in a run how it stands, in a file that it is a step or a hold. */
+function lightOf(step: Step | undefined, state: StepResult["state"] | "" | undefined): LightState {
+  const hold = step !== undefined && isHold(step);
+  if (state === undefined || state === "" || state === "waiting") {
+    return hold ? "hold" : state === "waiting" ? "waiting" : "idle";
+  }
+  return state;
 }
 
 function Gap({
@@ -122,12 +133,12 @@ function labelOf(step: Step, fresh: boolean, result: StepResult | undefined): Re
     const words =
       result.state === "skipped" || result.state === "waiting"
         ? result.note
-        : [stateWords[result.state], result.note].filter((w) => w !== "").join(" · ");
+        : [stateWords[result.state], result.note].filter((w) => w !== "").join(", ");
     return words === "" ? null : words;
   }
   const said = step.description === undefined ? null : <Name>{step.description}</Name>;
   const pieces = [said, step.when, step.fromProject ? "From the project" : null, fresh ? "New" : null];
-  return pieces.every((p) => p === null) ? null : <Dotted>{pieces}</Dotted>;
+  return pieces.every((p) => p === null) ? null : <Listed>{pieces}</Listed>;
 }
 
 function Marker({
@@ -162,9 +173,9 @@ function Marker({
   const label = labelOf(step, fresh, result);
   const body: ReactNode = (
     <>
+      {ref_.sub === undefined ? null : <Light state={lightOf(step, result?.state)} />}
       <span className="rw-name">
-        {hold ? <Icon name="shield" /> : null}
-        {hold ? "Hold · " : null}
+        {hold ? "Hold: " : null}
         <Name>{step.name}</Name>
       </span>
       {label === null ? null : <span className="rw-label">{label}</span>}
@@ -215,7 +226,7 @@ function Row({
 }: {
   readonly block: Block;
   readonly index: number;
-  readonly state: string;
+  readonly state: StepResult["state"] | "";
   readonly shared: Shared;
 }) {
   const ids = uniqueIds(block.steps.map((s) => s.name));
@@ -235,6 +246,7 @@ function Row({
   return (
     <div className={`rw-row ${state === "" ? "" : `is-${state}`}`.trim()}>
       <span className={state === "ok" ? "rw-line lit" : "rw-line"} aria-hidden="true" />
+      <Light state={lightOf(block.together ? undefined : block.steps[0], state)} large={true} />
       {block.together ? (
         <fieldset className="rw-together">
           <legend className="rw-label">Together</legend>
@@ -247,11 +259,14 @@ function Row({
   );
 }
 
-/** Picture is the pipeline as a runway, drawn from its parsed definition: two edge lines, a dashed centerline, threshold stripes at the
- * start, each step a marker on the centerline, steps that run together side by side across it, a hold (an approval or a gate from the
- * project) as a band across the whole width, and lift-off at the end. Nothing about where a thing goes is written down by hand. In a
- * run the centerline is lit up to the last step that passed. With editing, markers can be dragged to another place or onto another
- * marker to run together with it, and a "+" between steps adds one. */
+/** The most rows the runway has when it is drawn across the page: more than these run down it. */
+const mostAcross = 7;
+
+/** Picture is the pipeline as a runway, drawn from its parsed definition: threshold stripes at the start, a dashed centerline, each step
+ * beside its light, steps that run together side by side, a hold (an approval or a gate from the project) as a bar across the pavement,
+ * and lift-off at the end. Nothing about where a thing goes is written down by hand. In a run the pavement is lit up to the last step that
+ * passed. A file is drawn down the page; `across` draws a run of a few rows across it. With editing, markers can be dragged to another
+ * place or onto another marker to run together with it, and a "+" between steps adds one. */
 export function Picture({
   definition,
   selected = null,
@@ -260,9 +275,11 @@ export function Picture({
   onSelect,
   editing,
   focal = true,
+  across = false,
   start,
 }: {
   readonly focal?: boolean;
+  readonly across?: boolean;
   /** What the first line says in place of what starts the pipeline: a run says what it ran at. */
   readonly start?: ReactNode;
   readonly definition: Definition;
@@ -273,30 +290,32 @@ export function Picture({
   readonly editing?: Editing;
 }) {
   const shared: Shared = { selected, isNew, results, onSelect, editing };
-  const states = definition.blocks.map((_, i) => rowState(results, i));
-  const ids = uniqueIds(definition.blocks.map((b) => b.steps.map((s) => s.name).join("|")));
-  const lastLit = states.lastIndexOf("ok");
+  const { blocks } = definition;
+  const states = blocks.map((_, i) => rowState(results, i));
+  const ids = uniqueIds(blocks.map((b) => b.steps.map((s) => s.name).join("|")));
+  const all = states.lastIndexOf("ok") === blocks.length - 1;
   return (
-    <section
-      className={results === undefined ? "runway" : "runway live"}
-      aria-label={`Runway of ${definition.name}`}
-      {...(focal ? { "data-kit": "focal", "data-weight": "focal", "data-focal": "" } : {})}
+    <Runway
+      size={across && blocks.length <= mostAcross ? "medium" : "large"}
+      label={`Runway of ${definition.name}`}
+      focal={focal}
+      all={all && results !== undefined}
     >
-      <div className="rw-threshold" aria-hidden="true" />
+      <span className={results === undefined ? "rw-threshold" : "rw-threshold lit"} aria-hidden="true" />
       <p className="rw-start">
         {start ??
           (definition.starts.length === 0
             ? "Starts when asked"
             : `Starts on ${definition.starts.join(", ").replaceAll("_", " ")}`)}
       </p>
-      {definition.blocks.map((b, i) => (
+      {blocks.map((b, i) => (
         <Fragment key={ids[i]}>
           <Gap at={i} lit={i === 0 ? states[0] !== "" : states[i - 1] === "ok"} editing={editing} />
           <Row block={b} index={i} state={states[i] ?? ""} shared={shared} />
         </Fragment>
       ))}
-      <Gap at={definition.blocks.length} lit={lastLit === definition.blocks.length - 1} editing={editing} />
+      <Gap at={blocks.length} lit={all} editing={editing} />
       <p className="rw-end">Lift-off</p>
-    </section>
+    </Runway>
   );
 }

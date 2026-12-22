@@ -57,8 +57,8 @@ type MigrateConfig struct {
 	// so a migration never queues behind a long transaction and, queued, blocks every query behind it. Zero means
 	// DefaultMigrateLockTimeout.
 	LockTimeout time.Duration
-	// LockRetries is how many times a migration that gave up on a lock is tried again, after a growing wait. Zero
-	// means DefaultMigrateLockRetries.
+	// LockRetries is how many times a migration that gave up on a lock, or that the database ended to break a deadlock, is tried
+	// again, after a growing wait. Zero means DefaultMigrateLockRetries.
 	LockRetries int
 	// Clock is where the runner reads the time, to record how long a migration took. It is required: the real clock is
 	// chosen where the program is wired, and a test passes a fake one.
@@ -330,7 +330,7 @@ func applyMigration(ctx context.Context, conn *pgx.Conn, m Migration, sc *script
 	}
 	for attempt := 1; ; attempt++ {
 		err := applyInTransaction(ctx, conn, m, sc)
-		if sqlState(err) != codeLockTimeout || attempt > retries {
+		if !lockLost(err) || attempt > retries {
 			return classify(ctx, err)
 		}
 		if werr := wait.For(ctx, "a lock held by another transaction to be released", wait.Jitter(wait.Backoff(attempt, 100*time.Millisecond, 2*time.Second))); werr != nil {

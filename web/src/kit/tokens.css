@@ -1,27 +1,41 @@
-/* The design tokens. Roles, not hues: neutral surfaces, one blue accent ("signal") for what can be acted on, green only for
-   healthy, red only for failed. Light by default; dark follows the system, and data-theme on the root element forces either.
-   Text and signal colors meet WCAG 2.2 AA contrast on every surface they are drawn on, in both themes. */
+/* The design tokens. Roles, not hues: black and neutral surfaces with very little blue. Blue is only the mark at the top left, links,
+   the main button, focus and a running state; green passed, red failed, amber waits. Light by default; dark follows the system, and
+   data-theme on the root element forces either. Text and signal colors meet WCAG 2.2 AA contrast on every surface they are drawn
+   on, in both themes. The way tokens are the runway's: the pavement ahead, the pavement already flown, and its center line; the tar,
+   band and paint are the front page's own. */
 :root {
-  --bg: #f3f4f6;
+  --bg: #f4f5f6;
   --sheet: #ffffff;
-  --sheet-2: #f7f8fa;
-  --line: #e0e3e8;
+  --sheet-2: #f0f1f3;
+  --line: #dfe1e5;
+  --hair: #e7e9ec;
   --control-line: #788190;
-  --ink: #171a21;
-  --ink-2: #434a57;
-  --ink-3: #5a6270;
-  --signal: #3e5bd1;
-  --signal-ink: #2c43a6;
-  --signal-wash: #e8ecfa;
+  --ink: #17191e;
+  --ink-2: #4a4f5a;
+  --ink-3: #5a616f;
+  --signal: #3457d5;
+  --signal-ink: #2944ad;
+  --signal-wash: #edf0fc;
   --on-signal: #ffffff;
-  --ok: #23804a;
-  --ok-wash: #e3f1e8;
-  --ok-ink: #17612f;
-  --bad: #c0302a;
-  --bad-wash: #fce6e3;
-  --bad-ink: #99231e;
-  --warn-wash: #fbecd1;
-  --warn-ink: #7d4806;
+  --ok: #1f7d47;
+  --ok-wash: #e2f2e8;
+  --ok-ink: #135c32;
+  --bad: #c22f27;
+  --bad-wash: #fdeae8;
+  --bad-ink: #96211b;
+  --wait: #e8a100;
+  --on-wait: #221700;
+  --warn-wash: #fdf1d3;
+  --warn-ink: #6f4a00;
+  --night: #1b1d22;
+  --on-night: #e6e8ec;
+  --log-good: #83dba4;
+  --log-bad: #ff9d95;
+  --way: #d9dbe0;
+  --way-soft: #d9dbe0;
+  --way-done: #2b2e35;
+  --way-dash: #ffffff;
+  --way-ring: #2b2e35;
   --tar: #2b2e35;
   --tar-off: #a9adb6;
   --band: #23262d;
@@ -31,26 +45,38 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0f1115;
-    --sheet: #171a20;
-    --sheet-2: #1c2027;
-    --line: #2a2f38;
-    --control-line: #6f7785;
-    --ink: #e8eaee;
-    --ink-2: #b0b6c1;
-    --ink-3: #8f97a5;
-    --signal: #8ba2ff;
-    --signal-ink: #aebcff;
-    --signal-wash: #1f2745;
-    --on-signal: #0d1430;
-    --ok: #52c883;
-    --ok-wash: #14301f;
-    --ok-ink: #86dca8;
-    --bad: #ff7d73;
-    --bad-wash: #3a1816;
-    --bad-ink: #ffaba4;
-    --warn-wash: #35260a;
-    --warn-ink: #f6cf86;
+    --bg: #111214;
+    --sheet: #1a1c20;
+    --sheet-2: #23262b;
+    --line: #2f3238;
+    --hair: #292c32;
+    --control-line: #777d89;
+    --ink: #eceef1;
+    --ink-2: #b7bcc6;
+    --ink-3: #979da9;
+    --signal: #8fa5ff;
+    --signal-ink: #b3c1ff;
+    --signal-wash: #252b42;
+    --on-signal: #0e1430;
+    --ok: #4cc27c;
+    --ok-wash: #17331f;
+    --ok-ink: #8fe0ae;
+    --bad: #ff7a70;
+    --bad-wash: #3d1c1a;
+    --bad-ink: #ffb0a9;
+    --wait: #f0b429;
+    --on-wait: #221700;
+    --warn-wash: #382a0c;
+    --warn-ink: #f7d58c;
+    --night: #0c0d0f;
+    --on-night: #e6e8ec;
+    --log-good: #83dba4;
+    --log-bad: #ff9d95;
+    --way: #26292e;
+    --way-soft: #26292e;
+    --way-done: #3a3e47;
+    --way-dash: #ffffff;
+    --way-ring: #3a3e47;
     --tar: #2b2e35;
     --tar-off: #565b66;
     --band: #1c2027;
@@ -60,26 +86,38 @@
 }
 
 :root[data-theme="dark"] {
-  --bg: #0f1115;
-  --sheet: #171a20;
-  --sheet-2: #1c2027;
-  --line: #2a2f38;
-  --control-line: #6f7785;
-  --ink: #e8eaee;
-  --ink-2: #b0b6c1;
-  --ink-3: #8f97a5;
-  --signal: #8ba2ff;
-  --signal-ink: #aebcff;
-  --signal-wash: #1f2745;
-  --on-signal: #0d1430;
-  --ok: #52c883;
-  --ok-wash: #14301f;
-  --ok-ink: #86dca8;
-  --bad: #ff7d73;
-  --bad-wash: #3a1816;
-  --bad-ink: #ffaba4;
-  --warn-wash: #35260a;
-  --warn-ink: #f6cf86;
+  --bg: #111214;
+  --sheet: #1a1c20;
+  --sheet-2: #23262b;
+  --line: #2f3238;
+  --hair: #292c32;
+  --control-line: #777d89;
+  --ink: #eceef1;
+  --ink-2: #b7bcc6;
+  --ink-3: #979da9;
+  --signal: #8fa5ff;
+  --signal-ink: #b3c1ff;
+  --signal-wash: #252b42;
+  --on-signal: #0e1430;
+  --ok: #4cc27c;
+  --ok-wash: #17331f;
+  --ok-ink: #8fe0ae;
+  --bad: #ff7a70;
+  --bad-wash: #3d1c1a;
+  --bad-ink: #ffb0a9;
+  --wait: #f0b429;
+  --on-wait: #221700;
+  --warn-wash: #382a0c;
+  --warn-ink: #f7d58c;
+  --night: #0c0d0f;
+  --on-night: #e6e8ec;
+  --log-good: #83dba4;
+  --log-bad: #ff9d95;
+  --way: #26292e;
+  --way-soft: #26292e;
+  --way-done: #3a3e47;
+  --way-dash: #ffffff;
+  --way-ring: #3a3e47;
   --tar: #2b2e35;
   --tar-off: #565b66;
   --band: #1c2027;
@@ -111,10 +149,12 @@
   --font: system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
   --title: Cantarell, "Title fallback", var(--font);
   --mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
-  --fs-small: 0.8125rem;
-  --fs-body: 0.875rem;
-  --fs-lead: 1rem;
-  --fs-title: 1.75rem;
+  --fs-small: 0.84375rem;
+  --fs-body: 0.9375rem;
+  --fs-lead: 1.0625rem;
+  --fs-title: 2.25rem;
+  --fs-fact: 1.625rem;
+  --fs-head: 1.1875rem;
   --sp-1: 4px;
   --sp-2: 8px;
   --sp-3: 12px;
@@ -123,15 +163,23 @@
   --sp-6: 32px;
   --r1: 6px;
   --r2: 10px;
+  --r-sheet: 10px;
   --r0: 3px;
   --r-pill: 999px;
   --sp-half: 2px;
-  --ring: 0 0 0 6px var(--signal-wash);
+  --ring: 0 0 0 5px var(--signal-wash);
   --changed-mark: inset 3px 0 0 var(--ok);
-  --shadow: 0 8px 24px rgb(0 0 0 / 20%);
-  --scrim: rgb(0 0 0 / 50%);
-  --lift: 0 1px 3px rgb(0 0 0 / 12%);
-  --strip: 11rem;
+  --here-mark: inset 3px 0 0 var(--signal);
+  --shadow: 0 8px 24px rgb(23 25 30 / 18%);
+  --lift: 0 1px 3px rgb(23 25 30 / 12%);
+  --scrim: rgb(0 0 0 / 55%);
+  --strip: 10rem;
+  --way-mark: 32px;
+  --way-text: 56px;
+  --way-bar: 44px;
+  --light-text: 36px;
+  --light-ring: 0 0 0 3px var(--way-ring);
+  --lamp-ring: 0 0 0 2px var(--way-ring);
   --popover: min(34rem, 90vw);
 }
 
@@ -154,16 +202,26 @@ body {
 h1,
 h2 {
   margin: 0;
+  font-family: var(--title);
+  font-weight: 800;
   letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 h1 {
   font-size: var(--fs-title);
-  line-height: 1.15;
+  line-height: 1.1;
 }
 
 h2 {
-  font-size: var(--fs-lead);
+  font-size: var(--fs-head);
+  line-height: 1.25;
+}
+
+/* A long value with no space in it, such as a commit, wraps rather than widening a phone's page. */
+dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 code {
@@ -172,7 +230,7 @@ code {
 }
 
 :focus-visible {
-  outline: 2px solid var(--signal);
+  outline: 3px solid var(--signal);
   outline-offset: 2px;
   border-radius: var(--r1);
 }

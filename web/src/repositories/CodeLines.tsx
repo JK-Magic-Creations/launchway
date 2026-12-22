@@ -5,10 +5,10 @@ import { highlight, languageOf } from "./highlight.ts";
 import { type Marked, markedIn, useHash } from "./lineMarks.ts";
 
 /** How many lines are drawn at first, and how many more each press adds: a file of a million short lines is never drawn whole at once. */
-const page = 5000;
+const most = 5000;
 
 /** The stretch of lines drawn: the page that holds the line the address points at, else the first. */
-function pageOf(from: number): { readonly start: number; readonly end: number } {
+function pageOf(from: number, page: number): { readonly start: number; readonly end: number } {
   const start = Math.floor(Math.max(from - 1, 0) / page) * page;
   return { start, end: start + page };
 }
@@ -33,17 +33,26 @@ function extend(event: MouseEvent, marked: Marked, n: number): void {
 }
 
 /** CodeLines is a file's text with line numbers and colors. Each number is a link to its line; Shift and a press marks a stretch. */
-export function CodeLines({ path, text }: { readonly path: string; readonly text: string }) {
+export function CodeLines({
+  path,
+  text,
+  page = most,
+}: {
+  readonly path: string;
+  readonly text: string;
+  /** How many lines are drawn at a time: tests give a few. */
+  readonly page?: number;
+}) {
   const lines = useMemo(() => linesOf(text), [text]);
   const marked = markedIn(useHash());
   // The address is someone's to write, so it chooses which page is drawn and never how much.
   const at = marked !== null && marked.from <= lines.length ? marked.from : 0;
-  const [span, setSpan] = useState(() => pageOf(at));
+  const [span, setSpan] = useState(() => pageOf(at, page));
   const [seen, setSeen] = useState(at);
   if (at !== seen) {
     setSeen(at);
     if (at !== 0 && (at <= span.start || at > span.end)) {
-      setSpan(pageOf(at));
+      setSpan(pageOf(at, page));
     }
   }
   const from = span.start;

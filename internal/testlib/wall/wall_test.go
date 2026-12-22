@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -313,7 +312,7 @@ func TestDeleteOrganizationSweepsTheOrganizationAwayAndOnlyIt(t *testing.T) {
 	}
 }
 
-// failing stands in for a test that a helper ends: it keeps what the helper said, and ends the goroutine as a real one does.
+// failing stands in for a test that a helper ends: it keeps what the helper said. The helper goes on after it, which a real test does not.
 type failing struct {
 	testing.TB
 	said string
@@ -323,7 +322,6 @@ func (*failing) Helper() {}
 
 func (f *failing) Fatalf(format string, args ...any) {
 	f.said = fmt.Sprintf(format, args...)
-	runtime.Goexit()
 }
 
 // LocksHeld names the tables a transaction touched, a read as much as a write, only those of the schema whose names begin with the prefix, and
@@ -357,16 +355,14 @@ func TestLocksHeldListsWhatTheTransactionTouchedAndNothingElse(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub := &failing{TB: t}
-	ended := make(chan error, 1)
-	go func() {
-		defer close(ended)
-		ended <- InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
-			LocksHeld(ctx, stub, tx, "no_such_schema", "")
-			return errors.New("it went on after it could not look")
-		})
-	}()
-	if err := <-ended; err != nil {
-		t.Error(err)
+	looked := errors.New("the unit of work ends here")
+	if err := InOrg(t.Context(), scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		if got := LocksHeld(ctx, stub, tx, "no_such_schema", ""); len(got) != 0 {
+			t.Errorf("of a schema that is not there it lists %q", got)
+		}
+		return looked
+	}); !errors.Is(err, looked) {
+		t.Errorf("the unit of work ended with %v, want its own error", err)
 	}
 	if !strings.HasPrefix(stub.said, "wall: read the locks of the session: ") {
 		t.Errorf("of a schema that is not there it said %q", stub.said)

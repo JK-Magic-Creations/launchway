@@ -49,6 +49,17 @@ export const frontBrief: Brief = brief(
   ["how it works", "what is coming"],
 );
 
+/** The brief of the trash, a view of the list of repositories that has no one thing to make. */
+export const trashBrief: Brief = longer(
+  brief(
+    "Someone who moved a repository away, or removes it for good.",
+    ["What is in the trash?", "Can I get it back?", "What goes for good?"],
+    leading,
+    null,
+    ["a repository's code and history"],
+  ),
+);
+
 /** longer marks a brief whose focal element is as long as its data. */
 function longer(b: Brief): Brief {
   return { ...b, tall: true };
@@ -186,6 +197,15 @@ export const briefs: Readonly<Record<string, Brief>> = {
       ["removing a key"],
     ),
   ),
+  "/identity-providers": longer(
+    brief(
+      "An Owner who lets members sign in with their company account.",
+      ["Which providers are connected, and on?", "How do I connect one?", "What happens when someone leaves?"],
+      leading,
+      null,
+      ["replacing credentials", "removing a provider"],
+    ),
+  ),
   "/stations": longer(
     brief(
       "An Owner who connects machines to run pipeline work.",
@@ -241,6 +261,11 @@ export const briefs: Readonly<Record<string, Brief>> = {
     "A member of an Organization.",
     ["Which Organization?", "How do I sign in?", "How do I join one?"],
     ["recovery"],
+  ),
+  "/sign-in/return/:organization/:connection": entrance(
+    "A member who came back from an identity provider.",
+    ["Did it work?", "What went wrong?", "How do I start again?"],
+    ["nothing"],
   ),
   "/join": entrance(
     "Someone invited to an Organization.",

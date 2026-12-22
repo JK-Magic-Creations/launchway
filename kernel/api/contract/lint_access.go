@@ -20,13 +20,14 @@ const CeremonyClass = "ceremony"
 // is not a step-up.
 const MaxStepUpSeconds = 900
 
-// CeremonySteps are the steps of the passkey ceremonies, the only operations that change something and need no authentication: a
+// CeremonySteps are the steps of the ceremonies that prove who someone is, with a passkey or at a provider, the only operations that change something and need no authentication: a
 // caller cannot be authenticated before they have signed in, and the first operator has no credential before setup. The list is
 // closed: a new step is a change to the identity part and to this list together.
 func CeremonySteps() []string {
 	return []string{
 		"setup_start", "setup_finish", "sign_in_start", "sign_in_finish", "invitation_start", "invitation_finish",
 		"member_sign_in_start", "member_sign_in_finish", "member_recovery_start", "member_recovery_finish", "station_join", "role_join",
+		"provider_sign_in_start", "provider_finish",
 	}
 }
 

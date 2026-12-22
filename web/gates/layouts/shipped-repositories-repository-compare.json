@@ -1,0 +1,418 @@
+{
+  "light-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "main:payments",
+        "kind": "main",
+        "box": [248, 60, 1192, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:payments",
+        "kind": "page",
+        "box": [284, 84, 1120, 384],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "nav:Breadcrumb",
+        "kind": "nav",
+        "box": [284, 84, 1120, 20],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-small",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 212, 1120, 256],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "nav:payments sections",
+        "kind": "nav",
+        "box": [284, 212, 1120, 44],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 296, 1120, 172],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "toolbar",
+        "kind": "toolbar",
+        "box": [284, 296, 1120, 40],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [284, 352, 1120, 120],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      }
+    ]
+  },
+  "light-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 784],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
+        "id": "main:payments",
+        "kind": "main",
+        "box": [0, 60, 392, 784],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:payments",
+        "kind": "page",
+        "box": [16, 76, 360, 408],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "nav:Breadcrumb",
+        "kind": "nav",
+        "box": [16, 76, 360, 20],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-small",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 204, 360, 280],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "nav:payments sections",
+        "kind": "nav",
+        "box": [16, 204, 360, 44],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 288, 360, 196],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "toolbar",
+        "kind": "toolbar",
+        "box": [16, 288, 360, 40],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [16, 344, 360, 140],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      }
+    ]
+  },
+  "dark-1440": {
+    "viewport": [1440, 900],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [0, 60, 248, 840],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "main:payments",
+        "kind": "main",
+        "box": [248, 60, 1192, 840],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:payments",
+        "kind": "page",
+        "box": [284, 84, 1120, 384],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "nav:Breadcrumb",
+        "kind": "nav",
+        "box": [284, 84, 1120, 20],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-small",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [284, 212, 1120, 256],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "nav:payments sections",
+        "kind": "nav",
+        "box": [284, 212, 1120, 44],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [284, 296, 1120, 172],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "toolbar",
+        "kind": "toolbar",
+        "box": [284, 296, 1120, 40],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [284, 352, 1120, 120],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      }
+    ]
+  },
+  "dark-390": {
+    "viewport": [390, 844],
+    "entries": [
+      {
+        "id": "nav:Main",
+        "kind": "nav",
+        "box": [-288, 0, 288, 784],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
+        "id": "main:payments",
+        "kind": "main",
+        "box": [0, 60, 392, 784],
+        "cols": "",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "page:payments",
+        "kind": "page",
+        "box": [16, 76, 360, 408],
+        "cols": "1-12",
+        "weight": "",
+        "level": 1,
+        "size": "fs-title",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "nav:Breadcrumb",
+        "kind": "nav",
+        "box": [16, 76, 360, 20],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-small",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack",
+        "kind": "stack",
+        "box": [16, 204, 360, 280],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "nav:payments sections",
+        "kind": "nav",
+        "box": [16, 204, 360, 44],
+        "cols": "",
+        "weight": "",
+        "level": 0,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      },
+      {
+        "id": "stack #2",
+        "kind": "stack",
+        "box": [16, 288, 360, 196],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "toolbar",
+        "kind": "toolbar",
+        "box": [16, 288, 360, 40],
+        "cols": "1-12",
+        "weight": "",
+        "level": 0,
+        "size": "",
+        "ink": "",
+        "contrast": 0
+      },
+      {
+        "id": "focal:focal",
+        "kind": "focal",
+        "box": [16, 344, 360, 140],
+        "cols": "1-12",
+        "weight": "focal",
+        "level": 2,
+        "size": "fs-body",
+        "ink": "ink on bg",
+        "contrast": 16.1
+      }
+    ]
+  }
+}

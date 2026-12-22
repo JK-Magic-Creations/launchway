@@ -129,6 +129,8 @@ The chart makes no secret and takes none as a value. Every address, key and toke
    helm upgrade launchway deploy/chart -n launchway -f values.yaml -f removing.yaml
    ```
 
+   The upgrade that brings sign-in through an [identity provider](connect-an-identity-provider.md) needs this step before anyone uses one. Connect no provider until every server of the older release has stopped: an older server takes a provider's word for a passkey. Launchway refuses to turn a connection on until the removing migrations have run, and says so. Turn every connection off before you go back to the older release.
+
    The next upgrade, with `-f values.yaml` alone, has `run` off, because it is off in the chart. Never use `--reuse-values` with these settings: it keeps them, and the next upgrade would run the removing migrations while the pods of the next build roll. The chart refuses `run` unless `olderBuildsStopped` is true and `rolledOutImage`, the digest of the server image that is fully rolled out, equals `images.server`. That is your word written down twice, not a check: the chart cannot see the cluster (an offline render and a GitOps tool see no pods). The guard that holds is the server refusing the removing migrations while a server of an older build is alive, which needs each server to report its build and is planned.
 
 ## Add the Git role

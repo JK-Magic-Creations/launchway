@@ -19,6 +19,7 @@ import {
 } from "./ProjectCards.tsx";
 import { ProjectMark, ResultPill, SampleBadge, WithPortfolio } from "./parts.tsx";
 import { live, originCounts, severities, worstSeverity } from "./rollup.ts";
+import "./projects.css";
 
 const tabWords: Readonly<Record<ProjectTab, string>> = {
   overview: "Overview",

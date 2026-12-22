@@ -30,7 +30,7 @@ type SweepSubscriber interface {
 
 var _ SweepSubscriber = (*jobs.Queue)(nil)
 
-// RegisterJobs registers the background work of the Stations' identity: the removal of the expired claims a server remembers, a
+// RegisterJobs registers the background work of the identity part: the sweep of the trips to identity providers (SweepTrips) and the removal of the expired claims a server remembers, a
 // job of its own for each Organization that has a Station (every, or DefaultSweepEvery when it is zero). A claim also removes what
 // its own Station's earlier claims left, so the job only finds what Stations that went away left, and correctness never waits for it.
 func RegisterJobs(reg *jobs.Registry, clk clock.Clock, every time.Duration) error {
@@ -42,6 +42,12 @@ func RegisterJobs(reg *jobs.Registry, clk clock.Clock, every time.Duration) erro
 	}
 	if err := reg.EveryOrganization(SweepKind, every); err != nil {
 		return fmt.Errorf("access: schedule the sweep of the claims of Stations: %w", err)
+	}
+	if err := reg.Register("access", SweepTripsKind, SweepTrips(clk), jobs.KindOptions{}); err != nil {
+		return fmt.Errorf("access: register the sweep of the trips to identity providers: %w", err)
+	}
+	if err := reg.EveryOrganization(SweepTripsKind, every); err != nil {
+		return fmt.Errorf("access: schedule the sweep of the trips to identity providers: %w", err)
 	}
 	return nil
 }
