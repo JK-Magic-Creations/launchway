@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { problem } from "../api/testing.server.ts";
 import { memberMe } from "../pages/testing.member.ts";
+import { Owners } from "./PullOwners.tsx";
+import { dismissedWords, notCountedWords, personWords, ruleSentences, standingSentence } from "./reviewWords.ts";
 import { base, branch, changes, files, ok, one, open, press, pull, sha, type } from "./testing.pulls.tsx";
 
 afterEach(() => {
@@ -11,8 +13,8 @@ afterEach(() => {
 
 const at = "/repositories/payments?tab=pulls&pull=4";
 const page = (address = at) => address;
-const threadsAt = `GET ${base}/pulls/4/threads?limit=100`;
-const reviewsAt = `GET ${base}/pulls/4/reviews?limit=100`;
+const threadsAt = `GET ${base}/pulls/4/threads?limit=20`;
+const reviewsAt = `GET ${base}/pulls/4/reviews?limit=50`;
 const standingAt = `GET ${base}/pulls/4/review-standing`;
 const when = "2026-03-02T10:00:00Z";
 const comment = (extra: object = {}) => ({
@@ -142,6 +144,16 @@ describe("the conversation", () => {
     expect(screen.getByText("Outdated: the lines changed")).toBeTruthy();
     await press("Resolve");
     expect(await screen.findByRole("alert")).toBeTruthy();
+  });
+
+  it("reads further pages, and says when there is more than it reads", async () => {
+    const sent = await open(page(), {
+      ...talk(),
+      [threadsAt]: ok({ items: [thread()], next_cursor: "n" }),
+      [`${threadsAt}&cursor=n`]: ok({ items: [], next_cursor: "n" }),
+    });
+    expect(await screen.findByText(/There is more than is shown here/)).toBeTruthy();
+    expect(sent.filter((s) => s.route === `${threadsAt}&cursor=n`)).toHaveLength(4);
   });
 
   it("says when it cannot be read", async () => {
@@ -319,5 +331,126 @@ describe("a pushed branch", () => {
     const link = await screen.findByRole("link", { name: "Open pull request from retry" });
     expect(link.getAttribute("href")).toContain("head=retry");
     expect(screen.queryByRole("link", { name: "Open pull request from main" })).toBeNull();
+  });
+});
+
+describe("merging on the server", () => {
+  const mergeabilityAt = `GET ${base}/pulls/4/mergeability`;
+  const answer = {
+    head: sha("b"),
+    base: sha("a"),
+    state: "ready",
+    can_merge: true,
+    blockers: [],
+    conflicts: [],
+    conflicts_more: false,
+    checks_judged: false,
+    checks_text: "Results of pipelines are not looked at yet.",
+    methods: ["merge", "squash", "rebase"],
+    default_method: "merge",
+  };
+  const made = {
+    commit: sha("d"),
+    branch_deleted: false,
+    checks_judged: false,
+    checks_text: answer.checks_text,
+    pull_request: pull({ state: "merged" }),
+  };
+
+  it("merges the head the answer is for and says why the branch was kept", async () => {
+    const sent = await open(page(), {
+      ...talk(),
+      [mergeabilityAt]: ok(answer),
+      [`PUT ${base}/pulls/4/merge`]: ok({ ...made, branch_kept: "it is protected." }),
+    });
+    await press("Merge pull request");
+    expect(await screen.findByText("Merged. The branch was kept: it is protected.")).toBeTruthy();
+    expect(body(sent, `PUT ${base}/pulls/4/merge`)).toEqual({
+      head: sha("b"),
+      method: "merge",
+      delete_branch: false,
+      title: "Retry twice",
+    });
+  });
+
+  it("says a refusal and reads again on request, and says plainly when it cannot be asked", async () => {
+    await open(page(), {
+      ...talk(),
+      [mergeabilityAt]: ok(answer),
+      [`PUT ${base}/pulls/4/merge`]: problem(409, "conflict"),
+    });
+    await press("Merge pull request");
+    expect(await screen.findByText("It was not merged")).toBeTruthy();
+    await press("Look again");
+    expect(await screen.findByRole("button", { name: "Merge pull request" })).toBeTruthy();
+    cleanup();
+    await open(page(), { ...talk(), [mergeabilityAt]: problem(403, "forbidden") });
+    expect(await screen.findByText("Your role does not let you read this")).toBeTruthy();
+  });
+
+  it("asks nothing of a merged one and shows how it was merged", async () => {
+    const merged = pull({
+      state: "merged",
+      merge_commit: sha("d"),
+      merge_method: "squash",
+      merged_by: memberMe.member,
+      merged_at: when,
+    });
+    const sent = await open(page(), { ...talk(), [one]: ok(merged, 200, '"v2"') });
+    expect((await screen.findByRole("heading", { name: "Merged" })).closest("section")?.textContent).toContain(
+      "by you",
+    );
+    expect(sent.some((s) => s.route === mergeabilityAt)).toBe(false);
+  });
+});
+
+describe("the words of a review", () => {
+  const standingOf = {
+    head: sha("b"),
+    approvals: 2,
+    changes_requested: 0,
+    rule: { fresh_only: false, not_by_author: false, not_by_pusher: false },
+    standing: [],
+    asked: [],
+  };
+
+  it("counts many, names no rule that does not hold, and says why a review does not count", () => {
+    expect(standingSentence(standingOf)).toBe("2 approvals count.");
+    expect(standingSentence({ ...standingOf, approvals: 0, changes_requested: 2 })).toBe(
+      "No approval counts yet, and 2 reviewers ask for changes.",
+    );
+    expect(standingSentence({ ...standingOf, approvals: 1 })).toBe("1 approval counts.");
+    expect(ruleSentences(standingOf.rule)).toEqual([]);
+    expect(ruleSentences({ fresh_only: true, not_by_author: true, not_by_pusher: true })).toHaveLength(3);
+    expect(notCountedWords(undefined)).toBe("it does not count");
+    expect(notCountedWords("")).toBe("it does not count");
+    expect(notCountedWords("something new")).toBe("it does not count");
+    expect(notCountedWords("author")).toContain("own review");
+    expect(personWords("x", "agent", "me")).toBe("An agent");
+    expect(personWords("x", "person", "me")).toBe("Another person");
+    expect(personWords("me", "person", "me")).toBe("You");
+    expect(dismissedWords({ by: "x", at: when, reason: "r" }, "me")).toBe("Dismissed by another person: r");
+  });
+
+  it("says what is missing or wrong with the owners file", () => {
+    const owners = { file: "OWNERS", present: true, complete: false, reason: "It was cut.", all: [] };
+    render(
+      <Owners
+        owners={{
+          ...owners,
+          problems: [
+            { line: 0, message: "cannot be read" },
+            { line: 3, message: "no owner" },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText("No line of OWNERS names an owner of these files.")).toBeTruthy();
+    expect(screen.getByText(/It was cut\./)).toBeTruthy();
+    expect(screen.getByText("OWNERS: cannot be read")).toBeTruthy();
+    expect(screen.getByText("OWNERS, line 3: no owner")).toBeTruthy();
+    cleanup();
+    render(<Owners owners={{ ...owners, present: false, problems: [] }} />);
+    expect(screen.queryByRole("region")).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import { FocusHere } from "../kit/FocusHere.tsx";
 import { Stack } from "../kit/layout.tsx";
 import { TextAreaField } from "../kit/TextAreaField.tsx";
 import { TextField } from "../kit/TextField.tsx";
-import type { Blocker, MergeMethod, Mergeability, MergeRequest } from "./merge.ts";
+import type { Blocker, Mergeability, MergeMethod, MergeRequest } from "./merge.ts";
 import { Name } from "./Name.tsx";
 
 const methodWords: Readonly<Record<MergeMethod, string>> = {
@@ -35,7 +35,7 @@ const stateTitles: Readonly<Record<Mergeability["state"], string>> = {
 const refusedWording: Wording = {
   conflict: {
     title: "It was not merged",
-    advice: "Nothing changed. The server says why below; what it still needs has been read again.",
+    advice: "Nothing changed. The server says why below. Look again before you try once more.",
   },
 };
 
@@ -80,7 +80,9 @@ function How({
   merge,
   title,
   onMerge,
+  onAgain,
 }: {
+  readonly onAgain: () => void;
   readonly merge: Mergeability;
   readonly title: string;
   readonly onMerge: (request: MergeRequest) => Promise<void>;
@@ -113,13 +115,16 @@ function How({
         </>
       )}
       <label className="viewed-mark">
-        <input type="checkbox" checked={drop} onChange={(e) => setDrop(e.target.checked)} /> Delete the branch after it is
-        merged
+        <input type="checkbox" checked={drop} onChange={(e) => setDrop(e.target.checked)} /> Delete the branch after it
+        is merged
       </label>
-      {merge.checks_text === "" ? null : <p role="note">{merge.checks_text}</p>}
       {action.error === null ? null : (
         <FocusHere>
-          <Failure error={action.error} wording={refusedWording} />
+          <Failure
+            error={action.error}
+            wording={refusedWording}
+            action={<Button onClick={onAgain}>Look again</Button>}
+          />
         </FocusHere>
       )}
       <div className="actions">
@@ -136,8 +141,11 @@ export function MergeBox({
   merge,
   title,
   onMerge,
+  onAgain,
 }: {
   readonly merge: Mergeability;
+  /** Reads the pull request and this again. */
+  readonly onAgain: () => void;
   /** The pull request's title, which the commit's title starts as. */
   readonly title: string;
   readonly onMerge: (request: MergeRequest) => Promise<void>;
@@ -148,11 +156,19 @@ export function MergeBox({
       <Stack>
         {over ? null : <Wants blockers={merge.blockers} />}
         {merge.state === "checking" ? (
-          <p role="status">Git is busy with these branches. Read it again in a moment.</p>
+          <>
+            <p role="status">The server has not said yet. Look again in a moment.</p>
+            <div className="actions">
+              <Button onClick={onAgain}>Look again</Button>
+            </div>
+          </>
         ) : null}
         <Conflicts files={merge.conflicts} more={merge.conflicts_more} />
+        {over || (merge.checks_judged && merge.checks_text === "") ? null : (
+          <p role="note">{merge.checks_text === "" ? "Required checks are not judged yet." : merge.checks_text}</p>
+        )}
         {over || merge.state === "checking" ? null : merge.can_merge ? (
-          <How merge={merge} title={title} onMerge={onMerge} />
+          <How merge={merge} title={title} onMerge={onMerge} onAgain={onAgain} />
         ) : merge.state === "ready" ? (
           <p className="muted">You may not merge it: ask somebody who may.</p>
         ) : null}

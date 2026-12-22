@@ -16,6 +16,17 @@ export default defineConfig({
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     target: "es2024",
+    rolldownOptions: {
+      output: {
+        // Small files that several repository pages share travel together: a page stays inside its request budget.
+        codeSplitting: {
+          groups: [
+            { name: "repo-shared", test: /src\/repositories\/(Failed|RefPicker|Clone)\.tsx$/ },
+            { name: "repo-text", test: /src\/repositories\/(Markdown|highlight)\.(tsx?|css)$/ },
+          ],
+        },
+      },
+    },
   },
   test: {
     environment: "happy-dom",

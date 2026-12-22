@@ -74,7 +74,7 @@ export function Conversation({ context }: { readonly context: ThreadContext }) {
           )}
           {read.value.more ? (
             <p role="note" className="muted">
-              There is more than is shown here: the first hundred threads and reviews are read.
+              There is more than is shown here: only the oldest threads and reviews are read.
             </p>
           ) : null}
           {context.mayWrite ? <NewComment context={context} /> : null}

@@ -2,6 +2,7 @@
 import { asSession, csrf, memberCall } from "../access/operatorCall.ts";
 import type { Schemas } from "../api/contract.gen.ts";
 import { exchange } from "../api/http.ts";
+import type { Mergeability, MergeMade, MergeRequest } from "./merge.ts";
 
 type Pull = Schemas["GitPull"];
 export type PullSummary = Schemas["GitPullSummary"];
@@ -49,7 +50,32 @@ export type Pulls = {
   /** Makes one commit of the suggestions of the comments, on the source branch, or nothing. */
   readonly apply: (number: string, comments: readonly string[], head: string) => Promise<void>;
   readonly viewed: (number: string, mark: Schemas["GitPullViewedMark"]) => Promise<void>;
+  readonly mergeability: (number: string, signal: AbortSignal) => Promise<Mergeability>;
+  /** Merges the head that was read; the server refuses when the branch has moved. */
+  readonly merge: (number: string, request: MergeRequest) => Promise<MergeMade>;
 };
+
+/** The most pages of threads or of reviews read for one screen. */
+const mostPages = 5;
+
+/** pagesOf reads a list's pages one after another, as far as the most that are read. */
+async function pagesOf<T>(
+  page: (cursor: {
+    readonly cursor?: string;
+  }) => Promise<{ readonly items: readonly T[]; readonly next_cursor?: string }>,
+): Promise<Read<T>> {
+  const items: T[] = [];
+  let next: string | undefined;
+  for (let n = 0; n < mostPages; n++) {
+    const got = await page(next === undefined ? {} : { cursor: next });
+    items.push(...got.items);
+    next = got.next_cursor;
+    if (next === undefined) {
+      break;
+    }
+  }
+  return { items, more: next !== undefined };
+}
 
 export function serverPulls(organization: string, repository: string): Pulls {
   const path = { organization, repository };
@@ -100,14 +126,16 @@ export function serverPulls(organization: string, repository: string): Pulls {
     },
     standing: async (number, signal) =>
       (await memberCall("gitGetPullReviewStanding", { path: at(number) }, signal)).data,
-    reviews: async (number, signal) => {
-      const { data } = await memberCall("gitListPullReviews", { path: at(number), query: { limit: 100 } }, signal);
-      return { items: data.items, more: data.next_cursor !== undefined };
-    },
-    threads: async (number, signal) => {
-      const { data } = await memberCall("gitListPullThreads", { path: at(number), query: { limit: 100 } }, signal);
-      return { items: data.items, more: data.next_cursor !== undefined };
-    },
+    reviews: (number, signal) =>
+      pagesOf(async (cursor) => {
+        const query = { limit: 50, ...cursor };
+        return (await memberCall("gitListPullReviews", { path: at(number), query }, signal)).data;
+      }),
+    threads: (number, signal) =>
+      pagesOf(async (cursor) => {
+        const query = { limit: 20, ...cursor };
+        return (await memberCall("gitListPullThreads", { path: at(number), query }, signal)).data;
+      }),
     review: async (number, body, key) => {
       await memberCall("gitReviewPullRequest", { path: at(number), headers: keyed(key), body });
     },
@@ -134,6 +162,10 @@ export function serverPulls(organization: string, repository: string): Pulls {
     viewed: async (number, mark) => {
       await memberCall("gitMarkPullFileViewed", { path: at(number), headers: csrf, body: mark });
     },
+    mergeability: async (number, signal) =>
+      (await memberCall("gitGetPullMergeability", { path: at(number) }, signal)).data,
+    merge: async (number, request) =>
+      (await memberCall("gitMergePullRequest", { path: at(number), headers: csrf, body: request })).data,
   };
 }
 

@@ -16,8 +16,10 @@ import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { Conversation } from "./Conversation.tsx";
 import { hasHidden } from "./code.ts";
 import { Failed } from "./Failed.tsx";
+import { MergeRecord } from "./MergeRecord.tsx";
 import { HiddenNote, LineCounts, Name } from "./Name.tsx";
 import { PullFiles, Totals } from "./PullFiles.tsx";
+import { PullMerge } from "./PullMerge.tsx";
 import { Description, PullActions } from "./PullOverview.tsx";
 import { Owners } from "./PullOwners.tsx";
 import { ReviewForm } from "./PullReviewForm.tsx";
@@ -194,6 +196,18 @@ function Main({
       ) : null}
       {part === "overview" ? <Description pulls={pulls} held={held} onChanged={onChanged} mayWrite={mayWrite} /> : null}
       {part === "overview" ? <Conversation context={context} /> : null}
+      {part === "overview" && open ? (
+        <PullMerge pulls={pulls} number={number} title={pull.title} onChanged={onChanged} />
+      ) : null}
+      {part === "overview" && pull.state === "merged" ? (
+        <MergeRecord
+          method={pull.merge_method}
+          commit={pull.merge_commit}
+          by={pull.merged_by}
+          at={pull.merged_at}
+          me={me}
+        />
+      ) : null}
       {part === "commits" ? (
         <WithChanges pulls={pulls} number={number}>
           {(c) => <Commits changes={c} repository={repo.name} />}

@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/http.ts";
-import type { Mergeability } from "./merge.ts";
 import { MergeBox } from "./MergeBox.tsx";
 import { MergeRecord } from "./MergeRecord.tsx";
+import type { Blocker, Mergeability } from "./merge.ts";
 
 afterEach(cleanup);
 
@@ -21,7 +21,7 @@ const ready: Mergeability = {
   default_method: "merge",
 };
 const show = (merge: Partial<Mergeability> = {}, onMerge = vi.fn(() => Promise.resolve())) => {
-  render(<MergeBox merge={{ ...ready, ...merge }} title="Tax rounding" onMerge={onMerge} />);
+  render(<MergeBox merge={{ ...ready, ...merge }} title="Tax rounding" onMerge={onMerge} onAgain={vi.fn()} />);
   return onMerge;
 };
 const button = () => screen.queryByRole("button", { name: "Merge pull request" }) as HTMLButtonElement | null;
@@ -58,7 +58,7 @@ describe("the merge box", () => {
     ["a developer into main", "blocked", "Blocked", "permission", "Ask a maintainer to approve or merge."],
     ["a rule not known yet", "blocked", "Blocked", "queue", "It waits in the queue."],
   ] as const)("shows %s, by whom it is to be cleared, and no merge button", (_, state, heading, code, text) => {
-    show({ state, can_merge: false, blockers: [{ code, text, whose: "reviewers" }] });
+    show({ state, can_merge: false, blockers: [{ code: code as Blocker["code"], text, whose: "reviewers" }] });
     expect(screen.getByRole("heading", { name: heading })).toBeTruthy();
     expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByText("(For the reviewers)")).toBeTruthy();
@@ -67,7 +67,7 @@ describe("the merge box", () => {
 
   it("asks to wait while Git looks, and names the files in conflict and that there are more", () => {
     show({ state: "checking", can_merge: false, conflicts: ["a/b.go"], conflicts_more: true });
-    expect(screen.getByRole("status").textContent).toContain("Read it again");
+    expect(screen.getByRole("status").textContent).toContain("Look again");
     expect(screen.getByText("a/b.go")).toBeTruthy();
     expect(screen.getByText("And more than are listed.")).toBeTruthy();
     expect(button()).toBeNull();
@@ -85,6 +85,21 @@ describe("the merge box", () => {
     }
   });
 
+  it("says plainly that required checks are not judged, also to one who may not merge", () => {
+    show({ can_merge: false, checks_text: "" });
+    expect(screen.getByRole("note").textContent).toBe("Required checks are not judged yet.");
+    cleanup();
+    show({ checks_judged: true, checks_text: "" });
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
+  it("offers only the ways the repository allows", () => {
+    show({ methods: ["squash"], default_method: "squash" });
+    expect(screen.getByRole("button", { name: "Squash" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Rebase" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Merge commit" })).toBeNull();
+  });
+
   it("says why a merge was refused", async () => {
     const refused = new ApiError({
       kind: "conflict",
@@ -95,7 +110,10 @@ describe("the merge box", () => {
       violations: [],
       retryAfter: null,
     });
-    show({}, vi.fn(() => Promise.reject(refused)));
+    show(
+      {},
+      vi.fn(() => Promise.reject(refused)),
+    );
     fireEvent.click(button() as HTMLButtonElement);
     expect(await screen.findByText("It was not merged")).toBeTruthy();
   });
