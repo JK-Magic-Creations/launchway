@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 )
 
 type healthOut struct {
@@ -56,7 +57,8 @@ func registerCore(reg *Registry, cfg Config, doc *contract.Document) error {
 }
 
 // readyCache keeps the answer of the readiness check for Config.ReadyCacheFor, and lets one request at a time ask: a probe, or
-// an attacker, cannot turn the check into load on the database. The liveness route asks nothing at all.
+// an attacker, cannot turn the check into load on the database. The liveness route asks nothing at all. The answer is everybody's,
+// so the checks do not end with the request that happens to ask: they run detached from it, with a short deadline of their own.
 type readyCache struct {
 	mu    sync.Mutex
 	valid bool
@@ -77,6 +79,8 @@ func (c *readyCache) answer(ctx context.Context, cfg Config) (healthOut, error) 
 }
 
 func runReady(ctx context.Context, cfg Config) bool {
+	ctx, stop := tenancy.Cleanup(ctx)
+	defer stop()
 	for _, c := range cfg.Ready {
 		if err := c.Check(ctx); err != nil {
 			cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "not ready", slog.String("check", c.Name), slog.Any("error", err))
