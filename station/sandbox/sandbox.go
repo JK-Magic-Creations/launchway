@@ -12,7 +12,9 @@ import (
 // Capabilities are what a step that may install packages keeps of root inside its container, each of them void outside its user
 // namespace: owning and reading the files a package manager writes, becoming the users it installs as, and ending its own helpers. There
 // is never NET_ADMIN, NET_RAW or SYS_ADMIN.
-func Capabilities() []string { return []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"} }
+func Capabilities() []string {
+	return []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"}
+}
 
 // ErrRootReachable means a container's root, or an id it can become, is root on the machine, or that this cannot be seen.
 var ErrRootReachable = errors.New("sandbox: root in the container may be root on the machine")

@@ -1,8 +1,8 @@
 package definition
 
 import (
-	"strings"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -202,8 +202,8 @@ func TestSandboxOnlyTightens(t *testing.T) {
 		t.Error("a value other than strict was read")
 	}
 	for src, want := range map[string]string{
-		withTop("", ""): "",
-		withTop("sandbox: strict\n", ""): "the pipeline file says",
+		withTop("", ""):                                       "",
+		withTop("sandbox: strict\n", ""):                      "the pipeline file says",
 		withTop("sandbox: strict\n", "    sandbox: strict\n"): "the step says",
 	} {
 		r := openText(src)

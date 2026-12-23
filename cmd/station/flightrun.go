@@ -38,9 +38,9 @@ type flightFlags struct {
 	// blockMetadata is --block-metadata; guardProgram is what it came to for a container Station.
 	blockMetadata, guardProgram string
 	// strictSteps is --strict-steps; sandboxProgram is the Station's own program where steps may install packages.
-	strictSteps    bool
-	sandboxProgram string
-	workDir, gitProgram         string
+	strictSteps         bool
+	sandboxProgram      string
+	workDir, gitProgram string
 	// caFile is the bundle of certificate authorities Git verifies HTTPS servers with, made from --git-ca-file; empty when none was given.
 	caFile string
 }

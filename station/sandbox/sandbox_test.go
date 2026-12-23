@@ -13,7 +13,7 @@ func TestOnlyAMapThatNeverReachesTheMachinesRootAllowsInstalls(t *testing.T) {
 		text string
 		ok   bool
 	}{
-		"root is another of the machine":    {"0 100000 65536\n", false},
+		"root is another of the machine":   {"0 100000 65536\n", false},
 		"rootless podman":                  {"         0       1000          1\n         1     524288      65536\n", true},
 		"a pod's user namespace":           {"0 1000 65536\n", true},
 		"the machine's own":                {"0 0 4294967295\n", false},

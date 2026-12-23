@@ -85,18 +85,18 @@ func (l StationLimits) withDefaults() StationLimits {
 
 // The kinds of the entries about Stations.
 const (
-	KindStationPoolCreated entry.Kind = "access.station_pool.created"
-	KindStationPoolServes  entry.Kind = "access.station_pool.serves_changed"
+	KindStationPoolCreated  entry.Kind = "access.station_pool.created"
+	KindStationPoolServes   entry.Kind = "access.station_pool.serves_changed"
 	KindStationPoolInstalls entry.Kind = "access.station_pool.installs_changed"
-	KindStationCodeIssued  entry.Kind = "access.station_code.issued"
-	KindStationCodeVoided  entry.Kind = "access.station_code.voided"
-	KindStationJoined      entry.Kind = "access.station.joined"
-	KindStationKeyRotated  entry.Kind = "access.station.key_rotated"
-	KindStationRevoked     entry.Kind = "access.station.revoked"
-	purposeStationJoin                = "station join"
-	joinCodePrefix                    = "lwj_"
-	joinCodeBytes                     = 16 + 16 + secretBytes
-	stationScheme                     = "Station "
+	KindStationCodeIssued   entry.Kind = "access.station_code.issued"
+	KindStationCodeVoided   entry.Kind = "access.station_code.voided"
+	KindStationJoined       entry.Kind = "access.station.joined"
+	KindStationKeyRotated   entry.Kind = "access.station.key_rotated"
+	KindStationRevoked      entry.Kind = "access.station.revoked"
+	purposeStationJoin                 = "station join"
+	joinCodePrefix                     = "lwj_"
+	joinCodeBytes                      = 16 + 16 + secretBytes
+	stationScheme                      = "Station "
 )
 
 // stationSpecs are the kinds of the entries about Stations.

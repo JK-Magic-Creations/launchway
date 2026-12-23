@@ -122,8 +122,8 @@ type StepWorkBody struct {
 	GrantHint       string         `json:"grant_hint,omitempty"`
 	TimeoutSeconds  int            `json:"timeout_seconds"`
 	// Strict is why the step runs with nothing of root, and where that is changed; empty when its Station decides.
-	Strict          string         `json:"strict,omitempty"`
-	Artifacts       []ArtifactBody `json:"artifacts"`
+	Strict    string         `json:"strict,omitempty"`
+	Artifacts []ArtifactBody `json:"artifacts"`
 	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
 	Outputs []OutputBody `json:"outputs,omitempty"`
 	Inputs  []InputBody  `json:"inputs,omitempty"`

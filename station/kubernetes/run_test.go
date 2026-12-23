@@ -789,3 +789,26 @@ func TestAStepCancelledBeforeItsPodIsMadeMakesNoPod(t *testing.T) {
 		}
 	}
 }
+
+// Steps in Kubernetes run strict, so a failed one ends its log with that, or with what the server said made it strict.
+func TestAFailedStepSaysItRanStrict(t *testing.T) {
+	for said, want := range map[string]string{
+		"":                              "this step ran strict, so packages cannot be installed in it: a Station that runs steps in Kubernetes",
+		"the step says sandbox: strict": "packages cannot be installed in it: the step says sandbox: strict",
+	} {
+		for _, code := range []int{0, 1} {
+			host := newFakeHost(t)
+			e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)
+			host.script = func(context.Context, io.Writer, io.Writer) (int, error) { return code, nil }
+			s := stepOf(t, "apk add jq")
+			s.Strict = said
+			var stderr syncBuf
+			if _, err := e.Run(context.Background(), io.Discard, &stderr, s); err != nil {
+				t.Fatal(err)
+			}
+			if got := stderr.String(); strings.Contains(got, want) != (code != 0) {
+				t.Errorf("exit %d, strict %q: stderr %q", code, said, got)
+			}
+		}
+	}
+}

@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
 )
 
 // oomStatus is the exit status of a process the kernel killed for memory, or that was killed with SIGKILL.
@@ -112,6 +114,10 @@ func (e *Executor) settle(ctx context.Context, name string, s agent.Step, st *st
 	}
 	if oom {
 		e.say(stderr, note)
+	}
+	if code != 0 {
+		// Every step here runs strict: without this a package manager's "read-only file system" tells a person nothing.
+		e.say(stderr, strings.TrimSuffix(sandbox.StrictNote(cmp.Or(s.Strict, "a Station that runs steps in Kubernetes runs them strict; one that runs them in rootless Podman or Docker lets them install")), "\n"))
 	}
 	return out, nil
 }
