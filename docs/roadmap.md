@@ -22,7 +22,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 
 ## In plain words
 
-**What works today.** An Organization of people who sign in with passkeys, its Projects, repositories you can clone, fetch and push over HTTPS and SSH, and pipelines whose Flights a Station plans and runs when you push. Environments with their freezes, the inventory of Products and Projects, and a command line and a tools endpoint for agents work against the same operations as the API. The web application shows the home page, the lists of repositories and pipelines, and keys.
+**What works today.** An Organization of people who sign in with passkeys, its Projects, repositories you can clone, fetch and push over HTTPS and SSH, and pipelines whose Flights a Station plans and runs when you push. Environments with their freezes (recorded, not enforced yet), the inventory of Products and Projects, and a command line and a tools endpoint for agents work against the same operations as the API. The web application shows the home page, the lists of repositories and pipelines, and keys.
 
 **What is being built.** The pages of one repository, pipeline, run and Project on real data, pull requests, and the proof that stopping one machine stops nothing.
 
@@ -131,7 +131,7 @@ The [feature ledger](reference/feature-ledger.md) lists these capabilities row b
 
 | When | What | Why it comes here |
 |---|---|---|
-| **Now** | Pipelines end to end: a push starts a Flight, a Station runs its steps, and secrets stay on the Station. Git hosting over HTTPS and SSH with push mirrors. Environments, freezes and the inventory of Projects. | These are on the main branch and covered by the checks. A developer or an agent can already create a repository, push to it, and see a Station run the steps of a pipeline, through the API, the command line or the tools endpoint. |
+| **Now** | Pipelines end to end: a push starts a Flight, a Station runs its steps, and secrets stay on the Station. Git hosting over HTTPS and SSH with push mirrors. Environments, freezes (recorded, not enforced yet) and the inventory of Projects. | These are on the main branch and covered by the checks. A developer or an agent can already create a repository, push to it, and see a Station run the steps of a pipeline, through the API, the command line or the tools endpoint. |
 | **Next** | The web pages on real data, pull requests, removing every single point of failure, and then vault entries, the registry's first push and pull, and sign-in through an outside identity provider. | A person should connect a Station, push, and watch the result in the browser, and no one machine should stop the work. Launchway then builds itself with its own pipeline. |
 | **After** | Launches and rollback, packages and the rest of the registry, the software graph's reads, device management for people's phones and laptops, AI help, compliance evidence and delivery to several clouds. | These build on pipelines and records that run end to end. |
 
