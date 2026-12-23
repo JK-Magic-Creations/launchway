@@ -270,23 +270,24 @@ func (c *Client) Check(ctx context.Context, p Party) error {
 	})
 }
 
-// Address is where the browser goes to sign in.
+// Address is where the browser goes to sign in. It takes a place only when the provider's document has to be fetched.
 func (c *Client) Address(ctx context.Context, p Party, a Ask) (string, error) {
-	var out string
-	err := c.step(ctx, p, func(ctx context.Context, r reach) error {
-		doc, err := c.discover(ctx, r)
-		if err != nil {
-			return err
-		}
-		opts := []oauth2.AuthCodeOption{oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier)}
-		if a.Fresh {
-			// Some providers honour one and some the other. Neither is believed: the time in the token is.
-			opts = append(opts, oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
-		}
-		out = config(p, doc).AuthCodeURL(a.State, opts...)
-		return nil
-	})
-	return out, err
+	doc, known, err := c.recall(c.reach(p).source)
+	if !known {
+		err = c.step(ctx, p, func(ctx context.Context, r reach) (ferr error) {
+			doc, ferr = c.discover(ctx, r)
+			return ferr
+		})
+	}
+	if err != nil {
+		return "", err
+	}
+	opts := []oauth2.AuthCodeOption{oidc.Nonce(a.Nonce), oauth2.S256ChallengeOption(a.Verifier)}
+	if a.Fresh {
+		// Some providers honour one and some the other. Neither is believed: the time in the token is.
+		opts = append(opts, oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
+	}
+	return config(p, doc).AuthCodeURL(a.State, opts...), nil
 }
 
 // Exchange trades the code for an ID token and verifies it.
@@ -395,18 +396,27 @@ func (c *Client) verify(ctx context.Context, r reach, p Party, doc document, raw
 	return proof, nil
 }
 
-// discover returns the provider's document, kept for discoveryLife, or why there is none, kept for failureLife.
-func (c *Client) discover(ctx context.Context, r reach) (document, error) {
+// recall is what is kept of a source's document: the document for discoveryLife, or why there was none for failureLife.
+func (c *Client) recall(s source) (doc document, known bool, err error) {
 	now := c.clock.Now()
 	c.mu.Lock()
-	k, ok := c.kept[r.source]
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	k, ok := c.kept[s]
 	life := discoveryLife
 	if k.err != nil {
 		life = failureLife
 	}
 	if age := now.Sub(k.at); ok && age >= 0 && age < life {
-		return k.doc, k.err
+		return k.doc, true, k.err
+	}
+	return document{}, false, nil
+}
+
+// discover returns the provider's document, or why there is none, as recalled or else fetched now.
+func (c *Client) discover(ctx context.Context, r reach) (document, error) {
+	now := c.clock.Now()
+	if doc, known, err := c.recall(r.source); known {
+		return doc, err
 	}
 	doc, err := c.document(ctx, r)
 	if err != nil && ctx.Err() != nil {

@@ -444,6 +444,24 @@ func TestFewStepsWaitForAPlace(t *testing.T) {
 	}
 }
 
+// Where the browser goes is made from the discovery document. Only fetching it asks the provider, so only that takes a place.
+func TestASignInStartsWithoutAPlaceOnceTheProviderIsKnown(t *testing.T) {
+	r := newRig(t, inside())
+	if _, err := r.c.Address(t.Context(), r.party, ask()); err != nil {
+		t.Fatal(err)
+	}
+	r.fill(r.party)
+	before := r.p.Requests("discovery")
+	address, err := r.c.Address(t.Context(), r.party, ask())
+	if err != nil || address == "" || r.p.Requests("discovery") != before {
+		t.Errorf("a start of a known provider with no place free: %q %v", address, err)
+	}
+	r.clk.Advance(discoveryLife)
+	if _, err = r.c.Address(t.Context(), r.party, ask()); reasonOf(err) != ReasonBusy {
+		t.Errorf("a start that has to fetch: %v", err)
+	}
+}
+
 // A step waits for a place that is given back, and gives up when none is.
 func TestAStepWaitsForAPlace(t *testing.T) {
 	r := newRig(t, inside())
