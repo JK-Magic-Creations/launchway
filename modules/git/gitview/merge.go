@@ -25,6 +25,9 @@ func Methods() []Method { return []Method{MergeCommit, Squash, Rebase} }
 // MaxRebased is the most commits a rebase makes again: each is a merge of its own, and all of them are made in one request.
 const MaxRebased = 100
 
+// ServerRefs is the namespace of the refs that are the server's own: no push writes or deletes one.
+const ServerRefs = "refs/launchway/"
+
 // Merge is what a merge is asked to make: the branch Source, at Head and nowhere else, onto wherever the branch Target is.
 type Merge struct {
 	// Source and Target are short names of branches. Head is the commit that was looked at, and what is merged.
@@ -40,6 +43,9 @@ type Merge struct {
 	DeleteSource bool
 	// Try only finds out whether the merge can be made: the answer holds the commit it would make, and no pack to publish.
 	Try bool
+	// Keep is the full name of a ref under ServerRefs that holds the merge in place of the target, which stays where it is; empty for a merge
+	// that lands.
+	Keep string
 }
 
 // Check refuses a merge that names what cannot be merged.
@@ -56,6 +62,8 @@ func (m Merge) Check() error {
 		return Invalid("the head of a merge is the whole id of a commit")
 	case !slices.Contains(Methods(), m.Method):
 		return Invalid("a merge is made by merge, squash or rebase, not %q", m.Method)
+	case m.Keep != "" && (!strings.HasPrefix(m.Keep, ServerRefs) || CheckRev(m.Keep) != nil || m.DeleteSource || m.Try || m.Method != MergeCommit):
+		return Invalid("a merge that is kept beside the branches is one commit, under a ref of the server's own")
 	case m.Method != Rebase && !m.Try && strings.TrimSpace(m.Message) == "":
 		return Invalid("a commit needs a message")
 	}

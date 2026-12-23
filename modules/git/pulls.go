@@ -514,6 +514,10 @@ func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Reposi
 	if err = h.enqueueRetip(ctx, u, row, u.Now(), 0); err != nil {
 		return PullBody{}, err
 	}
+	by := h.changerNow(ctx, u)
+	if err = h.testPulls(ctx, u, repo.ID, &by, id); err != nil {
+		return PullBody{}, err
+	}
 	call.SetStatus(201)
 	call.SetETag(pullETag(row))
 	call.SetLocation("/v1/organizations/" + u.Slug() + "/git/repositories/" + repo.Name + "/pulls/" + strconv.Itoa(int(number)))
@@ -893,6 +897,10 @@ func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.Gi
 		return row, err
 	}
 	if err = h.enqueueRetip(ctx, u, next, u.Now(), 0); err != nil {
+		return row, err
+	}
+	by := h.changerNow(ctx, u)
+	if err = h.testPulls(ctx, u, row.RepositoryID, &by, row.ID); err != nil {
 		return row, err
 	}
 	return next, h.enqueueSettle(ctx, u, row.RepositoryID, 0)

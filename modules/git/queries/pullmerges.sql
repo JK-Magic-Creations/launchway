@@ -12,3 +12,9 @@ SELECT p.number FROM (
     UNION ALL
     (SELECT t.number FROM git.pull_requests t WHERE t.org_id = @org_id AND t.repository_id = @repository_id AND t.target_branch = @branch::text AND t.state IN ('open', 'queued') AND t.id <> @id::uuid LIMIT 1)
 ) p LIMIT 1;
+
+-- name: PullsToTest :many
+-- The live pull requests among those named, for the merge each is tested with.
+SELECT id, number, revision_count, head, source_branch, target_branch, author_actor_kind, author_principal, updated_at FROM git.pull_requests
+WHERE org_id = @org_id AND repository_id = @repository_id AND id = ANY(@ids::uuid[]) AND state IN ('open', 'queued')
+ORDER BY id;

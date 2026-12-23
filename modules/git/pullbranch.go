@@ -166,6 +166,15 @@ func (h *Hosting) writeBranch(ctx context.Context, u *work.Unit, repository uuid
 		if err = u.Record(ctx, entry.Entry{Kind: KindPullsRetipped, Target: target(repository), Facts: map[string]any{"branch": t.Branch, "tip": tip, "pulls": int64(len(moved))}}); err != nil {
 			return err
 		}
+		var changed []uuid.UUID
+		for _, m := range moved {
+			if m.SourceBranch == t.Branch {
+				changed = append(changed, m.ID)
+			}
+		}
+		if err = h.testPulls(ctx, u, repository, nil, changed...); err != nil {
+			return err
+		}
 		if err = h.reviseMoved(ctx, u, repository, t.Branch, u.Actor(), moved); err != nil {
 			return err
 		}

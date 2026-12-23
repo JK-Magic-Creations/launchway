@@ -42,6 +42,11 @@ func (g *merger) prepare(ctx context.Context) (gitview.Prepared, error) {
 		return gitview.Prepared{}, err
 	}
 	out := gitview.Prepared{Ref: headBranch + g.m.Target, Old: g.base, Parent: g.base}
+	if g.m.Keep != "" {
+		if err := g.keepAt(ctx, &out); err != nil {
+			return gitview.Prepared{}, err
+		}
+	}
 	if g.m.DeleteSource {
 		out.Drop, out.DropAt = headBranch+g.m.Source, g.m.Head
 	}
@@ -57,6 +62,19 @@ func (g *merger) prepare(ctx context.Context) (gitview.Prepared, error) {
 	// The objects of the source are in the repository already: only what the merge made is sent.
 	out.Pack, err = g.packWithout(ctx, out.Commit, g.base, g.m.Head)
 	return out, err
+}
+
+// keepAt has the merge kept under a ref of the server's own, from wherever that ref is now.
+func (g *merger) keepAt(ctx context.Context, out *gitview.Prepared) error {
+	at, err := g.run(ctx, "", readTip(g.m.Keep)...)
+	if err != nil {
+		return err
+	}
+	out.Ref, out.Kept, out.Old = g.m.Keep, true, tipIn(string(at), g.m.Keep)
+	if out.Old == "" {
+		out.Old = strings.Repeat("0", len(g.base))
+	}
+	return nil
 }
 
 // find reads both branches, and refuses what no method can merge.

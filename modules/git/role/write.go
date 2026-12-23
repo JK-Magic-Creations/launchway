@@ -482,7 +482,15 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 		return gitview.Published{}, err
 	}
 	push := Push{Organization: k.req.org, Repository: k.req.repo, Caller: k.caller, Updates: updates}
-	err = s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, k, push) })
+	if p.Kept {
+		k.denyForce = false // the merge of a newer change does not follow that of the one before
+		if p.Old == p.Commit {
+			k.outcome = OutcomeOK // an earlier call kept it
+			return s.keptChange(ctx, l, p), nil
+		}
+	} else {
+		err = s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, k, push) })
+	}
 	var refusal *Refusal
 	if errors.As(err, &refusal) {
 		k.outcome = OutcomeRefused
@@ -507,6 +515,9 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	switch {
 	case len(res.Updates) == len(updates):
 		k.outcome = OutcomeOK
+		if p.Kept {
+			return s.keptChange(life, l, p), nil
+		}
 		changed := s.changedPaths(life, l.path, res.Updates)[p.Ref]
 		return gitview.Published{Changed: changed.Paths, ChangedKnown: changed.Known}, nil
 	case len(res.Refused) > 0: // both moves or none: the push is atomic
@@ -516,6 +527,12 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	k.outcome = OutcomeUnknown
 	s.log.Error("a commit of files ended with no report", "organization", k.req.org, "repository", k.req.repo, "error", runErr, "stderr", stderr.String())
 	return gitview.Published{}, gitview.ErrUnknown
+}
+
+// keptChange is what a merge the server keeps for itself changes in the target.
+func (s *Server) keptChange(ctx context.Context, l *lease, p gitview.Prepared) gitview.Published {
+	changed := s.changedPaths(ctx, l.path, []RefUpdate{{Ref: p.Ref, Old: p.Parent, New: p.Commit}})[p.Ref]
+	return gitview.Published{Changed: changed.Paths, ChangedKnown: changed.Known}
 }
 
 // movesOf are the moves of the refs that a prepared commit is published with: the branch it goes to, and the one that is removed with it.

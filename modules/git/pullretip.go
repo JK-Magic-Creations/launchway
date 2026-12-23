@@ -219,6 +219,11 @@ func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.
 	}}); err != nil {
 		return err
 	}
+	if side == "source" {
+		if err = h.testPulls(ctx, u, repository, nil, row.ID); err != nil {
+			return err
+		}
+	}
 	return h.enqueueSettle(ctx, u, repository, 0)
 }
 

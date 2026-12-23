@@ -1,0 +1,188 @@
+package git
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
+)
+
+// A pull request is tested as what its target will hold: the change merged with the target, not the change alone. When it is opened, and each
+// time its source moves, a long job of its own makes that merge, keeps it under a ref of the server's own, and tells the modules that
+// subscribed. The branches stay where they are. A change that cannot be merged gives no signal: the pull request says why itself
+// (gitGetPullMergeability). When the target moves on, nothing is made again: the signal carries the commit of the target it was made with, so
+// whoever keeps a result can tell that it is old.
+
+const (
+	// KindPullTest is the job that merges a pull request with its target to be tested.
+	KindPullTest = "git.pull_test"
+	// KindPullTestMerged is the entry of such a merge.
+	KindPullTestMerged entry.Kind = "git.pull_test_merged"
+	// SignalPullTestMerge is the signal of such a merge (PullTestSignal is its payload).
+	SignalPullTestMerge = "git.pull_request_test_merge"
+)
+
+// PullTestSignal is the payload of SignalPullTestMerge. Commit is Head merged with Base, the commit of the target branch Into, and Ref the ref
+// that keeps it. Order numbers the merges of one pull request: a later change has a larger one. Changed lists the paths the pull request changes
+// in the target when ChangedKnown is set; an unknown list is not an empty one. Pusher is who moved the source, or opened or reopened the pull
+// request, and Holds which of the permissions the module asks after they hold.
+type PullTestSignal struct {
+	Repository   uuid.UUID `json:"repository"`
+	Number       int64     `json:"number"`
+	Order        int64     `json:"order"`
+	Ref          string    `json:"ref"`
+	Head         string    `json:"head"`
+	Base         string    `json:"base"`
+	Into         string    `json:"into"`
+	Commit       string    `json:"commit"`
+	Changed      []string  `json:"changed"`
+	ChangedKnown bool      `json:"changed_known"`
+	RecordedAt   time.Time `json:"recorded_at"`
+	PusherKind   string    `json:"pusher_kind"`
+	Pusher       uuid.UUID `json:"pusher"`
+	Holds        []string  `json:"holds"`
+	HoldsUnknown bool      `json:"holds_unknown"`
+}
+
+func pullTestKinds() []entry.Spec {
+	return []entry.Spec{{Kind: KindPullTestMerged, Explain: "The change of a pull request was merged with its target to be tested, and kept beside the branches, which did not move: the commit of the change, the one of the target, and the merge.", Fields: []entry.Field{
+		{Name: "number", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64}, {Name: "commit", Type: entry.FieldString, Max: 64},
+	}}}
+}
+
+// changer is who gave a pull request what is to be tested, and what they hold of what the module asks after.
+type changer struct {
+	Kind         string    `json:"kind"`
+	ID           uuid.UUID `json:"id"`
+	Holds        []string  `json:"holds"`
+	HoldsUnknown bool      `json:"holds_unknown"`
+}
+
+// pullTest is the payload of KindPullTest: a pull request at the change to be tested.
+type pullTest struct {
+	Repository  uuid.UUID `json:"repository"`
+	PullRequest uuid.UUID `json:"pull_request"`
+	Number      int32     `json:"number"`
+	Seq         int32     `json:"seq"`
+	Head        string    `json:"head"`
+	Source      string    `json:"source"`
+	Target      string    `json:"target"`
+	// At is when the change was recorded: the merge is dated so, and made twice it is the same commit.
+	At time.Time `json:"at"`
+	By changer   `json:"by"`
+}
+
+// changerNow is the actor of an open unit as the one whose change is tested.
+func (h *Hosting) changerNow(ctx context.Context, u *work.Unit) changer {
+	out := changer{Kind: string(u.Actor().Kind), ID: u.Actor().Ref, HoldsUnknown: h.may == nil}
+	if h.may != nil {
+		ok, err := h.may(ctx, u, permissionRunPipelines)
+		out.take(ok, err)
+	}
+	return out
+}
+
+// changerOf is the author of a pull request, for a move of its source that nobody can be named for.
+func (h *Hosting) changerOf(ctx context.Context, u *work.Unit, row gitdb.PullsToTestRow) changer {
+	out := changer{Kind: row.AuthorActorKind, ID: row.AuthorPrincipal}
+	if entry.ActorKind(row.AuthorActorKind) == entry.ActorPerson {
+		out.HoldsUnknown = h.memberHolds == nil
+		if h.memberHolds != nil {
+			ok, err := h.memberHolds(ctx, u, row.AuthorPrincipal, permissionRunPipelines)
+			out.take(ok, err)
+		}
+	}
+	return out
+}
+
+func (c *changer) take(holds bool, err error) {
+	c.HoldsUnknown = err != nil
+	if holds && err == nil {
+		c.Holds = []string{permissionRunPipelines}
+	}
+}
+
+// testPulls queues the merge that each of the pull requests is tested with, as they are now, in the unit that gave them their change. by is
+// nil when it is not known who made the change. The caller holds the pull lock of the repository and warmed the keys, as for every job it queues.
+func (h *Hosting) testPulls(ctx context.Context, u *work.Unit, repository uuid.UUID, by *changer, pulls ...uuid.UUID) error {
+	if h.jobs == nil || len(pulls) == 0 {
+		return nil
+	}
+	rows, err := gitdb.New(u.Tx()).PullsToTest(ctx, gitdb.PullsToTestParams{OrgID: u.Organization(), RepositoryID: repository, Ids: pulls})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		task := pullTest{Repository: repository, PullRequest: row.ID, Number: row.Number, Seq: row.RevisionCount, Head: row.Head, Source: row.SourceBranch, Target: row.TargetBranch, At: u.Now()}
+		if by != nil {
+			task.By = *by
+		} else {
+			task.By = h.changerOf(ctx, u, row)
+		}
+		if _, err = h.jobs.EnqueueFor(ctx, u, KindPullTest, task, jobs.DedupKey(fmt.Sprintf("pull-test/%s/%d", row.ID, row.RevisionCount))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// testPull is the job: it makes and keeps the merge with no transaction open, and says so in one short unit. A change that cannot be merged, or
+// that is no longer what the source is at, ends it with nothing said; a repository that does not answer has it tried again.
+func (h *Hosting) testPull(ctx context.Context, ref work.Ref, raw []byte) (jobs.Record, error) {
+	return h.testPullFor(ctx, ref.Organization(), raw)
+}
+
+func (h *Hosting) testPullFor(ctx context.Context, org uuid.UUID, raw []byte) (jobs.Record, error) {
+	var t pullTest
+	if err := json.Unmarshal(raw, &t); err != nil {
+		return nil, fmt.Errorf("git: the payload of the test of a pull request: %w", err)
+	}
+	b, err := h.browser()
+	if err != nil {
+		return nil, err
+	}
+	c := gitview.Caller{Key: "pull-test/" + org.String(), Organization: org, Repository: t.Repository}
+	by, _ := h.signature(entry.Actor{Kind: entry.ActorKind(t.By.Kind), Ref: t.By.ID})
+	made, err := b.PrepareMerge(ctx, c, gitview.Merge{Source: t.Source, Target: t.Target, Head: t.Head, Method: gitview.MergeCommit, By: by, When: t.At,
+		Message: fmt.Sprintf("Test of pull request #%d: %s merged with %s\n", t.Number, t.Source, t.Target), Keep: fmt.Sprintf("%spull/%d/merge", gitview.ServerRefs, t.Number)})
+	if errors.Is(err, gitview.ErrNoMerge) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	kept, err := b.PublishWrite(ctx, c, made)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, u *work.Unit) error { return h.sayTestMerge(ctx, u, t, made, kept) }, nil
+}
+
+// sayTestMerge records the merge and sends its signal, unless the pull request is over or its source has moved on, which has a job of its own.
+// The signal's id is made from the pull request and the change, so a change is one signal however often the job runs.
+func (h *Hosting) sayTestMerge(ctx context.Context, u *work.Unit, t pullTest, made gitview.Prepared, kept gitview.Published) error {
+	rows, err := gitdb.New(u.Tx()).PullsToTest(ctx, gitdb.PullsToTestParams{OrgID: u.Organization(), RepositoryID: t.Repository, Ids: []uuid.UUID{t.PullRequest}})
+	if err != nil || len(rows) == 0 || rows[0].Head != t.Head {
+		return err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindPullTestMerged, Target: pullTarget(t.PullRequest), Facts: map[string]any{
+		"number": int64(t.Number), "head": t.Head, "base": made.Parent, "commit": made.Commit}}); err != nil || h.signals == nil {
+		return err
+	}
+	body := PullTestSignal{Repository: t.Repository, Number: int64(t.Number), Order: int64(t.Seq), Ref: made.Ref, Head: t.Head, Base: made.Parent, Into: t.Target, Commit: made.Commit,
+		Changed: append([]string{}, kept.Changed...), ChangedKnown: kept.ChangedKnown, RecordedAt: t.At, PusherKind: t.By.Kind, Pusher: t.By.ID, Holds: append([]string{}, t.By.Holds...), HoldsUnknown: t.By.HoldsUnknown}
+	if raw, merr := json.Marshal(body); merr != nil || len(raw) > module.MaxSignalPayload-1024 {
+		body.Changed, body.ChangedKnown = []string{}, false
+	}
+	return h.signals.Send(ctx, u, SignalPullTestMerge, uuid.NewSHA1(t.PullRequest, fmt.Appendf(nil, "test/%d", t.Seq)), body)
+}
