@@ -88,7 +88,7 @@ func (q *Queries) ArtifactsOfAttempt(ctx context.Context, arg ArtifactsOfAttempt
 }
 
 const attemptOfStep = `-- name: AttemptOfStep :one
-SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at, pool_id, log_cut_at FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
+SELECT org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at, pool_id, log_cut_at, log_cut_cause FROM pipelines.step_attempts WHERE org_id = $1 AND flight_id = $2 AND step = $3 AND ($4::int = 0 OR attempt = $4::int)
 ORDER BY attempt DESC LIMIT 1
 `
 
@@ -137,6 +137,7 @@ func (q *Queries) AttemptOfStep(ctx context.Context, arg AttemptOfStepParams) (P
 		&i.MayRunUntilAt,
 		&i.PoolID,
 		&i.LogCutAt,
+		&i.LogCutCause,
 	)
 	return i, err
 }
@@ -490,9 +491,10 @@ func (q *Queries) InsertOutput(ctx context.Context, arg InsertOutputParams) (int
 
 const keepAttemptLog = `-- name: KeepAttemptLog :one
 UPDATE pipelines.step_attempts
-SET log_object_id = $1, log_bytes = $2, artifact_count = $3, log_cut_at = $4
-WHERE org_id = $5 AND id = $6
-RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at, pool_id, log_cut_at
+SET log_object_id = $1, log_bytes = $2, artifact_count = $3, log_cut_at = $4,
+    log_cut_cause = $5
+WHERE org_id = $6 AND id = $7
+RETURNING org_id, id, flight_id, step, attempt, status, needs, item_id, image_reference, exit_code, cause, skip_kind, log_object_id, station_id, created_at, started_at, finished_at, log_bytes, artifact_count, taken_from, taken_from_number, image_pin, due_at, failure_allowed_at, after_failure, may_run_until_at, pool_id, log_cut_at, log_cut_cause
 `
 
 type KeepAttemptLogParams struct {
@@ -500,17 +502,19 @@ type KeepAttemptLogParams struct {
 	LogBytes      pgtype.Int8
 	ArtifactCount pgtype.Int4
 	LogCutAt      *time.Time
+	LogCutCause   *string
 	OrgID         uuid.UUID
 	ID            uuid.UUID
 }
 
-// Notes the log of an attempt: its stored object and size, whether the server ended it, and how many artifacts it kept.
+// Notes the log of an attempt: its stored object and size, whether the server ended it and why, and how many artifacts it kept.
 func (q *Queries) KeepAttemptLog(ctx context.Context, arg KeepAttemptLogParams) (PipelinesStepAttempt, error) {
 	row := q.db.QueryRow(ctx, keepAttemptLog,
 		arg.LogObjectID,
 		arg.LogBytes,
 		arg.ArtifactCount,
 		arg.LogCutAt,
+		arg.LogCutCause,
 		arg.OrgID,
 		arg.ID,
 	)
@@ -544,6 +548,7 @@ func (q *Queries) KeepAttemptLog(ctx context.Context, arg KeepAttemptLogParams) 
 		&i.MayRunUntilAt,
 		&i.PoolID,
 		&i.LogCutAt,
+		&i.LogCutCause,
 	)
 	return i, err
 }

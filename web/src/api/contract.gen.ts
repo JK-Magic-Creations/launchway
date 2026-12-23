@@ -4634,6 +4634,8 @@ export interface Schemas {
     readonly image_digest?: string;
     /** For a part of a divided step, how long each of its items took in milliseconds, in the order the part was given them, and -1 for one the test results do not name. */
     readonly item_times?: readonly number[];
+    /** Why the server took no more of a log that is unfinished: the storage of the Organization is used up (quota), the log is larger than the Organization allows (size), it has as many parts as an object may have (parts), a part arrived damaged twice (checksum), or another refusal (other). What the server had taken is then kept, ends with a line that says that the rest is missing, and is not complete. */
+    readonly log_refused?: "quota" | "size" | "parts" | "checksum" | "other";
     /** The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems. */
     readonly log_unfinished?: boolean;
     /** How the step ended. */
@@ -14840,6 +14842,7 @@ export type ErrorCode =
   | "conflict"
   | "default_project"
   | "deletion_refused"
+  | "digest_mismatch"
   | "forbidden"
   | "gone"
   | "has_members"
@@ -14850,6 +14853,8 @@ export type ErrorCode =
   | "method_not_allowed"
   | "no_private_fields"
   | "not_found"
+  | "object_too_large"
+  | "object_too_many_parts"
   | "organization_suspended"
   | "outcome_unknown"
   | "payload_too_large"
@@ -14865,6 +14870,7 @@ export type ErrorCode =
   | "request_timeout"
   | "sign_in_required"
   | "step_up_required"
+  | "storage_full"
   | "timeout"
   | "trail_archived"
   | "trail_index_unavailable"

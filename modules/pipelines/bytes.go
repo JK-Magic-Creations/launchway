@@ -314,7 +314,7 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 		byName[w.Name] = w.ID
 	}
 	keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: s.attempt.ID}
-	if err = f.noteLog(ctx, u, s, byName[WriteLog], false, &keep); err != nil {
+	if err = f.noteLog(ctx, u, s, byName[WriteLog], endOf(in), &keep); err != nil {
 		return err
 	}
 	if err = insertOutputs(ctx, u, s, outs); err != nil {
@@ -356,13 +356,14 @@ func (f *Flights) releaseUnkept(ctx context.Context, u *work.Unit, s stepOf, byN
 
 // noteLog notes the log of the attempt in the row to keep when the Station wrote it and ended it (a log is kept only whole), and when the
 // logs of the Flight stay within the setting: the first logs are kept, and one that would pass it is let go of and recorded as dropped. A
-// log the Station did not end is kept by nothing and expires, unless the Station is lost: then the server ends it as far as it was received.
-func (f *Flights) noteLog(ctx context.Context, u *work.Unit, s stepOf, id uuid.UUID, isLost bool, keep *pipelinesdb.KeepAttemptLogParams) error {
+// log the Station did not end is kept by nothing and expires, unless end says that it was cut (its Station is lost, or the server took no more
+// of it): then the server ends it as far as it was received.
+func (f *Flights) noteLog(ctx context.Context, u *work.Unit, s stepOf, id uuid.UUID, end logEnd, keep *pipelinesdb.KeepAttemptLogParams) error {
 	if id == uuid.Nil {
 		return nil
 	}
 	rd, err := f.blobs.Read(ctx, u, id)
-	if errors.Is(err, blob.ErrNotFound) || (err == nil && !rd.State().Final && !isLost) {
+	if errors.Is(err, blob.ErrNotFound) || (err == nil && !rd.State().Final && !end.isCut) {
 		return nil
 	}
 	if err != nil {
@@ -389,7 +390,7 @@ func (f *Flights) noteLog(ctx context.Context, u *work.Unit, s stepOf, id uuid.U
 			return err
 		}
 		now := u.Now()
-		size, keep.LogCutAt = ended.Size, &now
+		size, keep.LogCutAt, keep.LogCutCause = ended.Size, &now, end.cause
 	}
 	keep.LogObjectID = &id
 	keep.LogBytes.Int64, keep.LogBytes.Valid = size, true
@@ -413,7 +414,7 @@ func (f *Flights) keepLost(ctx context.Context, u *work.Unit, s stepOf) error {
 	keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: s.attempt.ID}
 	for _, w := range written {
 		if w.Name == WriteLog {
-			if err = f.noteLog(ctx, u, s, w.ID, true, &keep); err != nil && !module.IsQuarantined(err) {
+			if err = f.noteLog(ctx, u, s, w.ID, logEnd{isCut: true}, &keep); err != nil && !module.IsQuarantined(err) {
 				return err
 			}
 		}
@@ -672,54 +673,16 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 	}}, nil
 }
 
-// readLog decides the read of the log of an attempt. Every form of a log is read through it, so each says where a lost Station left it.
+// readLog decides the read of the log of an attempt. Every form of a log is read through it, so each says where a log was cut.
 func (f *Flights) readLog(ctx context.Context, u *work.Unit, a pipelinesdb.PipelinesStepAttempt, id uuid.UUID) (objectRead, error) {
 	rd, err := f.blobs.Read(ctx, u, id)
 	if err != nil {
 		return nil, noLogOr(err)
 	}
 	if a.LogCutAt != nil {
-		return cutLog{rd}, nil
+		return cutLog{rd, cutNoteOf(a)}, nil
 	}
 	return rd, nil
-}
-
-// cutNote is the end of a log that the server ended because its Station was lost. It begins a line of its own: the line before may be cut.
-const cutNote = "\n[the Station was lost here: the log may be incomplete, and the line before this one may be cut]\n"
-
-// cutLog is a log that was ended without its Station: what was received, and then cutNote.
-type cutLog struct{ objectRead }
-
-func (c cutLog) State() blob.Growing { return withNote(c.objectRead.State()) }
-
-func (c cutLog) Wait(ctx context.Context, after int64) (blob.Growing, error) {
-	g, err := c.objectRead.Wait(ctx, after)
-	return withNote(g), err
-}
-
-func withNote(g blob.Growing) blob.Growing {
-	g.Size, g.Final = g.Size+int64(len(cutNote)), true
-	return g
-}
-
-func (c cutLog) Open(ctx context.Context, offset, length int64) (io.ReadCloser, blob.Growing, error) {
-	held, all := c.objectRead.State().Size, c.State()
-	if length < 0 {
-		length = all.Size - offset
-	}
-	end := min(offset+length, all.Size)
-	note := strings.NewReader(cutNote[max(offset-held, 0):max(end-held, 0)])
-	if offset >= held {
-		return io.NopCloser(note), all, nil
-	}
-	body, _, err := c.objectRead.Open(ctx, offset, min(length, held-offset))
-	if err != nil {
-		return nil, blob.Growing{}, err
-	}
-	return struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(body, note), body}, all, nil
 }
 
 // waitGrown is the state of a log once a read that waits has waited: the state the read decided on when the wait is none, when the log has

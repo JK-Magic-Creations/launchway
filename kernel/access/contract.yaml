@@ -3532,7 +3532,7 @@ paths:
       x-launchway-safety: change
       x-launchway-records: []
       x-launchway-records-reason: "a part of an object: the commit of the whole is the one that is recorded, and the part is checked and kept by the blob part"
-      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
+      x-launchway-error-codes: [conflict, unprocessable, storage_full, object_too_large, object_too_many_parts, organization_suspended, not_found]
       x-launchway-body: bytes
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -3601,7 +3601,7 @@ paths:
       x-launchway-safety: change
       x-launchway-records: []
       x-launchway-records-reason: "the upload is made and its parts are checked and kept by the blob part; the commit of the whole is the one that is recorded"
-      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
+      x-launchway-error-codes: [conflict, unprocessable, storage_full, object_too_large, object_too_many_parts, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/Item"
@@ -3653,7 +3653,7 @@ paths:
       x-launchway-safety: change
       x-launchway-records: []
       x-launchway-records-reason: "a part of an object: the commit of the whole is the one that is recorded, and the part is checked and kept by the blob part"
-      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
+      x-launchway-error-codes: [conflict, unprocessable, storage_full, object_too_large, object_too_many_parts, organization_suspended, not_found]
       x-launchway-body: bytes
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -3714,7 +3714,7 @@ paths:
       x-launchway-safety: change
       x-launchway-records: []
       x-launchway-records-reason: "the commit of an object is recorded by the blob part, in the ledger of the Organization, once for the object however many parts it had"
-      x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
+      x-launchway-error-codes: [conflict, unprocessable, storage_full, object_too_large, object_too_many_parts, organization_suspended, not_found]
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/Item"

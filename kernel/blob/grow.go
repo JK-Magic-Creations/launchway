@@ -521,9 +521,9 @@ func (s *Service) whyNotAppended(ctx context.Context, q *blobdb.Queries, tx tena
 	case pl.Generation != g.PlacementGeneration:
 		return nil, errStalePlacement
 	case g.Segments >= s.cfg.Grow.MaxSegments:
-		return nil, fmt.Errorf("%w: the object has %d parts, the most it may have; commit it", ErrInvalid, g.Segments)
+		return nil, fmt.Errorf("%w: %w: it has %d; commit it", ErrInvalid, ErrTooManyParts, g.Segments)
 	case g.PlainSize+seg.plain > s.maxGrowth():
-		return nil, fmt.Errorf("%w: %d bytes more would pass the %d an object may have", ErrInvalid, seg.plain, s.maxGrowth())
+		return nil, fmt.Errorf("%w: %w: %d bytes more would pass the %d", ErrInvalid, ErrTooLarge, seg.plain, s.maxGrowth())
 	case g.Size+seg.stored <= g.ReservedBytes:
 		return nil, fmt.Errorf("%w: the append was refused and nothing says why", errBadState)
 	}

@@ -248,6 +248,8 @@ type StepResultBody struct {
 	Output  string         `json:"output,omitempty"`
 	// LogUnfinished says the Station could not end the step's log.
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
+	// LogRefused is why the server took no more of the log.
+	LogRefused string `json:"log_refused,omitempty"`
 	// Tests is what the test result files of the step say.
 	Tests *TestsResult `json:"tests,omitempty"`
 	// Idle says a part had nothing to do, and ItemTimes how long each of its items took.

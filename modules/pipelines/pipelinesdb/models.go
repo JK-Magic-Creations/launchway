@@ -479,6 +479,8 @@ type PipelinesStepAttempt struct {
 	PoolID *uuid.UUID
 	// class=operational; note=when the server ended the log because its Station was lost, so that its end may be missing, and none for a log its Station ended
 	LogCutAt *time.Time
+	// class=operational; note=why the server took no more of a log its Station still sent: quota, size, parts, checksum or other, and none for a log that is whole or whose Station was lost
+	LogCutCause *string
 }
 
 // class=operational; about=which part of a divided step got which items in a Flight

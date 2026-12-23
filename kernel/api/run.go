@@ -763,7 +763,7 @@ func (p *pipe) checkBytes() *Error {
 		came = hex.EncodeToString(sum[:])
 	}
 	if declared != came {
-		return badRequest("The body does not match the SHA-256 in "+contract.BytesHeader+".", []contract.Violation{{Pointer: "header/" + contract.BytesHeader, Message: "is not the SHA-256 of the body, in lower-case hexadecimal"}})
+		return NewError("digest_mismatch", "The body does not match the SHA-256 in "+contract.BytesHeader+".").WithViolations([]contract.Violation{{Pointer: "header/" + contract.BytesHeader, Message: "is not the SHA-256 of the body, in lower-case hexadecimal"}})
 	}
 	p.values["bytes:sha256"] = declared
 	return nil

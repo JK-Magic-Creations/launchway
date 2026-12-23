@@ -14,6 +14,8 @@ var (
 	ErrCaller = errors.New("blob: an upload moves only in the name of the caller of the unit that decided it")
 	// ErrInvalid: an argument is not allowed (a size, a part number, a checksum, a name).
 	ErrInvalid = errors.New("blob: invalid argument")
+	// ErrTooManyParts: a growing object has as many parts as it may have (GrowConfig.MaxSegments). It is also an ErrInvalid.
+	ErrTooManyParts = errors.New("blob: the object has the most parts it may have")
 	// ErrQuotaExceeded: the Organization's limit (bytes or objects) leaves no room for the request. It is a hard cap, and not
 	// the same as ErrBusy.
 	ErrQuotaExceeded = errors.New("blob: the quota of the Organization is used up")

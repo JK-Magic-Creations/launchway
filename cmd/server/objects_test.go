@@ -399,8 +399,8 @@ func TestABadChecksumIsRefused(t *testing.T) {
 	part := []byte("the bytes of a part\n")
 	target := fmt.Sprintf("%slog/parts?fence=%d&offset=0", w.target, w.fence)
 	for name, sum := range map[string]string{"the digest of other bytes": sumOf([]byte("other")), "no digest": "", "a digest in capitals": strings.ToUpper(sumOf(part))} {
-		if status, body := w.st.bytesCall(w.r, "PUT", target, part, sum); status != 400 {
-			t.Errorf("%s: %d %s, want 400", name, status, body)
+		if status, body := w.st.bytesCall(w.r, "PUT", target, part, sum); status != 400 || name == "the digest of other bytes" && !strings.Contains(string(body), `"digest_mismatch"`) {
+			t.Errorf("%s: %d %s, want 400 and the code that says to send it again", name, status, body)
 		}
 	}
 	if got := w.written(w.fence); len(got) != 0 {

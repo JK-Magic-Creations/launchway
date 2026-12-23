@@ -148,8 +148,10 @@ type StepResult struct {
 	// Outputs are the outputs the Station wrote. Output names the one a step failed for, with the codes of an output or an input.
 	Outputs []OutputResult
 	Output  string
-	// LogUnfinished says the Station could not end the step's log, so none of it is kept.
+	// LogUnfinished says the Station could not end the step's log. None of it is kept, unless LogRefused says why the server took no more of it
+	// (the refusals of logcut.go): then what was taken is kept, and says that it is not all.
 	LogUnfinished bool
+	LogRefused    string
 	// Tests is what the test result files of the step say, from a Station that read them.
 	Tests *TestsResult
 	// Idle says a part of a divided step had no items, so its commands did not run. ItemTimes says how long each item of the part took, in the order
@@ -159,6 +161,9 @@ type StepResult struct {
 }
 
 func (r StepResult) check() error {
+	if r.LogRefused != "" && (!r.LogUnfinished || refusedBecause(r.LogRefused) == "") {
+		return refuse(ErrInvalid, "log_refused is quota, size, parts, checksum or other, of a log that is unfinished")
+	}
 	switch r.Outcome {
 	case stations.OutcomeSucceeded:
 		if r.Code != CodeStepOk || !digestPattern.MatchString(r.ImageDigest) || (r.ExitCode != nil && *r.ExitCode != 0) {

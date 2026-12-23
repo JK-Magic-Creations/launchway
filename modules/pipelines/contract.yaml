@@ -3793,6 +3793,10 @@ components:
         log_unfinished:
           type: boolean
           description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.
+        log_refused:
+          type: string
+          enum: [quota, size, parts, checksum, other]
+          description: "Why the server took no more of a log that is unfinished: the storage of the Organization is used up (quota), the log is larger than the Organization allows (size), it has as many parts as an object may have (parts), a part arrived damaged twice (checksum), or another refusal (other). What the server had taken is then kept, ends with a line that says that the rest is missing, and is not complete."
         tests:
           $ref: "#/components/schemas/TestsResult"
         idle:

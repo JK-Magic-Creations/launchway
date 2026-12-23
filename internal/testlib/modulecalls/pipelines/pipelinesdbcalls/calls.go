@@ -2106,6 +2106,7 @@ func collectpipelinesdbPipelinesStepAttempt(dst *[]string, v pipelinesdb.Pipelin
 	call.TextPtr(dst, v.ImagePin)
 	call.TextPtr(dst, v.AfterFailure)
 	call.IDPtr(dst, v.PoolID)
+	call.TextPtr(dst, v.LogCutCause)
 }
 
 func makepipelinesdbAttemptsOfFlightAfterParams(v call.Values) pipelinesdb.AttemptsOfFlightAfterParams {
@@ -3432,6 +3433,7 @@ func collectpipelinesdbItemTimesRow(dst *[]string, v pipelinesdb.ItemTimesRow) {
 
 func collectpipelinesdbKeepAttemptLogParams(dst *[]string, v pipelinesdb.KeepAttemptLogParams) {
 	call.IDPtr(dst, v.LogObjectID)
+	call.TextPtr(dst, v.LogCutCause)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }
