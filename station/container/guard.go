@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
@@ -59,7 +60,49 @@ func (e *Executor) TryGuard(ctx context.Context, workspaces string) error {
 			e.cfg.Log.Warn("the holder of a trial was not removed", "container", held.id, "error", rerr)
 		}
 	}
+	if err == nil {
+		image, ierr := e.holderImage(ctx)
+		if ierr == nil {
+			ierr = e.removeOlderGuardImages(ctx, image)
+		}
+		if ierr != nil {
+			e.cfg.Log.Warn("an older image of the holders was not removed", "error", ierr)
+		}
+	}
 	return err
+}
+
+// removeOlderGuardImages removes the images that earlier programs of a Station made their holders from: only those under the holders'
+// own name, and only those older than the one in use, so a newer Station on the same runtime keeps its own. What cannot be removed,
+// an image in use for one, stays.
+func (e *Executor) removeOlderGuardImages(ctx context.Context, current string) error {
+	var images []struct {
+		ID       string   `json:"Id"`
+		RepoTags []string `json:"RepoTags"`
+		Created  int64    `json:"Created"`
+	}
+	filters := url.Values{"filters": {`{"reference":["` + guardImageName + `"]}`}}
+	if err := e.call(ctx, http.MethodGet, "/images/json", filters, nil, &images); err != nil {
+		return err
+	}
+	var made int64
+	for _, img := range images {
+		if img.ID == current {
+			made = img.Created
+		}
+	}
+	var errs []error
+	for _, img := range images {
+		if img.ID == current || img.Created >= made {
+			continue
+		}
+		for _, tag := range img.RepoTags {
+			if name, ok := strings.CutPrefix(tag, guardImageName+":"); ok {
+				errs = append(errs, e.call(ctx, http.MethodDelete, "/images/"+url.PathEscape(guardImageName+":"+name), nil, nil, nil))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // holder is a holder that said it is ready, and when it was started.

@@ -174,3 +174,23 @@ func checkHolder(t *testing.T, holder map[string]any, stepImage any) {
 		t.Errorf("the holder's capabilities: %v", got)
 	}
 }
+
+// A Station's start removes the holders' images of earlier programs, and no other image.
+func TestOlderImagesOfTheHoldersAreRemoved(t *testing.T) {
+	f := newFakeEngine(t)
+	image := func(id string, created int, tags ...string) map[string]any {
+		return map[string]any{"Id": id, "Created": created, "RepoTags": tags}
+	}
+	f.held = []map[string]any{
+		image("sha256:guard1", 200, "localhost/launchway-guard:now"),
+		image("sha256:old", 100, "localhost/launchway-guard:before", "localhost/other:kept"),
+		image("sha256:newer", 300, "localhost/launchway-guard:after"),
+		image("sha256:else", 50, "docker.io/library/alpine:3"),
+	}
+	if err := guarded(t, f).TryGuard(t.Context(), t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(f.untagged, []string{"localhost/launchway-guard:before"}) {
+		t.Errorf("removed %v", f.untagged)
+	}
+}

@@ -367,7 +367,7 @@ func unreadable(code string) definition.Problem {
 		CodeFileTooLarge:  "The definition file is larger than the limit.",
 		CodeAccessRefused: "The Station could not read the repository: the Git server refused the credential, or the Station had none it may send there.",
 		CodeGitFailed:     "The Station could not read the repository: Git failed.",
-		CodeNoRepository:  "The Station could not read the repository: there is no repository at the pipeline's address (the Git server answered that it was not found).",
+		CodeNoRepository:  "The Station could not read the repository: there is no repository at the pipeline's address, or the credential may not see it (the Git server answered that it was not found).",
 		CodeUnreachable:   "The Station could not read the repository: the Git server could not be reached.",
 	}
 	return definition.Problem{Severity: definition.SeverityError, Code: definition.Code(code), Message: words[code]}

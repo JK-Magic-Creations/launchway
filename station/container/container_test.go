@@ -86,6 +86,9 @@ type fakeEngine struct {
 	// guardSays is what a holder writes (empty is its ready line), and removed the containers removed, in order.
 	guardSays string
 	removed   []string
+	// held are the images the engine lists, and untagged the names taken from them.
+	held     []map[string]any
+	untagged []string
 	// imports are the archives of the holders' images; guardRestarts makes a holder look started again once a step has started,
 	// guardStays refuses its removal, and guardImageGone answers the next holder's creation with no such image.
 	imports                                   [][]byte
@@ -154,6 +157,10 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	switch {
+	case r.Method == http.MethodGet && p == "/images/json":
+		writeJSON(f.t, w, f.held)
+	case r.Method == http.MethodDelete && strings.HasPrefix(p, "/images/"):
+		f.untagged = append(f.untagged, strings.TrimPrefix(p, "/images/"))
 	case strings.HasPrefix(p, "/images/"):
 		f.image(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":

@@ -53,7 +53,7 @@ func newECR(region, endpoint string, credentials AWSCredentials, client *httpcli
 		return nil, errors.New("a store of kind ecr needs a region such as us-east-2")
 	}
 	if endpoint == "" {
-		endpoint = "https://api.ecr." + region + ".amazonaws.com"
+		endpoint = "https://api.ecr." + region + awsDomain(region)
 	}
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" {
