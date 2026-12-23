@@ -14,12 +14,12 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/delivery/deliverydb.
 func Calls() call.Table[deliverydb.Queries] {
 	return call.Table[deliverydb.Queries]{
-		Names: []string{"AllEnvironments", "CloseFreezesOfEnvironment", "CountEnvironments", "CountEnvironmentsOfStage", "CountOpenFreezes", "CountStages", "CreateEnvironment", "CreateFreeze", "CreateStage", "DeleteEnvironment", "DeleteStage", "EnsureEnvironment", "EnsureQuotaLock", "EnvironmentByID", "EnvironmentByKey", "EnvironmentsOfStage", "EraseDefaults", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseStages", "FreezesInForce", "GetDefaults", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListStages", "LockEnvironment", "LockFreeze", "LockQuota", "LockStage", "NextPlace", "SetDefaults", "SetPlace", "ShareStage", "StageByKey", "UpdateEnvironment", "UpdateStage"},
+		Names: []string{"AllEnvironments", "CloseFreezesOfEnvironment", "CountEnvironments", "CountEnvironmentsOfStage", "CountOpenFreezes", "CountStages", "CreateEnvironment", "CreateFreeze", "CreateStage", "DeleteEnvironment", "DeleteStage", "EnsureEnvironment", "EnsureQuotaLock", "EnvironmentByID", "EnvironmentByKey", "EnvironmentsOfStage", "EraseDefaults", "EraseEnvironments", "EraseFreezes", "EraseQuotaLocks", "EraseStages", "FreezesInForce", "GetDefaults", "LiftFreeze", "ListEnvironments", "ListFreezes", "ListStages", "LockEnvironment", "LockFreeze", "LockQuota", "LockStage", "NextPlace", "SetDefaults", "SetPlace", "ShareStage", "StageByKey", "StagesOfLiveEnvironments", "UpdateEnvironment", "UpdateStage"},
 		Calls: slices.Concat(calls1()),
 	}
 }
 
-// calls1 lists queries 1 to 38 of the package, in the order of their names.
+// calls1 lists queries 1 to 39 of the package, in the order of their names.
 func calls1() []call.Call[deliverydb.Queries] {
 	return []call.Call[deliverydb.Queries]{
 		{Name: "AllEnvironments", Run: runAllEnvironments},
@@ -58,6 +58,7 @@ func calls1() []call.Call[deliverydb.Queries] {
 		{Name: "SetPlace", Run: runSetPlace},
 		{Name: "ShareStage", Run: runShareStage},
 		{Name: "StageByKey", Run: runStageByKey},
+		{Name: "StagesOfLiveEnvironments", Run: runStagesOfLiveEnvironments},
 		{Name: "UpdateEnvironment", Run: runUpdateEnvironment},
 		{Name: "UpdateStage", Run: runUpdateStage},
 	}
@@ -456,6 +457,17 @@ func runStageByKey(ctx context.Context, qr *deliverydb.Queries, v call.Values, t
 	r0, err := qr.StageByKey(ctx, a1)
 	out.Err = err
 	collectdeliverydbDeliveryStage(&out.Returned, r0)
+	return out
+}
+
+func runStagesOfLiveEnvironments(ctx context.Context, qr *deliverydb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "StagesOfLiveEnvironments", &a1)
+	call.ID(&out.Given, a1)
+	r0, err := qr.StagesOfLiveEnvironments(ctx, a1)
+	out.Err = err
+	call.Texts(&out.Returned, r0)
 	return out
 }
 

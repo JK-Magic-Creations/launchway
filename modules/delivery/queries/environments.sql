@@ -103,3 +103,7 @@ RETURNING *;
 -- name: EraseDefaults :execrows
 -- The Organization's defaults, for its deletion.
 DELETE FROM delivery.defaults WHERE org_id = @org_id;
+
+-- name: StagesOfLiveEnvironments :many
+-- The tiers that the Organization's environments name, archived environments left out: as many as it defines tiers, at most.
+SELECT DISTINCT stage FROM delivery.environments WHERE org_id = @org_id AND NOT is_archived ORDER BY stage;
