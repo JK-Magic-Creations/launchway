@@ -144,4 +144,4 @@ The erasure of a deleted Organization's bytes writes no entry: the Organization'
 | Variable | Meaning | Source |
 |---|---|---|
 | `LAUNCHWAY_TEST_S3` | An S3-compatible service and bucket for `TestTheStoreKeepsTheRulesOfARealService`, as `https://KEY:SECRET@host[:port]/bucket[?region=REGION&style=virtual]`. Unset: the test runs against the in-process fake. | `EnvS3` in `internal/testlib/s3.go` |
-| `LAUNCHWAY_TEST_S3_REQUIRED` | `1` makes the test fail when `LAUNCHWAY_TEST_S3` is not set. | `EnvS3Required` in `internal/testlib/s3.go` |
+| `LAUNCHWAY_TEST_S3_REQUIRED` | `1` makes the test fail when `LAUNCHWAY_TEST_S3` is not set. The `real-store` gate fails without a service unless this is `0`, which shows it as skipped. | `EnvS3Required` in `internal/testlib/s3.go` |
