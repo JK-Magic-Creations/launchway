@@ -1,7 +1,9 @@
 package role
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -156,5 +158,53 @@ func TestARepositoryWithoutRoomForItselfTwiceIsNotPacked(t *testing.T) {
 	}
 	if got := loose(); got != before || before == 0 {
 		t.Errorf("%d loose objects, %d before", got, before)
+	}
+}
+
+// A repository is packed without a pause while pushes are merged into it and their branches removed: each move is made or refused as it is
+// without that, the refs that are the server's own stay, and nothing is lost.
+func TestMergesGoOnWhileTheRepositoryIsPacked(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
+	own := "refs/launchway/pulls/1/merge"
+	kept := hs.bare("rev-parse", "main~1")
+	hs.bare("update-ref", own, kept)
+	ctx, stop := context.WithCancel(t.Context())
+	runs, packed := 0, make(chan error, 1)
+	first := make(chan struct{})
+	go func() {
+		for {
+			if err := hs.h.storage.maintain(ctx, hs.org, hs.repo, 0, 0); err != nil || ctx.Err() != nil {
+				packed <- err
+				return
+			}
+			if runs++; runs == 1 {
+				close(first)
+			}
+		}
+	}()
+	<-first
+	head := hs.bare("rev-parse", "feature")
+	for i := range 12 {
+		m := merging(head, gitview.Methods()[i%2]) // a merge or a squash: a rebase of one commit is the commit itself
+		m.DeleteSource = true
+		hs.merge(m)
+		if got := hs.bare("for-each-ref", "--format=%(refname)", "refs/heads/feature"); got != "" {
+			t.Fatalf("merge %d left the branch", i)
+		}
+		w := written(hs.bare("rev-parse", "main"), add(fmt.Sprintf("more-%d.txt", i), "more\n"))
+		w.NewBranch = "feature"
+		head = hs.save(w).Commit
+	}
+	stop()
+	if err := <-packed; err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("the packing after %d runs: %v", runs, err)
+	}
+	if got := hs.bare("rev-parse", own); got != kept {
+		t.Errorf("the server's own ref is at %s, was at %s", got, kept)
+	}
+	hs.bare("fsck", "--strict", "--no-dangling")
+	if got := hs.bare("ls-tree", "--name-only", "main"); !strings.Contains(got, "more-10.txt") {
+		t.Errorf("the files after the merges:\n%s", got)
 	}
 }
