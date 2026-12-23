@@ -20,7 +20,8 @@ import (
 )
 
 // A step that ended has a result nobody can make again, so the Station writes it to its disk before it sends anything, beside the step's log,
-// and removes both once the server took them. A Station that stops or is killed in between finds them when it starts, before it tells the server
+// and removes both once the server took them
+// or said for good that it does not. None of it stays on the disk for longer than keptFor. A Station that stops or is killed in between finds them when it starts, before it tells the server
 // that nothing of its earlier run is left, and sends them under the fence the item was held under: the server takes them only while that
 // fence is the item's. What is kept holds no output and no secret: a code, a digest and the names of files; the log was masked when it was written.
 
@@ -29,6 +30,9 @@ const (
 	logSuffix  = ".log"
 	// keptLimit is the largest kept result the Station reads: the names and digests of the files of its artifacts.
 	keptLimit = 64 << 20
+	// keptFor is how long a step that ended may stay on the disk, with its checkout of a customer's code, for a server that has not
+	// answered. By then the server has long given the item up.
+	keptFor = 24 * time.Hour
 	// leftFor is how long a log that the server did not take, or that no result was kept for, stays for the operator to read.
 	leftFor = 7 * 24 * time.Hour
 )
@@ -56,6 +60,9 @@ type keptResult struct {
 
 // isLogTaken says whether the server has all it takes of the log: it was ended, by this run of the program or the one before, and not given up.
 func (k *keptResult) isLogTaken() bool { return k.IsLogEnded && !k.Result.LogUnfinished }
+
+// isExpired says whether a kept result is past keptFor at the time now.
+func (k *keptResult) isExpired(now time.Time) bool { return now.Sub(k.EndedAt) >= keptFor }
 
 // at stamps the result with now and with when the lease the Station has ends.
 func (k *keptResult) at(w agent.Work) *keptResult {
@@ -94,6 +101,42 @@ func (h *StepHandler) keep(k *keptResult) {
 	}
 }
 
+// dropExpired removes what is kept of the steps that ended longer ago than keptFor. A file that cannot be read is Deliver's.
+func (h *StepHandler) dropExpired() {
+	names, err := filepath.Glob(filepath.Join(h.logDir, "*"+keptSuffix))
+	if err != nil {
+		h.logger().Warn("the kept results could not be listed", "error", err)
+		return
+	}
+	for _, name := range names {
+		k, rerr := readKept(h.logDir, filepath.Base(name))
+		if rerr != nil || !k.isExpired(h.Clock.Now()) {
+			continue
+		}
+		h.logger().Warn("a kept result is too old to be sent, and is removed with what is left of its step", "item", k.Item.String(), "flight", k.Flight, "step", k.Step, "ended_at", k.EndedAt)
+		if err = h.forget(k.Item, true); err != nil {
+			h.logger().Warn("what was kept of a step could not be removed", "error", err)
+		}
+	}
+}
+
+// forgetUnreadable removes a kept result that cannot be read and, when its name is an item's, that item's checkout and log: nothing
+// will ever send them.
+func (h *StepHandler) forgetUnreadable(name string) error {
+	item, err := uuid.Parse(strings.TrimSuffix(filepath.Base(name), keptSuffix))
+	if err != nil {
+		return removeFile(name)
+	}
+	return h.forget(item, true)
+}
+
+// isRefusedForGood says whether the server answered that it does not take this, now or later: the run is gone, the item is another's
+// or the Station is no longer one of the server's. A clock that is wrong is the machine's to mend, and is not such an answer.
+func isRefusedForGood(err error) bool {
+	var answered *client.Error
+	return errors.As(err, &answered) && !client.MayTryAgain(err) && !errors.Is(err, client.ErrClock)
+}
+
 // forget removes what was kept of an item: its result, its workspace and, when the server has all it takes of it, its log.
 func (h *StepHandler) forget(item uuid.UUID, isLogTaken bool) error {
 	errs := []error{removeFile(h.keptPath(item))}
@@ -129,7 +172,7 @@ func (h *StepHandler) Deliver(ctx context.Context, w agent.Work) error {
 	for _, name := range names {
 		k, rerr := readKept(h.logDir, filepath.Base(name))
 		if rerr != nil {
-			h.logger().Warn("a kept result could not be read; the step it is of is lost", "file", filepath.Base(name), "error", errors.Join(rerr, removeFile(name)))
+			h.logger().Warn("a kept result could not be read; the step it is of is lost", "file", filepath.Base(name), "error", errors.Join(rerr, h.forgetUnreadable(name)))
 			continue
 		}
 		h.deliver(ctx, w, k)
@@ -168,13 +211,14 @@ func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) 
 	w.Item, w.Fence, k.Result.Fence = k.Item, k.Fence, k.Fence
 	left := k.Until.Sub(w.Clock.Now())
 	w.Lease = func() time.Duration { return left }
+	gaveUp := func() bool { return k.isExpired(w.Clock.Now()) }
 	stream := &running{}
 	if obj := h.objectsFor(w); obj != nil {
 		stream.logStream = newLogStream(obj, limited(w, h.SendLimit), h.logPath(k.Item), h.LogMax, h.logger())
 	}
 	if !k.IsLogEnded && stream.logStream != nil {
 		note := fmt.Sprintf("The Station was started again after the step ended at %s; the result was kept and sent then.", hour(k.EndedAt))
-		if err = untilReached(ctx, func() error { return stream.resume(ctx, note) }); err != nil {
+		if err = untilReached(ctx, gaveUp, func() error { return stream.resume(ctx, note) }); err != nil {
 			log.Warn("the log of a step that ended before this Station started was not kept", "error", err)
 		}
 	}
@@ -190,7 +234,7 @@ func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) 
 	}
 	// A server that cannot be reached is waited for: this Station has nothing else to do meanwhile. One that answers that it is in trouble is
 	// asked for as long as the lease lasts.
-	err = untilReached(ctx, func() error { return report(ctx, c, limited(w, h.SendLimit), "step-result", k.Result) })
+	err = untilReached(ctx, gaveUp, func() error { return report(ctx, c, limited(w, h.SendLimit), "step-result", k.Result) })
 	switch {
 	case ctx.Err() != nil && err != nil:
 		return // the program stops: it is sent at the next start
@@ -199,15 +243,15 @@ func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) 
 	default:
 		log.Info("the result of a step that ended before this Station started was sent", "ended_at", k.EndedAt, "code", k.Result.Code)
 	}
-	if err = h.forget(k.Item, err == nil && k.isLogTaken()); err != nil {
+	if err = h.forget(k.Item, (err == nil && k.isLogTaken()) || isRefusedForGood(err) || (err != nil && gaveUp())); err != nil {
 		log.Warn("what was kept of a step could not be removed", "error", err)
 	}
 }
 
-// untilReached asks again for as long as the server cannot be reached and ctx has not ended.
-func untilReached(ctx context.Context, ask func() error) error {
+// untilReached asks again for as long as the server cannot be reached, ctx has not ended and what is asked for is not given up.
+func untilReached(ctx context.Context, gaveUp func() bool, ask func() error) error {
 	for {
-		if err := ask(); err == nil || !client.IsNetwork(err) || ctx.Err() != nil {
+		if err := ask(); err == nil || !client.IsNetwork(err) || ctx.Err() != nil || gaveUp() {
 			return err
 		}
 	}

@@ -152,7 +152,7 @@ func endedRun(t *testing.T, at int, exit int) (r *rig, objs *fakeObjects, w agen
 	r.h = NewStepHandler(killedExec{r.e, k}, r.g, func(agent.Work) Caller { return killedModule{r.m, k} }, r.dirs.ws, r.dirs.logs)
 	r.h.Objects = func(agent.Work) Objects { return killedObjects{objs, k} }
 	w = work(t, 7)
-	w.Secrets, w.Clock, w.Lease = r.layer(), clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)), func() time.Duration { return time.Minute }
+	w.Secrets, w.Clock, w.Lease = r.layer(), clock.NewFake(endedAt), func() time.Duration { return time.Minute }
 	_, err := r.h.Handle(ctx, w)
 	if (err == nil) != (k.kept == nil) {
 		t.Fatalf("killed at %d: %v", at, err)
@@ -160,12 +160,15 @@ func endedRun(t *testing.T, at int, exit int) (r *rig, objs *fakeObjects, w agen
 	return r, objs, w, k.kept
 }
 
+var endedAt = time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC)
+
 // startedAgain is the Station started again on the disk it left; its steps may not run.
 func (r *rig) startedAgain(disk []string, objs *fakeObjects, said io.Writer) *StepHandler {
 	r.t.Helper()
 	h := NewStepHandler(r.e, r.g, callerOfModule(r.m), disk[0], disk[1])
 	h.Objects = func(agent.Work) Objects { return objs }
 	h.Log = slog.New(slog.NewTextHandler(said, nil))
+	h.Clock = clock.NewFake(endedAt)
 	if err := h.Recover(r.t.Context()); err != nil {
 		r.t.Fatal(err)
 	}
@@ -305,20 +308,46 @@ func sameJSON(t *testing.T, a, b any) bool {
 	return bytes.Equal(x, y)
 }
 
-// A result the server takes no more, because the item is not this Station's any longer, is said in the Station's log and removed. The log of the
-// step stays for the operator, until it is old.
+// onDisk are the names left in the directory of the workspaces and in that of the logs.
+func onDisk(t *testing.T, disk []string) []string {
+	t.Helper()
+	return slices.Concat(leftIn(t, disk[0]), leftIn(t, disk[1]))
+}
+
+// A result the server takes no more, because the run is gone, the item is another's or the Station is revoked, is said in the Station's log
+// and removed with the checkout and the log of the step.
 func TestAKeptResultTheServerRefusesIsSaidAndRemoved(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusConflict, http.StatusUnauthorized, http.StatusForbidden} {
+		r, objs, w, disk := endedRun(t, 1, 0)
+		refused := &client.Error{Status: status}
+		r.m.failure = map[string]error{"step-result": refused}
+		objs.failFor = func(sent) error { return refused }
+		var said bytes.Buffer
+		h := r.startedAgain(disk, objs, &said)
+		if len(leftIn(t, disk[0])) != 1 {
+			t.Fatalf("%d: the start did not keep the checkout: %v", status, onDisk(t, disk))
+		}
+		if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
+			t.Fatal(err)
+		}
+		if h.Kept() || len(onDisk(t, disk)) != 0 || !strings.Contains(said.String(), "does not take the result") {
+			t.Errorf("%d: left %v; said %s", status, onDisk(t, disk), said.String())
+		}
+	}
+}
+
+// A server that is in trouble for as long as the lease lasts has not said no: the log of the step stays for the operator, until it is old.
+func TestTheLogOfAResultTheServerDidNotTakeStaysUntilItIsOld(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 0)
-	refused := &client.Error{Status: http.StatusConflict}
-	r.m.failure = map[string]error{"step-result": refused}
-	objs.failFor = func(sent) error { return refused }
-	var said bytes.Buffer
-	h := r.startedAgain(disk, objs, &said)
+	trouble := &client.Error{Status: http.StatusServiceUnavailable}
+	r.m.failure = map[string]error{"step-result": trouble}
+	objs.failFor = func(sent) error { return trouble }
+	h := r.startedAgain(disk, objs, io.Discard)
 	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
 		t.Fatal(err)
 	}
-	if left := leftIn(t, disk[1]); h.Kept() || !slices.Equal(left, []string{w.Item.String() + logSuffix}) || !strings.Contains(said.String(), "does not take the result") {
-		t.Errorf("left %v; said %s", left, said.String())
+	if left := onDisk(t, disk); h.Kept() || !slices.Equal(left, []string{w.Item.String() + logSuffix}) {
+		t.Fatalf("left %v", left)
 	}
 	old := w.Clock.Now().Add(-leftFor - time.Hour)
 	if err := os.Chtimes(filepath.Join(disk[1], w.Item.String()+logSuffix), old, old); err != nil {
@@ -326,6 +355,34 @@ func TestAKeptResultTheServerRefusesIsSaidAndRemoved(t *testing.T) {
 	}
 	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || len(leftIn(t, disk[1])) != 0 {
 		t.Errorf("an old log stays: %v, %v", leftIn(t, disk[1]), err)
+	}
+}
+
+// No checkout stays for longer than keptFor: a start removes what is older, and a Station that cannot reach its server gives it up.
+func TestAKeptResultIsNotKeptForEver(t *testing.T) {
+	r, objs, w, disk := endedRun(t, 1, 0)
+	h := NewStepHandler(r.e, r.g, callerOfModule(r.m), disk[0], disk[1])
+	h.Clock = clock.NewFake(endedAt.Add(keptFor))
+	if err := h.Recover(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if left := onDisk(t, disk); len(left) != 0 || h.Kept() {
+		t.Errorf("a start a day later leaves %v", left)
+	}
+
+	r, objs, w, disk = endedRun(t, 1, 0)
+	later := clock.NewFake(endedAt)
+	objs.failFor = func(sent) error {
+		later.Advance(keptFor / 2)
+		return errors.New("no route to the server")
+	}
+	r.m.failure = map[string]error{"step-result": errors.New("no route to the server")}
+	h = r.startedAgain(disk, objs, io.Discard)
+	if err := h.Deliver(t.Context(), agent.Work{Clock: later}); err != nil {
+		t.Fatal(err)
+	}
+	if left := onDisk(t, disk); len(left) != 0 || h.Kept() {
+		t.Errorf("a day without a server leaves %v (%v)", left, w.Item)
 	}
 }
 
@@ -373,13 +430,17 @@ func TestTheTestResultsOfAKilledStationAreNotReadLater(t *testing.T) {
 	}
 }
 
-// A file that is no kept result, or one that was made for another item, stops nothing.
+// A file that is no kept result, or one that was made for another item, stops nothing: it goes, with the checkout and the log of the item
+// it is named after.
 func TestAKeptResultThatCannotBeReadIsRemoved(t *testing.T) {
 	r := newRig(t, nil, nil)
-	writeWorkspace(t, r.dirs.logs, map[string]string{uuid.NewString() + keptSuffix: "{", uuid.NewString() + keptSuffix: `{"item":"` + uuid.NewString() + `"}`})
+	broken := uuid.NewString()
+	writeWorkspace(t, r.dirs.logs, map[string]string{broken + keptSuffix: "{", broken + logSuffix: "what the step said", uuid.NewString() + keptSuffix: `{"item":"` + uuid.NewString() + `"}`})
+	writeWorkspace(t, r.dirs.ws, map[string]string{broken + "/source.go": "package main"})
 	var said bytes.Buffer
-	h := r.startedAgain([]string{r.dirs.ws, r.dirs.logs}, newFakeObjects(), &said)
-	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))}); err != nil || len(leftIn(t, r.dirs.logs)) != 0 || strings.Count(said.String(), "could not be read") != 2 {
-		t.Errorf("%v; left %v; said %s", err, leftIn(t, r.dirs.logs), said.String())
+	disk := []string{r.dirs.ws, r.dirs.logs}
+	h := r.startedAgain(disk, newFakeObjects(), &said)
+	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt)}); err != nil || len(onDisk(t, disk)) != 0 || strings.Count(said.String(), "could not be read") != 2 {
+		t.Errorf("%v; left %v; said %s", err, onDisk(t, disk), said.String())
 	}
 }
