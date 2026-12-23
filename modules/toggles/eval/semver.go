@@ -1,6 +1,7 @@
 package eval
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/semver"
@@ -26,6 +27,31 @@ func parseSemver(s string) (semver.Version, bool) {
 	}
 	v, err := semver.Parse(s)
 	return v, err == nil
+}
+
+// versionsRead says whether the version a clause compares with, and each version the attribute holds, can be read. One that is not a
+// version leaves the clause unread, so that it matches nothing, negated or not. A text or a list past its bound is let through:
+// the comparison makes an error of it.
+func versionsRead(have any, values []any) bool {
+	if len(values) == 0 || !versionRead(values[0]) {
+		return false
+	}
+	switch list := have.(type) {
+	case []any:
+		return len(list) > maxListScan || !slices.ContainsFunc(list, func(v any) bool { return !versionRead(v) })
+	case []string:
+		return len(list) > maxListScan || !slices.ContainsFunc(list, func(v string) bool { return !versionRead(v) })
+	}
+	return versionRead(have)
+}
+
+func versionRead(v any) bool {
+	s := scalarOf(v)
+	if s.k != kString || len(s.s) > MaxVersionBytes {
+		return s.k == kString
+	}
+	_, read := parseSemver(s.s)
+	return read
 }
 
 // HoldsUnreadVersion says whether a rule of the state compares with a version that is not one.

@@ -61,5 +61,5 @@ func versionsLine(ctx context.Context, cell *admin.Cell, budget time.Duration) s
 	case count == 0:
 		return "toggles: no stored rule holds a version that is not one"
 	}
-	return fmt.Sprintf("toggles: %d stored rules hold a version that is not one, so their clause matches nothing; correct them (switching one off needs no correction): %s", count, listed)
+	return fmt.Sprintf("toggles: %d stored rules hold a version that is not one, so their clause matches nothing, negated or not; correct them (switching one off needs no correction): %s", count, listed)
 }

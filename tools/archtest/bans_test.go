@@ -87,21 +87,51 @@ func checkRef(s *source, r rule) []hit {
 // gave is let through.
 func checkConstArg(s *source, r rule) []hit {
 	var out []hit
+	listed := rangedConstants(s)
+	written := func(a ast.Expr) bool {
+		id, ok := ast.Unparen(a).(*ast.Ident)
+		return s.info.Types[a].Value != nil || ok && listed[s.info.Uses[id]]
+	}
 	ast.Inspect(s.file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
+		switch node := n.(type) {
+		case *ast.CallExpr:
+			if key := s.namedKey(node.Fun); slices.Contains(r.Targets, key) && slices.ContainsFunc(node.Args, written) {
+				out = append(out, hit{node.Pos(), "a constant given to " + key})
+			}
+		case *ast.CompositeLit:
+			if key := s.namedKey(node.Type); slices.Contains(r.Targets, key) && len(node.Elts) > 0 {
+				out = append(out, hit{node.Pos(), "a " + key + " written out"})
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// namedKey is the key of what a plain or a qualified name stands for; empty for any other expression.
+func (s *source) namedKey(e ast.Expr) string {
+	id, ok := ast.Unparen(e).(*ast.Ident)
+	if sel, isSelector := ast.Unparen(e).(*ast.SelectorExpr); isSelector {
+		id, ok = sel.Sel, true
+	}
+	if !ok {
+		return ""
+	}
+	return s.keyOf(s.info.Uses[id])
+}
+
+// rangedConstants are the variables that run over a list written where it is ranged and holding a constant.
+func rangedConstants(s *source) map[types.Object]bool {
+	out := map[types.Object]bool{}
+	ast.Inspect(s.file, func(n ast.Node) bool {
+		loop, ok := n.(*ast.RangeStmt)
 		if !ok {
 			return true
 		}
-		id, ok := ast.Unparen(call.Fun).(*ast.Ident)
-		if sel, isSelector := ast.Unparen(call.Fun).(*ast.SelectorExpr); isSelector {
-			id, ok = sel.Sel, true
-		}
-		if !ok {
-			return true
-		}
-		if key := s.keyOf(s.info.Uses[id]); key != "" && slices.Contains(r.Targets, key) &&
-			slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return s.info.Types[a].Value != nil }) {
-			out = append(out, hit{call.Pos(), "a constant given to " + key})
+		list, isList := ast.Unparen(loop.X).(*ast.CompositeLit)
+		id, isName := loop.Value.(*ast.Ident)
+		if isList && isName && slices.ContainsFunc(list.Elts, func(e ast.Expr) bool { return s.info.Types[e].Value != nil }) {
+			out[s.info.Defs[id]] = true
 		}
 		return true
 	})

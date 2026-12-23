@@ -39,7 +39,7 @@ func Blocked(addr netip.Addr) bool {
 // hand out credentials and are never inside; loopback, link-local, reserved and documentation ranges never are.
 func Inside(addr netip.Addr) bool {
 	addr = plain(addr)
-	if addr == netip.MustParseAddr("fd00:ec2::254") || addr == netip.MustParseAddr("100.100.100.200") {
+	if slices.Contains(MetadataAddresses(), addr) {
 		return false
 	}
 	return addr.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(addr)

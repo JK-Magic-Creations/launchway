@@ -1,6 +1,9 @@
 // Package pattern is the one place that matches a name against a pattern a person wrote. There are two meanings, and a caller picks
 // one by name: Scope, where a star stays within one part of the name, for what a grant covers; and Path, where two stars reach any
 // depth, for what a trigger covers. The server and the Station use the same functions, so one rule cannot mean two things.
+//
+// Two other kinds of pattern are not these and have their own owners: the rules that protect refs (modules/git/refrule) and the
+// globs of expressions (kernel/expression), where ** does not mean what it means here.
 package pattern
 
 import (

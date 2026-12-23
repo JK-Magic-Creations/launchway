@@ -2402,6 +2402,244 @@
    }
   },
   {
+   "name": "semver: a stored value that is not a version is not matched by not either",
+   "ruleset": {
+    "schema": 1,
+    "environment": "production",
+    "toggles": {
+     "t": {
+      "key": "t",
+      "type": "boolean",
+      "salt": "t",
+      "on": true,
+      "off_value": false,
+      "prerequisites": [],
+      "rules": [
+       {
+        "id": "m",
+        "clauses": [
+         {
+          "attribute": "app",
+          "op": "semver_gte",
+          "values": [
+           "1.0.0-01"
+          ],
+          "negate": true
+         }
+        ],
+        "serve": {
+         "value": true
+        }
+       }
+      ],
+      "fallthrough": {
+       "value": false
+      }
+     }
+    },
+    "segments": {}
+   },
+   "toggle": "t",
+   "context": {
+    "app": "2.0.0"
+   },
+   "expect": {
+    "value": false,
+    "reason": "fallthrough"
+   }
+  },
+  {
+   "name": "semver: a stored value with a bad build is not matched by not either",
+   "ruleset": {
+    "schema": 1,
+    "environment": "production",
+    "toggles": {
+     "t": {
+      "key": "t",
+      "type": "boolean",
+      "salt": "t",
+      "on": true,
+      "off_value": false,
+      "prerequisites": [],
+      "rules": [
+       {
+        "id": "m",
+        "clauses": [
+         {
+          "attribute": "app",
+          "op": "semver_gte",
+          "values": [
+           "1.0.0+a_b"
+          ],
+          "negate": true
+         }
+        ],
+        "serve": {
+         "value": true
+        }
+       }
+      ],
+      "fallthrough": {
+       "value": false
+      }
+     }
+    },
+    "segments": {}
+   },
+   "toggle": "t",
+   "context": {
+    "app": "2.0.0"
+   },
+   "expect": {
+    "value": false,
+    "reason": "fallthrough"
+   }
+  },
+  {
+   "name": "semver: a sent value that is not a version is not matched by not",
+   "ruleset": {
+    "schema": 1,
+    "environment": "production",
+    "toggles": {
+     "t": {
+      "key": "t",
+      "type": "boolean",
+      "salt": "t",
+      "on": true,
+      "off_value": false,
+      "prerequisites": [],
+      "rules": [
+       {
+        "id": "m",
+        "clauses": [
+         {
+          "attribute": "app",
+          "op": "semver_gte",
+          "values": [
+           "1.0.0"
+          ],
+          "negate": true
+         }
+        ],
+        "serve": {
+         "value": true
+        }
+       }
+      ],
+      "fallthrough": {
+       "value": false
+      }
+     }
+    },
+    "segments": {}
+   },
+   "toggle": "t",
+   "context": {
+    "app": "1.0.0+a_b"
+   },
+   "expect": {
+    "value": false,
+    "reason": "fallthrough"
+   }
+  },
+  {
+   "name": "semver: a sent number is not matched by not",
+   "ruleset": {
+    "schema": 1,
+    "environment": "production",
+    "toggles": {
+     "t": {
+      "key": "t",
+      "type": "boolean",
+      "salt": "t",
+      "on": true,
+      "off_value": false,
+      "prerequisites": [],
+      "rules": [
+       {
+        "id": "m",
+        "clauses": [
+         {
+          "attribute": "app",
+          "op": "semver_gte",
+          "values": [
+           "1.0.0"
+          ],
+          "negate": true
+         }
+        ],
+        "serve": {
+         "value": true
+        }
+       }
+      ],
+      "fallthrough": {
+       "value": false
+      }
+     }
+    },
+    "segments": {}
+   },
+   "toggle": "t",
+   "context": {
+    "app": 2
+   },
+   "expect": {
+    "value": false,
+    "reason": "fallthrough"
+   }
+  },
+  {
+   "name": "semver: a list with a value that is not a version is not matched by not",
+   "ruleset": {
+    "schema": 1,
+    "environment": "production",
+    "toggles": {
+     "t": {
+      "key": "t",
+      "type": "boolean",
+      "salt": "t",
+      "on": true,
+      "off_value": false,
+      "prerequisites": [],
+      "rules": [
+       {
+        "id": "m",
+        "clauses": [
+         {
+          "attribute": "app",
+          "op": "semver_gte",
+          "values": [
+           "1.0.0"
+          ],
+          "negate": true
+         }
+        ],
+        "serve": {
+         "value": true
+        }
+       }
+      ],
+      "fallthrough": {
+       "value": false
+      }
+     }
+    },
+    "segments": {}
+   },
+   "toggle": "t",
+   "context": {
+    "app": [
+     "0.1.0",
+     "latest"
+    ]
+   },
+   "expect": {
+    "value": false,
+    "reason": "fallthrough"
+   }
+  },
+  {
    "name": "semver not a version is false",
    "ruleset": {
     "schema": 1,

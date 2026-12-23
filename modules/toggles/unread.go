@@ -13,7 +13,8 @@ import (
 )
 
 // UnreadVersions names, for the operator's report, the stored states of the Organization with a rule that compares with a version
-// that is not read as one: an earlier build accepted it, and the clause that holds it now matches nothing. In the transaction of the
+// that is not read as one: an earlier build accepted it, and the clause that holds it now matches nothing,
+// negated or not. In the transaction of the
 // call, at most limit states.
 func UnreadVersions(ctx context.Context, tx tenancy.Tx, org uuid.UUID, limit int32) ([]string, error) {
 	rows, err := togglesdb.New(tx).StatesThatCompareVersions(ctx, togglesdb.StatesThatCompareVersionsParams{OrgID: org, RowLimit: limit})
