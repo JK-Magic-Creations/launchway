@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path"
@@ -96,7 +97,36 @@ func (h *StepHandler) Recover(ctx context.Context) error {
 	if err := removeTars(h.logDir); err != nil { // it costs room on the disk, and is no reason to take no work
 		h.logger().Warn("files of an earlier run of the program were not removed", "error", err)
 	}
-	return h.inner.Recover(ctx)
+	if err := h.inner.Recover(ctx); err != nil {
+		return err
+	}
+	// Nothing of an earlier run runs any more. Its checkouts are customers' code, and a step this Station does not get again
+	// would leave its own for good.
+	if err := removeWorkspaces(h.Workspaces); err != nil {
+		h.logger().Warn("workspaces of an earlier run of the program were not removed: remove them by hand", "error", err)
+	}
+	return nil
+}
+
+// removeWorkspaces removes every workspace in dir, which are the directories named after an item. What else is in dir stays.
+func removeWorkspaces(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var failed []error
+	for _, e := range entries {
+		if id, perr := uuid.Parse(e.Name()); perr != nil || id.String() != e.Name() {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+			failed = append(failed, nameless(err))
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // plan gives the inner handler the step this handler prepared for the item.

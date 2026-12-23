@@ -202,7 +202,7 @@ The guard stops the step's own packets. It does not stop a proxy or another serv
 
 The program must be a static one, as the released Station is. In Kubernetes the steps' network policy keeps them from these addresses instead (chart `executor.kubernetes.stepNetwork`), so the cluster must enforce network policy.
 
-When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
+When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`, and the workspaces that run left there: a checkout of a step that was cut off does not stay. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
 
 A machine that ran steps with an earlier version and whose runtime defaults to `journald` (Podman on several distributions) still holds that unmasked output in its journal. Delete it, and rotate any secret a step may have printed. Vacuuming removes the whole journal of the machine, not only the Station's entries, so save first what you must keep:
 
