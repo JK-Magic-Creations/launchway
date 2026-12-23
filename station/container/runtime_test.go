@@ -20,7 +20,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -389,15 +388,7 @@ func TestRealStopEndsTheContainerOfARunningStep(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
 	started := filepath.Join(workspaces, item.Item.String(), "started")
-	for {
-		if _, err := os.Stat(started); err == nil {
-			break
-		}
-		if t.Context().Err() != nil {
-			t.Fatal("the step did not start")
-		}
-		runtime.Gosched()
-	}
+	awaitReal(t, "the step to start", time.Now().Add(time.Minute), func() bool { _, err := os.Stat(started); return err == nil })
 	a.Stop()
 	select {
 	case err := <-done:
