@@ -244,13 +244,15 @@ func TestACommentWaitsForAStorageThatDoesNotAnswer(t *testing.T) {
 	s.pushAs(t, ann, "topic", hex("a"), hex("b"))
 	pull := s.pull(t)
 	s.in(t, ann, func(ctx context.Context, u *work.Unit) error { return s.h.EnqueuePlace(ctx, u, pull) })
-	s.code.err = gitview.ErrBusy
 	last := s.q.count(git.KindPullPlace) - 1
-	if err := s.places(t, last); !errors.Is(err, gitview.ErrBusy) {
-		t.Fatalf("a busy storage: %v", err)
-	}
-	if got := s.now(t); got != "pending 2-2 at a" {
-		t.Errorf("meanwhile: %s", got)
+	for name, failure := range map[string]error{"busy": gitview.ErrBusy, "killed": errors.Join(gitview.ErrNotReady, gitview.ErrCommandFailed)} {
+		s.code.err = failure
+		if err := s.places(t, last); !errors.Is(err, failure) {
+			t.Fatalf("a storage that is %s: %v", name, err)
+		}
+		if got := s.now(t); got != "pending 2-2 at a" {
+			t.Errorf("a storage that is %s, meanwhile: %s", name, got)
+		}
 	}
 	s.code.err = nil
 	if err := s.places(t, last); err != nil {

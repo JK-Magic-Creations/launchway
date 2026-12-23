@@ -192,8 +192,17 @@ type gitFailure struct {
 func (e *gitFailure) Error() string { return "git " + e.Args + " failed: " + e.Stderr }
 func (e *gitFailure) Unwrap() error { return e.Cause }
 
-// Is says a failed command is a gitview.ErrCommandFailed, which a reader outside the role tests for.
-func (*gitFailure) Is(target error) bool { return target == gitview.ErrCommandFailed }
+// Is says a failed command is a gitview.ErrCommandFailed, which a reader outside the role tests for. One that did not end by itself says nothing of
+// what was read: it is a Git server that did not answer (gitview.ErrUnreachable) and may at the next try.
+func (e *gitFailure) Is(target error) bool {
+	return target == gitview.ErrCommandFailed || (target == gitview.ErrUnreachable || target == gitview.ErrNotReady) && !e.ended()
+}
+
+// ended says whether Git ended by itself, with whatever status: it was started and was not killed.
+func (e *gitFailure) ended() bool {
+	var status interface{ ExitCode() int }
+	return errors.As(e.Cause, &status) && status.ExitCode() > 0
+}
 
 // commit resolves a branch, a tag or a commit id to the id of a commit. A name is looked up only as a branch or a tag by its full
 // ref name, never as an abbreviated object id; a commit id must be a whole one and a commit that a branch or a tag reaches, so a commit
@@ -235,19 +244,14 @@ func (r reader) commitAt(ctx context.Context, full string) (string, error) {
 	return id, nil
 }
 
-// unanswered is the error of a Git command that says nothing of what was asked: it took too long, or Git could not be started or was killed, which
-// is a Git server that did not answer (gitview.ErrUnreachable) and may at the next try. It is nil when Git ended by itself, with whatever status:
-// it looked, and what was asked for is not there or cannot be read.
+// unanswered is the error of a Git command that says nothing of what was asked: it took too long, or Git could not be started or was killed. It is
+// nil when Git ended by itself: it looked, and what was asked for is not there or cannot be read.
 func unanswered(err error) error {
 	var failed *gitFailure
-	var status interface{ ExitCode() int }
-	switch {
-	case !errors.As(err, &failed):
-		return err
-	case errors.As(failed.Cause, &status) && status.ExitCode() > 0:
+	if errors.As(err, &failed) && failed.ended() {
 		return nil
 	}
-	return fmt.Errorf("%w: %w: %w", gitview.ErrUnreachable, gitview.ErrNotReady, err)
+	return err
 }
 
 // refLines cuts what for-each-ref wrote into its lines, and each into its fields, the name of the ref last. It is cut at the newline and the ASCII
