@@ -2588,6 +2588,7 @@ SELECT w.org_id, w.id, w.pipeline_id, w.number, w.status, w.wait_reason, w.ref, 
 WHERE w.org_id = $1 AND w.pipeline_id = $2 AND w.ref = $3
     AND $4::text = CASE WHEN w.event IS DISTINCT FROM 'pull_request' THEN w.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = w.org_id AND p.flight_id = w.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
     AND w.status = 'queued' AND w.trigger_event IS NOT NULL AND w.definition_id IS NULL
+ORDER BY w.id
 FOR UPDATE
 `
 
@@ -2599,7 +2600,8 @@ type LockWaitingPushesParams struct {
 }
 
 // The Flights of a pipeline that a push to the same ref, or the same pull request, started and that still wait for their definition, locked: a
-// newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition.
+// newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition. In the
+// order of their ids, so that two starts for one ref never each hold one the other asks for.
 func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesParams) ([]PipelinesFlight, error) {
 	rows, err := q.db.Query(ctx, lockWaitingPushes,
 		arg.OrgID,

@@ -30,11 +30,13 @@ SELECT count(*)::bigint AS waiting FROM (
 
 -- name: LockWaitingPushes :many
 -- The Flights of a pipeline that a push to the same ref, or the same pull request, started and that still wait for their definition, locked: a
--- newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition.
+-- newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition. In the
+-- order of their ids, so that two starts for one ref never each hold one the other asks for.
 SELECT w.* FROM pipelines.flights w
 WHERE w.org_id = @org_id AND w.pipeline_id = @pipeline_id AND w.ref = @ref
     AND @lane::text = CASE WHEN w.event IS DISTINCT FROM 'pull_request' THEN w.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = w.org_id AND p.flight_id = w.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
     AND w.status = 'queued' AND w.trigger_event IS NOT NULL AND w.definition_id IS NULL
+ORDER BY w.id
 FOR UPDATE;
 
 -- name: LockOlderPushes :many

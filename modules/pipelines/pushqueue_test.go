@@ -2,6 +2,7 @@ package pipelines_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
@@ -17,6 +19,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 // queuedStarts hands the starts of pushes to a queue that runs them, and every other job to the recorder.
@@ -104,5 +108,38 @@ func TestAPushHeldAtALimitIsGivenUpByTheSettingAndNotByTheQueue(t *testing.T) {
 	}
 	if waited := w.clk.Now().Sub(begun); waited < 6*time.Hour {
 		t.Errorf("given up after %v, before the 6 hours of the setting", waited)
+	}
+}
+
+// Two starts for one ref can each hold Flights that wait, and both lock them: they are locked in the order of their ids, so that neither holds
+// one the other has and asks for one it holds.
+func TestTheWaitingPushesAreLockedInTheOrderOfTheirIDs(t *testing.T) {
+	w := newFlightWorld(t)
+	p := w.linked(t, "p", uuid.New())
+	ids := []uuid.UUID{uuid.MustParse("00000000-0000-7000-8000-000000000003"), uuid.MustParse("00000000-0000-7000-8000-000000000001"),
+		uuid.MustParse("00000000-0000-7000-8000-000000000002")}
+	var locked []uuid.UUID
+	undo := errors.New("only looked")
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		db := pipelinesdb.New(u.Tx())
+		reason, order := string(flight.WaitDefinitionPending), pgtype.Int8{Int64: 1, Valid: true}
+		for i, id := range ids { // stored in this order, which is not that of the ids
+			event := uuid.New()
+			if _, err := db.InsertTriggeredFlight(ctx, pipelinesdb.InsertTriggeredFlightParams{OrgID: u.Organization(), ID: id, PipelineID: p.ID, Number: int64(i + 1),
+				WaitReason: &reason, Ref: "main", TriggerRefKind: pipelines.RefBranch, StartedByKind: "person", StartedBy: pusherID, DeadlineAt: u.Now().Add(time.Hour),
+				TriggerEvent: &event, TriggerPushOrder: order}); err != nil {
+				return err
+			}
+		}
+		rows, err := db.LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: p.ID, Ref: "main", Lane: pipelines.RefBranch})
+		for _, row := range rows {
+			locked = append(locked, row.ID)
+		}
+		return errors.Join(err, undo) // nothing of it is kept
+	}); err.Error() != undo.Error() {
+		t.Fatal(err)
+	}
+	if want := []uuid.UUID{ids[1], ids[2], ids[0]}; !slices.Equal(locked, want) {
+		t.Errorf("locked %v, want %v", locked, want)
 	}
 }
