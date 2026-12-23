@@ -90,13 +90,15 @@ func headersOf(t *testing.T, cookies map[string]string, op contract.Operation) (
 			t.Fatal(err)
 		}
 	}
-	path, query, text := op.Path, []string{}, strings.Builder{}
+	path, query, text, required := op.Path, []string{}, strings.Builder{}, strings.Builder{}
 	for _, p := range op.Params {
 		switch {
 		case p.In == "path":
 			path = strings.ReplaceAll(path, "{"+p.Name+"}", sampleOf(p))
 		case p.In == "query" && p.Required:
 			query = append(query, p.Name+"="+sampleOf(p))
+		case p.Name == "X-Content-SHA256": // the other required headers of the contract are written below, or are credentials
+			fmt.Fprintf(&required, "%s: %s\r\n", p.Name, sampleOf(p))
 		}
 	}
 	if len(query) > 0 {
@@ -113,6 +115,7 @@ func headersOf(t *testing.T, cookies map[string]string, op contract.Operation) (
 	if op.Concurrency == "etag" {
 		text.WriteString("If-Match: \"1\"\r\n")
 	}
+	text.WriteString(required.String())
 	for name, value := range cookies {
 		fmt.Fprintf(&text, "Cookie: %s=%s\r\n", name, value)
 	}

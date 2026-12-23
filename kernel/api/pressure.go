@@ -222,8 +222,9 @@ func (p *pipe) pieces(ctx context.Context, dst io.Writer, body io.Reader) error 
 	in := &ending{Reader: body}
 	for got := int64(0); !in.over && (p.r.ContentLength < 0 || got < p.r.ContentLength); {
 		if p.rq.readBy != nil {
-			next := p.s.cfg.Clock.Now().Add(uploadPieceTime)
-			if bounded && end.Before(next) {
+			// The connection's deadline is in real time, whatever clock the server is given.
+			next, ok := deadlineIn(ctx, uploadPieceTime)
+			if ok && bounded && end.Before(next) {
 				next = end
 			}
 			if err := p.rq.readBy(next); err != nil && !errors.Is(err, http.ErrNotSupported) {

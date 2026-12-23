@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
@@ -29,12 +30,30 @@ func upload(ctx context.Context, w *gitTokenWorld, query, digest string, body io
 	req.Header.Set("X-Content-SHA256", digest)
 	// The body is sent only when the server asks for it, so a byte the client has sent says the server has taken the upload.
 	req.Header.Set("Expect", "100-continue")
-	res, err := w.client.HTTPClient().Do(req)
+	client, err := waiting(w.client.HTTPClient())
+	if err != nil {
+		return 0, "", err
+	}
+	res, err := client.Do(req)
 	if err != nil {
 		return 0, "", err
 	}
 	raw, rerr := io.ReadAll(res.Body)
 	return res.StatusCode, string(raw), errors.Join(rerr, res.Body.Close())
+}
+
+// waiting is the client, holding a body back until the server asks for it: without a time to wait the transport sends it at once,
+// and a test that has sent a byte would not know that the server has taken the upload.
+func waiting(c *http.Client) (*http.Client, error) {
+	plain, ok := c.Transport.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("the transport is a %T", c.Transport)
+	}
+	held := plain.Clone()
+	held.ExpectContinueTimeout, held.DisableKeepAlives = time.Minute, true
+	with := *c
+	with.Transport = held
+	return &with, nil
 }
 
 func uploadBytes(t *testing.T, w *gitTokenWorld, query string, content []byte) (int, string) {
