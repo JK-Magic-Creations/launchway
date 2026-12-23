@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -233,9 +234,14 @@ func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) 
 	if k.HasReports && k.Result.Tests == nil && !k.Result.Idle {
 		k.Result.Tests = &testsResult{Problems: []reportProblem{{Text: "The test results were not read: the Station was started again after the step had ended."}}}
 	}
+	h.sendKeptResult(ctx, w, c, k, gaveUp, log)
+}
+
+// sendKeptResult sends the result itself and removes what was kept once the server holds it, or says for good that it takes none.
+func (h *StepHandler) sendKeptResult(ctx context.Context, w agent.Work, c Caller, k *keptResult, gaveUp func() bool, log *slog.Logger) {
 	// A server that cannot be reached is waited for: this Station has nothing else to do meanwhile. One that answers that it is in trouble is
 	// asked for as long as the lease lasts.
-	err = untilReached(ctx, gaveUp, func() error { return report(ctx, c, limited(w, h.SendLimit), "step-result", k.Result) })
+	err := untilReached(ctx, gaveUp, func() error { return report(ctx, c, limited(w, h.SendLimit), "step-result", k.Result) })
 	switch {
 	case ctx.Err() != nil && err != nil:
 		return // the program stops: it is sent at the next start

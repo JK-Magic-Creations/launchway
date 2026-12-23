@@ -109,8 +109,8 @@ func TestAnUploadEndedWhileItsBytesArriveLeavesNothing(t *testing.T) {
 		t.Errorf("the upload that was ended answered %d", status)
 	}
 	// The collection lets go once the object is made and has been left a day, and blob storage removes it once its week of undo has passed.
-	for _, wait := range []time.Duration{25 * time.Hour, 25 * time.Hour, 8 * 24 * time.Hour, 25 * time.Hour} {
-		w.later(wait)
+	for _, later := range []time.Duration{25 * time.Hour, 25 * time.Hour, 8 * 24 * time.Hour, 25 * time.Hour} {
+		w.later(later)
 	}
 	if after := w.usage(); after.UsedBytes != 0 || after.HeldBytes != 0 {
 		t.Errorf("the storage in use after: %+v", after)

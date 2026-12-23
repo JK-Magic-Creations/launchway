@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -326,20 +325,6 @@ func TestAHomeThatNamesNothingIsRefused(t *testing.T) {
 	if !homeHasGo(root, "kernel/config") {
 		t.Fatal("a package was refused as a home")
 	}
-}
-
-// wrongFileHome says what is wrong with a home that names a file, or nothing.
-func wrongFileHome(root string, r rule, home string) string {
-	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(home)))
-	switch {
-	case err != nil || !info.Mode().IsRegular():
-		return "is not a file of this repository"
-	case slices.Contains(r.Home, path.Dir(home)):
-		return "names a file whose package is home already"
-	case r.Kind != "ref":
-		return "names a file, which is only for the ref kind"
-	}
-	return ""
 }
 
 func homeHasGo(root, home string) bool {
