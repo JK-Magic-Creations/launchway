@@ -2,6 +2,7 @@ package cli
 
 import (
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -17,7 +18,7 @@ func (r *runner) delegate(rest []string) int {
 		fs.Func(name, usage, func(v string) error { q.Add(key, v); return nil })
 	}
 	list("area", "area", "an area: secrets or stations")
-	list("secret", "secret", "a secret the delegation is limited to, as STORE:KEY")
+	list("secret", "secret", "a secret the delegation may decide about, as STORE:KEY")
 	list("network", "network", "a network the token is used from, as an address and length")
 	var token string
 	var days int
@@ -32,14 +33,12 @@ func (r *runner) delegate(rest []string) int {
 		return r.usageError(err)
 	}
 	if len(args) != 0 || token == "" || everything == q.Has("area") || anywhere == q.Has("network") {
-		r.log.Error("delegate takes --token-id ID, then --everything or --area AREA, then --network ADDRESS/LENGTH or --anywhere; also --secret STORE:KEY, --days N, --irreversible")
+		r.log.Error("delegate takes --token-id ID, then --everything or --area AREA, then --network ADDRESS/LENGTH or --anywhere; also --secret STORE:KEY (needed for secrets), --days N, --irreversible")
 		return exitUsage
 	}
-	for _, s := range q["secret"] {
-		if store, key, ok := strings.Cut(s, ":"); !ok || store == "" || key == "" {
-			r.log.Error("a secret is written STORE:KEY")
-			return exitUsage
-		}
+	if why := secretsAsked(q, everything); why != "" {
+		r.log.Error(why)
+		return exitUsage
 	}
 	s, code := r.resolve(g)
 	if code != exitOK {
@@ -60,9 +59,22 @@ func (r *runner) delegate(rest []string) int {
 	link := strings.TrimSuffix(s.conn.server, "/") + "/delegate?" + q.Encode()
 	scope := "for every pipeline of the Organization"
 	if q.Has("secret") {
-		scope += ", within these stores and keys: " + strings.Join(q["secret"], ", ")
+		scope += ", for these stores and keys and no others: " + strings.Join(q["secret"], ", ")
 	}
 	return r.say("Nothing is made yet. Open this address in a browser, read it, and confirm with your passkey:\n\n  " + link +
 		"\n\nIt lasts " + strconv.Itoa(days) + " days, " + scope + ". If whatever holds the token is tricked, it can do all of this.\n" +
 		"End it at any time: launchway access end-all-delegations\n")
+}
+
+// secretsAsked says what is wrong with the secrets named, or nothing.
+func secretsAsked(q url.Values, everything bool) string {
+	for _, s := range q["secret"] {
+		if store, key, ok := strings.Cut(s, ":"); !ok || store == "" || key == "" {
+			return "a secret is written STORE:KEY"
+		}
+	}
+	if (everything || slices.Contains(q["area"], "secrets")) && !q.Has("secret") {
+		return "a delegation that covers secrets names each one: --secret STORE:KEY"
+	}
+	return ""
 }

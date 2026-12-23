@@ -172,7 +172,7 @@ func seedTokens(tokens map[uuid.UUID]uuid.UUID) func(context.Context, *tokendb.Q
 func seedDelegation(ctx context.Context, q *tokendb.Queries, org, tokenID, maker uuid.UUID, tag string) error {
 	delegation := uuid.New()
 	if err := q.InsertDelegation(ctx, tokendb.InsertDelegationParams{
-		OrgID: org, ID: delegation, TokenID: tokenID, MakerID: maker, IsEverything: true, Areas: []string{}, Secrets: []byte("[]"), Networks: []byte("[]"),
+		OrgID: org, ID: delegation, TokenID: tokenID, MakerID: maker, IsEverything: true, Areas: []string{}, Secrets: []byte(`[{"store":"s","key":"k"}]`), Networks: []byte("[]"),
 		Now: wallStart, ExpiresAt: wallStart.Add(time.Hour),
 	}); err != nil {
 		return err
@@ -222,7 +222,7 @@ func tuneTokenEnds(params any) {
 func tuneDelegations(tokens map[uuid.UUID]uuid.UUID, params any) {
 	switch p := params.(type) {
 	case *tokendb.InsertDelegationParams:
-		p.IsEverything, p.Areas, p.Now, p.ExpiresAt = true, []string{}, wallStart, wallStart.Add(time.Hour)
+		p.IsEverything, p.Areas, p.Secrets, p.Now, p.ExpiresAt = true, []string{}, []byte(`[{"store":"s","key":"k"}]`), wallStart, wallStart.Add(time.Hour)
 	case *tokendb.InsertDelegationUseParams:
 		p.Now = wallStart
 	case *tokendb.GetLiveDelegationParams:

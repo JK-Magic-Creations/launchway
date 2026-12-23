@@ -21,7 +21,9 @@ type SecretName struct {
 // Delegation is the delegation of one request. The Authorizer makes it and keeps Secrets current.
 type Delegation struct {
 	ID uuid.UUID
-	// Secrets limits what a decision about a secret may name; empty for no limit but that a first grant needs one.
+	// Maker is the member who made it, whose rights it lends.
+	Maker uuid.UUID
+	// Secrets are the only secrets a decision made by it may name; one that names none decides about none.
 	Secrets []SecretName
 	// Bound says the transaction of the change has read it again and holds it.
 	Bound bool
@@ -38,18 +40,28 @@ type Delegator interface {
 	HoldsDelegation(ctx context.Context, caller Principal) (bool, error)
 }
 
-// FreshPasskeyFor is FreshPasskey for a decision about the secret of a store and a key; first says its target has no grant yet. A
-// delegation that names secrets stands in only for one it names, and one that names none never for the first grant of a target.
-func (c *Call) FreshPasskeyFor(within time.Duration, store, key string, first bool) error {
+// FreshPasskeyFor is FreshPasskey for a decision about the secret of a store and a key. A delegation stands in only for a secret it
+// names.
+func (c *Call) FreshPasskeyFor(within time.Duration, store, key string) error {
 	d := c.delegation
 	if d == nil || !d.Bound {
 		return FreshPasskey(c, within)
 	}
-	if len(d.Secrets) > 0 && slices.Contains(d.Secrets, SecretName{Store: store, Key: key}) {
+	if slices.Contains(d.Secrets, SecretName{Store: store, Key: key}) {
 		return nil
 	}
-	if len(d.Secrets) == 0 && !first {
-		return nil
+	return unnamedSecret()
+}
+
+// NamedByDelegation refuses a request that stands on a delegation alone and is about a secret the delegation does not name, on a route
+// that asks a person for no passkey of its own.
+func (c *Call) NamedByDelegation(store, key string) error {
+	if d := c.delegation; d != nil && d.Relied && !slices.Contains(d.Secrets, SecretName{Store: store, Key: key}) {
+		return unnamedSecret()
 	}
+	return nil
+}
+
+func unnamedSecret() error {
 	return NewError("step_up_required", "The delegation does not name this secret. A person decides it, with a passkey.")
 }

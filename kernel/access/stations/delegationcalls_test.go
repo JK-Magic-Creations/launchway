@@ -11,13 +11,15 @@ import (
 
 func runEndDelegations(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := tokendb.EndDelegationsParams{OrgID: v.OrgID(), MakerID: v.ID(), EndedBy: v.ID()}
+	maker := v.ID()
+	a1 := tokendb.EndDelegationsParams{OrgID: v.OrgID(), MakerID: &maker, EndedBy: v.ID()}
 	call.Tune(tune, "EndDelegations", &a1)
 	call.ID(&out.Given, a1.OrgID)
-	call.ID(&out.Given, a1.MakerID)
+	call.ID(&out.Given, *a1.MakerID)
 	call.ID(&out.Given, a1.EndedBy)
-	out.Number, out.Err = qr.EndDelegations(ctx, a1)
-	out.HasNumber = true
+	ended, err := qr.EndDelegations(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, ended, call.ID)
 	return out
 }
 
@@ -28,7 +30,9 @@ func runEndLiveDelegation(ctx context.Context, qr *tokendb.Queries, v call.Value
 	call.ID(&out.Given, a1.OrgID)
 	call.ID(&out.Given, a1.TokenID)
 	call.ID(&out.Given, a1.EndedBy)
-	out.Err = qr.EndLiveDelegation(ctx, a1)
+	ended, err := qr.EndLiveDelegation(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, ended, call.ID)
 	return out
 }
 
@@ -92,15 +96,17 @@ func runInsertDelegationUse(ctx context.Context, qr *tokendb.Queries, v call.Val
 
 func runListDelegations(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := tokendb.ListDelegationsParams{OrgID: v.OrgID(), MakerID: v.ID(), After: v.ID(), RowLimit: 100}
+	maker := v.ID()
+	a1 := tokendb.ListDelegationsParams{OrgID: v.OrgID(), MakerID: &maker, After: v.ID(), RowLimit: 100}
 	call.Tune(tune, "ListDelegations", &a1)
 	call.ID(&out.Given, a1.OrgID)
-	call.ID(&out.Given, a1.MakerID)
+	call.ID(&out.Given, *a1.MakerID)
 	call.ID(&out.Given, a1.After)
 	r0, err := qr.ListDelegations(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, func(dst *[]string, r tokendb.ListDelegationsRow) {
 		call.ID(dst, r.ID)
+		call.ID(dst, r.MakerID)
 		call.ID(dst, r.TokenID)
 		call.Texts(dst, r.Areas)
 		call.Bytes(dst, r.Secrets)

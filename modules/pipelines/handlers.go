@@ -442,7 +442,7 @@ func (h *handlers) setCredential(ctx context.Context, call *api.OrgCall, in Cred
 		return PipelineBody{}, err
 	}
 	proof := func() error {
-		return call.FreshPasskeyFor(stepUpWithin, in.Credential.Store, in.Credential.Key, p.Credential.Key == "")
+		return call.FreshPasskeyFor(stepUpWithin, in.Credential.Store, in.Credential.Key)
 	}
 	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, Change{Credential: &in.Credential, Proof: proof})
 	if err != nil {

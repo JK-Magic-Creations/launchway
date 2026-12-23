@@ -808,7 +808,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: decision
-      x-launchway-delegation: {area: general}
+      x-launchway-delegation: {area: general, irreversible: true}
       x-launchway-records: [devices.profile_retired]
       x-launchway-error-codes:
       - conflict
@@ -1026,7 +1026,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
-      x-launchway-delegation: {area: general}
+      x-launchway-delegation: {area: general, irreversible: true}
       x-launchway-records: [devices.profile_version_retired]
       x-launchway-error-codes:
       - conflict
@@ -1594,7 +1594,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: decision
-      x-launchway-delegation: {area: general}
+      x-launchway-delegation: {area: general, irreversible: true}
       x-launchway-records: [devices.assignment_retired]
       x-launchway-error-codes:
       - conflict

@@ -80,7 +80,7 @@ var (
 // isReserved says whether a fact name is one of what every entry has already: a fact of that name would read as the thing it is not.
 func isReserved(name string) bool {
 	switch name {
-	case "org_id", "id", "at", "kind", "outcome", "actor", "actor_kind", "actor_ref", "on_behalf_ref", "via", "token_ref", "operation",
+	case "org_id", "id", "at", "kind", "outcome", "actor", "actor_kind", "actor_ref", "on_behalf_ref", "via", "token_ref", "delegation_ref", "operation",
 		"request", "target", "target_kind", "target_id", "change_id", "decision_id", "private", "subject":
 		return true
 	}

@@ -126,6 +126,7 @@ type Actor struct {
 	OnBehalfOf *uuid.UUID `json:"on_behalf_of,omitempty"`
 	Via        string     `json:"via"`
 	Token      *uuid.UUID `json:"token,omitempty"`
+	Delegation *uuid.UUID `json:"delegation,omitempty"`
 }
 
 // Target is what an entry is about.
@@ -561,7 +562,7 @@ func entryOf(r entry.Row) (Entry, error) {
 	}
 	return Entry{
 		ID: r.ID, Time: r.At, RecordedAt: r.TxnAt, Kind: string(r.Kind), Outcome: string(r.Outcome.Resolved()),
-		Actor:  Actor{Kind: string(r.Actor.Kind), Ref: present(r.Actor.Ref), OnBehalfOf: present(r.Actor.OnBehalfOf), Via: r.Actor.Via, Token: present(r.Actor.TokenRef)},
+		Actor:  Actor{Kind: string(r.Actor.Kind), Ref: present(r.Actor.Ref), OnBehalfOf: present(r.Actor.OnBehalfOf), Via: r.Actor.Via, Token: present(r.Actor.TokenRef), Delegation: present(r.Actor.Delegation)},
 		Target: Target{Kind: r.Target.Kind, ID: r.Target.ID}, Operation: r.Operation, Request: r.Request,
 		Facts: facts, HasPrivate: len(r.PrivateCommit) > 0, Sum: hex.EncodeToString(r.Sum),
 	}, nil

@@ -462,7 +462,9 @@ func (p *pipe) actor() entry.Actor {
 	if p.mcp {
 		a.Via = entry.ViaMCP
 	}
-	a.Delegated = p.delegation != nil
+	if d := p.delegation; d != nil {
+		a.Delegation, a.OnBehalfOf = d.ID, d.Maker
+	}
 	return a
 }
 

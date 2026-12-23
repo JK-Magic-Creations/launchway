@@ -151,8 +151,8 @@ func (q *Queries) HoldStation(ctx context.Context, arg HoldStationParams) (HoldS
 }
 
 const insertJoinCode = `-- name: InsertJoinCode :exec
-INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at, created_by)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at, created_by, delegation_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 `
 
 type InsertJoinCodeParams struct {
@@ -164,6 +164,7 @@ type InsertJoinCodeParams struct {
 	UsesLeft       int32
 	ExpiresAt      time.Time
 	CreatedBy      *uuid.UUID
+	DelegationID   *uuid.UUID
 }
 
 // A new join code for a pool.
@@ -177,6 +178,7 @@ func (q *Queries) InsertJoinCode(ctx context.Context, arg InsertJoinCodeParams) 
 		arg.UsesLeft,
 		arg.ExpiresAt,
 		arg.CreatedBy,
+		arg.DelegationID,
 	)
 	return err
 }
@@ -721,6 +723,39 @@ func (q *Queries) VoidJoinCode(ctx context.Context, arg VoidJoinCodeParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const voidJoinCodesByDelegations = `-- name: VoidJoinCodesByDelegations :many
+UPDATE kernel.station_join_codes SET voided_at = $1::timestamptz
+WHERE org_id = $2 AND delegation_id = ANY ($3::uuid[]) AND voided_at IS NULL AND uses_left > 0 AND expires_at > $1::timestamptz
+RETURNING id
+`
+
+type VoidJoinCodesByDelegationsParams struct {
+	Now           time.Time
+	OrgID         uuid.UUID
+	DelegationIds []uuid.UUID
+}
+
+// Voids every join code issued under one of the delegations that a Station could still join with, and names them.
+func (q *Queries) VoidJoinCodesByDelegations(ctx context.Context, arg VoidJoinCodesByDelegationsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, voidJoinCodesByDelegations, arg.Now, arg.OrgID, arg.DelegationIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const voidJoinCodesMadeBy = `-- name: VoidJoinCodesMadeBy :many

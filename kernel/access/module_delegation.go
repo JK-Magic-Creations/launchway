@@ -5,8 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 
 	"github.com/google/uuid"
 
@@ -18,8 +23,10 @@ import (
 
 // The kinds of the entries about delegations, in an Organization's ledger.
 const (
-	KindDelegationMade  entry.Kind = "access.delegation.made"
-	KindDelegationEnded entry.Kind = "access.delegation.ended"
+	KindDelegationMade    entry.Kind = "access.delegation.made"
+	KindDelegationEnded   entry.Kind = "access.delegation.ended"
+	KindDelegationSecret  entry.Kind = "access.delegation.secret.named"
+	KindDelegationNetwork entry.Kind = "access.delegation.network.named"
 )
 
 const (
@@ -34,8 +41,17 @@ func delegationSpecs() []entry.Spec {
 	return []entry.Spec{
 		{Kind: KindDelegationMade, Explain: "A member let one API token make decisions in their name, until a time.", Fields: []entry.Field{
 			id("token"), {Name: "areas", Type: entry.FieldString, Max: 200}, {Name: "expires_at", Type: entry.FieldTime},
+			{Name: "irreversible", Type: entry.FieldBool}, {Name: "anywhere", Type: entry.FieldBool},
+			{Name: "networks", Type: entry.FieldInt}, {Name: "secrets", Type: entry.FieldInt},
 		}},
-		{Kind: KindDelegationEnded, Explain: "A member ended delegations they had made.", Fields: []entry.Field{{Name: "ended", Type: entry.FieldInt}}},
+		{Kind: KindDelegationSecret, Explain: "A secret a delegation may decide about, by its store and key; a long key goes on in key_rest.", Fields: []entry.Field{
+			id("delegation"), {Name: "store", Type: entry.FieldString, Max: entry.MaxStringMax}, {Name: "key", Type: entry.FieldString, Max: entry.MaxStringMax},
+			{Name: "key_rest", Type: entry.FieldString, Max: entry.MaxStringMax},
+		}},
+		{Kind: KindDelegationNetwork, Explain: "A network the token of a delegation may be used from.", Fields: []entry.Field{
+			id("delegation"), {Name: "network", Type: entry.FieldString},
+		}},
+		{Kind: KindDelegationEnded, Explain: "Delegations ended: by their maker or an Owner, or because the maker was removed, recovered or given a lesser role.", Fields: []entry.Field{{Name: "ended", Type: entry.FieldInt}}},
 	}
 }
 
@@ -57,6 +73,7 @@ type DelegationJSON struct {
 	TokenID      uuid.UUID        `json:"token_id"`
 	Everything   bool             `json:"everything"`
 	Irreversible bool             `json:"irreversible"`
+	MakerID      uuid.UUID        `json:"maker_id"`
 	Areas        []string         `json:"areas"`
 	Secrets      []api.SecretName `json:"secrets"`
 	Networks     []string         `json:"networks"`
@@ -66,7 +83,7 @@ type DelegationJSON struct {
 	Uses         int64            `json:"uses"`
 }
 
-// DelegationPage is a page of the caller's delegations.
+// DelegationPage is a page of delegations: the caller's own, and for an Owner every member's.
 type DelegationPage struct {
 	Items      []DelegationJSON `json:"items"`
 	NextCursor *string          `json:"next_cursor,omitempty"`
@@ -95,6 +112,95 @@ func networksOf(in NewDelegation) ([]netip.Prefix, error) {
 	return out, nil
 }
 
+// namesOf checks the secrets named: a delegation that covers secrets names each.
+func namesOf(in NewDelegation) error {
+	if (in.Everything || slices.Contains(in.Areas, contract.AreaSecrets)) && len(in.Secrets) == 0 {
+		return badDelegation("A delegation that covers secrets names each one, by its store and its key.")
+	}
+	for _, n := range in.Secrets {
+		if n.Store == "" || n.Key == "" {
+			return badDelegation("A secret is named by a store and a key.")
+		}
+	}
+	return nil
+}
+
+// namedEntries say, one each, the secrets and the networks of a delegation that was made.
+func namedEntries(delegation uuid.UUID, secrets []api.SecretName, networks []netip.Prefix) []entry.Entry {
+	target := entry.Ref{Kind: "delegation", ID: delegation}
+	out := make([]entry.Entry, 0, len(secrets)+len(networks))
+	for _, n := range secrets {
+		key, rest := n.Key, ""
+		if len(key) > entry.MaxStringMax {
+			cut := entry.MaxStringMax
+			for !utf8.RuneStart(key[cut]) {
+				cut--
+			}
+			key, rest = key[:cut], key[cut:]
+		}
+		facts := map[string]any{"delegation": delegation, "store": n.Store, "key": key}
+		if rest != "" {
+			facts["key_rest"] = rest
+		}
+		out = append(out, entry.Entry{Kind: KindDelegationSecret, Target: target, Facts: facts})
+	}
+	for _, n := range networks {
+		out = append(out, entry.Entry{Kind: KindDelegationNetwork, Target: target, Facts: map[string]any{"delegation": delegation, "network": n.String()}})
+	}
+	return out
+}
+
+// endDelegationsOf ends every live delegation of a member, with the join codes made by them, in the change that takes the member's
+// rights away: a role given back later brings none of them back. It answers the entries for the ledger.
+func (s *Service) endDelegationsOf(ctx context.Context, tx tenancy.Tx, org, member uuid.UUID) ([]entry.Entry, error) {
+	by := member
+	if m := makerFrom(ctx); m != nil {
+		by = *m
+	}
+	ids, err := tokendb.New(tx).EndDelegations(ctx, tokendb.EndDelegationsParams{OrgID: org, MakerID: &member, Now: s.clock.Now().UTC(), EndedBy: by})
+	if err != nil || len(ids) == 0 {
+		return nil, err
+	}
+	codes, err := s.voidCodesOfDelegations(ctx, tx, org, ids)
+	if err != nil {
+		return nil, err
+	}
+	return append([]entry.Entry{delegationsEnded(member, len(ids))}, codes...), nil
+}
+
+func delegationsEnded(member uuid.UUID, n int) entry.Entry {
+	return entry.Entry{Kind: KindDelegationEnded, Target: entry.Ref{Kind: "member", ID: member}, Facts: map[string]any{"ended": int64(n)}}
+}
+
+// voidCodesOfDelegations voids the join codes that were made by the delegations and could still be used.
+func (s *Service) voidCodesOfDelegations(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ids []uuid.UUID) ([]entry.Entry, error) {
+	codes, err := stationdb.New(tx).VoidJoinCodesByDelegations(ctx, stationdb.VoidJoinCodesByDelegationsParams{OrgID: org, DelegationIds: ids, Now: s.clock.Now()})
+	out := make([]entry.Entry, 0, len(codes))
+	for _, id := range codes {
+		out = append(out, stationCodeVoided(id))
+	}
+	return out, err
+}
+
+// endDelegationsAndRecord is endDelegationsOf in a change of the Organization, which records at once.
+func (s *Service) endDelegationsAndRecord(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member uuid.UUID) error {
+	ended, err := s.endDelegationsOf(ctx, tx, scope.Organization().ID(), member)
+	if err != nil {
+		return err
+	}
+	return s.recordAll(ctx, tx, scope, ended)
+}
+
+// recordAll records the entries in the Organization.
+func (s *Service) recordAll(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, entries []entry.Entry) error {
+	for _, e := range entries {
+		if err := s.rec.Record(ctx, tx, scope, e); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // registerDelegations binds the handlers of delegations.
 func (s *Service) registerDelegations(r *api.Registry) error {
 	return errors.Join(
@@ -114,6 +220,9 @@ func askedOf(in NewDelegation) (token uuid.UUID, networks []netip.Prefix, days i
 		return token, nil, 0, badDelegation("Say everything, or the areas: one of the two.")
 	}
 	if networks, err = networksOf(in); err != nil {
+		return token, nil, 0, err
+	}
+	if err = namesOf(in); err != nil {
 		return token, nil, 0, err
 	}
 	if days = in.ExpiresInDays; days == 0 {
@@ -165,8 +274,20 @@ func (s *Service) createDelegation(ctx context.Context, call *api.PartCall, in N
 	if err = s.delegatedToken(ctx, call, token); err != nil {
 		return none, err
 	}
+	out, err := s.writeDelegation(ctx, call, in, token, networks, days)
+	if err != nil {
+		return none, err
+	}
+	call.SetStatus(201)
+	return out, nil
+}
+
+// writeDelegation ends the token's delegation before, writes the new one and records it.
+func (s *Service) writeDelegation(ctx context.Context, call *api.PartCall, in NewDelegation, token uuid.UUID, networks []netip.Prefix, days int) (DelegationJSON, error) {
+	var none DelegationJSON
+	var err error
 	now := s.clock.Now().UTC()
-	out := DelegationJSON{TokenID: token, Everything: in.Everything, Irreversible: in.Irreversible, Areas: append([]string{}, in.Areas...), Secrets: append([]api.SecretName{}, in.Secrets...),
+	out := DelegationJSON{MakerID: call.Principal.ID, TokenID: token, Everything: in.Everything, Irreversible: in.Irreversible, Areas: append([]string{}, in.Areas...), Secrets: append([]api.SecretName{}, in.Secrets...),
 		Networks: []string{}, CreatedAt: now, ExpiresAt: now.AddDate(0, 0, days)}
 	for _, n := range networks {
 		out.Networks = append(out.Networks, n.String())
@@ -183,7 +304,15 @@ func (s *Service) createDelegation(ctx context.Context, call *api.PartCall, in N
 		return none, err
 	}
 	org, q := call.Scope.Organization().ID(), tokendb.New(call.Tx)
-	if err = q.EndLiveDelegation(ctx, tokendb.EndLiveDelegationParams{OrgID: org, TokenID: token, Now: now, EndedBy: call.Principal.ID}); err != nil {
+	replaced, err := q.EndLiveDelegation(ctx, tokendb.EndLiveDelegationParams{OrgID: org, TokenID: token, Now: now, EndedBy: call.Principal.ID})
+	if err != nil {
+		return none, err
+	}
+	voided, err := s.voidCodesOfDelegations(ctx, call.Tx, org, replaced)
+	if err != nil {
+		return none, err
+	}
+	if err = s.recordAll(ctx, call.Tx, call.Scope, voided); err != nil {
 		return none, err
 	}
 	err = q.InsertDelegation(ctx, tokendb.InsertDelegationParams{OrgID: org, ID: out.ID, TokenID: token, MakerID: call.Principal.ID,
@@ -195,31 +324,55 @@ func (s *Service) createDelegation(ctx context.Context, call *api.PartCall, in N
 	if !in.Everything {
 		areas = strings.Join(out.Areas, " ")
 	}
-	err = s.rec.Record(ctx, call.Tx, call.Scope, entry.Entry{Kind: KindDelegationMade, Target: entry.Ref{Kind: "delegation", ID: out.ID},
-		Facts: map[string]any{"token": token, "areas": areas, "expires_at": out.ExpiresAt}})
+	facts := map[string]any{"token": token, "areas": areas, "expires_at": out.ExpiresAt, "irreversible": in.Irreversible, "anywhere": in.Anywhere,
+		"networks": int64(len(networks)), "secrets": int64(len(in.Secrets))}
+	err = s.rec.Record(ctx, call.Tx, call.Scope, entry.Entry{Kind: KindDelegationMade, Target: entry.Ref{Kind: "delegation", ID: out.ID}, Facts: facts})
 	if err != nil {
 		return none, err
 	}
-	call.SetStatus(201)
+	if err = s.recordAll(ctx, call.Tx, call.Scope, namedEntries(out.ID, in.Secrets, networks)); err != nil {
+		return none, err
+	}
 	return out, nil
 }
 
-// endDelegations ends one live delegation of the caller, or with no id all of them. A token may do it: it only takes power away.
+// othersToo says whether the caller sees and ends every member's delegations and not only their own: an Owner does.
+func (s *Service) othersToo(ctx context.Context, call *api.PartCall) (bool, error) {
+	role, err := s.callerRole(ctx, call)
+	return role == RoleOwner, err
+}
+
+// endDelegations ends one live delegation, the caller's own or for an Owner anyone's, or with no id all of the caller's. A token may
+// do it: it only takes power away.
 func (s *Service) endDelegations(ctx context.Context, call *api.PartCall, only *uuid.UUID) (EndedDelegations, error) {
+	var none EndedDelegations
 	if err := onlyAPerson(call.Principal); err != nil {
-		return EndedDelegations{}, err
+		return none, err
 	}
-	n, err := tokendb.New(call.Tx).EndDelegations(ctx, tokendb.EndDelegationsParams{OrgID: call.Scope.Organization().ID(), MakerID: call.Principal.ID,
-		Now: s.clock.Now().UTC(), EndedBy: call.Principal.ID, OnlyID: only})
+	maker := &call.Principal.ID
+	if only != nil {
+		all, err := s.othersToo(ctx, call)
+		if err != nil {
+			return none, err
+		}
+		if all {
+			maker = nil
+		}
+	}
+	org := call.Scope.Organization().ID()
+	ids, err := tokendb.New(call.Tx).EndDelegations(ctx, tokendb.EndDelegationsParams{OrgID: org, MakerID: maker, Now: s.clock.Now().UTC(), EndedBy: call.Principal.ID, OnlyID: only})
 	if err != nil {
-		return EndedDelegations{}, err
+		return none, err
 	}
-	if n == 0 && only != nil {
-		return EndedDelegations{}, api.NewError("not_found", "There is no such object.")
+	if len(ids) == 0 && only != nil {
+		return none, api.NewError("not_found", "There is no such object.")
 	}
-	err = s.rec.Record(ctx, call.Tx, call.Scope, entry.Entry{Kind: KindDelegationEnded, Target: entry.Ref{Kind: "member", ID: call.Principal.ID},
-		Facts: map[string]any{"ended": n}})
-	return EndedDelegations{Ended: n}, err
+	codes, err := s.voidCodesOfDelegations(ctx, call.Tx, org, ids)
+	if err != nil {
+		return none, err
+	}
+	err = s.recordAll(ctx, call.Tx, call.Scope, append([]entry.Entry{delegationsEnded(call.Principal.ID, len(ids))}, codes...))
+	return EndedDelegations{Ended: int64(len(ids))}, err
 }
 
 func (s *Service) endDelegation(ctx context.Context, call *api.PartCall, _ Empty) (EndedDelegations, error) {
@@ -234,7 +387,7 @@ func (s *Service) endAllDelegations(ctx context.Context, call *api.PartCall, _ E
 	return s.endDelegations(ctx, call, nil)
 }
 
-func (*Service) listDelegations(ctx context.Context, call *api.PartCall, _ api.None) (DelegationPage, error) {
+func (s *Service) listDelegations(ctx context.Context, call *api.PartCall, _ api.None) (DelegationPage, error) {
 	var out DelegationPage
 	if err := onlyAPerson(call.Principal); err != nil {
 		return out, err
@@ -247,8 +400,16 @@ func (*Service) listDelegations(ctx context.Context, call *api.PartCall, _ api.N
 	if err != nil {
 		return out, err
 	}
+	all, err := s.othersToo(ctx, call)
+	if err != nil {
+		return out, err
+	}
+	maker := &call.Principal.ID
+	if all {
+		maker = nil
+	}
 	rows, err := tokendb.New(call.Tx).ListDelegations(ctx, tokendb.ListDelegationsParams{OrgID: call.Scope.Organization().ID(),
-		MakerID: call.Principal.ID, After: after, RowLimit: page.Fetch()})
+		MakerID: maker, After: after, RowLimit: page.Fetch()})
 	if err != nil {
 		return out, err
 	}
@@ -258,8 +419,14 @@ func (*Service) listDelegations(ctx context.Context, call *api.PartCall, _ api.N
 	}
 	out = DelegationPage{Items: make([]DelegationJSON, 0, len(items)), NextCursor: next}
 	for _, r := range items {
-		j := DelegationJSON{ID: r.ID, TokenID: r.TokenID, Everything: r.IsEverything, Irreversible: r.AllowIrreversible, Areas: r.Areas, Secrets: []api.SecretName{}, Networks: []string{},
-			CreatedAt: r.CreatedAt.UTC(), ExpiresAt: r.ExpiresAt.UTC(), EndedAt: utcOf(r.EndedAt), Uses: r.Uses}
+		ended := r.EndedAt
+		if ended == nil {
+			if ended, err = recoveredSince(ctx, call.Tx, call.Scope.Organization().ID(), r.MakerID, r.CreatedAt); err != nil {
+				return out, err
+			}
+		}
+		j := DelegationJSON{ID: r.ID, MakerID: r.MakerID, TokenID: r.TokenID, Everything: r.IsEverything, Irreversible: r.AllowIrreversible, Areas: r.Areas, Secrets: []api.SecretName{}, Networks: []string{},
+			CreatedAt: r.CreatedAt.UTC(), ExpiresAt: r.ExpiresAt.UTC(), EndedAt: utcOf(ended), Uses: r.Uses}
 		if err = errors.Join(json.Unmarshal(r.Networks, &j.Networks), json.Unmarshal(r.Secrets, &j.Secrets)); err != nil {
 			return out, err
 		}

@@ -66,6 +66,8 @@ export interface Schemas {
   };
   /** Who acted, by opaque ids, never by name. A person's id stays the same after the person is erased, and names no one. */
   readonly AuditActor: {
+    /** The delegation the act was made by, when it was; on_behalf_of is then the member who made the delegation. */
+    readonly delegation?: string;
     /** What kind of party acted. */
     readonly kind:
       | "person"
@@ -319,9 +321,11 @@ export interface Schemas {
     readonly id: string;
     /** Whether it also covers what cannot be undone. */
     readonly irreversible: boolean;
+    /** The member who made it, whose rights it lends. */
+    readonly maker_id: string;
     /** The networks the token may be used from; empty for any. */
     readonly networks: readonly string[];
-    /** The secrets it is limited to; empty for no limit but that a first grant needs one. */
+    /** The only secrets it may decide about; empty when it covers none. */
     readonly secrets: readonly Schemas["DelegatedSecret"][];
     /** The token it is bound to. */
     readonly token_id: string;
@@ -3011,7 +3015,7 @@ export interface Schemas {
     readonly irreversible?: boolean;
     /** The networks the token may be used from, as address and length. */
     readonly networks?: readonly string[];
-    /** The secrets a decision about a secret may name, when the delegation is to be limited to them. */
+    /** The secrets a decision about a secret may name. Needed when it covers secrets (everything, or the secrets area). */
     readonly secrets?: readonly Schemas["DelegatedSecret"][];
     /** The one API token. */
     readonly token_id: string;
@@ -5696,7 +5700,7 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["AuditPrivate"];
   };
-  /** List the delegations you made */
+  /** List delegations */
   readonly listDelegations: {
     readonly path: {
       /** The slug of the Organization the call is for. */
@@ -5746,7 +5750,7 @@ export interface Operations {
     readonly body: Schemas["Empty"];
     readonly result: Schemas["EndedDelegations"];
   };
-  /** End one of your delegations */
+  /** End a delegation */
   readonly endDelegation: {
     readonly path: {
       /** The slug of the Organization the call is for. */

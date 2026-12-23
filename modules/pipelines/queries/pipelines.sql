@@ -119,10 +119,6 @@ RETURNING *;
 -- A page of the grants of the Organization in the order of their ids, after the id given (the nil id for the first page).
 SELECT * FROM pipelines.secret_grants WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @page_size::int;
 
--- name: TargetHasGrant :one
--- Whether a repository or a pipeline has any grant yet.
-SELECT EXISTS (SELECT 1 FROM pipelines.secret_grants WHERE org_id = @org_id AND target_kind = @target_kind AND target_id = @target_id);
-
 -- name: DeleteGrant :one
 -- Takes a grant away, and answers it; no row when there is none.
 DELETE FROM pipelines.secret_grants WHERE org_id = @org_id AND id = @id RETURNING *;

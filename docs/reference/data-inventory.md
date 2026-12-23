@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-149 tables and 1544 columns.
+149 tables and 1546 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1488 |
+| operational | 1490 |
 | public | 6 |
 
 ## Tables
@@ -819,7 +819,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.delegations` | `maker_id` | operational | clear | - | - | the member who made it, a random id, whose present rights it lends |
 | `kernel.delegations` | `is_everything` | operational | clear | - | - | whether it covers every operation a delegation may stand in for, or only its areas |
 | `kernel.delegations` | `areas` | operational | clear | - | - | - |
-| `kernel.delegations` | `secrets` | operational | clear | - | - | the stores and keys, by name, for which a first grant may be made: names, never a value |
+| `kernel.delegations` | `secrets` | operational | clear | - | - | the only stores and keys a decision made by it may name: names, never a value |
 | `kernel.delegations` | `allow_irreversible` | operational | clear | - | - | whether it may be used for what cannot be undone |
 | `kernel.delegations` | `allow_mcp` | operational | clear | - | - | whether it may be used through the tools endpoint |
 | `kernel.delegations` | `networks` | operational | clear | - | - | the address ranges it may be used from, none for anywhere |
@@ -1280,6 +1280,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.record_entries` | `facts` | operational | clear | - | - | only the facts the kind declares, a personal or customer value is a private field, sealed in record_private |
 | `kernel.record_entries` | `private_commit` | operational | clear | - | - | a sum over the sealed side row so the entry sum covers it, empty until the sealing part exists |
 | `kernel.record_entries` | `entry_sum` | operational | clear | - | - | - |
+| `kernel.record_entries` | `delegation_ref` | operational | clear | - | - | the delegation the act was made by, when it was |
 | `kernel.record_private` | `org_id` | operational | clear | - | - | - |
 | `kernel.record_private` | `id` | operational | clear | - | - | - |
 | `kernel.record_private` | `txn_at` | operational | clear | - | - | - |
@@ -1405,6 +1406,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `created_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `created_by` | operational | clear | - | - | the member who issued the code, a random id, unset when that was not recorded |
+| `kernel.station_join_codes` | `delegation_id` | operational | clear | - | - | the delegation the code was made by, when it was |
 | `kernel.station_objects` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_objects` | `id` | operational | clear | - | - | the id of the stored object: the growing object or the upload |
 | `kernel.station_objects` | `item_id` | operational | clear | - | - | - |

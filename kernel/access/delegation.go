@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
@@ -43,7 +44,7 @@ func delegationOf(row tokendb.GetLiveDelegationRow) (delegation, error) {
 
 // covers says whether the delegation is about this request at all: whether it cannot be undone, its area, the address it came from and the door it came through.
 func (d delegation) covers(req api.AuthzRequest) bool {
-	if (req.Safety == contract.SafetyDestructive && !d.irreversible) || req.Area == "" || (req.MCP && !d.mcp) || (!d.everything && !slices.Contains(d.areas, req.Area)) {
+	if ((req.Irreversible || req.Safety == contract.SafetyDestructive) && !d.irreversible) || req.Area == "" || (req.MCP && !d.mcp) || (!d.everything && !slices.Contains(d.areas, req.Area)) {
 		return false
 	}
 	if len(d.networks) == 0 {
@@ -60,6 +61,32 @@ func delegable(req api.AuthzRequest) bool {
 		!req.Organization.IsZero() && p.Organization == req.Organization.ID().String()
 }
 
+// recoveredSince is when the maker was recovered after the delegation was made, which ended it in every Organization of the person;
+// nil when not. The recovery ends those of its own Organization at once; this answers for the others.
+func recoveredSince(ctx context.Context, tx tenancy.Tx, org, maker uuid.UUID, made time.Time) (*time.Time, error) {
+	at, err := accessdb.New(tx).MemberRecoveredAt(ctx, accessdb.MemberRecoveredAtParams{OrganizationID: org, MemberID: maker})
+	if tenancy.IsNoRows(err) {
+		return nil, nil
+	}
+	if err != nil || at == nil || at.Before(made) {
+		return nil, err
+	}
+	return at, nil
+}
+
+// liveDelegation is the token's delegation that has not ended, by time, by word or by a recovery of its maker.
+func liveDelegation(ctx context.Context, tx tenancy.Tx, org, token uuid.UUID, now time.Time) (row tokendb.GetLiveDelegationRow, live bool, err error) {
+	row, err = tokendb.New(tx).GetLiveDelegation(ctx, tokendb.GetLiveDelegationParams{OrgID: org, TokenID: token, Now: now})
+	if tenancy.IsNoRows(err) {
+		return row, false, nil
+	}
+	if err != nil {
+		return row, false, err
+	}
+	recovered, err := recoveredSince(ctx, tx, org, row.MakerID, row.CreatedAt)
+	return row, err == nil && recovered == nil, err
+}
+
 // Delegation is the API's Delegator.
 func (s *Service) Delegation(ctx context.Context, req api.AuthzRequest) (*api.Delegation, error) {
 	if !delegable(req) || s.cache.tokenEnded(req.Principal.TokenRef) {
@@ -68,16 +95,13 @@ func (s *Service) Delegation(ctx context.Context, req api.AuthzRequest) (*api.De
 	org := req.Organization.ID()
 	var found *api.Delegation
 	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
-		row, err := tokendb.New(tx).GetLiveDelegation(ctx, tokendb.GetLiveDelegationParams{OrgID: org, TokenID: req.Principal.TokenRef, Now: s.clock.Now()})
-		if tenancy.IsNoRows(err) {
-			return nil
-		}
-		if err != nil {
+		row, live, err := liveDelegation(ctx, tx, org, req.Principal.TokenRef, s.clock.Now())
+		if err != nil || !live {
 			return err
 		}
 		d, err := delegationOf(row)
 		if err == nil && d.covers(req) {
-			found = &api.Delegation{ID: d.id, Secrets: d.secrets}
+			found = &api.Delegation{ID: d.id, Maker: d.maker, Secrets: d.secrets}
 		}
 		return err
 	})
@@ -96,11 +120,8 @@ func (s *Service) HoldsDelegation(ctx context.Context, caller api.Principal) (bo
 	}
 	held := false
 	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
-		_, rerr := tokendb.New(tx).GetLiveDelegation(ctx, tokendb.GetLiveDelegationParams{OrgID: org, TokenID: caller.TokenRef, Now: s.clock.Now()})
-		if tenancy.IsNoRows(rerr) {
-			return nil
-		}
-		held = rerr == nil
+		_, live, rerr := liveDelegation(ctx, tx, org, caller.TokenRef, s.clock.Now())
+		held = live
 		return rerr
 	})
 	return held, err
@@ -121,16 +142,17 @@ func (s *Service) authorizeDelegated(ctx context.Context, req api.AuthzRequest) 
 	}
 	org := req.Organization.ID()
 	var maker uuid.UUID
+	var live bool
 	err := s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
-		row, err := tokendb.New(tx).GetLiveDelegation(ctx, tokendb.GetLiveDelegationParams{OrgID: org, TokenID: req.Principal.TokenRef, Now: s.clock.Now()})
-		maker = row.MakerID
+		row, stands, err := liveDelegation(ctx, tx, org, req.Principal.TokenRef, s.clock.Now())
+		maker, live = row.MakerID, stands
 		return err
 	})
-	if tenancy.IsNoRows(err) {
-		return api.ErrDenied
-	}
 	if err != nil {
 		return err
+	}
+	if !live {
+		return api.ErrDenied
 	}
 	role, err := s.roleOf(ctx, org, maker)
 	if err != nil {
@@ -150,11 +172,8 @@ func (s *Service) holdDelegation(ctx context.Context, tx tenancy.Tx, req api.Aut
 	}
 	org, q, now := req.Organization.ID(), tokendb.New(tx), s.clock.Now()
 	which := tokendb.GetLiveDelegationParams{OrgID: org, TokenID: req.Principal.TokenRef, Now: now}
-	seen, err := q.GetLiveDelegation(ctx, which)
-	if tenancy.IsNoRows(err) || (err == nil && seen.ID != req.Delegation.ID) {
-		return false, nil
-	}
-	if err != nil {
+	seen, live, err := liveDelegation(ctx, tx, org, req.Principal.TokenRef, now)
+	if err != nil || !live || seen.ID != req.Delegation.ID {
 		return false, err
 	}
 	// The maker before the delegation, the order in which a change of a member takes them.

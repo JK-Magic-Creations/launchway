@@ -30,8 +30,8 @@ ORDER BY s.id LIMIT @row_limit;
 
 -- name: InsertJoinCode :exec
 -- A new join code for a pool.
-INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at, created_by)
-VALUES (@org_id, @id, @pool_id, @verifier_sealed, @labels, @uses_left, @expires_at, sqlc.narg('created_by'));
+INSERT INTO kernel.station_join_codes (org_id, id, pool_id, verifier_sealed, labels, uses_left, expires_at, created_by, delegation_id)
+VALUES (@org_id, @id, @pool_id, @verifier_sealed, @labels, @uses_left, @expires_at, sqlc.narg('created_by'), sqlc.narg('delegation_id'));
 
 -- name: ReadJoinCode :one
 -- A join code of the Organization, locked for the rest of the transaction so two Stations joining with its last use are taken
@@ -52,6 +52,12 @@ UPDATE kernel.station_join_codes SET voided_at = @now::timestamptz WHERE org_id 
 -- Voids every join code of the Organization a member issued that a Station could still join with, and names them.
 UPDATE kernel.station_join_codes SET voided_at = @now::timestamptz
 WHERE org_id = @org_id AND created_by = @created_by::uuid AND voided_at IS NULL AND uses_left > 0 AND expires_at > @now::timestamptz
+RETURNING id;
+
+-- name: VoidJoinCodesByDelegations :many
+-- Voids every join code issued under one of the delegations that a Station could still join with, and names them.
+UPDATE kernel.station_join_codes SET voided_at = @now::timestamptz
+WHERE org_id = @org_id AND delegation_id = ANY (@delegation_ids::uuid[]) AND voided_at IS NULL AND uses_left > 0 AND expires_at > @now::timestamptz
 RETURNING id;
 
 -- name: InsertStation :exec

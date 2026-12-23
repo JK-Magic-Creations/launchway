@@ -152,22 +152,24 @@ func (q *Queries) EndConnectionAuths(ctx context.Context, arg EndConnectionAuths
 	return result.RowsAffected(), nil
 }
 
-const endDelegations = `-- name: EndDelegations :execrows
+const endDelegations = `-- name: EndDelegations :many
 UPDATE kernel.delegations SET ended_at = $1::timestamptz, ended_by = $2::uuid
-WHERE org_id = $3 AND maker_id = $4 AND ended_at IS NULL AND ($5::uuid IS NULL OR id = $5::uuid)
+WHERE org_id = $3 AND ended_at IS NULL AND ($4::uuid IS NULL OR maker_id = $4::uuid)
+  AND ($5::uuid IS NULL OR id = $5::uuid)
+RETURNING id
 `
 
 type EndDelegationsParams struct {
 	Now     time.Time
 	EndedBy uuid.UUID
 	OrgID   uuid.UUID
-	MakerID uuid.UUID
+	MakerID *uuid.UUID
 	OnlyID  *uuid.UUID
 }
 
-// Ends one live delegation of a maker (only_id), or all of them.
-func (q *Queries) EndDelegations(ctx context.Context, arg EndDelegationsParams) (int64, error) {
-	result, err := q.db.Exec(ctx, endDelegations,
+// Ends the live delegations of a maker (every maker's when none is named), or the one of them named (only_id), and names them.
+func (q *Queries) EndDelegations(ctx context.Context, arg EndDelegationsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, endDelegations,
 		arg.Now,
 		arg.EndedBy,
 		arg.OrgID,
@@ -175,9 +177,21 @@ func (q *Queries) EndDelegations(ctx context.Context, arg EndDelegationsParams) 
 		arg.OnlyID,
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const endHolderAuths = `-- name: EndHolderAuths :many
@@ -227,8 +241,9 @@ func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) 
 	return items, nil
 }
 
-const endLiveDelegation = `-- name: EndLiveDelegation :exec
-UPDATE kernel.delegations SET ended_at = $1::timestamptz, ended_by = $2::uuid WHERE org_id = $3 AND token_id = $4 AND ended_at IS NULL
+const endLiveDelegation = `-- name: EndLiveDelegation :many
+UPDATE kernel.delegations SET ended_at = $1::timestamptz, ended_by = $2::uuid
+WHERE org_id = $3 AND token_id = $4 AND ended_at IS NULL RETURNING id
 `
 
 type EndLiveDelegationParams struct {
@@ -238,15 +253,30 @@ type EndLiveDelegationParams struct {
 	TokenID uuid.UUID
 }
 
-// Ends the live delegation of a token, before another is made for it.
-func (q *Queries) EndLiveDelegation(ctx context.Context, arg EndLiveDelegationParams) error {
-	_, err := q.db.Exec(ctx, endLiveDelegation,
+// Ends the live delegation of a token, before another is made for it, and names it.
+func (q *Queries) EndLiveDelegation(ctx context.Context, arg EndLiveDelegationParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, endLiveDelegation,
 		arg.Now,
 		arg.EndedBy,
 		arg.OrgID,
 		arg.TokenID,
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const endMakerConnectionAuths = `-- name: EndMakerConnectionAuths :many
@@ -422,8 +452,8 @@ func (q *Queries) GetHolderAuth(ctx context.Context, arg GetHolderAuthParams) (G
 }
 
 const getLiveDelegation = `-- name: GetLiveDelegation :one
-SELECT id, maker_id, is_everything, areas, secrets, allow_mcp, allow_irreversible, networks, created_at, expires_at FROM kernel.delegations
-WHERE org_id = $1 AND token_id = $2 AND ended_at IS NULL AND expires_at > $3::timestamptz
+SELECT d.id, d.maker_id, d.is_everything, d.areas, d.secrets, d.allow_mcp, d.allow_irreversible, d.networks, d.created_at, d.expires_at FROM kernel.delegations d
+WHERE d.org_id = $1 AND d.token_id = $2 AND d.ended_at IS NULL AND d.expires_at > $3::timestamptz
 `
 
 type GetLiveDelegationParams struct {
@@ -502,8 +532,8 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 }
 
 const holdLiveDelegation = `-- name: HoldLiveDelegation :one
-SELECT id, maker_id, is_everything, areas, secrets, allow_mcp, allow_irreversible, networks, created_at, expires_at FROM kernel.delegations
-WHERE org_id = $1 AND token_id = $2 AND ended_at IS NULL AND expires_at > $3::timestamptz FOR SHARE
+SELECT d.id, d.maker_id, d.is_everything, d.areas, d.secrets, d.allow_mcp, d.allow_irreversible, d.networks, d.created_at, d.expires_at FROM kernel.delegations d
+WHERE d.org_id = $1 AND d.token_id = $2 AND d.ended_at IS NULL AND d.expires_at > $3::timestamptz FOR SHARE
 `
 
 type HoldLiveDelegationParams struct {
@@ -816,20 +846,22 @@ func (q *Queries) ListBranchServiceAccounts(ctx context.Context, arg ListBranchS
 }
 
 const listDelegations = `-- name: ListDelegations :many
-SELECT d.id, d.token_id, d.is_everything, d.allow_irreversible, d.areas, d.secrets, d.allow_mcp, d.networks, d.created_at, d.expires_at, d.ended_at,
+SELECT d.id, d.maker_id, d.token_id, d.is_everything, d.allow_irreversible, d.areas, d.secrets, d.allow_mcp, d.networks, d.created_at, d.expires_at, d.ended_at,
        (SELECT count(*) FROM kernel.delegation_uses u WHERE u.org_id = d.org_id AND u.delegation_id = d.id)::int8 AS uses
-FROM kernel.delegations d WHERE d.org_id = $1 AND d.maker_id = $2 AND d.id > $3 ORDER BY d.id LIMIT $4
+FROM kernel.delegations d WHERE d.org_id = $1 AND ($2::uuid IS NULL OR d.maker_id = $2::uuid)
+  AND d.id > $3 ORDER BY d.id LIMIT $4
 `
 
 type ListDelegationsParams struct {
 	OrgID    uuid.UUID
-	MakerID  uuid.UUID
+	MakerID  *uuid.UUID
 	After    uuid.UUID
 	RowLimit int32
 }
 
 type ListDelegationsRow struct {
 	ID                uuid.UUID
+	MakerID           uuid.UUID
 	TokenID           uuid.UUID
 	IsEverything      bool
 	AllowIrreversible bool
@@ -843,7 +875,8 @@ type ListDelegationsRow struct {
 	Uses              int64
 }
 
-// The delegations a member made, newest ids last, after an id: at most row_limit, each with how often it was used.
+// The delegations a member made (every member's when none is named), newest ids last, after an id: at most row_limit, each with how
+// often it was used.
 func (q *Queries) ListDelegations(ctx context.Context, arg ListDelegationsParams) ([]ListDelegationsRow, error) {
 	rows, err := q.db.Query(ctx, listDelegations,
 		arg.OrgID,
@@ -860,6 +893,7 @@ func (q *Queries) ListDelegations(ctx context.Context, arg ListDelegationsParams
 		var i ListDelegationsRow
 		if err := rows.Scan(
 			&i.ID,
+			&i.MakerID,
 			&i.TokenID,
 			&i.IsEverything,
 			&i.AllowIrreversible,

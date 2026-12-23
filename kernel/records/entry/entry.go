@@ -103,15 +103,16 @@ type Actor struct {
 	Via string
 	// TokenRef says which credential was used (its id, never its value).
 	TokenRef uuid.UUID
-	// Delegated says the token holds a delegation that covers what is being done. It is not recorded with the actor: each use of a
-	// delegation has a record of its own.
-	Delegated bool
+	// Delegation is the delegation the act was made by, when it was; OnBehalfOf is then the member who made the delegation.
+	Delegation uuid.UUID
 }
 
 // DrivenByAgent says whether an agent does what the actor is recorded for: the actor is one, or came in through the tools endpoint, which
 // is an agent's whoever holds the credential, or decides under a person's delegation. What a person may do because of who they are (a decision, a bypass of a rule) is not an
 // agent's to do for them.
-func (a Actor) DrivenByAgent() bool { return a.Kind == ActorAgent || a.Via == ViaMCP || a.Delegated }
+func (a Actor) DrivenByAgent() bool {
+	return a.Kind == ActorAgent || a.Via == ViaMCP || a.Delegation != uuid.Nil
+}
 
 // InPerson says whether a person who is signed in does it: not a token of theirs, which may be in anybody's or anything's hands, and not an
 // agent that acts for them.

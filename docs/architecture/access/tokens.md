@@ -114,13 +114,19 @@ A token is never shown again: a list holds its id, name, role, state (live, expi
 
 A member can let **one** API token, their own or a service account's when they manage service accounts, make decisions in their name. The member does it with a passkey of the last five minutes; no token can make, widen or renew one. `launchway delegate` prints an address whose page says what would be allowed and asks for the passkey.
 
-A delegation names what it covers (the areas secrets or Stations, or everything a delegation can cover), optionally the secrets by store and key, the networks the token may be used from (or the word anywhere), whether it also covers what cannot be undone (off unless said) and when it ends (30 days, 90 at most). It does not raise the token's role: what it lends is what its maker may do at the moment of each use. A named secret list holds every decision about a secret to those names; without one, the first grant of a repository or a pipeline is not made by a delegation. A token cannot decide through the tools endpoint.
+A delegation names what it covers (the areas secrets or Stations, or everything a delegation can cover), the networks the token may be used from (or the word anywhere), whether it also covers what cannot be undone (off unless said) and when it ends (30 days, 90 at most). It does not raise the token's role: what it lends is what its maker may do at the moment of each use. A delegation that covers secrets (the secrets area, or everything) names each secret by store and key, and a decision it makes about a grant, a pipeline's credential or a new vault entry names no other. A token cannot decide through the tools endpoint. Removing a Station, revoking a server and retiring a device's profile, version or assignment count as what cannot be undone.
+
+A join code issued by a delegation lets one Station join, lives at most an hour, and is voided when the delegation ends.
+
+Signing out does not end a delegation. It ends at its time, when it is ended, when another is made for the same token, and when its maker is removed, is recovered (in every Organization the person belongs to) or is given a lesser role; a role given back brings none of them back. An Owner sees and ends every member's delegations.
 
 Every decision and every destructive operation says in the contract whether a delegation may stand in (`x-launchway-delegation: {area: ...}`) or why a person is needed (`{person: ...}`), and a test fails a new one that says neither. A caller that decides by a delegation counts as driven by an agent, never as a person in person.
 
-The one check is `kernel/access/delegation.go`. It is asked at the door, where the answer is only a perhaps, and again in the transaction of the change, which reads and holds the delegation, the token and the maker's membership. Each use is a row written with the decision, and the maker's list counts them. The maker ends one delegation or all of them at once; a token of theirs may do that too, since it only takes power away.
+The one check is `kernel/access/delegation.go`. It is asked at the door, where the answer is only a perhaps, and again in the transaction of the change, which reads and holds the delegation, the token and the maker's membership. Each use is a row written with the decision, and the list counts them. The maker ends one delegation or all of their own at once; a token may do that too, since it only takes power away.
 
-Not yet built: a daily limit and alerts, the tools endpoint, ending what a delegated decision made (a join code lives its own short life) when the delegation ends, and delegation by an operator.
+The ledger names both: every entry of an act made by a delegation carries the delegation (`delegation_ref`) and the member who made it (`on_behalf_ref`), beside the token. The entry that records a delegation says its areas, secrets, networks or anywhere, and whether it covers what cannot be undone.
+
+Not yet built: a daily limit and alerts, the tools endpoint, ending what else a delegated decision made (a grant stays) when the delegation ends, and delegation by an operator.
 
 ## Limits
 

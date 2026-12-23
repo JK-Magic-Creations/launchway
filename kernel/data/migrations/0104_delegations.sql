@@ -19,6 +19,7 @@ CREATE TABLE kernel.delegations (
     CONSTRAINT delegations_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT delegations_scope_check CHECK (is_everything = (areas = '{}')),
     CONSTRAINT delegations_areas_check CHECK (areas <@ ARRAY['secrets', 'stations']::text[]),
+    CONSTRAINT delegations_secrets_named_check CHECK (NOT (is_everything OR 'secrets' = ANY (areas)) OR secrets <> '[]'),
     CONSTRAINT delegations_secrets_check CHECK (jsonb_typeof(secrets) = 'array' AND jsonb_array_length(secrets) <= 100),
     CONSTRAINT delegations_networks_check CHECK (jsonb_typeof(networks) = 'array' AND jsonb_array_length(networks) <= 32),
     CONSTRAINT delegations_expires_at_check CHECK (expires_at > created_at AND expires_at <= created_at + interval '90 days'),
@@ -38,7 +39,7 @@ COMMENT ON COLUMN kernel.delegations.token_id IS 'class=operational; note=the on
 COMMENT ON COLUMN kernel.delegations.maker_id IS 'class=operational; note=the member who made it, a random id, whose present rights it lends';
 COMMENT ON COLUMN kernel.delegations.is_everything IS 'class=operational; note=whether it covers every operation a delegation may stand in for, or only its areas';
 COMMENT ON COLUMN kernel.delegations.areas IS 'class=operational';
-COMMENT ON COLUMN kernel.delegations.secrets IS 'class=operational; note=the stores and keys, by name, for which a first grant may be made: names, never a value';
+COMMENT ON COLUMN kernel.delegations.secrets IS 'class=operational; note=the only stores and keys a decision made by it may name: names, never a value';
 COMMENT ON COLUMN kernel.delegations.allow_irreversible IS 'class=operational; note=whether it may be used for what cannot be undone';
 COMMENT ON COLUMN kernel.delegations.allow_mcp IS 'class=operational; note=whether it may be used through the tools endpoint';
 COMMENT ON COLUMN kernel.delegations.networks IS 'class=operational; note=the address ranges it may be used from, none for anywhere';
@@ -70,3 +71,11 @@ COMMENT ON COLUMN kernel.delegation_uses.delegation_id IS 'class=operational';
 COMMENT ON COLUMN kernel.delegation_uses.operation IS 'class=operational; note=the operation of the contract';
 COMMENT ON COLUMN kernel.delegation_uses.request_ref IS 'class=operational; note=the request, which the ledger entries of what was done also carry';
 COMMENT ON COLUMN kernel.delegation_uses.used_at IS 'class=operational';
+
+-- A join code made by a delegation says so, and ends with it.
+ALTER TABLE kernel.station_join_codes ADD COLUMN delegation_id uuid;
+COMMENT ON COLUMN kernel.station_join_codes.delegation_id IS 'class=operational; note=the delegation the code was made by, when it was';
+
+-- An entry of an act made by a delegation names it, beside the member it was made for (on_behalf_ref).
+ALTER TABLE kernel.record_entries ADD COLUMN delegation_ref uuid;
+COMMENT ON COLUMN kernel.record_entries.delegation_ref IS 'class=operational; note=the delegation the act was made by, when it was';

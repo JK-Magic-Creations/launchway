@@ -55,6 +55,11 @@ DELETE FROM kernel.person_passkeys WHERE person_id = @person_id RETURNING id;
 -- The person is the member of the Organization.
 INSERT INTO kernel.memberships (person_id, organization_id, member_id) VALUES (@person_id, @organization_id, @member_id);
 
+-- name: MemberRecoveredAt :one
+-- When the person a member of an Organization is was last recovered, if ever.
+SELECT p.recovered_at FROM kernel.memberships m JOIN kernel.people p ON p.id = m.person_id
+WHERE m.organization_id = @organization_id AND m.member_id = @member_id;
+
 -- name: ListPersonMemberships :many
 -- The Organizations a person is a member of, and the member they are in each.
 SELECT organization_id, member_id FROM kernel.memberships WHERE person_id = @person_id ORDER BY organization_id LIMIT 1000;

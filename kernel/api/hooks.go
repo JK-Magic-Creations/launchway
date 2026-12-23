@@ -165,6 +165,8 @@ type AuthzRequest struct {
 	Area, Address string
 	// Delegation is set to ask what the request's delegation allows, rather than what the caller's own token does.
 	Delegation *Delegation
+	// Irreversible says that what the operation does cannot be undone: a delegation covers it only with that word.
+	Irreversible bool
 	// Request is the id of the request, which what a delegation was used for is recorded with.
 	Request string
 }
@@ -412,6 +414,20 @@ func (a agentRule) Delegation(ctx context.Context, req AuthzRequest) (*Delegatio
 	}
 	return nil, nil
 }
+
+// HoldsDelegation is the next Authorizer's, when it knows delegations.
+func (a agentRule) HoldsDelegation(ctx context.Context, caller Principal) (bool, error) {
+	if d, ok := a.next.(Delegator); ok {
+		return d.HoldsDelegation(ctx, caller)
+	}
+	return false, nil
+}
+
+// The wrapper is what the server is made with: what it does not pass on, the product does not have.
+var (
+	_ Delegator    = agentRule{}
+	_ CallerHolder = agentRule{}
+)
 
 // HoldCaller is the next Authorizer's, when it holds callers.
 func (a agentRule) HoldCaller(ctx context.Context, tx tenancy.Tx, req AuthzRequest) error {

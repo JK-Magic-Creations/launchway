@@ -3953,8 +3953,8 @@ paths:
       tags:
         - access
       operationId: listDelegations
-      summary: List the delegations you made
-      description: A page of the delegations the caller made in this Organization, live or ended, each with how often it was used.
+      summary: List delegations
+      description: A page of the delegations the caller made in this Organization, live or ended, each with how often it was used. An Owner is given every member's.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Cursor'
@@ -4011,7 +4011,7 @@ paths:
         - access
       operationId: createDelegation
       summary: Let an API token decide in your name
-      description: 'Lets ONE live API token (your own, or of a service account when you manage them) make the decisions a delegation may stand in for, within your own rights as they are at each use, until it ends (30 days unless said, 90 at most). It needs a passkey of the last five minutes and a session: no token makes one. Making one for a token ends the one before. With areas it covers only those; with secrets, a decision about a secret may name only those, for every pipeline of the Organization.'
+      description: 'Lets ONE live API token (your own, or of a service account when you manage them) make the decisions a delegation may stand in for, within your own rights as they are at each use, until it ends (30 days unless said, 90 at most). It needs a passkey of the last five minutes and a session: no token makes one. Making one for a token ends the one before. With areas it covers only those. A delegation that covers secrets (everything, or the secrets area) names each one by store and key, and a decision made by it names no other, for every pipeline of the Organization. Signing out does not end it. It ends when its time is up, when it is ended, when another is made for the token, and when the member who made it is removed, recovered or given a lesser role.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4046,6 +4046,7 @@ paths:
                 expires_at: "2026-02-01T03:04:05Z"
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
                 irreversible: false
+                maker_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a82
                 networks:
                   - 203.0.113.0/24
                 secrets:
@@ -4077,6 +4078,10 @@ paths:
       x-launchway-permission: tokens.manage
       x-launchway-records:
         - access.delegation.made
+        - access.delegation.secret.named
+        - access.delegation.network.named
+        - access.delegation.ended
+        - access.station_code.voided
       x-launchway-safety: decision
       x-launchway-scope: organization
       x-launchway-step-up: 300
@@ -4126,6 +4131,7 @@ paths:
       x-launchway-permission: tokens.manage
       x-launchway-records:
         - access.delegation.ended
+        - access.station_code.voided
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/delegations/{delegation}/end:
@@ -4133,8 +4139,8 @@ paths:
       tags:
         - access
       operationId: endDelegation
-      summary: End one of your delegations
-      description: 'Ends a delegation the caller made: the next request it would have allowed is refused. A token of yours may do it, since it only takes power away.'
+      summary: End a delegation
+      description: 'Ends a delegation the caller made, or for an Owner any member''s: the next request it would have allowed is refused, and the join codes it made are voided. A token may do it, since it only takes power away.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4181,6 +4187,7 @@ paths:
       x-launchway-permission: tokens.manage
       x-launchway-records:
         - access.delegation.ended
+        - access.station_code.voided
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/delivery/defaults:
@@ -6053,6 +6060,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-delegation:
         area: general
+        irreversible: true
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -6343,6 +6351,7 @@ paths:
       x-launchway-concurrency: etag
       x-launchway-delegation:
         area: general
+        irreversible: true
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -6631,6 +6640,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-delegation:
         area: general
+        irreversible: true
       x-launchway-error-codes:
         - conflict
         - organization_suspended
@@ -18401,6 +18411,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-delegation:
         area: general
+        irreversible: true
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -20567,6 +20578,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-delegation:
         area: stations
+        irreversible: true
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -23180,6 +23192,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        delegation:
+          description: The delegation the act was made by, when it was; on_behalf_of is then the member who made the delegation.
+          type: string
+          format: uuid
         kind:
           description: What kind of party acted.
           type: string
@@ -23735,6 +23751,7 @@ components:
       description: A delegation a member made.
       required:
         - id
+        - maker_id
         - token_id
         - everything
         - irreversible
@@ -23776,6 +23793,10 @@ components:
         irreversible:
           description: Whether it also covers what cannot be undone.
           type: boolean
+        maker_id:
+          description: The member who made it, whose rights it lends.
+          type: string
+          format: uuid
         networks:
           description: The networks the token may be used from; empty for any.
           type: array
@@ -23784,7 +23805,7 @@ components:
             maxLength: 50
           maxItems: 32
         secrets:
-          description: The secrets it is limited to; empty for no limit but that a first grant needs one.
+          description: The only secrets it may decide about; empty when it covers none.
           type: array
           items:
             $ref: '#/components/schemas/DelegatedSecret'
@@ -30275,7 +30296,7 @@ components:
             maxLength: 50
           maxItems: 32
         secrets:
-          description: The secrets a decision about a secret may name, when the delegation is to be limited to them.
+          description: The secrets a decision about a secret may name. Needed when it covers secrets (everything, or the secrets area).
           type: array
           items:
             $ref: '#/components/schemas/DelegatedSecret'

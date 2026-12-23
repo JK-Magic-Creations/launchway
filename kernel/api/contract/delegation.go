@@ -15,6 +15,9 @@ const (
 type DelegationMark struct {
 	Area   string
 	Person string
+	// Irreversible says that what the operation does cannot be undone, although its safety does not say destructive: a delegation
+	// covers it only when its maker said the word.
+	Irreversible bool
 }
 
 // Delegable says whether a delegation may stand in for the person this operation asks for.

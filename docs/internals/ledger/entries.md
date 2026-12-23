@@ -31,7 +31,7 @@ question: "How is an entry built, summed, stored and held insert only?"
 
 ### The sum
 
-`ComputeSum` is the SHA-256 of `canon.Frame("LWR1", fields...)`, where each field is a four-byte big-endian length and the bytes. The fields, in order, are: `org_id`, `id`, `at` (the microseconds since the epoch as eight bytes), `kind`, `outcome`, `actor_kind`, `actor_ref`, `on_behalf_ref`, `via`, `token_ref`, `operation`, `request`, `target_kind`, `target_id`, then three empty fields reserved for the item, the change and the decision, then the facts in canonical JSON, then an empty field reserved for the private commitment. An absent id or text is an empty field. `txn_at` is not covered, because the database sets it after the sum exists.
+`ComputeSum` is the SHA-256 of `canon.Frame("LWR1", fields...)`, where each field is a four-byte big-endian length and the bytes. The fields, in order, are: `org_id`, `id`, `at` (the microseconds since the epoch as eight bytes), `kind`, `outcome`, `actor_kind`, `actor_ref`, `on_behalf_ref`, `via`, `token_ref`, `operation`, `request`, `target_kind`, `target_id`, then three empty fields reserved for the item, the change and the decision, then the facts in canonical JSON, then an empty field reserved for the private commitment. An absent id or text is an empty field. `txn_at` is not covered, because the database sets it after the sum exists. An entry of an act made by a delegation has one field more, at the end: `delegation_ref`. No other entry's form has it, so no sum written before it existed changes.
 
 ### Canonical JSON
 

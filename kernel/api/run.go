@@ -549,7 +549,8 @@ func (p *pipe) question(org tenancy.Organization) AuthzRequest {
 		area = op.Delegation.Area
 	}
 	return AuthzRequest{Principal: p.principal, OperationID: op.ID, Method: op.Method, Permission: op.Permission, Safety: op.Safety, Organization: org, MCP: p.mcp,
-		Area: area, Address: p.rq.addr, Request: p.rq.id}
+		Area: area, Address: p.rq.addr, Request: p.rq.id,
+		Irreversible: op.Safety == contract.SafetyDestructive || (op.Delegation != nil && op.Delegation.Irreversible)}
 }
 
 // deniedIn is the answer to a caller denied in an Organization. The denial in one that exists, of a caller the ledger can name, is

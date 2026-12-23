@@ -1216,6 +1216,24 @@ func (q *Queries) MarkUnattached(ctx context.Context, arg MarkUnattachedParams) 
 	return result.RowsAffected(), nil
 }
 
+const memberRecoveredAt = `-- name: MemberRecoveredAt :one
+SELECT p.recovered_at FROM kernel.memberships m JOIN kernel.people p ON p.id = m.person_id
+WHERE m.organization_id = $1 AND m.member_id = $2
+`
+
+type MemberRecoveredAtParams struct {
+	OrganizationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// When the person a member of an Organization is was last recovered, if ever.
+func (q *Queries) MemberRecoveredAt(ctx context.Context, arg MemberRecoveredAtParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, memberRecoveredAt, arg.OrganizationID, arg.MemberID)
+	var recovered_at *time.Time
+	err := row.Scan(&recovered_at)
+	return recovered_at, err
+}
+
 const readPersonFeed = `-- name: ReadPersonFeed :many
 SELECT id, txid, kind, session_id, person_id, organization_id, member_id
 FROM kernel.person_feed

@@ -206,6 +206,15 @@ export const briefs: Readonly<Record<string, Brief>> = {
       ["removing a key"],
     ),
   ),
+  "/delegate": longer(
+    brief(
+      "A member who was sent here by the delegate command, to let a token decide for them.",
+      ["Whose token is it?", "What may it decide, from where and for how long?", "What happens if it is tricked?"],
+      leading,
+      null,
+      ["letting a token decide"],
+    ),
+  ),
   "/identity-providers": longer(
     brief(
       "An Owner who lets members sign in with their company account.",

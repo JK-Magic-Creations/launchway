@@ -40,6 +40,9 @@ func (w *delegationWorld) join(token string) int {
 
 func (w *delegationWorld) delegate(t *testing.T, body map[string]any) reply {
 	t.Helper()
+	if _, named := body["secrets"]; !named {
+		body["secrets"] = []map[string]any{{"store": "local", "key": "app/deploy"}}
+	}
 	return w.s.do(w.owner, "POST", orgPath+"/delegations", body)
 }
 

@@ -1019,7 +1019,7 @@ type KernelDelegation struct {
 	IsEverything bool
 	// class=operational
 	Areas []string
-	// class=operational; note=the stores and keys, by name, for which a first grant may be made: names, never a value
+	// class=operational; note=the only stores and keys a decision made by it may name: names, never a value
 	Secrets []byte
 	// class=operational; note=whether it may be used for what cannot be undone
 	AllowIrreversible bool
@@ -3233,6 +3233,8 @@ type KernelRecordEntry struct {
 	PrivateCommit []byte
 	// class=operational
 	EntrySum []byte
+	// class=operational; note=the delegation the act was made by, when it was
+	DelegationRef pgtype.UUID
 }
 
 // class=personal; about=the private fields of an entry, sealed, in a row that can be erased without the entry
@@ -3877,6 +3879,8 @@ type KernelStationJoinCode struct {
 	CreatedAt time.Time
 	// class=operational; note=the member who issued the code, a random id, unset when that was not recorded
 	CreatedBy pgtype.UUID
+	// class=operational; note=the delegation the code was made by, when it was
+	DelegationID pgtype.UUID
 }
 
 // class=operational; about=the stored objects a Station wrote for an item it held, by the item, the name the module declared and the fence

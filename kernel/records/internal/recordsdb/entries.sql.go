@@ -15,7 +15,7 @@ import (
 )
 
 const getEntry = `-- name: GetEntry :one
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, delegation_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND id = ANY (ARRAY[$2::uuid]) AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
 ORDER BY id
@@ -41,6 +41,7 @@ type GetEntryRow struct {
 	OnBehalfRef   *uuid.UUID
 	Via           string
 	TokenRef      *uuid.UUID
+	DelegationRef *uuid.UUID
 	Operation     *string
 	Request       *string
 	TargetTopic   string
@@ -74,6 +75,7 @@ func (q *Queries) GetEntry(ctx context.Context, arg GetEntryParams) (GetEntryRow
 		&i.OnBehalfRef,
 		&i.Via,
 		&i.TokenRef,
+		&i.DelegationRef,
 		&i.Operation,
 		&i.Request,
 		&i.TargetTopic,
@@ -111,27 +113,28 @@ func (q *Queries) GetPrivate(ctx context.Context, arg GetPrivateParams) (GetPriv
 }
 
 const insertEntry = `-- name: InsertEntry :exec
-INSERT INTO kernel.record_entries (org_id, id, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts, entry_sum)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::jsonb, $16)
+INSERT INTO kernel.record_entries (org_id, id, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, delegation_ref, operation, request, target_topic, target_id, facts, entry_sum)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::jsonb, $17)
 `
 
 type InsertEntryParams struct {
-	OrgID       uuid.UUID
-	ID          uuid.UUID
-	HappenedAt  time.Time
-	Topic       string
-	Outcome     string
-	ActorKind   string
-	ActorRef    *uuid.UUID
-	OnBehalfRef *uuid.UUID
-	Via         string
-	TokenRef    *uuid.UUID
-	Operation   *string
-	Request     *string
-	TargetTopic string
-	TargetID    uuid.UUID
-	Facts       []byte
-	EntrySum    []byte
+	OrgID         uuid.UUID
+	ID            uuid.UUID
+	HappenedAt    time.Time
+	Topic         string
+	Outcome       string
+	ActorKind     string
+	ActorRef      *uuid.UUID
+	OnBehalfRef   *uuid.UUID
+	Via           string
+	TokenRef      *uuid.UUID
+	DelegationRef *uuid.UUID
+	Operation     *string
+	Request       *string
+	TargetTopic   string
+	TargetID      uuid.UUID
+	Facts         []byte
+	EntrySum      []byte
 }
 
 // One fact of one Organization, written by the transaction of the change it records. The sum is the one the writer computed over
@@ -148,6 +151,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error 
 		arg.OnBehalfRef,
 		arg.Via,
 		arg.TokenRef,
+		arg.DelegationRef,
 		arg.Operation,
 		arg.Request,
 		arg.TargetTopic,
@@ -159,7 +163,7 @@ func (q *Queries) InsertEntry(ctx context.Context, arg InsertEntryParams) error 
 }
 
 const listEntries = `-- name: ListEntries :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, delegation_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1 AND txn_at >= $2::timestamptz AND txn_at < $3::timestamptz
   AND (txn_at, id) < ($4::timestamptz, $5::uuid)
@@ -188,6 +192,7 @@ type ListEntriesRow struct {
 	OnBehalfRef   *uuid.UUID
 	Via           string
 	TokenRef      *uuid.UUID
+	DelegationRef *uuid.UUID
 	Operation     *string
 	Request       *string
 	TargetTopic   string
@@ -228,6 +233,7 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 			&i.OnBehalfRef,
 			&i.Via,
 			&i.TokenRef,
+			&i.DelegationRef,
 			&i.Operation,
 			&i.Request,
 			&i.TargetTopic,
@@ -247,7 +253,7 @@ func (q *Queries) ListEntries(ctx context.Context, arg ListEntriesParams) ([]Lis
 }
 
 const listEntriesOfActor = `-- name: ListEntriesOfActor :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, delegation_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1
   AND actor_ref = ANY (ARRAY[$2::uuid]) AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
@@ -278,6 +284,7 @@ type ListEntriesOfActorRow struct {
 	OnBehalfRef   *uuid.UUID
 	Via           string
 	TokenRef      *uuid.UUID
+	DelegationRef *uuid.UUID
 	Operation     *string
 	Request       *string
 	TargetTopic   string
@@ -319,6 +326,7 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 			&i.OnBehalfRef,
 			&i.Via,
 			&i.TokenRef,
+			&i.DelegationRef,
 			&i.Operation,
 			&i.Request,
 			&i.TargetTopic,
@@ -338,7 +346,7 @@ func (q *Queries) ListEntriesOfActor(ctx context.Context, arg ListEntriesOfActor
 }
 
 const listEntriesOfKind = `-- name: ListEntriesOfKind :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, delegation_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1
   AND topic = ANY (ARRAY[$2::text]) AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
@@ -369,6 +377,7 @@ type ListEntriesOfKindRow struct {
 	OnBehalfRef   *uuid.UUID
 	Via           string
 	TokenRef      *uuid.UUID
+	DelegationRef *uuid.UUID
 	Operation     *string
 	Request       *string
 	TargetTopic   string
@@ -414,6 +423,7 @@ func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindPa
 			&i.OnBehalfRef,
 			&i.Via,
 			&i.TokenRef,
+			&i.DelegationRef,
 			&i.Operation,
 			&i.Request,
 			&i.TargetTopic,
@@ -433,7 +443,7 @@ func (q *Queries) ListEntriesOfKind(ctx context.Context, arg ListEntriesOfKindPa
 }
 
 const listEntriesOfRequest = `-- name: ListEntriesOfRequest :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, delegation_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1
   AND request = ANY (ARRAY[$2::text]) AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
@@ -464,6 +474,7 @@ type ListEntriesOfRequestRow struct {
 	OnBehalfRef   *uuid.UUID
 	Via           string
 	TokenRef      *uuid.UUID
+	DelegationRef *uuid.UUID
 	Operation     *string
 	Request       *string
 	TargetTopic   string
@@ -505,6 +516,7 @@ func (q *Queries) ListEntriesOfRequest(ctx context.Context, arg ListEntriesOfReq
 			&i.OnBehalfRef,
 			&i.Via,
 			&i.TokenRef,
+			&i.DelegationRef,
 			&i.Operation,
 			&i.Request,
 			&i.TargetTopic,
@@ -524,7 +536,7 @@ func (q *Queries) ListEntriesOfRequest(ctx context.Context, arg ListEntriesOfReq
 }
 
 const listEntriesOfTarget = `-- name: ListEntriesOfTarget :many
-SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
+SELECT org_id, id, txn_at, happened_at, topic, outcome, actor_kind, actor_ref, on_behalf_ref, via, token_ref, delegation_ref, operation, request, target_topic, target_id, facts::text AS facts, private_commit, entry_sum
 FROM kernel.record_entries
 WHERE org_id = $1
   AND target_id = ANY (ARRAY[$2::uuid]) AND txn_at >= $3::timestamptz AND txn_at < $4::timestamptz
@@ -555,6 +567,7 @@ type ListEntriesOfTargetRow struct {
 	OnBehalfRef   *uuid.UUID
 	Via           string
 	TokenRef      *uuid.UUID
+	DelegationRef *uuid.UUID
 	Operation     *string
 	Request       *string
 	TargetTopic   string
@@ -596,6 +609,7 @@ func (q *Queries) ListEntriesOfTarget(ctx context.Context, arg ListEntriesOfTarg
 			&i.OnBehalfRef,
 			&i.Via,
 			&i.TokenRef,
+			&i.DelegationRef,
 			&i.Operation,
 			&i.Request,
 			&i.TargetTopic,
