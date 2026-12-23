@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-150 tables and 1562 columns.
+150 tables and 1564 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1506 |
+| operational | 1508 |
 | public | 6 |
 
 ## Tables
@@ -1521,7 +1521,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flight_counters` | `pipeline_id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `next_number` | operational | clear | - | - | the number of the next Flight, one more than the last one taken |
 | `pipelines.flight_pulls` | `org_id` | operational | clear | - | - | - |
+| `pipelines.flight_pulls` | `id` | operational | clear | - | - | - |
 | `pipelines.flight_pulls` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.flight_pulls` | `repository_id` | operational | clear | - | - | the hosted repository of the pull request, which stays when the pipeline is linked to another |
 | `pipelines.flight_pulls` | `number` | operational | clear | - | - | the number of the pull request in its repository |
 | `pipelines.flight_pulls` | `head` | operational | clear | - | - | the commit of the pull request that was merged with its target to be tested |
 | `pipelines.flight_pulls` | `base` | operational | clear | - | - | the commit of the target branch it was merged with |

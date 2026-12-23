@@ -271,3 +271,23 @@ func TestTheEndOfAFlightForAPullRequestIsTold(t *testing.T) {
 	w.pushRunning(t, repo, "refs/heads/main", source, 9)
 	w.wasTold(t, "a push", "")
 }
+
+// A pipeline that is linked to another repository while it runs for a pull request passes nothing: not on the pull request it ran for, whose
+// check ends canceled, and not on the one with the same number in the other repository. A repeat after that is told to nobody.
+func TestAPipelineLinkedElsewhereMeanwhileVouchesForNoPullRequest(t *testing.T) {
+	w := newFlightWorld(t)
+	repo, other := w.repository("repo"), w.repository("other")
+	p := w.linked(t, "p", repo)
+	f := w.pullPlanned(t, pullOf(t, repo, 1, nil), "on: {pull_request: {}}\n"+pullSteps)
+	h := w.take(t)
+	w.told.all = nil
+	w.change(t, p, pipelines.Change{RepositoryID: &other, RepositoryURL: ptr("https://git.example.com/flights-a/other.git")})
+	w.mustEnd(t, h, okResult(h))
+	if len(w.told.all) != 1 || w.told.all[0].Repository != repo || w.flightOf(t, f.ID).Status != flight.Succeeded {
+		t.Errorf("told %+v, want one check of the repository it ran for", w.told.all)
+	}
+	w.wasTold(t, "the end", "p canceled")
+	if _, err := w.rerun(t, f.ID, pipelines.RerunSelection{}); err == nil {
+		w.wasTold(t, "a repeat", "")
+	}
+}

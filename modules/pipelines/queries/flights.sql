@@ -139,16 +139,12 @@ WHERE org_id = @org_id AND id = @id
 UPDATE pipelines.flights SET event = @event::text, secrets_withheld = @secrets_withheld::text WHERE org_id = @org_id AND id = @id
 RETURNING *;
 
--- name: InsertFlightPull :exec
--- The pull request of a Flight.
-INSERT INTO pipelines.flight_pulls (org_id, flight_id, number, head, base, target, test_order, is_proposed)
-VALUES (@org_id, @flight_id, @number, @head, @base, @target, @test_order, @is_proposed);
-
--- name: CopyFlightPull :exec
--- The pull request of a Flight that repeats another: that of the first, if it has one.
-INSERT INTO pipelines.flight_pulls (org_id, flight_id, number, head, base, target, test_order, is_proposed)
-SELECT p.org_id, @flight_id, p.number, p.head, p.base, p.target, p.test_order, p.is_proposed
-FROM pipelines.flight_pulls p WHERE p.org_id = @org_id AND p.flight_id = @first_id;
+-- name: InsertFlightPull :execrows
+-- The pull request of a Flight: nothing when there is no such Flight, or it has one.
+INSERT INTO pipelines.flight_pulls (org_id, id, flight_id, repository_id, number, head, base, target, test_order, is_proposed)
+SELECT f.org_id, @id, f.id, @repository_id::uuid, @number::bigint, @head::text, @base::text, @target::text, @test_order::bigint, @is_proposed::boolean
+FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @flight_id
+ON CONFLICT (org_id, flight_id) DO NOTHING;
 
 -- name: PullsOfFlights :many
 -- The pull requests of Flights, for those that have one.
@@ -157,8 +153,8 @@ SELECT * FROM pipelines.flight_pulls WHERE org_id = @org_id AND flight_id = ANY(
 -- name: EraseFlightPulls :execrows
 -- A batch of the pull requests of an Organization's Flights, for its deletion.
 DELETE FROM pipelines.flight_pulls
-WHERE pipelines.flight_pulls.org_id = @org_id::uuid AND pipelines.flight_pulls.flight_id IN (
-    SELECT p.flight_id FROM pipelines.flight_pulls p WHERE p.org_id = @org_id::uuid ORDER BY p.flight_id LIMIT @batch::int
+WHERE pipelines.flight_pulls.org_id = @org_id::uuid AND pipelines.flight_pulls.id IN (
+    SELECT p.id FROM pipelines.flight_pulls p WHERE p.org_id = @org_id::uuid ORDER BY p.id LIMIT @batch::int
 );
 
 -- name: InsertRerun :one

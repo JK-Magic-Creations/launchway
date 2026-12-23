@@ -73,23 +73,30 @@ func (f *Flights) reportPull(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 	if f.reports == nil {
 		return ErrNoReports
 	}
-	db := pipelinesdb.New(u.Tx())
-	pr, err := db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
+	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
 		return notFound(err)
 	}
-	if pr.RepositoryID == nil {
-		return nil // it was unlinked meanwhile: its checks are of no repository
+	if deref2(pr.RepositoryID) != p.Repository {
+		if state == checkPending {
+			return nil // a repeat, by a pipeline that is linked to another repository now, or to none: it says nothing of this one
+		}
+		state = checkCanceled // what it ran is not vouched for any more, and nobody waits for it
 	}
-	c := pullCheck{Repository: *pr.RepositoryID, Pull: p.Number, Head: p.Head, Base: p.Base, Test: p.Order, Source: pr.ID, Name: pr.Name, Proposed: p.Proposed, Flight: fl.ID, Run: fl.Number,
+	c := pullCheck{Repository: p.Repository, Pull: p.Number, Head: p.Head, Base: p.Base, Test: p.Order, Source: pr.ID, Name: pr.Name, Proposed: p.Proposed, Flight: fl.ID, Run: fl.Number,
 		State: state, StartedAt: fl.CreatedAt, EndedAt: fl.FinishedAt}
 	if p.Proposed {
 		c.Reason = proposedReason
 	}
-	if err = f.reports.Send(ctx, u, ReportPullCheck, c); err != nil || state == checkPending || state == checkWithdrawn || state == checkNotApplicable {
+	if err = f.reports.Send(ctx, u, ReportPullCheck, c); err != nil || state != checkPassed && state != checkFailed && state != checkCanceled || deref2(pr.RepositoryID) != p.Repository {
 		return err
 	}
-	rows, err := db.LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	return f.reportSteps(ctx, u, fl, c)
+}
+
+// reportSteps tells the Git module what each step of a Flight that ended came to, as the check of the Flight says it but for the step.
+func (f *Flights) reportSteps(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, c pullCheck) error {
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
 	if err != nil {
 		return err
 	}

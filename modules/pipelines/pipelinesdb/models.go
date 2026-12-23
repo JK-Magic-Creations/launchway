@@ -188,7 +188,11 @@ type PipelinesFlightPull struct {
 	// class=operational
 	OrgID uuid.UUID
 	// class=operational
+	ID uuid.UUID
+	// class=operational
 	FlightID uuid.UUID
+	// class=operational; note=the hosted repository of the pull request, which stays when the pipeline is linked to another
+	RepositoryID uuid.UUID
 	// class=operational; note=the number of the pull request in its repository
 	Number int64
 	// class=operational; note=the commit of the pull request that was merged with its target to be tested

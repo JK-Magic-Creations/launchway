@@ -97,24 +97,6 @@ func (q *Queries) CancelStepAttempt(ctx context.Context, arg CancelStepAttemptPa
 	return result.RowsAffected(), nil
 }
 
-const copyFlightPull = `-- name: CopyFlightPull :exec
-INSERT INTO pipelines.flight_pulls (org_id, flight_id, number, head, base, target, test_order, is_proposed)
-SELECT p.org_id, $1, p.number, p.head, p.base, p.target, p.test_order, p.is_proposed
-FROM pipelines.flight_pulls p WHERE p.org_id = $2 AND p.flight_id = $3
-`
-
-type CopyFlightPullParams struct {
-	FlightID uuid.UUID
-	OrgID    uuid.UUID
-	FirstID  uuid.UUID
-}
-
-// The pull request of a Flight that repeats another: that of the first, if it has one.
-func (q *Queries) CopyFlightPull(ctx context.Context, arg CopyFlightPullParams) error {
-	_, err := q.db.Exec(ctx, copyFlightPull, arg.FlightID, arg.OrgID, arg.FirstID)
-	return err
-}
-
 const countFlightHoldings = `-- name: CountFlightHoldings :one
 SELECT
     (SELECT count(*) FROM pipelines.definitions d WHERE d.org_id = $1::uuid)::bigint AS definitions,
@@ -432,8 +414,8 @@ func (q *Queries) EraseFlightCounters(ctx context.Context, arg EraseFlightCounte
 
 const eraseFlightPulls = `-- name: EraseFlightPulls :execrows
 DELETE FROM pipelines.flight_pulls
-WHERE pipelines.flight_pulls.org_id = $1::uuid AND pipelines.flight_pulls.flight_id IN (
-    SELECT p.flight_id FROM pipelines.flight_pulls p WHERE p.org_id = $1::uuid ORDER BY p.flight_id LIMIT $2::int
+WHERE pipelines.flight_pulls.org_id = $1::uuid AND pipelines.flight_pulls.id IN (
+    SELECT p.id FROM pipelines.flight_pulls p WHERE p.org_id = $1::uuid ORDER BY p.id LIMIT $2::int
 )
 `
 
@@ -1061,35 +1043,44 @@ func (q *Queries) InsertFlight(ctx context.Context, arg InsertFlightParams) (Pip
 	return i, err
 }
 
-const insertFlightPull = `-- name: InsertFlightPull :exec
-INSERT INTO pipelines.flight_pulls (org_id, flight_id, number, head, base, target, test_order, is_proposed)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+const insertFlightPull = `-- name: InsertFlightPull :execrows
+INSERT INTO pipelines.flight_pulls (org_id, id, flight_id, repository_id, number, head, base, target, test_order, is_proposed)
+SELECT f.org_id, $1, f.id, $2::uuid, $3::bigint, $4::text, $5::text, $6::text, $7::bigint, $8::boolean
+FROM pipelines.flights f WHERE f.org_id = $9 AND f.id = $10
+ON CONFLICT (org_id, flight_id) DO NOTHING
 `
 
 type InsertFlightPullParams struct {
-	OrgID      uuid.UUID
-	FlightID   uuid.UUID
-	Number     int64
-	Head       string
-	Base       string
-	Target     string
-	TestOrder  int64
-	IsProposed bool
+	ID           uuid.UUID
+	RepositoryID uuid.UUID
+	Number       int64
+	Head         string
+	Base         string
+	Target       string
+	TestOrder    int64
+	IsProposed   bool
+	OrgID        uuid.UUID
+	FlightID     uuid.UUID
 }
 
-// The pull request of a Flight.
-func (q *Queries) InsertFlightPull(ctx context.Context, arg InsertFlightPullParams) error {
-	_, err := q.db.Exec(ctx, insertFlightPull,
-		arg.OrgID,
-		arg.FlightID,
+// The pull request of a Flight: nothing when there is no such Flight, or it has one.
+func (q *Queries) InsertFlightPull(ctx context.Context, arg InsertFlightPullParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertFlightPull,
+		arg.ID,
+		arg.RepositoryID,
 		arg.Number,
 		arg.Head,
 		arg.Base,
 		arg.Target,
 		arg.TestOrder,
 		arg.IsProposed,
+		arg.OrgID,
+		arg.FlightID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertNextAttempt = `-- name: InsertNextAttempt :one
@@ -2571,7 +2562,7 @@ func (q *Queries) PlanFlight(ctx context.Context, arg PlanFlightParams) (Pipelin
 }
 
 const pullsOfFlights = `-- name: PullsOfFlights :many
-SELECT org_id, flight_id, number, head, base, target, test_order, is_proposed FROM pipelines.flight_pulls WHERE org_id = $1 AND flight_id = ANY($2::uuid[])
+SELECT org_id, id, flight_id, repository_id, number, head, base, target, test_order, is_proposed FROM pipelines.flight_pulls WHERE org_id = $1 AND flight_id = ANY($2::uuid[])
 `
 
 type PullsOfFlightsParams struct {
@@ -2591,7 +2582,9 @@ func (q *Queries) PullsOfFlights(ctx context.Context, arg PullsOfFlightsParams) 
 		var i PipelinesFlightPull
 		if err := rows.Scan(
 			&i.OrgID,
+			&i.ID,
 			&i.FlightID,
+			&i.RepositoryID,
 			&i.Number,
 			&i.Head,
 			&i.Base,

@@ -492,10 +492,8 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err != nil {
 		return Flight{}, notFound(err)
 	}
-	if isForPull(fl) {
-		if err = pipelinesdb.New(u.Tx()).CopyFlightPull(ctx, pipelinesdb.CopyFlightPullParams{OrgID: u.Organization(), FlightID: fl.ID, FirstID: r.first.ID}); err != nil {
-			return Flight{}, err
-		}
+	if err = repeatsPull(ctx, u, fl.ID, r.first); err != nil {
+		return Flight{}, err
 	}
 	if err = f.watch(ctx, u, JobDeadline, fl.ID, fl.DeadlineAt); err != nil {
 		return Flight{}, err

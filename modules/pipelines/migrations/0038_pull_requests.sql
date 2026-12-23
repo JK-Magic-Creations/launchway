@@ -4,14 +4,17 @@
 -- sees a push to a branch of that name.
 CREATE TABLE pipelines.flight_pulls (
     org_id uuid NOT NULL,
+    id uuid NOT NULL,
     flight_id uuid NOT NULL,
+    repository_id uuid NOT NULL,
     number int8 NOT NULL,
     head text NOT NULL,
     base text NOT NULL,
     target text NOT NULL,
     test_order int8 NOT NULL,
     is_proposed boolean NOT NULL,
-    CONSTRAINT flight_pulls_pkey PRIMARY KEY (org_id, flight_id),
+    CONSTRAINT flight_pulls_pkey PRIMARY KEY (org_id, id),
+    CONSTRAINT flight_pulls_flight_id_key UNIQUE (org_id, flight_id),
     CONSTRAINT flight_pulls_flight_id_fkey FOREIGN KEY (org_id, flight_id) REFERENCES pipelines.flights (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT flight_pulls_number_check CHECK (number > 0),
     CONSTRAINT flight_pulls_head_check CHECK (length(head) IN (40, 64)),
@@ -23,7 +26,9 @@ SELECT kernel.wall('pipelines.flight_pulls');
 
 COMMENT ON TABLE pipelines.flight_pulls IS 'class=operational; about=the pull request each Flight of one is for';
 COMMENT ON COLUMN pipelines.flight_pulls.org_id IS 'class=operational';
+COMMENT ON COLUMN pipelines.flight_pulls.id IS 'class=operational';
 COMMENT ON COLUMN pipelines.flight_pulls.flight_id IS 'class=operational';
+COMMENT ON COLUMN pipelines.flight_pulls.repository_id IS 'class=operational; note=the hosted repository of the pull request, which stays when the pipeline is linked to another';
 COMMENT ON COLUMN pipelines.flight_pulls.number IS 'class=operational; note=the number of the pull request in its repository';
 COMMENT ON COLUMN pipelines.flight_pulls.head IS 'class=operational; note=the commit of the pull request that was merged with its target to be tested';
 COMMENT ON COLUMN pipelines.flight_pulls.base IS 'class=operational; note=the commit of the target branch it was merged with';

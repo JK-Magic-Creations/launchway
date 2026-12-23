@@ -583,8 +583,13 @@ func TestAPipelineWithAnOpenFlightIsNotPurged(t *testing.T) {
 	}
 }
 
-// insertFilesOf writes an artifact and an output of an attempt: they go with the attempt, and with the Organization.
+// insertFilesOf writes an artifact and an output of an attempt, and the pull request of its Flight: they go with those, and with the Organization.
 func insertFilesOf(ctx context.Context, q *pipelinesdb.Queries, org, flightID, attempt uuid.UUID) error {
+	if _, err := q.InsertFlightPull(ctx, pipelinesdb.InsertFlightPullParams{
+		OrgID: org, ID: uuid.New(), FlightID: flightID, RepositoryID: uuid.New(), Number: 7, Head: pullHead, Base: pullBase, Target: "main", TestOrder: 1,
+	}); err != nil {
+		return err
+	}
 	if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
 		OrgID: org, ID: uuid.New(), FlightID: flightID, AttemptID: attempt, Name: "dist",
 		ObjectID: uuid.New(), Files: 1, Bytes: 10, Manifest: []byte("[]"),
@@ -623,9 +628,6 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 				return aerr
 			}
 			if n == 0 {
-				if err = q.InsertFlightPull(ctx, pipelinesdb.InsertFlightPullParams{OrgID: u.Organization(), FlightID: f.ID, Number: 7, Head: pullHead, Base: pullBase, Target: "main", TestOrder: 1}); err != nil {
-					return err
-				}
 				if err = insertFilesOf(ctx, q, u.Organization(), f.ID, attempt.ID); err != nil {
 					return err
 				}

@@ -57,13 +57,14 @@ type pullMerged struct {
 // RefPull is the kind of ref of a Flight for a pull request. A Station never reports it: the server knows it from the start.
 const RefPull = "pull_request"
 
-// PullTrigger is the pull request a Flight is for: its number in the repository, its commit (Head), the commit of the target branch Into it was
+// PullTrigger is the pull request a Flight is for: its number in the Repository, its commit (Head), the commit of the target branch Into it was
 // merged with (Base).
 type PullTrigger struct {
-	Number int64  `json:"number"`
-	Head   string `json:"head"`
-	Base   string `json:"base"`
-	Into   string `json:"into"`
+	Repository uuid.UUID `json:"repository"`
+	Number     int64     `json:"number"`
+	Head       string    `json:"head"`
+	Base       string    `json:"base"`
+	Into       string    `json:"into"`
 	// Order is which merge to test of the pull request this is: a later one is higher.
 	Order int64 `json:"order"`
 	// Proposed says that the definition is read at Head, as the pull request has it, and not at Base.
@@ -96,7 +97,7 @@ func (f *Flights) OnPull(ctx context.Context, u *work.Unit, raw []byte) error {
 	}
 	return f.startEach(ctx, u, ev.Repository, pushStart{Version: pullStartVersion, Event: body.ID, Name: ev.Ref, Kind: RefBranch, Commit: ev.Commit, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
 		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun), RightsUnknown: ev.HoldsUnknown,
-		Push: body.ID, Order: ev.Order, PushedAt: ev.RecordedAt, Pull: &PullTrigger{Number: ev.Number, Head: ev.Head, Base: ev.Base, Into: ev.Into, Order: ev.Order}})
+		Push: body.ID, Order: ev.Order, PushedAt: ev.RecordedAt, Pull: &PullTrigger{Repository: ev.Repository, Number: ev.Number, Head: ev.Head, Base: ev.Base, Into: ev.Into, Order: ev.Order}})
 }
 
 // The lanes of the Flights that wait for their definition, in each of which a newer one replaces the older. A push has the kind of its ref.
@@ -128,17 +129,38 @@ func withProposed(start pushStart, path string) []pushStart {
 	return []pushStart{start, own}
 }
 
+// keepPull keeps the pull request of a Flight that was just inserted, of a start or of a repeat.
+func keepPull(ctx context.Context, u *work.Unit, id uuid.UUID, p PullTrigger) error {
+	own, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	kept, err := pipelinesdb.New(u.Tx()).InsertFlightPull(ctx, pipelinesdb.InsertFlightPullParams{OrgID: u.Organization(), ID: own, FlightID: id, RepositoryID: p.Repository, Number: p.Number,
+		Head: p.Head, Base: p.Base, Target: p.Into, TestOrder: p.Order, IsProposed: p.Proposed})
+	if err == nil && kept != 1 {
+		err = fmt.Errorf("the pull request of the Flight %s was not kept", id)
+	}
+	return err
+}
+
 // forPull makes the Flight that was just inserted one for the pull request, before anything reads it.
 func forPull(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, p *PullTrigger) (pipelinesdb.PipelinesFlight, error) {
 	if p == nil {
 		return fl, nil
 	}
-	db := pipelinesdb.New(u.Tx())
-	if err := db.InsertFlightPull(ctx, pipelinesdb.InsertFlightPullParams{OrgID: u.Organization(), FlightID: fl.ID, Number: p.Number, Head: p.Head, Base: p.Base, Target: p.Into,
-		TestOrder: p.Order, IsProposed: p.Proposed}); err != nil {
+	if err := keepPull(ctx, u, fl.ID, *p); err != nil {
 		return fl, err
 	}
-	return db.SetFlightForPull(ctx, pipelinesdb.SetFlightForPullParams{OrgID: u.Organization(), ID: fl.ID, Event: EventPullRequest, SecretsWithheld: WithheldPull})
+	return pipelinesdb.New(u.Tx()).SetFlightForPull(ctx, pipelinesdb.SetFlightForPullParams{OrgID: u.Organization(), ID: fl.ID, Event: EventPullRequest, SecretsWithheld: WithheldPull})
+}
+
+// repeatsPull gives a Flight that repeats another the pull request of that one, if it has one.
+func repeatsPull(ctx context.Context, u *work.Unit, id uuid.UUID, first pipelinesdb.PipelinesFlight) error {
+	p, err := pullOf(ctx, u, first)
+	if err != nil || p == nil {
+		return err
+	}
+	return keepPull(ctx, u, id, *p)
 }
 
 // isForPull says whether a Flight is for a pull request. Which one it is, is read with pullOf.
@@ -170,7 +192,7 @@ func pullsOf(ctx context.Context, u *work.Unit, of ...pipelinesdb.PipelinesFligh
 	}
 	out := make(map[uuid.UUID]*PullTrigger, len(rows))
 	for _, r := range rows {
-		out[r.FlightID] = &PullTrigger{Number: r.Number, Head: r.Head, Base: r.Base, Into: r.Target, Order: r.TestOrder, Proposed: r.IsProposed}
+		out[r.FlightID] = &PullTrigger{Repository: r.RepositoryID, Number: r.Number, Head: r.Head, Base: r.Base, Into: r.Target, Order: r.TestOrder, Proposed: r.IsProposed}
 	}
 	return out, nil
 }

@@ -209,14 +209,11 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		return PlanWork{Refused: true}, f.refusePlan(ctx, u, item, fence, fl.ID, why)
 	}
 	out := PlanWork{RepositoryURL: pr.RepositoryUrl, DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
-	if out.Ref, err = planRef(ctx, u, fl); err != nil {
-		return PlanWork{}, err
-	}
 	branch, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil {
 		return PlanWork{}, err
 	}
-	if err = f.recordReadFrom(ctx, u, fl.ID, pr, stale); err != nil {
+	if out.Ref, err = f.readFrom(ctx, u, fl, pr, stale); err != nil {
 		return PlanWork{}, err
 	}
 	if ref, named := namedCredential(pr); named {
@@ -352,6 +349,14 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 		return err
 	}
 	return f.queueReplace(ctx, u, fl, res.Definition, waits)
+}
+
+// readFrom is the ref a Station is to read the definition of a Flight at, once the Flight keeps where that is.
+func (f *Flights) readFrom(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, stale bool) (string, error) {
+	if err := f.recordReadFrom(ctx, u, fl.ID, pr, stale); err != nil {
+		return "", err
+	}
+	return planRef(ctx, u, fl)
 }
 
 // planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, the commit
