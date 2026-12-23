@@ -143,7 +143,7 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 			tokens[org] = uuid.New()
 			maker := uuid.New()
 			if err := q.InsertAuth(ctx, tokendb.InsertAuthParams{
-				OrgID: org, ID: tokens[org], HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "viewer",
+				OrgID: org, ID: tokens[org], HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "developer",
 				VerifierSealed: crypttest.Envelope(), Now: wallStart, ExpiresAt: wallStart.Add(time.Hour), CreatedByKind: "member", CreatedBy: &maker,
 			}); err != nil {
 				return err
@@ -156,6 +156,10 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 			switch p := params.(type) {
 			case *tokendb.CountLiveHolderAuthsOfRoleParams:
 				p.Now = wallStart
+			case *tokendb.ListBranchAuthsParams: // from the start, so that the seeded row of the own Organization is in reach
+				p.After, p.Now = uuid.Nil, wallStart
+			case *tokendb.ListBranchServiceAccountsParams:
+				p.After = uuid.Nil
 			case *tokendb.InsertServiceAccountParams:
 				p.Kind, p.Name, p.Role = "service", "probe", "developer"
 			case *tokendb.InsertAuthParams:
