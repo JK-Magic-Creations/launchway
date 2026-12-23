@@ -119,6 +119,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
 		api.HandleOrg(r, "pipelinesHeldStep", h.heldStep),
 		api.HandleOrg(r, "pipelinesFinishStep", h.finishStep),
+		api.HandleOrgFile(r, "pipelinesReadInput", h.readInput),
 		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),
 		api.HandleOrg(r, "pipelinesCreatePipeline", h.createPipeline),
 		api.HandleOrg(r, "pipelinesGetPipeline", h.getPipeline),

@@ -608,6 +608,9 @@ func (d *transportDoor) attachReceive(call *TransportCall, org tenancy.Organizat
 	judged := &judgement{}
 	if d.cfg.Judge != nil {
 		call.Judge = d.judgeFunc(org, call.Repository, caller, judged)
+		if call.Still != nil {
+			call.Still = stillTakes(call.Still, judged, call.Judge)
+		}
 	}
 	if d.cfg.Record != nil {
 		call.Record = d.recordFunc(org, call.Repository, caller, who, method, judged)

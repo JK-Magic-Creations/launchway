@@ -5,7 +5,7 @@
       "description": "an artifact",
       "properties": {
         "name": {
-          "description": "The name later steps and people fetch the files by. Unique in the step.",
+          "description": "The name people fetch the files by. Unique in the step. What a later step needs is written under outputs.",
           "maxLength": 63,
           "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$",
           "type": "string"
@@ -157,6 +157,30 @@
         "schedule": "schedules are not supported yet",
         "webhook": "named webhooks are not supported yet"
       }
+    },
+    "output": {
+      "additionalProperties": false,
+      "description": "an output",
+      "properties": {
+        "path": {
+          "description": "Where it is in the workspace, relative to its root. Every step that needs this one finds it at the same path.",
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": {
+          "description": "directory or file: what the path must be when the step ends.",
+          "enum": [
+            "directory",
+            "file"
+          ]
+        }
+      },
+      "required": [
+        "path",
+        "type"
+      ],
+      "type": "object"
     },
     "pipeline": {
       "additionalProperties": false,
@@ -556,6 +580,17 @@
             "continue"
           ]
         },
+        "outputs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/output"
+          },
+          "description": "Files and directories handed to the steps that need this one, by name: each finds them at the same path, on whichever Station it runs. A step that did not write one has failed.",
+          "maxProperties": 10,
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+          },
+          "type": "object"
+        },
         "retry": {
           "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
           "oneOf": [
@@ -619,7 +654,6 @@
         "interpreter": "choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py",
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
-        "outputs": "outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }",
         "reads": "lookup steps are not supported yet",
         "reports": "test, coverage and finding reports are not supported yet",
         "resources": "setting CPU and memory is not supported yet",
@@ -709,6 +743,17 @@
             "continue"
           ]
         },
+        "outputs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/output"
+          },
+          "description": "Files and directories handed to the steps that need this one, by name: each finds them at the same path, on whichever Station it runs. A step that did not write one has failed.",
+          "maxProperties": 10,
+          "propertyNames": {
+            "pattern": "^[a-z0-9][a-z0-9._-]{0,62}$"
+          },
+          "type": "object"
+        },
         "retry": {
           "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
           "oneOf": [
@@ -773,7 +818,6 @@
         "interpreter": "choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py",
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
-        "outputs": "outputs are not supported yet: neither typed values nor files or directories handed to later steps, as outputs: { dist: { type: directory, path: dist } }",
         "reads": "lookup steps are not supported yet",
         "reports": "test, coverage and finding reports are not supported yet",
         "resources": "setting CPU and memory is not supported yet",

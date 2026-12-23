@@ -177,7 +177,9 @@ type Hosting struct {
 	jobs Queue
 	// recordsOnly lets a repository of the platform's Git server be made with no disk (the tests of the records ask for it).
 	recordsOnly bool
-	log         *slog.Logger
+	// heldByPeer says another server of the cell has the disk and answers this one (Module.Peer).
+	heldByPeer bool
+	log        *slog.Logger
 	// signals sends the signals the module declares (SignalRefUpdated); nil when the server gave the module no queue.
 	signals signalSender
 	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.

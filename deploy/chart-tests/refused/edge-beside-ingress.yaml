@@ -1,0 +1,41 @@
+# schema: -
+# template: edgeProxy takes the public name
+publicOrigin: https://launchway.example.com
+images:
+  backup: registry.internal.example/launchway/backup:v0.1.0@sha256:6666666666666666666666666666666666666666666666666666666666666666
+  server: registry.internal.example/launchway/server:v0.1.0@sha256:1111111111111111111111111111111111111111111111111111111111111111
+  helper: registry.internal.example/launchway/helper:v0.1.0@sha256:4444444444444444444444444444444444444444444444444444444444444444
+secrets:
+  backupKey: {name: launchway-backup, key: backup-key}
+  backupDatabase: {name: launchway-backup, key: pg_service.conf}
+  appDatabaseUrl: {name: launchway-app, key: database-url}
+  eraseDatabaseUrl: {name: launchway-erase, key: database-url}
+  cursorKey: {name: launchway-keys, key: cursor-key}
+  keyring: {name: launchway-keys, key: keyring}
+  ownerDatabaseUrl: {name: launchway-owner, key: database-url}
+networkPolicy:
+  ingressFrom:
+    - {namespace: ingress-nginx, podLabels: {app.kubernetes.io/name: ingress-nginx}}
+  egress:
+    database:
+      - {cidr: 192.0.2.10/32}
+server:
+  trustedProxies: [[198.51.100.0/24]]
+backup:
+  enabled: true
+  keepDaily: 14
+  drill: {schedule: "23 3 * * 6", scratchSize: 5Gi}
+# The optional proxy that asks a client certificate, behind a passthrough listener for the public name.
+edgeProxy:
+  enabled: true
+  image: registry.internal.example/launchway/envoy:v1.40.2@sha256:7777777777777777777777777777777777777777777777777777777777777777
+  serverCertificate: {name: launchway-edge-tls}
+  clientAuthority: {name: launchway-edge-clients}
+  from:
+    - {namespace: gateways}
+  tlsRoute:
+    parentRefs: [{name: public, namespace: gateways, sectionName: launchway-passthrough}]
+ingress:
+  enabled: true
+  className: nginx
+  tls: {secretName: launchway-tls}

@@ -40,6 +40,15 @@ const (
 	CodeRefused      = "refused"
 	CodeSecretAbsent = "secret_unavailable"
 	CodeOther        = "other"
+	// CodeOutputMissing: the step ended with 0 and did not write an output its definition names. CodeOutputTooLarge: an output is over a limit.
+	// CodeOutputUnusable: it holds what cannot be handed on, such as a link that leads out of it, or a file that could not be read or changed
+	// while it was. CodeOutputNotKept: the output did not reach the server.
+	CodeOutputMissing  = "output_missing"
+	CodeOutputTooLarge = "output_too_large"
+	CodeOutputUnusable = "output_unusable"
+	CodeOutputNotKept  = "output_not_kept"
+	// CodeInputUnavailable: the Station could not fetch an output of a step this one needs, or it was not what was stored. Nothing ran.
+	CodeInputUnavailable = "input_unavailable"
 	// CodeCanceled: the Station stopped the step because the server told it to. It is accepted only for a Flight that was canceled.
 	CodeCanceled = "canceled"
 )
@@ -61,7 +70,7 @@ type StepWork struct {
 	// or EventManual). A rule of a Station that is limited by branch or event reads them.
 	Ref, RefKind, Event string
 	// SecretRefs are the patterns on full ref names the secrets may be used on; SecretsWithheld says why the step is given none of the
-	// secrets it names (WithheldUnlinked, WithheldRef), or is empty.
+	// secrets it names (WithheldUnlinked, WithheldRef, WithheldNoGrant, WithheldLateGrant), or is empty.
 	SecretRefs      []string
 	SecretsWithheld string
 	// CredentialWithheld says the pipeline names a credential for the clone and no grant of the use git covers it, so none is given.
@@ -79,6 +88,9 @@ type StepWork struct {
 	Secrets        map[string]keys.SecretRef
 	TimeoutSeconds int
 	Artifacts      []definition.Artifact
+	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
+	Outputs []definition.Output
+	Inputs  []StepOutput
 }
 
 // StepResult is what a Station reports of a step item.
@@ -90,6 +102,9 @@ type StepResult struct {
 	ImageDigest string
 	// Artifacts are the artifacts the Station says it wrote, by the name the definition gave: the files in each.
 	Artifacts []ArtifactResult
+	// Outputs are the outputs the Station wrote. Output names the one a step failed for, with the codes of an output or an input.
+	Outputs []OutputResult
+	Output  string
 	// LogUnfinished says the Station could not end the step's log, so none of it is kept.
 	LogUnfinished bool
 }
@@ -102,9 +117,10 @@ func (r StepResult) check() error {
 		}
 	case stations.OutcomeFailed:
 		switch r.Code {
-		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable, CodeCanceled:
+		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable, CodeCanceled,
+			CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable, CodeOutputNotKept, CodeInputUnavailable:
 		default:
-			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled or other")
+			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable or other")
 		}
 		if r.ImageDigest != "" && !digestPattern.MatchString(r.ImageDigest) {
 			return refuse(ErrInvalid, "the digest of an image is sha256: and 64 hexadecimal digits")
@@ -152,20 +168,40 @@ func loadStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, err
 	if s.attempt, err = db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject}); err != nil {
 		return s, notFound(err)
 	}
+	return s, s.readRest(ctx, u)
+}
+
+// readStep is loadStep for a unit that only reads: nothing is held, so what it says may change before the unit ends.
+func readStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, error) {
+	db := pipelinesdb.New(u.Tx())
+	var s stepOf
+	var err error
+	if s.attempt, err = db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject}); err != nil {
+		return s, notFound(err)
+	}
+	if s.flight, err = db.GetFlight(ctx, pipelinesdb.GetFlightParams{OrgID: u.Organization(), ID: s.attempt.FlightID}); err != nil {
+		return s, notFound(err)
+	}
+	return s, s.readRest(ctx, u)
+}
+
+// readRest reads the definition and the pipeline of the Flight.
+func (s *stepOf) readRest(ctx context.Context, u *work.Unit) error {
+	db := pipelinesdb.New(u.Tx())
 	if s.flight.DefinitionID == nil {
-		return s, ErrNoFlight
+		return ErrNoFlight
 	}
 	row, err := db.GetDefinition(ctx, pipelinesdb.GetDefinitionParams{OrgID: u.Organization(), ID: *s.flight.DefinitionID})
 	if err != nil {
-		return s, fmt.Errorf("the definition of a Flight: %w", err)
+		return fmt.Errorf("the definition of a Flight: %w", err)
 	}
 	if s.def, err = definition.Decode(row.Body); err != nil {
-		return s, fmt.Errorf("the definition of a Flight: %w", err)
+		return fmt.Errorf("the definition of a Flight: %w", err)
 	}
 	if s.pipe, err = db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: s.flight.PipelineID}); err != nil {
-		return s, notFound(err)
+		return notFound(err)
 	}
-	return s, nil
+	return nil
 }
 
 // HeldStep is a Station's read of a step item it holds under the fence. The read moves the attempt to running, records the Station
@@ -247,7 +283,7 @@ func (f *Flights) mayStillRun(ctx context.Context, u *work.Unit, s stepOf) (bool
 	if err != nil || !there {
 		return false, err
 	}
-	why, err := f.refusalOf(ctx, u, s.pipe, pool, own, eventOf(s.flight))
+	why, err := f.refusalOf(ctx, u, s.pipe, poolAsk{pool: pool, own: own, event: eventOf(s.flight), read: &s.flight, handOut: true})
 	return why == "", err
 }
 
@@ -290,6 +326,9 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
 			return StepWork{}, err
 		}
+	}
+	if err == nil {
+		out.Inputs, err = inputsOf(ctx, u, s)
 	}
 	if err != nil || out.SecretsWithheld == "" {
 		return out, err
@@ -371,12 +410,15 @@ func stepWorkOf(s stepOf, gitDefault string, grants []Grant, org string) (StepWo
 	out := StepWork{
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
 		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe, gitDefault),
-		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
+		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts, Outputs: step.Outputs,
 	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, gitDefault, grants, step.Secrets)
-		if out.SecretsWithheld == WithheldNoGrant {
+		switch out.SecretsWithheld {
+		case WithheldNoGrant:
 			out.GrantHint = grantHint(org, s.pipe, out.Withheld)
+		case WithheldLateGrant:
+			out.GrantHint = lateHint(out.Withheld)
 		}
 	}
 	if ref, named := namedCredential(s.pipe); named {
@@ -415,6 +457,10 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err = s.takes(item, u.Actor().Ref, in); err != nil {
 		return false, err
 	}
+	in, outs, err := f.takeOutputs(ctx, u, s, item, in)
+	if err != nil {
+		return false, err
+	}
 	v := verdict{}
 	if in.Outcome == stations.OutcomeFailed {
 		v = judge(s.flight, s.step(), s.attempt.Attempt, in.Code, u.Now(), time.Time{})
@@ -423,7 +469,7 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err != nil || !ended {
 		return false, err
 	}
-	if err = f.keepBytes(ctx, u, s, item, in); err != nil {
+	if err = f.keepBytes(ctx, u, s, item, in, outs); err != nil {
 		return false, err
 	}
 	if err = f.recordFinished(ctx, u, s, in, status, v); err != nil {
@@ -524,27 +570,47 @@ func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {
 }
 
 // secretsGiven decides which of a step's secrets it is given: none when the pipeline file was read where its secrets may not be used (the
-// ref rule: unlinked, ref_not_allowed), and otherwise those a grant covers for the pipeline; the others are withheld with no_grant. It
-// answers what was given, why anything was withheld, and what was.
+// ref rule: unlinked, ref_not_allowed), and otherwise those a grant covers for the pipeline that was made before what the Flight runs was asked
+// for; the others are withheld with no_grant, or with granted_after_start when only later grants cover them. It answers what was given, why
+// anything was withheld, and what was.
 func secretsGiven(s stepOf, gitDefault string, grants []Grant, named map[string]keys.SecretRef) (map[string]keys.SecretRef, string, []WithheldSecret) {
 	why := secretsWithheldFor(s.pipe, s.flight, gitDefault)
 	given := map[string]keys.SecretRef{}
-	var withheld []WithheldSecret
+	var withheld, late []WithheldSecret
+	inTime := grantedBefore(grants, askedAt(s.flight))
 	for _, name := range slices.Sorted(maps.Keys(named)) {
 		ref := named[name]
 		if why != "" || !covered(grants, UseSecret, ref) {
 			withheld = append(withheld, WithheldSecret{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
 			continue
 		}
+		if !covered(inTime, UseSecret, ref) {
+			late = append(late, WithheldSecret{Name: name, Store: ref.Store, Key: ref.Key, Field: ref.Field})
+			continue
+		}
 		given[name] = ref
 	}
-	if why == "" && len(withheld) > 0 {
+	switch {
+	case why != "":
+	case len(withheld) > 0:
 		why = WithheldNoGrant
+	case len(late) > 0:
+		why = WithheldLateGrant
 	}
+	withheld = append(withheld, late...)
 	if len(given) == 0 {
 		given = nil
 	}
 	return given, why, withheld
+}
+
+// lateHint says, for a step that was given no secret because it was granted too late for its Flight, what to do.
+func lateHint(withheld []WithheldSecret) string {
+	if len(withheld) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("The secret %s/%s was granted after what this Flight runs was asked for, so it is not given to it: the person who granted it had not seen this run. Start a new Flight, or have a person who is signed in run this one again; a repeat by a token or an agent is given none.",
+		withheld[0].Store, withheld[0].Key)
 }
 
 // grantHint says, for a step that was given no secret for want of a grant, exactly which grant is missing and how to make it.

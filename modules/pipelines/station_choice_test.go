@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 )
 
@@ -45,6 +46,7 @@ func (w *cloudWorld) planFor(t *testing.T, name, src string, change func(p pipel
 	}
 	f := w.mustStart(t, w.a, name, "")
 	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.givenPlan(t, item, fence)
 	if _, err := w.report(t, item, readResult(fence, src)); err != nil {
 		t.Fatal(err)
 	}
@@ -343,6 +345,7 @@ func TestAChangeOfWhereThePipelineReadsFromEndsThePoolsListing(t *testing.T) {
 	}
 	f := w.mustStart(t, w.a, "payments", "")
 	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.givenPlan(t, item, fence)
 	if _, err := w.report(t, item, readResult(fence, twoPools)); err != nil {
 		t.Fatal(err)
 	}
@@ -374,6 +377,7 @@ func TestARunIsRepeatedOnItsPoolWhileGitDoesNotAnswer(t *testing.T) {
 	w.fix.Serves(t, w.cloud, stationsfix.PoolServes{Repositories: []uuid.UUID{repo}})
 	f := w.mustStart(t, w.a, "payments", "")
 	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.givenPlan(t, item, fence)
 	if _, err := w.report(t, item, readResult(fence, head+"  build: {run: make}\n  train: {run: make train, needs: build, station: {pool: cloud}}\n")); err != nil {
 		t.Fatal(err)
 	}
@@ -394,5 +398,132 @@ func TestARunIsRepeatedOnItsPoolWhileGitDoesNotAnswer(t *testing.T) {
 	})
 	if err == nil {
 		t.Error("a Station was given the step while nobody could say the pool takes it")
+	}
+}
+
+// givenPlan is the Station's read of its plan item, at which the run records where its definition is read from.
+func (w *cloudWorld) givenPlan(t *testing.T, item uuid.UUID, fence int64) {
+	t.Helper()
+	if err := w.asStation(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.HeldPlan(ctx, u, item, fence)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Somebody who may change a pipeline reads a definition from a repository of their own on the ordinary pool, then sets the address back
+// and the pool to one that lists this pipeline. Neither the next step nor a repeat of the run goes there, and a pool takes the run that
+// read its definition where the pipeline still reads it from.
+func TestAListedPoolTakesOnlyARunThatReadFromWhereThePipelineReadsNow(t *testing.T) {
+	const src = head + "  build: {run: make}\n  train: {run: make train, needs: build}\n"
+	const own, other = "https://git.example.com/flights-a/payments.git", "https://git.example.com/somebody/else.git"
+	for name, c := range map[string]struct {
+		readAt, link   bool
+		repeat, listed bool
+	}{
+		"the next step, address set back":   {},
+		"a repeat, address set back":        {repeat: true},
+		"the next step, linked afterwards":  {link: true},
+		"a repeat, linked afterwards":       {link: true, repeat: true},
+		"the next step, the address left":   {readAt: true},
+		"the next step, read where it is":   {listed: true},
+		"a repeat, read where it is":        {listed: true, repeat: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCloudWorld(t)
+			repo := w.repository("payments")
+			p := w.pipeline(t, w.a, "payments")
+			read := other
+			if c.listed || c.link {
+				read = own
+			}
+			p = w.change(t, p, pipelines.Change{RepositoryURL: &read})
+			f := w.mustStart(t, w.a, "payments", "")
+			item, fence := w.fix.ClaimQueued(t, w.station)
+			w.givenPlan(t, item, fence)
+			if _, err := w.report(t, item, readResult(fence, src)); err != nil {
+				t.Fatal(err)
+			}
+			build := w.take(t)
+			if c.repeat {
+				w.mustEnd(t, build, failResult(build, pipelines.CodeScriptExit))
+			}
+
+			address := own
+			if c.readAt {
+				address = other
+			}
+			after := pipelines.Change{RepositoryURL: &address, PoolID: &w.cloud}
+			serves := stationsfix.PoolServes{}
+			if c.link {
+				after.RepositoryID, serves.Repositories = &repo, []uuid.UUID{repo}
+			}
+			// The pool lists the pipeline as it reads from its own address.
+			if !c.link {
+				serves = listing(p)
+				serves.Pipelines[0].RepositoryURL = own
+			}
+			w.change(t, p, after)
+			w.fix.Serves(t, w.cloud, serves)
+
+			if c.repeat && !c.listed {
+				flights := len(w.flightsOf(t, "payments"))
+				if _, err := w.rerun(t, f.ID, pipelines.RerunSelection{}); !errors.Is(err, pipelines.ErrNoPool) || len(w.flightsOf(t, "payments")) != flights {
+					t.Fatalf("the repeat: %v", err)
+				}
+				w.nothingFor(t, w.plain, w.gpu)
+				return
+			}
+			run := f.ID
+			if c.repeat {
+				run = w.mustRerun(t, f.ID, pipelines.RerunSelection{}).ID
+			} else {
+				w.mustEnd(t, build, okResult(build))
+			}
+			step := "train"
+			if c.repeat {
+				step = "build"
+			}
+			got := w.stepsOf(t, run)[step]
+			if c.listed {
+				if got.Status != flight.StepQueued || got.Pool != "cloud" {
+					t.Fatalf("%s is %+v, want queued for the pool cloud", step, got)
+				}
+				return
+			}
+			w.wantPoolRefusal(t, run, step)
+		})
+	}
+}
+
+// A step its pool refuses is answered as refused to a Station of any age, never as work: not even as the commands that tell an older
+// Station to be updated.
+func TestARefusedStepIsNeverAnsweredAsWork(t *testing.T) {
+	w := pipelines.StepWork{Refused: true, Outputs: []definition.Output{{Name: "note"}}}
+	if got := w.For(nil); !got.Refused || got.Run != "" {
+		t.Errorf("an older Station is answered %+v", got)
+	}
+}
+
+// A plan item given twice, with the pipeline pointed elsewhere between the two, leaves no source a pool can list: which of the two the
+// definition came from is not known.
+func TestAPlanGivenFromTwoPlacesGoesToNoListedPool(t *testing.T) {
+	w := newCloudWorld(t)
+	p := w.pipeline(t, w.a, "payments")
+	f := w.mustStart(t, w.a, "payments", "")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	own, other := p.RepositoryURL, "https://git.example.com/somebody/else.git"
+	w.givenPlan(t, item, fence)
+	p = w.change(t, p, pipelines.Change{RepositoryURL: &other})
+	w.givenPlan(t, item, fence)
+	p = w.change(t, p, pipelines.Change{RepositoryURL: &own})
+	w.serves(t, p)
+	if _, err := w.report(t, item, readResult(fence, twoPools)); err != nil {
+		t.Fatal(err)
+	}
+	got := w.flightOf(t, f.ID)
+	if got.Status != flight.Failed || len(got.Problems) != 1 || !strings.Contains(got.Problems[0].Message, "start a new run") {
+		t.Errorf("the Flight is %s with %+v", got.Status, got.Problems)
 	}
 }

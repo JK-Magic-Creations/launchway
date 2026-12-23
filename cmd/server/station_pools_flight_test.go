@@ -29,9 +29,11 @@ import (
 const twoPoolsDefinition = `defaults: {image: 'docker.io/library/alpine:3.25'}
 steps:
   - name: office
-    run: 'echo "ran office"; cat hello.txt'
+    run: 'echo "ran office"; cat hello.txt; echo "made in the office" > note.txt'
+    outputs: { note: { type: file, path: note.txt } }
   - name: cloud
-    run: 'echo "ran cloud"; cat hello.txt'
+    run: 'echo "ran cloud"; cat hello.txt note.txt'
+    needs: office
     station: { pool: cloud, labels: [arm] }
 `
 
@@ -87,7 +89,7 @@ func logsIn(t *testing.T, dir string) (all string) {
 }
 
 // Two real Stations in two pools: the first step of a pipeline runs on the Station of the pipeline's pool and the second on the one of the
-// other pool that has the label it asks for.
+// other pool that has the label it asks for, with the file the first one handed on.
 func TestTwoStationsInTwoPoolsRunOnePipelineOnTheRealServer(t *testing.T) {
 	f := startFlights(t)
 	office, officeCode := f.pool(f.r, "acme", "builders", 1)
@@ -167,7 +169,7 @@ func TestTwoStationsInTwoPoolsRunOnePipelineOnTheRealServer(t *testing.T) {
 	if pools["office"] != "builders" || pools["cloud"] != "cloud" || stationsOf["office"] == stationsOf["cloud"] {
 		t.Errorf("the steps: %s", steps)
 	}
-	if a, b := logsIn(t, officeLogs), logsIn(t, cloudLogs); !strings.Contains(a, "ran office") || strings.Contains(a, "ran cloud") || !strings.Contains(b, "ran cloud") || strings.Contains(b, "ran office") {
+	if a, b := logsIn(t, officeLogs), logsIn(t, cloudLogs); !strings.Contains(a, "ran office") || strings.Contains(a, "ran cloud") || !strings.Contains(b, "ran cloud") || !strings.Contains(b, "made in the office") || strings.Contains(b, "ran office") {
 		t.Errorf("the log of the first Station %q and of the second %q", a, b)
 	}
 }

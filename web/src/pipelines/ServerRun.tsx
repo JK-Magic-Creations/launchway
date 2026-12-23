@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useMemo, useState } from "react";
 import { useMemberId, useOrganizationSlug } from "../access/memberSession.ts";
 import { ApiError } from "../api/http.ts";
+import { part } from "../app/lazyPart.tsx";
 import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
@@ -237,7 +238,7 @@ function About({
   );
 }
 
-const Notices = lazy(() => import("./RunNotices.tsx").then((m) => ({ default: m.RunNotices })));
+const Notices = lazy(() => part(import("./RunNotices.tsx")).then((m) => ({ default: m.RunNotices })));
 
 /** Whether a Station of a step has stopped answering, or may still run one that was ended without it. */
 const unheard = (steps: readonly FlightStep[]) =>
@@ -711,8 +712,8 @@ function leadOf(flight: Flight): string {
 type Asked = { readonly what: "cancel" } | { readonly what: "repeat"; readonly from: string | null } | null;
 
 // What can be done to a run is loaded when it is asked for.
-const Cancel = lazy(() => import("./RunControls.tsx").then((m) => ({ default: m.CancelDialog })));
-const Repeating = lazy(() => import("./RunControls.tsx").then((m) => ({ default: m.RepeatDialog })));
+const Cancel = lazy(() => part(import("./RunControls.tsx")).then((m) => ({ default: m.CancelDialog })));
+const Repeating = lazy(() => part(import("./RunControls.tsx")).then((m) => ({ default: m.RepeatDialog })));
 
 function Controls({
   asked,

@@ -1795,6 +1795,24 @@ type KernelOrganizationProfile struct {
 	UpdatedAt time.Time
 }
 
+// class=secret; about=the wrapped keys by which the servers of one cell know one another
+type KernelPeerKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Version int32
+	// class=operational
+	State string
+	// class=operational; note=the name of a key-encryption key at the key service, which holds the key itself
+	KekRef string
+	// class=secret; enc=wrapped
+	KeyWrapped []byte
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	RetiredAt pgtype.Timestamptz
+}
+
 // class=personal; about=the people who sign in to the Organizations of the installation
 type KernelPerson struct {
 	// class=operational; note=a pseudonymous reference to a person: a random id the identity part gives the person, never a name or an address, and never shown to an Organization: a key, so the classification keeps it operational, and no column joins it to a name or an address
@@ -3849,8 +3867,8 @@ type KernelStationPool struct {
 	Serves []uuid.UUID
 	// class=operational; note=beside each id of serves, the address, repository link, file and default branch the pipeline had when it was listed
 	ServesSources []string
-	// class=operational; note=whether the pool takes only the work of what it lists
-	ServesLimited pgtype.Bool
+	// class=operational; note=since when the pool takes only the work of what it lists, none while it takes that of the pipelines that chose it
+	LimitedAt pgtype.Timestamptz
 	// class=operational; note=codes of what may have started the work the pool takes, none meaning any
 	ServesEvents []string
 }

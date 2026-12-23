@@ -48,6 +48,9 @@ type fakeModule struct {
 	failure map[string]error // the route part that fails, by its last segment
 	// sequence is the answers of a route part, one for each request in turn (nil is an answer that works); after it the part works.
 	sequence map[string][]error
+	// files are the outputs of other steps the module keeps, by id, and partFails how many reads of one are not answered first.
+	files     map[string][]byte
+	partFails int
 }
 
 func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte) ([]byte, error) {
@@ -71,6 +74,22 @@ func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte)
 		return []byte(f.step), nil
 	}
 	return []byte(`{"replayed":false}`), nil
+}
+
+// ModulePart gives a part of the files the test keeps under the last segment of the path.
+func (f *fakeModule) ModulePart(_ context.Context, tail string, fence, first, length int64) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, callRecord{http.MethodGet, tail, fmt.Sprintf("fence %d, %d from %d", fence, length, first)})
+	if f.partFails > 0 {
+		f.partFails--
+		return nil, errors.New("the server did not answer")
+	}
+	data, ok := f.files[tail[strings.LastIndex(tail, "/")+1:]]
+	if !ok {
+		return nil, &client.Error{Status: http.StatusNotFound, Code: "not_found"}
+	}
+	return data[first:min(first+length, int64(len(data)))], nil
 }
 
 func (f *fakeModule) parts() []string {
@@ -305,7 +324,7 @@ func newRig(t *testing.T, mutate func(*stepWork), run func(io.Writer, agent.Step
 	if run == nil {
 		r.e.run = func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, nil }
 	}
-	r.dirs.ws, r.dirs.logs = t.TempDir(), t.TempDir()
+	r.dirs.ws, r.dirs.logs = t.TempDir(), filepath.Join(t.TempDir(), "logs") // which a new Station does not have yet
 	r.h = NewStepHandler(r.e, r.g, callerOfModule(r.m), r.dirs.ws, r.dirs.logs)
 	return r
 }

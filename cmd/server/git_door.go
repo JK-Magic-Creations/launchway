@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
@@ -21,7 +22,7 @@ import (
 // gitDoorFactory joins the started module's declaration to the role's raw handler. The transport's one credential is an API token,
 // sent as a Bearer credential or as the password of a Basic one, which the identity part checks; every token has a limit of its own
 // on this transport. A receive is decided for each request by the Authorizer (git.push), which only a caller holding the right passes.
-func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.Logger, prefixes []string, trusted [][]netip.Prefix, deciding int) func(*role.Server) (http.Handler, error) {
+func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.Logger, prefixes []string, trusted [][]netip.Prefix, marks forwarded.Marks, deciding int) func(*role.Server) (http.Handler, error) {
 	parts := gitDoorParts{started: p.started, cell: p.cell, rec: p.rec, units: p.units, log: log, prefixes: prefixes}
 	limiter := api.NewTokenBucket(clk, api.DefaultBuckets())
 	return func(srv *role.Server) (http.Handler, error) {
@@ -29,7 +30,9 @@ func gitDoorFactory(p *parts, authz api.Authorizer, clk clock.Clock, log *slog.L
 		if err != nil {
 			return nil, err
 		}
-		return tuneGitDoor(parts, p.access, authz, clk, srv, func(c *api.TransportConfig) { c.Limiter, c.TrustedProxies, c.MaxDeciding = limiter, network, deciding })
+		return tuneGitDoor(parts, p.access, authz, clk, srv, func(c *api.TransportConfig) {
+			c.Limiter, c.TrustedProxies, c.MaxDeciding = limiter, network.With(marks), deciding
+		})
 	}
 }
 
@@ -151,6 +154,10 @@ func stillOf(still func(context.Context) error) func(context.Context) error {
 	}
 	return func(ctx context.Context) error {
 		err := still(ctx)
+		var refused *api.RefusedPush
+		if errors.As(err, &refused) {
+			return fmt.Errorf("%w: %w", role.ErrAccessEnded, &role.Refusal{Message: refused.Message})
+		}
 		if errors.Is(err, api.ErrDenied) {
 			return role.ErrAccessEnded
 		}

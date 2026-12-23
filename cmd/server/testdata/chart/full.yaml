@@ -210,6 +210,18 @@ spec:
       ports:
         - protocol: TCP
           port: 8443
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "launchway"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: git
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/name: launchway
+      ports:
+        - protocol: TCP
+          port: 8443
 
 ---
 # Source: launchway/templates/networkpolicy.yaml
@@ -256,6 +268,18 @@ spec:
       ports:
         - protocol: TCP
           port: 8081
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: "launchway"
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: server
+              app.kubernetes.io/instance: lw
+              app.kubernetes.io/name: launchway
+      ports:
+        - protocol: TCP
+          port: 8443
   egress:
     - to:
         - namespaceSelector:
@@ -569,6 +593,33 @@ spec:
 
 ---
 # Source: launchway/templates/git.yaml
+# The server's other pods ask the Git role for what only it has, the repositories: this Service is for them alone. No Ingress or
+# route names it, the network policy admits only the server pods, and the port answers no caller without the cell's key.
+apiVersion: v1
+kind: Service
+metadata:
+  name: lw-launchway-git-peer
+  labels:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+    app.kubernetes.io/managed-by: Helm
+    app.kubernetes.io/part-of: launchway
+    helm.sh/chart: launchway-0.1.0
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: launchway
+    app.kubernetes.io/instance: lw
+    app.kubernetes.io/component: git
+  ports:
+    - name: peer
+      port: 8443
+      targetPort: peer
+      protocol: TCP
+
+---
+# Source: launchway/templates/git.yaml
 # Git over SSH: the Service forwards the SSH port to the server's SSH listener (-git-ssh-listen), which presents the host key of
 # git.ssh.hostKey.secret. A LoadBalancer Service may be given an address by the cluster's own pool (loadBalancerClass, loadBalancerIP,
 # or an annotation of the pool's, with the labels the pool selects on).
@@ -762,6 +813,7 @@ spec:
             - "-mcp-closed"
             - "-project-depth=6"
             - "-project-limit=5000"
+            - "-git-role-address=lw-launchway-git-peer:8443"
           lifecycle:
             # Before the signal, the pod keeps serving while the endpoints that still name it are updated.
             preStop:
@@ -1242,6 +1294,7 @@ spec:
             - "-mcp-closed"
             - "-project-depth=6"
             - "-project-limit=5000"
+            - "-git-peer-listen=0.0.0.0:8443"
             - "-git-listen=0.0.0.0:8082"
             - "-git-root=/var/lib/launchway/git/root"
             - "-git-bundle-dir=/var/lib/launchway/git-bundles"
@@ -1264,6 +1317,9 @@ spec:
               protocol: TCP
             - name: git
               containerPort: 8082
+              protocol: TCP
+            - name: peer
+              containerPort: 8443
               protocol: TCP
             - name: ssh
               containerPort: 2222

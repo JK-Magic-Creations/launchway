@@ -10,6 +10,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
@@ -28,32 +29,82 @@ type placement struct {
 	refusal string
 }
 
-// workOf is what the work of a pipeline belongs to, as a pool lists it: the pipeline as it reads now, and the hosted repository it is
-// linked to while its address is that repository's own.
-func (f *Flights) workOf(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline) ([]stationrule.Listing, error) {
-	link := ""
+// pipelineListing is the pipeline as it reads now, as a pool lists it, and the id of the hosted repository it is linked to ("" for none).
+func pipelineListing(pr pipelinesdb.PipelinesPipeline) (seen stationrule.Listing, link string) {
 	if pr.RepositoryID != nil {
 		link = pr.RepositoryID.String()
 	}
-	out := []stationrule.Listing{{ID: pr.ID.String(), Source: stationrule.Source(pr.RepositoryUrl, link, pr.DefinitionPath, pr.DefaultBranch)}}
-	if link == "" || f.records.lookups == nil {
-		return out, nil
-	}
-	found, ok, err := f.records.lookups.Find(ctx, u, LookupRepository, *pr.RepositoryID)
-	if err != nil || !ok || !isAddress(pr.RepositoryUrl, found.Address) {
-		return out, err
-	}
-	return append(out, stationrule.Listing{ID: link}), nil
+	return stationrule.Listing{ID: pr.ID.String(), Source: stationrule.Source(pr.RepositoryUrl, link, pr.DefinitionPath, pr.DefaultBranch)}, link
 }
 
-// refusalOf says why a pool does not take the work of a pipeline, "" when it does. own says whether the pool is the pipeline's own
-// choice rather than one a file names.
-func (f *Flights) refusalOf(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, pool stations.PoolInfo, own bool, event string) (string, error) {
-	belongs, err := f.workOf(ctx, u, pr)
-	if err != nil {
+// recordReadFrom keeps on a Flight where the plan work names the definition to be read from. stale says the pipeline's address is not its
+// linked repository's own.
+func (f *Flights) recordReadFrom(ctx context.Context, u *work.Unit, id uuid.UUID, pr pipelinesdb.PipelinesPipeline, stale bool) error {
+	seen, _ := pipelineListing(pr)
+	var own *uuid.UUID
+	if pr.RepositoryID != nil && f.records.lookups != nil && !stale {
+		own = pr.RepositoryID
+	}
+	said, err := pipelinesdb.New(u.Tx()).RecordReadFrom(ctx, pipelinesdb.RecordReadFromParams{OrgID: u.Organization(), ID: id, Source: seen.Source, Repository: own})
+	if err != nil || said == 0 {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindReadFrom, Target: flightTarget(id), Facts: map[string]any{
+		"flight": id, "address": truncate(pr.RepositoryUrl, 256), "file": truncate(pr.DefinitionPath, 256), "branch": truncate(pr.DefaultBranch, 256),
+	}})
+}
+
+// poolAsk is what a pool is asked about the work of a pipeline. own says whether the pool is the pipeline's own choice rather than one a
+// file names. read is the Flight whose definition has been read, nil before that. handOut says a Station is about to be given the work.
+type poolAsk struct {
+	pool    stations.PoolInfo
+	own     bool
+	event   string
+	read    *pipelinesdb.PipelinesFlight
+	handOut bool
+}
+
+// readElsewhere says whether the definition a Flight read did not come from where the pipeline reads it now, or was not recorded.
+func (a poolAsk) readElsewhere(source string) bool {
+	return a.read != nil && (a.read.ReadSource == nil || *a.read.ReadSource != source)
+}
+
+// refusalOf says why a pool does not take the work of a pipeline, "" when it does.
+//
+// A pool that takes the work by its list takes it from where it was read and from where the pipeline reads now, which have to be the same.
+// A listed repository is the pipeline's while its address is that repository's own: for a definition already read that is what the Flight
+// recorded, and the Git module is asked only as the work is handed out, so a run goes on to be queued while it does not answer.
+func (f *Flights) refusalOf(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, ask poolAsk) (string, error) {
+	seen, link := pipelineListing(pr)
+	if (!ask.own || ask.pool.Limited) && ask.readElsewhere(seen.Source) {
+		return fmt.Sprintf("the definition of this run was not read from where the pipeline reads it now, and the pool %q takes only work that was: start a new run", ask.pool.Name), nil
+	}
+	reason := ask.pool.Refuses(ask.own, ask.event, seen)
+	if reason == "" {
+		return "", nil
+	}
+	listed, err := f.repositoryListed(ctx, u, pr, link, ask)
+	if err != nil || listed {
 		return "", err
 	}
-	return refusalWords(pool, pool.Refuses(own, event, belongs...), event), nil
+	return refusalWords(ask.pool, reason, ask.event), nil
+}
+
+// repositoryListed says whether the pool takes the work because it lists the repository the pipeline is linked to.
+func (f *Flights) repositoryListed(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, link string, ask poolAsk) (bool, error) {
+	if link == "" || f.records.lookups == nil || ask.pool.Refuses(false, ask.event, stationrule.Listing{ID: link}) != "" {
+		return false, nil
+	}
+	if ask.read != nil {
+		if ask.read.ReadRepository == nil || ask.read.ReadRepository.String() != link {
+			return false, nil
+		}
+		if !ask.handOut {
+			return true, nil
+		}
+	}
+	found, ok, err := f.records.lookups.Find(ctx, u, LookupRepository, *pr.RepositoryID)
+	return err == nil && ok && isAddress(pr.RepositoryUrl, found.Address), err
 }
 
 // refusalWords says why a pool does not take the work of a pipeline.
@@ -89,13 +140,13 @@ func (f *Flights) placeStep(ctx context.Context, u *work.Unit, fl pipelinesdb.Pi
 		return out, nil
 	}
 	event := eventOf(fl)
-	out.refusal, err = f.refusalOf(ctx, u, pr, out.pool, out.pool.ID == poolOf(pr.PoolID), event)
+	out.refusal, err = f.refusalOf(ctx, u, pr, poolAsk{pool: out.pool, own: out.pool.ID == poolOf(pr.PoolID), event: event, read: &fl})
 	return out, err
 }
 
 // ownPoolRefusal says why the pipeline's own pool, which reads its file and runs the steps that name no other, does not take the work of
 // a start of this kind; "" when it does, and when the pipeline names a pool that is not there, which the queue answers for.
-func (f *Flights) ownPoolRefusal(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, event string) (string, error) {
+func (f *Flights) ownPoolRefusal(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, event string, read *pipelinesdb.PipelinesFlight) (string, error) {
 	if f.units == nil {
 		return "", nil
 	}
@@ -103,7 +154,7 @@ func (f *Flights) ownPoolRefusal(ctx context.Context, u *work.Unit, pr pipelines
 	if err != nil || !there {
 		return "", err
 	}
-	return f.refusalOf(ctx, u, pr, pool, true, event)
+	return f.refusalOf(ctx, u, pr, poolAsk{pool: pool, own: true, event: event, read: read})
 }
 
 // poolProblems are the pools a definition names that the Flight may not use, each at the key that names it.
@@ -117,7 +168,7 @@ func (f *Flights) poolProblems(ctx context.Context, u *work.Unit, fl pipelinesdb
 		}
 		why := fmt.Sprintf("there is no pool of Stations named %q", n.Pool)
 		if there {
-			if why, err = f.refusalOf(ctx, u, pr, pool, pool.ID == poolOf(pr.PoolID), event); err != nil {
+			if why, err = f.refusalOf(ctx, u, pr, poolAsk{pool: pool, own: pool.ID == poolOf(pr.PoolID), event: event, read: &fl}); err != nil {
 				return nil, err
 			}
 		}
@@ -166,7 +217,7 @@ func (f *Flights) checkedPools(ctx context.Context, u *work.Unit, in CheckBody) 
 			if len(pool.Events) > 0 {
 				event = pool.Events[0]
 			}
-			if why, err = f.refusalOf(ctx, u, pr, pool, pool.ID == poolOf(pr.PoolID), event); err != nil {
+			if why, err = f.refusalOf(ctx, u, pr, poolAsk{pool: pool, own: pool.ID == poolOf(pr.PoolID), event: event}); err != nil {
 				return nil, err
 			}
 		}

@@ -7246,6 +7246,86 @@ paths:
         - ping.echoed
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/flight-work/{item}/inputs/{input}:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesReadInput
+      summary: Read the files a step needs
+      description: 'Gives a Station an output of a step that the step it holds needs, as the tar file that was stored, or the part of it a Range header names. The Station names the item and the fence it holds it under. It is given only what the work of the item lists as inputs: outputs of the same Flight, of a step that this one names in needs, for as long as it holds the item. Everything else, an output of another Flight, of a step that is not needed, or one that is no longer kept, is not found, and none of these is told apart from the others. The digest to check it with is in the work of the item.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the queue's item.
+          name: item
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - description: The id of the output, as the inputs of the item's work name it.
+          name: input
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - description: The fence of the Station's claim.
+          name: fence
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            maximum: 9.007199254740991e+15
+            minimum: 1
+        - description: One range of bytes of the file, as bytes=first-last, bytes=first- or bytes=-count.
+          name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: The output, as a tar file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: A part of the output, with Content-Range.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "416":
+          $ref: '#/components/responses/RangeNotSatisfiable'
+      x-launchway-answer: bytes
+      x-launchway-auth: required
+      x-launchway-class: bytes
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - conflict
+        - not_found
+        - range_not_satisfiable
+        - organization_suspended
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/flight-work/{item}/plan:
     put:
       tags:
@@ -7401,6 +7481,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - description: What this Station runs of what was added to a step after the first release, as words with commas between them (outputs). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it.
+          name: Launchway-Station-Runs
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 256
+          example: outputs
       requestBody:
         required: true
         content:
@@ -7525,6 +7613,7 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-records:
         - pipelines.step_finished
+        - pipelines.output_kept
         - pipelines.step_queued
         - pipelines.flight_finished
         - access.station_item.finished
@@ -8824,7 +8913,7 @@ paths:
         - git
       operationId: gitCreateRepository
       summary: Make a repository
-      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. Send an Idempotency-Key to make a retry safe.
+      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. The Git server makes it just after the answer, whose storage is preparing; read the repository (the answer's Location) until it is ready. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8854,6 +8943,8 @@ paths:
                 default_branch: main
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                storage: preparing
+                storage_detail: The Git server is making it. Read the repository again in a moment.
                 updated_at: "2026-01-02T03:04:05Z"
                 visibility: private
         "403":
@@ -8880,6 +8971,9 @@ paths:
         - git.repository_created
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-wait:
+        field: storage
+        while: preparing
   /v1/organizations/{organization}/git/repositories/{repository}:
     delete:
       tags:
@@ -9895,6 +9989,65 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/prepare:
+    post:
+      tags:
+        - git
+      operationId: gitPrepareRepository
+      summary: Make a repository that was not made
+      description: Asks the Git server again for a repository whose storage is preparing or failed. One that is ready is left as it is. The answer is the repository; read it again until its storage is ready. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: The repository, with its storage preparing, or ready when there was nothing to make.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                storage: preparing
+                storage_detail: The Git server is making it. Read the repository again in a moment.
+                updated_at: "2026-01-02T03:04:05Z"
+                visibility: private
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.create
+      x-launchway-records:
+        - git.repository_storage_asked
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/pulls:
@@ -25199,6 +25352,16 @@ components:
           description: The id of the repository; it never changes.
           type: string
           format: uuid
+        storage:
+          description: Whether the Git server has made the repository. It is made just after it is asked for, so a new one is preparing for a moment, when a clone, a push or a read of its files answers 503; read the repository again until it is ready. A failed one says why in storage_detail and is asked for again with gitPrepareRepository.
+          type: string
+          enum:
+            - ready
+            - preparing
+            - failed
+        storage_detail:
+          description: In words, why the repository is not ready. Left out when it is.
+          type: string
         updated_at:
           description: When the repository was last changed.
           type: string
@@ -29712,7 +29875,7 @@ components:
             $ref: '#/components/schemas/ArtifactResult'
           maxItems: 10
         code:
-          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop.
+          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had.
           type: string
           enum:
             - ok
@@ -29725,6 +29888,11 @@ components:
             - credential_refused
             - unreachable
             - canceled
+            - output_missing
+            - output_too_large
+            - output_unusable
+            - output_not_kept
+            - input_unavailable
         exit_code:
           description: The exit code of the commands, when they ran.
           type: integer
@@ -29749,6 +29917,34 @@ components:
           enum:
             - succeeded
             - failed
+        output:
+          description: The output a step failed for, with the codes output_missing, output_too_large, output_unusable and output_not_kept.
+          type: string
+          maxLength: 64
+        outputs:
+          description: The outputs the Station wrote for a step that succeeded, by the name the definition gave each.
+          type: array
+          items:
+            required:
+              - name
+              - files
+              - sha256
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              files:
+                description: How many files and links it holds.
+                type: integer
+                maximum: 2147483647
+                minimum: 0
+              sha256:
+                description: The SHA-256 of the tar file as sent.
+                type: string
+                pattern: ^[0-9a-f]{64}$
+          maxItems: 10
     StepWork:
       description: Everything a Station needs to run one attempt of a step.
       required:
@@ -29871,7 +30067,7 @@ components:
           type: string
           format: uuid
         grant_hint:
-          description: For secrets_withheld no_grant, exactly which grant is missing and how it is made.
+          description: For secrets_withheld no_grant, exactly which grant is missing and how it is made; for granted_after_start, how to run it with the secret.
           type: string
           maxLength: 1024
         image:
@@ -29889,6 +30085,80 @@ components:
               description: The reference as written. A tag is pinned to a digest by the Station when the step starts.
               type: string
               maxLength: 512
+        inputs:
+          description: What the steps this one needs handed on, to be put in the workspace before the commands run. Each is read with its id (pipelinesReadInput) and checked against its digest.
+          type: array
+          items:
+            required:
+              - id
+              - step
+              - name
+              - type
+              - path
+              - files
+              - bytes
+              - sha256
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              type:
+                type: string
+                enum:
+                  - file
+                  - directory
+              bytes:
+                description: How many bytes the stored tar file holds.
+                type: integer
+                format: int64
+                maximum: 9.007199254740991e+15
+                minimum: 0
+              files:
+                description: How many files and links it holds.
+                type: integer
+                minimum: 0
+              id:
+                type: string
+                format: uuid
+              path:
+                description: Where it is in the workspace.
+                type: string
+                maxLength: 1024
+              sha256:
+                description: The SHA-256 of the stored tar file.
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              step:
+                description: The step that wrote it.
+                type: string
+                maxLength: 100
+          maxItems: 10000
+        outputs:
+          description: What the step hands to the steps that need it. A step that ends well without one of them has failed.
+          type: array
+          items:
+            required:
+              - name
+              - type
+              - path
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              type:
+                type: string
+                enum:
+                  - file
+                  - directory
+              path:
+                description: Where it is in the workspace.
+                type: string
+                maxLength: 1024
+          maxItems: 10
         ref:
           description: The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet.
           type: string
@@ -29941,12 +30211,13 @@ components:
                 maxLength: 128
           maxItems: 50
         secrets_withheld:
-          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets.
+          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets.
           type: string
           enum:
             - unlinked
             - ref_not_allowed
             - no_grant
+            - granted_after_start
             - commit_not_on_ref
         step:
           description: The name of the step.

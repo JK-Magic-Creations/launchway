@@ -1,0 +1,15 @@
+# schema: -
+# template: edgeProxy needs global.networkPolicy.enabled
+edgeProxy:
+  enabled: true
+  image: registry.internal.example/launchway/envoy:v1.40.2@sha256:7777777777777777777777777777777777777777777777777777777777777777
+  serverCertificate: {name: edge-tls}
+  clientAuthority: {name: "edge-ca"}
+  from: [{namespace: gateways}]
+server:
+  trustedProxies: [["10.244.0.0/16"]]
+global:
+  networkPolicy:
+    enabled: false
+ingress:
+  enabled: false

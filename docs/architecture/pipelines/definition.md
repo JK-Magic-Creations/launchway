@@ -147,7 +147,7 @@ An image reference names its registry and carries a tag or a digest: `registry.e
 | `if_disconnected` | `stop` has the Station end the step when it cannot reach the server; `continue` lets it run on and report later. | `continue` |
 | `env` | Variables. Names starting `LAUNCHWAY_` are reserved. | none |
 | `secrets` | Variable name to a reference: `store`, `key`, `field`, resolved on the Station (PIPE-25). | none |
-| `outputs` | Declared, typed outputs the step writes to its outputs file, and files or directories handed to later steps: `outputs: { dist: { type: directory, path: dist } }`. A later step finds them at `.launchway/from/<step>/<name>`. | none |
+| `outputs` | Declared, typed outputs the step writes to its outputs file, and files or directories handed to later steps: `outputs: { dist: { type: directory, path: dist } }`. A step that needs it finds them at the same path. Files and directories are built, [here](../../reference/pipeline-file.md#an-output-outputsname); values are planned. | none |
 | `artifacts` | Files to keep: `name`, `paths`, `retain`, `when` (`success`, `failure`, `always`). | none |
 | `cache` | Directories kept between Flights: `name`, `paths`, `key` (`files`, `text`, `versions`), `fallback`, `save`, `sensitive`, `share`, `max_age`. | none |
 | `reports` | Files read after the step: `tests`, `coverage` (with `fail_under`), `findings`, `sbom`, `html`. | none |

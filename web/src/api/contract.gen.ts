@@ -1882,6 +1882,10 @@ export interface Schemas {
     readonly git_server: string;
     /** The id of the repository; it never changes. */
     readonly id: string;
+    /** Whether the Git server has made the repository. It is made just after it is asked for, so a new one is preparing for a moment, when a clone, a push or a read of its files answers 503; read the repository again until it is ready. A failed one says why in storage_detail and is asked for again with gitPrepareRepository. */
+    readonly storage?: "ready" | "preparing" | "failed";
+    /** In words, why the repository is not ready. Left out when it is. */
+    readonly storage_detail?: string;
     /** When the repository was last changed. */
     readonly updated_at: string;
     /** Who may read the repository. Kept as set; until permissions are held per repository, every member who may see the Organization's repositories sees all of them. */
@@ -3721,7 +3725,7 @@ export interface Schemas {
   readonly StepResult: {
     /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
     readonly artifacts?: readonly Schemas["ArtifactResult"][];
-    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop. */
+    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. */
     readonly code:
       | "ok"
       | "script_exit"
@@ -3732,7 +3736,12 @@ export interface Schemas {
       | "other"
       | "credential_refused"
       | "unreachable"
-      | "canceled";
+      | "canceled"
+      | "output_missing"
+      | "output_too_large"
+      | "output_unusable"
+      | "output_not_kept"
+      | "input_unavailable";
     /** The exit code of the commands, when they ran. */
     readonly exit_code?: number;
     /** The fence of the Station's claim. */
@@ -3743,6 +3752,16 @@ export interface Schemas {
     readonly log_unfinished?: boolean;
     /** How the step ended. */
     readonly outcome: "succeeded" | "failed";
+    /** The output a step failed for, with the codes output_missing, output_too_large, output_unusable and output_not_kept. */
+    readonly output?: string;
+    /** The outputs the Station wrote for a step that succeeded, by the name the definition gave each. */
+    readonly outputs?: readonly {
+      readonly name: string;
+      /** How many files and links it holds. */
+      readonly files: number;
+      /** The SHA-256 of the tar file as sent. */
+      readonly sha256: string;
+    }[];
   };
   /** Everything a Station needs to run one attempt of a step. */
   readonly StepWork: {
@@ -3782,7 +3801,7 @@ export interface Schemas {
     readonly event: "push" | "manual";
     /** The Flight the step belongs to. */
     readonly flight: string;
-    /** For secrets_withheld no_grant, exactly which grant is missing and how it is made. */
+    /** For secrets_withheld no_grant, exactly which grant is missing and how it is made; for granted_after_start, how to run it with the secret. */
     readonly grant_hint?: string;
     /** The image the step runs in. */
     readonly image: {
@@ -3791,6 +3810,29 @@ export interface Schemas {
       /** The reference as written. A tag is pinned to a digest by the Station when the step starts. */
       readonly ref: string;
     };
+    /** What the steps this one needs handed on, to be put in the workspace before the commands run. Each is read with its id (pipelinesReadInput) and checked against its digest. */
+    readonly inputs?: readonly {
+      readonly name: string;
+      readonly type: "file" | "directory";
+      /** How many bytes the stored tar file holds. */
+      readonly bytes: number;
+      /** How many files and links it holds. */
+      readonly files: number;
+      readonly id: string;
+      /** Where it is in the workspace. */
+      readonly path: string;
+      /** The SHA-256 of the stored tar file. */
+      readonly sha256: string;
+      /** The step that wrote it. */
+      readonly step: string;
+    }[];
+    /** What the step hands to the steps that need it. A step that ends well without one of them has failed. */
+    readonly outputs?: readonly {
+      readonly name: string;
+      readonly type: "file" | "directory";
+      /** Where it is in the workspace. */
+      readonly path: string;
+    }[];
     /** The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet. */
     readonly ref: string;
     /** What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart. */
@@ -3808,8 +3850,13 @@ export interface Schemas {
       readonly refs: readonly string[];
       readonly store: string;
     }[];
-    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets. */
-    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "no_grant" | "commit_not_on_ref";
+    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets. */
+    readonly secrets_withheld?:
+      | "unlinked"
+      | "ref_not_allowed"
+      | "no_grant"
+      | "granted_after_start"
+      | "commit_not_on_ref";
     /** The name of the step. */
     readonly step: string;
     /** How long the step may run. */
@@ -5912,6 +5959,27 @@ export interface Operations {
     readonly body: Schemas["EchoRequest"];
     readonly result: Schemas["Echo"];
   };
+  /** Read the files a step needs */
+  readonly pipelinesReadInput: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+      /** The id of the output, as the inputs of the item's work name it. */
+      readonly input: string;
+    };
+    readonly query: {
+      /** The fence of the Station's claim. */
+      readonly fence: number;
+    };
+    readonly headers: {
+      /** One range of bytes of the file, as bytes=first-last, bytes=first- or bytes=-count. */
+      readonly Range?: string;
+    };
+    readonly body: undefined;
+    readonly result: Uint8Array;
+  };
   /** Read the plan work a Station holds */
   readonly pipelinesHeldPlan: {
     readonly path: {
@@ -5947,7 +6015,10 @@ export interface Operations {
       readonly item: string;
     };
     readonly query: Record<string, never>;
-    readonly headers: Record<string, never>;
+    readonly headers: {
+      /** What this Station runs of what was added to a step after the first release, as words with commas between them (outputs). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it. */
+      readonly "Launchway-Station-Runs"?: string;
+    };
     readonly body: Schemas["PlanFence"];
     readonly result: Schemas["StepWork"];
   };
@@ -6616,6 +6687,24 @@ export interface Operations {
     };
     readonly body: Record<string, never>;
     readonly result: Schemas["GitMirror"];
+  };
+  /** Make a repository that was not made */
+  readonly gitPrepareRepository: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitRepository"];
   };
   /** List pull requests */
   readonly gitListPullRequests: {
@@ -10407,6 +10496,14 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  pipelinesReadInput: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flight-work/{item}/inputs/{input}",
+    answer: "bytes",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 120000,
+  },
   pipelinesHeldPlan: {
     method: "PUT",
     path: "/v1/organizations/{organization}/flight-work/{item}/plan",
@@ -10723,6 +10820,14 @@ export const operations = {
   gitSyncMirror: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitPrepareRepository: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/prepare",
     answer: "json",
     status: 200,
     idempotency: "optional",

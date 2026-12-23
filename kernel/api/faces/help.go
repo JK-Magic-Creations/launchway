@@ -45,8 +45,17 @@ func (c Command) Help() string {
 			fmt.Fprintf(&b, "\nExample body:\n  %s\n", text)
 		}
 	}
+	b.WriteString(c.waitNote())
 	fmt.Fprintf(&b, "\nPermission: %s\n", orNone(c.Operation.Permission))
 	return b.String()
+}
+
+// waitNote says what the command waits for, and nothing for a command that does not wait.
+func (c Command) waitNote() string {
+	if c.Wait == nil {
+		return ""
+	}
+	return fmt.Sprintf("\nThe command waits up to 30 seconds while %s is %s, and prints what it reads then; --no-wait prints the first answer.\n", c.Wait.Field, c.Wait.While)
 }
 
 func orNone(s string) string {

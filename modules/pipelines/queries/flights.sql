@@ -91,19 +91,31 @@ RETURNING *;
 -- A new Flight that a push started, queued and waiting for its definition, with what the push told: the event, the commit, the kind of
 -- the ref and the changed paths (null when unknown). No row when there is no such pipeline; the one event starts one Flight of a pipeline.
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, plan_item_id, created_at,
-    trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order)
+    trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, asked_at)
 SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_kind::text, @started_by_kind, @started_by, @deadline_at, @plan_item_id, now(),
-    @trigger_event, @trigger_commit, @trigger_ref_kind::text, sqlc.narg('trigger_changed')::text[], @trigger_push, @trigger_push_order
+    @trigger_event, @trigger_commit, @trigger_ref_kind::text, sqlc.narg('trigger_changed')::text[], @trigger_push, @trigger_push_order,
+    COALESCE(sqlc.narg('pushed_at')::timestamptz, now())
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
 
+-- name: RecordReadFrom :execrows
+-- Where the plan work of a Flight names the definition to be read from. The first says; another that differs leaves no source at all, and
+-- no row is written when there is nothing new to say.
+UPDATE pipelines.flights SET
+    read_source = CASE WHEN read_source IS NULL THEN @source::text ELSE '' END,
+    read_repository = CASE WHEN read_source IS NULL THEN sqlc.narg('repository')::uuid END
+WHERE org_id = @org_id AND id = @id
+    AND (read_source IS NULL OR (read_source <> '' AND (read_source <> @source::text OR read_repository IS DISTINCT FROM sqlc.narg('repository')::uuid)));
+
 -- name: InsertRerun :one
 -- A new Flight that repeats one that ended: the same pipeline, ref, commit, definition and event, queued with a number, a starter and a
--- deadline of its own. It waits for its definition when the first one had none, else for a Station. No row when there is no such Flight.
+-- deadline of its own. What it runs was asked for when the first of its family was. It waits for its definition when the first one had none, else for a Station. No row when there is no such Flight.
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, revision, definition_id, event, rerun_of, rerun_of_number, secrets_withheld,
-    started_by_kind, started_by, deadline_at, plan_item_id, created_at)
+    started_by_kind, started_by, deadline_at, plan_item_id, created_at, asked_at, repeated_in_person_at, read_source, read_repository)
 SELECT f.org_id, @id, f.pipeline_id, @number, 'queued', @wait_reason, f.ref, COALESCE(f.ref_kind, f.trigger_ref_kind), COALESCE(f.revision, f.trigger_commit), f.definition_id,
-    @event::text, f.id, f.number, sqlc.narg('secrets_withheld'), @started_by_kind, @started_by, @deadline_at, sqlc.narg('plan_item_id'), now()
+    @event::text, f.id, f.number, sqlc.narg('secrets_withheld'), @started_by_kind, @started_by, @deadline_at, sqlc.narg('plan_item_id'), now(),
+    COALESCE(f.asked_at, f.created_at), CASE WHEN @in_person::boolean THEN now() END,
+    CASE WHEN f.definition_id IS NOT NULL THEN f.read_source END, CASE WHEN f.definition_id IS NOT NULL THEN f.read_repository END
 FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @first_id AND f.status IN ('succeeded', 'failed', 'canceled')
 RETURNING *;
 
@@ -235,7 +247,8 @@ SELECT
     (SELECT count(*) FROM pipelines.flights f WHERE f.org_id = @org_id::uuid)::bigint AS flights,
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id::uuid)::bigint AS step_attempts,
     (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters,
-    (SELECT count(*) FROM pipelines.artifacts x WHERE x.org_id = @org_id::uuid)::bigint AS artifacts;
+    (SELECT count(*) FROM pipelines.artifacts x WHERE x.org_id = @org_id::uuid)::bigint AS artifacts,
+    (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = @org_id::uuid)::bigint AS outputs;
 
 -- name: GetPipelineByID :one
 -- The pipeline of an id, live or not: a Flight keeps running its plan work if its pipeline was moved after it started.

@@ -15,7 +15,7 @@ import (
 )
 
 const getPool = `-- name: GetPool :one
-SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id = $2
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id = $2
 `
 
 type GetPoolParams struct {
@@ -52,7 +52,7 @@ func (q *Queries) GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, e
 }
 
 const getPoolByName = `-- name: GetPoolByName :one
-SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND name = $2
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND name = $2
 `
 
 type GetPoolByNameParams struct {
@@ -235,7 +235,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 }
 
 const listPools = `-- name: ListPools :many
-SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
 `
 
 type ListPoolsParams struct {
@@ -606,7 +606,7 @@ func (q *Queries) RotateStationKey(ctx context.Context, arg RotateStationKeyPara
 }
 
 const setPoolServes = `-- name: SetPoolServes :execrows
-UPDATE kernel.station_pools SET serves = $1::uuid[], serves_sources = $2::text[], serves_limited = NOT $3::boolean AND (COALESCE(serves_limited, false) OR $4::boolean), serves_events = $5::text[] WHERE org_id = $6 AND id = $7
+UPDATE kernel.station_pools SET serves = $1::uuid[], serves_sources = $2::text[], limited_at = CASE WHEN $3::boolean THEN NULL WHEN $4::boolean THEN COALESCE(limited_at, now()) ELSE limited_at END, serves_events = $5::text[] WHERE org_id = $6 AND id = $7
 `
 
 type SetPoolServesParams struct {

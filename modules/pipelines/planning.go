@@ -176,7 +176,8 @@ func (r PlanResult) checkAgainst(ref string) error {
 }
 
 // HeldPlan is a Station's read of a plan item it holds under the fence: where the definition of the Flight is read from. It is a write
-// of the unit (the Station is held by a share lock), changes nothing the ledger keeps, and gives the credential as a reference.
+// of the unit (the Station is held by a share lock): it writes on the Flight where the definition is read from, and gives the credential as a
+// reference.
 func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) (PlanWork, error) {
 	held, err := f.units.HeldIn(ctx, u, u.Actor().Ref, item, fence)
 	if err != nil {
@@ -197,7 +198,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if err != nil {
 		return PlanWork{}, notFound(err)
 	}
-	if why, werr := f.ownPoolRefusal(ctx, u, pr, eventOf(fl)); werr != nil || why != "" {
+	if why, werr := f.ownPoolRefusal(ctx, u, pr, eventOf(fl), nil); werr != nil || why != "" {
 		if werr != nil {
 			return PlanWork{}, werr
 		}
@@ -206,6 +207,9 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
 	gitDefault, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil {
+		return PlanWork{}, err
+	}
+	if err = f.recordReadFrom(ctx, u, fl.ID, pr, stale); err != nil {
 		return PlanWork{}, err
 	}
 	if ref, named := namedCredential(pr); named {

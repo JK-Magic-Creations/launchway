@@ -16,11 +16,19 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
-// judgePush holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
+// judgePush is the judgement of a push before the refs move: an archived repository takes none, and any other holds it to its rules.
+func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+	if err := refuseArchived(ctx, u, repo); err != nil {
+		return api.RefPlan{}, err
+	}
+	return h.judgeRules(ctx, u, repo, changes)
+}
+
+// judgeRules holds the refs a push asks to move to the rules of the repository, before Git runs: by name, so that nothing of the push is
 // stored when a rule refuses it. A rule that forbids a forced update is Git's to enforce, with the objects of the push, and so the
 // plan tells the transport to run Git with the refusal of every update that is not a fast-forward. One refusal for the whole push, with
 // a line for each ref that breaks a rule. Rules that cannot be read refuse the push: an error here is never an allowance.
-func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
+func (h *Hosting) judgeRules(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange) (api.RefPlan, error) {
 	all, err := h.refRulesOf(ctx, u, repo)
 	if err != nil {
 		return api.RefPlan{}, err
@@ -70,26 +78,43 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	return plan, nil
 }
 
+// archivedPush is what a push to an archived repository is told.
+const archivedPush = "This repository is archived and takes no pushes, so nothing was changed. Take it out of the archive to push to it."
+
+// refuseArchived refuses the push of an archived repository. The door has found that the caller may push, so they are told why.
+func refuseArchived(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo})
+	switch {
+	case tenancy.IsNoRows(err):
+		return nil // gone: the rules find that below, and the transport has its own answer
+	case err != nil:
+		return err
+	case row.IsArchived:
+		return &api.RefusedPush{Message: archivedPush}
+	}
+	return nil
+}
+
 // kindSecretRef is what a refusal says was forbidden when an agent would write where secrets are given.
 const kindSecretRef = "secret_ref"
 
 // writtenByAgent is what an agent is told then: what to do instead.
-const writtenByAgent = "runs of it are given secrets and nobody has set a rule for it (the rule a repository is made with counts once a person has changed it), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
+const writtenByAgent = "runs of it are given secrets and no rule of this repository that a person set covers it (the one a repository is made with counts once a person has changed it, and one of the Organization when it forbids direct pushes), so an agent does not write to it: push another branch and open a pull request, or ask a person to set the rule of this ref"
 
 // SecretsReach says which of the full refs of a repository have runs that a granted secret can reach, in the unit given and with the default
 // branch the repository has.
 type SecretsReach func(ctx context.Context, u *work.Unit, repository uuid.UUID, defaultBranch string, refs []string) (map[string]bool, error)
 
 // secretRefsForAgent are the refs of a push that an agent may not make or move: their runs can reach a granted secret, and no rule that a
-// person made covers them. The rule every repository is made with for its default branch is nobody's decision about it, so it does not
-// count until a person changes it. Whoever asks for a deletion writes nothing there. When it cannot be told, the push is refused.
+// person made for this repository, or that forbids direct pushes, covers them. A rule of the Organization that lets everyone push says nothing
+// about this ref, and the rule every repository is made with for its default branch is nobody's decision until a person changes it. Whoever asks for a deletion writes nothing there. When it cannot be told, the push is refused.
 func (h *Hosting) secretRefsForAgent(ctx context.Context, u *work.Unit, repo uuid.UUID, all []RefRule, rules []refrule.Rule, changes []api.RefChange) (map[string]bool, error) {
 	if !u.Actor().DrivenByAgent() {
 		return nil, nil
 	}
 	made := make([]refrule.Rule, 0, len(rules))
 	for i, r := range all {
-		if !r.Default {
+		if !r.Default && (r.Repository != uuid.Nil || !r.AllowDirect) {
 			made = append(made, rules[i])
 		}
 	}

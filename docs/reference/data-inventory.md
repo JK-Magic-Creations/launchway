@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-136 tables and 1369 columns.
+139 tables and 1398 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 17 |
+| secret | 18 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1319 |
+| operational | 1347 |
 | public | 6 |
 
 ## Tables
@@ -52,6 +52,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
 | `git.ref_rules` | operational | the rules of the refs of a repository and of the Organization, by pattern of full ref names |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
+| `git.repository_storage` | operational | repositories not yet made on disk by the platform Git server, removed once made |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `inventory.field_definitions` | operational | the custom fields an Organization defines for the records of a level |
 | `inventory.field_values` | operational | the values of custom fields on Products and Projects, in the canonical text of their type |
@@ -115,6 +116,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organization_limits` | operational | a number for each named limit of an Organization |
 | `kernel.organization_profiles` | customer-content | what an Organization says about itself, sealed under its own key |
 | `kernel.organizations` | operational | the Organizations of the installation: the address, the state and the cell of each |
+| `kernel.peer_keys` | secret | the wrapped keys by which the servers of one cell know one another |
 | `kernel.people` | personal | the people who sign in to the Organizations of the installation |
 | `kernel.person_ceremonies` | secret | the passkey ceremonies of people under way, each a challenge used once |
 | `kernel.person_codes` | secret | the one-time codes the host issues to recover a person who lost every passkey |
@@ -157,6 +159,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
 | `pipelines.grant_counts` | operational | how many grants each Organization holds against its limit |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
+| `pipelines.outputs` | operational | the files and directories a step attempt handed to the steps that need it, each one stored object |
 | `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
@@ -425,6 +428,11 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repositories` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `updated_at` | operational | clear | - | - | - |
 | `git.repositories` | `purging_at` | operational | clear | - | - | when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last |
+| `git.repository_storage` | `org_id` | operational | clear | - | - | - |
+| `git.repository_storage` | `id` | operational | clear | - | - | the id of the repository |
+| `git.repository_storage` | `state` | operational | clear | - | - | preparing or failed |
+| `git.repository_storage` | `reason` | operational | clear | - | - | why the making failed, in one of a few fixed sentences |
+| `git.repository_storage` | `changed_at` | operational | clear | - | - | when the making was last asked for, or failed |
 | `git.servers` | `org_id` | operational | clear | - | - | - |
 | `git.servers` | `id` | operational | clear | - | - | - |
 | `git.servers` | `name` | operational | clear | - | - | a name an administrator gives, letters, digits, dot, dash and underscore |
@@ -1039,6 +1047,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organizations` | `created_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `updated_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `erasers` | operational | clear | - | - | the names of the participants of a deletion, written with its start |
+| `kernel.peer_keys` | `id` | operational | clear | - | - | - |
+| `kernel.peer_keys` | `version` | operational | clear | - | - | - |
+| `kernel.peer_keys` | `state` | operational | clear | - | - | - |
+| `kernel.peer_keys` | `kek_ref` | operational | clear | - | - | the name of a key-encryption key at the key service, which holds the key itself |
+| `kernel.peer_keys` | `key_wrapped` | secret | wrapped | - | - | - |
+| `kernel.peer_keys` | `created_at` | operational | clear | - | - | - |
+| `kernel.peer_keys` | `retired_at` | operational | clear | - | - | - |
 | `kernel.people` | `id` | operational | clear | - | - | a pseudonymous reference to a person: a random id the identity part gives the person, never a name or an address, and never shown to an Organization: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.people` | `state` | operational | clear | - | - | - |
 | `kernel.people` | `handle_sealed` | personal | sealed | the user handle a passkey carries for its person, to match a sign-in to the person | `row-lifetime` | - |
@@ -1302,7 +1317,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | `created_by` | operational | clear | - | - | the member who made the pool, a random id, unset when that was not recorded |
 | `kernel.station_pools` | `serves` | operational | clear | - | - | the ids of the resources whose work the pool takes, none meaning the ones that chose it as their own |
 | `kernel.station_pools` | `serves_sources` | operational | clear | - | - | beside each id of serves, the address, repository link, file and default branch the pipeline had when it was listed |
-| `kernel.station_pools` | `serves_limited` | operational | clear | - | - | whether the pool takes only the work of what it lists |
+| `kernel.station_pools` | `limited_at` | operational | clear | - | - | since when the pool takes only the work of what it lists, none while it takes that of the pipelines that chose it |
 | `kernel.station_pools` | `serves_events` | operational | clear | - | - | codes of what may have started the work the pool takes, none meaning any |
 | `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |
@@ -1424,12 +1439,29 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `replaced_by` | operational | clear | - | - | the id of the Flight of a newer push for which this one was canceled, none for any other |
 | `pipelines.flights` | `replaced_by_number` | operational | clear | - | - | the number of the Flight for which this one was canceled |
 | `pipelines.flights` | `allowed_failures` | operational | clear | - | - | how many steps failed in a Flight that went on without them, counted when it ended |
+| `pipelines.flights` | `asked_at` | operational | clear | - | - | when what the Flight runs was first asked for: the push, or for a repeat the first of its family, empty for a Flight started by hand |
+| `pipelines.flights` | `repeated_in_person_at` | operational | clear | - | - | when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none |
+| `pipelines.flights` | `read_source` | operational | clear | - | - | where the definition was read from: address, repository link, file and default branch |
+| `pipelines.flights` | `read_repository` | operational | clear | - | - | the hosted repository whose own address the definition was read from |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |
 | `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
+| `pipelines.outputs` | `org_id` | operational | clear | - | - | - |
+| `pipelines.outputs` | `id` | operational | clear | - | - | - |
+| `pipelines.outputs` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.outputs` | `attempt_id` | operational | clear | - | - | the attempt that wrote the output, or that shows it for a step taken over from an earlier Flight |
+| `pipelines.outputs` | `step` | operational | clear | - | - | the name of the step, as the attempt names it |
+| `pipelines.outputs` | `name` | operational | clear | - | - | the name the definition gave the output |
+| `pipelines.outputs` | `type` | operational | clear | - | - | file or directory |
+| `pipelines.outputs` | `path` | operational | clear | - | - | where it is in the workspace, of the step that wrote it and of each that needs it |
+| `pipelines.outputs` | `object_id` | operational | clear | - | - | the stored object that holds the files |
+| `pipelines.outputs` | `files` | operational | clear | - | - | how many files and links the output holds, as the Station counted them |
+| `pipelines.outputs` | `bytes` | operational | clear | - | - | how many bytes the stored object holds, as the blob part counted them |
+| `pipelines.outputs` | `sha256` | operational | clear | - | - | the SHA-256 of the stored object, which the Station that fetches it checks |
+| `pipelines.outputs` | `created_at` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `org_id` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `id` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `name` | operational | clear | - | - | a slug of the Organization: letters, digits, dot, dash and underscore |
