@@ -175,6 +175,8 @@ An import into a repository that already holds exactly the refs given only prove
 
 Built: the disk operation, the module's three steps, and the proof record. Not built: the reader that takes packs and refs from the earlier system and drives these steps, a ledger of refs against which a later start compares the disk, and an import onto a Git server the customer runs.
 
+**One repository from a person's machine.** `launchway git import <source-url> <name>` uses the person's own Git and the ordinary doors: it makes a mirror clone in a temporary folder, makes the repository, pushes every ref without forcing any, compares the refs of both sides by name and id, and sets the default branch. The source is read with what the person's Git already has; an address that carries a secret is refused, and the token of the session goes to Git in its environment, never in an argument or an address. Refs under `refs/launchway/` and files stored with Git LFS are not carried, and it says so; a ref the server refuses, as it does of an agent ([GIT-4](#invariants)), is named as missing. A run that stopped is finished by running it again; a repository that holds anything the source does not is left alone.
+
 **Many repositories from a connected host (planned, not built).** An operation gives the fetch of each repository to a Station, which reaches private hosts and keeps the server from fetching addresses that strangers choose.
 The Station pushes through the ordinary Git door, and each repository's refs are compared by name and id with the source's. The same mechanism serves pull mirrors.
 The disk import above stays only if this uses it; otherwise it is removed with it.

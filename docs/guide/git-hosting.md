@@ -41,6 +41,14 @@ flowchart LR
 
    The Git server makes a new repository just after you ask for it, usually within two seconds. Until then its `storage` is `preparing`: the page shows **Being made** and moves on by itself, and `launchway git create-repository` waits up to 30 seconds (`--no-wait` does not). A program reads the repository again until `storage` is `ready`.
 
+   **Bring one over from another host.** On your own machine:
+
+   ```sh
+   launchway git import git@old-host.example:team/payments.git payments
+   ```
+
+   You should see the number of refs, that both sides have the same names and ids, and the default branch. It reads the source with your own Git, so your SSH key or credential helper signs you in there; do not put a token in the address. Every ref is written, the old host's pull request refs too, except those under `refs/launchway/`, which only a Launchway server writes: it lists those. An agent's token writes branches, tags and notes only, and the import then names the refs that are missing. It says when the source stores large files with Git LFS, which are not carried yet, so keep the source then. Issues, pull requests and settings of the old host are not part of the repository and are not carried. If it stops, run it again.
+
 2. **Clone and push.** The clone address is the Organization and the repository:
 
    ```sh
