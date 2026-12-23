@@ -139,10 +139,22 @@ type watchedRights struct {
 	*access.Service
 	watch []string
 	asked chan struct{}
+	// refused holds, by refusalOf, each operation a token was refused by the Authorizer.
+	refused sync.Map
+}
+
+// refusalOf names a token's question about an operation.
+func refusalOf(operation string, token uuid.UUID) string { return operation + " " + token.String() }
+
+func (r *watchedRights) note(req api.AuthzRequest, err error) {
+	if err != nil {
+		r.refused.Store(refusalOf(req.OperationID, req.Principal.TokenRef), true)
+	}
 }
 
 func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	err := r.Service.Authorize(ctx, req)
+	r.note(req, err)
 	if slices.Contains(r.watch, req.OperationID) {
 		r.asked <- struct{}{}
 	}
@@ -151,6 +163,7 @@ func (r *watchedRights) Authorize(ctx context.Context, req api.AuthzRequest) err
 
 func (r *watchedRights) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
 	err := r.Service.AuthorizeIn(ctx, u, req)
+	r.note(req, err)
 	if slices.Contains(r.watch, req.OperationID) {
 		r.asked <- struct{}{}
 	}
