@@ -176,7 +176,8 @@ func (k *keptWorld) run() (stop func()) {
 	h.Log, h.SendLimit = log, time.Second
 	a.Register("pipelines.step", h)
 	done := make(chan error, 1)
-	go func() { done <- a.Run(t.Context()) }()
+	root := untilStopped()
+	go func() { done <- a.Run(root) }()
 	var isStopped bool
 	stop = func() {
 		if isStopped {

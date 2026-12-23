@@ -308,15 +308,20 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 	steps.Log = log
 	a.Register("pipelines.step", steps)
 	done := make(chan error, 1)
-	go func() { done <- a.Run(t.Context()) }()
+	root := untilStopped()
+	go func() { done <- a.Run(root) }()
 	t.Cleanup(func() {
-		a.Stop() // it waits for its steps; cancelling the context would leave one writing into the directory being removed
+		a.Stop()
 		if err := <-done; err != nil {
 			t.Errorf("the Station ended: %v", err)
 		}
 	})
 	return logs, stationLog
 }
+
+// untilStopped is the context a Station of a test runs under: Stop ends the Station, and waits for its steps. The context of the test ends before
+// its clean-up begins, which would leave a step writing into the directory that is being removed.
+func untilStopped() context.Context { return context.Background() }
 
 // lookUntil looks on a beat, so that a token's rate is not used up, until what is looked for is there.
 func lookUntil(t *testing.T, what string, is func() bool) {
