@@ -55,7 +55,17 @@ var ErrGuard = errors.New("container: the step was not started, as it could not 
 // error that wraps ErrCannotGuard is the runtime's or the holder's own refusal; another is a runtime that did not answer.
 func (e *Executor) TryGuard(ctx context.Context, workspaces string) error {
 	// Labelled under the workspaces, so a trial that was not removed goes with the next Sweep.
-	held, err := e.guard(ctx, agent.Step{Workspace: filepath.Join(workspaces, "guard-trial")})
+	trial := agent.Step{Workspace: filepath.Join(workspaces, "guard-trial")}
+	network := newNetworkName()
+	if err := e.makeNetwork(ctx, network, trial.Workspace); err != nil {
+		return fmt.Errorf("%w: %w", ErrNetwork, err)
+	}
+	defer func() {
+		if rerr := e.removeNetwork(ctx, network); rerr != nil {
+			e.cfg.Log.Warn("the network of a trial was not removed", "network", network, "error", rerr)
+		}
+	}()
+	held, err := e.guard(ctx, trial, network)
 	if held.id != "" {
 		if rerr := e.remove(ctx, held.id); rerr != nil {
 			e.cfg.Log.Warn("the holder of a trial was not removed", "container", held.id, "error", rerr)
@@ -170,7 +180,7 @@ func rootArchive(program string) ([]byte, string, error) {
 
 // guard makes and starts the holder of a step and waits for it to say it is ready. It returns the holder whenever one was made, also
 // with an error, so the caller removes it.
-func (e *Executor) guard(ctx context.Context, s agent.Step) (holder, error) {
+func (e *Executor) guard(ctx context.Context, s agent.Step, network string) (holder, error) {
 	var made struct {
 		ID string `json:"Id"`
 	}
@@ -179,7 +189,7 @@ func (e *Executor) guard(ctx context.Context, s agent.Step) (holder, error) {
 		if err != nil {
 			return holder{}, fmt.Errorf("%w: %w", ErrGuard, err)
 		}
-		err = e.call(ctx, http.MethodPost, "/containers/create", nil, e.holderConfig(image, s.Workspace), &made)
+		err = e.call(ctx, http.MethodPost, "/containers/create", nil, e.holderConfig(image, s.Workspace, network), &made)
 		if isStatus(err, http.StatusNotFound) && !again {
 			e.forgetHolderImage()
 			continue
@@ -239,7 +249,7 @@ func (e *Executor) state(ctx context.Context, id string) (started string, runnin
 	return c.State.StartedAt, c.State.Running, err
 }
 
-func (*Executor) holderConfig(image, workspace string) map[string]any {
+func (*Executor) holderConfig(image, workspace, network string) map[string]any {
 	return map[string]any{
 		"Image":       image,
 		"Entrypoint":  []string{guardPath},
@@ -254,7 +264,7 @@ func (*Executor) holderConfig(image, workspace string) map[string]any {
 			"CapAdd":         []string{"NET_ADMIN", "SETUID", "SETGID"},
 			"SecurityOpt":    []string{"no-new-privileges", "label=disable"},
 			"ReadonlyRootfs": true,
-			"NetworkMode":    "bridge",
+			"NetworkMode":    network,
 			"LogConfig":      logConfig{Type: noLogs},
 		},
 	}

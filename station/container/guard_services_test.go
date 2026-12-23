@@ -25,7 +25,7 @@ func withServices(t *testing.T) agent.Step {
 // behindTheHolder checks that the holder was made first and that every other container made joins its network and none may change it.
 func behindTheHolder(t *testing.T, creates []map[string]any) {
 	t.Helper()
-	if creates[0]["Entrypoint"] == nil || hostConfigOf(t, creates[0])["NetworkMode"] != "bridge" {
+	if creates[0]["Entrypoint"] == nil || !ownNetwork(hostConfigOf(t, creates[0])["NetworkMode"]) {
 		t.Fatalf("the first container is not the holder: %v", creates[0])
 	}
 	for _, c := range creates[1:] {
@@ -70,7 +70,7 @@ func TestTheServicesOfAGuardedStepAreBehindItsHolder(t *testing.T) {
 		if !slices.Equal(f.removed[:4], []string{"c4", "c3", "c2", "c1"}) {
 			t.Errorf("removed %v, want the holder last", f.removed[:4])
 		}
-		if holder := hostConfigOf(t, f.creates[4]); holder["NetworkMode"] != "bridge" || hostConfigOf(t, f.creates[5])["NetworkMode"] != "container:c5" {
+		if holder := hostConfigOf(t, f.creates[4]); !ownNetwork(holder["NetworkMode"]) || holder["NetworkMode"] == hostConfigOf(t, f.creates[0])["NetworkMode"] || hostConfigOf(t, f.creates[5])["NetworkMode"] != "container:c5" {
 			t.Errorf("the second attempt is not behind a holder of its own")
 		}
 	})

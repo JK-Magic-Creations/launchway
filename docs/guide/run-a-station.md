@@ -194,11 +194,17 @@ A step runs a container image on the machine the Station runs on. The executor t
 - no privileges, no added capabilities (all are dropped) and no new privileges;
 - a read-only root filesystem, with a private `/tmp` of 768 MiB in memory;
 - the workspace the Station made for the step as the only mount from the Station's disk, read-write, at `/workspace`; no other host path is visible;
-- the runtime's default bridge network, never the host's network;
+- a bridge network of its own, never the host's network or one it shares with another step ([below](#each-step-has-a-network-of-its-own));
 - the image's own environment and the step's environment, and no environment of the Station's;
 - the memory and CPU limits above, and at most 2048 processes.
 
 The one setting that is not a restriction is that SELinux labelling is turned off for the container, so the workspace can be read on a system that labels home directories. The old executor made the same choice.
+
+### Each step has a network of its own
+
+The Station makes a bridge network for each step before anything of the step runs, and removes it after the step, also when the step fails or is cancelled. Only the step and its services are on it, so a step cannot reach another step that is on the machine at the same time, or its services, by address or by name: with Podman the network is made isolated (`isolate=strict`), and Docker keeps its bridge networks apart itself. Addresses outside the runtime are reached as before, so this keeps steps from each other, not from your local network. A network left by a Station that stopped mid-step is removed with its containers when the Station starts again. If the runtime gives no network, the step is not run and says why.
+
+A runtime has a limited number of addresses for bridge networks, shared with everything else on the machine: Docker's default address pools hold about 30 networks, Podman's about 250. With a high `--max-items` on Docker, give the daemon more (`default-address-pools` in `daemon.json`).
 
 **A step's output is not kept by the runtime.** The executor joins the container's output before it starts the step and reads it as the step writes it, and tells the runtime to keep no copy (the log driver `none`). The step log you read is the one the Station writes, with secrets masked; nothing on the machine holds the output unmasked, and `podman logs` or `docker logs` shows nothing for a step's container. A Station that cannot keep up holds the step back, so no line is dropped. If the stream breaks, or the step log cannot be written, the step is ended and fails with an error that says so.
 
@@ -261,7 +267,7 @@ A step that asks for more fails before anything starts, with the result `could_n
 
 **The disk.** In Kubernetes `--step-disk-mib` is for the step and its services together: each service may write 4 GiB, or less when the services would have more than half. A container runtime on a machine has no such limit here: the Station keeps a floor of free room instead and ends the step that uses the most ([Steps that install packages](#steps-that-install-packages)), and a machine where that matters gives the runtime's storage a file system of its own.
 
-**What a service may do.** A service sees no workspace, no variable of the step and no secret, has no new privileges and only its own file system to write to, and is on the step's network alone. How it runs differs in one thing, which matters for images that start as root:
+**What a service may do.** A service sees no workspace, no variable of the step and no secret, has no new privileges and only its own file system to write to, and is on the step's network alone: nothing of another step reaches it (in containers by the [step's own network](#each-step-has-a-network-of-its-own), in Kubernetes by the chart's network policy). How it runs differs in one thing, which matters for images that start as root:
 
 - **In containers** a service starts as its image says. Every capability is dropped but five that let an image which starts as root hand over to a user of its own (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`), so an ordinary database image runs as it comes.
 - **In Kubernetes** a service runs as user 1000, with no capability at all, as the restricted pod security standard asks. Use an image that can run as any user, or point it at a directory that user can make: the PostgreSQL image on Debian runs with `PGDATA: /var/lib/postgresql/data/pgdata`, and its check names the user, `pg_isready -U postgres`, as the pod's user has no name of its own. The variables of a service are in the pod's spec, so anyone who may read the pods of the namespace reads them.

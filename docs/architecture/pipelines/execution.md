@@ -165,7 +165,7 @@ The `image` step kind builds with a container image builder the Station connects
 
 ### Services
 
-Built. Service containers run beside the step on one network with it, so the step reaches them at `localhost`: in the step's pod on Kubernetes, and with a container runtime in containers that join the network of the first. They are started fresh for each attempt of a step and removed with it. A step lists the services it needs, and has every service of the file when it lists none.
+Built. Service containers run beside the step on one network with it, so the step reaches them at `localhost`: in the step's pod on Kubernetes, and with a container runtime in containers that join the network of the first, on a bridge network made for that step alone, so no other step on the machine reaches them. They are started fresh for each attempt of a step and removed with it. A step lists the services it needs, and has every service of the file when it lists none.
 
 A service has its own image, resolved to a digest like the step's, its own variables from the file and its own size. It has nothing of the step's: not the workspace, not the variables, not a secret. It may write to its own file system, which goes with it.
 

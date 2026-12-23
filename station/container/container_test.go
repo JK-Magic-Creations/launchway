@@ -102,6 +102,10 @@ type fakeEngine struct {
 	// mapExit is what the Station's check of the user map ends with.
 	mapExit int
 	ownExit int
+	// networks are the networks the engine holds, by name; madeNetworks every request that made one, and refuseNetworks refuses them.
+	networks       map[string]map[string]string
+	madeNetworks   []map[string]any
+	refuseNetworks bool
 }
 
 // frameOut is one frame of a container's output.
@@ -113,6 +117,8 @@ type fakeContainer struct {
 	later  bool
 	out    []byte
 	cut    bool
+	// network is the NetworkMode it was made with.
+	network string
 	// running is closed when the container is started.
 	running chan struct{}
 	done    chan struct{}
@@ -136,6 +142,7 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 		t:          t,
 		socket:     filepath.Join(dir, "engine.sock"),
 		containers: map[string]*fakeContainer{},
+		networks:   map[string]map[string]string{},
 		digests:    []string{"docker.io/library/alpine@sha256:1111"},
 		started:    make(chan struct{}, 16),
 		waits:      make(chan struct{}, 64),
@@ -169,6 +176,8 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(f.t, w, map[string]string{"DockerRootDir": "/var/lib/runtime"})
 	case strings.HasPrefix(p, "/images/"):
 		f.images(w, r)
+	case p == "/networks" || strings.HasPrefix(p, "/networks/"):
+		f.network(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
@@ -305,6 +314,9 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c := &fakeContainer{id: id, labels: labels, exit: f.exit, hang: f.hang, later: f.later, done: make(chan struct{}), running: make(chan struct{})}
+	if host, ok := body["HostConfig"].(map[string]any); ok {
+		c.network, _ = host["NetworkMode"].(string)
+	}
 	var said bytes.Buffer
 	frame(f.t, &said, 1, f.stdout)
 	frame(f.t, &said, 2, f.stderr)
@@ -332,6 +344,54 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
+}
+
+// network makes, lists and removes networks. One that a container is still on is not removed, as no runtime removes it.
+func (f *fakeEngine) network(w http.ResponseWriter, r *http.Request) {
+	switch name := strings.TrimPrefix(r.URL.Path, "/networks/"); {
+	case r.Method == http.MethodPost && name == "create":
+		var body struct {
+			Name   string            `json:"Name"`
+			Labels map[string]string `json:"Labels"`
+		}
+		var raw bytes.Buffer
+		if err := json.NewDecoder(io.TeeReader(r.Body, &raw)).Decode(&body); err != nil {
+			f.t.Error(err)
+		}
+		if f.refuseNetworks {
+			http.Error(w, `{"message":"all predefined address pools have been fully subnetted"}`, http.StatusInternalServerError)
+			return
+		}
+		var made map[string]any
+		if err := json.Unmarshal(raw.Bytes(), &made); err != nil {
+			f.t.Error(err)
+		}
+		f.madeNetworks = append(f.madeNetworks, made)
+		f.networks[body.Name] = body.Labels
+		w.WriteHeader(http.StatusCreated)
+		writeJSON(f.t, w, map[string]string{"Id": body.Name})
+	case r.Method == http.MethodGet && r.URL.Path == "/networks":
+		out := []map[string]any{}
+		for n, labels := range f.networks {
+			out = append(out, map[string]any{"Id": n, "Name": n, "Labels": labels})
+		}
+		writeJSON(f.t, w, out)
+	case r.Method == http.MethodDelete:
+		if _, ok := f.networks[name]; !ok {
+			http.Error(w, `{"message":"no such network"}`, http.StatusNotFound)
+			return
+		}
+		for _, c := range f.containers {
+			if !c.deleted && c.network == name {
+				http.Error(w, `{"message":"network has active endpoints"}`, http.StatusForbidden)
+				return
+			}
+		}
+		delete(f.networks, name)
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.Error(w, "no route", http.StatusNotFound)
+	}
 }
 
 // helperExit is how the Station's own program ends in its container: the check of the user map, or the giving back.
@@ -677,7 +737,7 @@ func TestSweepRemovesOnlyThisStationsContainers(t *testing.T) {
 }
 
 // TestTheSandboxIsInTheCreateRequest checks what the container is made with: no privileges, no capabilities, no new privileges, a
-// read-only root, the workspace as the only bind mount, the limits, the default bridge, and the step's environment and no more.
+// read-only root, the workspace as the only bind mount, the limits, a network of its own, and the step's environment and no more.
 func TestTheSandboxIsInTheCreateRequest(t *testing.T) {
 	f := newFakeEngine(t)
 	s := step(t, 0)
@@ -707,7 +767,7 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	}
 	privileged, isBool := host["Privileged"].(bool)
 	readOnly, isBool2 := host["ReadonlyRootfs"].(bool)
-	if !isBool || !isBool2 || privileged || !readOnly || host["NetworkMode"] != "bridge" {
+	if !isBool || !isBool2 || privileged || !readOnly || !ownNetwork(host["NetworkMode"]) {
 		t.Fatalf("host config = %v", host)
 	}
 	if !slices.Equal(anyStrings(host["CapDrop"]), []string{"ALL"}) || !slices.Equal(anyStrings(host["SecurityOpt"]), []string{"no-new-privileges", "label=disable"}) {
