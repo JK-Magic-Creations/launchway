@@ -354,7 +354,11 @@ func (m *madeCommit) body() CommitMadeBody {
 // moves are the refs the request moves: one, and for a rename the branch that goes too.
 func (m *madeCommit) moves() []api.RefChange {
 	p := m.prepared
-	out := []api.RefChange{{Ref: p.Ref, Old: p.Old, New: p.Commit}}
+	ref := p.Ref
+	if !m.ref { // a commit moves the branch that was asked for and judged by that name
+		ref = branchRefPrefix + m.branch
+	}
+	out := []api.RefChange{{Ref: ref, Old: p.Old, New: p.Commit}}
 	if p.Drop != "" {
 		out = append(out, api.RefChange{Ref: p.Drop, Old: p.DropAt, New: strings.Repeat("0", len(p.Commit))})
 	}
