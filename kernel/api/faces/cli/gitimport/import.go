@@ -37,12 +37,6 @@ type Runner interface {
 	Run(ctx context.Context, c Command) error
 }
 
-// inherited are the names of the person's environment their Git needs to sign in to the source as it does for them: nothing else is
-// passed on.
-func inherited() []string {
-	return []string{"HOME", "PATH", "USER", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy", "GIT_SSH_COMMAND", "SystemRoot", "USERPROFILE", "APPDATA"}
-}
-
 const (
 	// gitTime is the longest one run of Git may take: a large repository over a slow line.
 	gitTime = 2 * time.Hour
@@ -130,16 +124,6 @@ func checkSource(source string) error {
 		}
 	}
 	return nil
-}
-
-func personal(env func(string) (string, bool)) []string {
-	out := []string{"GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=https:http:ssh:git:file"}
-	for _, name := range inherited() {
-		if v, ok := env(name); ok {
-			out = append(out, name+"="+v)
-		}
-	}
-	return out
 }
 
 type importer struct {
@@ -357,7 +341,7 @@ func (i *importer) git(ctx context.Context, env []string, args ...string) (strin
 	var out, said bytes.Buffer
 	err := i.runner.Run(ctx, Command{Args: args, Env: env, Stdout: &out, Stderr: &said, Timeout: gitTime})
 	if err != nil {
-		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(strings.ReplaceAll(said.String(), i.s.Token(), "***")))
+		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(withoutSecrets(said.String(), i.s.Token(), env)))
 	}
 	return out.String(), err
 }
