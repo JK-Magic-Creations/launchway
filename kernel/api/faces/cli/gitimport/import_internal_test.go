@@ -28,7 +28,6 @@ func (localGit) Run(ctx context.Context, c Command) error {
 
 // fakeSession is a server whose one repository is a bare repository on this disk. answers replaces what an operation is answered.
 type fakeSession struct {
-	t       *testing.T
 	bare    string
 	made    bool
 	storage string
@@ -56,7 +55,6 @@ func (f *fakeSession) Call(_ context.Context, verb string, _ faces.Input) (cli.A
 	}
 	switch verb {
 	case "create-repository":
-		gitIn(f.t, "", "init", "-q", "--bare", f.bare)
 		f.made = true
 		return cli.Answer{Status: http.StatusCreated}, nil
 	case "get-repository":
@@ -69,15 +67,15 @@ func (f *fakeSession) Call(_ context.Context, verb string, _ faces.Input) (cli.A
 	}
 }
 
-func (f *fakeSession) Refused(cli.Answer) int { return cli.ExitRefused }
+func (*fakeSession) Refused(cli.Answer) int { return cli.ExitRefused }
 func (f *fakeSession) Say(text string) int {
 	f.said.WriteString(text)
 	return cli.ExitOK
 }
-func (f *fakeSession) Log() *slog.Logger    { return slog.New(slog.NewTextHandler(&f.logged, nil)) }
-func (f *fakeSession) Token() string        { return "the-token" }
-func (f *fakeSession) Server() string       { return "https://launchway.example.invalid" }
-func (f *fakeSession) Organization() string { return "acme" }
+func (f *fakeSession) Log() *slog.Logger  { return slog.New(slog.NewTextHandler(&f.logged, nil)) }
+func (*fakeSession) Token() string        { return "the-token" }
+func (*fakeSession) Server() string       { return "https://launchway.example.invalid" }
+func (*fakeSession) Organization() string { return "acme" }
 
 func environment(t *testing.T) func(string) (string, bool) {
 	home := t.TempDir()
@@ -122,7 +120,9 @@ func source(t *testing.T) string {
 }
 
 func newSession(t *testing.T) *fakeSession {
-	return &fakeSession{t: t, bare: filepath.Join(t.TempDir(), "there.git")}
+	bare := filepath.Join(t.TempDir(), "there.git")
+	gitIn(t, "", "init", "-q", "--bare", bare)
+	return &fakeSession{bare: bare}
 }
 
 func bring(t *testing.T, s *fakeSession, args ...string) int {
@@ -156,11 +156,7 @@ func TestARepositoryIsBroughtOverAndWhatIsLeftIsNamed(t *testing.T) {
 func TestARefTheServerRefusesIsNamed(t *testing.T) {
 	s, from := newSession(t), source(t)
 	s.made = true
-	gitIn(t, "", "init", "-q", "--bare", s.bare)
-	hook := "#!/bin/sh\ncase \"$1\" in refs/pull/*) exit 1;; esac\n"
-	if err := os.WriteFile(filepath.Join(s.bare, "hooks", "update"), []byte(hook), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	gitIn(t, s.bare, "config", "receive.hideRefs", "refs/pull")
 	if code := bring(t, s, from, "payments"); code != cli.ExitFailure || !strings.Contains(s.logged.String(), "refs/pull/1/head") {
 		t.Errorf("%d %s", code, s.logged.String())
 	}
