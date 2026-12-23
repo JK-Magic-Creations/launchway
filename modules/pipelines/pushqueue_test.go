@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
@@ -82,7 +81,9 @@ func TestAPushHeldAtALimitIsGivenUpByTheSettingAndNotByTheQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	said := &decisions{Recorder: w.rec}
-	queue, start := moduletest.Queue(t, moduletest.QueueParts{Cell: w.cell, Registry: reg, Clock: w.clk, Crypt: w.keys, Recorder: said, Units: wall.Checker(t, w.cell)})
+	parts := w.queueOf
+	parts.Registry, parts.Recorder, parts.Units = reg, said, wall.Checker(t, w.cell)
+	queue, start := moduletest.Queue(t, parts)
 	w.flights.WithJobs(queuedStarts{w, queue})
 	begun := w.clk.Now()
 	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil {
@@ -125,12 +126,12 @@ func TestTheWaitingPushesAreLockedInTheOrderOfTheirIDs(t *testing.T) {
 	undo := errors.New("only looked")
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
 		db := pipelinesdb.New(u.Tx())
-		reason, order := string(flight.WaitDefinitionPending), pgtype.Int8{Int64: 1, Valid: true}
+		reason := string(flight.WaitDefinitionPending)
 		for i, id := range ids { // stored in this order, which is not that of the ids
 			event := uuid.New()
 			if _, err := db.InsertTriggeredFlight(ctx, pipelinesdb.InsertTriggeredFlightParams{OrgID: u.Organization(), ID: id, PipelineID: p.ID, Number: int64(i + 1),
 				WaitReason: &reason, Ref: "main", TriggerRefKind: pipelines.RefBranch, StartedByKind: "person", StartedBy: pusherID, DeadlineAt: u.Now().Add(time.Hour),
-				TriggerEvent: &event, TriggerPushOrder: order}); err != nil {
+				TriggerEvent: &event}); err != nil {
 				return err
 			}
 		}
@@ -139,7 +140,7 @@ func TestTheWaitingPushesAreLockedInTheOrderOfTheirIDs(t *testing.T) {
 			locked = append(locked, row.ID)
 		}
 		return errors.Join(err, undo) // nothing of it is kept
-	}); err.Error() != undo.Error() {
+	}); !errors.Is(err, undo) {
 		t.Fatal(err)
 	}
 	if want := []uuid.UUID{ids[1], ids[2], ids[0]}; !slices.Equal(locked, want) {
