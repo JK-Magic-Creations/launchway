@@ -58,15 +58,18 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
 # of the same run could have written. The stamp is keyed by the content of tools/ and by the toolchain, so it is rebuilt when either changes
 # (a tool built by another Go finds that Go's library, which go-licenses needs, in a place that is not this toolchain's).
-GATE_TOOLS := doccheck covercheck lintfilter protect walltable inventory shardtest affected
+GATE_TOOLS := doccheck covercheck lintfilter protect walltable inventory shardtest
 GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
 GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)-$(GOTOOLCHAIN)
+# The programs have one path whatever the key, so the stamps of other keys go before a build: one left behind would say that
+# a program built from other content is this one.
 $(GATE_STAMP):
 	@mkdir -p $(STAMPS) $(TOOLBIN)
+	@rm -f $(STAMPS)/gate-tools-*
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: test-affected openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image edge-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check backup-test $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image edge-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check backup-test $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -111,7 +114,6 @@ help:
 	@echo "make check     every gate, with the time each took: $(GATES)"
 	@echo "make prepush   the same as make check"
 	@echo "make check-browser  the gates that need a browser: $(BROWSER_GATES)"
-	@echo "make test-affected  the tests of what a feature branch can affect, against BASE (default main)"
 	@echo "make daily     the daily gates, run once a day on main: $(DAILY_GATES)"
 	@echo "make bench-jobs   the absolute figures of the job queue (jobs a second), against the recorded ones; not part of make check"
 	@echo "make bench-api    the benchmarks of the API framework that are too slow for make check (the rate limiter at a million keys)"
@@ -349,12 +351,13 @@ TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tool
 # A package whose tests take long runs split into shards side by side (scripts/ci/shard-test.sh): the same tests, the same race
 # detector, the same coverage. TEST_SHARDS is the number of processes; each takes its own memory and one test at a time.
 SHARDED := ./cmd/server
-# A quarter of the threads, at least 2 and at most 8: each shard is one process of a few hundred megabytes with databases of its own.
-TEST_SHARDS ?= $(shell n=$$(($$(nproc 2>/dev/null || echo 8) / 4)); [ $$n -ge 2 ] || n=2; [ $$n -le 8 ] || n=8; echo $$n)
-# What `make test-affected` compares the branch with.
-BASE ?= main
+# A number, not one worked out from the machine: a container reads the processors of its host, not its own share. The pipeline's
+# test step runs with this one (3 processors, 8 GiB; a shard is one process of a few hundred megabytes); set another for a run.
+TEST_SHARDS ?= 4
 SHARD_REPORT := $(CURDIR)/bin/coverage-shards.txt
-UNSHARDED_PACKAGES = $(filter-out github.com/jk-magic-creations/launchway-kernel/cmd/server,$(TEST_PACKAGES))
+# These load several packages with their types (ONE_CHECKER says why that needs one processor).
+ONE_CHECKER_PACKAGES := ./kernel/tenancy/internal/core ./internal/testlib/wall/example ./tools/walltable ./tools/walltable/gen
+UNSHARDED_PACKAGES = $(filter-out github.com/jk-magic-creations/launchway-kernel/cmd/server $(patsubst ./%,github.com/jk-magic-creations/launchway-kernel/%,$(ONE_CHECKER_PACKAGES)),$(TEST_PACKAGES))
 # Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
 FUZZTIME ?= 30s
 fuzz:
@@ -393,16 +396,12 @@ fuzz-webauthn: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzCBOR$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzAuthData$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
 
-# For a feature branch: the tests of the packages the change can affect (the import graph against BASE), everything when the
-# module files, the Makefile, a migration, a test helper, a script or a rule changed. The joined release runs everything.
-test-affected: tools
-	$(PG) sh scripts/ci/test-affected.sh $(BASE) $(TEST_SHARDS) $(GO_TEST_TIMEOUT)
-
 test: tools
 	@mkdir -p bin
 	@export $(PG); \
-	sh scripts/ci/shard-test.sh $(SHARDED) $(TEST_SHARDS) $(GO_TEST_TIMEOUT) scripts/ci/shard-times-server.txt > $(SHARD_REPORT) 2>&1 & shards=$$!; \
+	sh scripts/ci/shard-test.sh $(SHARDED) $(TEST_SHARDS) $(GO_TEST_TIMEOUT) tools/shardtest/cmd-server-times.txt > $(SHARD_REPORT) 2>&1 & shards=$$!; \
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(UNSHARDED_PACKAGES) > $(COVERAGE_REPORT) 2>&1; rest=$$?; \
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(ONE_CHECKER) $(ONE_CHECKER_PACKAGES) >> $(COVERAGE_REPORT) 2>&1 || rest=1; \
 	wait $$shards; sharded=$$?; cat $(SHARD_REPORT) >> $(COVERAGE_REPORT); \
 	[ $$rest -eq 0 ] && [ $$sharded -eq 0 ] || { cat $(COVERAGE_REPORT); exit 1; }
 	@cat $(COVERAGE_REPORT)

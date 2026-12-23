@@ -102,7 +102,7 @@ steps:
         fallback: none
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
+        key: { files: [Makefile, go.mod, "tools/**"], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -121,7 +121,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
+        key: { files: [Makefile, go.mod, "tools/**"], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -155,7 +155,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
+        key: { files: [Makefile, go.mod, "tools/**"], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -169,7 +169,7 @@ steps:
     cache:
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
+        key: { files: [Makefile, go.mod, "tools/**"], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -188,7 +188,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
+        key: { files: [Makefile, go.mod, "tools/**"], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -207,7 +207,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
+        key: { files: [Makefile, go.mod, "tools/**"], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -221,7 +221,7 @@ steps:
     cache:
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
+        key: { files: [Makefile, go.mod, "tools/**"], text: tools }
         fallback: none
     run: |
       . scripts/ci/go-env.sh
@@ -265,7 +265,7 @@ steps:
         save: never
       - name: tools
         paths: [bin/tools]
-        key: { files: [Makefile, go.mod], text: tools }
+        key: { files: [Makefile, go.mod, "tools/**"], text: tools }
         fallback: none
         save: never
     run: |
