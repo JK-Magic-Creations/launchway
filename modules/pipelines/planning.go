@@ -280,7 +280,7 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	}
 	res := definition.Parse([]byte(in.Definition), definition.Options{File: pr.DefinitionPath, Key: key})
 	if res.Err() != nil {
-		return endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
+		return f.endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, res.Problems, in.Commit, in.RefKind)
 	}
 	wanted, err := f.decideTrigger(ctx, u, fl, pr, res.Definition, in)
 	if err != nil || !wanted {
@@ -300,10 +300,13 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 }
 
 // planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, the commit
-// of the Flight it repeats, the target's commit for a pull request (whatever the change does to the file), and otherwise the ref the Flight was
+// of the Flight it repeats, the target's commit for a pull request (whatever the change does to the file, which has a Flight of its own), and otherwise the ref the Flight was
 // asked to run at.
 func planRef(fl pipelinesdb.PipelinesFlight) string {
 	if p := pullOf(fl); p != nil {
+		if p.Proposed {
+			return p.Head
+		}
 		return p.Base
 	}
 	if fl.RerunOf != nil && fl.Revision != nil {
@@ -360,7 +363,7 @@ func pushedKind(fl pipelinesdb.PipelinesFlight) (kind string, ok bool) {
 // reason, and when the push was not wanted it ends the Flight canceled with the cause not_triggered. It answers whether to plan; a Flight
 // no push started is always planned. A repeat that reads the definition because the first Flight ended before it had one is held to it as the
 // first would have been: its steps are told that they run for a push. What the push changed is not known then, which matches any paths filter.
-func (*Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult) (bool, error) {
+func (f *Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult) (bool, error) {
 	wanted, asked, reason := wants(fl, def)
 	if !asked {
 		return true, nil
@@ -377,7 +380,10 @@ func (*Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesdb.
 	if wanted {
 		return true, nil
 	}
-	return false, endFlight(ctx, u, fl, flight.Canceled, CauseNotTriggered, nil, in.Commit, in.RefKind)
+	if err := f.endFlight(ctx, u, fl, flight.Canceled, CauseNotTriggered, nil, in.Commit, in.RefKind); err != nil {
+		return false, err
+	}
+	return false, f.reportLeftOut(ctx, u, fl, def)
 }
 
 // unreadable is the problem a Flight keeps of a definition the Station could not read.
@@ -478,7 +484,7 @@ func makeStep(ctx context.Context, u *work.Unit, id, flightID uuid.UUID, step de
 }
 
 // endFlight ends a Flight that has not ended, with the cause and the problems that say why, and records it.
-func endFlight(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, status flight.Status, cause string, problems []definition.Problem, commit, refKind string) error {
+func (f *Flights) endFlight(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, status flight.Status, cause string, problems []definition.Problem, commit, refKind string) error {
 	if len(problems) > maxProblems {
 		problems = problems[:maxProblems]
 	}
@@ -499,8 +505,12 @@ func endFlight(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight
 	if refKind != "" {
 		params.RefKind = &refKind
 	}
-	if _, err := pipelinesdb.New(u.Tx()).EndFlight(ctx, params); err != nil {
+	ended, err := pipelinesdb.New(u.Tx()).EndFlight(ctx, params)
+	if err != nil {
 		return notFound(err)
+	}
+	if err = f.reportPull(ctx, u, ended, endCheck(status, cause)); err != nil {
+		return err
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindFlightFinished, Target: flightTarget(fl.ID), Facts: map[string]any{
 		"flight": fl.ID, "status": string(status), "cause": cause,
@@ -532,7 +542,7 @@ func readLost(raw []byte, kind string) (lostPayload, error) {
 
 // PlanLost is the job of a plan item the queue lost: the Flight that waited for its definition is failed with the cause station_lost. A
 // Flight that is no longer queued (the result, or a cancel, reached it first) is left as it is.
-func PlanLost(ctx context.Context, u *work.Unit, raw []byte) error {
+func (f *Flights) PlanLost(ctx context.Context, u *work.Unit, raw []byte) error {
 	in, err := readLost(raw, KindPlanItem)
 	if err != nil {
 		return err
@@ -544,7 +554,7 @@ func PlanLost(ctx context.Context, u *work.Unit, raw []byte) error {
 	if fl.Status != string(flight.Queued) || fl.DefinitionID != nil {
 		return nil
 	}
-	return endFlight(ctx, u, fl, flight.Failed, CauseStationLost, nil, "", "")
+	return f.endFlight(ctx, u, fl, flight.Failed, CauseStationLost, nil, "", "")
 }
 
 // StepLost is the job of a step item the queue lost: the attempt is failed with the cause station_lost, the graph goes on from there

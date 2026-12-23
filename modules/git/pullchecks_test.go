@@ -94,7 +94,7 @@ func TestARequiredCheckHoldsTheMergeBack(t *testing.T) {
 	for run, c := range []struct{ state, can, says string }{
 		{"pending", "checking check_pending", "has not ended yet"},
 		{"failed", "blocked check_failed", "the check build failed"},
-		{"canceled", "blocked check_failed", "was stopped before it had a result"},
+		{"canceled", "blocked check_failed", "was stopped or skipped before it had a result"},
 	} {
 		s.reports(t, s.run(func(r *git.PullCheckReport) { r.Run, r.State = int64(run+1), c.state }))
 		s.says(t, c.state, "cy", c.can)

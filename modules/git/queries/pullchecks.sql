@@ -25,6 +25,16 @@ WHERE (excluded.test_number, excluded.run) > (git.pull_checks.test_number, git.p
 -- Removes what an earlier commit left behind: a pipeline or a step that runs no more would stay for ever.
 DELETE FROM git.pull_checks WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND test_number < @test_number AND head <> @head;
 
+-- name: WithdrawPullCheck :exec
+-- Takes back what a pipeline said, its steps included: its file does not run for the pull request.
+DELETE FROM git.pull_checks WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND source_id = @source_id AND is_proposed = @is_proposed
+    AND (test_number, run) <= (@test_number::bigint, @run::bigint);
+
+-- name: DropOldPullSteps :exec
+-- Removes the steps of the earlier runs of a pipeline when a later one has ended: a step its file no longer has would stay for ever.
+DELETE FROM git.pull_checks WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND source_id = @source_id AND is_proposed = @is_proposed AND step <> ''
+    AND (test_number, run) < (@test_number::bigint, @run::bigint);
+
 -- name: PullChecks :many
 -- The results of a pull request for the commit it is at.
 SELECT * FROM git.pull_checks WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND head = @head

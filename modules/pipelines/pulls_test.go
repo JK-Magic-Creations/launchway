@@ -93,7 +93,7 @@ func TestAPullRequestRunsTheMergeByTheTargetsDefinitionWithoutSecrets(t *testing
 	p := w.linked(t, "p", repo)
 	w.mustGrantUse(t, pipelines.UseSecret, "vault", "k", pipelines.GrantToPipeline, p.ID)
 	f := w.pullPlanned(t, pullOf(t, repo, 1, nil), "on: {pull_request: {into: [main]}}\n"+pullSteps)
-	want := pipelines.PullTrigger{Number: 12, Head: pullHead, Base: pullBase, Into: "main"}
+	want := pipelines.PullTrigger{Number: 12, Head: pullHead, Base: pullBase, Into: "main", Order: 1}
 	if f.Pull == nil || *f.Pull != want || f.Commit != pullMerge || f.Event != pipelines.EventPullRequest || f.RefKind != pipelines.RefPull || f.SecretsWithheld != pipelines.WithheldPull {
 		t.Fatalf("the Flight: %+v %+v", f, f.Pull)
 	}

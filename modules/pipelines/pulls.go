@@ -24,6 +24,11 @@ import (
 // From there a pull request is a push of its own: the ref the merge is kept under is its branch, and its revisions order its Flights as pushes
 // do, so a newer one replaces an older one that waits, and one that runs when the definition says supersede. Two things are different. The
 // definition is the target's, so a change cannot decide how it is tested. And no step is given a secret.
+//
+// A change that touches the definition has its own run as well, in a Flight of its own that is marked proposed (withProposed). It shows what the
+// file would do and decides nothing: the two are two lanes, in which neither replaces the other, and only the first one's check counts.
+//
+// What a Flight came to is told to the Git module (reportPull), which keeps it as a check of the pull request.
 
 // JobPull is the job of a pull request that was merged with its target to be tested: the module subscribes it to SignalPullMerged.
 const JobPull = "pipelines.on-pull-request"
@@ -60,6 +65,10 @@ type PullTrigger struct {
 	Head   string `json:"head"`
 	Base   string `json:"base"`
 	Into   string `json:"into"`
+	// Order is which merge to test of the pull request this is: a later one is higher.
+	Order int64 `json:"order"`
+	// Proposed says that the definition is read at Head, as the pull request has it, and not at Base.
+	Proposed bool `json:"proposed,omitempty"`
 }
 
 // pullStartVersion is the version of the payload of JobPushStart for a pull request. A server that does not know pull requests refuses it, and
@@ -88,7 +97,7 @@ func (f *Flights) OnPull(ctx context.Context, u *work.Unit, raw []byte) error {
 	}
 	return f.startEach(ctx, u, ev.Repository, pushStart{Version: pullStartVersion, Event: body.ID, Name: ev.Ref, Kind: RefBranch, Commit: ev.Commit, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
 		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun), RightsUnknown: ev.HoldsUnknown,
-		Push: body.ID, Order: ev.Order, PushedAt: ev.RecordedAt, Pull: &PullTrigger{Number: ev.Number, Head: ev.Head, Base: ev.Base, Into: ev.Into}})
+		Push: body.ID, Order: ev.Order, PushedAt: ev.RecordedAt, Pull: &PullTrigger{Number: ev.Number, Head: ev.Head, Base: ev.Base, Into: ev.Into, Order: ev.Order}})
 }
 
 // number is the number of the pull request as a row holds it, none for a push.
@@ -99,6 +108,20 @@ func (p *PullTrigger) number() pgtype.Int8 {
 	return pgtype.Int8{Int64: p.Number, Valid: true}
 }
 
+func (p *PullTrigger) proposed() bool { return p != nil && p.Proposed }
+
+// withProposed is the start of a pipeline for an event, and for a pull request that changes the pipeline's definition, or may, the one that runs
+// it as the change has it. That one is an event of its own, made from the first, so it is started once however often the signal comes.
+func withProposed(start pushStart, path string) []pushStart {
+	if start.Pull == nil || start.ChangedKnown && !slices.Contains(start.Changed, path) {
+		return []pushStart{start}
+	}
+	own, pull := start, *start.Pull
+	pull.Proposed = true
+	own.Pull, own.Event = &pull, uuid.NewSHA1(start.Event, []byte("proposed"))
+	return []pushStart{start, own}
+}
+
 // columns puts the pull request into the row of the Flight it starts.
 func (p *PullTrigger) columns(to *pipelinesdb.InsertTriggeredFlightParams) {
 	if p == nil {
@@ -107,7 +130,8 @@ func (p *PullTrigger) columns(to *pipelinesdb.InsertTriggeredFlightParams) {
 	event, withheld := EventPullRequest, WithheldPull
 	to.Event, to.SecretsWithheld = &event, &withheld
 	to.PullNumber = p.number()
-	to.PullHead, to.PullBase, to.PullInto = &p.Head, &p.Base, &p.Into
+	to.PullHead, to.PullBase, to.PullInto, to.IsProposed = &p.Head, &p.Base, &p.Into, p.Proposed
+	to.PullOrder = pgtype.Int8{Int64: p.Order, Valid: true}
 }
 
 // pullOf is the pull request a Flight is for, nil when it is for none.
@@ -115,14 +139,22 @@ func pullOf(fl pipelinesdb.PipelinesFlight) *PullTrigger {
 	if !fl.PullNumber.Valid {
 		return nil
 	}
-	return &PullTrigger{Number: fl.PullNumber.Int64, Head: deref(fl.PullHead), Base: deref(fl.PullBase), Into: deref(fl.PullInto)}
+	return &PullTrigger{Number: fl.PullNumber.Int64, Head: deref(fl.PullHead), Base: deref(fl.PullBase), Into: deref(fl.PullInto), Order: fl.PullOrder.Int64, Proposed: fl.IsProposed}
+}
+
+// definitionOf says in words whose definition runs.
+func (p PullTrigger) definitionOf() string {
+	if p.Proposed {
+		return "of the pull request"
+	}
+	return "of the branch " + p.Into
 }
 
 // decidePull says whether the on.pull_request of a definition wants a pull request, and why in words: into names the target branches, none for
 // any, and paths and paths_ignore narrow it as they do a push, by what the pull request changes.
 func decidePull(t *definition.PullRequestTrigger, p PullTrigger, changed []string, known bool) (bool, string) {
 	if t == nil {
-		return false, fmt.Sprintf("the definition of the branch %s has no on.pull_request", p.Into)
+		return false, fmt.Sprintf("the definition %s has no on.pull_request", p.definitionOf())
 	}
 	if len(t.Into) > 0 && !anyMatch(t.Into, p.Into) {
 		return false, fmt.Sprintf("the target branch %s matches none of on.pull_request.into", p.Into)

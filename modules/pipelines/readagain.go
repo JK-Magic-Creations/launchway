@@ -72,7 +72,7 @@ func (f *Flights) ReadAgain(ctx context.Context, u *work.Unit, raw []byte) error
 		return fmt.Errorf("the pipeline of a Flight: %w", err)
 	}
 	if pr.PoolID == nil {
-		return endFlight(ctx, u, fl, flight.Failed, CauseGitUnreachable, []definition.Problem{unreadable(CodeUnreachable)}, "", "")
+		return f.endFlight(ctx, u, fl, flight.Failed, CauseGitUnreachable, []definition.Problem{unreadable(CodeUnreachable)}, "", "")
 	}
 	item, err := f.queueRead(ctx, u, *pr.PoolID, fl.ID)
 	if err != nil {
@@ -97,6 +97,9 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
 		return notFound(err)
+	}
+	if p := pullOf(fl); p != nil && code == CodeNoFile {
+		return f.withoutFile(ctx, u, fl, pr, *p)
 	}
 	if _, asked, _ := wants(fl, &definition.Definition{}); asked {
 		last, lerr := pipelinesdb.New(u.Tx()).LastDefinitionOf(ctx, pipelinesdb.LastDefinitionOfParams{OrgID: u.Organization(), PipelineID: fl.PipelineID})
@@ -123,5 +126,5 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 	if code == CodeUnreachable {
 		cause = CauseGitUnreachable
 	}
-	return endFlight(ctx, u, fl, flight.Failed, cause, []definition.Problem{why}, "", "")
+	return f.endFlight(ctx, u, fl, flight.Failed, cause, []definition.Problem{why}, "", "")
 }

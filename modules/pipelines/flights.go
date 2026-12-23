@@ -182,6 +182,8 @@ type Flights struct {
 	ledger ledger
 	// sealer seals the messages of tests; nil on a server that gives no key service.
 	sealer messageSealer
+	// reports tells the Git module what the Flights for its pull requests came to.
+	reports reporter
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
@@ -449,7 +451,10 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	err = u.Record(ctx, entry.Entry{Kind: KindFlightStarted, Target: flightTarget(id), Facts: map[string]any{
 		"flight": id, "pipeline": row.ID, "number": number, "ref": ref,
 	}})
-	return fromFlightRow(inserted), err
+	if err != nil {
+		return Flight{}, err
+	}
+	return fromFlightRow(inserted), f.reportPull(ctx, u, inserted, checkPending)
 }
 
 // live finds the live pipeline of the name and holds it while the Flight is made, so a pipeline moved to the trash or archived meanwhile

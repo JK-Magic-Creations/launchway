@@ -15,7 +15,7 @@ const (
 	CheckPending CheckState = "pending"
 	CheckPassed  CheckState = "passed"
 	CheckFailed  CheckState = "failed"
-	// CheckCanceled is a run that was stopped before it had a result.
+	// CheckCanceled is a run that was stopped or skipped before it had a result.
 	CheckCanceled CheckState = "canceled"
 	// CheckSkipped is a check that had nothing to do for this change, by the filter of the paths or a condition of the pipeline file.
 	CheckSkipped CheckState = "not_applicable"
@@ -131,7 +131,7 @@ func CheckBlockers(verdicts []CheckVerdict) []Blocker {
 		more  string
 	}{
 		{CheckFailed, BlockCheckFailed, "the check %s failed", "the checks %s failed"},
-		{CheckCanceled, BlockCheckFailed, "the check %s was stopped before it had a result; run it again", "the checks %s were stopped before they had a result; run them again"},
+		{CheckCanceled, BlockCheckFailed, "the check %s was stopped or skipped before it had a result; run it again", "the checks %s were stopped or skipped before they had a result; run them again"},
 		{CheckPending, BlockCheckPending, "the check %s has not ended yet", "the checks %s have not ended yet"},
 		{CheckMissing, BlockCheckMissing, "the check %s has not reported on this commit; the pipeline of that name does, when its file in the target branch starts it for pull requests",
 			"the checks %s have not reported on this commit; the pipelines of those names do, when their files in the target branch start them for pull requests"},

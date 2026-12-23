@@ -83,7 +83,7 @@ func (f *Flights) Replace(ctx context.Context, u *work.Unit, raw []byte) error {
 	if newer != nil {
 		return f.replaceBy(ctx, u, fl.ID, *newer)
 	}
-	older, err := db.LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PullNumber: fl.PullNumber, PushOrder: fl.TriggerPushOrder.Int64, Most: replaceBatch})
+	older, err := db.LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PullNumber: fl.PullNumber, IsProposed: fl.IsProposed, PushOrder: fl.TriggerPushOrder.Int64, Most: replaceBatch})
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func (f *Flights) waitsForOlder(ctx context.Context, u *work.Unit, fl pipelinesd
 }
 
 func hasOpenOlder(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (bool, error) {
-	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PullNumber: fl.PullNumber, PushOrder: fl.TriggerPushOrder.Int64, Now: u.Now()})
+	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PullNumber: fl.PullNumber, IsProposed: fl.IsProposed, PushOrder: fl.TriggerPushOrder.Int64, Now: u.Now()})
 }
 
 // startAfterOlder starts the steps of a Flight that waited for older ones if those have ended, and says whether it still waits for one.
@@ -188,7 +188,7 @@ func (f *Flights) startWaited(ctx context.Context, u *work.Unit, fl pipelinesdb.
 // decides, as it does when the pushes start in their order: a push that took supersede out of the file replaces nothing. It looks at the
 // newest replaceBatch of them.
 func (f *Flights) newerReplacing(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (*FlightRef, error) {
-	rows, err := pipelinesdb.New(u.Tx()).NewerPushes(ctx, pipelinesdb.NewerPushesParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PullNumber: fl.PullNumber, PushOrder: fl.TriggerPushOrder.Int64, Most: replaceBatch})
+	rows, err := pipelinesdb.New(u.Tx()).NewerPushes(ctx, pipelinesdb.NewerPushesParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PullNumber: fl.PullNumber, IsProposed: fl.IsProposed, PushOrder: fl.TriggerPushOrder.Int64, Most: replaceBatch})
 	if err != nil {
 		return nil, err
 	}

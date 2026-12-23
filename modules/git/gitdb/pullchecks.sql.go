@@ -34,6 +34,33 @@ func (q *Queries) DropOldPullChecks(ctx context.Context, arg DropOldPullChecksPa
 	return err
 }
 
+const dropOldPullSteps = `-- name: DropOldPullSteps :exec
+DELETE FROM git.pull_checks WHERE org_id = $1 AND pull_request_id = $2 AND source_id = $3 AND is_proposed = $4 AND step <> ''
+    AND (test_number, run) < ($5::bigint, $6::bigint)
+`
+
+type DropOldPullStepsParams struct {
+	OrgID         uuid.UUID
+	PullRequestID uuid.UUID
+	SourceID      uuid.UUID
+	IsProposed    bool
+	TestNumber    int64
+	Run           int64
+}
+
+// Removes the steps of the earlier runs of a pipeline when a later one has ended: a step its file no longer has would stay for ever.
+func (q *Queries) DropOldPullSteps(ctx context.Context, arg DropOldPullStepsParams) error {
+	_, err := q.db.Exec(ctx, dropOldPullSteps,
+		arg.OrgID,
+		arg.PullRequestID,
+		arg.SourceID,
+		arg.IsProposed,
+		arg.TestNumber,
+		arg.Run,
+	)
+	return err
+}
+
 const erasePullChecks = `-- name: ErasePullChecks :execrows
 DELETE FROM git.pull_checks WHERE (org_id, id) IN (SELECT v.org_id, v.id FROM git.pull_checks v WHERE v.org_id = $1 LIMIT $2::int)
 `
@@ -226,4 +253,31 @@ func (q *Queries) SavePullCheck(ctx context.Context, arg SavePullCheckParams) (i
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const withdrawPullCheck = `-- name: WithdrawPullCheck :exec
+DELETE FROM git.pull_checks WHERE org_id = $1 AND pull_request_id = $2 AND source_id = $3 AND is_proposed = $4
+    AND (test_number, run) <= ($5::bigint, $6::bigint)
+`
+
+type WithdrawPullCheckParams struct {
+	OrgID         uuid.UUID
+	PullRequestID uuid.UUID
+	SourceID      uuid.UUID
+	IsProposed    bool
+	TestNumber    int64
+	Run           int64
+}
+
+// Takes back what a pipeline said, its steps included: its file does not run for the pull request.
+func (q *Queries) WithdrawPullCheck(ctx context.Context, arg WithdrawPullCheckParams) error {
+	_, err := q.db.Exec(ctx, withdrawPullCheck,
+		arg.OrgID,
+		arg.PullRequestID,
+		arg.SourceID,
+		arg.IsProposed,
+		arg.TestNumber,
+		arg.Run,
+	)
+	return err
 }

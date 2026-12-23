@@ -3801,10 +3801,13 @@ components:
             $ref: "#/components/schemas/FlightRef"
         pull_request:
           type: object
-          description: The pull request the Flight is for. Its steps run on the change merged with the target branch (commit), and the definition is the one the target branch has. Absent for any other Flight.
+          description: The pull request the Flight is for. Its steps run on the change merged with the target branch (commit), and the definition is the one the target branch has, unless proposed says that it is the one of the pull request. Absent for any other Flight.
           additionalProperties: false
-          required: [number, head, into, base]
+          required: [number, head, into, base, proposed]
           properties:
+            proposed:
+              type: boolean
+              description: The definition is the one the pull request brings, which has a Flight of its own when the pull request touches it. Its result is shown on the pull request and decides nothing.
             number:
               type: integer
               format: int64

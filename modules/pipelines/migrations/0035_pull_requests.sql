@@ -10,3 +10,9 @@ COMMENT ON COLUMN pipelines.flights.pull_number IS 'class=operational; note=the 
 COMMENT ON COLUMN pipelines.flights.pull_head IS 'class=operational; note=the commit of the pull request that was merged with its target to be tested';
 COMMENT ON COLUMN pipelines.flights.pull_base IS 'class=operational; note=the commit of the target branch it was merged with, where the definition is read';
 COMMENT ON COLUMN pipelines.flights.pull_into IS 'class=operational; note=the name of the target branch';
+
+ALTER TABLE pipelines.flights ADD COLUMN pull_order bigint;
+ALTER TABLE pipelines.flights ADD COLUMN is_proposed boolean NOT NULL DEFAULT false;
+
+COMMENT ON COLUMN pipelines.flights.pull_order IS 'class=operational; note=which merge to test of the pull request the Flight is of, a later one is higher';
+COMMENT ON COLUMN pipelines.flights.is_proposed IS 'class=operational; note=the definition is the one the pull request brings and not that of the target branch, so nothing rests on how the Flight ends';

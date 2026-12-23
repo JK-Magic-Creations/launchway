@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -29,6 +30,9 @@ import (
 
 // ReportPullCheck is the report of a run for a pull request (PullCheckReport is its body).
 const ReportPullCheck = "git.pull_check"
+
+// pullCheckWithdrawn is the state of a report that takes a check back: the pipeline does not run for this pull request.
+const pullCheckWithdrawn = "withdrawn"
 
 // maxPullChecks is the most results one pull request holds: a pipeline and its steps are one each.
 const maxPullChecks = 1000
@@ -61,15 +65,15 @@ func (r PullCheckReport) check() error {
 	state := pulls.CheckState(r.State)
 	switch {
 	case r.Repository == uuid.Nil || r.Source == uuid.Nil || r.Flight == uuid.Nil || r.Pull < 1 || r.Pull > maxPullNumber || r.Test < 0 || r.Run < 0:
-		return fmt.Errorf("it names no run of a pull request")
+		return errors.New("it names no run of a pull request")
 	case !hexID(r.Head) || !hexID(r.Base):
-		return fmt.Errorf("it names no commits")
+		return errors.New("it names no commits")
 	case len(r.Name) > 100 || !pulls.ValidCheckName(r.Name) || strings.Contains(r.Name, "/") || r.Step != "" && !pulls.ValidCheckName(r.Step) || len(r.Reason) > 200:
-		return fmt.Errorf("a name or the reason is none")
-	case state != pulls.CheckPending && state != pulls.CheckPassed && state != pulls.CheckFailed && state != pulls.CheckCanceled && state != pulls.CheckSkipped:
-		return fmt.Errorf("its state is none")
+		return errors.New("a name or the reason is none")
+	case state != pulls.CheckPending && state != pulls.CheckPassed && state != pulls.CheckFailed && state != pulls.CheckCanceled && state != pulls.CheckSkipped && r.State != pullCheckWithdrawn:
+		return errors.New("its state is none")
 	case r.StartedAt.IsZero() || (r.EndedAt == nil) != (state == pulls.CheckPending):
-		return fmt.Errorf("it does not say when it began or ended")
+		return errors.New("it does not say when it began or ended")
 	}
 	return nil
 }
@@ -103,6 +107,14 @@ func (h *Hosting) takePullCheck(ctx context.Context, in module.Taking, raw json.
 	}
 	if err = q.DropOldPullChecks(ctx, gitdb.DropOldPullChecksParams{OrgID: in.Organization, PullRequestID: row.ID, TestNumber: r.Test, Head: r.Head}); err != nil {
 		return err
+	}
+	if r.State == pullCheckWithdrawn {
+		return q.WithdrawPullCheck(ctx, gitdb.WithdrawPullCheckParams{OrgID: in.Organization, PullRequestID: row.ID, SourceID: r.Source, IsProposed: r.Proposed, TestNumber: r.Test, Run: r.Run})
+	}
+	if r.Step == "" && r.State != string(pulls.CheckPending) {
+		if err = q.DropOldPullSteps(ctx, gitdb.DropOldPullStepsParams{OrgID: in.Organization, PullRequestID: row.ID, SourceID: r.Source, IsProposed: r.Proposed, TestNumber: r.Test, Run: r.Run}); err != nil {
+			return err
+		}
 	}
 	id, err := uuid.NewV7()
 	if err != nil {

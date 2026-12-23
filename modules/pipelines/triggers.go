@@ -360,8 +360,10 @@ func (f *Flights) startEach(ctx context.Context, u *work.Unit, repository uuid.U
 	start.Until = u.Now().Add(time.Duration(hours) * time.Hour)
 	for _, row := range rows {
 		start.Pipeline = row.ID
-		if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, start, jobs.DedupKey(start.Event.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
-			return err
+		for _, s := range withProposed(start, row.DefinitionPath) {
+			if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, s, jobs.DedupKey(s.Event.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -507,8 +509,8 @@ func refusalOf(in pushStart, by entry.Actor, pool uuid.UUID) string {
 // supersede ends the Flights that older pushes to the same ref of the pipeline started and that still wait for their definition: the newer
 // push is the one that is wanted. Pushes are ordered by the number each was given in the unit that recorded it, whatever order the jobs are
 // delivered in. When a push that waits is newer than this one, this one is the older and nothing is ended: it says so by answering true.
-func (*Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older bool, err error) {
-	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, TriggerRefKind: in.Kind, PullNumber: in.Pull.number()})
+func (f *Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older bool, err error) {
+	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, TriggerRefKind: in.Kind, PullNumber: in.Pull.number(), IsProposed: in.Pull.proposed()})
 	if err != nil {
 		return false, err
 	}
@@ -518,7 +520,7 @@ func (*Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID,
 		}
 	}
 	for _, waiting := range rows {
-		if err = endFlight(ctx, u, waiting, flight.Canceled, CauseSuperseded, nil, "", ""); err != nil {
+		if err = f.endFlight(ctx, u, waiting, flight.Canceled, CauseSuperseded, nil, "", ""); err != nil {
 			return false, err
 		}
 	}

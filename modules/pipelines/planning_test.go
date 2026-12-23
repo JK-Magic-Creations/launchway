@@ -224,7 +224,7 @@ func TestALostPlanItemFailsTheFlight(t *testing.T) {
 	f, item, _ := w.planned(t, "payments")
 	lost := func(subject uuid.UUID, kind string) error {
 		raw := []byte(`{"v":1,"kind":"` + kind + `","subject":"` + subject.String() + `","attempt":3,"fence":3}`)
-		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return pipelines.PlanLost(ctx, u, raw) })
+		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return w.flights.PlanLost(ctx, u, raw) })
 	}
 	if err := lost(f.ID, pipelines.KindStepItem); err == nil {
 		t.Error("a lost payload of another kind was accepted")
@@ -298,7 +298,7 @@ func TestAPlanResultForAFlightThatEndedChangesNothing(t *testing.T) {
 	w := newFlightWorld(t)
 	f, item, fence := w.planned(t, "payments")
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		return pipelines.PlanLost(ctx, u, []byte(`{"v":1,"kind":"pipelines.plan","subject":"`+f.ID.String()+`","attempt":1,"fence":1}`))
+		return w.flights.PlanLost(ctx, u, []byte(`{"v":1,"kind":"pipelines.plan","subject":"`+f.ID.String()+`","attempt":1,"fence":1}`))
 	}); err != nil {
 		t.Fatal(err)
 	}

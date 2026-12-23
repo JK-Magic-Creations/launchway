@@ -74,6 +74,8 @@ type FlightPullBody struct {
 	Head   string `json:"head"`
 	Into   string `json:"into"`
 	Base   string `json:"base"`
+	// Proposed says that the definition is the one the pull request brings.
+	Proposed bool `json:"proposed"`
 }
 
 // What started a Flight, as the API names it: a push to the pipeline's repository (the push event the Flight keeps says which), or a
@@ -195,7 +197,7 @@ func flightBodyOf(f Flight) FlightBody {
 		out.Trigger = TriggerPush
 	}
 	if p := f.Pull; p != nil {
-		out.PullRequest = &FlightPullBody{Number: p.Number, Head: p.Head, Into: p.Into, Base: p.Base}
+		out.PullRequest = &FlightPullBody{Number: p.Number, Head: p.Head, Into: p.Into, Base: p.Base, Proposed: p.Proposed}
 	}
 	if f.WaitReason != "" {
 		out.Wait = flight.WaitSentence(f.WaitReason)

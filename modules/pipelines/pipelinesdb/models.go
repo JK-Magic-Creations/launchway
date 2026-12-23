@@ -153,6 +153,10 @@ type PipelinesFlight struct {
 	PullBase *string
 	// class=operational; note=the name of the target branch
 	PullInto *string
+	// class=operational; note=which merge to test of the pull request the Flight is of, a later one is higher
+	PullOrder pgtype.Int8
+	// class=operational; note=the definition is the one the pull request brings and not that of the target branch, so nothing rests on how the Flight ends
+	IsProposed bool
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

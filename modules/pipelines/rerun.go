@@ -453,6 +453,9 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	}}); err != nil {
 		return Flight{}, err
 	}
+	if err = f.reportPull(ctx, u, fl, checkPending); err != nil {
+		return Flight{}, err
+	}
 	if r.ReadsDefinition {
 		return fromFlightRow(fl), nil
 	}

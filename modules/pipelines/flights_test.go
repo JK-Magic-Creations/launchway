@@ -51,6 +51,7 @@ type flightWorld struct {
 	clk     *clock.Fake
 	auth    *fakeAuth
 	queued  *recordedJobs
+	told    *toldChecks
 }
 
 func newFlightWorld(t *testing.T) *flightWorld {
@@ -78,6 +79,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	fix := stationsfix.New(t, cell, keys, a, map[string]string{pipelines.KindPlanItem: pipelines.Name, pipelines.KindStepItem: pipelines.Name})
 	pool, st := fix.Provision(t)
 	clk := clock.NewFake(fixedNow)
+	told := &toldChecks{}
 	repos, queued, auth := &fakeRepos{names: map[uuid.UUID]string{}, branch: map[uuid.UUID]string{}}, &recordedJobs{}, &fakeAuth{denied: map[string]bool{}}
 	records := pipelines.New(started.Set.Settings(pipelines.Name)).WithLookups(repos).WithAuthorizer(auth)
 	var sealed [][2]string
@@ -85,7 +87,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 		sealed = append(sealed, [2]string{c.Table, c.Column})
 	}
 	return &flightWorld{
-		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}).UseSealer(crypttest.Sealer(t, keys, sealed...)), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
+		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}).WithReports(told).UseSealer(crypttest.Sealer(t, keys, sealed...)), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued, told: told,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }

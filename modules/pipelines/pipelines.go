@@ -95,7 +95,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if q := kit.Jobs(); q != nil {
 		queue = q
 	}
-	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit)
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit).WithReports(kit.Reports())
 	if m.store != nil {
 		flights.blobs = m.store
 	}
@@ -116,7 +116,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		kit.Job(JobPull, h.OnPull, jobs.KindOptions{}),
 		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
-		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
+		kit.Job(JobPlanLost, h.PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
 		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
