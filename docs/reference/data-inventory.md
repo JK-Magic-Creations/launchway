@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-141 tables and 1434 columns.
+141 tables and 1437 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 19 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1382 |
+| operational | 1385 |
 | public | 6 |
 
 ## Tables
@@ -430,6 +430,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repositories` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `updated_at` | operational | clear | - | - | - |
 | `git.repositories` | `purging_at` | operational | clear | - | - | when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last |
+| `git.repositories` | `default_branch_set_at` | operational | clear | - | - | when the default branch was last made another one, empty when it has not been |
 | `git.repository_storage` | `org_id` | operational | clear | - | - | - |
 | `git.repository_storage` | `id` | operational | clear | - | - | the id of the repository |
 | `git.repository_storage` | `state` | operational | clear | - | - | preparing or failed |
@@ -1481,6 +1482,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `repository_id` | operational | clear | - | - | the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start |
 | `pipelines.pipelines` | `secret_refs` | operational | clear | - | - | patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only |
 | `pipelines.pipelines` | `purging_at` | operational | clear | - | - | when the removal for good of the pipeline began, empty until then |
+| `pipelines.pipelines` | `secret_refs_since` | operational | clear | - | - | for each pattern of secret_refs that was named after the pipeline was made, when it was |
+| `pipelines.pipelines` | `source_set_at` | operational | clear | - | - | when the address, the linked repository or the file of the pipeline last changed, empty when none has |
 | `pipelines.pipelines` | `linked_push_order` | operational | clear | - | - | the number of the last push of the Organization when the pipeline was linked to its hosted repository: only a push with a larger one starts it |
 | `pipelines.push_skips` | `org_id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `id` | operational | clear | - | - | - |

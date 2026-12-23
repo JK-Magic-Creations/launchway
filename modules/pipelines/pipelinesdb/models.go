@@ -253,6 +253,10 @@ type PipelinesPipeline struct {
 	SecretRefs []string
 	// class=operational; note=when the removal for good of the pipeline began, empty until then
 	PurgingAt *time.Time
+	// class=operational; note=for each pattern of secret_refs that was named after the pipeline was made, when it was
+	SecretRefsSince []byte
+	// class=operational; note=when the address, the linked repository or the file of the pipeline last changed, empty when none has
+	SourceSetAt *time.Time
 	// class=operational; note=the number of the last push of the Organization when the pipeline was linked to its hosted repository: only a push with a larger one starts it
 	LinkedPushOrder pgtype.Int8
 }

@@ -173,6 +173,9 @@ const LookupRepository = "git.repository"
 // AttributeLastPush is the attribute of a found repository with the number of the last push (the Git module's AttributeLastPush, read by name).
 const AttributeLastPush = "last_push_order"
 
+// attributeDefaultBranchSet is the attribute of that lookup that says when the default branch was last made another.
+const attributeDefaultBranchSet = "default_branch_set_at"
+
 // ErrNoRepository means the repository a pipeline is to be linked to is not one of the Organization.
 var ErrNoRepository = errors.New("pipelines: no such repository")
 
@@ -468,11 +471,16 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	if err = r.checkSecrets(ctx, u, fromRow(row), next, c.Proof); err != nil {
 		return Pipeline{}, err
 	}
+	since, err := secretRefsSince(ctx, q, row, next.SecretRefs)
+	if err != nil {
+		return Pipeline{}, err
+	}
 	updated, err := q.UpdatePipeline(ctx, pipelinesdb.UpdatePipelineParams{
 		OrgID: org, ID: id, Version: version, RepositoryUrl: next.RepositoryURL,
 		CredentialStore: nullable(next.Credential.Store), CredentialKey: nullable(next.Credential.Key),
 		CredentialField: nullable(next.Credential.Field), DefaultBranch: next.DefaultBranch, DefinitionPath: next.DefinitionPath,
-		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), LinkedPushOrder: linked, SecretRefs: secretRefsColumn(next.SecretRefs), IsArchived: next.Archived,
+		Settings: next.Settings, PoolID: poolColumn(next.PoolID), RepositoryID: poolColumn(next.RepositoryID), LinkedPushOrder: linked, SecretRefs: secretRefsColumn(next.SecretRefs), SecretRefsSince: since,
+		IsArchived: next.Archived,
 	})
 	if err != nil {
 		return Pipeline{}, err
@@ -642,6 +650,40 @@ func secretRefsColumn(s []string) []string {
 		return nil
 	}
 	return s
+}
+
+// secretRefsSince is the value of the column that says since when each pattern is named for secrets, for a pipeline that is locked.
+func secretRefsSince(ctx context.Context, q *pipelinesdb.Queries, row pipelinesdb.PipelinesPipeline, refs []string) ([]byte, error) {
+	now, err := q.TimeOfChange(ctx, pipelinesdb.TimeOfChangeParams{OrgID: row.OrgID, ID: row.ID})
+	if err != nil {
+		return nil, err
+	}
+	return timesOfRefs(row, refs, now)
+}
+
+// timesOfRefs gives a pattern that is named now and was not before the time of this change. One that stays keeps what it has, a time or none, and
+// one that goes takes its time along. A time is believed only for a pattern the pipeline has: a server of the build before takes a pattern off
+// and leaves its time behind.
+func timesOfRefs(row pipelinesdb.PipelinesPipeline, refs []string, now time.Time) ([]byte, error) {
+	had, since := map[string]time.Time{}, map[string]time.Time{}
+	if len(row.SecretRefsSince) > 0 {
+		if err := json.Unmarshal(row.SecretRefsSince, &had); err != nil {
+			return nil, err
+		}
+	}
+	for _, ref := range refs {
+		at, timed := had[ref]
+		switch {
+		case !slices.Contains(row.SecretRefs, ref):
+			since[ref] = now
+		case timed:
+			since[ref] = at
+		}
+	}
+	if len(since) == 0 {
+		return nil, nil
+	}
+	return json.Marshal(since)
 }
 
 func setRepository(p *Pipeline, c Change) (string, bool, error) {

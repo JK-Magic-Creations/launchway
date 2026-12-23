@@ -50,6 +50,7 @@ SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = '
 -- The new values of a live repository, at the version that was read; no row when the version moved.
 UPDATE git.repositories
 SET name = @name, name_key = @name_key, visibility = @visibility, default_branch = @default_branch, is_archived = @is_archived,
+    default_branch_set_at = CASE WHEN default_branch = @default_branch THEN default_branch_set_at ELSE now() END,
     version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;

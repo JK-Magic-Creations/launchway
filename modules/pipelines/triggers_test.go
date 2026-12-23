@@ -48,6 +48,8 @@ type fakeRepos struct {
 	names map[uuid.UUID]string
 	// branch is the default branch Git says each repository has; "main" for one not named here.
 	branch map[uuid.UUID]string
+	// set is when the default branches were last made others, the zero time when they were not.
+	set time.Time
 	// err is what every look-up fails with, when set, and silent what the question about a commit on a ref fails with.
 	err, silent error
 	// gone are the commits a ref holds no more, each as the key of the question; asked are the keys that were asked for.
@@ -78,8 +80,12 @@ func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.U
 	if branch == "" {
 		branch = "main"
 	}
-	return module.Found{Name: name, DefaultBranch: branch, Address: "https://git.example.com/" + u.Slug() + "/" + name,
-		Attributes: map[string]string{pipelines.AttributeLastPush: strconv.FormatInt(r.last, 10)}}, ok, nil
+	found := module.Found{Name: name, DefaultBranch: branch, Address: "https://git.example.com/" + u.Slug() + "/" + name,
+		Attributes: map[string]string{pipelines.AttributeLastPush: strconv.FormatInt(r.last, 10)}}
+	if !r.set.IsZero() {
+		found.Attributes["default_branch_set_at"] = r.set.Format(time.RFC3339Nano)
+	}
+	return found, ok, nil
 }
 
 // fakeAuth answers what the actor of a unit holds, as the server does, for the tests of this module: everything, except what is denied.

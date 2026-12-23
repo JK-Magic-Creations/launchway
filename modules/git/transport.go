@@ -250,6 +250,10 @@ const LookupRepository = "git.repository"
 // the Organization, 0 before the first: every push recorded later has a larger one, and every one before has not, whenever its signal arrives.
 const AttributeLastPush = "last_push_order"
 
+// AttributeDefaultBranchSet is the attribute of a repository that says when its default branch was last made another (RFC 3339), by the clock of
+// the database. A repository whose default branch never changed has none.
+const AttributeDefaultBranchSet = "default_branch_set_at"
+
 // lookupRepository says whether an id names a live repository of the unit's Organization.
 func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
 	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: id})
@@ -280,5 +284,8 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 		return module.Found{}, false, err
 	}
 	found.Attributes = map[string]string{AttributeLastPush: strconv.FormatInt(last, 10)}
+	if row.DefaultBranchSetAt != nil {
+		found.Attributes[AttributeDefaultBranchSet] = row.DefaultBranchSetAt.UTC().Format(time.RFC3339Nano)
+	}
 	return found, true, nil
 }

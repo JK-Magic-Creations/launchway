@@ -32,12 +32,21 @@ SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state 
 -- The pipeline of an id that is being purged, locked: a job that removes it and another one delivered again run one after the other.
 SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE;
 
+-- name: TimeOfChange :one
+-- The time of the transaction by the clock of the database, which the times of Flights are of too.
+SELECT now()::timestamptz AS changed_at FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id;
+
 -- name: UpdatePipeline :one
--- The new values of a live pipeline, at the version that was read; no row when the version moved.
+-- The new values of a live pipeline, at the version that was read; no row when the version moved. What the pipeline reads is allowed from now on
+-- when it reads from elsewhere.
 UPDATE pipelines.pipelines
 SET repository_url = @repository_url, credential_store = sqlc.narg('credential_store'), credential_key = sqlc.narg('credential_key'),
     credential_field = sqlc.narg('credential_field'), default_branch = @default_branch, definition_path = @definition_path,
-    settings = @settings::jsonb, pool_id = sqlc.narg('pool_id'), repository_id = sqlc.narg('repository_id'), linked_push_order = @linked_push_order::bigint, secret_refs = sqlc.narg('secret_refs')::text[], is_archived = @is_archived, version = version + 1, updated_at = now()
+    settings = @settings::jsonb, pool_id = sqlc.narg('pool_id'), repository_id = sqlc.narg('repository_id'), linked_push_order = @linked_push_order::bigint, secret_refs = sqlc.narg('secret_refs')::text[],
+    secret_refs_since = sqlc.narg('secret_refs_since')::jsonb,
+    source_set_at = CASE WHEN repository_url = @repository_url AND definition_path = @definition_path AND repository_id IS NOT DISTINCT FROM sqlc.narg('repository_id')
+        THEN source_set_at ELSE now() END,
+    is_archived = @is_archived, version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;
 
