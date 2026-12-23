@@ -22,7 +22,7 @@ import (
 func TestTheWallSuitePassesTheProjectsTables(t *testing.T) {
 	wall.Run(t, wall.Module[projectsdb.Queries]{
 		Name:   "kernel",
-		Tables: []string{"projects", "project_aliases", "project_settings", "resources"},
+		Tables: []string{"projects", "project_aliases", "project_settings", "resources", "variables", "variable_changes"},
 		New:    func(tx tenancy.Tx) *projectsdb.Queries { return projectsdb.New(tx) },
 		Calls:  projectCalls(),
 		Seed:   seedProjects,
@@ -64,6 +64,15 @@ func seedProjects(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, tag
 		func() error {
 			return q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: res, KindName: "ping.thing", ProjectID: child, Visibility: projects.VisibilityPrivate, Now: at})
 		},
+		func() error {
+			return q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: uuid.New(), Name: name, TypeName: "string", Value: "v", UpdatedAt: at})
+		},
+		func() error {
+			return q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: uuid.New(), ProjectID: &child, Name: name, TypeName: "string", Value: "v", UpdatedAt: at})
+		},
+		func() error {
+			return q.InsertVariableChange(ctx, projectsdb.InsertVariableChangeParams{OrgID: org, ID: uuid.New(), Name: name, Action: "set", Value: "v", ChangedAt: at})
+		},
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
@@ -86,6 +95,12 @@ func tuneProjects(_ string, params any) {
 		p.Name, p.Path = projects.DefaultName, []byte(projects.DefaultName)
 	case *projectsdb.InsertProjectParams:
 		p.Name = "wall"
+	case *projectsdb.InsertVariableParams:
+		p.Name, p.TypeName, p.ProjectID, p.Environment = "wall_"+strings.ReplaceAll(p.ID.String(), "-", ""), "string", nil, ""
+	case *projectsdb.UpdateVariableParams:
+		p.TypeName, p.IsLocked = "string", false
+	case *projectsdb.InsertVariableChangeParams:
+		p.Action, p.ProjectID = "set", nil
 	}
 }
 

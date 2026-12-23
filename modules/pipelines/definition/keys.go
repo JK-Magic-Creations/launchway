@@ -97,13 +97,14 @@ func (o object) supported() []string {
 type grammar struct {
 	top, on, push, pullRequest, checkout, supersede, defaults, step, when, secret, artifact, output      object
 	container, ready, readyHTTP, workspace, retry, resources, station                                    object
+	input                                                                                                object
 	cache, cacheKey, cacheVersion, reports, reportsTests, reportsCoverage, reportsFailUnder, reportsHTML object
 	kinds                                                                                                []object // the objects of the kinds of step other than a script, and the objects their keys hold
 }
 
 func (g grammar) objects() []object {
 	return append([]object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.supersede, g.defaults, g.step, g.when, g.secret, g.artifact, g.output,
-		g.container, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station,
+		g.container, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station, g.input,
 		g.cache, g.cacheKey, g.cacheVersion, g.reports, g.reportsTests, g.reportsCoverage, g.reportsFailUnder, g.reportsHTML}, g.kinds...)
 }
 
@@ -126,7 +127,7 @@ func buildGrammar() grammar {
 		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(), supersede: supersedeObject(),
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(), output: outputObject(),
 		container: containerObject(), ready: readyObject(), readyHTTP: readyHTTPObject(), workspace: ahead(workspaceObject()),
-		retry: retryObject(), resources: resourcesObject(), station: stationObject(),
+		retry: retryObject(), resources: resourcesObject(), station: stationObject(), input: inputObject(),
 		cache: ahead(cacheObject()), cacheKey: ahead(cacheKeyObject()), cacheVersion: ahead(cacheVersionObject()), reports: reportsObject(),
 		reportsTests: reportsTestsObject(), reportsCoverage: ahead(reportsCoverageObject()), reportsFailUnder: ahead(reportsFailUnderObject()),
 		reportsHTML: ahead(reportsHTMLObject()), kinds: aheadKinds(attachChecks(kindObjects())),
@@ -202,6 +203,11 @@ func topObject() object {
 		held("choosing what travels between steps is not supported yet",
 			keySpec{name: "workspace", doc: "What travels between steps: exclude lists paths left out of the workspace that is carried from step to step.",
 				shape: ref("workspace"), example: "{ exclude: [node_modules] }"}),
+		{name: "inputs", doc: "The typed values a run is started with, by name. A step reads each as LAUNCHWAY_INPUT_<NAME>. A value comes from the start, else from the variable from: names, else from default.",
+			shape: func(l Limits) map[string]any {
+				return map[string]any{"type": "object", "maxProperties": MaxInputs,
+					"propertyNames": map[string]any{"pattern": runInputNamePattern}, "additionalProperties": ref("input")(l)}
+			}, example: "{ region: { type: string, from: region, default: eu } }"},
 		{name: "containers", doc: "Containers named once: images steps run in, which they pick with container: name, and with service: true those that run beside the steps, such as a database for the tests.",
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"type": "object", "maxProperties": l.Containers,
@@ -212,7 +218,6 @@ func topObject() object {
 			shape: ref("station"), example: "{ labels: [arm64] }"},
 	},
 		later("shared libraries are not supported yet; write the steps in this file", "libraries"),
-		later("inputs for a run are not supported yet", "inputs"),
 		later("a limit for the whole Flight is not supported yet; set timeout on each step", "timeout"),
 		later("lanes are not supported yet", "lane"),
 		later("using a pipeline template is not supported yet; write the steps in this file", "uses"),
@@ -244,6 +249,27 @@ func pullRequestObject() object {
 		{name: "into", doc: "Patterns of the branches a pull request must target.", shape: patternList(), example: "[main]"},
 		{name: "paths", doc: "Start only if a changed file matches. Not with paths_ignore.", shape: patternList(), example: "[\"src/**\"]"},
 		{name: "paths_ignore", doc: "Do not start if every changed file matches. Not with paths.", shape: patternList(), example: "[\"docs/**\"]"},
+	}}
+}
+
+func inputObject() object {
+	scalar := func(Limits) map[string]any { return map[string]any{"type": []any{"string", "number", "boolean"}} }
+	return object{id: "input", title: "an input", keys: []keySpec{
+		{name: "type", doc: "string (default, or choice when options are given), number, boolean or choice.",
+			shape: func(Limits) map[string]any {
+				return map[string]any{"enum": []any{"string", "number", "boolean", "choice"}}
+			}, example: "number"},
+		{name: "description", doc: "What the value is for.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "string"} }, example: "where to build"},
+		{name: "default", doc: "The value when the start gives none and no variable does.", shape: scalar, example: "eu"},
+		{name: "required", doc: "true: a run with no value for it fails.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
+		{name: "from", doc: "The variable whose value the input takes when the start gives none.",
+			shape: func(Limits) map[string]any { return stringShape(variableNamePattern, 64) }, example: "region"},
+		{name: "options", doc: "The values a choice may take.",
+			shape: func(Limits) map[string]any {
+				return map[string]any{"type": "array", "minItems": 1, "maxItems": 100, "items": map[string]any{"type": "string"}}
+			}, example: "[dev, prod]"},
 	}}
 }
 

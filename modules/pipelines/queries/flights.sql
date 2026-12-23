@@ -473,3 +473,17 @@ DELETE FROM pipelines.definition_files
 WHERE pipelines.definition_files.org_id = @org_id::uuid AND pipelines.definition_files.id IN (
     SELECT d.id FROM pipelines.definition_files d WHERE d.org_id = @org_id::uuid ORDER BY d.id LIMIT @batch::int
 );
+
+-- name: SetFlightGiven :exec
+-- The values a start gave for inputs, kept until the definition that declares them has been read.
+UPDATE pipelines.flights SET inputs_given = @inputs_given::jsonb WHERE org_id = @org_id AND id = @id;
+
+-- name: SetFlightInputs :exec
+-- The value every declared input of a Flight has. The caller holds the Flight's row lock.
+UPDATE pipelines.flights SET inputs = @inputs::jsonb WHERE org_id = @org_id AND id = @id;
+
+-- name: CopyFlightInputs :exec
+-- A repeat of a Flight runs with the inputs of the one it repeats: it reads no variable again.
+UPDATE pipelines.flights f SET inputs_given = s.inputs_given, inputs = s.inputs
+FROM pipelines.flights s
+WHERE f.org_id = @org_id AND f.id = @id AND s.org_id = f.org_id AND s.id = @source_id;

@@ -169,6 +169,10 @@ type PipelinesFlight struct {
 	FileID *uuid.UUID
 	// class=operational; note=when the Station had read it. A Flight that repeats another has the time of that one
 	FileReadAt *time.Time
+	// class=operational; note=the values a start gave for inputs: never a secret, and one shaped like a credential is refused
+	InputsGiven []byte
+	// class=operational; note=the value each declared input has, with where it came from: never a secret
+	Inputs []byte
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

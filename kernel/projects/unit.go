@@ -118,3 +118,16 @@ func (p *Units) ListIn(ctx context.Context, u *work.Unit, f Filter) ([]Project, 
 	}
 	return p.s.List(ctx, k.Tx, k.Scope, f)
 }
+
+// OrganizationVariables reads the Organization's values of the names, those for every environment, in the unit's transaction.
+func (p *Units) OrganizationVariables(ctx context.Context, u *work.Unit, names ...string) ([]Resolved, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := p.s.Variables(ctx, k.Tx, k.Scope, uuid.Nil, names...)
+	if err != nil {
+		return nil, err
+	}
+	return Resolve(rows, ""), nil
+}

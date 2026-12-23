@@ -39,6 +39,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env, timeout and retry. |
 | `containers` | mapping of [container](#a-container-containersname) name to container | none | Containers named once: images steps run in, which they pick with container: name, and with service: true those that run beside the steps, such as a database for the tests. |
+| `inputs` | mapping of name to [input](#an-input-inputsname) | none | The typed values a run is started with, by name. A step reads each as `LAUNCHWAY_INPUT_<NAME>`. A value comes from the start, else from the variable from: names, else from default. |
 | `station` | mapping | the pipeline's own pool, no labels | The pool and labels of the Stations that run the steps. [More below](#station). |
 | `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See [steps as a list](#steps-as-a-list). |
 
@@ -113,6 +114,19 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `resources` | mapping | the Station's | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
 | `services` | list of service names, or `all` | every service | The services this step starts, by their names under the top-level containers. Absent: every service. []: none. |
 | `station` | mapping | the file's `station` | The pool and labels of the Stations that may run this step. [More below](#station). |
+
+### An input (`inputs.<name>`)
+
+A name starts with a letter and holds at most 64 letters, digits, `_`, `.` and `-`. A pipeline declares at most 30 inputs. A step reads an input as `LAUNCHWAY_INPUT_` and the name in upper case, with `-` and `.` as `_`: quote it, as in `"$LAUNCHWAY_INPUT_REGION"`. The value is never pasted into the commands. Variables are described in [variables](../guide/variables.md).
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `type` | `string`, `number`, `boolean` or `choice` | `string`, or `choice` when `options` are given | What the value may be. |
+| `description` | text | none | What the value is for. |
+| `default` | a value of the type | none | The value when the start gives none and no variable does. |
+| `required` | `true` or `false` | `false` | true: a run with no value for it fails. |
+| `from` | name of a variable | none | The variable whose value the input takes when the start gives none. |
+| `options` | list of text | none | The values a choice may take. |
 
 ### A container (`containers.<name>`)
 
@@ -740,7 +754,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | Mapping | Key | What is missing |
 |---|---|---|
 | top level | `libraries` | Shared libraries are not supported yet; write the steps in this file |
-| top level | `inputs` | Inputs for a run are not supported yet |
 | top level | `timeout` | A limit for the whole Flight is not supported yet; set timeout on each step |
 | top level | `lane` | Lanes are not supported yet |
 | top level | `uses` | Using a pipeline template is not supported yet; write the steps in this file |

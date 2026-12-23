@@ -338,6 +338,21 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if len(problems) > 0 {
 		return endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, problems, in.Commit, in.RefKind)
 	}
+	if fl.Inputs == nil && (len(res.Definition.Inputs) > 0 || fl.InputsGiven != nil) {
+		values, refused, rerr := f.resolveInputs(ctx, u, fl, res.Definition)
+		if rerr != nil {
+			return rerr
+		}
+		if len(refused) > 0 {
+			return endFlight(ctx, u, fl, flight.Failed, CauseInputsRefused, refused, in.Commit, in.RefKind)
+		}
+		if fl.Inputs, err = json.Marshal(values); err != nil {
+			return err
+		}
+		if err = pipelinesdb.New(u.Tx()).SetFlightInputs(ctx, pipelinesdb.SetFlightInputsParams{OrgID: u.Organization(), ID: fl.ID, Inputs: fl.Inputs}); err != nil {
+			return err
+		}
+	}
 	waits, err := f.waitsForOlder(ctx, u, fl, pr, res.Definition)
 	if err != nil {
 		return err

@@ -490,6 +490,14 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err != nil {
 		return Flight{}, notFound(err)
 	}
+	if err = pipelinesdb.New(u.Tx()).CopyFlightInputs(ctx, pipelinesdb.CopyFlightInputsParams{OrgID: u.Organization(), ID: fl.ID, SourceID: r.first.ID}); err != nil {
+		return Flight{}, err
+	}
+	source, err := pipelinesdb.New(u.Tx()).GetFlight(ctx, pipelinesdb.GetFlightParams{OrgID: u.Organization(), ID: r.first.ID})
+	if err != nil {
+		return Flight{}, notFound(err)
+	}
+	fl.InputsGiven, fl.Inputs = source.InputsGiven, source.Inputs
 	if err = f.watch(ctx, u, JobDeadline, fl.ID, fl.DeadlineAt); err != nil {
 		return Flight{}, err
 	}

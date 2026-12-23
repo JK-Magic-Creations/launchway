@@ -96,6 +96,8 @@ type Flight struct {
 	Ref        string
 	// Commit is the commit the ref named when a Station read the definition; empty before that.
 	Commit string
+	// Inputs are the values of the declared inputs; none before the definition was read.
+	Inputs []definition.InputValue
 	// DefinitionID is the definition the Flight was planned from; the nil id before that.
 	DefinitionID uuid.UUID
 	// FileID is the text of the file a Station read for the Flight, and FileReadAt when; the nil id when none was kept.
@@ -175,8 +177,10 @@ type Step struct {
 // Flights is the module's work on Flights: it starts them and reads them. It holds the queue of Station work, which is nil on a server that
 // has none; a start then fails.
 type Flights struct {
-	records *Records
-	units   *stations.Units
+	// variables reads the variables inputs name; nil when the server has no register of them.
+	variables variableReader
+	records   *Records
+	units     *stations.Units
 	// blobs is the module's way to the bytes of its steps: nil on a server that gives none, and a step then keeps no log or artifact.
 	blobs byteStore
 	queue jobEnqueuer
@@ -303,6 +307,7 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 		ID: r.ID, PipelineID: r.PipelineID, Number: r.Number, Status: flight.Status(r.Status), Ref: r.Ref,
 		StartedByKind: entry.ActorKind(r.StartedByKind), StartedBy: r.StartedBy, Cancel: cancelOf(r),
 		Deadline: r.DeadlineAt, Version: r.Version, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
+		Inputs: flightInputs(r),
 	}
 	if r.WaitReason != nil {
 		f.WaitReason = *r.WaitReason
@@ -393,6 +398,12 @@ func oddInRef(ref string) (string, bool) {
 // queued in the same unit, so a Flight and its work exist together or not at all. An archived, trashed or missing pipeline is
 // ErrNotFound; a pipeline with no pool is ErrNoPool; one that holds its limit of open Flights is ErrFlightLimit.
 func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string) (Flight, error) {
+	return f.StartWith(ctx, u, pipeline, ref, nil)
+}
+
+// StartWith starts a Flight as Start does, with values for the inputs its definition declares. Whether they fit is known once the
+// definition has been read: a Flight whose inputs do not fails with the cause inputs_refused.
+func (f *Flights) StartWith(ctx context.Context, u *work.Unit, pipeline, ref string, given map[string]string) (Flight, error) {
 	by := u.Actor()
 	if !mayStart(by.Kind) {
 		return Flight{}, refuse(ErrInvalid, "only a person, a service account, an agent, the system or an operator starts a Flight")
@@ -421,7 +432,18 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	if err != nil {
 		return Flight{}, err
 	}
-	return f.begin(ctx, u, row, pool, ref, number, hours, by, nil)
+	if err = checkGiven(given); err != nil {
+		return Flight{}, err
+	}
+	fl, err := f.begin(ctx, u, row, pool, ref, number, hours, by, nil)
+	if err != nil || len(given) == 0 {
+		return fl, err
+	}
+	raw, err := json.Marshal(given)
+	if err != nil {
+		return Flight{}, err
+	}
+	return fl, pipelinesdb.New(u.Tx()).SetFlightGiven(ctx, pipelinesdb.SetFlightGivenParams{OrgID: u.Organization(), ID: fl.ID, InputsGiven: raw})
 }
 
 // begin makes the Flight of a pipeline at ref, with the number and the hours admit gave, queues the work that reads its definition and

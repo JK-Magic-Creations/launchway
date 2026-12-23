@@ -3966,3 +3966,53 @@ type KernelTokenUse struct {
 	// class=personal; enc=sealed; purpose=showing where a token was last used; retention=row-lifetime; note=the network address the last request came from, sealed under the Organization key with the row id as the row
 	LastAddrSealed crypt.Sealed
 }
+
+// class=operational; about=the values runs read by name, set on an Organization or a Project
+type KernelVariable struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ProjectID pgtype.UUID
+	// class=operational
+	Name string
+	// class=operational
+	Environment string
+	// class=operational
+	TypeName string
+	// class=operational; note=configuration that every member of the level reads: never a secret, and a value shaped like a credential is refused
+	Value string
+	// class=operational
+	Description string
+	// class=operational
+	IsTrustedOnly bool
+	// class=operational
+	IsLocked bool
+	// class=operational
+	Version int64
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=the earlier values of variables, for the history of one
+type KernelVariableChange struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ProjectID pgtype.UUID
+	// class=operational
+	Name string
+	// class=operational
+	Environment string
+	// class=operational
+	Action string
+	// class=operational; note=a variable value, never a secret
+	Value string
+	// class=operational
+	IsLocked bool
+	// class=operational
+	ChangedAt time.Time
+}

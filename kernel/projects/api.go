@@ -40,6 +40,7 @@ func (s *Service) Register(r *api.Registry) error {
 		api.HandlePart(r, "moveProjectResource", s.moveProjectResource),
 		api.HandlePart(r, "getProjectSettings", s.getSettings),
 		api.HandlePart(r, "updateProjectSettings", s.updateSettings),
+		s.registerVariables(r),
 	)
 }
 
@@ -114,11 +115,16 @@ func settingsETag(st Settings) string {
 // answer turns an error of the part into the API's; nothing of another Organization is told.
 func answer(err error) error {
 	var known *api.Error
+	var variable *refusedVariable
 	switch {
 	case err == nil:
 		return nil
 	case errors.As(err, &known):
 		return err
+	case errors.As(err, &variable):
+		return api.NewError("unprocessable", variable.why)
+	case errors.Is(err, ErrVariableLocked):
+		return api.NewError("variable_locked", "The Organization locked the variable.")
 	case errors.Is(err, ErrNotFound):
 		return api.NewError("not_found", "There is no such Project.")
 	case errors.Is(err, ErrTaken):

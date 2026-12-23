@@ -17,7 +17,8 @@ import (
 
 // StartFlightBody is the body of pipelinesStartFlight: the ref to run at, the pipeline's default branch when it is empty.
 type StartFlightBody struct {
-	Ref string `json:"ref,omitempty"`
+	Ref    string            `json:"ref,omitempty"`
+	Inputs map[string]string `json:"inputs,omitempty"`
 }
 
 // PrincipalBody names who started a Flight.
@@ -28,17 +29,19 @@ type PrincipalBody struct {
 
 // FlightBody is a Flight as the API shows it. The wait is present only while the Flight waits.
 type FlightBody struct {
-	ID           string `json:"id"`
-	PipelineID   string `json:"pipeline_id"`
-	Number       int64  `json:"number"`
-	Status       string `json:"status"`
-	WaitReason   string `json:"wait_reason,omitempty"`
-	Wait         string `json:"wait,omitempty"`
-	Ref          string `json:"ref"`
-	Commit       string `json:"commit,omitempty"`
-	DefinitionID string `json:"definition_id,omitempty"`
-	RefKind      string `json:"ref_kind,omitempty"`
-	Cause        string `json:"cause,omitempty"`
+	ID         string `json:"id"`
+	PipelineID string `json:"pipeline_id"`
+	Number     int64  `json:"number"`
+	Status     string `json:"status"`
+	WaitReason string `json:"wait_reason,omitempty"`
+	Wait       string `json:"wait,omitempty"`
+	Ref        string `json:"ref"`
+	Commit     string `json:"commit,omitempty"`
+	// Inputs are the values of the pipeline's declared inputs, once the definition has been read.
+	Inputs       []definition.InputValue `json:"inputs,omitempty"`
+	DefinitionID string                  `json:"definition_id,omitempty"`
+	RefKind      string                  `json:"ref_kind,omitempty"`
+	Cause        string                  `json:"cause,omitempty"`
 	// AllowedFailures is how many steps failed without stopping the Flight, once it has ended. It is always written, so that nothing that reads
 	// a status of succeeded can miss it.
 	AllowedFailures int           `json:"allowed_failures"`
@@ -168,7 +171,7 @@ type StepList struct {
 func flightBodyOf(f Flight) FlightBody {
 	out := FlightBody{
 		ID: f.ID.String(), PipelineID: f.PipelineID.String(), Number: f.Number, Status: string(f.Status), WaitReason: f.WaitReason,
-		Ref: f.Ref, Commit: f.Commit, StartedBy: PrincipalBody{Kind: string(f.StartedByKind), ID: f.StartedBy.String()},
+		Ref: f.Ref, Commit: f.Commit, Inputs: f.Inputs, StartedBy: PrincipalBody{Kind: string(f.StartedByKind), ID: f.StartedBy.String()},
 		Stopping: f.Stopping(), Deadline: f.Deadline.UTC(), CreatedAt: f.CreatedAt.UTC(),
 		StartedAt: utc(f.StartedAt), FinishedAt: utc(f.FinishedAt),
 	}
@@ -273,7 +276,7 @@ func flightProblem(err error) error {
 }
 
 func (h *handlers) startFlight(ctx context.Context, call *api.OrgCall, in StartFlightBody) (FlightBody, error) {
-	f, err := h.Start(ctx, call.Unit, call.Path("pipeline"), in.Ref)
+	f, err := h.StartWith(ctx, call.Unit, call.Path("pipeline"), in.Ref, in.Inputs)
 	if err != nil {
 		return FlightBody{}, flightProblem(err)
 	}

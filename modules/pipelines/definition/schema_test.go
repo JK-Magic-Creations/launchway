@@ -79,6 +79,8 @@ func runningPlaces(key string) map[string]placement {
 		"defaults":     {before: defaults + "defaults:\n", indent: "  ", after: placedSteps},
 		"step":         {before: step, base: stepBase, indent: "    ", after: placedOther},
 		"when":         {before: placedInStep + "    when:\n", indent: "      ", after: placedOther},
+		// The type of the example is a choice only where it has options, so those come with their type.
+		"input": {before: placedHead + "inputs:\n  i:\n", indent: "    ", after: placedSteps},
 		"secret": {before: placedInStep + "    secrets:\n      T:\n", base: [][2]string{{"store", "kube"}, {"key", "k"}}, indent: "        ",
 			after: placedOther},
 		"artifact": {before: placedInStep + "    artifacts:\n      - ", base: [][2]string{{"name", "a"}, {"paths", "[x]"}}, indent: "        ",
@@ -156,7 +158,7 @@ func keyPrefixes() map[string]string {
 	return map[string]string{
 		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "supersede": "supersede.", "defaults": "defaults.",
 		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].", "output": "steps.s.outputs.d.",
-		"container": "containers.db.", "ready": "containers.db.ready.", "ready_http": "containers.db.ready.http.", "workspace": "workspace.",
+		"input": "inputs.i.", "container": "containers.db.", "ready": "containers.db.ready.", "ready_http": "containers.db.ready.http.", "workspace": "workspace.",
 		"station": "station.", "cache": "steps.s.cache[0].", "cache_key": "steps.s.cache[0].key.",
 		"cache_version": "steps.s.cache[0].key.versions[0].", "reports": "steps.s.reports.", "reports_tests": "steps.s.reports.tests.",
 		"reports_coverage": "steps.s.reports.coverage.", "reports_fail_under": "steps.s.reports.coverage.fail_under.",

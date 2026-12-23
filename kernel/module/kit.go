@@ -34,17 +34,19 @@ var ErrStart = errors.New("module: the module did not start")
 // Kit is what a module is given when it starts: where it binds the handlers of what its manifest declares. It is the module's own
 // (it binds under the module's name), and is of no use once Start has returned.
 type Kit struct {
-	name      string
-	declare   Manifest
-	api       *api.Registry
-	jobs      *jobs.Registry
-	enqueue   *Jobs
-	signals   *Signals
-	finders   *Lookups
-	authz     api.UnitAuthorizer
-	orgs      api.Organizations
-	set       *Set
-	places    *projects.Units
+	name    string
+	declare Manifest
+	api     *api.Registry
+	jobs    *jobs.Registry
+	enqueue *Jobs
+	signals *Signals
+	finders *Lookups
+	authz   api.UnitAuthorizer
+	orgs    api.Organizations
+	set     *Set
+	places  *projects.Units
+	// variables reads the Organization\'s variables; every module has it.
+	variables *projects.Units
 	graph     *graph.Units
 	clock     clock.Clock
 	logger    *slog.Logger
@@ -308,7 +310,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			return nil, err
 		}
 		k := &Kit{
-			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), finders: s.newLookups(man), set: s, authz: d.Authorizer, orgs: d.Organizations, clock: d.Clock, places: places, graph: doors,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), finders: s.newLookups(man), set: s, authz: d.Authorizer, orgs: d.Organizations, clock: d.Clock, places: places, variables: d.Projects, graph: doors,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name), stations: d.Stations, sealer: forms,
 		}

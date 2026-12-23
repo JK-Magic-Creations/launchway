@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "ReopenHookMark", "SaveSweep", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DeleteVariable", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "InsertVariable", "InsertVariableChange", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "ReopenHookMark", "SaveSweep", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpdateVariable", "UpsertHookMark", "UpsertSettings", "VariableChanges", "VariableCount", "VariablesNamed"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
 			{Name: "AnyProjectChangedSince", Run: runAnyProjectChangedSince},
@@ -69,6 +69,13 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "UpdateProjectPlace", Run: runUpdateProjectPlace},
 			{Name: "UpsertHookMark", Run: runUpsertHookMark},
 			{Name: "UpsertSettings", Run: runUpsertSettings},
+			{Name: "DeleteVariable", Run: runDeleteVariable},
+			{Name: "InsertVariable", Run: runInsertVariable},
+			{Name: "InsertVariableChange", Run: runInsertVariableChange},
+			{Name: "UpdateVariable", Run: runUpdateVariable},
+			{Name: "VariableChanges", Run: runVariableChanges},
+			{Name: "VariableCount", Run: runVariableCount},
+			{Name: "VariablesNamed", Run: runVariablesNamed},
 		},
 	}
 }
@@ -1189,4 +1196,210 @@ func runDeleteSweep(ctx context.Context, qr *projectsdb.Queries, _ call.Values, 
 	var out call.Outcome
 	out.Err = qr.DeleteSweep(ctx, "wall")
 	return out
+}
+
+func runDeleteVariable(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbDeleteVariableParams(v)
+	call.Tune(tune, "DeleteVariable", &a1)
+	collectprojectsdbDeleteVariableParams(&out.Given, a1)
+	out.Err = qr.DeleteVariable(ctx, a1)
+	return out
+}
+
+func runInsertVariable(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbInsertVariableParams(v)
+	call.Tune(tune, "InsertVariable", &a1)
+	collectprojectsdbInsertVariableParams(&out.Given, a1)
+	out.Err = qr.InsertVariable(ctx, a1)
+	return out
+}
+
+func runInsertVariableChange(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbInsertVariableChangeParams(v)
+	call.Tune(tune, "InsertVariableChange", &a1)
+	collectprojectsdbInsertVariableChangeParams(&out.Given, a1)
+	out.Err = qr.InsertVariableChange(ctx, a1)
+	return out
+}
+
+func runUpdateVariable(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbUpdateVariableParams(v)
+	call.Tune(tune, "UpdateVariable", &a1)
+	collectprojectsdbUpdateVariableParams(&out.Given, a1)
+	out.Err = qr.UpdateVariable(ctx, a1)
+	return out
+}
+
+func runVariableChanges(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbVariableChangesParams(v)
+	call.Tune(tune, "VariableChanges", &a1)
+	collectprojectsdbVariableChangesParams(&out.Given, a1)
+	r0, err := qr.VariableChanges(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectprojectsdbVariableChangesRow)
+	return out
+}
+
+func runVariableCount(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbVariableCountParams(v)
+	call.Tune(tune, "VariableCount", &a1)
+	collectprojectsdbVariableCountParams(&out.Given, a1)
+	r0, err := qr.VariableCount(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runVariablesNamed(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbVariablesNamedParams(v)
+	call.Tune(tune, "VariablesNamed", &a1)
+	collectprojectsdbVariablesNamedParams(&out.Given, a1)
+	r0, err := qr.VariablesNamed(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectprojectsdbVariablesNamedRow)
+	return out
+}
+
+func makeprojectsdbDeleteVariableParams(v call.Values) projectsdb.DeleteVariableParams {
+	var out projectsdb.DeleteVariableParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectprojectsdbDeleteVariableParams(dst *[]string, v projectsdb.DeleteVariableParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makeprojectsdbInsertVariableParams(v call.Values) projectsdb.InsertVariableParams {
+	var out projectsdb.InsertVariableParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.ProjectID = call.Ptr(v.ID())
+	out.Name = v.Text()
+	out.Environment = v.Text()
+	out.TypeName = v.Text()
+	out.Value = v.Text()
+	out.Description = v.Text()
+	return out
+}
+
+func collectprojectsdbInsertVariableParams(dst *[]string, v projectsdb.InsertVariableParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.ProjectID)
+	call.Text(dst, v.Name)
+	call.Text(dst, v.Environment)
+	call.Text(dst, v.TypeName)
+	call.Text(dst, v.Value)
+	call.Text(dst, v.Description)
+}
+
+func makeprojectsdbInsertVariableChangeParams(v call.Values) projectsdb.InsertVariableChangeParams {
+	var out projectsdb.InsertVariableChangeParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.ProjectID = call.Ptr(v.ID())
+	out.Name = v.Text()
+	out.Environment = v.Text()
+	out.Action = v.Text()
+	out.Value = v.Text()
+	return out
+}
+
+func collectprojectsdbInsertVariableChangeParams(dst *[]string, v projectsdb.InsertVariableChangeParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.ProjectID)
+	call.Text(dst, v.Name)
+	call.Text(dst, v.Environment)
+	call.Text(dst, v.Action)
+	call.Text(dst, v.Value)
+}
+
+func makeprojectsdbUpdateVariableParams(v call.Values) projectsdb.UpdateVariableParams {
+	var out projectsdb.UpdateVariableParams
+	out.TypeName = v.Text()
+	out.Value = v.Text()
+	out.Description = v.Text()
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectprojectsdbUpdateVariableParams(dst *[]string, v projectsdb.UpdateVariableParams) {
+	call.Text(dst, v.TypeName)
+	call.Text(dst, v.Value)
+	call.Text(dst, v.Description)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makeprojectsdbVariableChangesParams(v call.Values) projectsdb.VariableChangesParams {
+	var out projectsdb.VariableChangesParams
+	out.OrgID = v.OrgID()
+	out.Name = v.Text()
+	out.ProjectID = call.Ptr(v.ID())
+	out.Before = v.ID()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectprojectsdbVariableChangesParams(dst *[]string, v projectsdb.VariableChangesParams) {
+	call.ID(dst, v.OrgID)
+	call.Text(dst, v.Name)
+	call.IDPtr(dst, v.ProjectID)
+	call.ID(dst, v.Before)
+}
+
+func collectprojectsdbVariableChangesRow(dst *[]string, v projectsdb.VariableChangesRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Environment)
+	call.Text(dst, v.Action)
+	call.Text(dst, v.Value)
+}
+
+func makeprojectsdbVariableCountParams(v call.Values) projectsdb.VariableCountParams {
+	var out projectsdb.VariableCountParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = call.Ptr(v.ID())
+	return out
+}
+
+func collectprojectsdbVariableCountParams(dst *[]string, v projectsdb.VariableCountParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.ProjectID)
+}
+
+func makeprojectsdbVariablesNamedParams(v call.Values) projectsdb.VariablesNamedParams {
+	var out projectsdb.VariablesNamedParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = call.Ptr(v.ID())
+	out.Names = v.Texts()
+	out.RowLimit = int32(100)
+	return out
+}
+
+func collectprojectsdbVariablesNamedParams(dst *[]string, v projectsdb.VariablesNamedParams) {
+	call.ID(dst, v.OrgID)
+	call.IDPtr(dst, v.ProjectID)
+	call.Texts(dst, v.Names)
+}
+
+func collectprojectsdbVariablesNamedRow(dst *[]string, v projectsdb.VariablesNamedRow) {
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.ProjectID)
+	call.Text(dst, v.Name)
+	call.Text(dst, v.Environment)
+	call.Text(dst, v.TypeName)
+	call.Text(dst, v.Value)
+	call.Text(dst, v.Description)
 }

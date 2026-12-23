@@ -40,6 +40,7 @@ func variablesOfRun(s stepOf) map[string]string {
 // a failure, or always, how the Flight stands.
 func stepEnv(ctx context.Context, u *work.Unit, s stepOf, written map[string]string) (map[string]string, error) {
 	out := variablesOfRun(s)
+	maps.Copy(out, inputEnv(s.flight))
 	maps.Copy(out, written)
 	if s.step().After == "" {
 		return out, nil
