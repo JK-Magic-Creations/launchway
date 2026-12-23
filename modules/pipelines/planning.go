@@ -313,6 +313,9 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if err != nil {
 		return notFound(err)
 	}
+	if err = keepFile(ctx, u, fl, in.Definition); err != nil {
+		return err
+	}
 	key, ok := definition.PathKey(pr.DefinitionPath)
 	if !ok {
 		key = pr.Name

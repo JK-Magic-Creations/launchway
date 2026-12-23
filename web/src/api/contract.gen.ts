@@ -3184,6 +3184,25 @@ export interface Schemas {
   };
   /** An empty body; the operation takes no fields. */
   readonly PipelineEmpty: Record<string, never>;
+  /** The definition file of a pipeline as a Station read it for a Flight. */
+  readonly PipelineFile: {
+    readonly check: Schemas["DefinitionChecked"];
+    /** The commit the file was read at. */
+    readonly commit?: string;
+    readonly flight: Schemas["FlightRef"];
+    /** What the text is: file is the text as it is in the repository; normalized is the definition the planner kept of it, in JSON, for a Flight planned before the server kept texts. */
+    readonly form: "file" | "normalized";
+    /** Where the pipeline looks for its file in the repository. */
+    readonly path: string;
+    /** When the Station had read it. Absent when that was not kept. */
+    readonly read_at?: string;
+    /** The ref the Flight ran at. */
+    readonly ref: string;
+    /** What the ref named. */
+    readonly ref_kind?: "branch" | "tag" | "commit";
+    /** The text. */
+    readonly text: string;
+  };
   /** What a pipeline is made with. */
   readonly PipelineNew: {
     /** The name, a slug of letters, digits, dot, dash and underscore, starting with a letter or digit. */
@@ -9209,6 +9228,24 @@ export interface Operations {
     readonly body: Schemas["PipelineCredential"];
     readonly result: Schemas["Pipeline"];
   };
+  /** Read the file of a pipeline as a Station read it */
+  readonly pipelinesGetPipelineFile: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: {
+      /** The branch, tag or full commit id the Flight ran at. Not together with flight. */
+      readonly ref?: string;
+      /** The number of the Flight whose file to read. Not together with ref. */
+      readonly flight?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["PipelineFile"];
+  };
   /** List the Flights of a pipeline */
   readonly pipelinesListFlights: {
     readonly path: {
@@ -12813,6 +12850,14 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesGetPipelineFile: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/file",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   pipelinesListFlights: {

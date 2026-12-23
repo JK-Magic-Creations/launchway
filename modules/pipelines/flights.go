@@ -98,6 +98,9 @@ type Flight struct {
 	Commit string
 	// DefinitionID is the definition the Flight was planned from; the nil id before that.
 	DefinitionID uuid.UUID
+	// FileID is the text of the file a Station read for the Flight, and FileReadAt when; the nil id when none was kept.
+	FileID     uuid.UUID
+	FileReadAt *time.Time
 	// RefKind is what the ref named when a Station read the definition: branch, tag or commit; empty before that.
 	RefKind string
 	// Cause says why a Flight ended failed before or without a step failing; empty otherwise.
@@ -310,6 +313,7 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 	if r.DefinitionID != nil {
 		f.DefinitionID = *r.DefinitionID
 	}
+	f.FileID, f.FileReadAt = deref2(r.FileID), r.FileReadAt
 	f.RefKind, f.Cause, f.AllowedFailures = deref(r.RefKind), deref(r.Cause), int(r.AllowedFailures.Int32)
 	f.Event, f.SecretsWithheld = eventOf(r), deref(r.SecretsWithheld)
 	if r.RerunOf != nil {
@@ -575,9 +579,13 @@ func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string
 	if before <= 0 {
 		before = 1<<63 - 1
 	}
-	rows, err := pipelinesdb.New(u.Tx()).ListFlights(ctx, pipelinesdb.ListFlightsParams{
-		OrgID: u.Organization(), PipelineID: found.ID, Before: before, PageSize: size, IncludeSkipped: includeSkipped,
-	})
+	db, page := pipelinesdb.New(u.Tx()), pipelinesdb.ListFlightsParams{OrgID: u.Organization(), PipelineID: found.ID, Before: before, PageSize: size}
+	var rows []pipelinesdb.PipelinesFlight
+	if includeSkipped {
+		rows, err = db.ListFlights(ctx, page)
+	} else {
+		rows, err = db.ListWantedFlights(ctx, pipelinesdb.ListWantedFlightsParams(page))
+	}
 	out := make([]Flight, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, fromFlightRow(r))

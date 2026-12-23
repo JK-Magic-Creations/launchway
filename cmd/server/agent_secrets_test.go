@@ -92,6 +92,39 @@ func TestAnAgentDoesNotChooseWhereASecretGoesThatAPersonGrants(t *testing.T) {
 	}
 }
 
+// The credential of a pipeline reads the file at its path, and whoever may see the pipeline sees that file. So an agent, and a token, do not
+// choose another path, whatever role they have; a person with a fresh passkey does. A pipeline without a credential is changed as before.
+func TestAnAgentDoesNotChooseWhichFileACredentialReads(t *testing.T) {
+	w := newAgentSecrets(t)
+	w.session.stepUp(t, w.r)
+	const at = "/v1/organizations/acme/pipelines"
+	made := map[string]any{"name": "outside", "repository_url": "https://git.example.net/acme/shop.git", "credential": map[string]any{"store": "vault", "key": "apps/git/robot", "field": "token"}}
+	if status, raw := w.r.browse(w.session.cookies, "POST", at, made, "Idempotency-Key", uuid.NewString()); status != http.StatusCreated {
+		t.Fatalf("make the pipeline: %d %s", status, raw)
+	}
+	path := map[string]any{"definition_path": "config/production.env"}
+	byAgent := func(name string) (bool, string) {
+		_, etag := w.read(t, "/pipelines/"+name)
+		return w.tool(t, "pipelines_update_pipeline", map[string]any{"pipeline": name, "if_match": etag, "idempotency_key": "agent-path-" + name, "body": path})
+	}
+	if done, said := byAgent("outside"); done {
+		t.Errorf("the agent chooses the file: %s", said)
+	}
+	_, etag := w.read(t, "/pipelines/outside")
+	if status, said, _ := w.sendAs(t, withToken(w.token), "PATCH", "/pipelines/outside", `{"definition_path":"config/production.env"}`, etag); status != http.StatusUnauthorized && status != http.StatusForbidden {
+		t.Errorf("a token chooses the file: %d %v", status, said)
+	}
+	if now, _ := w.read(t, "/pipelines/outside"); now["definition_path"] != ".launchway/pipeline.yaml" {
+		t.Errorf("the path after them: %v", now["definition_path"])
+	}
+	if status, raw := w.r.browse(w.session.cookies, "PATCH", at+"/outside", path, "If-Match", etag, "Idempotency-Key", uuid.NewString()); status != http.StatusOK {
+		t.Errorf("a person with a passkey: %d %s", status, raw)
+	}
+	if done, said := byAgent("deploy"); !done {
+		t.Errorf("the agent and a pipeline with no credential: %s", said)
+	}
+}
+
 // Once a secret is granted, an agent writes to the default branch of the repository only when a person set the rule of it: until then it is
 // told to push another branch, and it may. The same token over the plain API is a person's.
 func TestAnAgentWritesNoCodeThatIsGivenSecrets(t *testing.T) {

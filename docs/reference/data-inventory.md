@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-146 tables and 1516 columns.
+147 tables and 1524 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1460 |
+| operational | 1468 |
 | public | 6 |
 
 ## Tables
@@ -159,6 +159,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
 | `pipelines.artifacts` | operational | the named sets of files a step attempt kept, each one stored object with the list of its files |
+| `pipelines.definition_files` | operational | the definition files Stations read, each text kept once for a pipeline |
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
@@ -1470,6 +1471,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.artifacts` | `bytes` | operational | clear | - | - | how many bytes the stored object holds, as the blob part counted them |
 | `pipelines.artifacts` | `manifest` | operational | clear | - | - | the paths, sizes, SHA-256 and modes of the files, as the Station listed them |
 | `pipelines.artifacts` | `created_at` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `org_id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `sha256` | operational | clear | - | - | the SHA-256 of the text |
+| `pipelines.definition_files` | `body` | operational | clear | - | - | the text as it is in the repository: its steps and the names of its secrets, which hold their values elsewhere |
+| `pipelines.definition_files` | `created_at` | operational | clear | - | - | when a Station read this text first |
 | `pipelines.definitions` | `org_id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `sha256` | operational | clear | - | - | the SHA-256 of the canonical JSON of the definition |
@@ -1525,6 +1532,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `clean_up_ends_at` | operational | clear | - | - | until when the steps of a canceled Flight that run always may run, none for one that was not canceled |
 | `pipelines.flights` | `read_source` | operational | clear | - | - | where the definition was read from: address, repository link, file and default branch |
 | `pipelines.flights` | `read_repository` | operational | clear | - | - | the hosted repository whose own address the definition was read from |
+| `pipelines.flights` | `file_id` | operational | clear | - | - | the text of the definition file the Station read for the Flight, none before that and in the rows of an earlier build |
+| `pipelines.flights` | `file_read_at` | operational | clear | - | - | when the Station had read it. A Flight that repeats another has the time of that one |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |

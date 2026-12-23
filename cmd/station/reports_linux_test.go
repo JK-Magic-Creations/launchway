@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"runtime/metrics"
 	"strconv"
 	"strings"
@@ -117,8 +118,10 @@ func peakIn(t *testing.T, status string) int {
 	return 0
 }
 
-// held is the memory this process has of the machine, in MiB.
+// held is the memory this process needs of the machine, in MiB: what is garbage at that moment is collected and given back first, since how much
+// of it there is depends on the number of processors and on the race detector, and not on the size of the file.
 func held() int {
+	debug.FreeOSMemory()
 	s := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
 	metrics.Read(s)
 	return int((s[0].Value.Uint64() - s[1].Value.Uint64()) >> 20)

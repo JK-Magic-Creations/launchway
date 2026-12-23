@@ -16831,7 +16831,7 @@ paths:
         - pipelines
       operationId: pipelinesUpdatePipeline
       summary: Change a pipeline
-      description: 'Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A change of the address, or of the link of a linked pipeline, takes the credential reference off: it was named for the place the pipeline read from, the answer says credential_cleared, the ledger says which change did it, and a person names it again with pipelinesSetCredential. A change that would bring the pipeline to a secret (a link to a repository that has grants, or another file of it) is refused (forbidden) to a caller without pipelines.credentials, and to an agent, and needs a passkey of the last five minutes (step_up_required), which a token and a sign-in through an identity provider are not. The credential reference and the refs the pipeline''s secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.'
+      description: 'Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A change of the address, or of the link of a linked pipeline, takes the credential reference off: it was named for the place the pipeline read from, the answer says credential_cleared, the ledger says which change did it, and a person names it again with pipelinesSetCredential. A change that would bring the pipeline to a secret (a link to a repository that has grants, or another file of it, or another file that its credential would read) is refused (forbidden) to a caller without pipelines.credentials, and to an agent, and needs a passkey of the last five minutes (step_up_required), which a token and a sign-in through an identity provider are not. The credential reference and the refs the pipeline''s secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -17056,6 +17056,93 @@ paths:
       x-launchway-safety: decision
       x-launchway-scope: organization
       x-launchway-step-up: 300
+  /v1/organizations/{organization}/pipelines/{pipeline}/file:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesGetPipelineFile
+      summary: Read the file of a pipeline as a Station read it
+      description: 'Returns the definition file of a live pipeline wherever its repository is hosted, with what the planner makes of it. The server does not reach the repository: it answers the file as a Station read it for a Flight, with the ref, the commit, the time and the Flight, so a change after that commit is not in it. It is the file of the Flight with the number given, or of the newest Flight at the ref given; with neither, of the newest at the default branch, and when no Flight there has one, of the newest at any ref. Of a ref the newest 1000 Flights of the pipeline are looked at. A file with a mistake is answered too, with its problems. Who may read the pipeline may read its file: no right on the repository is asked for. When no file was read the answer is not_found and says why: no Flight yet, one that still waits for a Station, or what kept the Station from reading it.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/PipelineName'
+        - description: The branch, tag or full commit id the Flight ran at. Not together with flight.
+          name: ref
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 255
+            minLength: 1
+        - description: The number of the Flight whose file to read. Not together with ref.
+          name: flight
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 16
+            pattern: ^[1-9][0-9]{0,15}$
+      responses:
+        "200":
+          description: The file, where it was read and what the planner makes of it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineFile'
+              example:
+                check:
+                  name: payments
+                  graph:
+                    stages:
+                      - - checkout
+                      - - build
+                    starts_on: []
+                    steps:
+                      - name: checkout
+                        kind: checkout
+                        needs: []
+                        stage: 1
+                      - name: build
+                        image: registry.example.com/acme/builder:1
+                        kind: step
+                        needs:
+                          - checkout
+                        stage: 2
+                        timeout_seconds: 3600
+                  problems: []
+                  valid: true
+                commit: 0123456789abcdef0123456789abcdef01234567
+                flight:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  number: 7
+                form: file
+                path: .launchway/pipeline.yaml
+                read_at: "2026-01-02T03:04:05Z"
+                ref: main
+                ref_kind: branch
+                text: |
+                  pipeline: payments
+                  steps:
+                    build:
+                      image: registry.example.com/acme/builder:1
+                      run: make build
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-permission: pipelines.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/pipelines/{pipeline}/flights:
     get:
       tags:
@@ -30587,6 +30674,51 @@ components:
       type: object
       additionalProperties: false
       properties: {}
+    PipelineFile:
+      description: The definition file of a pipeline as a Station read it for a Flight.
+      required:
+        - path
+        - form
+        - text
+        - ref
+        - flight
+        - check
+      type: object
+      additionalProperties: false
+      properties:
+        check:
+          $ref: '#/components/schemas/DefinitionChecked'
+        commit:
+          description: The commit the file was read at.
+          type: string
+        flight:
+          $ref: '#/components/schemas/FlightRef'
+        form:
+          description: 'What the text is: file is the text as it is in the repository; normalized is the definition the planner kept of it, in JSON, for a Flight planned before the server kept texts.'
+          type: string
+          enum:
+            - file
+            - normalized
+        path:
+          description: Where the pipeline looks for its file in the repository.
+          type: string
+        read_at:
+          description: When the Station had read it. Absent when that was not kept.
+          type: string
+          format: date-time
+        ref:
+          description: The ref the Flight ran at.
+          type: string
+        ref_kind:
+          description: What the ref named.
+          type: string
+          enum:
+            - branch
+            - tag
+            - commit
+        text:
+          description: The text.
+          type: string
     PipelineNew:
       description: What a pipeline is made with.
       required:

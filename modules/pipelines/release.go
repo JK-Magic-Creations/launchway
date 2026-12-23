@@ -196,7 +196,12 @@ func (r *Records) purgePageOf(ctx context.Context, u *work.Unit, q *pipelinesdb.
 		return false, rows, released, ferr
 	}
 	end, n, perr := r.purgeSkips(ctx, u, q, job, budget)
-	return end, rows + n, released, perr
+	if rows += n; perr != nil || !end {
+		return false, rows, released, perr
+	}
+	// The texts of its file are the last: no Flight names one any more.
+	n, err = q.DeleteDefinitionFiles(ctx, pipelinesdb.DeleteDefinitionFilesParams{OrgID: org, PipelineID: job.Pipeline, Batch: filesPage})
+	return n < filesPage, rows + n, released, err
 }
 
 // deleteEmptied removes Flights the page found empty, and never one that still has an attempt, whatever the place in the job says: the
