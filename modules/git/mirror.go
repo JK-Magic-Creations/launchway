@@ -406,6 +406,7 @@ func recordMirrorChange(ctx context.Context, u *work.Unit, old gitdb.GitPushMirr
 	return u.Record(ctx, entry.Entry{Kind: KindMirrorChanged, Target: mirrorTarget(old.ID), Facts: map[string]any{
 		"url": in.URL, "store": in.Credential.Store, "key": in.Credential.Key, "pool": in.Pool, "enabled": in.Enabled, "prune": in.Prune, "allow_internal": in.AllowInternal,
 		"old_url": old.TargetUrl, "old_pool": old.PoolID, "credential_changed": old.CredentialStore != in.Credential.Store || old.CredentialKey != in.Credential.Key,
+		"refs": factRefs(in.Refs), "old_refs": factRefs(old.RefsFilter), "refs_widened": widensRefs(old.RefsFilter, in.Refs),
 	}})
 }
 
