@@ -143,8 +143,7 @@ func stampsOf(logs string) map[string][2]int {
 }
 
 // A Flight of three steps runs on the real server with a real Station: the plan is read from the commit, two steps run at once in
-// containers, the third starts when both have ended, its secret is read on the Station and masked in the log the
-// server keeps, and the server records the Flight as succeeded with each step's exit status and image digest. The Station keeps no log then.
+// containers, the third starts when both have ended, the secret nobody granted it is withheld, and the server records the Flight as succeeded with each step's exit status and image digest. The Station keeps no log then.
 func TestAStationRunsAPipelineOfThreeStepsParallelThenSerialOnTheRealServer(t *testing.T) {
 	f := startFlights(t)
 	pool, code := f.pool(f.r, "acme", "builders", 1)
@@ -251,11 +250,10 @@ func TestAStationRunsAPipelineOfThreeStepsParallelThenSerialOnTheRealServer(t *t
 	if !strings.Contains(all, "hello from the commit") {
 		t.Errorf("a step did not see the checkout: %q", all)
 	}
-	if !ex.hears("token=" + flightSecret) {
-		t.Error("the container of the step was not given the secret")
-	}
-	if strings.Contains(all, flightSecret) || !strings.Contains(all, "token=") {
-		t.Errorf("the secret reached a log, or the step did not run: %q", all)
+	// The pipeline is not linked to a repository and has no grant, so the server withholds the secret, though the Station's store and ceiling
+	// would give it: the step runs without. TestRealContainerIsGivenAGrantedSecret has one that is handed out.
+	if ex.hears(flightSecret) || strings.Contains(all, flightSecret) || !ex.hears("token=\n") || !strings.Contains(all, "secrets withheld by the server (unlinked): 1") {
+		t.Errorf("a secret nobody granted reached the step, or its log does not say that it was withheld: %q", all)
 	}
 	if left, gerr := filepath.Glob(filepath.Join(logs, "*")); gerr != nil || len(left) != 0 {
 		t.Errorf("the Station still has %v (%v) of steps whose logs the server took", left, gerr)

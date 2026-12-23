@@ -23,6 +23,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	stepcontainer "github.com/jk-magic-creations/launchway-kernel/station/container"
 	"github.com/jk-magic-creations/launchway-kernel/station/secrets"
 )
 
@@ -164,6 +165,33 @@ func runProof(t *testing.T, c proofCase) proofRun {
 	ex.mu.Unlock()
 	out.entries, out.database = databaseOf(t, w.dbURL, map[string]tenancy.Scope{"acme": w.acme, "beta": w.beta})
 	return out
+}
+
+// A granted secret reaches the container of a real step, which prints it, and the log the server keeps shows the mask in its place.
+func TestRealContainerIsGivenAGrantedSecret(t *testing.T) {
+	w := newCloneWorld(t)
+	repo := w.hosted(t, "payments", strings.ReplaceAll(proofDef, "echo deploying", `echo "token=$DB_PASSWORD."`))
+	cl, _ := w.station(t, "")
+	w.grantProof(t, w.register(t, repo), "db", false)
+	w.secrets = proofStore(t, allowEnvCeiling)
+	rt, sock := realRuntime(t)
+	containers, err := stepcontainer.New(stepcontainer.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := &heardExecutor{Executor: containers}
+	_, stationLog := w.runStationWith(t, cl, &stationGit{}, ex)
+	id := w.start(t)
+	if status := w.ended(t, w.owner.Text, id)["status"]; status != "succeeded" {
+		t.Errorf("the Flight is %v", status)
+	}
+	if !ex.hears("token=" + proofSecret + ".") {
+		t.Errorf("the container was not given the secret: it wrote %q", ex.heard())
+	}
+	log := w.stepLog(t, id, "deploy")
+	if strings.Contains(log, proofSecret) || strings.Contains(stationLog.String(), proofSecret) || !strings.Contains(log, "token=") || strings.Contains(log, "token=.") {
+		t.Errorf("the log does not show the mask in place of the secret: %q", log)
+	}
 }
 
 // grantProof grants the key of the Station's store to the pipeline in the Owner's browser, and takes the grant away again when asked.
