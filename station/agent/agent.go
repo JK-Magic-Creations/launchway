@@ -57,6 +57,9 @@ type Work struct {
 	Lease func() time.Duration
 	// Clock is the program's clock, by which a handler bounds a wait.
 	Clock clock.Clock
+	// Renew renews the lease of an item held under fence once, which is how a handler asks the server whether it still holds it. Nil when
+	// nobody asks.
+	Renew func(ctx context.Context, item uuid.UUID, fence int64) error
 }
 
 // Result is how a handler ended. Outcome is "succeeded" or "failed" and Code a result code of the work. Reported is true when the
@@ -113,13 +116,15 @@ type Recoverer interface {
 // Deliverer is a handler that keeps the result of finished work on the Station's disk until the server took it. After Recover, and for as long as
 // anything is kept, the agent calls Deliver on each registered handler that is one, with a Work that names no item: it sends what was kept, each
 // under the fence it was held under, and removes what the server took, refused for good or what is too old. One call runs at a time. Kept is what
-// waits for that: the agent renews the leases of those items meanwhile, and tells the server that an earlier run ended once nothing is kept.
+// waits for that, also what a step of this run could not deliver: the agent renews the leases of those items meanwhile, and tells the server that
+// an earlier run ended once no result waits. An error says that what waits is not known, which is not the same as nothing.
 type Deliverer interface {
 	Deliver(ctx context.Context, w Work) error
-	Kept() []KeptItem
+	Kept() ([]KeptItem, error)
 }
 
-// KeptItem is an item whose result waits on the disk, with the fence it was held under; both are zero for a file that names none.
+// KeptItem is an item whose result waits on the disk, with the fence it was held under; both are zero for what the server is not needed for,
+// which is only to be removed.
 type KeptItem struct {
 	Item  uuid.UUID
 	Fence int64
@@ -228,8 +233,10 @@ type run struct {
 	pulse pulse
 	// dropped is set when an item was left to its lease as the program stopped.
 	dropped atomic.Bool
-	// delivery sends what an earlier run kept, beside the claims; nil when nothing was kept.
+	// delivery sends what is kept, beside the claims; nil when no handler keeps anything. woken says that a handler ended, which may have
+	// kept something.
 	delivery *spawn.Task
+	woken    chan struct{}
 }
 
 // Stop asks a running loop to end: it stops claiming at once, gives running handlers the grace period and hands back what they
@@ -261,7 +268,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	defer hardCancel()
 	r := &run{
 		a: a, root: ctx, hard: hard, hardCancel: hardCancel, stopCtx: stopCtx, stopCancel: stopCancel,
-		sem: make(chan struct{}, a.cfg.Slots), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*live{},
+		sem: make(chan struct{}, a.cfg.Slots), freed: make(chan struct{}, 1), woken: make(chan struct{}, 1), tasks: map[uuid.UUID]*live{},
 	}
 	if err := r.watched(ctx, r.claims); err != nil {
 		r.fail(err)
@@ -365,7 +372,7 @@ func (r *run) sayStopped(ctx context.Context) {
 	dctx, cancel := context.WithTimeout(ctx, hardStopWait)
 	defer cancel()
 	for kind, h := range r.a.handlers {
-		if d, is := h.(Deliverer); is && len(d.Kept()) > 0 {
+		if d, is := h.(Deliverer); is && isAwaited(d.Kept()) {
 			return // the server would call that work lost, and its result is sent when the program starts again
 		}
 		if rec, is := h.(Recoverer); is {
@@ -548,7 +555,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	l.lose = k.drop
 	r.mu.Unlock()
 	renewer := spawn.Go(hctx, "renew "+it.Item.String(), k.keep)
-	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again, Stopping: r.stopCtx.Done(), Stopped: stopped, Lost: dropped, Ended: k.end, Began: k.began, Lease: k.length, Clock: r.a.cfg.Clock}
+	w := Work{Item: it.Item, Subject: it.Subject, Kind: it.Kind, Fence: it.Fence, Attempt: it.Attempt, LeaseExpires: it.LeaseExpiresAt, Client: r.a.cfg.Client, Secrets: r.a.cfg.Secrets, Retry: r.again, Stopping: r.stopCtx.Done(), Stopped: stopped, Lost: dropped, Ended: k.end, Began: k.began, Lease: k.length, Clock: r.a.cfg.Clock, Renew: r.renewOnce}
 	// The handler delivers its result over fin, which it closes when it ends, so the result is never read from memory the handler may
 	// still be writing.
 	fin := make(chan handled, 1)
@@ -560,6 +567,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	})
 	herr := handler.Wait(root)
 	l.hasEnded.Store(true)
+	r.wake()
 	cancel()
 	if werr := renewer.Wait(root); werr != nil && !errors.Is(werr, context.Canceled) {
 		log.Warn("the renewals ended with an error", "error", werr)

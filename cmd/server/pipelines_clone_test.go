@@ -307,11 +307,10 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 	steps := flight.NewStepHandler(&watchingExecutor{during: during}, gc, nil, filepath.Join(dir, "work"), logs)
 	steps.Log = log
 	a.Register("pipelines.step", steps)
-	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- a.Run(ctx) }()
+	go func() { done <- a.Run(t.Context()) }()
 	t.Cleanup(func() {
-		cancel()
+		a.Stop() // it waits for its steps; cancelling the context would leave one writing into the directory being removed
 		if err := <-done; err != nil {
 			t.Errorf("the Station ended: %v", err)
 		}

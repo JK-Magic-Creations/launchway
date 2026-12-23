@@ -207,7 +207,7 @@ func (l *logStream) send(ctx context.Context, part []byte, final bool) error {
 		l.sent, l.unsure = l.sent+int64(len(part)), 0
 		l.sum.Write(part)
 		return nil
-	case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound), errors.Is(err, client.ErrRefused), errors.Is(err, client.ErrSuspended):
+	case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound), errors.Is(err, client.ErrRefused):
 		l.stopped, l.lost = true, true
 		l.log.Warn("the server takes no more of the log of this step: the Station no longer holds it", "error", err)
 		return nil

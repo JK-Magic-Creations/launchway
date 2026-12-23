@@ -329,7 +329,7 @@ func TestAKeptResultTheServerRefusesIsSaidAndRemoved(t *testing.T) {
 		if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
 			t.Fatal(err)
 		}
-		if hasKept(h) || len(onDisk(t, disk)) != 0 || !strings.Contains(said.String(), "does not take the result") {
+		if hasKept(h) || len(onDisk(t, disk)) != 0 || !strings.Contains(said.String(), "does not take the kept result") {
 			t.Errorf("%d: left %v; said %s", status, onDisk(t, disk), said.String())
 		}
 	}
@@ -442,4 +442,7 @@ func TestAKeptResultThatCannotBeReadIsRemoved(t *testing.T) {
 	}
 }
 
-func hasKept(h *StepHandler) bool { return len(h.Kept()) > 0 }
+func hasKept(h *StepHandler) bool {
+	kept, err := h.Kept()
+	return err != nil || len(kept) > 0
+}

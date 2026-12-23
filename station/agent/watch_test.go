@@ -209,11 +209,11 @@ func (k *keeping) Deliver(context.Context, Work) error {
 	k.note("deliver")
 	return nil
 }
-func (k *keeping) Kept() []KeptItem {
+func (k *keeping) Kept() ([]KeptItem, error) {
 	if !k.kept {
-		return nil
+		return nil, nil
 	}
-	return []KeptItem{{Item: uuid.UUID{1}, Fence: 1}}
+	return []KeptItem{{Item: uuid.UUID{1}, Fence: 1}}, nil
 }
 
 // orderedServer notes what the server is told in the order of the handler's own notes.

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -32,15 +33,30 @@ steps:
   only: {run: build}
 `
 
-// troubledWay is a proxy in front of the server that answers 503 to the calls isTroubled names.
-type troubledWay struct {
-	url        string
-	isTroubled atomic.Pointer[func(*http.Request) bool]
-	refused    atomic.Int64
+// insteadOf is what the proxy says in place of the server.
+type insteadOf struct {
+	is                func(*http.Request) bool
+	status            int
+	contentType, body string
 }
 
-func (p *troubledWay) troubles(is func(*http.Request) bool) { p.isTroubled.Store(&is) }
-func (p *troubledWay) recovers()                            { p.isTroubled.Store(nil) }
+// troubledWay is a proxy in front of the server that answers in the server's place the calls a test names.
+type troubledWay struct {
+	url     string
+	instead atomic.Pointer[insteadOf]
+	refused atomic.Int64
+}
+
+func (p *troubledWay) answers(is func(*http.Request) bool, status int, contentType, body string) {
+	p.instead.Store(&insteadOf{is: is, status: status, contentType: contentType, body: body})
+}
+
+// troubles answers 503 as the server says it, so that the Station takes it for the server's own word.
+func (p *troubledWay) troubles(is func(*http.Request) bool) {
+	p.answers(is, http.StatusServiceUnavailable, "application/problem+json", `{"type":"urn:launchway:problem:unavailable","code":"unavailable","status":503,"title":"Unavailable"}`)
+}
+
+func (p *troubledWay) recovers() { p.instead.Store(nil) }
 
 func newTroubledWay(t *testing.T, server string) *troubledWay {
 	t.Helper()
@@ -58,12 +74,11 @@ func newTroubledWay(t *testing.T, server string) *troubledWay {
 	}
 	p := &troubledWay{}
 	s := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
-		if is := p.isTroubled.Load(); is != nil && (*is)(r) {
+		if a := p.instead.Load(); a != nil && a.is(r) {
 			p.refused.Add(1)
-			// As the server says it, so that the Station takes it for the server's own word.
-			rw.Header().Set("Content-Type", "application/problem+json")
-			rw.WriteHeader(http.StatusServiceUnavailable)
-			if _, werr := io.WriteString(rw, `{"type":"urn:launchway:problem:unavailable","code":"unavailable","status":503,"title":"Unavailable"}`); werr != nil {
+			rw.Header().Set("Content-Type", a.contentType)
+			rw.WriteHeader(a.status)
+			if _, werr := io.WriteString(rw, a.body); werr != nil {
 				t.Log(werr)
 			}
 			return
@@ -215,6 +230,43 @@ func (k *keptWorld) status(id string) (said string) {
 	return said
 }
 
+// rewrite changes the one kept result on the disk, and returns what it holds then.
+func (k *keptWorld) rewrite(change func(map[string]any)) map[string]any {
+	t := k.t
+	t.Helper()
+	names := k.kept()
+	if len(names) != 1 {
+		t.Fatalf("kept: %v", names)
+	}
+	raw, err := os.ReadFile(names[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := map[string]any{}
+	if err = json.Unmarshal(raw, &said); err != nil {
+		t.Fatal(err)
+	}
+	change(said)
+	if raw, err = json.Marshal(said); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(names[0], raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return said
+}
+
+// held is the item and the fence of the one kept result.
+func (k *keptWorld) held() (uuid.UUID, int64) {
+	k.t.Helper()
+	said := k.rewrite(func(map[string]any) {})
+	fence, ok := said["fence"].(float64)
+	if !ok {
+		k.t.Fatalf("the kept result: %v", said)
+	}
+	return uuid.MustParse(textOf(k.t, said, "item")), int64(fence)
+}
+
 // endedUnreported runs a step on a first run of the program whose result the server does not take, and stops the program: the result
 // stays on the disk, with the lease the Station had gone by its own clock. It returns the Flight and the item.
 func (k *keptWorld) endedUnreported() (flightID string, item uuid.UUID, fence int64) {
@@ -225,25 +277,9 @@ func (k *keptWorld) endedUnreported() (flightID string, item uuid.UUID, fence in
 	flightID = k.w.start(t)
 	lookUntil(t, "the result to be sent and not taken", func() bool { return k.way.refused.Load() > 0 && len(k.kept()) == 1 })
 	stop()
-	names := k.kept()
-	if len(names) != 1 {
-		t.Fatalf("kept after the first run: %v", names)
-	}
-	raw, err := os.ReadFile(names[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	said := map[string]any{}
-	if err = json.Unmarshal(raw, &said); err != nil {
-		t.Fatal(err)
-	}
-	said["until"] = said["ended_at"] // so that a try ends after the send limit, not after the lease the step had
-	if raw, err = json.Marshal(said); err != nil {
-		t.Fatal(err)
-	}
-	if err = os.WriteFile(names[0], raw, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	said := k.rewrite(func(said map[string]any) {
+		said["until"] = said["ended_at"] // so that a try ends after the send limit, not after the lease the step had
+	})
 	at, ok := said["fence"].(float64)
 	if !ok {
 		t.Fatalf("the kept result: %v", said)
@@ -309,5 +345,77 @@ func TestAKeptResultOfAnItemTheServerTookAwayIsRemoved(t *testing.T) {
 	lookUntil(t, "everything of the step to be removed", func() bool { return len(k.left()) == 0 })
 	if got := k.status(old); got == "succeeded" {
 		t.Fatalf("the Flight of a result the server took no more: %s", got)
+	}
+}
+
+// A result the server does not take while the step's own run of the program goes on is kept and sent in that run: the Organization
+// is suspended for a while, or something on the way answers a page with 200.
+func TestAResultNotTakenDuringARunIsDeliveredInThatRun(t *testing.T) {
+	for name, answer := range map[string]struct {
+		status            int
+		contentType, body string
+	}{
+		"the Organization is suspended": {http.StatusForbidden, "application/problem+json", `{"type":"urn:launchway:problem:organization_suspended","code":"organization_suspended","status":403,"title":"Suspended"}`},
+		"a page with 200":               {http.StatusOK, "text/html", "<html><body>Sign in</body></html>"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := newKeptWorld(t)
+			k.way.answers(isResult, answer.status, answer.contentType, answer.body)
+			k.run()
+			id := k.w.start(t)
+			lookUntil(t, "the result to be sent twice and not taken", func() bool { return k.way.refused.Load() >= 2 })
+			if got := k.status(id); got != "running" {
+				t.Fatalf("the Flight while its result is not taken: %s", got)
+			}
+			k.way.recovers()
+			lookUntil(t, "nothing to be left", func() bool { return len(k.left()) == 0 })
+			lookUntil(t, "the Flight to end", func() bool { return k.status(id) != "running" })
+			if got := k.status(id); got != "succeeded" {
+				t.Fatalf("the Flight: %s", got)
+			}
+		})
+	}
+}
+
+// The server takes the item away while its result is being sent: nothing of the step stays on the disk.
+func TestAStepTakenAwayWhileItsResultIsSentLeavesNothing(t *testing.T) {
+	k := newKeptWorld(t)
+	k.way.troubles(isResult)
+	k.run()
+	id := k.w.start(t)
+	lookUntil(t, "the result to be sent and not taken", func() bool { return k.way.refused.Load() > 0 && len(k.kept()) == 1 })
+	item, fence := k.held()
+	direct := k.id
+	direct.Server = k.w.base
+	other, err := client.New(direct)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = other.Drop(t.Context(), item, fence); err != nil {
+		t.Fatal(err)
+	}
+	lookUntil(t, "everything of the step to be removed", func() bool { return len(k.left()) == 0 })
+	k.way.recovers()
+	if got := k.status(id); got == "succeeded" {
+		t.Fatalf("the Flight: %s", got)
+	}
+}
+
+// The log of a kept result that cannot be sent is waited for one hour after the step ended; then the result is sent, and the Flight
+// says that the log was not kept.
+func TestAResultWhoseLogCannotBeSentGoesWithoutItAfterAnHour(t *testing.T) {
+	k := newKeptWorld(t)
+	old, _, _ := k.endedUnreported()
+	k.rewrite(func(said map[string]any) {
+		at := time.Now().Add(-2 * time.Hour).Format(time.RFC3339Nano)
+		said["ended_at"], said["until"], said["is_log_ended"] = at, at, false
+	})
+	k.way.troubles(func(r *http.Request) bool { return strings.Contains(r.URL.Path, "/objects") })
+	k.run()
+	lookUntil(t, "the result to be delivered", func() bool { return len(k.kept()) == 0 })
+	lookUntil(t, "the Flight to end", func() bool { return k.status(old) != "running" })
+	status, got := k.w.callAs(t, k.w.viewer.Text, "GET", "/v1/organizations/acme/flights/"+old, "", "")
+	if status != http.StatusOK || got["status"] != "succeeded" || !strings.Contains(fmt.Sprint(got["problems"]), "was not kept") {
+		t.Fatalf("the Flight: %d %v", status, got)
 	}
 }

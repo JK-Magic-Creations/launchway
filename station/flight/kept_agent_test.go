@@ -2,8 +2,11 @@ package flight
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
@@ -143,4 +147,210 @@ func TestTheLogSaysOnceThatTheStationWasStartedAgain(t *testing.T) {
 	if log := string(objs.object(logName)); strings.Count(log, "The Station was started again") != 1 {
 		t.Errorf("the log: %s", log)
 	}
+}
+
+// oneStepServer gives one step item, and answers a renewal as the test says.
+type oneStepServer struct {
+	idleServer
+	mu    sync.Mutex
+	items []client.Item
+	gone  func() bool
+}
+
+func (s *oneStepServer) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
+	s.mu.Lock()
+	items := s.items
+	s.items = nil
+	s.mu.Unlock()
+	if items != nil {
+		return items, nil
+	}
+	// The claim answers in a moment, as a long poll that found nothing, so that the loop is seen to live while the test moves the clock.
+	return nil, wait.For(ctx, "the claim to answer", time.Millisecond)
+}
+
+func (s *oneStepServer) Renew(context.Context, uuid.UUID, int64) (client.Lease, error) {
+	if s.gone != nil && s.gone() {
+		return client.Lease{}, &client.Error{Status: http.StatusConflict}
+	}
+	return client.Lease{LeaseSeconds: 90}, nil
+}
+
+// onAgent runs a Station of one step until over says so, and returns the item and the Station's disk. Wait advances the clock.
+func onAgent(t *testing.T, r *rig, server *oneStepServer, clk *clock.Fake, over func(disk []string) bool) []string {
+	t.Helper()
+	item := client.Item{Item: uuid.New(), Subject: uuid.New(), Kind: "pipelines.step", Fence: 7, LeaseSeconds: 90, RenewInSeconds: 1, LeaseExpiresAt: clk.Now().Add(90 * time.Second)}
+	server.items, server.told = []client.Item{item}, make(chan struct{})
+	r.h.Objects = func(agent.Work) Objects { return newFakeObjects() }
+	disk := []string{r.dirs.ws, r.dirs.logs}
+	if err := os.MkdirAll(r.dirs.logs, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	isOver := make(chan struct{})
+	var once sync.Once
+	a, err := agent.New(agent.Config{Server: server, Clock: clk, Slots: 1, StallAfter: 1000 * time.Hour, Jitter: func(d time.Duration) time.Duration { return d }, Wait: func(ctx context.Context, _ string, d time.Duration) error {
+		if over(disk) {
+			once.Do(func() { close(isOver) })
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		clk.Advance(d)
+		return ctx.Err()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Register("pipelines.step", r.h)
+	go func() { done <- a.Run(t.Context()) }()
+	within, end := context.WithTimeout(t.Context(), 30*time.Second)
+	defer end()
+	for waiting := true; waiting; {
+		select {
+		case <-isOver:
+			waiting = false
+		default:
+			if waiting = !over(disk); waiting {
+				if err := wait.For(within, "what the test waits for", 10*time.Millisecond); err != nil {
+					t.Errorf("it did not come; on the disk: %v", onDisk(t, disk))
+					waiting = false
+				}
+			}
+		}
+	}
+	a.Stop()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	return disk
+}
+
+// A step whose item is lost while its result is being sent leaves no checkout, log or result.
+func TestAStepLostWhileItsResultIsSentLeavesNothing(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
+	isSending := func() bool { return slices.Contains(r.m.parts(), "step-result") }
+	disk := onAgent(t, r, &oneStepServer{gone: isSending}, clock.NewFake(endedAt), func(disk []string) bool {
+		return isSending() && len(onDisk(t, disk)) == 0
+	})
+	if left := onDisk(t, disk); len(left) != 0 {
+		t.Errorf("left: %v", left)
+	}
+}
+
+// A result the server does not take during the step's own run is tried again in that run, and dropped after keptFor.
+func TestAResultKeptDuringARunIsBoundedLikeAnyOther(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusForbidden, Code: "organization_suspended"}}
+	clk := clock.NewFake(endedAt)
+	disk := onAgent(t, r, &oneStepServer{}, clk, func(disk []string) bool {
+		return len(r.m.parts()) > 3 && len(onDisk(t, disk)) == 0
+	})
+	if left, since := onDisk(t, disk), clk.Since(endedAt); len(left) != 0 || since < keptFor || since > keptFor+time.Hour {
+		t.Errorf("left %v, %s after the step ended", left, since)
+	}
+}
+
+// A conflict is also the answer of a change the server could not finish: while the lease renews, the result is kept.
+func TestAKeptResultAnsweredWithAConflictStaysWhileTheLeaseRenews(t *testing.T) {
+	r, objs, w, disk := endedRun(t, 1, 3)
+	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusConflict}}
+	h := r.startedAgain(disk, objs, io.Discard)
+	var renewed error
+	work := agent.Work{Clock: w.Clock, Renew: func(context.Context, uuid.UUID, int64) error { return renewed }}
+	if err := h.Deliver(t.Context(), work); err != nil || !hasKept(h) {
+		t.Fatalf("the lease renews: %v, kept %v", err, hasKept(h))
+	}
+	renewed = &client.Error{Status: http.StatusConflict}
+	if err := h.Deliver(t.Context(), work); err != nil || hasKept(h) || len(onDisk(t, disk)) != 0 {
+		t.Fatalf("the lease does not: %v, kept %v, left %v", err, hasKept(h), onDisk(t, disk))
+	}
+}
+
+// The log is waited for one hour, the outputs for as long as the result is kept.
+func TestALogThatCannotBeSentIsWaitedForAnHour(t *testing.T) {
+	r, objs, w, disk := endedRun(t, 1, 3)
+	objs.failFor = func(s sent) error {
+		if s.name == logName {
+			return &client.Error{Status: http.StatusServiceUnavailable}
+		}
+		return nil
+	}
+	h := r.startedAgain(disk, objs, io.Discard)
+	clk := clock.NewFake(endedAt.Add(logWait - time.Minute))
+	if err := h.Deliver(t.Context(), agent.Work{Clock: clk}); err != nil || !hasKept(h) {
+		t.Fatalf("within the hour: %v, kept %v", err, hasKept(h))
+	}
+	clk.Advance(2 * time.Minute)
+	if err := h.Deliver(t.Context(), agent.Work{Clock: clk}); err != nil || hasKept(h) {
+		t.Fatalf("after the hour: %v, kept %v", err, hasKept(h))
+	}
+	local, err := os.ReadFile(h.logPath(w.Item))
+	if got := r.lastResult(); !got.LogUnfinished || err != nil || !strings.Contains(string(local), "the server does not keep this log") {
+		t.Errorf("the result: %+v; the log on the disk: %v %s", got, err, local)
+	}
+}
+
+// What cannot be removed is tried again, and nothing of it is sent again; the result's file goes last.
+func TestAFailedRemovalIsTriedAgainAndNothingIsSentAgain(t *testing.T) {
+	r, objs, w, disk := endedRun(t, 1, 3)
+	h := r.startedAgain(disk, objs, io.Discard)
+	// A directory that is a file makes the removal of the workspace fail, whoever runs the test.
+	workspaces, inTheWay := h.Workspaces, filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(inTheWay, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.Workspaces = inTheWay
+	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
+		t.Fatal(err)
+	}
+	calls := len(r.m.calls)
+	kept, err := h.Kept()
+	if err != nil || len(kept) != 1 || kept[0].Item != uuid.Nil {
+		t.Fatalf("what is left is only to be removed: %+v, %v", kept, err)
+	}
+	h.Workspaces = workspaces
+	if err = h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || len(r.m.calls) != calls {
+		t.Fatalf("%v, %d calls more", err, len(r.m.calls)-calls)
+	}
+	if left := onDisk(t, disk); len(left) != 0 {
+		t.Errorf("left: %v", left)
+	}
+}
+
+// A directory that cannot be read is not the same as nothing kept.
+func TestKeptSaysThatItCannotSayWhatIsKept(t *testing.T) {
+	r, objs, _, disk := endedRun(t, 1, 3)
+	h := r.startedAgain(disk, objs, io.Discard)
+	h.logDir = filepath.Join(disk[1], "file")
+	if err := os.WriteFile(h.logDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if kept, err := h.Kept(); err == nil {
+		t.Errorf("kept %+v, and no error", kept)
+	}
+}
+
+// Only the server's own answer says that a result was taken.
+func TestAPageWith200IsNoAnswerToAResult(t *testing.T) {
+	for _, page := range []string{"<html>Sign in</html>", `{"message":"ok"}`, ""} {
+		err := report(t.Context(), answering(page), agent.Work{Item: uuid.New()}, "step-result", struct{}{})
+		var away *client.Unreached
+		if !errors.As(err, &away) || !client.MayTryAgain(err) {
+			t.Errorf("%q: %v", page, err)
+		}
+	}
+	if err := report(t.Context(), answering(`{"replayed":true}`), agent.Work{Item: uuid.New()}, "step-result", struct{}{}); err != nil {
+		t.Error(err)
+	}
+}
+
+// answering is a Caller whose every answer is the same text.
+type answering string
+
+func (a answering) Module(context.Context, string, string, []byte) ([]byte, error) {
+	return []byte(a), nil
+}
+func (answering) ModulePart(context.Context, string, int64, int64, int64) ([]byte, error) {
+	return nil, nil
 }
