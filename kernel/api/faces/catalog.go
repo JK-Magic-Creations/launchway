@@ -297,7 +297,7 @@ func Ineligible(op contract.Operation) string {
 	case op.Credential != contract.CredentialPerson:
 		return "route that takes no credential of a person"
 	case op.IssuesCredential:
-		return "the operation issues a credential, and a credential never makes another"
+		return credentialIssued(op)
 	case !op.Bearer:
 		return sessionOnly(op)
 	case op.Stream != nil || op.Success() == 0 || successIsEvents(op):
@@ -309,14 +309,29 @@ func Ineligible(op contract.Operation) string {
 // OperatorNotBuilt is the reason of an operator's route outside every Organization. It is a gap, not a rule: a test counts them.
 const OperatorNotBuilt = "an operator's route outside every Organization: the command line makes no commands for these yet"
 
+// credentialIssued says why an operation that hands out a credential has no command.
+func credentialIssued(op contract.Operation) string {
+	const reason = "the operation issues a credential, and a credential never makes another"
+	if op.Delegable() {
+		return reason + ": a signed-in person may call it, " + delegatedToo
+	}
+	return reason
+}
+
+// delegatedToo follows "a signed-in person may call it" for an operation whose delegation names an area.
+const delegatedToo = "or a token a person gave a delegation for it"
+
 // Unexplained is the reason of an operation that takes no token and of which nothing says why. No operation of the product may have
 // it: it is how a command and a tool go missing by oversight.
 const Unexplained = "the route does not take a bearer token, and nothing says why"
 
 // sessionOnly says why a route that takes no bearer token has no command: what the contract declares (x-launchway-session), or the
-// passkey the route asks for, which the contract's lint already keeps from a token.
+// passkey the route asks for, which the contract's lint already keeps from a token. A delegated token reaches an operation whose
+// delegation names an area (the lint keeps x-launchway-session from such a one).
 func sessionOnly(op contract.Operation) string {
 	switch {
+	case op.StepUp != 0 && op.Delegable():
+		return "a signed-in person may call it, " + delegatedToo + ": it asks for a recent passkey, which a token does not otherwise carry"
 	case op.SessionReason != "":
 		return "only a signed-in person may call it: " + op.SessionReason
 	case op.StepUp != 0:

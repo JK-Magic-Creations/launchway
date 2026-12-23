@@ -199,7 +199,7 @@ func (h *handlers) createToggle(ctx context.Context, call *api.OrgCall, in NewTo
 	if in.Kind == "" {
 		kind = eval.KindRelease
 	}
-	t, err := h.Create(ctx, call.Unit, project, NewToggle{Key: in.Key, Description: in.Description, Type: eval.ValueType(in.Type), Kind: kind, SafeValue: eval.Normalize(in.SafeValue)})
+	t, err := h.Create(ctx, call.Unit, project, NewToggle{Key: in.Key, Description: in.Description, Type: eval.ValueType(in.Type), Kind: kind, SafeValue: eval.Normalize(in.SafeValue)}, stepOf(call))
 	if err != nil {
 		return ToggleBody{}, problem(err)
 	}
@@ -306,7 +306,7 @@ func (h *handlers) archiveToggle(ctx context.Context, call *api.OrgCall, _ api.N
 	if err != nil {
 		return ToggleBody{}, err
 	}
-	t, err := h.Archive(ctx, call.Unit, project, call.Path("toggle"), versionCheck(call))
+	t, err := h.Archive(ctx, call.Unit, project, call.Path("toggle"), versionCheck(call), stepOf(call))
 	if err != nil {
 		return ToggleBody{}, problem(err)
 	}
@@ -319,7 +319,7 @@ func (h *handlers) removeToggle(ctx context.Context, call *api.OrgCall, _ api.No
 	if err != nil {
 		return api.None{}, err
 	}
-	if err = h.Remove(ctx, call.Unit, project, call.Path("toggle"), versionCheck(call)); err != nil {
+	if err = h.Remove(ctx, call.Unit, project, call.Path("toggle"), versionCheck(call), stepOf(call)); err != nil {
 		return api.None{}, problem(err)
 	}
 	call.SetStatus(204)

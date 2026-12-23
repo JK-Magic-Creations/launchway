@@ -40,17 +40,48 @@ The module `toggles` needs the module `delivery`, which owns environments, and t
 
 The same key can be a toggle in every Organization; a toggle is one record of its Organization and each table is behind the wall. An Organization holds at most the number its setting `max_toggles` says (1,000 unless set).
 
+### What needs the protected step
+
+A change of a toggle itself, not only of its state, can alter what production answers: a new kill switch serves its safe value at once, an archived toggle is no longer found so the application's own default applies, and a removed key is free for a different toggle. So one rule covers making, archiving and removing, beside `togglesSetProtectedState`.
+
+The rule applies only while the Organization has a production-like environment that is not archived, the notion the protected route goes by, which the delivery module answers (the lookup `delivery.production`). With none, there is nothing to protect: developers, their tokens, the command line and tools make, archive and re-create toggles as any other change, and a signed-in person removes them.
+
+The **protected step** is: a signed-in person who holds `toggles.protect` (maintainer or owner), with a step-up of the last five minutes (a passkey, or a sign-in through the Organization's identity provider), checked by the same code as on `togglesSetProtectedState`. No API token can take it, with or without a delegation, and so no tool and no command of the command line can.
+
+| What is done, while there is a production-like environment | Protected step |
+|---|---|
+| Make a toggle that serves `false` at rest (every kind but a kill switch, and a kill switch whose safe value is `false`) | No |
+| Make a kill switch whose safe value is `true` | Yes |
+| Make a toggle, of any kind, with a key that was removed from the Project before | Yes |
+| Change the description | No |
+| Set the state in an environment that is not production-like | No |
+| Set the state in a production-like environment (but turning a kill switch off) | Yes, by `togglesSetProtectedState` |
+| Archive a kill switch | No |
+| Archive any other toggle, whether or not it was ever set in production | Yes |
+| Remove an archived toggle | Yes |
+
+Why the lines are where they are:
+
+- The server does not record whether a key was ever asked for, so with a production-like environment every toggle is taken to be asked for there. Environments belong to the Organization, not to a Project, so one such environment covers every Project.
+- A toggle that never had a state stored in production is still protected from archiving, because the application's own default, which the server cannot know, may differ from what the toggle answered.
+- What was done while there was no production-like environment stays done: a toggle archived or removed then by a token changed nothing in production, because there was none. An environment made (or a tier strengthened) afterwards protects what is done from then on; one made at the same moment as such a change may not be seen by it.
+- An archived kill switch answers its safe value, which is what it answered off, and one that is on in production is not archived. So archiving it changes no answer.
+- Making an ordinary toggle for a key that an application already asks for, and that never existed, does change that answer from the application's default to `false`. It is left to developers, tokens and tools: it can only say `false`.
+- Removing a toggle keeps its key (in `toggles.removed_keys`: the Project and the key, nothing else), so the key is not used again in an Organization with production without the step. The row stays until the Organization is deleted.
+
+A refused change changes nothing: a token is answered `sign_in_required`, as on the protected route; a person without `toggles.protect` is answered `forbidden`; an older step-up is answered `step_up_required`. The words of the first two say who can make the change and where (a maintainer or an owner, signed in in a browser), and the command line prints them as they are. The ledger's entry of a making, an archiving or a removal says whether it was a protected change.
+
 ### Operations
 
 | Operation | Permission | Safety | What it does |
 |---|---|---|---|
 | `togglesListProjectToggles` | `toggles.read` | read | A page of the Project's toggles in key order; archived ones only when asked for. |
 | `togglesListToggles` | `toggles.read` | read | A page of the Organization's toggles across its Projects, in key and then Project order. |
-| `togglesCreateToggle` | `toggles.manage` | change | Makes a toggle. Its salt is made for it. A kill switch names its safe value. |
+| `togglesCreateToggle` | `toggles.manage` | change | Makes a toggle. Its salt is made for it. A kill switch names its safe value. With production, some makings need [the protected step](#what-needs-the-protected-step). |
 | `togglesGetToggle` | `toggles.read` | read | Reads it, with its ETag. |
 | `togglesUpdateToggle` | `toggles.manage` | change | Changes the description, against the ETag. Key, type, kind and salt never change. |
-| `togglesArchiveToggle` | `toggles.manage` | change | It is no longer served and takes no change of state. Refused, with the wording of the protected refusal, while it is on in a production-like environment or a live toggle there names it as a prerequisite. |
-| `togglesRemoveToggle` | `toggles.manage` | destructive | Removes an archived toggle and its states for good. Only a signed-in person: it frees the key, and a new toggle of that key can change what production serves. |
+| `togglesArchiveToggle` | `toggles.manage` | change | It is no longer served and takes no change of state. Refused, with the wording of the protected refusal, while it is on in a production-like environment or a live toggle there names it as a prerequisite. With production, needs [the protected step](#what-needs-the-protected-step) unless it is a kill switch. |
+| `togglesRemoveToggle` | `toggles.manage` | destructive | Removes an archived toggle and its states for good, and keeps that its key was removed. A signed-in person only; with production, [the protected step](#what-needs-the-protected-step). |
 | `togglesGetState` | `toggles.read` | read | The state in an environment, or the resting state, with its ETag. |
 | `togglesSetState` | `toggles.manage` | change | Replaces the state in an environment that is not production-like, against the ETag. A bearer token may make it. |
 | `togglesSetProtectedState` | `toggles.protect` | decision | The same in a production-like environment (a plain 422 in any other, pointing to the ordinary route); asks for a passkey of the last five minutes, and neither an agent nor a bearer token may make it. |
@@ -58,7 +89,7 @@ The same key can be a toggle in every Organization; a toggle is one record of it
 
 The contract's lint allows the safety `read` on GET and HEAD only, and a POST must take an idempotency key, so evaluate is marked `change` with an optional key and says in its reason why it records nothing. The context is a list of `{name, value | values}`, because the contract has no open request object.
 
-**What evaluate answers for an archived toggle.** An archived kill switch answers its safe value (reason `off`, why `toggle_archived`), so that archiving never turns a stopped risk loose; an archived toggle of another kind is `not_found`, and the caller's own default applies. **What it loads.** Only what the evaluator can use: prerequisites to the depth of 10 and 64 evaluations. A chain deeper than that answers `prerequisites_too_deep` and a wider one `prerequisites_too_many`, not a missing prerequisite. Saving a state reads the full closure, to find loops.
+**What evaluate answers for an archived toggle.** An archived kill switch answers its safe value (reason `off`, why `toggle_archived`), so that archiving never turns a stopped risk loose (which is why a kill switch is archived without the protected step); an archived toggle of another kind is `not_found`, and the caller's own default applies. **What it loads.** Only what the evaluator can use: prerequisites to the depth of 10 and 64 evaluations. A chain deeper than that answers `prerequisites_too_deep` and a wider one `prerequisites_too_many`, not a missing prerequisite. Saving a state reads the full closure, to find loops.
 
 ### Safety and bounds of the module
 
@@ -67,6 +98,8 @@ The contract's lint allows the safety `read` on GET and HEAD only, and a POST mu
 | A state the evaluator could not read, a loop of prerequisites, a prerequisite that is not a live toggle, and a kill switch whose off value is not its safe value are never kept. | The new state is checked with `CheckState` and, together with the toggles it depends on, with `CheckRuleset`. | `TestAStateTheEvaluatorsRulesRefuseIsNotKept` |
 | The API answers an evaluation as the evaluator package does. | `Evaluate` loads the toggle and the toggles it names as prerequisites and calls `Explain`; nothing else decides a value. | `TestAnEvaluationAnswersAsTheEvaluatorDoes` |
 | A production-like environment (or one the delivery module does not say is not) is changed only as a decision of a holder of `toggles.protect`. | The ordinary route refuses it and names the protected route. The one change it allows there is turning a kill switch off with everything else as it was (with the rule ids given or left out), so a kill switch can always be thrown, also from its resting state. | `TestAProductionChangeIsADecision`, `TestAKillSwitchCanAlwaysBeThrown`, `TestAKillSwitchIsTurnedOffFromItsRestingStateAndWithOrWithoutRuleIds`, `TestRealTogglesAProductionEnvironmentTakesStateOnlyByTheProtectedRoute` |
+| While there is a production-like environment, a making, an archiving or a removal that can alter what it answers takes the protected step. | One rule (`protect.go`) is asked by all three; it asks the server whether the caller could call `togglesSetProtectedState`, and then for its step-up (`api.SteppedUp`), when the delivery module says there is production. | `TestMakingAToggleThatServesOnAtRestIsAProtectedChange`, `TestArchivingAToggleIsAProtectedChange`, `TestAKeyCannotBeSwappedWithoutTheProtectedStep`, `TestRealTogglesAProtectedMakeArchiveOrRemoveAsksForAFreshPasskey`, `TestRealTogglesAStepUpThroughAnIdentityProviderIsAcceptedAsTheProtectedRouteAcceptsIt`, `TestTheCommandLineSaysWhoMakesAProtectedToggleChange` |
+| What cannot alter production stays open to developers, tokens and tools. | The rule asks for nothing there, and nothing at all while there is no production-like environment. | `TestAnOrdinaryToggleChangeStaysOpenToATokenAndATool`, `TestWithNoProductionEveryChangeOfAToggleStaysOpen`, `TestTheProductionLookupSaysWhetherAnyEnvironmentIsProductionLike` |
 | A token and an agent cannot make a protected change. | The operation is a decision that asks for a recent passkey and takes no bearer token. | `TestTheMarksOfTheTogglesOperationsAreTheOnesTheDesignNames`, `TestRealTogglesAProductionEnvironmentTakesStateOnlyByTheProtectedRoute` |
 | The states of an environment belong to its id. | The state's unique key is the toggle and the environment id. | `TestAStateBelongsToTheEnvironmentByItsIdAndTheLedgerNamesBoth`, `TestRealTogglesAnEnvironmentMadeAgainUnderTheSameNameInheritsNoState` |
 | A toggle that is on in production, or is a prerequisite there, is not archived. | `Archive` asks the clear columns for both before archiving. | `TestAToggleThatIsOnInProductionIsNotArchivedUntilItIsTurnedOff`, `TestAToggleThatIsAPrerequisiteInProductionIsNotArchived` |
@@ -81,8 +114,8 @@ The contract's lint allows the safety `read` on GET and HEAD only, and a POST mu
 | An evaluation loads a bounded number of toggles. | The walk stops at the evaluator's depth and budget and says which was passed. | `TestAnEvaluationIsBoundedAndSaysWhichBoundWasPassed` |
 | Two changes of one state do not overwrite each other. | A state is replaced against the ETag of the version read, with the toggle locked for the change. | `TestAStateChangesAgainstTheVersionItWasReadAt` |
 | Every change is an entry of the ledger, in the transaction of the change; a change that changes nothing writes none. | `u.Record` in each write; a state equal to the stored one returns before writing. | `TestATogglesLifeIsServedAndEachChangeIsInTheLedger`, `TestAStateChangesAgainstTheVersionItWasReadAt` |
-| One Organization never sees another's toggles; an Organization's count is its own. | The wall on both tables; every query names the Organization. | `TestPermissionsAndTheWallBoundWhoSeesAndChangesWhat`, `TestTheWallSuitePassesTheTogglesModule`, `TestTheOrganizationHoldsTheMostTogglesItsSettingAllows` |
-| A deleted Organization's toggles and states are erased. | The module's part in the deletion removes states and then toggles, a batch at a time. | `TestTheModuleErasesTheTogglesOfADeletedOrganization` |
+| One Organization never sees another's toggles; an Organization's count is its own. | The wall on every table; every query names the Organization. | `TestPermissionsAndTheWallBoundWhoSeesAndChangesWhat`, `TestTheWallSuitePassesTheTogglesModule`, `TestTheOrganizationHoldsTheMostTogglesItsSettingAllows` |
+| A deleted Organization's toggles and states are erased. | The module's part in the deletion removes states, then toggles, then removed keys, a batch at a time. | `TestTheModuleErasesTheTogglesOfADeletedOrganization` |
 
 ### Lock order
 
@@ -90,8 +123,8 @@ Every write path takes its locks in one order, so none waits in a circle:
 
 | Path | Locks, in order |
 |---|---|
-| Make a toggle | The Project is read (no lock); the lock row of the Organization's limit; then the new row. |
-| Change the description, archive, remove | The toggle's row FOR UPDATE. Archive then only reads states; remove deletes the states and the toggle. |
+| Make a toggle | The Project is read (no lock); the lock row of the Organization's limit; then the new row, and then the removed keys are read. |
+| Change the description, archive, remove | The toggle's row FOR UPDATE. Archive then only reads states; remove keeps the key, and deletes the states and the toggle. |
 | Set a state | The toggle's row FOR NO KEY UPDATE; the advisory lock of the Organization and the environment's id; the rows of the toggles the new state names as prerequisites (and, through them, those they name) FOR KEY SHARE; then the state's own row. |
 
 FOR UPDATE conflicts with both of the others, and those two do not conflict with each other, so two changes of states that name each other's toggles wait on the environment lock only.
@@ -102,6 +135,7 @@ The contract language and the generator of the web types have no way to say "a v
 
 **Not built, in the module.**
 
+- Keys removed before the table of removed keys existed have no record, so such a key is made again like a new one.
 - A sweep of the states of environments that were removed: the module does not yet subscribe to `delivery.environment_changed` to drop the rows of an environment that is gone. They are never served, because a new environment has a new id; they only take room.
 - A tier change that lists the toggles that are on and asks for the protect permission. An environment whose tier is strengthened later (to production-like) keeps the states that were set through the ordinary route; who can cause that is a holder of `delivery.admin`.
 - A union value type in the contract (and so toggles of other types), and an open context in a request.

@@ -83,3 +83,27 @@ func TestTheHelpOfVoidingAJoinCodeAsksForItsIDAndNeverTheCode(t *testing.T) {
 		t.Errorf("the help of the command:\n%s", text)
 	}
 }
+
+// A token a person gave a delegation reaches an operation whose delegation names an area, so the reason such an operation has no command
+// does not say that only a signed-in person may call it. No other reason names a delegation.
+func TestAReasonSaysSoWhenADelegatedTokenReachesTheOperation(t *testing.T) {
+	cat := catalog(t)
+	const delegated = "or a token a person gave a delegation for it"
+	seen := map[string]bool{}
+	for _, s := range cat.Skipped {
+		for _, op := range cat.Document().Operations() {
+			if op.ID != s.OperationID || !strings.Contains(s.Reason, "signed-in person may call it") && !strings.Contains(s.Reason, "issues a credential") {
+				continue
+			}
+			seen[op.ID] = true
+			if says := strings.Contains(s.Reason, delegated); says != op.Delegable() || says && strings.Contains(s.Reason, "only a signed-in person") {
+				t.Errorf("%s (delegable %v) says %q", op.ID, op.Delegable(), s.Reason)
+			}
+		}
+	}
+	for _, id := range []string{"withdrawInvitation", "pipelinesSetCredential", "pipelinesCreateSecretGrant", "vaultCreateEntry", "issueStationJoinCode"} {
+		if !seen[id] {
+			t.Errorf("%s has no reason this test reads", id)
+		}
+	}
+}

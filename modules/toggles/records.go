@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -231,7 +232,7 @@ func (r *Records) writable(ctx context.Context, u *work.Unit, id uuid.UUID) erro
 // all its Projects together, counted under a lock so that creations that race cannot pass it.
 //
 // Lock order of every write path of the module (a path takes its locks in this order and no other, so none waits in a circle):
-//   - Create: the Project is read, with no lock; the lock row of the limit; then the new row.
+//   - Create: the Project is read, with no lock; the lock row of the limit; then the new row, and the removed keys are read.
 //   - Describe, Archive, Remove: the toggle's row FOR UPDATE, and nothing else that waits. Archive then only reads.
 //   - SetState: the toggle's row FOR NO KEY UPDATE; the advisory lock of the Organization and environment; the rows of the toggles its
 //     state names as prerequisites FOR KEY SHARE; then its own state row.
@@ -239,7 +240,7 @@ func (r *Records) writable(ctx context.Context, u *work.Unit, id uuid.UUID) erro
 // FOR UPDATE (Archive) waits for the key-share locks of a state change that names the toggle, and the state change that comes after an
 // Archive finds the toggle archived; FOR NO KEY UPDATE and FOR KEY SHARE do not conflict, so two changes of states that name each other's
 // toggles wait on the environment lock only.
-func (r *Records) Create(ctx context.Context, u *work.Unit, project uuid.UUID, in NewToggle) (Toggle, error) {
+func (r *Records) Create(ctx context.Context, u *work.Unit, project uuid.UUID, in NewToggle, step ProtectedStep) (Toggle, error) {
 	if err := checkNew(in); err != nil {
 		return Toggle{}, invalid(err)
 	}
@@ -288,7 +289,12 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, project uuid.UUID, i
 	if err != nil {
 		return Toggle{}, err
 	}
-	return t, u.Record(ctx, entry.Entry{Kind: KindToggleCreated, Target: target(id), Facts: map[string]any{"key": t.Key, "project": t.Project.String(), "type": string(t.Type), "toggle_kind": string(t.Kind)}})
+	// Asked after the row is made: a removal of the same key that the insert waited for is seen, and a refusal undoes the row.
+	protected, err := r.making(ctx, u, t, step)
+	if err != nil {
+		return Toggle{}, err
+	}
+	return t, u.Record(ctx, entry.Entry{Kind: KindToggleCreated, Target: target(id), Facts: map[string]any{"key": t.Key, "project": t.Project.String(), "type": string(t.Type), "toggle_kind": string(t.Kind), "protected": protected}})
 }
 
 // checkNew holds a new toggle to the evaluator's rules: its key, its type and kind, its description and, for a kill switch, its safe value.
@@ -411,14 +417,15 @@ func (r *Records) Describe(ctx context.Context, u *work.Unit, project uuid.UUID,
 	if description == cur.Description {
 		return cur, nil
 	}
-	return write(ctx, u, cur, description, cur.Archived, KindToggleChanged)
+	return write(ctx, u, cur, description, cur.Archived, KindToggleChanged, nil)
 }
 
 // Archive archives the toggle with the key: it is no longer served (a kill switch answers its safe value) and takes no change of state.
 // Archiving an archived toggle is not an error and writes nothing. A toggle that is on in a production-like environment, or that a live
 // toggle names as a prerequisite in one, is not archived: archiving would change what production serves with no decision, so the
-// person turns it off by the protected route first (a kill switch is turned off by the ordinary one).
-func (r *Records) Archive(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error) (Toggle, error) {
+// person turns it off by the protected route first (a kill switch is turned off by the ordinary one). Archiving a toggle that is not a
+// kill switch is a protected change where there is a production-like environment (protect.go).
+func (r *Records) Archive(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error, step ProtectedStep) (Toggle, error) {
 	if err := r.writable(ctx, u, project); err != nil {
 		return Toggle{}, err
 	}
@@ -432,10 +439,14 @@ func (r *Records) Archive(ctx context.Context, u *work.Unit, project uuid.UUID, 
 	if err = r.archivable(ctx, u, cur); err != nil {
 		return Toggle{}, err
 	}
-	return write(ctx, u, cur, cur.Description, true, KindToggleArchived)
+	protected, err := r.protect(ctx, u, altersArchiving(cur), step)
+	if err != nil {
+		return Toggle{}, err
+	}
+	return write(ctx, u, cur, cur.Description, true, KindToggleArchived, map[string]any{"protected": protected})
 }
 
-func write(ctx context.Context, u *work.Unit, cur Toggle, description string, archived bool, kind entry.Kind) (Toggle, error) {
+func write(ctx context.Context, u *work.Unit, cur Toggle, description string, archived bool, kind entry.Kind, more map[string]any) (Toggle, error) {
 	row, err := togglesdb.New(u.Tx()).UpdateToggle(ctx, togglesdb.UpdateToggleParams{OrgID: u.Organization(), ID: cur.ID, Version: cur.Version,
 		Description: description, IsArchived: archived, Now: u.Now()})
 	if tenancy.IsNoRows(err) {
@@ -448,11 +459,14 @@ func write(ctx context.Context, u *work.Unit, cur Toggle, description string, ar
 	if err != nil {
 		return Toggle{}, err
 	}
-	return t, u.Record(ctx, entry.Entry{Kind: kind, Target: target(t.ID), Facts: map[string]any{"key": t.Key, "project": t.Project.String()}})
+	facts := map[string]any{"key": t.Key, "project": t.Project.String()}
+	maps.Copy(facts, more)
+	return t, u.Record(ctx, entry.Entry{Kind: kind, Target: target(t.ID), Facts: facts})
 }
 
-// Remove takes an archived toggle away for good, with its states, and records it.
-func (r *Records) Remove(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error) error {
+// Remove takes an archived toggle away for good, with its states, and records it. It is a protected change where there is a
+// production-like environment (protect.go), and it keeps that the key was removed, so that making it again is one too.
+func (r *Records) Remove(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error, step ProtectedStep) error {
 	if err := r.writable(ctx, u, project); err != nil {
 		return err
 	}
@@ -463,12 +477,23 @@ func (r *Records) Remove(ctx context.Context, u *work.Unit, project uuid.UUID, k
 	if !cur.Archived {
 		return ErrNotArchived
 	}
+	protected, err := r.protect(ctx, u, true, step)
+	if err != nil {
+		return err
+	}
 	q := togglesdb.New(u.Tx())
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	if _, err = q.KeepRemovedKey(ctx, togglesdb.KeepRemovedKeyParams{OrgID: u.Organization(), ID: id, ProjectID: cur.Project, Key: cur.Key}); err != nil {
+		return err
+	}
 	if _, err = q.DeleteStatesOfToggle(ctx, togglesdb.DeleteStatesOfToggleParams{OrgID: u.Organization(), ToggleID: cur.ID}); err != nil {
 		return err
 	}
 	if _, err = q.DeleteToggle(ctx, togglesdb.DeleteToggleParams{OrgID: u.Organization(), ID: cur.ID}); err != nil {
 		return err
 	}
-	return u.Record(ctx, entry.Entry{Kind: KindToggleRemoved, Target: target(cur.ID), Facts: map[string]any{"key": cur.Key, "project": cur.Project.String()}})
+	return u.Record(ctx, entry.Entry{Kind: KindToggleRemoved, Target: target(cur.ID), Facts: map[string]any{"key": cur.Key, "project": cur.Project.String(), "protected": protected}})
 }

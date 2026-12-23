@@ -46,7 +46,8 @@ func (Module) Manifest() module.Manifest {
 			Kind:    SignalEnvironmentChanged,
 			Explain: "An environment was made, changed, archived or removed, its tier changed meaning, or the order or the Organization's defaults were set: the payload carries the environment's id, name and tier, whether the tier was only guessed, and what happened.",
 		}},
-		Lookups: []module.LookupKind{{Kind: LookupEnvironment, Explain: "Whether an id names an environment of the Organization, with its id (the attribute id), name, tier, whether the tier is production-like or was only guessed, and whether it is archived."}},
+		Lookups: []module.LookupKind{{Kind: LookupEnvironment, Explain: "Whether an id names an environment of the Organization, with its id (the attribute id), name, tier, whether the tier is production-like or was only guessed, and whether it is archived."},
+			{Kind: LookupProduction, Explain: "Whether the Organization of the id has a production-like environment that is not archived."}},
 		Settings: []module.Setting{
 			{Name: SettingMaxEnvironments, Explain: "How many environments an Organization may hold, the archived ones included.", Class: blob.ClassOperational,
 				Type: module.SettingInt, Default: "500", Min: 1, Max: 5000, Organization: true},
@@ -66,6 +67,7 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	return errors.Join(
 		kit.Lookup(LookupEnvironment, h.LookupEnvironment),
 		kit.LookupByKey(LookupEnvironment, h.LookupEnvironmentByName),
+		kit.Lookup(LookupProduction, h.LookupProduction),
 		api.HandleOrg(r, "deliverySetEnvironmentTier", h.setEnvironmentStage),
 		api.HandleOrg(r, "deliveryGetDefaults", h.getDefaults),
 		api.HandleOrg(r, "deliverySetDefaults", h.setDefaults),
@@ -129,6 +131,29 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 // the tier is production-like (true or false), whether the tier was only guessed from the name, and whether it is archived. The unit is the
 // asker's, so the answer is read in the asker's own transaction.
 const LookupEnvironment = "delivery.environment"
+
+// LookupProduction is the lookup, by the Organization's own id, of whether it has a production-like environment, for a module that
+// holds a change to more care when production could be affected (the toggles). It finds the Organization when one of its environments
+// that is not archived is in a tier that is production-like, as Meaning says it, and nothing otherwise.
+const LookupProduction = "delivery.production"
+
+// LookupProduction answers for the Organization of the unit; another id is none.
+func (r *Records) LookupProduction(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
+	if id != u.Organization() {
+		return module.Found{}, false, nil
+	}
+	stages, err := deliverydb.New(u.Tx()).StagesOfLiveEnvironments(ctx, u.Organization())
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	for _, stage := range stages {
+		pl, err := r.Meaning(ctx, u, Environment{Stage: stage})
+		if err != nil || pl {
+			return module.Found{Name: stage}, pl, err
+		}
+	}
+	return module.Found{}, false, nil
+}
 
 // LookupEnvironment finds an environment by id in the Organization of the unit.
 func (r *Records) LookupEnvironment(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {

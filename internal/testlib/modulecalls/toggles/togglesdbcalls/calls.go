@@ -13,12 +13,12 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/toggles/togglesdb.
 func Calls() call.Table[togglesdb.Queries] {
 	return call.Table[togglesdb.Queries]{
-		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EnsureQuotaLock", "EnvironmentsNamingPrerequisite", "EnvironmentsWhereToggleIsOn", "EraseQuotaLocks", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "ListProjectToggles", "ListToggles", "LockEnvironmentStates", "LockQuota", "LockToggleByKey", "LockToggleByKeyForStateChange", "StatesOfToggles", "StatesThatCompareVersions", "TogglesByKeys", "TogglesByKeysForKeyShare", "UpdateState", "UpdateToggle"},
+		Names: []string{"CountToggles", "DeleteStatesOfToggle", "DeleteToggle", "EnsureQuotaLock", "EnvironmentsNamingPrerequisite", "EnvironmentsWhereToggleIsOn", "EraseQuotaLocks", "EraseRemovedKeys", "EraseStates", "EraseToggles", "GetState", "GetToggleByKey", "InsertState", "InsertToggle", "KeepRemovedKey", "KeyWasRemoved", "ListProjectToggles", "ListToggles", "LockEnvironmentStates", "LockQuota", "LockToggleByKey", "LockToggleByKeyForStateChange", "StatesOfToggles", "StatesThatCompareVersions", "TogglesByKeys", "TogglesByKeysForKeyShare", "UpdateState", "UpdateToggle"},
 		Calls: slices.Concat(calls1()),
 	}
 }
 
-// calls1 lists queries 1 to 25 of the package, in the order of their names.
+// calls1 lists queries 1 to 28 of the package, in the order of their names.
 func calls1() []call.Call[togglesdb.Queries] {
 	return []call.Call[togglesdb.Queries]{
 		{Name: "CountToggles", Run: runCountToggles},
@@ -28,12 +28,15 @@ func calls1() []call.Call[togglesdb.Queries] {
 		{Name: "EnvironmentsNamingPrerequisite", Run: runEnvironmentsNamingPrerequisite},
 		{Name: "EnvironmentsWhereToggleIsOn", Run: runEnvironmentsWhereToggleIsOn},
 		{Name: "EraseQuotaLocks", Run: runEraseQuotaLocks},
+		{Name: "EraseRemovedKeys", Run: runEraseRemovedKeys},
 		{Name: "EraseStates", Run: runEraseStates},
 		{Name: "EraseToggles", Run: runEraseToggles},
 		{Name: "GetState", Run: runGetState},
 		{Name: "GetToggleByKey", Run: runGetToggleByKey},
 		{Name: "InsertState", Run: runInsertState},
 		{Name: "InsertToggle", Run: runInsertToggle},
+		{Name: "KeepRemovedKey", Run: runKeepRemovedKey},
+		{Name: "KeyWasRemoved", Run: runKeyWasRemoved},
 		{Name: "ListProjectToggles", Run: runListProjectToggles},
 		{Name: "ListToggles", Run: runListToggles},
 		{Name: "LockEnvironmentStates", Run: runLockEnvironmentStates},
@@ -126,6 +129,17 @@ func runEraseQuotaLocks(ctx context.Context, qr *togglesdb.Queries, v call.Value
 	return out
 }
 
+func runEraseRemovedKeys(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbEraseRemovedKeysParams(v)
+	call.Tune(tune, "EraseRemovedKeys", &a1)
+	collecttogglesdbEraseRemovedKeysParams(&out.Given, a1)
+	r0, err := qr.EraseRemovedKeys(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runEraseStates(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := maketogglesdbEraseStatesParams(v)
@@ -189,6 +203,27 @@ func runInsertToggle(ctx context.Context, qr *togglesdb.Queries, v call.Values, 
 	r0, err := qr.InsertToggle(ctx, a1)
 	out.Err = err
 	collecttogglesdbTogglesToggle(&out.Returned, r0)
+	return out
+}
+
+func runKeepRemovedKey(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbKeepRemovedKeyParams(v)
+	call.Tune(tune, "KeepRemovedKey", &a1)
+	collecttogglesdbKeepRemovedKeyParams(&out.Given, a1)
+	r0, err := qr.KeepRemovedKey(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runKeyWasRemoved(ctx context.Context, qr *togglesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := maketogglesdbKeyWasRemovedParams(v)
+	call.Tune(tune, "KeyWasRemoved", &a1)
+	collecttogglesdbKeyWasRemovedParams(&out.Given, a1)
+	_, err := qr.KeyWasRemoved(ctx, a1)
+	out.Err = err
 	return out
 }
 
@@ -411,6 +446,17 @@ func collecttogglesdbEnvironmentsWhereToggleIsOnRow(dst *[]string, v togglesdb.E
 	call.Text(dst, v.Environment)
 }
 
+func maketogglesdbEraseRemovedKeysParams(v call.Values) togglesdb.EraseRemovedKeysParams {
+	var out togglesdb.EraseRemovedKeysParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collecttogglesdbEraseRemovedKeysParams(dst *[]string, v togglesdb.EraseRemovedKeysParams) {
+	call.ID(dst, v.OrgID)
+}
+
 func maketogglesdbEraseStatesParams(v call.Values) togglesdb.EraseStatesParams {
 	var out togglesdb.EraseStatesParams
 	out.OrgID = v.OrgID()
@@ -527,6 +573,36 @@ func collecttogglesdbInsertToggleParams(dst *[]string, v togglesdb.InsertToggleP
 	call.Bytes(dst, v.SafeValue)
 	call.Text(dst, v.CreatedByKind)
 	call.ID(dst, v.CreatedBy)
+}
+
+func maketogglesdbKeepRemovedKeyParams(v call.Values) togglesdb.KeepRemovedKeyParams {
+	var out togglesdb.KeepRemovedKeyParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	out.ProjectID = v.ID()
+	out.Key = v.Text()
+	return out
+}
+
+func collecttogglesdbKeepRemovedKeyParams(dst *[]string, v togglesdb.KeepRemovedKeyParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.Key)
+}
+
+func maketogglesdbKeyWasRemovedParams(v call.Values) togglesdb.KeyWasRemovedParams {
+	var out togglesdb.KeyWasRemovedParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
+	out.Key = v.Text()
+	return out
+}
+
+func collecttogglesdbKeyWasRemovedParams(dst *[]string, v togglesdb.KeyWasRemovedParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.Key)
 }
 
 func maketogglesdbListProjectTogglesParams(v call.Values) togglesdb.ListProjectTogglesParams {

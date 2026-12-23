@@ -27,7 +27,7 @@ const IdempotencyTTL = 24 * time.Hour
 func (p *pipe) newCall() *Call {
 	c := &Call{
 		RequestID: p.rq.id, Principal: p.principal, op: p.rt.op, values: p.values,
-		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr, reading: p.rq.reading, rule: p.s.network.Describe(), may: p.may, holds: p.holds, delegation: p.delegation,
+		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr, reading: p.rq.reading, rule: p.s.network.Describe(), may: p.may, stepped: p.stepped, holds: p.holds, delegation: p.delegation,
 	}
 	// Only a caller the server authenticated is given the installation: the lint refuses a route that changes something and needs no
 	// authentication, and this holds even for one that slipped by.

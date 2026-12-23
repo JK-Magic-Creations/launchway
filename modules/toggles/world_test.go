@@ -38,7 +38,7 @@ var (
 	viewer    = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62")
 )
 
-// callers makes the caller of a request from its bearer token. Each has made a passkey assertion at the time the clock of the server
+// callers makes the caller of a request from its bearer token: a person in a browser, as a protected change needs one. Each has made a passkey assertion at the time the clock of the server
 // stands at, but the token "stale", which is the owner whose last assertion is long ago.
 type callers struct{ now time.Time }
 
@@ -56,7 +56,7 @@ func (c callers) Authenticate(_ context.Context, r *http.Request) (api.Principal
 	case "stale":
 		at = c.now.Add(-time.Hour)
 	}
-	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaToken, AuthTime: at}, nil
+	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaSession, AuthTime: at}, nil
 }
 
 type roles struct{ byCaller map[uuid.UUID][]string }
@@ -79,7 +79,7 @@ var contractRoles = roles{byCaller: map[uuid.UUID][]string{
 	viewer:    {"toggles.read"},
 }}
 
-// deliveryStub stands for the delivery module in the tests of this module, which only needs its lookup of an environment: a module never
+// deliveryStub stands for the delivery module in the tests of this module, which only needs its lookups of environments: a module never
 // imports another, and the two are tested together where the server composes them (cmd/server). It knows dev, staging and production
 // (production-like) and old, which is archived; names are read in any case, and each has the id that stubEnvironment gives it.
 type deliveryStub struct {
@@ -116,7 +116,8 @@ func (deliveryStub) Manifest() module.Manifest {
 	return module.Manifest{
 		Name: toggles.DeliveryName, Explain: "Stands for the delivery module in the tests of the toggles module.",
 		Contract: []byte("tags:\n  - name: deliverystub\n    description: Stands for the delivery module in the tests of the toggles module.\n"),
-		Lookups:  []module.LookupKind{{Kind: toggles.LookupEnvironment, Explain: "Whether a name is an environment."}},
+		Lookups: []module.LookupKind{{Kind: toggles.LookupEnvironment, Explain: "Whether a name is an environment."},
+			{Kind: toggles.LookupProduction, Explain: "Whether the Organization has a production-like environment."}},
 	}
 }
 
@@ -131,6 +132,9 @@ func (d deliveryStub) Start(_ context.Context, kit *module.Kit) error {
 				}
 			}
 			return module.Found{}, false, nil
+		}),
+		kit.Lookup(toggles.LookupProduction, func(context.Context, *work.Unit, uuid.UUID) (module.Found, bool, error) {
+			return module.Found{Name: "production"}, true, nil // production is one of the stub's environments
 		}),
 		kit.LookupByKey(toggles.LookupEnvironment, func(_ context.Context, _ *work.Unit, name string) (module.Found, bool, error) {
 			f, ok := stubFound(strings.ToLower(name))

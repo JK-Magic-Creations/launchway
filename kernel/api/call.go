@@ -60,6 +60,8 @@ type Call struct {
 	look func(ctx context.Context, u *work.Unit) error
 	// may answers, for each operation the call's operation asks about (AlsoAsks), whether the caller could call it (May).
 	may map[string]bool
+	// stepped is, for each of those operations, what its step-up says of the caller (SteppedUp).
+	stepped map[string]*Error
 	// holds answers, for each permission the call's operation asks about (AlsoHolds), whether the caller holds it (Holds).
 	holds map[string]bool
 	// kept, when set, is what an idempotency key keeps of the answer instead of the answer's body (KeepAnswerAs).

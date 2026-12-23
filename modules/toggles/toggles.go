@@ -32,6 +32,9 @@ const DeliveryName = "delivery"
 // what its id and its tier mean.
 const LookupEnvironment = "delivery.environment"
 
+// LookupProduction is the lookup of the delivery module that says whether the Organization has a production-like environment.
+const LookupProduction = "delivery.production"
+
 // Permissions of the module's operations.
 const (
 	// PermissionRead lets a member see toggles, their states and what they evaluate to.
@@ -93,12 +96,13 @@ func (Module) Manifest() module.Manifest {
 func kinds() []entry.Spec {
 	key := entry.Field{Name: "key", Type: entry.FieldString, Max: eval.MaxKeyBytes}
 	project := entry.Field{Name: "project", Type: entry.FieldString, Max: 36}
+	protected := entry.Field{Name: "protected", Type: entry.FieldBool}
 	return []entry.Spec{
-		{Kind: KindToggleCreated, Explain: "A toggle was made in a Project: its key, type and kind.", Fields: []entry.Field{key, project,
+		{Kind: KindToggleCreated, Explain: "A toggle was made in a Project: its key, type and kind, and whether it was a protected change.", Fields: []entry.Field{key, project, protected,
 			{Name: "type", Type: entry.FieldString, Max: 16}, {Name: "toggle_kind", Type: entry.FieldString, Max: 16}}},
 		{Kind: KindToggleChanged, Explain: "A toggle's description was changed.", Fields: []entry.Field{key, project}},
-		{Kind: KindToggleArchived, Explain: "A toggle was archived: it is no longer served.", Fields: []entry.Field{key, project}},
-		{Kind: KindToggleRemoved, Explain: "An archived toggle was removed for good with its states.", Fields: []entry.Field{key, project}},
+		{Kind: KindToggleArchived, Explain: "A toggle was archived: it is no longer served. It says whether it was a protected change.", Fields: []entry.Field{key, project, protected}},
+		{Kind: KindToggleRemoved, Explain: "An archived toggle was removed for good with its states. It says whether it was a protected change.", Fields: []entry.Field{key, project, protected}},
 		{Kind: KindStateChanged, Explain: "A toggle's state in an environment was changed: whether it is on, how many rules and prerequisites it has, whether the change was made by the protected route, and the version it has now.", Fields: []entry.Field{key, project,
 			{Name: "environment", Type: entry.FieldString, Max: 64}, {Name: "environment_id", Type: entry.FieldString, Max: 36}, {Name: "on", Type: entry.FieldBool},
 			{Name: "rules", Type: entry.FieldInt}, {Name: "prerequisites", Type: entry.FieldInt},
@@ -113,7 +117,7 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	}
 	h := &handlers{Records: NewRecords(kit.Settings(), kit.Projects()).WithEnvironments(kit.Lookups())}
 	r := kit.API()
-	return errors.Join(
+	bound := errors.Join(
 		api.HandleOrg(r, "togglesListToggles", h.listToggles),
 		api.HandleOrg(r, "togglesListProjectToggles", h.listProjectToggles),
 		api.HandleOrg(r, "togglesCreateToggle", h.createToggle),
@@ -126,10 +130,19 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "togglesSetProtectedState", h.setProtectedState),
 		api.HandleOrg(r, "togglesEvaluate", h.evaluate),
 	)
+	if bound != nil {
+		return bound
+	}
+	// Making, archiving and removing ask, before their unit opens, whether the caller could make a protected change (protect.go).
+	return errors.Join(
+		api.AlsoAsks(r, "togglesCreateToggle", protectedRoute),
+		api.AlsoAsks(r, "togglesArchiveToggle", protectedRoute),
+		api.AlsoAsks(r, "togglesRemoveToggle", protectedRoute),
+	)
 }
 
-// participant is the module's part in the deletion of an Organization: it never refuses, and erases the states and then the toggles, a
-// batch at a time.
+// participant is the module's part in the deletion of an Organization: it never refuses, and erases the states, then the toggles, then the removed keys,
+// a batch at a time.
 type participant struct{}
 
 func (participant) Refuse(context.Context, *work.Unit) error { return nil }
@@ -142,6 +155,10 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			return eraseErr
 		}
 		n, eraseErr := q.EraseToggles(ctx, togglesdb.EraseTogglesParams{OrgID: e.Organization(), Batch: eraseBatch})
+		if eraseErr != nil || n > 0 {
+			return eraseErr
+		}
+		n, eraseErr = q.EraseRemovedKeys(ctx, togglesdb.EraseRemovedKeysParams{OrgID: e.Organization(), Batch: eraseBatch})
 		if eraseErr != nil || n > 0 {
 			return eraseErr
 		}
