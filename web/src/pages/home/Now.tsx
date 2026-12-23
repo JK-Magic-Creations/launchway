@@ -71,6 +71,9 @@ function runningAt(steps: readonly Step[]) {
 }
 
 function waitingFor(now: Now) {
+  if (now.run.waits === "git_unconfirmed") {
+    return "The Git server has not confirmed its commit yet";
+  }
   return now.run.waits === "no_station" ? "No Station can take it yet" : "A Station has not read its pipeline file yet";
 }
 
