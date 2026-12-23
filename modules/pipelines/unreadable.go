@@ -48,6 +48,10 @@ func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uu
 	if err != nil {
 		return why, err
 	}
+	if f.isUnlinkedOwn(ctx, u, pr) {
+		why.Message = "The Station could not read the repository: it is one of this server's own Git, and the pipeline is not linked to it. Set the pipeline's repository_id."
+		return why, nil
+	}
 	// A lookup that fails leaves the plain message: the report of the Station is not refused for it. An error of the database has ended the
 	// transaction, so what follows fails with it all the same.
 	_, grants, stale, err := f.linkAndGrants(ctx, u, pr)
@@ -61,6 +65,16 @@ func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uu
 		why.Message = "The Station could not read the repository: the pipeline's address is not the repository's current address. Change the pipeline's repository_url to it."
 	}
 	return why, nil
+}
+
+// isUnlinkedOwn says whether a pipeline reads an address of this server's own Git with neither a link nor a credential, as one made before such an
+// address was linked by itself.
+func (f *Flights) isUnlinkedOwn(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline) bool {
+	if _, named := namedCredential(pr); named || pr.RepositoryID != nil || f.records.lookups == nil {
+		return false
+	}
+	_, own, err := f.records.lookups.FindByKey(ctx, u, LookupRepository, pr.RepositoryUrl)
+	return err == nil && own
 }
 
 // noteProblems keeps on the Flight what a Station could not do for a step that ended: read its repository, keep its log, or read its tests.

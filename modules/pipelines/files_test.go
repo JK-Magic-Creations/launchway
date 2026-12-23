@@ -38,6 +38,7 @@ func (w *flightWorld) readAt(t *testing.T, pipeline, ref string, result func(fen
 	t.Helper()
 	f := w.mustStart(t, w.a, pipeline, ref)
 	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.heldPlanOf(t, item, fence)
 	if _, err := w.report(t, item, result(fence)); err != nil {
 		t.Fatal(err)
 	}

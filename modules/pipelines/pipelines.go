@@ -4,6 +4,7 @@ import (
 	"context"
 	"embed"
 	"errors"
+	"slices"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -48,18 +49,19 @@ func (Module) Manifest() module.Manifest {
 		Contract:      contractYAML,
 		Decisions:     []string{PermissionCredentials},
 		Asks:          []string{PermissionCredentials, PermissionGitRead},
-		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
+		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), slices.Concat(cloneKinds(), secretRefKinds(), fileReadKinds())...),
 		Needs:         []string{"git"},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
 			{Kind: JobUnlink, Explain: "Takes the link to a hosted repository off the pipelines linked to it, once the repository is removed for good, and records why."},
 			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
 			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
-			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
+			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost. A read of the file without a Flight ends failed the same way."},
 			{Kind: JobDeadline, Explain: "Cancels a Flight that has not ended at its deadline, with every step that has not ended: the Flight ends canceled with the cause deadline."},
 			{Kind: JobReplace, Explain: "Cancels the Flights that older pushes to a branch started, once a newer push has one and the pipeline's file says that it replaces them."},
 			{Kind: JobStartWaiting, Explain: "Starts the steps of a Flight that waits for the older ones it replaces, once nothing of them can run any more: they have ended, and the lease of a Station that did not answer is over."},
 			{Kind: JobReadAgain, Explain: "Has a Station read the definition of a Flight again, once the pause after a read that the Git server did not answer is over."},
+			{Kind: JobFileReadOver, Explain: "Gives up a read of the file of a pipeline that was asked for without a Flight, when no Station has done it within two minutes, and says why."},
 			{Kind: JobRetry, Explain: "Queues an attempt that waits for its time: once the pause its definition asks for between the attempts is over, or once no Station can still run an earlier one."},
 			{Kind: JobSilent, Explain: "Ends the steps of a canceled Flight whose Stations did not say that they stopped them, after two minutes when the Station answers and when its lease ends when it does not: each ends canceled with the cause station_silent, and the Flight with them."},
 			{Kind: JobSilentBefore, Explain: "The same work under the name that earlier servers queue it with."},
@@ -70,7 +72,7 @@ func (Module) Manifest() module.Manifest {
 		Blobs:  blobKinds(),
 		Sealed: []module.SealedColumn{{Table: testFailuresTable, Column: testMessageColumn}},
 		Items: []module.ItemKind{{
-			Kind: KindPlanItem, Explain: "Reading the definition of a Flight at its ref: a Station of the pipeline's pool reads the file and reports what it found to the module's own route, which finishes the item.",
+			Kind: KindPlanItem, Explain: "Reading the definition of a Flight at its ref, or the file of a pipeline for somebody who asked to see it: a Station of the pipeline's pool reads the file and reports what it found to the module's own route, which finishes the item.",
 			OnLost: JobPlanLost,
 		}, {
 			Kind: KindStepItem, Explain: "Running one attempt of a step of a Flight: a Station of the pipeline's pool runs it and reports the result to the module's own route, which finishes the item. The Station writes the step's log while it runs and its artifacts at the end, through the kernel's routes for the objects of an item it holds.",
@@ -118,6 +120,8 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesFinishStep", h.finishStep),
 		api.HandleOrg(r, "pipelinesDivideStep", h.divideStep),
 		api.HandleOrgFile(r, "pipelinesReadInput", h.readInput),
+		api.HandleOrg(r, "pipelinesAskFileRead", h.askFileRead),
+		api.HandleOrg(r, "pipelinesGetFileRead", h.getFileRead),
 		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),
 		api.HandleOrg(r, "pipelinesCreatePipeline", h.createPipeline),
 		api.HandleOrg(r, "pipelinesGetPipeline", h.getPipeline),
@@ -168,6 +172,7 @@ func bindJobs(kit *module.Kit, h *handlers) error {
 		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
 		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
 		kit.Job(JobReadAgain, h.ReadAgain, jobs.KindOptions{}),
+		kit.Job(JobFileReadOver, h.FileReadOver, jobs.KindOptions{}),
 		kit.Job(JobRetry, h.Retry, jobs.KindOptions{}),
 		kit.Job(JobStartWaiting, h.StartWaiting, jobs.KindOptions{}),
 		kit.Job(JobCleanUp, h.CleanUp, jobs.KindOptions{}),
@@ -210,6 +215,9 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			},
 			func() (int64, error) {
 				return q.EraseDefinitions(ctx, pipelinesdb.EraseDefinitionsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseFileReads(ctx, pipelinesdb.EraseFileReadsParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
 				return q.EraseDefinitionFiles(ctx, pipelinesdb.EraseDefinitionFilesParams{OrgID: org, Batch: filesPage})

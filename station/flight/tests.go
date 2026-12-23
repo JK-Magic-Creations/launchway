@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -123,6 +125,7 @@ var errNoObjects = errors.New("the Station has no way to send objects")
 // testsReader adds up the files of a step.
 type testsReader struct {
 	masker   *mask.Masker
+	escaped  []*mask.Masker // of the secrets as a file writes them with escapes
 	hide     func(string) string
 	parse    ReportReader
 	limits   ReportLimits
@@ -144,6 +147,10 @@ func (r *testsReader) read(ctx context.Context, dir, workspace string, patterns,
 			return err
 		}
 		r.hide = r.masker.Mask
+		if r.escaped, err = escapedMaskers(secrets); err != nil {
+			r.problem("", "The test results were not read: the secrets of the step cannot be hidden in them.")
+			return err
+		}
 	}
 	tmp, err := os.CreateTemp(dir, testsList)
 	if err != nil {
@@ -195,7 +202,7 @@ func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error
 	r.left -= o.Bytes
 	in := io.LimitReader(f, o.Bytes)
 	if r.masker != nil {
-		in = newMasked(in, r.masker, o.Cut) // before it is parsed: a parser cuts long text, maybe in the middle of a value
+		in = r.masked(in, o.Cut) // before it is parsed: a parser cuts long text, maybe in the middle of a value
 	}
 	before := *r
 	r.times.next()
@@ -286,6 +293,76 @@ func (r *testsReader) problem(rel, text string) {
 	if len(r.out.Problems) < maxReportProblems {
 		r.out.Problems = append(r.out.Problems, reportProblem{Path: r.hide(rel), Text: cutText(r.hide(text), maxProblemBytes)})
 	}
+}
+
+// masked is a file with the secrets of the step hidden, as they are and as the writers of reports escape them.
+func (r *testsReader) masked(in io.Reader, cut bool) io.Reader {
+	in = newMasked(in, r.masker, cut)
+	for _, m := range r.escaped {
+		in = newMasked(in, m, cut)
+	}
+	return in
+}
+
+// escapedMaskers hide the secrets as XML and JSON write them. They are for the file alone, whose cut may fall in the middle of such a value; the text a
+// reader made of it is hidden once more without its escapes.
+func escapedMaskers(secrets []string) ([]*mask.Masker, error) {
+	var forms []string
+	for _, s := range secrets {
+		if !mask.Maskable(s) {
+			continue
+		}
+		for _, form := range escapedForms(s) {
+			if form != s && !slices.Contains(forms, form) {
+				forms = append(forms, form)
+			}
+		}
+	}
+	var out []*mask.Masker
+	var some []string
+	size := 0
+	add := func() error {
+		m, err := mask.New(some...)
+		if err == nil {
+			out, some, size = append(out, m), nil, 0
+		}
+		return err
+	}
+	for _, form := range forms {
+		for piece := range slices.Chunk([]byte(form), mask.MaxValueBytes) { // a form is longer than its value: a very long one is hidden in pieces
+			if size += len(piece); len(some) == mask.MaxValues || size > mask.MaxTotalBytes {
+				if err := add(); err != nil {
+					return nil, err
+				}
+				size = len(piece)
+			}
+			some = append(some, string(piece))
+		}
+	}
+	if len(some) == 0 {
+		return out, nil
+	}
+	return out, add()
+}
+
+// escapedForms are the ways the writers of reports escape a value: XML text and attributes, with names or with numbers, and JSON strings.
+func escapedForms(s string) []string {
+	text := strings.NewReplacer("&", "&amp;", "<", "&lt;")
+	more := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+	attribute := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
+	named := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
+	numbered := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;")
+	hexed := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#x27;")
+	forms := []string{text.Replace(s), more.Replace(s), attribute.Replace(s), named.Replace(s), numbered.Replace(s), hexed.Replace(s)}
+	for _, html := range []bool{false, true} {
+		var b strings.Builder
+		e := json.NewEncoder(&b)
+		e.SetEscapeHTML(html)
+		if e.Encode(s) == nil {
+			forms = append(forms, strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(b.String()), `"`), `"`))
+		}
+	}
+	return forms
 }
 
 // openReport opens a regular file of the workspace and says how large it is. ok is false for one that is no regular file or cannot be opened.

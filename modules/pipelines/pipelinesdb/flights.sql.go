@@ -156,6 +156,23 @@ func (q *Queries) CountOpenFlights(ctx context.Context, arg CountOpenFlightsPara
 	return open, err
 }
 
+const countWaitingFileReads = `-- name: CountWaitingFileReads :one
+SELECT count(*) FROM (SELECT 1 FROM pipelines.file_reads r WHERE r.org_id = $1 AND r.status = 'waiting' LIMIT $2::int) w
+`
+
+type CountWaitingFileReadsParams struct {
+	OrgID uuid.UUID
+	Most  int32
+}
+
+// How many reads of the Organization wait, counted to a limit.
+func (q *Queries) CountWaitingFileReads(ctx context.Context, arg CountWaitingFileReadsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countWaitingFileReads, arg.OrgID, arg.Most)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countWaitingPushes = `-- name: CountWaitingPushes :one
 SELECT count(*)::bigint AS waiting FROM (
     SELECT 1 FROM pipelines.flights f JOIN pipelines.pipelines p ON p.org_id = f.org_id AND p.id = f.pipeline_id
@@ -234,6 +251,64 @@ type DeleteDefinitionFilesParams struct {
 // A page of the texts of a pipeline that is removed for good.
 func (q *Queries) DeleteDefinitionFiles(ctx context.Context, arg DeleteDefinitionFilesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteDefinitionFiles, arg.OrgID, arg.PipelineID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOldFileReads = `-- name: DeleteOldFileReads :execrows
+DELETE FROM pipelines.file_reads d
+WHERE d.org_id = $1 AND d.pipeline_id = $2 AND d.status <> 'waiting' AND d.id < (
+    SELECT r.id FROM pipelines.file_reads r WHERE r.org_id = $1 AND r.pipeline_id = $2 ORDER BY r.id DESC OFFSET $3::int LIMIT 1
+)
+`
+
+type DeleteOldFileReadsParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Kept       int32
+}
+
+// The ended reads of a pipeline past the newest ones.
+func (q *Queries) DeleteOldFileReads(ctx context.Context, arg DeleteOldFileReadsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldFileReads, arg.OrgID, arg.PipelineID, arg.Kept)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const endFileRead = `-- name: EndFileRead :execrows
+UPDATE pipelines.file_reads SET status = $1, code = $2, problem = $3, revision = $4, ref_kind = $5,
+    file_id = $6, ended_at = $7
+WHERE org_id = $8 AND id = $9 AND status = 'waiting'
+`
+
+type EndFileReadParams struct {
+	Status   string
+	Code     *string
+	Problem  *string
+	Revision *string
+	RefKind  *string
+	FileID   *uuid.UUID
+	EndedAt  *time.Time
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) EndFileRead(ctx context.Context, arg EndFileReadParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endFileRead,
+		arg.Status,
+		arg.Code,
+		arg.Problem,
+		arg.Revision,
+		arg.RefKind,
+		arg.FileID,
+		arg.EndedAt,
+		arg.OrgID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -382,6 +457,24 @@ type EraseDefinitionsParams struct {
 // A batch of an Organization's definitions, for its deletion.
 func (q *Queries) EraseDefinitions(ctx context.Context, arg EraseDefinitionsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, eraseDefinitions, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const eraseFileReads = `-- name: EraseFileReads :execrows
+DELETE FROM pipelines.file_reads d
+WHERE d.org_id = $1::uuid AND d.id IN (SELECT r.id FROM pipelines.file_reads r WHERE r.org_id = $1::uuid ORDER BY r.id LIMIT $2::int)
+`
+
+type EraseFileReadsParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+func (q *Queries) EraseFileReads(ctx context.Context, arg EraseFileReadsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseFileReads, arg.OrgID, arg.Batch)
 	if err != nil {
 		return 0, err
 	}
@@ -684,6 +777,37 @@ func (q *Queries) GetDefinitionFile(ctx context.Context, arg GetDefinitionFilePa
 	return body, err
 }
 
+const getFileRead = `-- name: GetFileRead :one
+SELECT org_id, id, pipeline_id, ref, source, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads WHERE org_id = $1 AND id = $2
+`
+
+type GetFileReadParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) GetFileRead(ctx context.Context, arg GetFileReadParams) (PipelinesFileRead, error) {
+	row := q.db.QueryRow(ctx, getFileRead, arg.OrgID, arg.ID)
+	var i PipelinesFileRead
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Ref,
+		&i.Source,
+		&i.Status,
+		&i.ItemID,
+		&i.Code,
+		&i.Problem,
+		&i.Revision,
+		&i.RefKind,
+		&i.FileID,
+		&i.CreatedAt,
+		&i.EndedAt,
+	)
+	return i, err
+}
+
 const getFlight = `-- name: GetFlight :one
 SELECT f.org_id, f.id, f.pipeline_id, f.number, f.status, f.wait_reason, f.ref, f.revision, f.definition_id, f.started_by_kind, f.started_by, f.is_cancel_requested, f.cancel_reason, f.deadline_at, f.version, f.created_at, f.started_at, f.finished_at, f.ref_kind, f.cause, f.problems, f.trigger_event, f.trigger_commit, f.trigger_ref_kind, f.trigger_changed, f.trigger_push, f.trigger_push_order, f.plan_item_id, f.cancel_requested_at, f.cancel_requested_by_kind, f.cancel_requested_by, f.cancel_cause, f.event, f.rerun_of, f.rerun_of_number, f.secrets_withheld, f.replaced_by, f.replaced_by_number, f.allowed_failures, f.asked_at, f.repeated_in_person_at, f.failed_reads, f.clean_up_ends_at, f.read_source, f.read_repository, f.file_id, f.file_read_at FROM pipelines.flights f WHERE f.org_id = $1 AND f.id = $2
   AND NOT EXISTS (SELECT 1 FROM pipelines.pipelines p WHERE p.org_id = f.org_id AND p.id = f.pipeline_id AND p.purging_at IS NOT NULL)
@@ -938,6 +1062,52 @@ func (q *Queries) HasOpenOlderPush(ctx context.Context, arg HasOpenOlderPushPara
 	var open bool
 	err := row.Scan(&open)
 	return open, err
+}
+
+const insertFileRead = `-- name: InsertFileRead :one
+INSERT INTO pipelines.file_reads (org_id, id, pipeline_id, ref, source, created_at)
+SELECT p.org_id, $1, p.id, $2, $3, $4 FROM pipelines.pipelines p WHERE p.org_id = $5 AND p.id = $6
+ON CONFLICT (org_id, pipeline_id, ref) WHERE status = 'waiting' DO NOTHING
+RETURNING org_id, id, pipeline_id, ref, source, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at
+`
+
+type InsertFileReadParams struct {
+	ID         uuid.UUID
+	Ref        string
+	Source     string
+	CreatedAt  time.Time
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+}
+
+// A read of the file of a pipeline that was asked for. It gives no row when one of the same ref waits already, or when there is no such pipeline.
+func (q *Queries) InsertFileRead(ctx context.Context, arg InsertFileReadParams) (PipelinesFileRead, error) {
+	row := q.db.QueryRow(ctx, insertFileRead,
+		arg.ID,
+		arg.Ref,
+		arg.Source,
+		arg.CreatedAt,
+		arg.OrgID,
+		arg.PipelineID,
+	)
+	var i PipelinesFileRead
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Ref,
+		&i.Source,
+		&i.Status,
+		&i.ItemID,
+		&i.Code,
+		&i.Problem,
+		&i.Revision,
+		&i.RefKind,
+		&i.FileID,
+		&i.CreatedAt,
+		&i.EndedAt,
+	)
+	return i, err
 }
 
 const insertFlight = `-- name: InsertFlight :one
@@ -1818,6 +1988,37 @@ func (q *Queries) LivePipelinesOfRepository(ctx context.Context, arg LivePipelin
 	return items, nil
 }
 
+const lockFileRead = `-- name: LockFileRead :one
+SELECT org_id, id, pipeline_id, ref, source, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads WHERE org_id = $1 AND id = $2 FOR UPDATE
+`
+
+type LockFileReadParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+func (q *Queries) LockFileRead(ctx context.Context, arg LockFileReadParams) (PipelinesFileRead, error) {
+	row := q.db.QueryRow(ctx, lockFileRead, arg.OrgID, arg.ID)
+	var i PipelinesFileRead
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Ref,
+		&i.Source,
+		&i.Status,
+		&i.ItemID,
+		&i.Code,
+		&i.Problem,
+		&i.Revision,
+		&i.RefKind,
+		&i.FileID,
+		&i.CreatedAt,
+		&i.EndedAt,
+	)
+	return i, err
+}
+
 const lockFlight = `-- name: LockFlight :one
 SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures, asked_at, repeated_in_person_at, failed_reads, clean_up_ends_at, read_source, read_repository, file_id, file_read_at FROM pipelines.flights WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
@@ -2340,6 +2541,50 @@ func (q *Queries) NewerPushes(ctx context.Context, arg NewerPushesParams) ([]Pip
 	return items, nil
 }
 
+const newestFileRead = `-- name: NewestFileRead :one
+SELECT org_id, id, pipeline_id, ref, source, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads
+WHERE org_id = $1 AND pipeline_id = $2 AND source = $3 AND ($4::text = '' OR ref = $4::text) AND (NOT $5::bool OR status = 'read')
+ORDER BY id DESC LIMIT 1
+`
+
+type NewestFileReadParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Source     string
+	Ref        string
+	WithFile   bool
+}
+
+// The newest read of a pipeline that was asked for, of the source given, at the ref given or at any when it is empty; of those that brought a
+// file when with_file.
+func (q *Queries) NewestFileRead(ctx context.Context, arg NewestFileReadParams) (PipelinesFileRead, error) {
+	row := q.db.QueryRow(ctx, newestFileRead,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Source,
+		arg.Ref,
+		arg.WithFile,
+	)
+	var i PipelinesFileRead
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Ref,
+		&i.Source,
+		&i.Status,
+		&i.ItemID,
+		&i.Code,
+		&i.Problem,
+		&i.Revision,
+		&i.RefKind,
+		&i.FileID,
+		&i.CreatedAt,
+		&i.EndedAt,
+	)
+	return i, err
+}
+
 const newestFlightAt = `-- name: NewestFlightAt :one
 WITH newest AS (
     SELECT f.id, f.number, f.ref FROM pipelines.flights f
@@ -2370,26 +2615,29 @@ func (q *Queries) NewestFlightAt(ctx context.Context, arg NewestFlightAtParams) 
 
 const newestFlightWithFile = `-- name: NewestFlightWithFile :one
 WITH newest AS (
-    SELECT f.id, f.number, f.ref, f.file_id, f.definition_id FROM pipelines.flights f
-    WHERE f.org_id = $2 AND f.pipeline_id = $3 ORDER BY f.number DESC LIMIT $4::int
+    SELECT f.id, f.number, f.ref, f.file_id, f.definition_id, f.read_source FROM pipelines.flights f
+    WHERE f.org_id = $3 AND f.pipeline_id = $4 ORDER BY f.number DESC LIMIT $5::int
 )
 SELECT n.id FROM newest n
-WHERE ($1::text = '' OR n.ref = $1::text) AND (n.file_id IS NOT NULL OR n.definition_id IS NOT NULL)
+WHERE ($1::text = '' OR n.ref = $1::text) AND n.read_source = $2::text
+    AND (n.file_id IS NOT NULL OR n.definition_id IS NOT NULL)
 ORDER BY n.number DESC LIMIT 1
 `
 
 type NewestFlightWithFileParams struct {
 	Ref        string
+	Source     string
 	OrgID      uuid.UUID
 	PipelineID uuid.UUID
 	WindowSize int32
 }
 
 // The newest Flight of a pipeline whose definition a Station read, at the ref given or at any when it is empty, among the newest Flights of
-// the pipeline: at most window_size of them are looked at.
+// the pipeline: at most window_size of them are looked at, and only those that read it from the source given.
 func (q *Queries) NewestFlightWithFile(ctx context.Context, arg NewestFlightWithFileParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, newestFlightWithFile,
 		arg.Ref,
+		arg.Source,
 		arg.OrgID,
 		arg.PipelineID,
 		arg.WindowSize,
@@ -2734,20 +2982,44 @@ func (q *Queries) RerunsOf(ctx context.Context, arg RerunsOfParams) ([]RerunsOfR
 	return items, nil
 }
 
+const setFileReadItem = `-- name: SetFileReadItem :execrows
+UPDATE pipelines.file_reads SET item_id = $1 WHERE org_id = $2 AND id = $3
+`
+
+type SetFileReadItemParams struct {
+	ItemID *uuid.UUID
+	OrgID  uuid.UUID
+	ID     uuid.UUID
+}
+
+func (q *Queries) SetFileReadItem(ctx context.Context, arg SetFileReadItemParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setFileReadItem, arg.ItemID, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const setFlightFile = `-- name: SetFlightFile :execrows
-UPDATE pipelines.flights SET file_id = $1::uuid, file_read_at = now()
-WHERE org_id = $2 AND id = $3 AND status = 'queued'
+UPDATE pipelines.flights SET file_id = $1::uuid, file_read_at = $2::timestamptz
+WHERE org_id = $3 AND id = $4 AND status = 'queued'
 `
 
 type SetFlightFileParams struct {
 	FileID uuid.UUID
+	ReadAt time.Time
 	OrgID  uuid.UUID
 	ID     uuid.UUID
 }
 
 // The text a Station read for a Flight that is still queued.
 func (q *Queries) SetFlightFile(ctx context.Context, arg SetFlightFileParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setFlightFile, arg.FileID, arg.OrgID, arg.ID)
+	result, err := q.db.Exec(ctx, setFlightFile,
+		arg.FileID,
+		arg.ReadAt,
+		arg.OrgID,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

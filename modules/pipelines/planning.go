@@ -193,8 +193,11 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	}
 	db := pipelinesdb.New(u.Tx())
 	fl, err := db.GetFlight(ctx, pipelinesdb.GetFlightParams{OrgID: u.Organization(), ID: held.Subject})
+	if tenancy.IsNoRows(err) {
+		return f.heldFileRead(ctx, u, item, fence, held.Subject)
+	}
 	if err != nil {
-		return PlanWork{}, notFound(err)
+		return PlanWork{}, err
 	}
 	if flight.Status(fl.Status).Final() {
 		return PlanWork{}, ErrNotHeld // it was canceled meanwhile: nothing is read for it, and no credential is given
@@ -209,13 +212,20 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		}
 		return PlanWork{Refused: true}, f.refusePlan(ctx, u, item, fence, fl.ID, why)
 	}
-	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
+	return f.planWork(ctx, u, pr, PlanWork{Ref: planRef(fl), FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}, cloneFor{item: item, fence: fence, flight: fl.ID})
+}
+
+// planWork adds the repository of the pipeline to a read of its definition: the address, the file and what the Station may clone with.
+func (f *Flights) planWork(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, out PlanWork, what cloneFor) (PlanWork, error) {
+	out.RepositoryURL, out.DefinitionPath = pr.RepositoryUrl, pr.DefinitionPath
 	branch, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil {
 		return PlanWork{}, err
 	}
-	if err = f.recordReadFrom(ctx, u, fl.ID, pr, stale); err != nil {
-		return PlanWork{}, err
+	if what.flight != uuid.Nil {
+		if err = f.recordReadFrom(ctx, u, what.flight, pr, stale); err != nil {
+			return PlanWork{}, err
+		}
 	}
 	if ref, named := namedCredential(pr); named {
 		if covered(grants, UseGit, ref) {
@@ -226,7 +236,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	}
 	if wantsCloneToken(pr, branch.name) {
-		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, fl.ID, *pr.RepositoryID); err != nil {
+		if out.CloneToken, err = f.cloneToken(ctx, u, what, *pr.RepositoryID); err != nil {
 			return PlanWork{}, err
 		}
 	}
@@ -280,8 +290,11 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
 	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: st.Subject})
+	if tenancy.IsNoRows(err) {
+		return f.finishFileRead(ctx, u, item, in, st.Subject)
+	}
 	if err != nil {
-		return false, notFound(err)
+		return false, err
 	}
 	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
 	if err != nil || done.Replayed {
@@ -575,8 +588,11 @@ func PlanLost(ctx context.Context, u *work.Unit, raw []byte) error {
 		return err
 	}
 	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: in.Subject})
+	if tenancy.IsNoRows(err) {
+		return lostFileRead(ctx, u, in.Subject)
+	}
 	if err != nil {
-		return fmt.Errorf("the Flight of a lost plan item: %w", notFound(err))
+		return fmt.Errorf("the Flight of a lost plan item: %w", err)
 	}
 	if fl.Status != string(flight.Queued) || fl.DefinitionID != nil {
 		return nil

@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
@@ -71,11 +72,50 @@ func keepRead(t *testing.T, s *flightServer, started map[string]any, text string
 		if err != nil {
 			return err
 		}
-		if _, err = q.SetFlightFile(ctx, pipelinesdb.SetFlightFileParams{OrgID: u.Organization(), ID: flight, FileID: id}); err != nil {
+		if _, err = q.SetFlightFile(ctx, pipelinesdb.SetFlightFileParams{OrgID: u.Organization(), ID: flight, FileID: id, ReadAt: u.Now()}); err != nil {
+			return err
+		}
+		p, err := q.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: pipeline})
+		if err != nil {
+			return err
+		}
+		if _, err = q.RecordReadFrom(ctx, pipelinesdb.RecordReadFromParams{OrgID: u.Organization(), ID: flight, Source: stationrule.Source(p.RepositoryUrl, "", p.DefinitionPath, p.DefaultBranch)}); err != nil {
 			return err
 		}
 		return recordStart(ctx, u, flight, pipeline)
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Who may run the pipeline has its file read, and who may see it follows the read; the answer says that no Station is connected.
+func TestAReadOfTheFileIsAskedForOverTheWire(t *testing.T) {
+	s := newFlightServer(t)
+	s.pipeline(t, "payments", s.pool)
+	path := "/pipelines/payments/file-reads"
+	asked, headers := s.send(t, "owner", "POST", path, `{"ref":"release/1"}`)
+	id := field(asked.body, "id")
+	if asked.status != 201 || field(asked.body, "status") != "waiting" || field(asked.body, "ref") != "release/1" || !strings.Contains(field(asked.body, "wait"), "No Station of the pipeline's pool is connected") ||
+		!strings.HasSuffix(headers.Get("Location"), path+"/"+id) {
+		t.Fatalf("asking: %d %v %v", asked.status, asked.body, headers)
+	}
+	if again, _ := s.send(t, "owner", "POST", path, `{"ref":"release/1"}`); again.status != 200 || field(again.body, "id") != id {
+		t.Errorf("asking again: %d %v", again.status, again.body)
+	}
+	if got, _ := s.send(t, "maintainer", "GET", path+"/"+id, ""); got.status != 200 || field(got.body, "status") != "waiting" {
+		t.Errorf("the read: %d %v", got.status, got.body)
+	}
+	for _, c := range []struct {
+		method, path, body string
+		status             int
+	}{
+		{"GET", path + "/" + uuid.NewString(), "", 404},
+		{"GET", path + "/none", "", 400},
+		{"POST", path, `{"ref":"a..b"}`, 422},
+		{"POST", "/pipelines/nobody/file-reads", "", 404},
+	} {
+		if got, _ := s.send(t, "owner", c.method, c.path, c.body); got.status != c.status {
+			t.Errorf("%s %s: %d %v, want %d", c.method, c.path, got.status, got.body, c.status)
+		}
 	}
 }

@@ -234,10 +234,12 @@ The `launchway` program makes one command of each operation a bearer token can r
 | Command | Operation | What it does | Permission |
 |---|---|---|---|
 | `pipelines archive-pipeline <pipeline>` | `pipelinesArchivePipeline` | Archive a pipeline | `pipelines.admin` |
+| `pipelines ask-file-read <pipeline>` | `pipelinesAskFileRead` | Have a Station read the file of a pipeline now | `pipelines.run` |
 | `pipelines cancel-flight <flight>` | `pipelinesCancelFlight` | Cancel a Flight | `pipelines.run` |
 | `pipelines create-pipeline` | `pipelinesCreatePipeline` | Make a pipeline | `pipelines.create` |
 | `pipelines download-artifact <flight> <artifact>` | `pipelinesDownloadArtifact` | Download an artifact | `pipelines.read` |
 | `pipelines download-tests <flight> <report>` | `pipelinesDownloadTests` | Download the list of the tests of a step | `pipelines.read` |
+| `pipelines get-file-read <pipeline> <read>` | `pipelinesGetFileRead` | See whether a Station has read the file of a pipeline | `pipelines.read` |
 | `pipelines get-flight <flight>` | `pipelinesGetFlight` | Read a Flight | `pipelines.read` |
 | `pipelines get-flight-by-number <pipeline> <number>` | `pipelinesGetFlightByNumber` | Read a Flight of a pipeline by its number | `pipelines.read` |
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |

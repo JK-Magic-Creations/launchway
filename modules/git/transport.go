@@ -257,6 +257,41 @@ const AttributeLastPush = "last_push_order"
 // the database. A repository whose default branch never changed has none.
 const AttributeDefaultBranchSet = "default_branch_set_at"
 
+// AttributeRepository is the attribute that says the id of the repository, for a lookup by its address.
+const AttributeRepository = "repository_id"
+
+// lookupAddress says whether an address is one this server gives its own repositories, and which repository of the unit's Organization it is. An
+// address of the server that leads to none, to one in the trash or to one of another Organization is found, with no name and no attribute: whoever
+// asks learns only that the server's own Git answers there.
+func (h *Hosting) lookupAddress(ctx context.Context, u *work.Unit, address string) (module.Found, bool, error) {
+	path, ok := h.cfg.ownPath(address)
+	if !ok {
+		return module.Found{}, false, nil
+	}
+	name, ok := nameBelow(u.Slug(), path)
+	if !ok {
+		return module.Found{}, true, nil
+	}
+	row, err := gitdb.New(u.Tx()).LiveByKey(ctx, gitdb.LiveByKeyParams{OrgID: u.Organization(), NameKey: nameKey(name)})
+	if tenancy.IsNoRows(err) {
+		return module.Found{}, true, nil
+	}
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	found, ok, err := h.lookupRepository(ctx, u, row.ID)
+	if err == nil && ok {
+		found.Attributes[AttributeRepository] = row.ID.String()
+	}
+	return found, true, err
+}
+
+// nameBelow is the name of a repository in the path of its address, when the path is one of the Organization's.
+func nameBelow(organization, path string) (string, bool) {
+	name, below := strings.CutPrefix(path, organization+"/")
+	return name, below && validName(name, nameBound) == nil
+}
+
 // lookupRepository says whether an id names a live repository of the unit's Organization.
 func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UUID) (module.Found, bool, error) {
 	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: id})

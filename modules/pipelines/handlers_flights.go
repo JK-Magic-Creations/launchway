@@ -261,8 +261,8 @@ func flightProblem(err error) error {
 		return api.NewError("not_found", "There is no such output for this step: it is not one of its inputs, or it is no longer kept.")
 	case errors.Is(err, ErrNoArtifact):
 		return api.NewError("not_found", "There is no such artifact.")
-	case errors.Is(err, ErrNoFile):
-		return api.NewError("not_found", sentence(err))
+	case errors.Is(err, ErrNoFileRead), errors.Is(err, ErrFileReadLimit), errors.Is(err, ErrNoFile):
+		return fileProblem(err)
 	case errors.Is(err, ErrNoPart):
 		return api.NewError("not_found", "The Flight has no such part of a divided step, or it was not given its items yet.")
 	case errors.Is(err, ErrListsTooLong):
@@ -279,6 +279,18 @@ func flightProblem(err error) error {
 		return api.NewError("unprocessable", sentence(err))
 	}
 	return problem(err)
+}
+
+// fileProblem is flightProblem for the errors of the file of a pipeline.
+func fileProblem(err error) error {
+	switch {
+	case errors.Is(err, ErrNoFileRead):
+		return api.NewError("not_found", "There is no such read of the file. Only the newest reads of a pipeline are kept.")
+	case errors.Is(err, ErrFileReadLimit):
+		return api.NewError("unavailable", sentence(err)).WithCause(err).WithRetryAfter(10)
+	default:
+		return api.NewError("not_found", sentence(err))
+	}
 }
 
 func (h *handlers) startFlight(ctx context.Context, call *api.OrgCall, in StartFlightBody) (FlightBody, error) {

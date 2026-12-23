@@ -2,6 +2,7 @@ package pipelines
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -225,6 +226,76 @@ func (r *Records) checkLink(ctx context.Context, u *work.Unit, link uuid.UUID, a
 	return after, nil
 }
 
+// AttributeRepository is the attribute of a repository found by its address that says its id.
+const AttributeRepository = "repository_id"
+
+// ownRepository is the repository of the Organization an address leads to, for a pipeline that is given neither a link nor a credential: without one of
+// the two no Station could read it. It is none for an address that is not of this server's own Git. An address that is, and leads to no repository
+// the caller may read, is refused with that.
+func (r *Records) ownRepository(ctx context.Context, u *work.Unit, address string) (id uuid.UUID, branch string, err error) {
+	if err = validURL(address); err != nil || r.lookups == nil {
+		return uuid.Nil, "", err
+	}
+	found, own, err := r.lookups.FindByKey(ctx, u, LookupRepository, address)
+	if err != nil || !own {
+		return uuid.Nil, "", err
+	}
+	none := refuse(ErrInvalid, "the repository_url is an address of this server's own Git, and there is no repository there that you may read")
+	if found.Attributes[AttributeRepository] == "" {
+		return uuid.Nil, "", none
+	}
+	held, err := r.authorized(ctx, u, PermissionGitRead)
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if !held {
+		return uuid.Nil, "", none
+	}
+	if id, err = uuid.Parse(found.Attributes[AttributeRepository]); err != nil {
+		return uuid.Nil, "", fmt.Errorf("the id of a repository: %w", err)
+	}
+	return id, found.DefaultBranch, nil
+}
+
+// linkOwn links a new pipeline to the repository of this server its address leads to, and takes that repository's default branch when none is given.
+func (r *Records) linkOwn(ctx context.Context, u *work.Unit, in *NewPipeline) error {
+	if in.RepositoryID != uuid.Nil || in.Credential != (keys.SecretRef{}) {
+		return nil
+	}
+	own, branch, err := r.ownRepository(ctx, u, in.RepositoryURL)
+	if err != nil || own == uuid.Nil {
+		return err
+	}
+	in.RepositoryID = own
+	if in.DefaultBranch == "" {
+		in.DefaultBranch = branch
+	}
+	return nil
+}
+
+// complete gives a new pipeline what it is not given and has a default for.
+func (r *Records) complete(ctx context.Context, u *work.Unit, in *NewPipeline) error {
+	if err := r.linkOwn(ctx, u, in); err != nil {
+		return err
+	}
+	in.DefaultBranch = cmp.Or(in.DefaultBranch, DefaultBranch)
+	in.DefinitionPath = cmp.Or(in.DefinitionPath, DefaultPath)
+	return nil
+}
+
+// relinkOwn links as linkOwn does for a change of the address of a pipeline that has no link. A credential it had is taken off with the old address.
+func (r *Records) relinkOwn(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, c *Change) error {
+	named := c.Credential != nil && *c.Credential != (keys.SecretRef{})
+	if c.RepositoryURL == nil || *c.RepositoryURL == row.RepositoryUrl || c.RepositoryID != nil || row.RepositoryID != nil || named {
+		return nil
+	}
+	own, _, err := r.ownRepository(ctx, u, *c.RepositoryURL)
+	if err == nil && own != uuid.Nil {
+		c.RepositoryID = &own
+	}
+	return err
+}
+
 // PermissionGitRead is the permission to read a hosted repository, which linking a pipeline to one asks of the one who links it.
 const PermissionGitRead = "git.read"
 
@@ -326,11 +397,8 @@ func (r *Records) choosePool(ctx context.Context, u *work.Unit, named uuid.UUID)
 // Create makes a pipeline of the unit's Organization and records it. The Organization's creations run one at a time, so the quota
 // is never passed by two at once.
 func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pipeline, error) {
-	if in.DefaultBranch == "" {
-		in.DefaultBranch = DefaultBranch
-	}
-	if in.DefinitionPath == "" {
-		in.DefinitionPath = DefaultPath
+	if err := r.complete(ctx, u, &in); err != nil {
+		return Pipeline{}, err
 	}
 	settings, err := validSettings(in.Settings)
 	if err != nil {
@@ -452,6 +520,9 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
 	if err != nil {
+		return Pipeline{}, err
+	}
+	if err = r.relinkOwn(ctx, u, row, &c); err != nil {
 		return Pipeline{}, err
 	}
 	next, entries, err := apply(fromRow(row), c)

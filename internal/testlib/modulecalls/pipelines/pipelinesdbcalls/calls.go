@@ -14,7 +14,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"ArtifactObjectsOfAttempts", "ArtifactsOfAttempt", "AttemptOfStep", "AttemptsOfFlightAfter", "AttemptsThatMayRun", "BeginPurge", "CancelStepAttempt", "CapItemTimes", "ClearAccessOfRepository", "CountFlightHoldings", "CountOpenFlights", "CountWaitingPushes", "CreatePipeline", "DelayDefinitionRead", "DelayStepAttempt", "DeleteAttemptsByID", "DeleteDefinitionFiles", "DeleteFlightsByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeleteItemTimes", "DeletePushSkipsByID", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitionFiles", "EraseDefinitions", "EraseFlightCounters", "EraseFlights", "EraseGrants", "EraseItemTimes", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "FlightsWaitingForOlder", "FlightsWithAttempts", "ForgetItemTimes", "GetDefinition", "GetDefinitionFile", "GetFlight", "GetFlightArtifact", "GetFlightByNumber", "GetOutput", "GetPipelineByID", "GetSplit", "GetStepAttempt", "GetTestReport", "GrantsAround", "GrantsFor", "HasOpenOlderPush", "InsertArtifact", "InsertFlight", "InsertGrant", "InsertNextAttempt", "InsertOutput", "InsertPushSkip", "InsertRerun", "InsertSplit", "InsertStepAttempt", "InsertTestFailure", "InsertTestReport", "InsertTriggeredFlight", "ItemTimes", "KeepAttemptLog", "KeepDefinition", "KeepDefinitionFile", "KeepItemTimes", "LastDefinitionOf", "LatestAttempts", "LatestSplitDealt", "ListFlightArtifacts", "ListFlightSteps", "ListFlightTestFailures", "ListFlights", "ListGrants", "ListGuardedRefPipelines", "ListLive", "ListNamedClonePipelines", "ListSplits", "ListTestFailures", "ListTestReports", "ListTrashed", "ListWantedFlights", "LiveByKey", "LivePipelinesOfRepository", "LockFlight", "LockLiveShared", "LockOlderPushes", "LockOverdueFlights", "LockPipeline", "LockPipelineForGrant", "LockPurging", "LockWaitingPushes", "LowestFlightFrom", "MarkFlakyTests", "MoveCleanUp", "NewerPushes", "NewestFlightAt", "NewestFlightWithFile", "OutputObjectsOfAttempts", "OutputsForSteps", "OutputsOfAttempt", "PinStepImage", "PipelinesOfRepository", "PlanFlight", "PurgePipeline", "PushSkipsAfter", "QueueDefinitionRead", "QueueStepAttempt", "RecordReadFrom", "ReleaseGrantSlots", "ReleaseSlot", "RequestCancel", "RerunsOf", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SetFlightFile", "SetFlightProblems", "SetFlightWait", "SkipStepAttempt", "SplitBytes", "SplitDealt", "SplitSteps", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TakeOverArtifact", "TakeOverOutput", "TakeOverSplit", "TakeOverStep", "TakeOverTests", "TestsOfLastAttempts", "TimeOfChange", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
+		Names: []string{"ArtifactObjectsOfAttempts", "ArtifactsOfAttempt", "AttemptOfStep", "AttemptsOfFlightAfter", "AttemptsThatMayRun", "BeginPurge", "CancelStepAttempt", "CapItemTimes", "ClearAccessOfRepository", "CountFlightHoldings", "CountOpenFlights", "CountWaitingFileReads", "CountWaitingPushes", "CreatePipeline", "DelayDefinitionRead", "DelayStepAttempt", "DeleteAttemptsByID", "DeleteDefinitionFiles", "DeleteFlightsByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeleteItemTimes", "DeleteOldFileReads", "DeletePushSkipsByID", "EndFileRead", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitionFiles", "EraseDefinitions", "EraseFileReads", "EraseFlightCounters", "EraseFlights", "EraseGrants", "EraseItemTimes", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "FlightsWaitingForOlder", "FlightsWithAttempts", "ForgetItemTimes", "GetDefinition", "GetDefinitionFile", "GetFileRead", "GetFlight", "GetFlightArtifact", "GetFlightByNumber", "GetOutput", "GetPipelineByID", "GetSplit", "GetStepAttempt", "GetTestReport", "GrantsAround", "GrantsFor", "HasOpenOlderPush", "InsertArtifact", "InsertFileRead", "InsertFlight", "InsertGrant", "InsertNextAttempt", "InsertOutput", "InsertPushSkip", "InsertRerun", "InsertSplit", "InsertStepAttempt", "InsertTestFailure", "InsertTestReport", "InsertTriggeredFlight", "ItemTimes", "KeepAttemptLog", "KeepDefinition", "KeepDefinitionFile", "KeepItemTimes", "LastDefinitionOf", "LatestAttempts", "LatestSplitDealt", "ListFlightArtifacts", "ListFlightSteps", "ListFlightTestFailures", "ListFlights", "ListGrants", "ListGuardedRefPipelines", "ListLive", "ListNamedClonePipelines", "ListSplits", "ListTestFailures", "ListTestReports", "ListTrashed", "ListWantedFlights", "LiveByKey", "LivePipelinesOfRepository", "LockFileRead", "LockFlight", "LockLiveShared", "LockOlderPushes", "LockOverdueFlights", "LockPipeline", "LockPipelineForGrant", "LockPurging", "LockWaitingPushes", "LowestFlightFrom", "MarkFlakyTests", "MoveCleanUp", "NewerPushes", "NewestFileRead", "NewestFlightAt", "NewestFlightWithFile", "OutputObjectsOfAttempts", "OutputsForSteps", "OutputsOfAttempt", "PinStepImage", "PipelinesOfRepository", "PlanFlight", "PurgePipeline", "PushSkipsAfter", "QueueDefinitionRead", "QueueStepAttempt", "RecordReadFrom", "ReleaseGrantSlots", "ReleaseSlot", "RequestCancel", "RerunsOf", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SetFileReadItem", "SetFlightFile", "SetFlightProblems", "SetFlightWait", "SkipStepAttempt", "SplitBytes", "SplitDealt", "SplitSteps", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TakeOverArtifact", "TakeOverOutput", "TakeOverSplit", "TakeOverStep", "TakeOverTests", "TestsOfLastAttempts", "TimeOfChange", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
 		Calls: slices.Concat(calls1(), calls2(), calls3(), calls4()),
 	}
 }
@@ -33,6 +33,7 @@ func calls1() []call.Call[pipelinesdb.Queries] {
 		{Name: "ClearAccessOfRepository", Run: runClearAccessOfRepository},
 		{Name: "CountFlightHoldings", Run: runCountFlightHoldings},
 		{Name: "CountOpenFlights", Run: runCountOpenFlights},
+		{Name: "CountWaitingFileReads", Run: runCountWaitingFileReads},
 		{Name: "CountWaitingPushes", Run: runCountWaitingPushes},
 		{Name: "CreatePipeline", Run: runCreatePipeline},
 		{Name: "DelayDefinitionRead", Run: runDelayDefinitionRead},
@@ -43,13 +44,16 @@ func calls1() []call.Call[pipelinesdb.Queries] {
 		{Name: "DeleteGrant", Run: runDeleteGrant},
 		{Name: "DeleteGrantsOfTarget", Run: runDeleteGrantsOfTarget},
 		{Name: "DeleteItemTimes", Run: runDeleteItemTimes},
+		{Name: "DeleteOldFileReads", Run: runDeleteOldFileReads},
 		{Name: "DeletePushSkipsByID", Run: runDeletePushSkipsByID},
+		{Name: "EndFileRead", Run: runEndFileRead},
 		{Name: "EndFlight", Run: runEndFlight},
 		{Name: "EraseAttempts", Run: runEraseAttempts},
 		{Name: "EraseBatch", Run: runEraseBatch},
 		{Name: "EraseCounts", Run: runEraseCounts},
 		{Name: "EraseDefinitionFiles", Run: runEraseDefinitionFiles},
 		{Name: "EraseDefinitions", Run: runEraseDefinitions},
+		{Name: "EraseFileReads", Run: runEraseFileReads},
 		{Name: "EraseFlightCounters", Run: runEraseFlightCounters},
 		{Name: "EraseFlights", Run: runEraseFlights},
 		{Name: "EraseGrants", Run: runEraseGrants},
@@ -58,16 +62,17 @@ func calls1() []call.Call[pipelinesdb.Queries] {
 		{Name: "FinishStepAttempt", Run: runFinishStepAttempt, Unsupported: []string{"pipelinesdb.FinishStepAttemptParams"}},
 		{Name: "FlightBytes", Run: runFlightBytes},
 		{Name: "FlightsWaitingForOlder", Run: runFlightsWaitingForOlder},
-		{Name: "FlightsWithAttempts", Run: runFlightsWithAttempts},
-		{Name: "ForgetItemTimes", Run: runForgetItemTimes},
-		{Name: "GetDefinition", Run: runGetDefinition},
-		{Name: "GetDefinitionFile", Run: runGetDefinitionFile},
 	}
 }
 
 // calls2 lists queries 41 to 80 of the package, in the order of their names.
 func calls2() []call.Call[pipelinesdb.Queries] {
 	return []call.Call[pipelinesdb.Queries]{
+		{Name: "FlightsWithAttempts", Run: runFlightsWithAttempts},
+		{Name: "ForgetItemTimes", Run: runForgetItemTimes},
+		{Name: "GetDefinition", Run: runGetDefinition},
+		{Name: "GetDefinitionFile", Run: runGetDefinitionFile},
+		{Name: "GetFileRead", Run: runGetFileRead},
 		{Name: "GetFlight", Run: runGetFlight},
 		{Name: "GetFlightArtifact", Run: runGetFlightArtifact},
 		{Name: "GetFlightByNumber", Run: runGetFlightByNumber},
@@ -80,6 +85,7 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 		{Name: "GrantsFor", Run: runGrantsFor},
 		{Name: "HasOpenOlderPush", Run: runHasOpenOlderPush},
 		{Name: "InsertArtifact", Run: runInsertArtifact},
+		{Name: "InsertFileRead", Run: runInsertFileRead},
 		{Name: "InsertFlight", Run: runInsertFlight},
 		{Name: "InsertGrant", Run: runInsertGrant},
 		{Name: "InsertNextAttempt", Run: runInsertNextAttempt},
@@ -102,24 +108,25 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 		{Name: "ListFlightArtifacts", Run: runListFlightArtifacts},
 		{Name: "ListFlightSteps", Run: runListFlightSteps},
 		{Name: "ListFlightTestFailures", Run: runListFlightTestFailures},
-		{Name: "ListFlights", Run: runListFlights},
-		{Name: "ListGrants", Run: runListGrants},
-		{Name: "ListGuardedRefPipelines", Run: runListGuardedRefPipelines},
-		{Name: "ListLive", Run: runListLive},
-		{Name: "ListNamedClonePipelines", Run: runListNamedClonePipelines},
-		{Name: "ListSplits", Run: runListSplits},
 	}
 }
 
 // calls3 lists queries 81 to 120 of the package, in the order of their names.
 func calls3() []call.Call[pipelinesdb.Queries] {
 	return []call.Call[pipelinesdb.Queries]{
+		{Name: "ListFlights", Run: runListFlights},
+		{Name: "ListGrants", Run: runListGrants},
+		{Name: "ListGuardedRefPipelines", Run: runListGuardedRefPipelines},
+		{Name: "ListLive", Run: runListLive},
+		{Name: "ListNamedClonePipelines", Run: runListNamedClonePipelines},
+		{Name: "ListSplits", Run: runListSplits},
 		{Name: "ListTestFailures", Run: runListTestFailures},
 		{Name: "ListTestReports", Run: runListTestReports},
 		{Name: "ListTrashed", Run: runListTrashed},
 		{Name: "ListWantedFlights", Run: runListWantedFlights},
 		{Name: "LiveByKey", Run: runLiveByKey},
 		{Name: "LivePipelinesOfRepository", Run: runLivePipelinesOfRepository},
+		{Name: "LockFileRead", Run: runLockFileRead},
 		{Name: "LockFlight", Run: runLockFlight},
 		{Name: "LockLiveShared", Run: runLockLiveShared},
 		{Name: "LockOlderPushes", Run: runLockOlderPushes},
@@ -132,6 +139,7 @@ func calls3() []call.Call[pipelinesdb.Queries] {
 		{Name: "MarkFlakyTests", Run: runMarkFlakyTests},
 		{Name: "MoveCleanUp", Run: runMoveCleanUp},
 		{Name: "NewerPushes", Run: runNewerPushes},
+		{Name: "NewestFileRead", Run: runNewestFileRead},
 		{Name: "NewestFlightAt", Run: runNewestFlightAt},
 		{Name: "NewestFlightWithFile", Run: runNewestFlightWithFile},
 		{Name: "OutputObjectsOfAttempts", Run: runOutputObjectsOfAttempts},
@@ -146,20 +154,21 @@ func calls3() []call.Call[pipelinesdb.Queries] {
 		{Name: "QueueStepAttempt", Run: runQueueStepAttempt},
 		{Name: "RecordReadFrom", Run: runRecordReadFrom},
 		{Name: "ReleaseGrantSlots", Run: runReleaseGrantSlots},
+	}
+}
+
+// calls4 lists queries 121 to 148 of the package, in the order of their names.
+func calls4() []call.Call[pipelinesdb.Queries] {
+	return []call.Call[pipelinesdb.Queries]{
 		{Name: "ReleaseSlot", Run: runReleaseSlot},
 		{Name: "RequestCancel", Run: runRequestCancel},
 		{Name: "RerunsOf", Run: runRerunsOf},
 		{Name: "ReserveGrantSlot", Run: runReserveGrantSlot},
 		{Name: "ReserveSlot", Run: runReserveSlot},
 		{Name: "RestorePipeline", Run: runRestorePipeline},
+		{Name: "SetFileReadItem", Run: runSetFileReadItem},
 		{Name: "SetFlightFile", Run: runSetFlightFile},
 		{Name: "SetFlightProblems", Run: runSetFlightProblems},
-	}
-}
-
-// calls4 lists queries 121 to 139 of the package, in the order of their names.
-func calls4() []call.Call[pipelinesdb.Queries] {
-	return []call.Call[pipelinesdb.Queries]{
 		{Name: "SetFlightWait", Run: runSetFlightWait},
 		{Name: "SkipStepAttempt", Run: runSkipStepAttempt},
 		{Name: "SplitBytes", Run: runSplitBytes},
@@ -303,6 +312,17 @@ func runCountOpenFlights(ctx context.Context, qr *pipelinesdb.Queries, v call.Va
 	return out
 }
 
+func runCountWaitingFileReads(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbCountWaitingFileReadsParams(v)
+	call.Tune(tune, "CountWaitingFileReads", &a1)
+	collectpipelinesdbCountWaitingFileReadsParams(&out.Given, a1)
+	r0, err := qr.CountWaitingFileReads(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runCountWaitingPushes(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbCountWaitingPushesParams(v)
@@ -413,12 +433,34 @@ func runDeleteItemTimes(ctx context.Context, qr *pipelinesdb.Queries, v call.Val
 	return out
 }
 
+func runDeleteOldFileReads(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbDeleteOldFileReadsParams(v)
+	call.Tune(tune, "DeleteOldFileReads", &a1)
+	collectpipelinesdbDeleteOldFileReadsParams(&out.Given, a1)
+	r0, err := qr.DeleteOldFileReads(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
 func runDeletePushSkipsByID(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbDeletePushSkipsByIDParams(v)
 	call.Tune(tune, "DeletePushSkipsByID", &a1)
 	collectpipelinesdbDeletePushSkipsByIDParams(&out.Given, a1)
 	r0, err := qr.DeletePushSkipsByID(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEndFileRead(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbEndFileReadParams(v)
+	call.Tune(tune, "EndFileRead", &a1)
+	collectpipelinesdbEndFileReadParams(&out.Given, a1)
+	r0, err := qr.EndFileRead(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -485,6 +527,17 @@ func runEraseDefinitions(ctx context.Context, qr *pipelinesdb.Queries, v call.Va
 	call.Tune(tune, "EraseDefinitions", &a1)
 	collectpipelinesdbEraseDefinitionsParams(&out.Given, a1)
 	r0, err := qr.EraseDefinitions(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runEraseFileReads(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbEraseFileReadsParams(v)
+	call.Tune(tune, "EraseFileReads", &a1)
+	collectpipelinesdbEraseFileReadsParams(&out.Given, a1)
+	r0, err := qr.EraseFileReads(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out
@@ -622,6 +675,17 @@ func runGetDefinitionFile(ctx context.Context, qr *pipelinesdb.Queries, v call.V
 	return out
 }
 
+func runGetFileRead(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbGetFileReadParams(v)
+	call.Tune(tune, "GetFileRead", &a1)
+	collectpipelinesdbGetFileReadParams(&out.Given, a1)
+	r0, err := qr.GetFileRead(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesFileRead(&out.Returned, r0)
+	return out
+}
+
 func runGetFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbGetFlightParams(v)
@@ -750,6 +814,17 @@ func runInsertArtifact(ctx context.Context, qr *pipelinesdb.Queries, v call.Valu
 	r0, err := qr.InsertArtifact(ctx, a1)
 	out.Err = err
 	collectpipelinesdbPipelinesArtifact(&out.Returned, r0)
+	return out
+}
+
+func runInsertFileRead(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbInsertFileReadParams(v)
+	call.Tune(tune, "InsertFileRead", &a1)
+	collectpipelinesdbInsertFileReadParams(&out.Given, a1)
+	r0, err := qr.InsertFileRead(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesFileRead(&out.Returned, r0)
 	return out
 }
 
@@ -1125,6 +1200,17 @@ func runLivePipelinesOfRepository(ctx context.Context, qr *pipelinesdb.Queries, 
 	return out
 }
 
+func runLockFileRead(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbLockFileReadParams(v)
+	call.Tune(tune, "LockFileRead", &a1)
+	collectpipelinesdbLockFileReadParams(&out.Given, a1)
+	r0, err := qr.LockFileRead(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesFileRead(&out.Returned, r0)
+	return out
+}
+
 func runLockFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbLockFlightParams(v)
@@ -1254,6 +1340,17 @@ func runNewerPushes(ctx context.Context, qr *pipelinesdb.Queries, v call.Values,
 	r0, err := qr.NewerPushes(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectpipelinesdbPipelinesFlight)
+	return out
+}
+
+func runNewestFileRead(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbNewestFileReadParams(v)
+	call.Tune(tune, "NewestFileRead", &a1)
+	collectpipelinesdbNewestFileReadParams(&out.Given, a1)
+	r0, err := qr.NewestFileRead(ctx, a1)
+	out.Err = err
+	collectpipelinesdbPipelinesFileRead(&out.Returned, r0)
 	return out
 }
 
@@ -1474,6 +1571,17 @@ func runRestorePipeline(ctx context.Context, qr *pipelinesdb.Queries, v call.Val
 	r0, err := qr.RestorePipeline(ctx, a1)
 	out.Err = err
 	collectpipelinesdbPipelinesPipeline(&out.Returned, r0)
+	return out
+}
+
+func runSetFileReadItem(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbSetFileReadItemParams(v)
+	call.Tune(tune, "SetFileReadItem", &a1)
+	collectpipelinesdbSetFileReadItemParams(&out.Given, a1)
+	r0, err := qr.SetFileReadItem(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -1887,6 +1995,17 @@ func collectpipelinesdbCountOpenFlightsParams(dst *[]string, v pipelinesdb.Count
 	call.ID(dst, v.PipelineID)
 }
 
+func makepipelinesdbCountWaitingFileReadsParams(v call.Values) pipelinesdb.CountWaitingFileReadsParams {
+	var out pipelinesdb.CountWaitingFileReadsParams
+	out.OrgID = v.OrgID()
+	out.Most = int32(100)
+	return out
+}
+
+func collectpipelinesdbCountWaitingFileReadsParams(dst *[]string, v pipelinesdb.CountWaitingFileReadsParams) {
+	call.ID(dst, v.OrgID)
+}
+
 func makepipelinesdbCountWaitingPushesParams(v call.Values) pipelinesdb.CountWaitingPushesParams {
 	var out pipelinesdb.CountWaitingPushesParams
 	out.OrgID = v.OrgID()
@@ -2072,6 +2191,19 @@ func collectpipelinesdbDeleteItemTimesParams(dst *[]string, v pipelinesdb.Delete
 	call.ID(dst, v.PipelineID)
 }
 
+func makepipelinesdbDeleteOldFileReadsParams(v call.Values) pipelinesdb.DeleteOldFileReadsParams {
+	var out pipelinesdb.DeleteOldFileReadsParams
+	out.OrgID = v.OrgID()
+	out.PipelineID = v.ID()
+	out.Kept = int32(100)
+	return out
+}
+
+func collectpipelinesdbDeleteOldFileReadsParams(dst *[]string, v pipelinesdb.DeleteOldFileReadsParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.PipelineID)
+}
+
 func makepipelinesdbDeletePushSkipsByIDParams(v call.Values) pipelinesdb.DeletePushSkipsByIDParams {
 	var out pipelinesdb.DeletePushSkipsByIDParams
 	out.OrgID = v.OrgID()
@@ -2082,6 +2214,31 @@ func makepipelinesdbDeletePushSkipsByIDParams(v call.Values) pipelinesdb.DeleteP
 func collectpipelinesdbDeletePushSkipsByIDParams(dst *[]string, v pipelinesdb.DeletePushSkipsByIDParams) {
 	call.ID(dst, v.OrgID)
 	call.IDs(dst, v.Ids)
+}
+
+func makepipelinesdbEndFileReadParams(v call.Values) pipelinesdb.EndFileReadParams {
+	var out pipelinesdb.EndFileReadParams
+	out.Status = v.Text()
+	out.Code = call.Ptr(v.Text())
+	out.Problem = call.Ptr(v.Text())
+	out.Revision = call.Ptr(v.Text())
+	out.RefKind = call.Ptr(v.Text())
+	out.FileID = call.Ptr(v.ID())
+	out.EndedAt = call.Ptr(*new(time.Time))
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbEndFileReadParams(dst *[]string, v pipelinesdb.EndFileReadParams) {
+	call.Text(dst, v.Status)
+	call.TextPtr(dst, v.Code)
+	call.TextPtr(dst, v.Problem)
+	call.TextPtr(dst, v.Revision)
+	call.TextPtr(dst, v.RefKind)
+	call.IDPtr(dst, v.FileID)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
 }
 
 func makepipelinesdbEndFlightParams(v call.Values) pipelinesdb.EndFlightParams {
@@ -2180,6 +2337,17 @@ func makepipelinesdbEraseDefinitionsParams(v call.Values) pipelinesdb.EraseDefin
 }
 
 func collectpipelinesdbEraseDefinitionsParams(dst *[]string, v pipelinesdb.EraseDefinitionsParams) {
+	call.ID(dst, v.OrgID)
+}
+
+func makepipelinesdbEraseFileReadsParams(v call.Values) pipelinesdb.EraseFileReadsParams {
+	var out pipelinesdb.EraseFileReadsParams
+	out.OrgID = v.OrgID()
+	out.Batch = int32(100)
+	return out
+}
+
+func collectpipelinesdbEraseFileReadsParams(dst *[]string, v pipelinesdb.EraseFileReadsParams) {
 	call.ID(dst, v.OrgID)
 }
 
@@ -2341,6 +2509,33 @@ func makepipelinesdbGetDefinitionFileParams(v call.Values) pipelinesdb.GetDefini
 func collectpipelinesdbGetDefinitionFileParams(dst *[]string, v pipelinesdb.GetDefinitionFileParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbGetFileReadParams(v call.Values) pipelinesdb.GetFileReadParams {
+	var out pipelinesdb.GetFileReadParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbGetFileReadParams(dst *[]string, v pipelinesdb.GetFileReadParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func collectpipelinesdbPipelinesFileRead(dst *[]string, v pipelinesdb.PipelinesFileRead) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+	call.ID(dst, v.PipelineID)
+	call.Text(dst, v.Ref)
+	call.Text(dst, v.Source)
+	call.Text(dst, v.Status)
+	call.IDPtr(dst, v.ItemID)
+	call.TextPtr(dst, v.Code)
+	call.TextPtr(dst, v.Problem)
+	call.TextPtr(dst, v.Revision)
+	call.TextPtr(dst, v.RefKind)
+	call.IDPtr(dst, v.FileID)
 }
 
 func makepipelinesdbGetFlightParams(v call.Values) pipelinesdb.GetFlightParams {
@@ -2554,6 +2749,24 @@ func collectpipelinesdbInsertArtifactParams(dst *[]string, v pipelinesdb.InsertA
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.AttemptID)
 	call.ID(dst, v.FlightID)
+}
+
+func makepipelinesdbInsertFileReadParams(v call.Values) pipelinesdb.InsertFileReadParams {
+	var out pipelinesdb.InsertFileReadParams
+	out.ID = v.ID()
+	out.Ref = v.Text()
+	out.Source = v.Text()
+	out.OrgID = v.OrgID()
+	out.PipelineID = v.ID()
+	return out
+}
+
+func collectpipelinesdbInsertFileReadParams(dst *[]string, v pipelinesdb.InsertFileReadParams) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.Ref)
+	call.Text(dst, v.Source)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.PipelineID)
 }
 
 func makepipelinesdbInsertFlightParams(v call.Values) pipelinesdb.InsertFlightParams {
@@ -3199,6 +3412,18 @@ func collectpipelinesdbLivePipelinesOfRepositoryParams(dst *[]string, v pipeline
 	call.IDPtr(dst, v.RepositoryID)
 }
 
+func makepipelinesdbLockFileReadParams(v call.Values) pipelinesdb.LockFileReadParams {
+	var out pipelinesdb.LockFileReadParams
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbLockFileReadParams(dst *[]string, v pipelinesdb.LockFileReadParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
 func makepipelinesdbLockFlightParams(v call.Values) pipelinesdb.LockFlightParams {
 	var out pipelinesdb.LockFlightParams
 	out.OrgID = v.OrgID()
@@ -3366,6 +3591,22 @@ func collectpipelinesdbNewerPushesParams(dst *[]string, v pipelinesdb.NewerPushe
 	call.ID(dst, v.ID)
 }
 
+func makepipelinesdbNewestFileReadParams(v call.Values) pipelinesdb.NewestFileReadParams {
+	var out pipelinesdb.NewestFileReadParams
+	out.OrgID = v.OrgID()
+	out.PipelineID = v.ID()
+	out.Source = v.Text()
+	out.Ref = v.Text()
+	return out
+}
+
+func collectpipelinesdbNewestFileReadParams(dst *[]string, v pipelinesdb.NewestFileReadParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.PipelineID)
+	call.Text(dst, v.Source)
+	call.Text(dst, v.Ref)
+}
+
 func makepipelinesdbNewestFlightAtParams(v call.Values) pipelinesdb.NewestFlightAtParams {
 	var out pipelinesdb.NewestFlightAtParams
 	out.Ref = v.Text()
@@ -3384,6 +3625,7 @@ func collectpipelinesdbNewestFlightAtParams(dst *[]string, v pipelinesdb.NewestF
 func makepipelinesdbNewestFlightWithFileParams(v call.Values) pipelinesdb.NewestFlightWithFileParams {
 	var out pipelinesdb.NewestFlightWithFileParams
 	out.Ref = v.Text()
+	out.Source = v.Text()
 	out.OrgID = v.OrgID()
 	out.PipelineID = v.ID()
 	out.WindowSize = int32(100)
@@ -3392,6 +3634,7 @@ func makepipelinesdbNewestFlightWithFileParams(v call.Values) pipelinesdb.Newest
 
 func collectpipelinesdbNewestFlightWithFileParams(dst *[]string, v pipelinesdb.NewestFlightWithFileParams) {
 	call.Text(dst, v.Ref)
+	call.Text(dst, v.Source)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
 }
@@ -3652,6 +3895,20 @@ func makepipelinesdbRestorePipelineParams(v call.Values) pipelinesdb.RestorePipe
 }
 
 func collectpipelinesdbRestorePipelineParams(dst *[]string, v pipelinesdb.RestorePipelineParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ID)
+}
+
+func makepipelinesdbSetFileReadItemParams(v call.Values) pipelinesdb.SetFileReadItemParams {
+	var out pipelinesdb.SetFileReadItemParams
+	out.ItemID = call.Ptr(v.ID())
+	out.OrgID = v.OrgID()
+	out.ID = v.ID()
+	return out
+}
+
+func collectpipelinesdbSetFileReadItemParams(dst *[]string, v pipelinesdb.SetFileReadItemParams) {
+	call.IDPtr(dst, v.ItemID)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 }

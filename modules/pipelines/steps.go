@@ -152,9 +152,6 @@ type StepResult struct {
 }
 
 func (r StepResult) check() error {
-	if err := r.Tests.check(); err != nil {
-		return err
-	}
 	switch r.Outcome {
 	case stations.OutcomeSucceeded:
 		if r.Code != CodeStepOk || !digestPattern.MatchString(r.ImageDigest) || (r.ExitCode != nil && *r.ExitCode != 0) {
@@ -375,7 +372,7 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 		err = f.recheck(ctx, u, s, &out)
 	}
 	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, branch.name) {
-		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
+		if out.CloneToken, err = f.cloneToken(ctx, u, cloneFor{item: item, fence: fence, flight: s.flight.ID}, *s.pipe.RepositoryID); err != nil {
 			return StepWork{}, err
 		}
 	}
@@ -499,6 +496,7 @@ func stepWorkOf(s stepOf, branch defaultBranch, grants []Grant, org string) (Ste
 // exit code and the cause, records it, and goes on with the graph under the Flight's row lock. The same report again answers replayed.
 // A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else.
 func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, in StepResult) (replayed bool, err error) {
+	in.Tests = in.Tests.usable()
 	if err = in.check(); err != nil {
 		return false, err
 	}

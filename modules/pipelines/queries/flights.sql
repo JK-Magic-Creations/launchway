@@ -434,7 +434,7 @@ RETURNING id;
 
 -- name: SetFlightFile :execrows
 -- The text a Station read for a Flight that is still queued.
-UPDATE pipelines.flights SET file_id = @file_id::uuid, file_read_at = now()
+UPDATE pipelines.flights SET file_id = @file_id::uuid, file_read_at = @read_at::timestamptz
 WHERE org_id = @org_id AND id = @id AND status = 'queued';
 
 -- name: GetDefinitionFile :one
@@ -443,13 +443,14 @@ SELECT body FROM pipelines.definition_files WHERE org_id = @org_id AND id = @id;
 
 -- name: NewestFlightWithFile :one
 -- The newest Flight of a pipeline whose definition a Station read, at the ref given or at any when it is empty, among the newest Flights of
--- the pipeline: at most window_size of them are looked at.
+-- the pipeline: at most window_size of them are looked at, and only those that read it from the source given.
 WITH newest AS (
-    SELECT f.id, f.number, f.ref, f.file_id, f.definition_id FROM pipelines.flights f
+    SELECT f.id, f.number, f.ref, f.file_id, f.definition_id, f.read_source FROM pipelines.flights f
     WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id ORDER BY f.number DESC LIMIT @window_size::int
 )
 SELECT n.id FROM newest n
-WHERE (@ref::text = '' OR n.ref = @ref::text) AND (n.file_id IS NOT NULL OR n.definition_id IS NOT NULL)
+WHERE (@ref::text = '' OR n.ref = @ref::text) AND n.read_source = @source::text
+    AND (n.file_id IS NOT NULL OR n.definition_id IS NOT NULL)
 ORDER BY n.number DESC LIMIT 1;
 
 -- name: NewestFlightAt :one
@@ -473,3 +474,46 @@ DELETE FROM pipelines.definition_files
 WHERE pipelines.definition_files.org_id = @org_id::uuid AND pipelines.definition_files.id IN (
     SELECT d.id FROM pipelines.definition_files d WHERE d.org_id = @org_id::uuid ORDER BY d.id LIMIT @batch::int
 );
+
+-- name: InsertFileRead :one
+-- A read of the file of a pipeline that was asked for. It gives no row when one of the same ref waits already, or when there is no such pipeline.
+INSERT INTO pipelines.file_reads (org_id, id, pipeline_id, ref, source, created_at)
+SELECT p.org_id, @id, p.id, @ref, @source, @created_at FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
+ON CONFLICT (org_id, pipeline_id, ref) WHERE status = 'waiting' DO NOTHING
+RETURNING *;
+
+-- name: SetFileReadItem :execrows
+UPDATE pipelines.file_reads SET item_id = @item_id WHERE org_id = @org_id AND id = @id;
+
+-- name: CountWaitingFileReads :one
+-- How many reads of the Organization wait, counted to a limit.
+SELECT count(*) FROM (SELECT 1 FROM pipelines.file_reads r WHERE r.org_id = @org_id AND r.status = 'waiting' LIMIT @most::int) w;
+
+-- name: GetFileRead :one
+SELECT * FROM pipelines.file_reads WHERE org_id = @org_id AND id = @id;
+
+-- name: LockFileRead :one
+SELECT * FROM pipelines.file_reads WHERE org_id = @org_id AND id = @id FOR UPDATE;
+
+-- name: NewestFileRead :one
+-- The newest read of a pipeline that was asked for, of the source given, at the ref given or at any when it is empty; of those that brought a
+-- file when with_file.
+SELECT * FROM pipelines.file_reads
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND source = @source AND (@ref::text = '' OR ref = @ref::text) AND (NOT @with_file::bool OR status = 'read')
+ORDER BY id DESC LIMIT 1;
+
+-- name: EndFileRead :execrows
+UPDATE pipelines.file_reads SET status = @status, code = sqlc.narg('code'), problem = sqlc.narg('problem'), revision = sqlc.narg('revision'), ref_kind = sqlc.narg('ref_kind'),
+    file_id = sqlc.narg('file_id'), ended_at = @ended_at
+WHERE org_id = @org_id AND id = @id AND status = 'waiting';
+
+-- name: DeleteOldFileReads :execrows
+-- The ended reads of a pipeline past the newest ones.
+DELETE FROM pipelines.file_reads d
+WHERE d.org_id = @org_id AND d.pipeline_id = @pipeline_id AND d.status <> 'waiting' AND d.id < (
+    SELECT r.id FROM pipelines.file_reads r WHERE r.org_id = @org_id AND r.pipeline_id = @pipeline_id ORDER BY r.id DESC OFFSET @kept::int LIMIT 1
+);
+
+-- name: EraseFileReads :execrows
+DELETE FROM pipelines.file_reads d
+WHERE d.org_id = @org_id::uuid AND d.id IN (SELECT r.id FROM pipelines.file_reads r WHERE r.org_id = @org_id::uuid ORDER BY r.id LIMIT @batch::int);

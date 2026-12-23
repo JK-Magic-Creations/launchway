@@ -43,10 +43,14 @@ var ErrNoFile = errors.New("pipelines: no definition file was read")
 // ReadFile is the definition file of a pipeline as a Station read it for a Flight.
 type ReadFile struct {
 	Pipeline Pipeline
-	// Flight is the Flight it was read for: its ref, its commit and its number.
-	Flight Flight
-	Form   string
-	Text   string
+	// Flight is the Flight it was read for, nil for a read that was asked for without one.
+	Flight *Flight
+	// Read is that read, nil for a Flight's.
+	Read *FileRead
+	// Ref, RefKind and Commit are where it was read.
+	Ref, RefKind, Commit string
+	Form                 string
+	Text                 string
 	// ReadAt is when the Station had read it, nil when that was not kept.
 	ReadAt *time.Time
 	// normalized is the definition of a file whose text was not kept.
@@ -54,7 +58,9 @@ type ReadFile struct {
 }
 
 // FileOf reads the file of the live pipeline with the name given: the one of the Flight with the number when it is not zero, else of the
-// newest Flight at the ref whose file was read. With neither it is the default branch's, and when no Flight of that has one, any ref's.
+// newest Flight at the ref whose file was read. With neither it is the default branch's, and when no Flight of that has one, any ref's. A file that
+// was read from elsewhere, before the pipeline was pointed at what it reads now, is not given: it is not its file, and who may read this pipeline
+// may have no right to that one.
 func (f *Flights) FileOf(ctx context.Context, u *work.Unit, pipeline, ref string, number int64) (ReadFile, error) {
 	pr, err := f.records.Find(ctx, u, pipeline)
 	if err != nil {
@@ -67,35 +73,82 @@ func (f *Flights) FileOf(ctx context.Context, u *work.Unit, pipeline, ref string
 		}
 		return f.fileOfFlight(ctx, u, pr, fl)
 	}
-	refs := []string{strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/tags/")}
+	refs := []string{shortRef(ref)}
 	if ref == "" {
 		refs = []string{pr.DefaultBranch, ""}
 	} else if err = validRef(refs[0]); err != nil {
 		return ReadFile{}, err
 	}
-	db := pipelinesdb.New(u.Tx())
 	for _, at := range refs {
-		id, nerr := db.NewestFlightWithFile(ctx, pipelinesdb.NewestFlightWithFileParams{OrgID: u.Organization(), PipelineID: pr.ID, WindowSize: FileWindow, Ref: at})
-		if tenancy.IsNoRows(nerr) {
-			continue
+		if file, found, ferr := f.fileAt(ctx, u, pr, at); ferr != nil || found {
+			return file, ferr
 		}
-		if nerr != nil {
-			return ReadFile{}, nerr
-		}
-		fl, gerr := f.GetFlight(ctx, u, id)
-		if gerr != nil {
-			return ReadFile{}, gerr
-		}
-		return f.fileOfFlight(ctx, u, pr, fl)
 	}
 	return ReadFile{}, f.whyNoFile(ctx, u, pr, refs[len(refs)-1])
 }
 
+// fileAt is the file that was read last at a ref (any when it is empty), for a Flight or because somebody asked, and whether there is one.
+func (f *Flights) fileAt(ctx context.Context, u *work.Unit, pr Pipeline, ref string) (file ReadFile, found bool, err error) {
+	read, err := newestRead(ctx, u, pr, ref, true)
+	if err != nil {
+		return ReadFile{}, false, err
+	}
+	var fl Flight
+	id, err := pipelinesdb.New(u.Tx()).NewestFlightWithFile(ctx, pipelinesdb.NewestFlightWithFileParams{OrgID: u.Organization(), PipelineID: pr.ID, WindowSize: FileWindow, Ref: ref, Source: pr.readsFrom()})
+	if err == nil {
+		fl, err = f.GetFlight(ctx, u, id)
+	} else if tenancy.IsNoRows(err) {
+		if read == nil {
+			return ReadFile{}, false, nil
+		}
+		err = nil
+	}
+	if err != nil {
+		return ReadFile{}, false, err
+	}
+	if read != nil && (fl.FileReadAt == nil || read.EndedAt.After(*fl.FileReadAt)) {
+		file, err = fileOfRead(ctx, u, pr, *read)
+	} else {
+		file, err = f.fileOfFlight(ctx, u, pr, fl)
+	}
+	return file, err == nil, err
+}
+
+// newestRead is the newest read of the file that was asked for without a Flight, at a ref (any when it is empty), nil when there is none; with file only
+// one that brought the file.
+func newestRead(ctx context.Context, u *work.Unit, pr Pipeline, ref string, file bool) (*FileRead, error) {
+	row, err := pipelinesdb.New(u.Tx()).NewestFileRead(ctx, pipelinesdb.NewestFileReadParams{OrgID: u.Organization(), PipelineID: pr.ID, Ref: ref, Source: pr.readsFrom(), WithFile: file})
+	if tenancy.IsNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	read := fromFileRead(row)
+	return &read, nil
+}
+
+// fileOfRead is the file a read brought that was asked for without a Flight.
+func fileOfRead(ctx context.Context, u *work.Unit, pr Pipeline, r FileRead) (ReadFile, error) {
+	body, err := pipelinesdb.New(u.Tx()).GetDefinitionFile(ctx, pipelinesdb.GetDefinitionFileParams{OrgID: u.Organization(), ID: r.fileID})
+	if err != nil {
+		return ReadFile{}, fmt.Errorf("the file of a read: %w", err)
+	}
+	return ReadFile{Pipeline: pr, Read: &r, Ref: r.Ref, RefKind: r.RefKind, Commit: r.Commit, Form: FormFile, Text: string(body), ReadAt: r.EndedAt}, nil
+}
+
+// shortRef is a ref without the words that say it is a branch or a tag, as a Flight keeps it.
+func shortRef(ref string) string {
+	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/tags/")
+}
+
 // fileOfFlight is the file of a Flight: its text, or its normalized definition when the text was not kept.
 func (*Flights) fileOfFlight(ctx context.Context, u *work.Unit, pr Pipeline, fl Flight) (ReadFile, error) {
-	out := ReadFile{Pipeline: pr, Flight: fl, ReadAt: fl.FileReadAt}
+	out := ReadFile{Pipeline: pr, Flight: &fl, Ref: fl.Ref, RefKind: fl.RefKind, Commit: fl.Commit, ReadAt: fl.FileReadAt}
 	db := pipelinesdb.New(u.Tx())
 	switch {
+	case fl.hasFile() && fl.readSource != pr.readsFrom():
+		return ReadFile{}, whyUnread(fl)
 	case fl.FileID != uuid.Nil:
 		body, err := db.GetDefinitionFile(ctx, pipelinesdb.GetDefinitionFileParams{OrgID: u.Organization(), ID: fl.FileID})
 		if err != nil {
@@ -120,12 +173,22 @@ func (*Flights) fileOfFlight(ctx context.Context, u *work.Unit, pr Pipeline, fl 
 
 // whyNoFile says why there is no file at a ref (any when it is empty), from the newest Flight there.
 func (f *Flights) whyNoFile(ctx context.Context, u *work.Unit, pr Pipeline, ref string) error {
+	read, err := newestRead(ctx, u, pr, ref, false)
+	if err != nil {
+		return err
+	}
+	if read != nil && read.Status == FileReadFailed {
+		return refuse(ErrNoFile, fmt.Sprintf("the file could not be read at %q: %s", read.Ref, strings.TrimSuffix(read.Problem, ".")))
+	}
+	if read != nil && read.Status == FileReadWaiting {
+		return refuse(ErrNoFile, fmt.Sprintf("a Station was asked to read the file at %q and has not yet", read.Ref))
+	}
 	id, err := pipelinesdb.New(u.Tx()).NewestFlightAt(ctx, pipelinesdb.NewestFlightAtParams{OrgID: u.Organization(), PipelineID: pr.ID, WindowSize: FileWindow, Ref: ref})
 	if tenancy.IsNoRows(err) {
 		if ref == "" {
-			return refuse(ErrNoFile, "no Station has read the file of this pipeline yet: it is read when a Flight starts")
+			return refuse(ErrNoFile, "no Station has read the file of this pipeline yet: it is read when a Flight starts, or when a read of it is asked for")
 		}
-		return refuse(ErrNoFile, fmt.Sprintf("no Station has read the file of this pipeline at %q yet: it is read when a Flight starts there", ref))
+		return refuse(ErrNoFile, fmt.Sprintf("no Station has read the file of this pipeline at %q yet: it is read when a Flight starts there, or when a read of it is asked for", ref))
 	}
 	if err != nil {
 		return err
@@ -137,8 +200,15 @@ func (f *Flights) whyNoFile(ctx context.Context, u *work.Unit, pr Pipeline, ref 
 	return whyUnread(fl)
 }
 
-// whyUnread says why a Flight has no file: a Station has not read it yet, or could not, in the words of the Flight's own problem.
+// hasFile says whether a definition was read for the Flight.
+func (f Flight) hasFile() bool { return f.FileID != uuid.Nil || f.DefinitionID != uuid.Nil }
+
+// whyUnread says why a Flight has no file to show: it read one from elsewhere, or a Station has not read it yet, or could not, in the words of
+// the Flight's own problem.
 func whyUnread(fl Flight) error {
+	if fl.hasFile() {
+		return refuse(ErrNoFile, fmt.Sprintf("Flight %d read its file before the repository, the file or the default branch of the pipeline was changed, or before that was kept: start a Flight or ask for a read of the file to see the one of now", fl.Number))
+	}
 	if fl.Status == "queued" {
 		return refuse(ErrNoFile, fmt.Sprintf("Flight %d still waits for a Station of the pipeline's pool to read the file", fl.Number))
 	}
@@ -159,18 +229,28 @@ func keepFile(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight,
 	if !hasSteps.MatchString(text) {
 		return nil
 	}
-	id, err := uuid.NewV7()
+	id, err := keepText(ctx, u, fl.PipelineID, text)
 	if err != nil {
 		return err
 	}
-	db, sum := pipelinesdb.New(u.Tx()), sha256.Sum256([]byte(text))
-	if id, err = db.KeepDefinitionFile(ctx, pipelinesdb.KeepDefinitionFileParams{
-		OrgID: u.Organization(), ID: id, PipelineID: fl.PipelineID, Sha256: sum[:], Body: []byte(text),
-	}); err != nil {
-		return fmt.Errorf("keeping the file of a Flight: %w", err)
-	}
-	_, err = db.SetFlightFile(ctx, pipelinesdb.SetFlightFileParams{OrgID: u.Organization(), ID: fl.ID, FileID: id})
+	_, err = pipelinesdb.New(u.Tx()).SetFlightFile(ctx, pipelinesdb.SetFlightFileParams{OrgID: u.Organization(), ID: fl.ID, FileID: id, ReadAt: u.Now()})
 	return err
+}
+
+// keepText keeps a text a Station read for a pipeline and gives its id, the one it had when the text was read before.
+func keepText(ctx context.Context, u *work.Unit, pipeline uuid.UUID, text string) (uuid.UUID, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.Nil, err
+	}
+	sum := sha256.Sum256([]byte(text))
+	id, err = pipelinesdb.New(u.Tx()).KeepDefinitionFile(ctx, pipelinesdb.KeepDefinitionFileParams{
+		OrgID: u.Organization(), ID: id, PipelineID: pipeline, Sha256: sum[:], Body: []byte(text),
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("keeping the file of a pipeline: %w", err)
+	}
+	return id, nil
 }
 
 // Checked is what the planner makes of the file: of its text as Check does, of a normalized definition the graph it gives.

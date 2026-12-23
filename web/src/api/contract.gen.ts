@@ -942,6 +942,46 @@ export interface Schemas {
   };
   /** No fields. */
   readonly Empty: Record<string, never>;
+  /** A read of the file of a pipeline that was asked for without a Flight. */
+  readonly FileRead: {
+    /** Why the file could not be read: no_ref, no_file (nothing at the ref has the path), file_too_large, credential_refused, git_failed or unreachable as the Station said it; no_station when none of the pool was connected for two minutes, not_taken when the Stations were busy that long, station_lost when the one that took the read stopped answering, pipeline_changed when the pipeline was pointed elsewhere before a Station took it, pool_not_allowed when its pool took its work no more by then, no_pipeline_file when what was read has no steps, so that it is not kept. */
+    readonly code?:
+      | "no_ref"
+      | "no_file"
+      | "file_too_large"
+      | "credential_refused"
+      | "git_failed"
+      | "unreachable"
+      | "no_station"
+      | "not_taken"
+      | "station_lost"
+      | "pipeline_changed"
+      | "pool_not_allowed"
+      | "no_pipeline_file";
+    /** The commit the file was read at. */
+    readonly commit?: string;
+    /** When it was asked for. */
+    readonly created_at: string;
+    /** When a Station had read the file, or the read was given up. */
+    readonly ended_at?: string;
+    /** The id of the read. */
+    readonly id: string;
+    /** The same in words, with what to do. */
+    readonly problem?: string;
+    /** The ref the file is read at. */
+    readonly ref: string;
+    /** What the ref named. */
+    readonly ref_kind?: "branch" | "tag" | "commit";
+    /** Whether a Station still has to read the file, has read it, or could not. */
+    readonly status: "waiting" | "read" | "failed";
+    /** What a read that waits is waiting for, in words. It says when no Station of the pipeline's pool is connected. */
+    readonly wait?: string;
+  };
+  /** Where to read the file of a pipeline. */
+  readonly FileReadAsk: {
+    /** A branch, a tag or a full commit id; the pipeline's default branch when it is absent. */
+    readonly ref?: string;
+  };
   /** One run of a pipeline at a ref. */
   readonly Flight: {
     /** How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one. */
@@ -1004,7 +1044,7 @@ export interface Schemas {
   };
   /** Why a Flight is canceled. */
   readonly FlightCancel: {
-    /** True ends a Flight that was canceled and is stopping although a Station does not answer, and stops its clean-up at once, also when a service account or an agent sends it. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer. */
+    /** True ends a Flight that was canceled and is stopping although a Station does not answer, and stops its clean-up at once, also when a service account or an agent sends it. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled, and for one whose Stations answer when no clean-up is left to stop. */
     readonly force?: boolean;
     /** Why, in one line of text for the people who read the Flight. None when not given. */
     readonly reason?: string;
@@ -3174,19 +3214,21 @@ export interface Schemas {
   };
   /** An empty body; the operation takes no fields. */
   readonly PipelineEmpty: Record<string, never>;
-  /** The definition file of a pipeline as a Station read it for a Flight. */
+  /** The definition file of a pipeline as a Station read it, for a Flight or for a read that was asked for with pipelinesAskFileRead. */
   readonly PipelineFile: {
     readonly check: Schemas["DefinitionChecked"];
     /** The commit the file was read at. */
     readonly commit?: string;
-    readonly flight: Schemas["FlightRef"];
+    readonly flight?: Schemas["FlightRef"];
     /** What the text is: file is the text as it is in the repository; normalized is the definition the planner kept of it, in JSON, for a Flight planned before the server kept texts. */
     readonly form: "file" | "normalized";
     /** Where the pipeline looks for its file in the repository. */
     readonly path: string;
     /** When the Station had read it. Absent when that was not kept. */
     readonly read_at?: string;
-    /** The ref the Flight ran at. */
+    /** The id of the read the file was asked for with; absent for the file of a Flight. */
+    readonly read_id?: string;
+    /** The ref the file was read at. */
     readonly ref: string;
     /** What the ref named. */
     readonly ref_kind?: "branch" | "tag" | "commit";
@@ -3204,7 +3246,7 @@ export interface Schemas {
     readonly definition_path?: string;
     /** The id of the pool of Stations that run the pipeline's Flights. Leave it out only when the Organization has exactly one pool, which is then used. */
     readonly pool_id?: string;
-    /** The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start. */
+    /** The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). When it is left out and repository_url is an address of this server's own Git, the pipeline is linked to that repository if you may read it, and refused if there is none you may read. */
     readonly repository_id?: string;
     /** The address of the repository, https or ssh, kept as given. */
     readonly repository_url: string;
@@ -9261,6 +9303,39 @@ export interface Operations {
     readonly body: undefined;
     readonly result: Schemas["PipelineFile"];
   };
+  /** Have a Station read the file of a pipeline now */
+  readonly pipelinesAskFileRead: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["FileReadAsk"];
+    readonly result: Schemas["FileRead"];
+  };
+  /** See whether a Station has read the file of a pipeline */
+  readonly pipelinesGetFileRead: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the pipeline, in any case. */
+      readonly pipeline: string;
+      /** The id of the read. */
+      readonly read: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["FileRead"];
+  };
   /** List the Flights of a pipeline */
   readonly pipelinesListFlights: {
     readonly path: {
@@ -12835,6 +12910,23 @@ export const operations = {
   pipelinesGetPipelineFile: {
     method: "GET",
     path: "/v1/organizations/{organization}/pipelines/{pipeline}/file",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesAskFileRead: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/file-reads",
+    answer: "json",
+    status: 200,
+    also: [201],
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  pipelinesGetFileRead: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/pipelines/{pipeline}/file-reads/{read}",
     answer: "json",
     status: 200,
     idempotency: "none",

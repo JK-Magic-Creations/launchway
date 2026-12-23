@@ -106,6 +106,15 @@ func (r *TestsResult) check() error {
 	return nil
 }
 
+// usable is the tests of a result, or in place of a list the server cannot use one that only says so: the step ended as its Station says, whatever is
+// wrong with the list.
+func (r *TestsResult) usable() *TestsResult {
+	if err := r.check(); err != nil {
+		return &TestsResult{Problems: []ReportProblem{{Text: "The tests of the step were not kept, because what its Station sent of them does not fit together: " + detailOf(err) + "."}}}
+	}
+	return r
+}
+
 // complete says that a test the result does not name succeeded or was skipped: every file was read whole, the commands came to their end, and every
 // test that did not succeed is named.
 func (r *TestsResult) complete(code string) bool {

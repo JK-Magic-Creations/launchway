@@ -995,7 +995,7 @@ paths:
     get:
       operationId: pipelinesGetPipelineFile
       summary: Read the file of a pipeline as a Station read it
-      description: "Returns the definition file of a live pipeline wherever its repository is hosted, with what the planner makes of it. The server does not reach the repository: it answers the file as a Station read it for a Flight, with the ref, the commit, the time and the Flight, so a change after that commit is not in it. It is the file of the Flight with the number given, or of the newest Flight at the ref given; with neither, of the newest at the default branch, and when no Flight there has one, of the newest at any ref. Of a ref the newest 1000 Flights of the pipeline are looked at. A file with a mistake is answered too, with its problems. Who may read the pipeline may read its file: no right on the repository is asked for. When no file was read the answer is not_found and says why: no Flight yet, one that still waits for a Station, or what kept the Station from reading it."
+      description: "Returns the definition file of a live pipeline wherever its repository is hosted, with what the planner makes of it. The server does not reach the repository: it answers the file as a Station read it, for a Flight or for a read asked for with pipelinesAskFileRead, with the ref, the commit and the time, so a change after that commit is not in it. It is the file of the Flight with the number given, or the one read last at the ref given; with neither, the one read last at the default branch, and when none was read there, at any ref. Of a ref the newest 1000 Flights of the pipeline are looked at. A file with a mistake is answered too, with its problems. Who may read the pipeline may read its file: no right on the repository is asked for. When no file was read the answer is not_found and says why: nothing asked for it yet, a Station has not read it yet, or what kept the Station from reading it."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1067,6 +1067,117 @@ paths:
           $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/pipelines/{pipeline}/file-reads:
+    post:
+      operationId: pipelinesAskFileRead
+      summary: Have a Station read the file of a pipeline now
+      description: "Asks a Station of the pipeline's pool to read the definition file at a ref, wherever the repository is hosted, without starting a Flight: no step runs. The Station reads it as it does for a Flight, with the pipeline's credential when a grant lets the pipeline use it for Git. The answer is the read, which waits; pipelinesGetFileRead says when it has ended, and pipelinesGetPipelineFile then gives the file with what the planner makes of it. A read of the same ref that waits, or that brought the file in the last ten seconds, is answered in place of a new one, with 200. A read nobody has done after two minutes ends as failed and says whether a Station is connected. At most 20 reads of an Organization wait at once."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: pipelines.run
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [pipelines.file_read_asked]
+      x-launchway-error-codes: [unprocessable, organization_suspended, not_found, unavailable, idempotency_key_reuse]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FileReadAsk"
+            example:
+              ref: main
+      responses:
+        "200":
+          description: A read of the ref that waits already, or that brought the file a moment ago.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileRead"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                ref: main
+                status: read
+                ref_kind: branch
+                commit: 0123456789abcdef0123456789abcdef01234567
+                created_at: "2026-01-02T03:04:05Z"
+                ended_at: "2026-01-02T03:04:08Z"
+        "201":
+          description: The read was asked for.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileRead"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                ref: main
+                status: waiting
+                wait: Waiting for a Station of the pipeline's pool to read the file.
+                created_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+  /v1/organizations/{organization}/pipelines/{pipeline}/file-reads/{read}:
+    get:
+      operationId: pipelinesGetFileRead
+      summary: See whether a Station has read the file of a pipeline
+      description: "Returns a read asked for with pipelinesAskFileRead: whether it waits and for what, the commit when the file was read, or why it could not be. Of each pipeline the newest 50 reads are kept."
+      tags: [pipelines]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: pipelines.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/PipelineName"
+        - name: read
+          in: path
+          required: true
+          description: The id of the read.
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+      responses:
+        "200":
+          description: The read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileRead"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa0
+                ref: main
+                status: failed
+                code: no_file
+                problem: There is no file at the pipeline's definition path at this ref.
+                created_at: "2026-01-02T03:04:05Z"
+                ended_at: "2026-01-02T03:04:08Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/organizations/{organization}/pipelines/{pipeline}/flights:
     get:
       operationId: pipelinesListFlights
@@ -2802,7 +2913,7 @@ components:
           maxLength: 36
         repository_id:
           type: string
-          description: The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start.
+          description: The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). When it is left out and repository_url is an address of this server's own Git, the pipeline is linked to that repository if you may read it, and refused if there is none you may read.
           minLength: 36
           maxLength: 36
     PipelineChange:
@@ -3042,7 +3153,7 @@ components:
           maxLength: 200
         force:
           type: boolean
-          description: "True ends a Flight that was canceled and is stopping although a Station does not answer, and stops its clean-up at once, also when a service account or an agent sends it. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer."
+          description: "True ends a Flight that was canceled and is stopping although a Station does not answer, and stops its clean-up at once, also when a service account or an agent sends it. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled, and for one whose Stations answer when no clean-up is left to stop."
     PlanFence:
       type: object
       description: The fence of a Station's claim of a plan item.
@@ -4012,9 +4123,9 @@ components:
           $ref: "#/components/schemas/DefinitionGraph"
     PipelineFile:
       type: object
-      description: The definition file of a pipeline as a Station read it for a Flight.
+      description: The definition file of a pipeline as a Station read it, for a Flight or for a read that was asked for with pipelinesAskFileRead.
       additionalProperties: false
-      required: [path, form, text, ref, flight, check]
+      required: [path, form, text, ref, check]
       properties:
         path:
           type: string
@@ -4028,7 +4139,7 @@ components:
           description: The text.
         ref:
           type: string
-          description: The ref the Flight ran at.
+          description: The ref the file was read at.
         ref_kind:
           type: string
           description: What the ref named.
@@ -4042,8 +4153,63 @@ components:
           description: When the Station had read it. Absent when that was not kept.
         flight:
           $ref: "#/components/schemas/FlightRef"
+        read_id:
+          type: string
+          format: uuid
+          description: The id of the read the file was asked for with; absent for the file of a Flight.
         check:
           $ref: "#/components/schemas/DefinitionChecked"
+    FileReadAsk:
+      type: object
+      description: Where to read the file of a pipeline.
+      additionalProperties: false
+      properties:
+        ref:
+          type: string
+          description: A branch, a tag or a full commit id; the pipeline's default branch when it is absent.
+          maxLength: 255
+    FileRead:
+      type: object
+      description: A read of the file of a pipeline that was asked for without a Flight.
+      additionalProperties: false
+      required: [id, ref, status, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the read.
+        ref:
+          type: string
+          description: The ref the file is read at.
+        status:
+          type: string
+          description: Whether a Station still has to read the file, has read it, or could not.
+          enum: [waiting, read, failed]
+        wait:
+          type: string
+          description: What a read that waits is waiting for, in words. It says when no Station of the pipeline's pool is connected.
+        code:
+          type: string
+          description: "Why the file could not be read: no_ref, no_file (nothing at the ref has the path), file_too_large, credential_refused, git_failed or unreachable as the Station said it; no_station when none of the pool was connected for two minutes, not_taken when the Stations were busy that long, station_lost when the one that took the read stopped answering, pipeline_changed when the pipeline was pointed elsewhere before a Station took it, pool_not_allowed when its pool took its work no more by then, no_pipeline_file when what was read has no steps, so that it is not kept."
+          enum: [no_ref, no_file, file_too_large, credential_refused, git_failed, unreachable, no_station, not_taken, station_lost, pipeline_changed, pool_not_allowed, no_pipeline_file]
+        problem:
+          type: string
+          description: The same in words, with what to do.
+        ref_kind:
+          type: string
+          description: What the ref named.
+          enum: [branch, tag, commit]
+        commit:
+          type: string
+          description: The commit the file was read at.
+        created_at:
+          type: string
+          format: date-time
+          description: When it was asked for.
+        ended_at:
+          type: string
+          format: date-time
+          description: When a Station had read the file, or the read was given up.
     FlightPrincipal:
       type: object
       description: Who started or canceled a Flight. The kind system is the platform itself, for a deadline.

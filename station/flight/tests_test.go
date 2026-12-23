@@ -374,3 +374,35 @@ func TestAReportOfFullSizeIsHiddenAsItIsRead(t *testing.T) {
 		t.Errorf("%d bytes read, %d values hidden, %.0f MiB of memory at most", read, hidden, most/(1<<20))
 	}
 }
+
+// A value with characters that XML and JSON escape is hidden as they write it, whole and where the file was cut in the middle of it.
+func TestAnEscapedSecretIsHiddenInAReport(t *testing.T) {
+	const secret = `test-only & <not> "a" 'secret' value`
+	for _, form := range []string{
+		`test-only &amp; &lt;not> "a" 'secret' value`, `test-only &amp; &lt;not&gt; &quot;a&quot; 'secret' value`, `test-only &amp; &lt;not&gt; &quot;a&quot; &apos;secret&apos; value`,
+		`test-only &amp; &lt;not&gt; &#34;a&#34; &#39;secret&#39; value`, `test-only & <not> \"a\" 'secret' value`, `test-only \u0026 \u003cnot\u003e \"a\" 'secret' value`,
+	} {
+		for _, cut := range []int{0, 6} {
+			r := &testsReader{}
+			var err error
+			if r.masker, err = mask.New(secret); err != nil {
+				t.Fatal(err)
+			}
+			if r.escaped, err = escapedMaskers([]string{secret}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(r.masked(strings.NewReader("before "+form[:len(form)-cut]), cut > 0))
+			if err != nil || !strings.HasPrefix(string(got), "before ") || strings.Contains(string(got), "test-only") || strings.Contains(string(got), "secret") {
+				t.Errorf("%s, cut by %d: %q, %v", form, cut, got, err)
+			}
+		}
+	}
+	long := strings.Repeat(`<"&>`, mask.MaxValueBytes/4)
+	many, err := escapedMaskers([]string{long, "plain-and-simple"})
+	if err != nil || len(many) < 2 {
+		t.Errorf("the longest value a Station takes: %d maskers, %v", len(many), err)
+	}
+	if none, err := escapedMaskers([]string{"plain-and-simple"}); err != nil || len(none) != 0 {
+		t.Errorf("a value nothing escapes has %d maskers, %v", len(none), err)
+	}
+}

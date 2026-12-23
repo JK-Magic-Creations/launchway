@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-149 tables and 1547 columns.
+150 tables and 1561 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1491 |
+| operational | 1505 |
 | public | 6 |
 
 ## Tables
@@ -161,6 +161,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.artifacts` | operational | the named sets of files a step attempt kept, each one stored object with the list of its files |
 | `pipelines.definition_files` | operational | the definition files Stations read, each text kept once for a pipeline |
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
+| `pipelines.file_reads` | operational | the reads of a definition file that were asked for without a Flight, the newest of each pipeline |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
 | `pipelines.grant_counts` | operational | how many grants each Organization holds against its limit |
@@ -1485,6 +1486,20 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.definitions` | `body` | operational | clear | - | - | the canonical JSON of the definition: its steps and the references to its secrets, never a value |
 | `pipelines.definitions` | `schema_version` | operational | clear | - | - | the version of the canonical form |
 | `pipelines.definitions` | `created_at` | operational | clear | - | - | - |
+| `pipelines.file_reads` | `org_id` | operational | clear | - | - | - |
+| `pipelines.file_reads` | `id` | operational | clear | - | - | - |
+| `pipelines.file_reads` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.file_reads` | `ref` | operational | clear | - | - | the branch, tag or commit to read the file at |
+| `pipelines.file_reads` | `source` | operational | clear | - | - | where the file is read from, as in read_source of a Flight |
+| `pipelines.file_reads` | `status` | operational | clear | - | - | - |
+| `pipelines.file_reads` | `item_id` | operational | clear | - | - | the work a Station of the pool takes |
+| `pipelines.file_reads` | `code` | operational | clear | - | - | why the file could not be read |
+| `pipelines.file_reads` | `problem` | operational | clear | - | - | the same in words |
+| `pipelines.file_reads` | `revision` | operational | clear | - | - | the commit the file was read at |
+| `pipelines.file_reads` | `ref_kind` | operational | clear | - | - | - |
+| `pipelines.file_reads` | `file_id` | operational | clear | - | - | the text that was read |
+| `pipelines.file_reads` | `created_at` | operational | clear | - | - | when it was asked for |
+| `pipelines.file_reads` | `ended_at` | operational | clear | - | - | when a Station had read it, or it was given up |
 | `pipelines.flight_counters` | `org_id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `pipeline_id` | operational | clear | - | - | - |

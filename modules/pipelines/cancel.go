@@ -153,7 +153,7 @@ func (f *Flights) cancelAgain(ctx context.Context, u *work.Unit, fl pipelinesdb.
 // KindCleanUpStopped is the entry of a canceled Flight whose clean-up a person stopped before its time was over.
 const KindCleanUpStopped entry.Kind = "pipelines.clean_up_stopped"
 
-// endCleanUp ends the time of a clean-up that is not done, for a person who asked; stopped is false when there is none.
+// endCleanUp ends the time of a clean-up that is not done, because somebody asked; stopped is false when there is none.
 func endCleanUp(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (now pipelinesdb.PipelinesFlight, stopped bool, err error) {
 	_, left, err := openSteps(ctx, u, fl, u.Now())
 	if err != nil || left == 0 {
@@ -510,7 +510,7 @@ func holdCleanUp(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlig
 // KindStopForced is the entry of a canceled Flight that a person ended although a Station that did not answer may still run a step of it.
 const KindStopForced entry.Kind = "pipelines.flight_stop_forced"
 
-// Force ends the steps of a canceled Flight whose Stations do not answer, for a person who knows that the machine is gone. The steps may still
+// Force ends the steps of a canceled Flight whose Stations do not answer, for whoever knows that the machine is gone: a person, or a program that may cancel. The steps may still
 // run there: the entry says so and until when, and the same step is not run again in a repeat of the Flight before. A Flight that nobody
 // canceled, and one whose Stations answer and that has no clean-up left, are refused: the first cancel is what says that something still runs. The
 // clean-up is stopped with it.

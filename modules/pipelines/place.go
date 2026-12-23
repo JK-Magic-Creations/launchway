@@ -37,6 +37,15 @@ func pipelineListing(pr pipelinesdb.PipelinesPipeline) (seen stationrule.Listing
 	return stationrule.Listing{ID: pr.ID.String(), Source: stationrule.Source(pr.RepositoryUrl, link, pr.DefinitionPath, pr.DefaultBranch)}, link
 }
 
+// readsFrom is where a pipeline reads its definition from now, as a Flight keeps it in read_source.
+func (p Pipeline) readsFrom() string {
+	link := ""
+	if p.RepositoryID != uuid.Nil {
+		link = p.RepositoryID.String()
+	}
+	return stationrule.Source(p.RepositoryURL, link, p.DefinitionPath, p.DefaultBranch)
+}
+
 // recordReadFrom keeps on a Flight where the plan work names the definition to be read from. stale says the pipeline's address is not its
 // linked repository's own.
 func (f *Flights) recordReadFrom(ctx context.Context, u *work.Unit, id uuid.UUID, pr pipelinesdb.PipelinesPipeline, stale bool) error {

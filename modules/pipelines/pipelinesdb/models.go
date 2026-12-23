@@ -73,6 +73,38 @@ type PipelinesDefinitionFile struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the reads of a definition file that were asked for without a Flight, the newest of each pipeline
+type PipelinesFileRead struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational; note=the branch, tag or commit to read the file at
+	Ref string
+	// class=operational; note=where the file is read from, as in read_source of a Flight
+	Source string
+	// class=operational
+	Status string
+	// class=operational; note=the work a Station of the pool takes
+	ItemID *uuid.UUID
+	// class=operational; note=why the file could not be read
+	Code *string
+	// class=operational; note=the same in words
+	Problem *string
+	// class=operational; note=the commit the file was read at
+	Revision *string
+	// class=operational
+	RefKind *string
+	// class=operational; note=the text that was read
+	FileID *uuid.UUID
+	// class=operational; note=when it was asked for
+	CreatedAt time.Time
+	// class=operational; note=when a Station had read it, or it was given up
+	EndedAt *time.Time
+}
+
 // class=operational; about=the Flights of a pipeline: one run at a ref, its status and why it waits
 type PipelinesFlight struct {
 	// class=operational
