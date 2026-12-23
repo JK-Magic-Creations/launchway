@@ -2914,6 +2914,7 @@ paths:
                     serves_repositories: []
                     serves_pipelines: []
                     serves_events: []
+                    installs_allowed: true
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -2962,6 +2963,7 @@ paths:
                 serves_repositories: []
                 serves_pipelines: []
                 serves_events: []
+                installs_allowed: true
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -3072,6 +3074,64 @@ paths:
                 serves_repositories: []
                 serves_pipelines: [{id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75", repository_url: "https://git.example.com/acme/payments.git", definition_path: .launchway/pipeline.yaml, default_branch: main}]
                 serves_events: [manual, push]
+                installs_allowed: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/station-pools/{pool}/installs:
+    put:
+      operationId: setStationPoolInstalls
+      summary: Say whether the steps of a pool of Stations may install packages
+      description: "A step is root in its container, with a writable root, where that root is nobody privileged on the machine (rootless Podman or Docker), and can then install packages. allowed false makes every step the pool takes run strict, as a step with sandbox: strict does; a failed one says so. Changing this is a decision, which an agent may not make; a sign-in through an identity provider is not enough."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: stations.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-step-up: 300
+      x-launchway-records: [access.station_pool.installs_changed]
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Pool"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StationPoolInstalls"
+            example:
+              allowed: false
+      responses:
+        "200":
+          description: "The pool as it now stands."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StationPool"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                name: cloud
+                created_at: "2026-01-02T03:04:05Z"
+                limited: true
+                serves_repositories: []
+                serves_pipelines: [{id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75", repository_url: "https://git.example.com/acme/payments.git", definition_path: .launchway/pipeline.yaml, default_branch: main}]
+                serves_events: [manual, push]
+                installs_allowed: false
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -6539,7 +6599,7 @@ components:
       type: object
       description: "A pool of Stations."
       additionalProperties: false
-      required: [id, name, created_at, limited, serves_repositories, serves_pipelines, serves_events]
+      required: [id, name, created_at, limited, serves_repositories, serves_pipelines, serves_events, installs_allowed]
       properties:
         id: {type: string, format: uuid, description: "The pool."}
         name: {type: string, description: "Its name.", maxLength: 40}
@@ -6560,7 +6620,15 @@ components:
           maxItems: 7
           description: "What may have started the work the pool takes (push, manual). Empty: anything."
           items: {type: string, pattern: "^[a-z][a-z_]{0,31}$", maxLength: 32}
+        installs_allowed: {type: boolean, description: "Whether the steps the pool takes may install packages, where their Station makes that safe."}
         created_by: {type: string, format: uuid, description: "The member who made it; left out when that was not recorded: the audit trail has the entry of its making."}
+    StationPoolInstalls:
+      type: object
+      description: "Whether the steps a pool takes may install packages."
+      additionalProperties: false
+      required: [allowed]
+      properties:
+        allowed: {type: boolean, description: "false: every step the pool takes runs strict."}
     StationPoolPage:
       type: object
       description: "A page of pools."

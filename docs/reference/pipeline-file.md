@@ -38,6 +38,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
 | `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env, timeout and retry. |
+| `sandbox` | `strict` | a step may install packages where its Station and pool allow it | No step of the file is root in its container. [More below](#sandbox). |
 | `station` | mapping | the pipeline's own pool, no labels | The pool and labels of the Stations that run the steps. [More below](#station). |
 | `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See [steps as a list](#steps-as-a-list). |
 
@@ -107,6 +108,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `retry` | whole number or mapping | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
 | `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |
+| `sandbox` | `strict` | the file's `sandbox` | The step is not root in its container. [More below](#sandbox). |
 | `station` | mapping | the file's `station` | The pool and labels of the Stations that may run this step. [More below](#station). |
 
 ### `retry`
@@ -147,6 +149,14 @@ Two kinds of step are ended by their Station about 70 seconds after it last reac
 
 - one whose `retry` names `infrastructure` and that has an attempt left, because the next attempt must not run beside this one;
 - one that says `if_disconnected: stop`. Write it on a step that must not go on unseen, such as one that changes a production system.
+
+### `sandbox`
+
+A step is root in its own container, with a root filesystem it can write, so `apt-get install`, `apk add`, `dnf install`, `npm install -g` and `pip install` work. It is only so where that root is nobody privileged on the machine: a Station that runs rootless Podman or Docker as an ordinary user ([Run a Station](../guide/run-a-station.md#steps-that-install-packages)). What is installed is gone when the step ends.
+
+A step runs **strict** (no capability, a read-only root, the image's own user) when any of these says so: the Station (`--strict-steps`, or a machine where root would be more), the pool (`setStationPoolInstalls`), or the file or step with `sandbox: strict`. A file can only take away, never give. A failed strict step ends its log with why, and with where that is changed.
+
+As root in its container a step behaves differently in two cases to know: PostgreSQL and some browsers refuse to run as root. Run them as another user, or set `sandbox: strict` on the step.
 
 ### `station`
 
@@ -849,6 +859,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `workspace` | Present only when the file writes it: `exclude`, sorted. |
 | `services` | Present only when the file defines services: by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
 | `station` | Present only when the file writes it: `pool` and `labels`. |
+| `sandbox` | Present only when the file writes it: `strict`. A step has its own `sandbox` the same way. |
 | `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only), `if_disconnected` (`stop` only) and `station`. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |
 | `steps[].needs` | Step names, sorted. |

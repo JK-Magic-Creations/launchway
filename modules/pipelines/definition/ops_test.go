@@ -1,6 +1,7 @@
 package definition
 
 import (
+	"strings"
 	"slices"
 	"testing"
 )
@@ -179,6 +180,8 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 		"station":        {withTop("station: { pool: p }\n", ""), SchemaVersion},
 		"resources":      {withTop("", "    resources: { cpu: 1 }\n"), heldSchema},
 		"step station":   {withTop("", "    station: { pool: p }\n"), SchemaVersion},
+		"sandbox":        {withTop("sandbox: strict\n", ""), SchemaVersion},
+		"step sandbox":   {withTop("", "    sandbox: strict\n"), SchemaVersion},
 		"retry":          {withTop("", "    retry: 1\n"), 2},
 		"on_failure":     {withTop("", "    on_failure: continue\n"), 2},
 		"defaults retry": {withTop("defaults: { retry: 1 }\n", ""), 2},
@@ -190,5 +193,25 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 				t.Fatalf("got %+v %v, want version %d", r.Definition, r.Problems, c.want)
 			}
 		})
+	}
+}
+
+// sandbox takes root from a step and can give nothing: strict is its one value, and a step's reason comes before the file's.
+func TestSandboxOnlyTightens(t *testing.T) {
+	if r := openText(withTop("sandbox: open\n", "")); r.Err() == nil {
+		t.Error("a value other than strict was read")
+	}
+	for src, want := range map[string]string{
+		withTop("", ""): "",
+		withTop("sandbox: strict\n", ""): "the pipeline file says",
+		withTop("sandbox: strict\n", "    sandbox: strict\n"): "the step says",
+	} {
+		r := openText(src)
+		if r.Definition == nil {
+			t.Fatal(r.Problems)
+		}
+		if got := r.Definition.StrictOf(r.Definition.Steps[0]); (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("%q: strict is %q, want %q", src, got, want)
+		}
 	}
 }

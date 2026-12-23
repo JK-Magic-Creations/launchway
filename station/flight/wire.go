@@ -99,6 +99,7 @@ type stepWork struct {
 	Env            []envWork    `json:"env"`
 	Secrets        []secretWork `json:"secrets"`
 	TimeoutSeconds int          `json:"timeout_seconds"`
+	Strict         string       `json:"strict"`
 	// Artifacts are the named sets of files the step keeps, sorted by name: the place of a set in the list is its slot on the server.
 	Artifacts []artifactWork `json:"artifacts"`
 	// Outputs are what the step hands to the steps that need it, sorted by name as the artifacts are, and Inputs what those it needs handed on.

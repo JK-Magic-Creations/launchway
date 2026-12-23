@@ -121,6 +121,8 @@ type StepWorkBody struct {
 	Withheld        []WithheldBody `json:"withheld,omitempty"`
 	GrantHint       string         `json:"grant_hint,omitempty"`
 	TimeoutSeconds  int            `json:"timeout_seconds"`
+	// Strict is why the step runs with nothing of root, and where that is changed; empty when its Station decides.
+	Strict          string         `json:"strict,omitempty"`
 	Artifacts       []ArtifactBody `json:"artifacts"`
 	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
 	Outputs []OutputBody `json:"outputs,omitempty"`
@@ -227,7 +229,7 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
 	out := StepWorkBody{
-		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, CredentialWithheld: w.CredentialWithheld, CloneToken: w.CloneToken, GrantHint: w.GrantHint, Run: w.Run,
+		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, CredentialWithheld: w.CredentialWithheld, CloneToken: w.CloneToken, GrantHint: w.GrantHint, Run: w.Run, Strict: w.Strict,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
 		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},

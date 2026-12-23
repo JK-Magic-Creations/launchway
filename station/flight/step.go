@@ -341,7 +341,7 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 	if work.RefKind == "branch" {
 		run.Branch = strings.TrimPrefix(work.Ref, "refs/heads/") // the full name of the ref, as a rule of the ceiling names a branch
 	}
-	step := agent.Step{Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second,
+	step := agent.Step{Strict: work.Strict, Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second,
 		Notes: withheldNotes(work)}
 	for _, e := range work.Env {
 		if !envName.MatchString(e.Name) || strings.ContainsRune(e.Value, 0) {

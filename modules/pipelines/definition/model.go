@@ -55,6 +55,8 @@ type Definition struct {
 	Services map[string]Service `json:"services,omitempty"`
 	// Station is where the steps run that say nothing else (see StationOf); nil means the pipeline's own pool.
 	Station *Station `json:"station,omitempty"`
+	// Sandbox is SandboxStrict or empty: strict takes root in the container from every step (see StrictOf).
+	Sandbox string `json:"sandbox,omitempty"`
 	// Steps are the steps in the order the file wrote them.
 	Steps []Step `json:"steps"`
 }
@@ -136,6 +138,8 @@ type Step struct {
 	IfDisconnected string `json:"if_disconnected,omitempty"`
 	// Station is the step's own Station; nil means the pipeline's.
 	Station *Station `json:"station,omitempty"`
+	// Sandbox is SandboxStrict or empty (see StrictOf).
+	Sandbox string `json:"sandbox,omitempty"`
 	// Body holds the keys of a step that does not run commands, read and checked by kind (see body.go): numbers are
 	// whole or decimal, durations are seconds, a value is { text }, { output }, { run } or { input }, and a key
 	// left out or written with its default is not in it.
@@ -156,6 +160,20 @@ type Workspace struct {
 type Station struct {
 	Pool   string   `json:"pool,omitempty"`
 	Labels []string `json:"labels"`
+}
+
+// SandboxStrict is the one value of sandbox: the step has nothing of root.
+const SandboxStrict = "strict"
+
+// StrictOf is why the file has a step run strict and where that is changed, "" when it does not.
+func (d *Definition) StrictOf(s Step) string {
+	switch {
+	case s.Sandbox != "":
+		return "the step says sandbox: strict. To allow installs, remove that line from the pipeline file"
+	case d.Sandbox != "":
+		return "the pipeline file says sandbox: strict. To allow installs, remove that line"
+	}
+	return ""
 }
 
 // StationOf is where a step runs as the file says it, the one place the two station keys are combined. pool is the step's, else the
@@ -355,9 +373,9 @@ func schemaRequired(d *Definition) int {
 		return heldSchema
 	}
 	version := 1
-	station := d.Station != nil
+	latest := d.Station != nil || d.Sandbox != ""
 	for _, s := range d.Steps {
-		station = station || s.Station != nil
+		latest = latest || s.Station != nil || s.Sandbox != ""
 		if s.Resources != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
 			return heldSchema
 		}
@@ -368,7 +386,7 @@ func schemaRequired(d *Definition) int {
 			version = 2
 		}
 	}
-	if station {
+	if latest {
 		return SchemaVersion
 	}
 	return version

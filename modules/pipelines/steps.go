@@ -78,6 +78,8 @@ type StepWork struct {
 	// CloneToken is the run-only credential of a repository this installation hosts (see cloneToken). It is a secret: it is in the
 	// answer and nowhere else.
 	CloneToken string
+	// Strict, when not empty, is why the step runs with nothing of root, and where that is changed.
+	Strict string
 	// Withheld names the secrets the step was given none of, and GrantHint says how to give them: who may grant, and the route.
 	Withheld       []WithheldSecret
 	GrantHint      string
@@ -318,9 +320,13 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 		return StepWork{}, err
 	}
 	out, err := stepWorkOf(s, gitDefault, grants, u.Slug())
+	out.Strict = s.def.StrictOf(s.step())
 	withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	if err == nil {
 		err = f.recheck(ctx, u, s, &out)
+	}
+	if err == nil && f.units != nil {
+		err = f.strictPool(ctx, u, s, &out)
 	}
 	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, gitDefault) {
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
@@ -336,6 +342,20 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 	return out, u.Record(ctx, entry.Entry{Kind: KindSecretWithheld, Target: flightTarget(s.flight.ID), Facts: map[string]any{
 		"flight": s.flight.ID, "step": s.attempt.Step, "reason": out.SecretsWithheld, "withheld": int64(len(out.Withheld)), "first": firstWithheld(out.Withheld),
 	}})
+}
+
+// strictPool makes the step's work strict when the pool it was queued for allows no installs, which is asked as it is handed out.
+func (f *Flights) strictPool(ctx context.Context, u *work.Unit, s stepOf, out *StepWork) error {
+	id := poolOf(s.attempt.PoolID)
+	if id == uuid.Nil {
+		id = poolOf(s.pipe.PoolID)
+	}
+	pool, there, err := f.units.PoolIn(ctx, u, id)
+	if err != nil || !there || !pool.Strict {
+		return err
+	}
+	out.Strict = fmt.Sprintf("the pool %q is set to strict steps. To allow installs, someone who manages Stations sets it with setStationPoolInstalls (PUT station-pools/{pool}/installs)", pool.Name)
+	return nil
 }
 
 // firstWithheld names the first secret reference a step was given none of, for the entry that says so.

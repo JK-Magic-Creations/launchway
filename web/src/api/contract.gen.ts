@@ -3662,6 +3662,8 @@ export interface Schemas {
     readonly created_by?: string;
     /** The pool. */
     readonly id: string;
+    /** Whether the steps the pool takes may install packages, where their Station makes that safe. */
+    readonly installs_allowed: boolean;
     /** Whether the pool takes only what it lists. false: the work of the pipelines that chose it as their own. */
     readonly limited: boolean;
     /** What may have started the work the pool takes (push, manual). Empty: anything. */
@@ -3670,6 +3672,11 @@ export interface Schemas {
     readonly serves_pipelines: readonly Schemas["StationPoolPipeline"][];
     /** The hosted repositories whose pipelines' work the pool takes, by id. */
     readonly serves_repositories: readonly string[];
+  };
+  /** Whether the steps a pool takes may install packages. */
+  readonly StationPoolInstalls: {
+    /** false: every step the pool takes runs strict. */
+    readonly allowed: boolean;
   };
   /** A pool to make. */
   readonly StationPoolNew: {
@@ -3859,6 +3866,8 @@ export interface Schemas {
       | "commit_not_on_ref";
     /** The name of the step. */
     readonly step: string;
+    /** When present, the step runs with nothing of root and cannot install packages; why, and where that is changed. */
+    readonly strict?: string;
     /** How long the step may run. */
     readonly timeout_seconds: number;
     /** The secrets the step names and was given none of, when secrets_withheld says so. */
@@ -8957,6 +8966,24 @@ export interface Operations {
     readonly body: Schemas["StationPoolNew"];
     readonly result: Schemas["StationPool"];
   };
+  /** Say whether the steps of a pool of Stations may install packages */
+  readonly setStationPoolInstalls: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a pool of Stations. */
+      readonly pool: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["StationPoolInstalls"];
+    readonly result: Schemas["StationPool"];
+  };
   /** Issue a join code for a pool of Stations */
   readonly issueStationJoinCode: {
     readonly path: {
@@ -11838,6 +11865,14 @@ export const operations = {
     path: "/v1/organizations/{organization}/station-pools",
     answer: "json",
     status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  setStationPoolInstalls: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-pools/{pool}/installs",
+    answer: "json",
+    status: 200,
     idempotency: "optional",
     timeoutMs: 15000,
   },

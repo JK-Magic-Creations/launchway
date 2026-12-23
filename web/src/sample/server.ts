@@ -217,6 +217,7 @@ function answer(method: string, path: string): Response | null {
           serves_repositories: [],
           serves_pipelines: [],
           serves_events: [],
+          installs_allowed: true,
         },
       ],
     },

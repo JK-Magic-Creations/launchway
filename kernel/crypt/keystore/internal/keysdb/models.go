@@ -3871,6 +3871,8 @@ type KernelStationPool struct {
 	LimitedAt *time.Time
 	// class=operational; note=codes of what may have started the work the pool takes, none meaning any
 	ServesEvents []string
+	// class=operational; note=since when the steps the pool takes run with nothing of root, none while they may install packages
+	StrictStepsAt *time.Time
 }
 
 // class=operational; about=when each Station of an Organization was last seen

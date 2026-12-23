@@ -534,3 +534,29 @@ func TestAPlanGivenFromTwoPlacesGoesToNoListedPool(t *testing.T) {
 		t.Errorf("the Flight is %s with %+v", got.Status, got.Problems)
 	}
 }
+
+// A step the file or the pool makes strict is handed to its Station with why, and where that is changed; any other with nothing.
+func TestAStrictStepIsHandedOutWithWhy(t *testing.T) {
+	for name, c := range map[string]struct {
+		step   string
+		strict bool
+		says   string
+	}{
+		"nothing says":     {"", false, ""},
+		"the step says":    {", sandbox: strict", false, "the step says sandbox: strict"},
+		"the pool is set":  {"", true, `the pool "builders" is set to strict steps`},
+		"both, the step's": {", sandbox: strict", true, `the pool "builders"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newCloudWorld(t)
+			if c.strict {
+				w.fix.Installs(t, w.pool, false)
+			}
+			w.planFor(t, "payments", head+"  build: {run: make"+c.step+"}\n", nil)
+			got := w.take(t).work.Strict
+			if (got == "") != (c.says == "") || !strings.Contains(got, c.says) {
+				t.Errorf("strict is %q, want %q", got, c.says)
+			}
+		})
+	}
+}

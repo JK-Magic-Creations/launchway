@@ -159,7 +159,7 @@ A step runs a container image on the machine the Station runs on. The executor t
 | Longest step | The most a step may run, whatever its own timeout says, at most one day. |
 | Poll window | How long one request to the runtime waits before it is made again, less than five minutes; two and a half minutes by default. A step's exit and its output are asked for in such windows, so a step may run for hours. |
 
-**What a step's container may not do.** The sandbox gives each step:
+**What a strict step's container may not do.** The sandbox gives each step that may not install packages:
 
 - no privileges, no added capabilities (all are dropped) and no new privileges;
 - a read-only root filesystem, with a private `/tmp` of 768 MiB in memory;
@@ -171,6 +171,16 @@ A step runs a container image on the machine the Station runs on. The executor t
 The one setting that is not a restriction is that SELinux labelling is turned off for the container, so the workspace can be read on a system that labels home directories. The old executor made the same choice.
 
 **A step's output is not kept by the runtime.** The executor joins the container's output before it starts the step and reads it as the step writes it, and tells the runtime to keep no copy (the log driver `none`). The step log you read is the one the Station writes, with secrets masked; nothing on the machine holds the output unmasked, and `podman logs` or `docker logs` shows nothing for a step's container. A Station that cannot keep up holds the step back, so no line is dropped. If the stream breaks, or the step log cannot be written, the step is ended and fails with an error that says so.
+
+### Steps that install packages
+
+Where the container's root is only the Station's own user (rootless Podman or Docker, run by an ordinary user), a step is root in its container with a writable root, so it can install packages. It keeps only `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETGID` and `SETUID`, all of them void outside its container, and never `NET_ADMIN`, `NET_RAW` or `SYS_ADMIN`. The Station does not take the runtime's word: before each such step its own program, in a container of its own image, reads who root is on the machine. Anywhere else, a rootful Docker included, the step runs strict as described below, and a failed step says so.
+
+**Whoever may push a branch then runs code as root in that container, which on the machine is the Station's user.** Run the Station as a user of its own, with nothing else in that account. To give no step anything of root, start the Station with `--strict-steps`; for a whole pool, someone who manages Stations calls `setStationPoolInstalls` with `allowed: false`; for one file or step, write [`sandbox: strict`](../reference/pipeline-file.md#sandbox).
+
+After such a step the Station takes back the files it left in the workspace that belong to another user, and removes set-user-id and set-group-id bits, in a container of its own with no network.
+
+The container's own writable layer is on the Station's disk and has no limit of its own yet: watch the free space of the runtime's storage.
 
 ### Steps and the cloud's metadata service
 
@@ -250,6 +260,7 @@ The setting is for the whole Station: it applies to the steps' Git and to the mi
 | `--join-code-file PATH` | `join` | The file that holds the join code, or `-` for standard input. |
 | `--max-items N` | `run` | How many items run at once, from 1 to 32. Default 1. |
 | `--grace DURATION` | `run` | How long running work may go on after a stop. Default 30s. |
+| `--strict-steps` | `run` | Give no step anything of root, so none installs packages ([Steps that install packages](#steps-that-install-packages)). |
 | `--secret-stores PATH` | `run` | The store file: the stores this Station reads secrets from. |
 | `--ceiling PATH` | `run` | The ceiling file: what this Station will ever read. Required with `--secret-stores`, and needs it. |
 | `--ca-file PATH` | all but `version` | A PEM file of a private certificate authority, for the Station's own calls to the server. |

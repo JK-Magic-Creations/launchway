@@ -18195,6 +18195,7 @@ paths:
                   - name: builders
                     created_at: "2026-01-02T03:04:05Z"
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                    installs_allowed: true
                     limited: false
                     serves_events: []
                     serves_pipelines: []
@@ -18251,6 +18252,7 @@ paths:
                 name: builders
                 created_at: "2026-01-02T03:04:05Z"
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                installs_allowed: true
                 limited: false
                 serves_events: []
                 serves_pipelines: []
@@ -18283,6 +18285,76 @@ paths:
         - access.station_pool.created
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/station-pools/{pool}/installs:
+    put:
+      tags:
+        - access
+      operationId: setStationPoolInstalls
+      summary: Say whether the steps of a pool of Stations may install packages
+      description: 'A step is root in its container, with a writable root, where that root is nobody privileged on the machine (rootless Podman or Docker), and can then install packages. allowed false makes every step the pool takes run strict, as a step with sandbox: strict does; a failed one says so. Changing this is a decision, which an agent may not make; a sign-in through an identity provider is not enough.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Pool'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationPoolInstalls'
+            example:
+              allowed: false
+      responses:
+        "200":
+          description: The pool as it now stands.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationPool'
+              example:
+                name: cloud
+                created_at: "2026-01-02T03:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                installs_allowed: false
+                limited: true
+                serves_events:
+                  - manual
+                  - push
+                serves_pipelines:
+                  - default_branch: main
+                    definition_path: .launchway/pipeline.yaml
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75
+                    repository_url: https://git.example.com/acme/payments.git
+                serves_repositories: []
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: stations.manage
+      x-launchway-records:
+        - access.station_pool.installs_changed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/station-pools/{pool}/join-codes:
     post:
       tags:
@@ -18383,6 +18455,7 @@ paths:
                 name: cloud
                 created_at: "2026-01-02T03:04:05Z"
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
+                installs_allowed: true
                 limited: true
                 serves_events:
                   - manual
@@ -29680,6 +29753,7 @@ components:
         - serves_repositories
         - serves_pipelines
         - serves_events
+        - installs_allowed
       type: object
       additionalProperties: false
       properties:
@@ -29699,6 +29773,9 @@ components:
           description: The pool.
           type: string
           format: uuid
+        installs_allowed:
+          description: Whether the steps the pool takes may install packages, where their Station makes that safe.
+          type: boolean
         limited:
           description: 'Whether the pool takes only what it lists. false: the work of the pipelines that chose it as their own.'
           type: boolean
@@ -29723,6 +29800,16 @@ components:
             type: string
             format: uuid
           maxItems: 500
+    StationPoolInstalls:
+      description: Whether the steps a pool takes may install packages.
+      required:
+        - allowed
+      type: object
+      additionalProperties: false
+      properties:
+        allowed:
+          description: 'false: every step the pool takes runs strict.'
+          type: boolean
     StationPoolNew:
       description: A pool to make.
       required:
@@ -30223,6 +30310,10 @@ components:
           description: The name of the step.
           type: string
           maxLength: 64
+        strict:
+          description: When present, the step runs with nothing of root and cannot install packages; why, and where that is changed.
+          type: string
+          maxLength: 512
         timeout_seconds:
           description: How long the step may run.
           type: integer

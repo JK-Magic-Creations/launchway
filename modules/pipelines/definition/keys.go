@@ -209,6 +209,8 @@ func topObject() object {
 						"propertyNames":        map[string]any{"pattern": serviceNamePattern},
 						"additionalProperties": ref("service")(l)}
 				}, example: "{ db: { image: \"registry.example/postgres:17\" } }"}),
+		{name: "sandbox", doc: "strict: no step of the file is root in its container, so none installs packages. Absent: a step may, where its Station and pool allow it.",
+			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"strict"}} }, example: "strict"},
 		{name: "station", doc: "Which Stations run the steps: a pool, labels a Station must all have, or both. A step's own station replaces it. Absent: the pipeline's own pool.",
 			shape: ref("station"), example: "{ labels: [arm64] }"},
 	},
@@ -343,6 +345,8 @@ func supportedStepKeys() []keySpec {
 				shape: func(l Limits) map[string]any {
 					return map[string]any{"type": "array", "uniqueItems": true, "maxItems": l.Services, "items": stringShape(serviceNamePattern, 40)}
 				}, example: "[db]"}),
+		{name: "sandbox", doc: "strict: this step is not root in its container, so it cannot install packages. A file can only take this away, never give it.",
+			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"strict"}} }, example: "strict"},
 		{name: "station", doc: "Which Stations run this step: a pool, labels a Station must all have, or both. It replaces the file's station; with no pool written it keeps the file's pool, else the pipeline's own.",
 			shape: ref("station"), example: "{ pool: build, labels: [arm64] }"},
 	}

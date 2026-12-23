@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-139 tables and 1398 columns.
+139 tables and 1399 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 18 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1347 |
+| operational | 1348 |
 | public | 6 |
 
 ## Tables
@@ -1319,6 +1319,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | `serves_sources` | operational | clear | - | - | beside each id of serves, the address, repository link, file and default branch the pipeline had when it was listed |
 | `kernel.station_pools` | `limited_at` | operational | clear | - | - | since when the pool takes only the work of what it lists, none while it takes that of the pipelines that chose it |
 | `kernel.station_pools` | `serves_events` | operational | clear | - | - | codes of what may have started the work the pool takes, none meaning any |
+| `kernel.station_pools` | `strict_steps_at` | operational | clear | - | - | since when the steps the pool takes run with nothing of root, none while they may install packages |
 | `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |
 | `kernel.station_seen` | `seen_at` | operational | clear | - | - | - |

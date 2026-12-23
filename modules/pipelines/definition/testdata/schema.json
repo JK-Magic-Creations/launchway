@@ -211,6 +211,12 @@
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
           "type": "string"
         },
+        "sandbox": {
+          "description": "strict: no step of the file is root in its container, so none installs packages. Absent: a step may, where its Station and pool allow it.",
+          "enum": [
+            "strict"
+          ]
+        },
         "station": {
           "$ref": "#/$defs/station",
           "description": "Which Stations run the steps: a pool, labels a Station must all have, or both. A step's own station replaces it. Absent: the pipeline's own pool."
@@ -609,6 +615,12 @@
           "minLength": 1,
           "type": "string"
         },
+        "sandbox": {
+          "description": "strict: this step is not root in its container, so it cannot install packages. A file can only take this away, never give it.",
+          "enum": [
+            "strict"
+          ]
+        },
         "secrets": {
           "additionalProperties": {
             "$ref": "#/$defs/secret"
@@ -771,6 +783,12 @@
           "description": "The commands, run with sh -e. Nothing is ever placed into this text.",
           "minLength": 1,
           "type": "string"
+        },
+        "sandbox": {
+          "description": "strict: this step is not root in its container, so it cannot install packages. A file can only take this away, never give it.",
+          "enum": [
+            "strict"
+          ]
         },
         "secrets": {
           "additionalProperties": {

@@ -82,8 +82,8 @@ func (e *Executor) helper(ctx context.Context, kind, workspace string, command, 
 		return 0, errors.New("the runtime gave no container id")
 	}
 	defer func() {
-		// Also when ctx has ended: what this cannot remove, Sweep does.
-		err = errors.Join(err, e.remove(context.WithoutCancel(ctx), made.ID))
+		// What this cannot remove, because ctx has ended, Sweep does.
+		err = errors.Join(err, e.remove(ctx, made.ID))
 	}()
 	if err := e.start(ctx, made.ID); err != nil {
 		return 0, err

@@ -87,6 +87,7 @@ func (l StationLimits) withDefaults() StationLimits {
 const (
 	KindStationPoolCreated entry.Kind = "access.station_pool.created"
 	KindStationPoolServes  entry.Kind = "access.station_pool.serves_changed"
+	KindStationPoolInstalls entry.Kind = "access.station_pool.installs_changed"
 	KindStationCodeIssued  entry.Kind = "access.station_code.issued"
 	KindStationCodeVoided  entry.Kind = "access.station_code.voided"
 	KindStationJoined      entry.Kind = "access.station.joined"
@@ -104,6 +105,7 @@ func stationSpecs() []entry.Spec {
 	return []entry.Spec{
 		{Kind: KindStationPoolServes, Explain: "What a pool of Stations takes was changed: the pipelines and repositories it serves and what may have started their work.",
 			Fields: []entry.Field{id("pool"), {Name: "serves", Type: entry.FieldInt}, {Name: "limited", Type: entry.FieldBool}, {Name: "events", Type: entry.FieldString, Max: entry.MaxStringMax}, {Name: "ids", Type: entry.FieldString, Max: entry.MaxStringMax}}},
+		{Kind: KindStationPoolInstalls, Explain: "Whether the steps a pool of Stations takes may install packages was changed.", Fields: []entry.Field{id("pool"), {Name: "allowed", Type: entry.FieldBool}}},
 		{Kind: KindStationPoolCreated, Explain: "A pool of Stations was made.", Fields: []entry.Field{id("pool"), {Name: "name", Type: entry.FieldString, Max: 40}}},
 		{Kind: KindStationCodeIssued, Explain: "A join code for a pool of Stations was issued: how many Stations may join with it, with which labels, and until when.", Fields: []entry.Field{id("code"), id("pool"), {Name: "uses", Type: entry.FieldInt}, {Name: "labels", Type: entry.FieldInt}, {Name: "expires_at", Type: entry.FieldTime}}},
 		{Kind: KindStationCodeVoided, Explain: "A join code for a pool of Stations was voided before it was used up.", Fields: []entry.Field{id("code")}},
@@ -195,6 +197,8 @@ type Pool struct {
 	ServesPipelines []PoolPipeline `json:"serves_pipelines"`
 	// ServesEvents are what may have started the work the pool takes; none: anything.
 	ServesEvents []string `json:"serves_events"`
+	// InstallsAllowed says the steps the pool takes may be root in their containers, where their Station makes that safe.
+	InstallsAllowed bool `json:"installs_allowed"`
 }
 
 // PoolPipeline is a pipeline a pool lists, with where it read from when it was listed: the listing ends when that changes, so that
@@ -261,9 +265,9 @@ const (
 
 var eventCode = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 
-func poolOfRow(id uuid.UUID, name string, createdAt time.Time, createdBy *uuid.UUID, serves []uuid.UUID, sources []string, limited bool, events []string) Pool {
+func poolOfRow(id uuid.UUID, name string, createdAt time.Time, createdBy *uuid.UUID, serves []uuid.UUID, sources []string, limited bool, events []string, installs bool) Pool {
 	out := Pool{ID: id, Name: name, CreatedAt: createdAt, CreatedBy: createdBy, Limited: limited, ServesRepositories: []uuid.UUID{},
-		ServesPipelines: []PoolPipeline{}, ServesEvents: append([]string{}, events...)}
+		ServesPipelines: []PoolPipeline{}, ServesEvents: append([]string{}, events...), InstallsAllowed: installs}
 	for i, listed := range serves {
 		if i >= len(sources) || sources[i] == "" {
 			out.ServesRepositories = append(out.ServesRepositories, listed)
@@ -317,7 +321,26 @@ func (s *Service) SetPoolServes(ctx context.Context, tx tenancy.Tx, scope tenanc
 			return Pool{}, err
 		}
 	}
-	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesSources, p.ServesLimited, p.ServesEvents), nil
+	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesSources, p.ServesLimited, p.ServesEvents, p.InstallsAllowed), nil
+}
+
+// SetPoolInstalls says whether the steps a pool takes may install packages, and records it.
+func (s *Service) SetPoolInstalls(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, pool uuid.UUID, allowed bool) (Pool, error) {
+	org := scope.Organization().ID()
+	q := stationdb.New(tx)
+	n, err := q.SetPoolInstalls(ctx, stationdb.SetPoolInstallsParams{OrgID: org, ID: pool, Allowed: allowed})
+	if err != nil {
+		return Pool{}, err
+	}
+	if n == 0 {
+		return Pool{}, ErrNotFound
+	}
+	p, err := q.GetPool(ctx, stationdb.GetPoolParams{OrgID: org, ID: pool})
+	if err != nil {
+		return Pool{}, err
+	}
+	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesSources, p.ServesLimited, p.ServesEvents, p.InstallsAllowed),
+		s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolInstalls, Target: entry.Ref{Kind: "station_pool", ID: pool}, Facts: map[string]any{"pool": pool, "allowed": allowed}})
 }
 
 // CreatePool makes a pool of the Organization's Stations, recorded in its ledger in the transaction given.
@@ -347,7 +370,7 @@ func (s *Service) CreatePool(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	if err != nil {
 		return Pool{}, err
 	}
-	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesSources, p.ServesLimited, p.ServesEvents), s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
+	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesSources, p.ServesLimited, p.ServesEvents, p.InstallsAllowed), s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
 }
 
 // ListPools lists the Organization's pools after a pool id, at most limit.
@@ -358,7 +381,7 @@ func ListPools(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uu
 	}
 	out := make([]Pool, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, poolOfRow(r.ID, r.Name, r.CreatedAt, r.CreatedBy, r.Serves, r.ServesSources, r.ServesLimited, r.ServesEvents))
+		out = append(out, poolOfRow(r.ID, r.Name, r.CreatedAt, r.CreatedBy, r.Serves, r.ServesSources, r.ServesLimited, r.ServesEvents, r.InstallsAllowed))
 	}
 	return out, nil
 }
