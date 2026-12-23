@@ -51,6 +51,12 @@ SELECT id, purpose, role, verifier_sealed, live, expires_at FROM kernel.invitati
 UPDATE kernel.invitations SET live = NULL, used_at = @now::timestamptz, member_id = @member_id
 WHERE org_id = @org_id AND id = @id AND live = 1 AND expires_at > @now;
 
+-- name: LockOwnersTurn :exec
+-- Waits until no other transaction is locking or holding the Owners of the Organization, and holds that turn until the transaction
+-- ends. Taken before LockOwners, and before any row: a transaction locks the Owners again later, when there may be one more, and without
+-- this it would wait for another that locked the new one first and waits for one of the old (a deadlock).
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.owners:' || sqlc.arg(org_id)::uuid::text, 0));
+
 -- name: LockOwners :many
 -- The Owners of the Organization, locked for the rest of the transaction, so changes of roles are made one after the other and
 -- the last Owner is never demoted.

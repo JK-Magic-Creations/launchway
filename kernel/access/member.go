@@ -749,7 +749,7 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	}
 	org := scope.Organization().ID()
 	q := memberdb.New(tx)
-	owners, err := q.LockOwners(ctx, org)
+	owners, err := lockOwners(ctx, q, org)
 	if err != nil {
 		return false, err
 	}

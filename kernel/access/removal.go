@@ -44,7 +44,7 @@ func removalSpecs() []entry.Spec {
 // of a member does, so what is read here stays true until the change is made. It returns the Owners and the member, locked.
 func (s *Service) mayChange(ctx context.Context, tx tenancy.Tx, org, by, member uuid.UUID, roles ...string) ([]uuid.UUID, memberdb.LockLeavingMemberRow, error) {
 	q := memberdb.New(tx)
-	owners, err := q.LockOwners(ctx, org)
+	owners, err := lockOwners(ctx, q, org)
 	if err != nil {
 		return nil, memberdb.LockLeavingMemberRow{}, err
 	}
