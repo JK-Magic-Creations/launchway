@@ -87,6 +87,9 @@ func (r *run) clauseTrue(c *Clause, depth int) (ok, known bool) {
 	if c.Op == OpExists {
 		return true, true
 	}
+	if strings.HasPrefix(c.Op, "semver_") && !versionsRead(have, c.Values) {
+		return false, false
+	}
 	if ok, handled := r.matchList(c, have); handled {
 		return ok, !r.oversize
 	}

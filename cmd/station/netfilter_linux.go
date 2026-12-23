@@ -9,6 +9,8 @@ import (
 	"slices"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
 // The packet filter of a holder's network, spoken to the kernel directly: what "nft add rule ip launchway out ip daddr ADDRESS drop"
@@ -70,7 +72,7 @@ func dropFamily(family byte, offset uint32, addresses []netip.Addr) error {
 			size = net.IPv6len
 		}
 		match := [][]byte{payload(unix.NFT_PAYLOAD_NETWORK_HEADER, offset, size), compare(unix.NFT_CMP_EQ, a.AsSlice())}
-		if servesNames(a) {
+		if httpclient.ResolvesNamesToo(a) {
 			// Only what is not a question for a name: TCP to any port but 53.
 			match = append(match, expression("meta", number(unix.NFTA_META_DREG, unix.NFT_REG_1), number(unix.NFTA_META_KEY, unix.NFT_META_L4PROTO)),
 				compare(unix.NFT_CMP_EQ, []byte{unix.IPPROTO_TCP}),

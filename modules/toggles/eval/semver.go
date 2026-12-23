@@ -1,146 +1,74 @@
 package eval
 
-import "strings"
+import (
+	"slices"
+	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/semver"
+)
 
 // MaxVersionBytes is the longest text that is read as a version.
 const MaxVersionBytes = 128
 
-// CompareSemver orders two semantic versions (semver.org precedence): the numbers first, then a version with a pre-release before
-// the same without, and pre-release parts one by one (numbers before words, numbers by value, a shorter list before a longer one
-// that starts the same). A leading "v" is allowed and build metadata (after +) is ignored. ok is false when either is not a
-// version: major.minor.patch, each a whole number without leading zeros, at most MaxVersionBytes long. It does not allocate.
+// CompareSemver orders two semantic versions (kernel/semver). ok is false when either is not a version or is longer than
+// MaxVersionBytes. It does not allocate.
 func CompareSemver(a, b string) (cmp int, ok bool) {
 	x, ok1 := parseSemver(a)
 	y, ok2 := parseSemver(b)
 	if !ok1 || !ok2 {
 		return 0, false
 	}
-	for i := range x.n {
-		if c := cmpOrdered(x.n[i], y.n[i]); c != 0 {
-			return c, true
-		}
-	}
-	switch {
-	case x.pre == "" && y.pre == "":
-		return 0, true
-	case x.pre == "":
-		return 1, true
-	case y.pre == "":
-		return -1, true
-	}
-	return comparePre(x.pre, y.pre), true
+	return x.Compare(y), true
 }
 
-// comparePre orders two non-empty pre-release texts, part by part.
-func comparePre(p, q string) int {
-	for p != "" && q != "" {
-		var pi, qi string
-		pi, p = nextPart(p)
-		qi, q = nextPart(q)
-		if c := comparePart(pi, qi); c != 0 {
-			return c
-		}
-	}
-	switch {
-	case p == "" && q != "":
-		return -1
-	case p != "" && q == "":
-		return 1
-	}
-	return 0
-}
-
-// comparePart orders two parts: numbers by value, before words, words by text.
-func comparePart(pi, qi string) int {
-	pn, pnum := parseUint(pi)
-	qn, qnum := parseUint(qi)
-	switch {
-	case pnum && qnum:
-		return cmpOrdered(pn, qn)
-	case pnum:
-		return -1
-	case qnum:
-		return 1
-	}
-	return cmpOrdered(pi, qi)
-}
-
-func cmpOrdered[T uint64 | string](a, b T) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
-}
-
-// nextPart splits a pre-release at its first dot.
-func nextPart(s string) (part, rest string) {
-	if i := strings.IndexByte(s, '.'); i >= 0 {
-		return s[:i], s[i+1:]
-	}
-	return s, ""
-}
-
-type semver struct {
-	n   [3]uint64
-	pre string // the pre-release text, without the leading dash; "" when none
-}
-
-func parseSemver(s string) (semver, bool) {
-	var v semver
+func parseSemver(s string) (semver.Version, bool) {
 	if len(s) > MaxVersionBytes {
-		return v, false
+		return semver.Version{}, false
 	}
-	s = strings.TrimPrefix(s, "v")
-	if i := strings.IndexByte(s, '+'); i >= 0 {
-		s = s[:i]
-	}
-	if i := strings.IndexByte(s, '-'); i >= 0 {
-		v.pre = s[i+1:]
-		s = s[:i]
-		if v.pre == "" || strings.HasPrefix(v.pre, ".") || strings.HasSuffix(v.pre, ".") || strings.Contains(v.pre, "..") {
-			return v, false
-		}
-	}
-	// Exactly three numbers with a dot between each pair: no fourth, none empty, none with a leading zero.
-	for i := range v.n {
-		var part string
-		if i < 2 {
-			dot := strings.IndexByte(s, '.')
-			if dot < 0 {
-				return v, false
-			}
-			part, s = s[:dot], s[dot+1:]
-		} else {
-			part = s
-		}
-		n, ok := parseUint(part)
-		if !ok || (len(part) > 1 && part[0] == '0') {
-			return v, false
-		}
-		v.n[i] = n
-	}
-	return v, true
+	v, err := semver.Parse(s)
+	return v, err == nil
 }
 
-// parseUint reads a non-empty run of digits that fits in 64 bits.
-func parseUint(s string) (uint64, bool) {
-	if s == "" {
-		return 0, false
+// versionsRead says whether the version a clause compares with, and each version the attribute holds, can be read. One that is not a
+// version leaves the clause unread, so that it matches nothing, negated or not. A text or a list past its bound is let through:
+// the comparison makes an error of it.
+func versionsRead(have any, values []any) bool {
+	if len(values) == 0 || !versionRead(values[0]) {
+		return false
 	}
-	var n uint64
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < '0' || c > '9' {
-			return 0, false
-		}
-		d := uint64(c - '0')
-		if n > (1<<64-1-d)/10 {
-			return 0, false
-		}
-		n = n*10 + d
+	switch list := have.(type) {
+	case []any:
+		return len(list) > maxListScan || !slices.ContainsFunc(list, func(v any) bool { return !versionRead(v) })
+	case []string:
+		return len(list) > maxListScan || !slices.ContainsFunc(list, func(v string) bool { return !versionRead(v) })
 	}
-	return n, true
+	return versionRead(have)
+}
+
+func versionRead(v any) bool {
+	s := scalarOf(v)
+	if s.k != kString || len(s.s) > MaxVersionBytes {
+		return s.k == kString
+	}
+	_, read := parseSemver(s.s)
+	return read
+}
+
+// HoldsUnreadVersion says whether a rule of the state compares with a version that is not one.
+func HoldsUnreadVersion(s State) bool {
+	for _, rule := range s.Rules {
+		for _, c := range rule.Clauses {
+			if !strings.HasPrefix(c.Op, "semver_") {
+				continue
+			}
+			for _, v := range c.Values {
+				if text, ok := Normalize(v).(string); ok {
+					if _, read := parseSemver(text); !read {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }

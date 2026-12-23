@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
@@ -500,7 +501,7 @@ func refAllowed(ref, kind string, patterns []string) bool {
 		return false
 	}
 	for _, p := range patterns {
-		if ok, err := path.Match(p, ref); err == nil && ok {
+		if pattern.Scope(p, ref) {
 			return true
 		}
 	}

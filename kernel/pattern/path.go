@@ -1,4 +1,4 @@
-package definition
+package pattern
 
 import (
 	"path"
@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// MatchPattern says whether a pattern of a trigger (branches, tags, paths) covers the whole of a name: a branch or a tag without refs/heads/ or
+// Path says whether a pattern of a trigger (branches, tags, paths) covers the whole of a name: a branch or a tag without refs/heads/ or
 // refs/tags/, or the path of a file. In a pattern
 //
 //   - * is any run of characters within one part of the name, between slashes, none included;
@@ -18,8 +18,8 @@ import (
 // It is the meaning globMatch gives them in an expression. The match goes over the name once for each part of the pattern, so its time is the
 // length of the one times the length of the other and no pattern makes it more. A pattern the parser refused covers nothing.
 //
-// It is not the match of the refs a secret may be used on (secret_refs), where * and ** both stay within one part of the name.
-func MatchPattern(pattern, name string) bool {
+// It is not Scope, where * and ** both stay within one part of the name.
+func Path(pattern, name string) bool {
 	text := []rune(name)
 	// at[j] says that what was read of the pattern covers the first j characters of the name.
 	at := make([]bool, len(text)+1)
@@ -58,7 +58,7 @@ func nextToken(pattern string, atStart bool) string {
 	return pattern
 }
 
-// matchToken moves the table of MatchPattern on by one more token, in place.
+// matchToken moves the table of Path on by one more token, in place.
 func matchToken(token string, at []bool, text []rune) {
 	switch token {
 	case "**":

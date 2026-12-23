@@ -400,7 +400,7 @@ func chargeItems(ctx context.Context, u *work.Unit, claimed time.Time, items []r
 		}
 		rows, err := gitdb.New(u.Tx()).ChargePullRevisions(ctx, gitdb.ChargePullRevisionsParams{
 			OrgID: u.Organization(), MaxAttempts: settleAttempts, Reason: reason, ClaimedAt: claimed, Ids: ids,
-			After: u.Now().Add(backoffAfter(key.attempts, settleChargeBackoff, settleBackoffMax)),
+			After: u.Now().Add(jobs.RetryDelay(int(key.attempts)+1, settleChargeBackoff, settleBackoffMax)),
 		})
 		if err != nil {
 			return err
@@ -428,13 +428,13 @@ func recordUnread(ctx context.Context, u *work.Unit, it readItem, attempts int32
 // deferItems puts off the revisions whose read could not be made, each until the wait its number of deferrals gives, which doubles up to a few
 // minutes. A revision that has been put off for settleGiveUpAfter is given up on instead (unread, unavailable), which is said in the entries.
 func deferItems(ctx context.Context, u *work.Unit, claimed time.Time, items []readItem) error {
-	byWait := map[time.Duration][]readItem{}
+	// One wait is drawn for each number of deferrals, so that those with the same are written together.
+	byDeferrals := map[int32][]readItem{}
 	for _, it := range items {
-		wait := backoffAfter(it.Deferrals, settleBackoff, settleBackoffMax)
-		byWait[wait] = append(byWait[wait], it)
+		byDeferrals[it.Deferrals] = append(byDeferrals[it.Deferrals], it)
 	}
-	for _, wait := range slices.Sorted(maps.Keys(byWait)) {
-		group := byWait[wait]
+	for _, deferrals := range slices.Sorted(maps.Keys(byDeferrals)) {
+		group, wait := byDeferrals[deferrals], jobs.RetryDelay(int(deferrals)+1, settleBackoff, settleBackoffMax)
 		ids, err := itemIDs(group)
 		if err != nil {
 			return err

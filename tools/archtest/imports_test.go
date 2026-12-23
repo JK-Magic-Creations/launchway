@@ -29,6 +29,11 @@ func moduleOf(module, pkg string) string {
 	return name
 }
 
+// isQueryPackage says whether a package holds the generated queries of a module: one under the module whose name ends in db.
+func isQueryPackage(module, pkg string) bool {
+	return moduleOf(module, pkg) != "" && strings.HasSuffix(pkg, "db")
+}
+
 // exampleModule says whether a package is one of the example module's.
 func exampleModule(module, pkg string) bool {
 	for _, dir := range exampleModuleDirs() {
@@ -80,6 +85,12 @@ func importRules(module string) []importRule {
 		{func(p string) bool { return exampleModule(module, p) },
 			func(_, to string) bool { return in("kernel")(to) && !moduleSurfaceHas(module, to) },
 			"the example module imports only the kernel's surface for modules, as a module does", true, true},
+		// The test helpers' call tables run every query of every module, so they are the one reader from outside.
+		{func(p string) bool { return !in("internal/testlib")(p) },
+			func(from, to string) bool {
+				return isQueryPackage(module, to) && moduleOf(module, from) != moduleOf(module, to)
+			},
+			"a module's query package is its own: another part asks the module for what it needs (judged on the code as built: a test may read a module's rows, and a type alias of a query type that a module declares is not seen here)", true, true},
 		{anyPkg, func(from, to string) bool { return in("kernel/data")(to) && !dataImporter(module, from) },
 			"only the tenancy part, the server's wiring, the migration check and the test helpers import the data layer: everything else gets its database handle from the tenancy part", false, true},
 	}
@@ -103,7 +114,7 @@ func dataImporters() []string {
 // and labels, and must be checked by the very patterns the kernel holds them to: the package is constants and matches, with no state.
 func moduleSurface() []string {
 	return []string{"kernel/module", "kernel/work", "kernel/api", "kernel/jobs", "kernel/blob", "kernel/projects", "kernel/access/stations", "kernel/access/stationrule", "kernel/records/entry", "kernel/tenancy",
-		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression", "kernel/keys"}
+		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression", "kernel/keys", "kernel/pattern", "kernel/semver"}
 }
 
 // moduleSurfaceHas says whether a package is on the surface: exactly one of the listed packages, never one under it.
@@ -364,6 +375,12 @@ var importFixtures = []treeFixture{
 		"test helpers are for test files only"},
 	{"a package in no layer", map[string]string{"pkg/p/p.go": "package p\n"}, "not in a known layer"},
 	{"a package at the root of the module", map[string]string{"r.go": "package r\n"}, "not in a known layer"},
+	{"the server's wiring imports a module's query package", map[string]string{
+		"cmd/server/main.go": "package main\n\nimport _ \"" + fx + "/modules/m/mdb\"\n\nfunc main() {}\n", "modules/m/mdb/d.go": "package mdb\n"},
+		"a module's query package is its own"},
+	{"a module imports its own query package", map[string]string{
+		"modules/m/a.go": imports(fx + "/modules/m/mdb"), "modules/m/mdb/d.go": "package mdb\n"},
+		""},
 	{"module imports the data layer", map[string]string{
 		"modules/m/a.go": imports(fx + "/kernel/data"), "kernel/data/d.go": "package data\n"},
 		"never from the data layer's pool"},
@@ -476,7 +493,7 @@ func runTreeFixtures(t *testing.T, cases []treeFixture) {
 func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
 
 func TestAModulesSurfaceIsExactlyThese(t *testing.T) {
-	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/access/stationrule kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression kernel/keys"
+	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/access/stationrule kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression kernel/keys kernel/pattern kernel/semver"
 	if got := strings.Join(moduleSurface(), " "); got != want {
 		t.Fatalf("the kernel packages a module may import changed: %q, was %q: a change here is a design decision", got, want)
 	}

@@ -128,3 +128,10 @@ WHERE toggles.toggles.org_id = @org_id::uuid AND toggles.toggles.id IN (
 -- name: EraseQuotaLocks :execrows
 -- The lock rows of an Organization, for its deletion, once its toggles are gone.
 DELETE FROM toggles.quota_locks WHERE org_id = @org_id::uuid;
+
+-- name: StatesThatCompareVersions :many
+-- The stored states of the Organization that have a clause comparing versions, with the key of their toggle.
+SELECT t.key, s.environment, s.body FROM toggles.states s
+JOIN toggles.toggles t ON t.org_id = s.org_id AND t.id = s.toggle_id
+WHERE s.org_id = @org_id AND s.body::text LIKE '%"semver%'
+ORDER BY t.key, s.environment LIMIT @row_limit;

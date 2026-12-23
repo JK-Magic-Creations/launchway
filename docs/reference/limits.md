@@ -42,7 +42,7 @@ Every row names the file and the identifier that define the value. The column "W
 | Length of an idempotency key of Create | 8 to 128 characters | `state.go`, `minKey`, `maxKey` | `main` |
 | Lifetime of a Create key | 24 h | `kernel/tenancy/internal/core/lifecycle.go`, `CreateKeyTTL` | `main` |
 | Running jobs of an Organization | 20 | `kernel/tenancy/internal/core/limits.go`, `LimitRunningJobs` default | `main`; enforced |
-| Stored bytes of an Organization | 10 GiB | `limits.go`, `LimitStorageBytes` default | `main`; not enforced |
+| Stored bytes of an Organization | 10 GiB | `limits.go`, `LimitStorageBytes` default | `main`; enforced by the object store |
 | Requests a minute of an Organization | 600 | `limits.go`, `LimitRequestsPerMinute` default | `main`; not enforced |
 | Rows a sweep transaction deletes | 1,000 | `kernel/tenancy/internal/core/sweep.go`, `SweepOptions.BatchSize` (`data.BulkChunk`) | `main` |
 

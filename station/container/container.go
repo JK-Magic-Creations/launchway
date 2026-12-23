@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -615,6 +616,25 @@ func (e *Executor) watchStop(ctx context.Context, s agent.Step, st *stepRun) (en
 	})
 }
 
+// removeStepFiles removes the directories of files made for steps, which are directly under dir.
+func removeStepFiles(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), ".files-") {
+			if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Sweep kills and removes the containers left by an earlier run of this Station that ended without removing them: those whose
 // workspace is under workspaces, the directory this Station makes them in. It is called before the Station takes work. It returns how
 // many it removed.
@@ -623,14 +643,8 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 		return 0, fmt.Errorf("%w: the directory of the workspaces is an absolute path", ErrStep)
 	}
 	// A Station that ended mid-step left its files, a sign-in among them.
-	left, err := filepath.Glob(filepath.Join(filepath.Clean(workspaces), ".files-*"))
-	if err != nil {
+	if err := removeStepFiles(filepath.Clean(workspaces)); err != nil {
 		return 0, err
-	}
-	for _, dir := range left {
-		if rerr := os.RemoveAll(dir); rerr != nil {
-			return 0, rerr
-		}
 	}
 	list, err := e.labelled(ctx, labelWorkspace)
 	if err != nil {

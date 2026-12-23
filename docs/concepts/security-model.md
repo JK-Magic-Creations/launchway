@@ -20,20 +20,20 @@ A platform that holds the code, secrets and delivery history of many Organizatio
 
 ## The model
 
-The layers, from the outside in: the browser, the server, the database logins and the database. The Station, the program on the customer's side, is a further boundary that is not built.
+The layers, from the outside in: the browser, the server, the database logins and the database. The Station, the program on the customer's side, is a further boundary: it runs pipeline steps and calls the server, which never calls it.
 
 ```mermaid
-%% alt: No authenticator or authorizer is built, so every request that needs a credential is refused; the row-level policy holds for any caller a future implementation lets in.
+%% alt: A request is authenticated and authorized, and what gets through works in a transaction bound to one Organization, where the database policy tests every row.
 flowchart TB
-  R["request"] -- "arrives" --> A{"authentication and authorization: not built"}
-  A -- "defaults: refuse all, allow nothing" --> E1["request refused"]
-  A -- "an implementation allows the Organization (none exists)" --> W["transaction bound to the Organization"]
+  R["request of a person, a token, a key or a Station"] -- "arrives" --> A{"who is it, and may it?"}
+  A -- "not known, or not allowed" --> E1["request refused"]
+  A -- "allowed in an Organization" --> W["transaction bound to the Organization"]
   W -- "each row is tested" --> P{"row's Organization equals the binding?"}
   P -- "no" --> H["row hidden, write refused"]
   P -- "yes" --> OK["row served"]
 ```
 
-*Figure: with no authentication built, every request that needs a credential is refused, and the database policy holds for any caller an implementation lets in.*
+*Figure: A request is refused unless its caller is known and allowed, and the database policy holds whatever the layers above it decided.*
 
 ## Guarantees
 
@@ -45,13 +45,14 @@ flowchart TB
 | An expression exhausts time or memory. | Every evaluation is bounded by declared limits, checked when saved and when run. | None. See [expression language](expressions.md). |
 | A paused worker writes after another has taken its job. | Every write of a running job matches its fence. | See [job queue](job-queue.md). |
 | Credential guessing and request floods. | Per-address, per-caller and per-Organization limits, caps on requests in flight, and a count of refused credentials. | API, in development. Counts are per server. See [API](api.md). |
-| A request from a caller no one has identified. | Every request that needs a credential is refused, and nothing is allowed. | Holds because no authenticator or authorizer is built. See [identity and access](next/identity-and-access.md). |
+| A request from a caller no one has identified. | Every request that needs a credential is refused unless a passkey, an identity provider's sign-in, a token, a key or a Station's signature says who it is, and the caller's role allows it. | Where no authenticator or authorizer is wired, nothing is allowed. See [access](../architecture/access/index.md). |
 
 ## What it does not do
 
-- It has no authentication of people or Stations. No implementation exists.
-- It does not cover encryption at rest or classification of data. Neither is built.
-- It does not cover the customer's own systems, which a [Station](next/stations.md) will reach. Secret values staying with the customer is a design principle of the Station, not code.
+- The Station does not restrict a step's network. On Kubernetes the chart's network policy does by default, where the cluster enforces it; for container steps it is the deployment's to limit.
+- It does not encrypt Git repositories on disk.
+- It encrypts only what [the architecture page](../architecture/security.md) names; the rest rests on the disks and the database of the deployment.
+- It does not cover the customer's own systems, which a [Station](next/stations.md) reaches. A secret a step uses is resolved by the Station from the customer's own stores and is not sent to the server.
 - It makes no statement on a deployment's network, TLS termination or host hardening.
 
 ## Go deeper

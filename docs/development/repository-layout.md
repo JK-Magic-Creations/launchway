@@ -46,7 +46,8 @@ The tables list the tree of `main`. A path that exists only on a branch carries 
 | `kernel/expression` | The expression language. | |
 | `kernel/jobs` | The job queue. `operate/` holds the operator side and the implementation. | `main` |
 | `kernel/api` | The API framework. `contract/` holds the contract tools; `internal/door` the one caller of `InOrg` for requests. | `main` |
-| `kernel/access`, `kernel/events`, `kernel/keys`, `kernel/observe`, `kernel/storage` | A `doc.go` and no code. | |
+| `kernel/access` | People, sessions, API tokens, roles and Station identity: the one check every request passes. | `main` |
+| `kernel/keys`, `kernel/observe` | The reference to a secret; the scrubbing of what is logged. | `main` |
 
 ### `tools/`, `scripts/`, `quality/`
 

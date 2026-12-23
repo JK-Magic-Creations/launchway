@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
 // errProviderNetwork: a part of -identity-provider-networks that is not host:port=network, or a network no provider may be in.
@@ -54,7 +55,7 @@ func parseProviderNetwork(part string) (access.PrivateProvider, bool) {
 		return access.PrivateProvider{}, false
 	}
 	p, err := netip.ParsePrefix(network)
-	if err != nil || p.Addr().BitLen()-p.Bits() > 16 || neverAProvider(p) {
+	if err != nil || p.Addr().BitLen()-p.Bits() > 16 || httpclient.HoldsThisMachine(p) {
 		return access.PrivateProvider{}, false
 	}
 	out := access.PrivateProvider{Address: strings.ToLower(address), Networks: []netip.Prefix{p.Masked()}}
@@ -75,14 +76,4 @@ func parseProviderNetwork(part string) (access.PrivateProvider, bool) {
 func hostName(host string) bool {
 	u, err := url.Parse("https://" + host)
 	return err == nil && host != "" && u.Host == host && u.Hostname() == host
-}
-
-// neverAProvider says a network holds this machine or the link-local addresses, where a cloud's metadata service is.
-func neverAProvider(p netip.Prefix) bool {
-	for _, n := range []string{"127.0.0.0/8", "169.254.0.0/16", "0.0.0.0/8", "::1/128", "::/128", "fe80::/10", "::ffff:0:0/96"} {
-		if p.Overlaps(netip.MustParsePrefix(n)) {
-			return true
-		}
-	}
-	return false
 }

@@ -183,30 +183,10 @@ type Client struct {
 	c *http.Client
 }
 
-// notPublic are the ranges no public server is in, besides those netip names (blocked): the shared range of carrier-grade NAT, which
-// is inside someone's network; the ranges reserved for protocols, documentation, measurement and the future; and the ranges whose
-// IPv6 addresses stand for an IPv4 one, through which a gateway of the network would lead to an address refused here.
-func notPublic() []netip.Prefix {
-	return []netip.Prefix{
-		netip.MustParsePrefix("100.64.0.0/10"),
-		netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("192.88.99.0/24"),
-		netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("198.51.100.0/24"), netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("240.0.0.0/4"),
-		netip.MustParsePrefix("::/96"), netip.MustParsePrefix("64:ff9b::/96"), netip.MustParsePrefix("64:ff9b:1::/48"), netip.MustParsePrefix("2002::/16"),
-		netip.MustParsePrefix("2001::/32"), netip.MustParsePrefix("2001:db8::/32"), netip.MustParsePrefix("100::/64"), netip.MustParsePrefix("fec0::/10"),
-	}
-}
-
-// blocked reports whether an address is one that connections are refused to unless a range allows it.
-func blocked(addr netip.Addr) bool {
-	addr = addr.Unmap()
-	return addr.IsLoopback() || addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() || addr.IsInterfaceLocalMulticast() ||
-		addr.IsMulticast() || addr.IsPrivate() || addr.IsUnspecified() || slices.ContainsFunc(notPublic(), func(p netip.Prefix) bool { return p.Contains(addr) })
-}
-
 // check is the guard of the dialler: it runs for every address a connection is made to.
 func (s *settings) check(addr netip.Addr) error {
-	addr = addr.Unmap()
-	if blocked(addr) && !slices.ContainsFunc(s.allowed, func(r Range) bool { return r.Prefix.Contains(addr) }) {
+	addr = plain(addr)
+	if Blocked(addr) && !slices.ContainsFunc(s.allowed, func(r Range) bool { return r.Prefix.Contains(addr) }) {
 		return fmt.Errorf("%w: %s is loopback, link-local, private or reserved", ErrBlockedAddress, addr)
 	}
 	for _, g := range s.guards {

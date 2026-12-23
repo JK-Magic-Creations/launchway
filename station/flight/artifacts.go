@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
@@ -109,14 +110,21 @@ func removeTars(dir string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	for _, pattern := range []string{packedTar, inputTar, testsList} {
-		left, gerr := fs.Glob(root.FS(), pattern)
-		err = errors.Join(err, gerr)
-		for _, name := range left {
-			err = errors.Join(err, root.Remove(name))
+	entries, err := fs.ReadDir(root.FS(), ".")
+	for _, e := range entries {
+		if leftOver(e.Name()) {
+			err = errors.Join(err, root.Remove(e.Name()))
 		}
 	}
 	return err
+}
+
+// leftOver says whether a file of the work directory was made from one of the temporary names.
+func leftOver(name string) bool {
+	return slices.ContainsFunc([]string{packedTar, inputTar, testsList}, func(made string) bool {
+		before, after, _ := strings.Cut(made, "*")
+		return strings.HasPrefix(name, before) && strings.HasSuffix(name, after)
+	})
 }
 
 // sendPacked has a tar file made in dir and sends it to the slot of the item with the name, and answers its SHA-256. what is the word for it
@@ -214,7 +222,7 @@ func matches(patterns []string, rel string) bool {
 	for _, p := range patterns {
 		p = strings.TrimSuffix(p, "/")
 		for at := rel; at != "." && at != ""; at = path.Dir(at) {
-			if ok, err := path.Match(p, at); err == nil && ok {
+			if pattern.Scope(p, at) {
 				return true
 			}
 		}

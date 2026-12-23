@@ -26,6 +26,7 @@ var allowed = []string{
 	module + "/kernel/blob/sigv4",
 	module + "/kernel/clock",
 	module + "/kernel/httpclient",
+	module + "/kernel/pattern", // a standard-library-only leaf: the server and the Station match a name against a pattern the same way
 	module + "/kernel/observe", // a standard-library-only leaf, used so that one scrubber protects both programs' logs
 	module + "/kernel/invariant",
 	module + "/kernel/proc",

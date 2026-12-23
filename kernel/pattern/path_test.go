@@ -1,10 +1,13 @@
-package definition
+package pattern
 
 import (
 	"strings"
 	"testing"
 	"time"
 )
+
+// longestPattern is the longest pattern a definition may hold.
+const longestPattern = 256
 
 // What a pattern of a trigger covers and what it does not: the table of docs/architecture/pipelines/definition.md, and the edges beside it.
 func TestAPatternOfATriggerCoversWhatTheTableSays(t *testing.T) {
@@ -32,12 +35,12 @@ func TestAPatternOfATriggerCoversWhatTheTableSays(t *testing.T) {
 		"[a":          {nil, []string{"[a", "a", ""}},
 	} {
 		for _, name := range c.covers {
-			if !MatchPattern(pattern, name) {
+			if !Path(pattern, name) {
 				t.Errorf("%q does not cover %q", pattern, name)
 			}
 		}
 		for _, name := range c.not {
-			if MatchPattern(pattern, name) {
+			if Path(pattern, name) {
 				t.Errorf("%q covers %q", pattern, name)
 			}
 		}
@@ -48,9 +51,9 @@ func TestAPatternOfATriggerCoversWhatTheTableSays(t *testing.T) {
 func TestNoPatternOfATriggerIsSlow(t *testing.T) {
 	name := strings.Repeat("a", 4096)
 	for _, unit := range []string{"**a", "*a", "**/", "**[a-b]", "*"} {
-		pattern := strings.Repeat(unit, DefaultLimits().PatternBytes/len(unit)-1) + "x"
+		pattern := strings.Repeat(unit, longestPattern/len(unit)-1) + "x"
 		began := time.Now()
-		if MatchPattern(pattern, name) {
+		if Path(pattern, name) {
 			t.Errorf("%q covers a name with no x", unit)
 		}
 		if took := time.Since(began); took > 2*time.Second {
@@ -59,9 +62,9 @@ func TestNoPatternOfATriggerIsSlow(t *testing.T) {
 	}
 }
 
-func BenchmarkMatchPatternWorst(b *testing.B) {
+func BenchmarkPathWorst(b *testing.B) {
 	name, pattern := strings.Repeat("a", 32<<10), strings.Repeat("**a", 85)
 	for b.Loop() {
-		MatchPattern(pattern, name)
+		Path(pattern, name)
 	}
 }

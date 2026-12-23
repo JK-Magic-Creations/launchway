@@ -551,15 +551,6 @@ func (*Hosting) noPool(ctx context.Context, u *work.Unit, row mirrorRow) (mirror
 	}})
 }
 
-// backoff is how long a mirror waits after its attempts-th failure in a row: the base, doubled each time, up to the bound.
-func (h *Hosting) backoff(attempts int) time.Duration {
-	d := h.cfg.MirrorBackoff
-	for i := 1; i < attempts && d < h.cfg.MirrorBackoffMax; i++ {
-		d *= 2
-	}
-	return min(d, h.cfg.MirrorBackoffMax)
-}
-
 // finishMirror ends a mirror's item with the Station's outcome and result code, in the unit that finished the item: a push that
 // succeeded brings the mirror to rest (or due again, when a change came meanwhile); a failure keeps the code, waits out the backoff
 // and is retried by a job. A result for an item the mirror no longer holds (it was changed, disabled or deleted) changes nothing.
@@ -617,7 +608,7 @@ func (*Hosting) noSource(ctx context.Context, u *work.Unit, cur gitdb.GitPushMir
 
 // pushFailed keeps the code of a push that failed, waits out the backoff and queues the retry job for when it is over.
 func (h *Hosting) pushFailed(ctx context.Context, u *work.Unit, cur gitdb.GitPushMirrorState, code string) error {
-	next := u.Now().Add(h.backoff(int(cur.Attempts) + 1))
+	next := u.Now().Add(jobs.RetryDelay(int(cur.Attempts)+1, h.cfg.MirrorBackoff, h.cfg.MirrorBackoffMax))
 	if _, err := gitdb.New(u.Tx()).MirrorPushFailed(ctx, gitdb.MirrorPushFailedParams{
 		OrgID: u.Organization(), ID: cur.ID, ItemID: cur.ItemID, Result: code, NextDueAt: next, Attempts: cur.Attempts + 1,
 	}); err != nil {

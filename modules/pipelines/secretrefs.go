@@ -2,7 +2,6 @@ package pipelines
 
 import (
 	"context"
-	"path"
 	"slices"
 	"strings"
 	"time"
@@ -37,18 +36,6 @@ func secretRefKinds() []entry.Spec {
 		Kind: KindSecretRefCovered, Explain: "A ref that the refs named for a pipeline's secrets covered when they were named, and the commit it was at: the secrets go to what is on it.",
 		Fields: []entry.Field{{Name: "ref", Type: entry.FieldString, Max: refBound}, {Name: "commit", Type: entry.FieldString, Max: 64}},
 	}}
-}
-
-// secretRefCovers says whether a pattern of secret_refs covers the whole of a full ref name: * and ** are any run of characters within one
-// part of the name, between slashes. The hand-out of the secrets and the judge of a push both ask it here, so what is protected is what is
-// given.
-func secretRefCovers(pattern, ref string) bool {
-	ok, err := path.Match(pattern, ref)
-	return err == nil && ok
-}
-
-func anySecretRefCovers(patterns []string, ref string) bool {
-	return slices.ContainsFunc(patterns, func(p string) bool { return secretRefCovers(p, ref) })
 }
 
 // SecretRefPipeline is a pipeline whose secrets may be used on more refs than the default branch of its repository.
@@ -150,7 +137,7 @@ func (h *handlers) setSecretRefs(ctx context.Context, call *api.OrgCall, in Secr
 	}
 	var cover *CoveredRefs
 	if h.covered != nil && p.RepositoryID != uuid.Nil && len(in.Refs) > 0 {
-		got, cerr := h.covered(ctx, call.Unit.Organization(), p.RepositoryID, func(ref string) bool { return anySecretRefCovers(in.Refs, ref) }, coveredNamed)
+		got, cerr := h.covered(ctx, call.Unit.Organization(), p.RepositoryID, func(ref string) bool { return inScope(in.Refs, ref) }, coveredNamed)
 		if cerr != nil {
 			return PipelineBody{}, api.NewError("unavailable", "The refs of the repository could not be read, so it cannot be said what would be given the secrets. Nothing was changed. Try again in a moment.").WithCause(cerr).WithRetryAfter(5)
 		}

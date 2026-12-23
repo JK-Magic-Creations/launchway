@@ -662,6 +662,45 @@ func (q *Queries) StatesOfToggles(ctx context.Context, arg StatesOfTogglesParams
 	return items, nil
 }
 
+const statesThatCompareVersions = `-- name: StatesThatCompareVersions :many
+SELECT t.key, s.environment, s.body FROM toggles.states s
+JOIN toggles.toggles t ON t.org_id = s.org_id AND t.id = s.toggle_id
+WHERE s.org_id = $1 AND s.body::text LIKE '%"semver%'
+ORDER BY t.key, s.environment LIMIT $2
+`
+
+type StatesThatCompareVersionsParams struct {
+	OrgID    uuid.UUID
+	RowLimit int32
+}
+
+type StatesThatCompareVersionsRow struct {
+	Key         string
+	Environment string
+	Body        []byte
+}
+
+// The stored states of the Organization that have a clause comparing versions, with the key of their toggle.
+func (q *Queries) StatesThatCompareVersions(ctx context.Context, arg StatesThatCompareVersionsParams) ([]StatesThatCompareVersionsRow, error) {
+	rows, err := q.db.Query(ctx, statesThatCompareVersions, arg.OrgID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StatesThatCompareVersionsRow{}
+	for rows.Next() {
+		var i StatesThatCompareVersionsRow
+		if err := rows.Scan(&i.Key, &i.Environment, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const togglesByKeys = `-- name: TogglesByKeys :many
 SELECT org_id, id, project_id, key, description, value_type, kind, salt, safe_value, is_archived, version, created_by_kind, created_by, created_at, updated_at FROM toggles.toggles WHERE org_id = $1 AND project_id = $2 AND key = ANY($3::text[]) AND NOT is_archived
 `

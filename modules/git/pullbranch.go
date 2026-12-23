@@ -77,7 +77,7 @@ func (h *Hosting) enqueueBranch(ctx context.Context, u *work.Unit, repository uu
 	}
 	opts := []jobs.Option{jobs.DedupKey(branchKey(repository, branch, retries))}
 	if retries > 0 {
-		opts = append(opts, jobs.Delay(backoffAfter(retries, retipBackoff, retipBackoffMax)))
+		opts = append(opts, jobs.Delay(jobs.RetryDelay(int(retries)+1, retipBackoff, retipBackoffMax)))
 	}
 	_, err := h.jobs.EnqueueFor(ctx, u, KindPullBranch, branchTask{Repository: repository.String(), Branch: branch, Order: order, Retries: retries, FirstAt: first}, opts...)
 	return err

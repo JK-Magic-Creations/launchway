@@ -71,6 +71,8 @@ func TestSharedEvaluationVectors(t *testing.T) {
 func TestVectorToggleDefinitionsAreValid(t *testing.T) {
 	skip := map[string]bool{
 		"a loop of prerequisites is an error and serves the off value":              true,
+		"semver: a stored value that is not a version is not matched by not either": true,
+		"semver: a stored value with a bad build is not matched by not either":      true,
 		"an empty rollout is an error and serves the off value":                     true,
 		"weights that do not add up: past the last edge the last share serves":      true,
 		"a segment of more than 5000 keys, negated, is an error and never a match":  true,

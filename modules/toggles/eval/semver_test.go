@@ -29,8 +29,8 @@ func TestCompareSemverEdgeCases(t *testing.T) {
 		{"1.0.0-alpha.1", "1.0.0-alpha", 1, true},
 		{"1.0.0-2", "1.0.0-10", -1, true},
 		{"1.0.0-10", "1.0.0-2", 1, true},
-		{"18446744073709551615.0.0", "18446744073709551614.0.0", 1, true},
-		{"1.0.0-99999999999999999999", "1.0.0-1", 1, true}, // does not fit 64 bits: a word, which sorts after a number
+		{"9223372036854775807.0.0", "9223372036854775806.0.0", 1, true},
+		{"1.0.0-99999999999999999999", "1.0.0-1", 1, true}, // a number of any size: the longer is the larger
 		{"1.2", "1.2.3", 0, false},
 		{"1.2.3.4", "1.2.3", 0, false},
 		{"1.2.", "1.2.3", 0, false},
@@ -40,7 +40,7 @@ func TestCompareSemverEdgeCases(t *testing.T) {
 		{"1.2.3-", "1.2.3", 0, false},
 		{"1.2.3.", "1.2.3", 0, false},
 		{".1.2.3", "1.2.3", 0, false},
-		{"1.0.0-01", "1.0.0-1", 0, true},
+		{"1.0.0-01", "1.0.0-1", 0, false}, // a number of a pre-release has no leading zero
 		{"1.2.3-a..b", "1.2.3", 0, false},
 		{"1.2.3-.a", "1.2.3", 0, false},
 		{"1.2.3-a.", "1.2.3", 0, false},
@@ -74,13 +74,5 @@ func TestAVersionPastTheLengthBoundIsNotAVersion(t *testing.T) {
 	}
 	if _, ok := CompareSemver(long[:MaxVersionBytes], "1.0.0"); !ok {
 		t.Errorf("a version of exactly %d bytes was refused", MaxVersionBytes)
-	}
-}
-
-func TestParseUintBounds(t *testing.T) {
-	for s, want := range map[string]bool{"0": true, "18446744073709551615": true, "18446744073709551616": false, "": false, "1a": false, "-1": false} {
-		if _, ok := parseUint(s); ok != want {
-			t.Errorf("parseUint(%q) ok = %v, want %v", s, ok, want)
-		}
 	}
 }

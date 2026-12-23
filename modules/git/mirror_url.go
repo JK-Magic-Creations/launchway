@@ -7,6 +7,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
 // numberForm matches a host written as numbers in any of the forms a resolver reads as an address: decimal, octal (a leading zero) and
@@ -49,10 +51,10 @@ func validTargetHost(host string, internal bool) error {
 		return bad("starts with '-'")
 	}
 	if ip, err := netip.ParseAddr(h); err == nil {
-		if internal && insideAddress(ip) {
+		if internal && httpclient.Inside(ip) {
 			return nil // a private address, chosen on purpose; loopback, link-local, a cloud's metadata address and the rest stay refused
 		}
-		if blockedAddress(ip) {
+		if httpclient.Blocked(ip) {
 			return bad("is an address that is not public: loopback, link-local, private, shared, reserved, multicast, or one that embeds another")
 		}
 		return nil
@@ -80,40 +82,4 @@ func validTargetHost(host string, internal bool) error {
 // metadataNames are the names a cloud gives its metadata service, which hands out credentials: no choice allows a mirror to push to them.
 func metadataNames() []string {
 	return []string{"metadata", "metadata.google.internal", "metadata.goog", "instance-data", "instance-data.ec2.internal", "metadata.tencentyun.com", "metadata.azure.internal"}
-}
-
-// insideAddress says whether an address is one a person may choose a mirror to push to: private (RFC 1918), unique local and shared
-// (CGNAT), but not the metadata addresses inside those ranges.
-func insideAddress(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if ip == netip.MustParseAddr("fd00:ec2::254") || ip == netip.MustParseAddr("100.100.100.200") {
-		return false
-	}
-	return ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
-}
-
-// blockedPrefixes are the ranges besides those netip names that are not public: this network, shared address space (CGNAT), the
-// protocol and benchmark ranges, the documentation ranges, reserved and broadcast, NAT64, the old IPv4-compatible form and 6to4.
-func blockedPrefixes() []netip.Prefix {
-	var out []netip.Prefix
-	for _, p := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"64:ff9b::/96", "64:ff9b:1::/48", "::/96", "2002::/16", "2001:db8::/32", "100::/64"} {
-		out = append(out, netip.MustParsePrefix(p))
-	}
-	return out
-}
-
-// blockedAddress says whether an address is one a mirror may not be pushed to. An IPv4 address written in IPv6 (::ffff:a.b.c.d) is
-// judged as the IPv4 address.
-func blockedAddress(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-		return true
-	}
-	for _, p := range blockedPrefixes() {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
 }

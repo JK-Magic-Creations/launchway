@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
 var (
@@ -23,49 +25,13 @@ func systemResolver(ctx context.Context, host string) ([]netip.Addr, error) {
 	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 }
 
-// blockedPrefixes are the ranges besides those netip names that are not public: this network, shared address space (CGNAT), the
-// protocol and benchmark ranges, the documentation ranges, reserved and broadcast, NAT64, the old IPv4-compatible form and 6to4.
-func blockedPrefixes() []netip.Prefix {
-	var out []netip.Prefix
-	for _, p := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "192.0.2.0/24", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "240.0.0.0/4",
-		"64:ff9b::/96", "64:ff9b:1::/48", "::/96", "2002::/16", "2001:db8::/32", "100::/64"} {
-		out = append(out, netip.MustParsePrefix(p))
-	}
-	return out
-}
-
-// blocked says whether an address is one this Station does not push to unless the operator allowed the host: loopback, private (RFC 1918
-// and unique local), link-local (169.254.169.254 of a cloud's metadata among them), shared, reserved, multicast and unspecified
-// addresses, and the forms that embed another address (IPv4-mapped, IPv4-compatible, NAT64, 6to4), judged as the address they hold.
-func blocked(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-		return true
-	}
-	return slices.ContainsFunc(blockedPrefixes(), func(p netip.Prefix) bool { return p.Contains(ip) })
-}
-
-// metadataV6 is the metadata address of a cloud's IPv6 network, which is inside the unique local range.
-func metadataV6() netip.Addr { return netip.MustParseAddr("fd00:ec2::254") }
-
-// allowable says whether an address is one an operator may allow a host to be at: private (RFC 1918), unique local and shared (CGNAT)
-// addresses, an in-house network, and nothing else. Loopback, link-local (the metadata address among them), unspecified and multicast
-// addresses, the reserved and documentation ranges and every form that embeds another address are never allowable, whatever the list says.
-func allowable(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if ip == metadataV6() || ip == netip.MustParseAddr("100.100.100.200") {
-		return false // a cloud's metadata addresses, inside the private and shared ranges
-	}
-	return ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
-}
-
 // refusedAddress says whether the Station refuses to push to an address: any that is not public, but an allowable one when the host was
 // named by the operator AND the mirror's own settings say it may be inside a network (both must agree).
 func refusedAddress(ip netip.Addr, mayBeInside bool) bool {
-	if allowable(ip) {
+	if httpclient.Inside(ip) {
 		return !mayBeInside
 	}
-	return blocked(ip)
+	return httpclient.Blocked(ip)
 }
 
 // checkedPins resolves the host of the mirror's address, refuses it when any address it gave is not public (unless the operator named the
