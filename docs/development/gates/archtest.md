@@ -12,7 +12,7 @@ question: "How does the arch gate read rules.json and refuse a violation?"
 **Up:** [Gates](./index.md)  
 **Down:** [Rules](../rules.md)
 
-The gate `arch` runs `go test -count=1 -race -cover ./tools/archtest ./tools/migcheck` against a throwaway PostgreSQL (see `arch` in the `Makefile`). This page covers `tools/archtest`. The rules themselves are in [Rules](../rules.md).
+The gate `arch` runs `go test -count=1 -race -cover -exec 'env GOMAXPROCS=1' ./tools/archtest ./tools/migcheck` against a throwaway PostgreSQL (see `arch` in the `Makefile`). This page covers `tools/archtest`. The rules themselves are in [Rules](../rules.md).
 
 ## Code map
 

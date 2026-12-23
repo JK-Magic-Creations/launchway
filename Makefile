@@ -356,7 +356,7 @@ SHARDED := ./cmd/server
 TEST_SHARDS ?= 4
 SHARD_REPORT := $(CURDIR)/bin/coverage-shards.txt
 # These load several packages with their types (ONE_CHECKER says why that needs one processor).
-ONE_CHECKER_PACKAGES := ./kernel/tenancy/internal/core ./internal/testlib/wall/example ./tools/walltable ./tools/walltable/gen
+ONE_CHECKER_PACKAGES := ./internal/testlib/wall/example ./tools/walltable ./tools/walltable/gen
 UNSHARDED_PACKAGES = $(filter-out github.com/jk-magic-creations/launchway-kernel/cmd/server $(patsubst ./%,github.com/jk-magic-creations/launchway-kernel/%,$(ONE_CHECKER_PACKAGES)),$(TEST_PACKAGES))
 # Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
 FUZZTIME ?= 30s
