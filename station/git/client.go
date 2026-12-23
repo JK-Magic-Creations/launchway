@@ -339,6 +339,13 @@ func (s *session) materialize(ctx context.Context, dir, want string, t target, c
 	if err := s.clone(ctx, dir, t, co.History); err != nil {
 		return err
 	}
+	if s.commitExists(ctx, dir, t.sha) == nil {
+		return nil
+	}
+	// A commit that no branch and no tag has is not in a clone: the merge a pull request is tested with is kept under a ref of its own.
+	if _, err := s.git(ctx, dir, networkTimeout, "fetch", "--quiet", "origin", t.sha); err != nil && !refusedCommit(err) {
+		return err
+	}
 	return s.commitExists(ctx, dir, t.sha)
 }
 

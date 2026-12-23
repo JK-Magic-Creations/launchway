@@ -587,18 +587,10 @@ func TestLongInlineCommandsGetAWarning(t *testing.T) {
 	}
 }
 
-// A trigger that starts nothing yet is said when the file is read, at its key, and does not make the file invalid.
-func TestAPullRequestTriggerSaysThatItStartsNothingYet(t *testing.T) {
-	for _, src := range []string{"on:\n  push: {}\n  pull_request: {}\n", "on:\n  push: {}\n  pull_request:\n    into: [main]\n"} {
-		r := parseText("pipeline: a\n" + src + "steps: { s: { image: " + okImage + ", run: x } }\n")
-		if r.Definition == nil || r.Definition.On.PullRequest == nil || len(r.Problems) != 1 {
-			t.Fatalf("got %+v %v", r.Definition, r.Problems)
-		}
-		if p := r.Problems[0]; p.Code != CodeNotStarted || p.Severity != SeverityWarning || p.Path != "on.pull_request" || p.Line != 4 || p.Message != "pull requests do not start runs yet" {
-			t.Errorf("the warning: %+v", p)
-		}
-	}
-	if r := parseText("pipeline: a\non: { push: {} }\nsteps: { s: { image: " + okImage + ", run: x } }\n"); len(r.Problems) != 0 {
-		t.Errorf("a file without the trigger: %v", r.Problems)
+// A file with a trigger for pull requests is read without a word about it, with the branches it names.
+func TestAPullRequestTriggerIsRead(t *testing.T) {
+	r := parseText("pipeline: a\non:\n  pull_request:\n    into: [main]\nsteps: { s: { image: " + okImage + ", run: x } }\n")
+	if r.Definition == nil || r.Definition.On.PullRequest == nil || !slices.Equal(r.Definition.On.PullRequest.Into, []string{"main"}) || len(r.Problems) != 0 {
+		t.Fatalf("got %+v %v", r.Definition, r.Problems)
 	}
 }

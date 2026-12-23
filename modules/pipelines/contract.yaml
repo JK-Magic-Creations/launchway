@@ -2833,11 +2833,11 @@ components:
           maxLength: 256
         ref_kind:
           type: string
-          enum: [branch, tag, commit]
+          enum: [branch, tag, commit, pull_request]
           description: What the ref of the Flight is; absent when it is not known yet (a Flight started by hand at a name the Station has not read).
         event:
           type: string
-          enum: [push, manual]
+          enum: [push, pull_request, manual]
           description: What started the Flight.
         definition_path:
           type: string
@@ -2955,15 +2955,15 @@ components:
           maxLength: 64
         ref:
           type: string
-          description: The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet.
+          description: The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag, refs/launchway/pull/12/merge for a pull request), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet.
           maxLength: 256
         ref_kind:
           type: string
-          enum: [branch, tag, commit]
+          enum: [branch, tag, commit, pull_request]
           description: What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart.
         event:
           type: string
-          enum: [push, manual]
+          enum: [push, pull_request, manual]
           description: What started the Flight.
         checkout:
           type: object
@@ -3055,8 +3055,8 @@ components:
                   maxLength: 256
         secrets_withheld:
           type: string
-          enum: [unlinked, ref_not_allowed, no_grant, granted_after_start, allowed_after_start, commit_not_on_ref]
-          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets.
+          enum: [pull_request, unlinked, ref_not_allowed, no_grant, granted_after_start, allowed_after_start, commit_not_on_ref]
+          description: Why the step, which names secrets, was given none or only some. pull_request means that the Flight is for a pull request, whose steps are given no secret, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets.
         withheld:
           type: array
           maxItems: 50
@@ -3756,7 +3756,7 @@ components:
           description: The reason in words. Absent when the Flight does not wait.
         ref:
           type: string
-          description: The branch, tag or commit the Flight was asked to run at, as given.
+          description: The branch, tag or commit the Flight was asked to run at, as given; for a pull request the ref its merge is kept under.
         commit:
           type: string
           description: The commit the ref named when a Station read the definition. Absent before that.
@@ -3766,8 +3766,8 @@ components:
           description: The definition the Flight was planned from. Absent before that.
         ref_kind:
           type: string
-          enum: [branch, tag, commit]
-          description: What the ref named when a Station read the definition. Absent before that.
+          enum: [branch, tag, commit, pull_request]
+          description: What the ref named when a Station read the definition, absent before that; pull_request for a Flight that is for one.
         cause:
           type: string
           description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid, git_unreachable or station_lost, or what canceled it, such as deadline. Absent otherwise.
@@ -3785,12 +3785,12 @@ components:
           $ref: "#/components/schemas/FlightPrincipal"
         trigger:
           type: string
-          description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of).
-          enum: [push, manual, rerun]
+          description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); pull_request is a pull request that was opened, reopened or got new commits (started_by is who did that); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of).
+          enum: [push, pull_request, manual, rerun]
         event:
           type: string
           description: What the conditions of the steps read as flight.event. It is the trigger, and for a repeat what started the first Flight.
-          enum: [push, manual]
+          enum: [push, pull_request, manual]
         rerun_of:
           $ref: "#/components/schemas/FlightRef"
         reruns:
@@ -3799,10 +3799,32 @@ components:
           maxItems: 20
           items:
             $ref: "#/components/schemas/FlightRef"
+        pull_request:
+          type: object
+          description: The pull request the Flight is for. Its steps run on the change merged with the target branch (commit), and the definition is the one the target branch has. Absent for any other Flight.
+          additionalProperties: false
+          required: [number, head, into, base]
+          properties:
+            number:
+              type: integer
+              format: int64
+              description: The number of the pull request in the repository.
+            head:
+              type: string
+              maxLength: 64
+              description: The commit of the pull request that was merged.
+            into:
+              type: string
+              maxLength: 255
+              description: The target branch.
+            base:
+              type: string
+              maxLength: 64
+              description: The commit the target branch was at. When it has moved since, the result says nothing of what the target holds now.
         secrets_withheld:
           type: string
-          description: Why no step of a repeat is given a secret, decided when it was started. commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise.
-          enum: [unlinked, ref_not_allowed, commit_not_on_ref]
+          description: Why no step is given a secret, decided when the Flight was started. pull_request means that it is for a pull request; and for a repeat, commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise.
+          enum: [pull_request, unlinked, ref_not_allowed, commit_not_on_ref]
         stopping:
           type: boolean
           description: True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise.
@@ -3819,7 +3841,7 @@ components:
           $ref: "#/components/schemas/FlightPrincipal"
         cancel_cause:
           type: string
-          description: "What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede. Absent when it was not canceled."
+          description: "What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede, or a newer change to the pull request has one. Absent when it was not canceled."
           maxLength: 64
         cancel_reason:
           type: string
@@ -3917,7 +3939,7 @@ components:
         secrets_withheld:
           type: string
           description: Why no step would be given a secret, as in the Flight. Absent when that would be decided for each step.
-          enum: [unlinked, ref_not_allowed, commit_not_on_ref]
+          enum: [pull_request, unlinked, ref_not_allowed, commit_not_on_ref]
     FlightTakenStep:
       type: object
       description: A step a repeat takes over.

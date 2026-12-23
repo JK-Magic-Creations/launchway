@@ -122,6 +122,8 @@ type Flight struct {
 	// that was decided at its start.
 	RerunOf         *FlightRef
 	SecretsWithheld string
+	// Pull is the pull request the Flight is for, nil for any other.
+	Pull *PullTrigger
 	// Trigger is what the push that started the Flight told; nil for a Flight a person or a service started.
 	Trigger *PushTrigger
 }
@@ -304,7 +306,10 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 		f.RerunOf = &FlightRef{ID: *r.RerunOf, Number: r.RerunOfNumber.Int64}
 	}
 	if r.TriggerEvent != nil {
-		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), Order: r.TriggerPushOrder.Int64}
+		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), Order: r.TriggerPushOrder.Int64, Pull: pullOf(r)}
+	}
+	if f.Pull = pullOf(r); f.Pull != nil {
+		f.RefKind = RefPull
 	}
 	if len(r.Problems) > 0 {
 		if err := json.Unmarshal(r.Problems, &f.Problems); err != nil {
@@ -429,6 +434,7 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 			params.PushedAt = &trigger.At
 		}
 		params.TriggerPushOrder.Int64, params.TriggerPushOrder.Valid = trigger.Order, true
+		trigger.Pull.columns(&params)
 		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, params)
 	}
 	if tenancy.IsNoRows(err) {

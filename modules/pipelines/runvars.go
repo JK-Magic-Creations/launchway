@@ -25,13 +25,16 @@ func variablesOfRun(s stepOf) map[string]string {
 		"LAUNCHWAY_RUN_ID": s.flight.ID.String(), "LAUNCHWAY_RUN_NUMBER": strconv.FormatInt(s.flight.Number, 10),
 		"LAUNCHWAY_PIPELINE": s.pipe.Name, "LAUNCHWAY_STEP": s.attempt.Step, "LAUNCHWAY_ATTEMPT": strconv.Itoa(int(s.attempt.Attempt)),
 		"LAUNCHWAY_EVENT": eventOf(s.flight), "LAUNCHWAY_REF": fullRefOf(s.flight), "LAUNCHWAY_COMMIT": deref(s.flight.Revision),
-		"LAUNCHWAY_BRANCH": "", "LAUNCHWAY_TAG": "",
+		"LAUNCHWAY_BRANCH": "", "LAUNCHWAY_TAG": "", "LAUNCHWAY_PULL_REQUEST": "", "LAUNCHWAY_PULL_REQUEST_INTO": "", "LAUNCHWAY_PULL_REQUEST_HEAD": "",
 	}
 	switch refKindOf(s.flight) {
 	case RefBranch:
 		out["LAUNCHWAY_BRANCH"] = s.flight.Ref
 	case RefTag:
 		out["LAUNCHWAY_TAG"] = s.flight.Ref
+	}
+	if p := pullOf(s.flight); p != nil {
+		out["LAUNCHWAY_PULL_REQUEST"], out["LAUNCHWAY_PULL_REQUEST_INTO"], out["LAUNCHWAY_PULL_REQUEST_HEAD"] = strconv.FormatInt(p.Number, 10), p.Into, p.Head
 	}
 	return out
 }

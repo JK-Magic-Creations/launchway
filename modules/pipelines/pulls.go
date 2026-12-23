@@ -1,0 +1,131 @@
+package pipelines
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// A pull request starts a Flight of each pipeline whose definition, as the target branch has it, asks for pull requests. The steps run on the
+// change merged with its target and not on the change alone: that is what the target will hold. The Git module makes the merge and says so in a
+// signal; one that has conflicts makes none, so there is no Flight, and the pull request itself says why.
+//
+// From there a pull request is a push of its own: the ref the merge is kept under is its branch, and its revisions order its Flights as pushes
+// do, so a newer one replaces an older one that waits, and one that runs when the definition says supersede. Two things are different. The
+// definition is the target's, so a change cannot decide how it is tested. And no step is given a secret.
+
+// JobPull is the job of a pull request that was merged with its target to be tested: the module subscribes it to SignalPullMerged.
+const JobPull = "pipelines.on-pull-request"
+
+// SignalPullMerged is the signal of the Git module, and pullMerged its payload (the Git module's PullTestedSignal, read by name).
+const SignalPullMerged = "git.pull_request_test_merge"
+
+type pullMerged struct {
+	Repository   uuid.UUID `json:"repository"`
+	Number       int64     `json:"number"`
+	Order        int64     `json:"order"`
+	Ref          string    `json:"ref"`
+	Head         string    `json:"head"`
+	Base         string    `json:"base"`
+	Into         string    `json:"into"`
+	Commit       string    `json:"commit"`
+	Changed      []string  `json:"changed"`
+	ChangedKnown bool      `json:"changed_known"`
+	RecordedAt   time.Time `json:"recorded_at"`
+	PusherKind   string    `json:"pusher_kind"`
+	Pusher       uuid.UUID `json:"pusher"`
+	Holds        []string  `json:"holds"`
+	// HoldsUnknown says the pusher's rights could not be read.
+	HoldsUnknown bool `json:"holds_unknown"`
+}
+
+// RefPull is the kind of ref of a Flight for a pull request. A Station never reports it: the server knows it from the start.
+const RefPull = "pull_request"
+
+// PullTrigger is the pull request a Flight is for: its number in the repository, its commit (Head), the commit of the target branch Into it was
+// merged with (Base).
+type PullTrigger struct {
+	Number int64  `json:"number"`
+	Head   string `json:"head"`
+	Base   string `json:"base"`
+	Into   string `json:"into"`
+}
+
+// pullStartVersion is the version of the payload of JobPushStart for a pull request. A server that does not know pull requests refuses it, and
+// the job waits for one that does.
+const pullStartVersion = 2
+
+// OnPull is the job of a pull request that was merged with its target: it queues the start of a Flight for every live pipeline linked to the
+// repository, as OnPush does.
+func (f *Flights) OnPull(ctx context.Context, u *work.Unit, raw []byte) error {
+	var body module.SignalBody
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return fmt.Errorf("the payload of a pull request: %w", err)
+	}
+	if body.Version != 1 || body.Signal != SignalPullMerged {
+		return fmt.Errorf("the payload of a pull request is version %d of %q, not one this module reads", body.Version, body.Signal)
+	}
+	var ev pullMerged
+	if err := json.Unmarshal(body.Payload, &ev); err != nil {
+		return fmt.Errorf("the pull request: %w", err)
+	}
+	if ev.Repository == uuid.Nil || ev.Number < 1 || ev.Into == "" || !fullCommit(ev.Commit) || !fullCommit(ev.Head) || !fullCommit(ev.Base) {
+		return fmt.Errorf("the pull request %d names no merge to test", ev.Number)
+	}
+	if f.queue == nil {
+		return ErrNoQueue
+	}
+	return f.startEach(ctx, u, ev.Repository, pushStart{Version: pullStartVersion, Event: body.ID, Name: ev.Ref, Kind: RefBranch, Commit: ev.Commit, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
+		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun), RightsUnknown: ev.HoldsUnknown,
+		Push: body.ID, Order: ev.Order, PushedAt: ev.RecordedAt, Pull: &PullTrigger{Number: ev.Number, Head: ev.Head, Base: ev.Base, Into: ev.Into}})
+}
+
+// number is the number of the pull request as a row holds it, none for a push.
+func (p *PullTrigger) number() pgtype.Int8 {
+	if p == nil {
+		return pgtype.Int8{}
+	}
+	return pgtype.Int8{Int64: p.Number, Valid: true}
+}
+
+// columns puts the pull request into the row of the Flight it starts.
+func (p *PullTrigger) columns(to *pipelinesdb.InsertTriggeredFlightParams) {
+	if p == nil {
+		return
+	}
+	event, withheld := EventPullRequest, WithheldPull
+	to.Event, to.SecretsWithheld = &event, &withheld
+	to.PullNumber = p.number()
+	to.PullHead, to.PullBase, to.PullInto = &p.Head, &p.Base, &p.Into
+}
+
+// pullOf is the pull request a Flight is for, nil when it is for none.
+func pullOf(fl pipelinesdb.PipelinesFlight) *PullTrigger {
+	if !fl.PullNumber.Valid {
+		return nil
+	}
+	return &PullTrigger{Number: fl.PullNumber.Int64, Head: deref(fl.PullHead), Base: deref(fl.PullBase), Into: deref(fl.PullInto)}
+}
+
+// decidePull says whether the on.pull_request of a definition wants a pull request, and why in words: into names the target branches, none for
+// any, and paths and paths_ignore narrow it as they do a push, by what the pull request changes.
+func decidePull(t *definition.PullRequestTrigger, p PullTrigger, changed []string, known bool) (bool, string) {
+	if t == nil {
+		return false, fmt.Sprintf("the definition of the branch %s has no on.pull_request", p.Into)
+	}
+	if len(t.Into) > 0 && !anyMatch(t.Into, p.Into) {
+		return false, fmt.Sprintf("the target branch %s matches none of on.pull_request.into", p.Into)
+	}
+	return decidePaths("the pull request "+strconv.FormatInt(p.Number, 10), "on.pull_request", t.Paths, t.PathsIgnore, changed, known)
+}

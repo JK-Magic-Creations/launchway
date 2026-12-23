@@ -88,6 +88,17 @@ const press = async (name: string | RegExp) =>
 const choose = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const about = () => screen.getByRole("heading", { name: "This run" }).closest("section") as HTMLElement;
 
+describe("a run of a pull request", () => {
+  it("names the pull request, runs again, and offers no new run at a ref nobody can push to", async () => {
+    const pull_request = { number: 12, head: "a".repeat(40), into: "main", base: "b".repeat(40) };
+    await open({ trigger: "pull_request", ref: "refs/launchway/pull/12/merge", ref_kind: "pull_request", pull_request });
+    expect(within(about()).getByText("#12 into main")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Run again…" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Start a new run/ })).toBeNull();
+    expect(screen.queryByText(/refs\/launchway/)).toBeNull();
+  });
+});
+
 describe("canceling a run", () => {
   const cancel = `POST ${org}/flights/${fid}/cancel`;
 

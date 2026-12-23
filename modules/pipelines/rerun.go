@@ -371,6 +371,8 @@ func (f *Flights) secretsOfRerun(ctx context.Context, u *work.Unit, pr pipelines
 	}
 	ref := fullRefOf(r.first)
 	switch {
+	case r.first.PullNumber.Valid:
+		return WithheldPull, nil
 	case pr.RepositoryID == nil || f.records.lookups == nil:
 		return WithheldUnlinked, nil
 	case !strings.HasPrefix(ref, "refs/"):

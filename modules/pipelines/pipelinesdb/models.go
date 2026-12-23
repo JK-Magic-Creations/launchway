@@ -145,6 +145,14 @@ type PipelinesFlight struct {
 	FailedReads pgtype.Int4
 	// class=operational; note=until when the steps of a canceled Flight that run always may run, none for one that was not canceled
 	CleanUpEndsAt *time.Time
+	// class=operational; note=the number of the pull request in its repository, none for a Flight that is for no pull request
+	PullNumber pgtype.Int8
+	// class=operational; note=the commit of the pull request that was merged with its target to be tested
+	PullHead *string
+	// class=operational; note=the commit of the target branch it was merged with, where the definition is read
+	PullBase *string
+	// class=operational; note=the name of the target branch
+	PullInto *string
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

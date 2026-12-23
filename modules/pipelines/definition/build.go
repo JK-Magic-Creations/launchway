@@ -173,7 +173,6 @@ func (p *parser) parseOn(d *Definition, n *yaml.Node) {
 			d.On.Push = p.parsePush(v)
 		case "pull_request":
 			d.On.PullRequest = p.parsePullRequest(v)
-			p.warn(k, "on.pull_request", CodeNotStarted, "pull requests do not start runs yet", "write on: { push: {} } to run at every push to the branch of a pull request")
 		}
 	})
 }

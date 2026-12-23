@@ -50,11 +50,12 @@ func (Module) Manifest() module.Manifest {
 		Asks:          []string{PermissionCredentials, PermissionGitRead},
 		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
 		Needs:         []string{"git"},
-		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
+		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalPullMerged, Job: JobPull}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
 			{Kind: JobUnlink, Explain: "Takes the link to a hosted repository off the pipelines linked to it, once the repository is removed for good, and records why."},
 			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
 			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
+			{Kind: JobPull, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a pull request that was merged with its target to be tested."},
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
 			{Kind: JobDeadline, Explain: "Cancels a Flight that has not ended at its deadline, with every step that has not ended: the Flight ends canceled with the cause deadline."},
 			{Kind: JobReplace, Explain: "Cancels the Flights that older pushes to a branch started, once a newer push has one and the pipeline's file says that it replaces them."},
@@ -112,6 +113,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	r := kit.API()
 	return errors.Join(
 		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
+		kit.Job(JobPull, h.OnPull, jobs.KindOptions{}),
 		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
 		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),

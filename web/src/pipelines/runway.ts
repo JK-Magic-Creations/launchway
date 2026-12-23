@@ -449,9 +449,6 @@ function readGraph(text: string, fallback: string): Graph | string {
   return { name, starts, steps: listed };
 }
 
-/** The trigger that is read and starts nothing yet: the server says so in a warning, and the picture does not name it as a start. */
-const idleTrigger = "pull_request";
-
 /** readRunway reads the text of a pipeline file and draws it as a runway. A file it cannot read says why in one plain sentence. */
 export function readRunway(text: string, fallback = "pipeline"): Read {
   const graph = readGraph(text, fallback);
@@ -461,7 +458,7 @@ export function readRunway(text: string, fallback = "pipeline"): Read {
         ok: true,
         definition: definitionOf(
           graph.name,
-          graph.starts.filter((k) => k !== idleTrigger),
+          graph.starts,
           layersOf(graph.steps),
         ),
         graph,

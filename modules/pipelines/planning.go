@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -297,16 +296,16 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if err = f.plan(ctx, u, fl, pr, res.Definition, in, waits); err != nil {
 		return err
 	}
-	idle := slices.DeleteFunc(slices.Clone(res.Problems), func(p definition.Problem) bool { return p.Code != definition.CodeNotStarted })
-	if err = noteFlight(ctx, u, fl.ID, idle); err != nil {
-		return err
-	}
 	return f.queueReplace(ctx, u, fl, res.Definition, waits)
 }
 
 // planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, the commit
-// of the Flight it repeats, and otherwise the ref the Flight was asked to run at.
+// of the Flight it repeats, the target's commit for a pull request (whatever the change does to the file), and otherwise the ref the Flight was
+// asked to run at.
 func planRef(fl pipelinesdb.PipelinesFlight) string {
+	if p := pullOf(fl); p != nil {
+		return p.Base
+	}
 	if fl.RerunOf != nil && fl.Revision != nil {
 		return *fl.Revision
 	}
@@ -317,8 +316,11 @@ func planRef(fl pipelinesdb.PipelinesFlight) string {
 }
 
 // forTrigger gives a result the kind of ref a push moved, or that the repeated Flight ran for: the Station read a commit, and the Flight
-// runs for the branch or the tag.
+// runs for the branch or the tag. For a pull request it read the target's commit, and the Flight runs at the merge.
 func forTrigger(fl pipelinesdb.PipelinesFlight, in PlanResult) PlanResult {
+	if fl.PullNumber.Valid {
+		in.Commit = commitOf(fl)
+	}
 	if fl.RerunOf != nil && fl.RefKind != nil {
 		in.RefKind = *fl.RefKind
 	}
@@ -326,6 +328,21 @@ func forTrigger(fl pipelinesdb.PipelinesFlight, in PlanResult) PlanResult {
 		in.RefKind = *fl.TriggerRefKind
 	}
 	return in
+}
+
+// wants says whether the definition wants what started a Flight, or started the one it repeats, and why in words. asked is false when a person
+// or a program asked for the Flight: there is nothing to decide.
+func wants(fl pipelinesdb.PipelinesFlight, def *definition.Definition) (wanted, asked bool, reason string) {
+	if p := pullOf(fl); p != nil {
+		wanted, reason = decidePull(def.On.PullRequest, *p, fl.TriggerChanged, fl.TriggerChanged != nil)
+		return wanted, true, reason
+	}
+	kind, pushed := pushedKind(fl)
+	if !pushed {
+		return true, false, ""
+	}
+	wanted, reason = decidePush(def.On.Push, kind, fl.Ref, fl.TriggerChanged, fl.TriggerChanged != nil)
+	return wanted, true, reason
 }
 
 // pushedKind is the kind of ref of the push that a Flight runs for, or that the Flight it repeats ran for; ok is false for one no push started.
@@ -339,16 +356,15 @@ func pushedKind(fl pipelinesdb.PipelinesFlight) (kind string, ok bool) {
 	return "", false
 }
 
-// decideTrigger holds a Flight that a push started to the on.push of the definition read at the pushed commit: it records the decision with its
+// decideTrigger holds a Flight that a push or a pull request started to the triggers of the definition that was read: it records the decision with its
 // reason, and when the push was not wanted it ends the Flight canceled with the cause not_triggered. It answers whether to plan; a Flight
 // no push started is always planned. A repeat that reads the definition because the first Flight ended before it had one is held to it as the
 // first would have been: its steps are told that they run for a push. What the push changed is not known then, which matches any paths filter.
 func (*Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult) (bool, error) {
-	kind, pushed := pushedKind(fl)
-	if !pushed {
+	wanted, asked, reason := wants(fl, def)
+	if !asked {
 		return true, nil
 	}
-	wanted, reason := decidePush(def.On.Push, kind, fl.Ref, fl.TriggerChanged, fl.TriggerChanged != nil)
 	decision := DecisionStarted
 	if !wanted {
 		decision = DecisionSkipped

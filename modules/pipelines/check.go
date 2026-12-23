@@ -75,6 +75,9 @@ func Check(ctx context.Context, text, path, pipeline string) (Checked, error) {
 	if res.Definition.On.Push != nil {
 		out.StartsOn = append(out.StartsOn, "push")
 	}
+	if res.Definition.On.PullRequest != nil {
+		out.StartsOn = append(out.StartsOn, "pull_request")
+	}
 	out.Steps, out.Stages = graphOf(p)
 	return out, nil
 }

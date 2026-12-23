@@ -98,7 +98,7 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 	if err != nil {
 		return notFound(err)
 	}
-	if kind, pushed := pushedKind(fl); pushed {
+	if _, asked, _ := wants(fl, &definition.Definition{}); asked {
 		last, lerr := pipelinesdb.New(u.Tx()).LastDefinitionOf(ctx, pipelinesdb.LastDefinitionOfParams{OrgID: u.Organization(), PipelineID: fl.PipelineID})
 		if lerr != nil && !tenancy.IsNoRows(lerr) {
 			return lerr
@@ -108,7 +108,7 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 			if derr != nil {
 				return derr
 			}
-			if wanted, _ := decidePush(def.On.Push, kind, fl.Ref, fl.TriggerChanged, fl.TriggerChanged != nil); !wanted {
+			if wanted, _, _ := wants(fl, def); !wanted {
 				_, err = f.decideTrigger(ctx, u, fl, pr, def, PlanResult{})
 				return err
 			}

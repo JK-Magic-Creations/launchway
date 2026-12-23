@@ -50,6 +50,8 @@ type FlightBody struct {
 	RerunOf         *FlightRefBody  `json:"rerun_of,omitempty"`
 	Reruns          []FlightRefBody `json:"reruns,omitempty"`
 	SecretsWithheld string          `json:"secrets_withheld,omitempty"`
+	// PullRequest is the pull request the Flight is for.
+	PullRequest *FlightPullBody `json:"pull_request,omitempty"`
 	// Stopping says the Flight was canceled and a step of it is still being stopped. Who canceled it, when and for what follows.
 	Stopping bool `json:"stopping,omitempty"`
 	// CleanUp says that the clean-up of a canceled Flight has time left; a read of one Flight and a cancel give it.
@@ -66,12 +68,21 @@ type FlightBody struct {
 	FinishedAt        *time.Time     `json:"finished_at,omitempty"`
 }
 
+// FlightPullBody is the pull request a Flight is for: the commit that was merged with its target (Head), the target branch and the commit it was at.
+type FlightPullBody struct {
+	Number int64  `json:"number"`
+	Head   string `json:"head"`
+	Into   string `json:"into"`
+	Base   string `json:"base"`
+}
+
 // What started a Flight, as the API names it: a push to the pipeline's repository (the push event the Flight keeps says which), or a
 // principal who asked for it, or for a repeat of another Flight. A new cause is a new value here and in the contract.
 const (
-	TriggerPush   = "push"
-	TriggerManual = "manual"
-	TriggerRerun  = "rerun"
+	TriggerPush        = "push"
+	TriggerPullRequest = "pull_request"
+	TriggerManual      = "manual"
+	TriggerRerun       = "rerun"
 )
 
 // CleanUpBody is until when a canceled Flight cleans up, and in words what that is and how to stop it.
@@ -178,8 +189,13 @@ func flightBodyOf(f Flight) FlightBody {
 	switch {
 	case f.RerunOf != nil:
 		out.Trigger = TriggerRerun
+	case f.Pull != nil:
+		out.Trigger = TriggerPullRequest
 	case f.Trigger != nil:
 		out.Trigger = TriggerPush
+	}
+	if p := f.Pull; p != nil {
+		out.PullRequest = &FlightPullBody{Number: p.Number, Head: p.Head, Into: p.Into, Base: p.Base}
 	}
 	if f.WaitReason != "" {
 		out.Wait = flight.WaitSentence(f.WaitReason)

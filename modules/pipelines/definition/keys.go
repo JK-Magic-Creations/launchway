@@ -195,7 +195,7 @@ func topObject() object {
 						"propertyNames": map[string]any{"pattern": stepNamePattern}, "additionalProperties": stepShape(l)},
 					ref("step_list")(l)}}
 			}, example: "[{ name: build, image: \"registry.example/tool:1\", run: make }]"},
-		{name: "supersede", doc: "true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch is left alone unless { default_branch: true } says so too, and tags always are. Without it nothing is canceled.",
+		{name: "supersede", doc: "true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch is left alone unless { default_branch: true } says so too, and tags always are. Without it no push cancels anything. A newer change to a pull request replaces the one before unless false is written.",
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"oneOf": []any{map[string]any{"type": "boolean"}, ref("supersede")(l)}}
 			}, example: "true"},
@@ -226,7 +226,7 @@ func onObject() object {
 	return object{id: "on", title: "on", keys: withLater([]keySpec{
 		{name: "push", doc: "Start a Flight when a branch or tag is pushed. Written push: {} it starts for every branch and no tag; branches and tags narrow it.",
 			shape: ref("push"), example: "{ branches: [main] }"},
-		{name: "pull_request", doc: "Start a Flight for a pull request, which is read and does not start runs yet. Written pull_request: {} it matches every pull request.",
+		{name: "pull_request", doc: "Start a Flight for a pull request. Its steps run on the change merged with the target branch, by the pipeline file the target branch has, with no secret. Written pull_request: {} it matches every pull request.",
 			shape: ref("pull_request"), example: "{}"},
 	}, later("schedules are not supported yet", "schedule"), later("named webhooks are not supported yet", "webhook"))}
 }
