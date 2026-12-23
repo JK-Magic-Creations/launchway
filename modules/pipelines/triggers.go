@@ -301,6 +301,8 @@ type pushStart struct {
 	Push  uuid.UUID `json:"push"`
 	Order int64     `json:"order"`
 	Until time.Time `json:"until"`
+	// Held is how many times the start found a limit held and was queued again.
+	Held int `json:"held,omitempty"`
 	// PushedAt is when the push was recorded, by the clock of the database; zero in a job queued by a server that did not say it.
 	PushedAt time.Time `json:"pushed_at"`
 	// Pull is set, and Version is pullStartVersion, when a pull request and not a push is to start the Flight.
@@ -362,7 +364,7 @@ func (f *Flights) startEach(ctx context.Context, u *work.Unit, repository uuid.U
 	for _, row := range rows {
 		start.Pipeline = row.ID
 		for _, s := range withProposed(start, row.DefinitionPath) {
-			if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, s, jobs.DedupKey(s.Event.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
+			if err = f.queueStart(ctx, u, s); err != nil {
 				return err
 			}
 		}
@@ -370,10 +372,39 @@ func (f *Flights) startEach(ctx context.Context, u *work.Unit, repository uuid.U
 	return nil
 }
 
-// pushStartAttempts is how many times the job that starts a pipeline's Flight for a push is tried: with the queue's back-off, which
-// doubles up to its ceiling, that is a couple of hours, and the setting push_retry_hours says when a start that still finds a limit held
-// is given up and recorded instead.
+// pushStartAttempts is how many times the job that starts a pipeline's Flight for a push is tried when it fails. A start that finds a limit
+// held is no failure and uses none of them: it is queued again (holdAtALimit) for as long as the setting push_retry_hours says.
 const pushStartAttempts = 20
+
+// A start held at a limit is looked at again after a wait that grows with the times it was held.
+const (
+	pushHeldBackoff    = 15 * time.Second
+	pushHeldBackoffMax = 5 * time.Minute
+)
+
+// queueStart queues the start of one pipeline's Flight, one waiting job for each event and pipeline.
+func (f *Flights) queueStart(ctx context.Context, u *work.Unit, s pushStart, opts ...jobs.Option) error {
+	opts = append(opts, jobs.DedupKey(s.Event.String()+":"+s.Pipeline.String()), jobs.MaxAttempts(pushStartAttempts))
+	_, err := f.queue.EnqueueFor(ctx, u, JobPushStart, s, opts...)
+	return err
+}
+
+// holdAtALimit queues the start again when the pipeline or its repository is at a limit, and says whether it did. It ends the pipeline's
+// overdue Flights first, as a start does, and takes no Flight number.
+func (f *Flights) holdAtALimit(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, in pushStart) (bool, error) {
+	if err := f.endOverdue(ctx, u, row.ID); err != nil {
+		return false, err
+	}
+	held, err := f.limitHeld(ctx, u, row)
+	if err != nil || held == "" {
+		return false, err
+	}
+	if f.queue == nil {
+		return false, ErrNoQueue
+	}
+	in.Held++
+	return true, f.queueStart(ctx, u, in, jobs.Delay(jobs.RetryDelay(in.Held, pushHeldBackoff, pushHeldBackoffMax)))
+}
 
 // PermissionRun is the permission to start Flights, which a pusher must hold for a push to start any.
 const PermissionRun = "pipelines.run"
@@ -383,7 +414,7 @@ const PermissionRun = "pipelines.run"
 // with no pool, or for a ref a Flight cannot run at; those leave an entry. A Flight of the same push exists already: nothing. A newer push
 // to the same ref replaces a Flight still waiting for its definition (it ends canceled with the cause superseded). Flights waiting for
 // their definition are counted apart from open Flights, in a cap for the repository; a start past that cap, or past the pipeline's open
-// Flights, is refused with an error, so the job is retried when room has been made, and takes no Flight number.
+// Flights, takes no Flight number and is queued again, so it is made when there is room, or recorded as given up.
 func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error {
 	var in pushStart
 	if err := json.Unmarshal(raw, &in); err != nil {
@@ -415,6 +446,10 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if reason != "" {
 		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
 	}
+	if held, herr := f.holdAtALimit(ctx, u, row, in); herr != nil || held {
+		return herr
+	}
+	// A limit reached between that look and this start is refused with an error, and the queue tries again.
 	if err = f.roomToWait(ctx, u, row); err != nil {
 		return err
 	}
@@ -473,7 +508,7 @@ func (f *Flights) holdsOff(ctx context.Context, u *work.Unit, row pipelinesdb.Pi
 	return "superseded: a newer push to the ref is waiting for its definition", nil
 }
 
-// limitHeld says, for a start that has been retried past its time, whether it still finds a limit held (in words), without changing
+// limitHeld says whether a start finds a limit held (in the words of a start that is given up), without changing
 // anything: the open Flights of the pipeline, or the Flights waiting for their definition in the repository's pipelines. The error is a
 // failure to look.
 func (f *Flights) limitHeld(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline) (string, error) {

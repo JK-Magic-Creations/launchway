@@ -651,11 +651,11 @@ func TestWaitingPushesAreNotOpenFlightsAndHaveACapOfTheirOwn(t *testing.T) {
 	if got := w.flightsOf(t, "p"); len(got) != 2 {
 		t.Fatalf("two pushes that wait are %d Flights with a limit of one open Flight", len(got))
 	}
-	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/three", pushA, pushB, nil, false)); !errors.Is(err, pipelines.ErrWaitingLimit) {
-		t.Fatalf("a push past the cap of waiting Flights: %v", err)
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/three", pushA, pushB, nil, false)); err != nil || !w.queuedAgain() {
+		t.Fatalf("a push past the cap of waiting Flights: %v, queued again %v", err, w.queuedAgain())
 	}
 	if got := w.flightsOf(t, "p"); len(got) != 2 {
-		t.Errorf("%d Flights after a refused start", len(got))
+		t.Errorf("%d Flights after a held start", len(got))
 	}
 }
 
@@ -845,8 +845,12 @@ func TestASkipIsRecordedOnceHoweverOftenTheJobIsDelivered(t *testing.T) {
 	}
 }
 
-// A start that finds a limit held is retried until the time the setting allows, and then given up with the reason recorded; before that
-// it is an error, which the queue retries.
+// queuedAgain says whether a start the last push queued was queued once more, as one that finds a limit held is.
+func (w *flightWorld) queuedAgain() bool {
+	return len(w.queued.jobs) == 2 && w.queued.jobs[1].kind == pipelines.JobPushStart
+}
+
+// A start that finds a limit held is queued again until the time the setting allows, and then given up with the reason recorded.
 func TestAStartAtALimitIsRetriedAndThenGivenUpWithItsReason(t *testing.T) {
 	w := newFlightWorld(t)
 	repo := uuid.New()
@@ -855,8 +859,11 @@ func TestAStartAtALimitIsRetriedAndThenGivenUpWithItsReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.mustStart(t, w.a, "p", "")
-	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); !errors.Is(err, pipelines.ErrFlightLimit) {
-		t.Fatalf("a start at the limit, soon: %v", err)
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil || !w.queuedAgain() {
+		t.Fatalf("a start at the limit, soon: %v, queued again %v", err, w.queuedAgain())
+	}
+	if rows := w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 0 {
+		t.Fatalf("a start at the limit, soon, was decided: %v", rows)
 	}
 	late := pushNumbered(t, uuid.New(), repo, "refs/heads/main", nextPushOrder())
 	if err := w.onPushAfter(t, late, 3*time.Hour); err != nil {
