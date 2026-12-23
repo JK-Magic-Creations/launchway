@@ -416,7 +416,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `inviteMember` | the operation issues a credential, and a credential never makes another |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `issueRoleJoinCode` | the operation issues a credential, and a credential never makes another |
-| `issueStationJoinCode` | the operation issues a credential, and a credential never makes another |
+| `issueStationJoinCode` | the operation issues a credential, and a credential never makes another: a signed-in person may call it, or a token a person gave a delegation for it |
 | `joinRole` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `joinStation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `listInstallationRoleReplicas` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -436,7 +436,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
 | `pingGetStationEcho` | route of a Station, which signs its own requests |
-| `pipelinesCreateSecretGrant` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `pipelinesCreateSecretGrant` | a signed-in person may call it, or a token a person gave a delegation for it: it asks for a recent passkey, which a token does not otherwise carry |
 | `pipelinesDivideStep` | route of a Station, which signs its own requests |
 | `pipelinesFinishPlan` | route of a Station, which signs its own requests |
 | `pipelinesFinishStep` | route of a Station, which signs its own requests |
@@ -444,7 +444,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelinesHeldStep` | route of a Station, which signs its own requests |
 | `pipelinesPurgePipeline` | only a signed-in person may call it: A purge of a pipeline cannot be undone. |
 | `pipelinesReadInput` | route of a Station, which signs its own requests |
-| `pipelinesSetCredential` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `pipelinesSetCredential` | a signed-in person may call it, or a token a person gave a delegation for it: it asks for a recent passkey, which a token does not otherwise carry |
 | `pipelinesSetSecretRefs` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `readInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `registryDeleteRepository` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
@@ -497,9 +497,9 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `updateProjectSettings` | only a signed-in person may call it: It can make the public resources of a Project readable by anyone, which weakens its security. |
 | `uploadStationObjectPart` | route of a Station, which signs its own requests |
 | `vaultChangeEntry` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
-| `vaultCreateEntry` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `vaultCreateEntry` | a signed-in person may call it, or a token a person gave a delegation for it: it asks for a recent passkey, which a token does not otherwise carry |
 | `vaultRemoveEntry` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `voidInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `watch` | stream: it has no one-shot command |
-| `withdrawInvitation` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `withdrawInvitation` | a signed-in person may call it, or a token a person gave a delegation for it: it asks for a recent passkey, which a token does not otherwise carry |
 <!-- reference:end -->
