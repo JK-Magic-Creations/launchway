@@ -92,6 +92,8 @@ type fakeEngine struct {
 	imports                                   [][]byte
 	guardRestarts, guardStays, guardImageGone bool
 	stepStarted                               bool
+	// mapExit is what the Station's check of the user map ends with.
+	mapExit int
 }
 
 // frameOut is one frame of a container's output.
@@ -288,6 +290,12 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 		var heard bytes.Buffer
 		frame(f.t, &heard, 1, cmp.Or(f.guardSays, container.GuardReady+"\n"))
 		c.out, c.cut, c.exit, c.hang, c.later = heard.Bytes(), false, 0, false, false
+	}
+	if helper := labels["launchway.station.helper"]; helper != "" {
+		c.out, c.cut, c.exit, c.hang, c.later = nil, false, 0, false, false
+		if helper == "map" {
+			c.exit = f.mapExit
+		}
 	}
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)

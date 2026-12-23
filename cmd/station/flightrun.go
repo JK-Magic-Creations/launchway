@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"time"
@@ -36,6 +37,9 @@ type flightFlags struct {
 	helperImage                    string
 	// blockMetadata is --block-metadata; guardProgram is what it came to for a container Station.
 	blockMetadata, guardProgram string
+	// strictSteps is --strict-steps; sandboxProgram is the Station's own program where steps may install packages.
+	strictSteps    bool
+	sandboxProgram string
 	workDir, gitProgram         string
 	// caFile is the bundle of certificate authorities Git verifies HTTPS servers with, made from --git-ca-file; empty when none was given.
 	caFile string
@@ -54,6 +58,7 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
 	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (on, unless this runtime cannot do it and the Station has no cloud identity), on or off")
+	fs.BoolVar(&f.strictSteps, "strict-steps", false, "give no step of --executor container anything of root, so none can install packages (default: a step is root in its container where that root is only this Station's own user, as with rootless Podman or Docker)")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
 	fs.StringVar(&f.workDir, "work-dir", "", "the directory the Station makes workspaces and Git's scratch space in (required)")
 	fs.StringVar(&f.gitProgram, "git", "", "the absolute path of the git program (required)")
@@ -86,6 +91,13 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 		if f.guardProgram, gerr = guardProgram(ctx, f.blockMetadata, cloudIdentity(layer, clk), f.tryGuard(station, workspaces, log, clk), log); gerr != nil {
 			return fmt.Errorf("--block-metadata: %w", gerr)
 		}
+	}
+	if f.executor == "container" && !f.strictSteps {
+		program, perr := os.Executable()
+		if perr != nil {
+			return perr
+		}
+		f.sandboxProgram = program
 	}
 	exec, err := f.executorFor(station, log, clk)
 	if err != nil {
@@ -164,6 +176,14 @@ const (
 	maxStepMiB      = 1 << 20
 )
 
+// strictWhy is what a failed step is told on a Station that gives no step anything of root.
+func (f flightFlags) strictWhy() string {
+	if f.strictSteps {
+		return "this Station is set to strict steps. To allow installs, start it without --strict-steps"
+	}
+	return ""
+}
+
 // executorFor makes the executor the flags name.
 func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clock) (agent.Executor, error) {
 	switch f.executor {
@@ -174,7 +194,7 @@ func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clo
 		if f.diskMiB != 0 {
 			return nil, flagError{"--step-disk-mib", "is for --executor kubernetes: a container runtime here has no limit of a step's disk"}
 		}
-		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log, GuardProgram: f.guardProgram})
+		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log, GuardProgram: f.guardProgram, SandboxProgram: f.sandboxProgram, StrictWhy: f.strictWhy()})
 	default:
 		cfg, err := f.podConfig()
 		if err != nil {

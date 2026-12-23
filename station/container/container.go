@@ -33,6 +33,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
 )
 
 // ErrConfig is returned by New for a configuration that cannot run steps. ErrStep is returned by Run and Cleanup for a step that is
@@ -63,6 +64,10 @@ type Config struct {
 	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, steps have the runtime's
 	// default network as it is. The program is read here and made into the holders' image.
 	GuardProgram string
+	// SandboxProgram, when set, is the Station's own program, a static one: a step is then root in its container, with a writable root,
+	// where that root is the Station's own user on the machine (sandbox.go). Empty, every step is strict, and StrictWhy, when set, is
+	// what a failed one is told.
+	SandboxProgram, StrictWhy string
 	// Log receives what the executor cannot tell its caller, such as a step that could not be asked to end; nil logs nothing.
 	Log *slog.Logger
 }
@@ -236,7 +241,15 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		}
 		network = "container:" + held.id
 	}
-	id, cerr := e.create(ctx, s, network)
+	installs, why, serr := e.mayInstall(rctx, s)
+	if serr != nil {
+		return out, serr
+	}
+	if installs {
+		// Deferred before the step's own removal, so it runs after it: nothing of the step runs while its files are given back.
+		defer e.giveBackAfter(ctx, s.Workspace)
+	}
+	id, cerr := e.create(ctx, s, network, installs)
 	if cerr != nil {
 		return out, cerr
 	}
@@ -274,7 +287,10 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if out, err = e.outcome(ctx, rctx, id, st); err != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
-	return e.ended(ctx, output, out, stderr)
+	if out, err = e.ended(ctx, output, out, stderr); err == nil && why != "" && out.Exit != 0 {
+		_, err = io.WriteString(stderr, sandbox.StrictNote(why))
+	}
+	return out, err
 }
 
 // ended waits for the copy of the output of a container that has ended, and says last that the memory was used up. A step whose output was lost
@@ -533,7 +549,7 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 		}
 		removed++
 	}
-	return removed, errors.Join(errs...)
+	return removed, errors.Join(append(errs, e.giveBackAll(ctx, workspaces))...)
 }
 
 // Cleanup removes the containers left for the step's workspace, with their volumes. Run removes its own container before it returns, so
@@ -550,7 +566,7 @@ func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, e.giveBack(ctx, s.Workspace))...)
 }
 
 // ForceCleanup ends the step's containers and removes them, under ctx: each container of the step's workspace is killed and removed
@@ -563,7 +579,7 @@ func (e *Executor) ForceCleanup(ctx context.Context, s agent.Step) error {
 	if err != nil {
 		return err
 	}
-	return e.endAll(ctx, ids)
+	return errors.Join(e.endAll(ctx, ids), e.giveBack(ctx, s.Workspace))
 }
 
 // EndLeft ends and removes the containers that were made for the workspaces under the directory given. The program that made them is gone, so
@@ -676,9 +692,10 @@ type logConfig struct {
 }
 
 // create makes the step's container: the workspace as its only bind mount, the sandbox flags, the limits and the script.
-func (e *Executor) create(ctx context.Context, s agent.Step, network string) (string, error) {
+func (e *Executor) create(ctx context.Context, s agent.Step, network string, installs bool) (string, error) {
 	type hostConfig struct {
 		Binds          []string          `json:"Binds"`
+		CapAdd         []string          `json:"CapAdd,omitempty"`
 		Memory         int64             `json:"Memory"`
 		NanoCpus       int64             `json:"NanoCpus"`
 		PidsLimit      int64             `json:"PidsLimit"`
@@ -696,6 +713,7 @@ func (e *Executor) create(ctx context.Context, s agent.Step, network string) (st
 		Cmd        []string          `json:"Cmd"`
 		Env        []string          `json:"Env"`
 		WorkingDir string            `json:"WorkingDir"`
+		User       string            `json:"User,omitempty"`
 		Labels     map[string]string `json:"Labels"`
 		HostConfig hostConfig        `json:"HostConfig"`
 	}{
@@ -722,6 +740,10 @@ func (e *Executor) create(ctx context.Context, s agent.Step, network string) (st
 			// output, secrets not yet masked, in the machine's journal or in a file with no limit.
 			LogConfig: logConfig{Type: noLogs},
 		},
+	}
+	if installs {
+		body.User = "0:0"
+		body.HostConfig.CapAdd, body.HostConfig.ReadonlyRootfs = sandbox.Capabilities(), false
 	}
 	var out struct {
 		ID string `json:"Id"`

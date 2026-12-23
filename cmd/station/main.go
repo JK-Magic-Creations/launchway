@@ -43,7 +43,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, clk clock.Clo
 		return netguard(stdout, stderr)
 	case "sandbox-map":
 		// What a container of the Station's own image runs before a step may install packages; not for people.
-		return sandboxMap(stdout, stderr)
+		return sandboxMap(args[1:], stderr)
 	case "sandbox-own":
 		// The same, to give a step's workspace back after it; not for people.
 		return sandboxOwn(stderr)
