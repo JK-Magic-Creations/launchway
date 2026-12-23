@@ -12,12 +12,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/modulecalls/git/gitdbcalls"
@@ -300,6 +302,16 @@ func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Confi
 	return &serverWorld{cell: cell, scope: scope, rec: rec, units: units, ts: ts, clk: clk, appURL: appURL, keyClk: keyClk, keyHold: keyHold}
 }
 
+// allowPublic has the Organization allow public resources, which it does not until its Project settings say so.
+func (w *serverWorld) allowPublic(t *testing.T) {
+	t.Helper()
+	script, err := os.ReadFile("testdata/allow_public.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	testlib.Seed(t, w.appURL, w.scope.Organization().ID(), string(script))
+}
+
 type answer struct {
 	status int
 	etag   string
@@ -485,6 +497,8 @@ func TestTheVisibilityIsSetByItsOwnOperationOnly(t *testing.T) {
 	expect(t, "a blind change", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", "*", "Idempotency-Key", key()), 412)
 	expect(t, "a blind change among tags", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag+`, *`, "Idempotency-Key", key()), 412)
 	expect(t, "still private after the blind changes", w.call(t, "GET", "/repositories/payments", ""), 200, "visibility", "private")
+	expect(t, "public where the Organization does not allow it", w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key()), 422, "detail~", "does not allow public repositories")
+	w.allowPublic(t)
 	set := w.call(t, "PUT", "/repositories/payments/visibility", `{"visibility":"public"}`, "If-Match", got.etag, "Idempotency-Key", key())
 	expect(t, "set public", set, 200, "visibility", "public", "name", "payments")
 	if set.etag == "" || set.etag == got.etag {

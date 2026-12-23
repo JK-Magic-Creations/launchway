@@ -268,6 +268,36 @@ func (q *Queries) EraseGrants(ctx context.Context, arg EraseGrantsParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const existingPipelines = `-- name: ExistingPipelines :many
+SELECT id FROM pipelines.pipelines WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ExistingPipelinesParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// Which of the ids name a pipeline, in any state: a page of the register asks.
+func (q *Queries) ExistingPipelines(ctx context.Context, arg ExistingPipelinesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, existingPipelines, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const grantsAround = `-- name: GrantsAround :many
 SELECT org_id, id, store, key_pattern, field, use, target_kind, target_id, allow_any_pipeline, definition_paths, granted_by_kind, granted_by, created_at FROM pipelines.secret_grants g
 WHERE g.org_id = $1 AND g.use = 'secret' AND ((g.target_kind = 'repository' AND g.target_id = $2::uuid)
@@ -852,6 +882,50 @@ func (q *Queries) PipelinesOfRepository(ctx context.Context, arg PipelinesOfRepo
 			&i.SecretRefsSince,
 			&i.SourceSetAt,
 			&i.LinkedPushOrder,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const pipelinesToPlace = `-- name: PipelinesToPlace :many
+SELECT id, name, repository_id, (trashed_at IS NOT NULL)::bool AS is_trashed FROM pipelines.pipelines WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3 FOR UPDATE
+`
+
+type PipelinesToPlaceParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type PipelinesToPlaceRow struct {
+	ID           uuid.UUID
+	Name         string
+	RepositoryID *uuid.UUID
+	IsTrashed    bool
+}
+
+// The pipelines after an id, those in the trash included, locked so that none is removed while it is given a place, at most
+// row_limit.
+func (q *Queries) PipelinesToPlace(ctx context.Context, arg PipelinesToPlaceParams) ([]PipelinesToPlaceRow, error) {
+	rows, err := q.db.Query(ctx, pipelinesToPlace, arg.OrgID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PipelinesToPlaceRow{}
+	for rows.Next() {
+		var i PipelinesToPlaceRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.RepositoryID,
+			&i.IsTrashed,
 		); err != nil {
 			return nil, err
 		}

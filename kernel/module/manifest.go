@@ -56,6 +56,10 @@ type Manifest struct {
 	// Resources are the kinds of resource the module places in Projects (a repository, a pipeline): each lives in one Project,
 	// and is placed, moved and removed with Kit.Projects in the module's unit of work.
 	Resources []projects.KindDecl
+	// PlaceJob, when set, is the job of the module (one of Jobs) that gives a place to the resources it holds that have none: what
+	// was made before the module placed them, or by a build from before. The server queues it for each Organization after a change
+	// of build. It must change nothing when there is nothing to place.
+	PlaceJob string
 	// Graph are the kinds of node and of edge the module owns in the software graph (Kit.Graph): each named with the module's name and
 	// a dot. Every kind of resource the module declares is also a kind of node of the same name. An edge kind may join the module's
 	// kinds and those of the modules it needs, and a kernel part's; GraphAnyResource as an end stands for every kind of resource of

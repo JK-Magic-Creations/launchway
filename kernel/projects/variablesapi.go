@@ -182,7 +182,7 @@ func (s *Service) setVariableLock(ctx context.Context, call *api.PartCall, in Va
 	return variableJSON(v), nil
 }
 
-func (s *Service) getVariableHistory(ctx context.Context, call *api.PartCall, _ api.None) (VariableHistory, error) {
+func (*Service) getVariableHistory(ctx context.Context, call *api.PartCall, _ api.None) (VariableHistory, error) {
 	project := uuid.Nil
 	if p, ok := call.Query("project"); ok {
 		id, err := uuid.Parse(p)

@@ -97,7 +97,7 @@ func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipe
 	}); err != nil {
 		return err
 	}
-	return finishWhenDone(ctx, u, fl, slices.Collect(maps.Values(g.result)))
+	return f.finishWhenDone(ctx, u, fl, slices.Collect(maps.Values(g.result)))
 }
 
 // graph is the steps of a Flight as advance reads them: the definition's steps with the latest attempt of each, and for each step the
@@ -305,7 +305,7 @@ func skip(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r p
 
 // finishWhenDone ends the Flight when every step has ended, as the steps say (flight.Outcome). A Flight with no steps ends here only when it was
 // canceled before it had any, and a cancel that found every step at its end changes nothing of how the Flight ends.
-func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, steps []flight.StepResult) error {
+func (f *Flights) finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, steps []flight.StepResult) error {
 	status, ended := flight.Outcome(steps)
 	switch {
 	case len(steps) == 0:
@@ -314,7 +314,7 @@ func finishWhenDone(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesF
 		return nil
 	}
 	cause := map[flight.Status]string{flight.Canceled: deref(fl.CancelCause), flight.Failed: CauseStepFailed}[status]
-	return endFlight(ctx, u, fl, status, cause, nil, "", "")
+	return f.endFlight(ctx, u, fl, status, cause, nil, "", "")
 }
 
 func deref(s *string) string {

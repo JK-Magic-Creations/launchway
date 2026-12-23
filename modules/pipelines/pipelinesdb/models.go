@@ -169,10 +169,6 @@ type PipelinesFlight struct {
 	FileID *uuid.UUID
 	// class=operational; note=when the Station had read it. A Flight that repeats another has the time of that one
 	FileReadAt *time.Time
-	// class=operational; note=the values a start gave for inputs: never a secret, and one shaped like a credential is refused
-	InputsGiven []byte
-	// class=operational; note=the value each declared input has, with where it came from: never a secret
-	Inputs []byte
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -185,6 +181,18 @@ type PipelinesFlightCounter struct {
 	PipelineID uuid.UUID
 	// class=operational; note=the number of the next Flight, one more than the last one taken
 	NextNumber int64
+}
+
+// class=operational; about=the inputs of the Flights that have any
+type PipelinesFlightInput struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the Flight
+	ID uuid.UUID
+	// class=operational; note=the values a start gave for inputs: never a secret, and one shaped like a credential is refused
+	Given []byte
+	// class=operational; note=the value each declared input has, with where it came from: never a secret
+	Resolved []byte
 }
 
 // class=operational; about=how many grants each Organization holds against its limit

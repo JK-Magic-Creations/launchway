@@ -307,7 +307,6 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 		ID: r.ID, PipelineID: r.PipelineID, Number: r.Number, Status: flight.Status(r.Status), Ref: r.Ref,
 		StartedByKind: entry.ActorKind(r.StartedByKind), StartedBy: r.StartedBy, Cancel: cancelOf(r),
 		Deadline: r.DeadlineAt, Version: r.Version, CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
-		Inputs: flightInputs(r),
 	}
 	if r.WaitReason != nil {
 		f.WaitReason = *r.WaitReason
@@ -443,7 +442,7 @@ func (f *Flights) StartWith(ctx context.Context, u *work.Unit, pipeline, ref str
 	if err != nil {
 		return Flight{}, err
 	}
-	return fl, pipelinesdb.New(u.Tx()).SetFlightGiven(ctx, pipelinesdb.SetFlightGivenParams{OrgID: u.Organization(), ID: fl.ID, InputsGiven: raw})
+	return fl, pipelinesdb.New(u.Tx()).SetFlightGiven(ctx, pipelinesdb.SetFlightGivenParams{OrgID: u.Organization(), ID: fl.ID, Given: raw})
 }
 
 // begin makes the Flight of a pipeline at ref, with the number and the hours admit gave, queues the work that reads its definition and
@@ -480,6 +479,9 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 		return Flight{}, ErrNotFound
 	}
 	if err != nil {
+		return Flight{}, err
+	}
+	if err = f.records.report(ctx, u, inserted, ""); err != nil {
 		return Flight{}, err
 	}
 	if err = f.watch(ctx, u, JobDeadline, inserted.ID, inserted.DeadlineAt); err != nil {
@@ -568,7 +570,8 @@ func (*Flights) GetFlight(ctx context.Context, u *work.Unit, id uuid.UUID) (Flig
 	if err != nil {
 		return Flight{}, err
 	}
-	return fromFlightRow(row), nil
+	out := fromFlightRow(row)
+	return out, withInputs(ctx, u, &out)
 }
 
 // GetFlightByNumber reads a Flight of the live pipeline with the name given by its number among the Flights of the pipeline. A number
@@ -588,7 +591,8 @@ func (f *Flights) GetFlightByNumber(ctx context.Context, u *work.Unit, pipeline 
 	if err != nil {
 		return Flight{}, err
 	}
-	return fromFlightRow(row), nil
+	out := fromFlightRow(row)
+	return out, withInputs(ctx, u, &out)
 }
 
 // ListFlights reads a page of the Flights of the live pipeline with the name given, newest first: those with a number below before (zero
@@ -608,11 +612,16 @@ func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string
 	} else {
 		rows, err = db.ListWantedFlights(ctx, pipelinesdb.ListWantedFlightsParams(page))
 	}
-	out := make([]Flight, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, fromFlightRow(r))
+	if err != nil {
+		return nil, err
 	}
-	return out, err
+	out := make([]Flight, len(rows))
+	read := make([]*Flight, len(rows))
+	for i, r := range rows {
+		out[i] = fromFlightRow(r)
+		read[i] = &out[i]
+	}
+	return out, withInputs(ctx, u, read...)
 }
 
 // FlightSteps reads a page of the attempts of the steps of a Flight of the unit's Organization, by step name and attempt: those after the

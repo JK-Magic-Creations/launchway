@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-147 tables and 1524 columns.
+153 tables and 1576 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1468 |
+| operational | 1520 |
 | public | 6 |
 
 ## Tables
@@ -136,6 +136,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.record_entries` | personal | the ledger of each Organization, one entry for each fact recorded in the transaction of the change |
 | `kernel.record_private` | personal | the private fields of an entry, sealed, in a row that can be erased without the entry |
 | `kernel.reserved_slugs` | operational | the words no Organization may take as its address |
+| `kernel.resource_days` | operational | how many runs of each resource ended on each day and how many failed |
+| `kernel.resource_reports` | operational | reports of runs of a resource that are not yet added into its sums |
+| `kernel.resource_work` | operational | the newest run of each resource and whether its default branch is failing |
 | `kernel.resources` | operational | which Project each resource of a module lives in, and who may read it beyond its grants |
 | `kernel.role_join_codes` | secret | join code verifiers for replicas of one server |
 | `kernel.role_old_key_uses` | operational | how often the key a replica left was used since, counted at most once a minute |
@@ -156,12 +159,15 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.token_feed` | operational | the API tokens and holders whose tokens ended, read by every server of the cell to drop them from memory |
 | `kernel.token_use` | personal | when each API token was last used, how often in the current hour, and from where |
 | `kernel.tokens` | secret | the API tokens of an Organization, each held by a member or a service account |
+| `kernel.variable_changes` | operational | the earlier values of variables, for the history of one |
+| `kernel.variables` | operational | the values runs read by name, set on an Organization or a Project |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
 | `pipelines.artifacts` | operational | the named sets of files a step attempt kept, each one stored object with the list of its files |
 | `pipelines.definition_files` | operational | the definition files Stations read, each text kept once for a pipeline |
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
+| `pipelines.flight_inputs` | operational | the inputs of the Flights that have any |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
 | `pipelines.grant_counts` | operational | how many grants each Organization holds against its limit |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
@@ -1267,6 +1273,30 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.reserved_slugs` | `word` | operational | clear | - | - | - |
 | `kernel.reserved_slugs` | `reason` | operational | clear | - | - | why a word is reserved, written by the operator |
 | `kernel.reserved_slugs` | `added_at` | operational | clear | - | - | - |
+| `kernel.resource_days` | `org_id` | operational | clear | - | - | - |
+| `kernel.resource_days` | `id` | operational | clear | - | - | - |
+| `kernel.resource_days` | `resource_id` | operational | clear | - | - | - |
+| `kernel.resource_days` | `day` | operational | clear | - | - | the day in UTC, as days since 1970-01-01 |
+| `kernel.resource_days` | `runs` | operational | clear | - | - | - |
+| `kernel.resource_days` | `failed` | operational | clear | - | - | - |
+| `kernel.resource_reports` | `org_id` | operational | clear | - | - | - |
+| `kernel.resource_reports` | `id` | operational | clear | - | - | ordered by the time it was made |
+| `kernel.resource_reports` | `resource_id` | operational | clear | - | - | - |
+| `kernel.resource_reports` | `run_id` | operational | clear | - | - | the id the module gives the run |
+| `kernel.resource_reports` | `run_number` | operational | clear | - | - | - |
+| `kernel.resource_reports` | `status` | operational | clear | - | - | empty while the run goes on |
+| `kernel.resource_reports` | `is_on_default` | operational | clear | - | - | whether it ran at the default branch |
+| `kernel.resource_reports` | `is_tolerated` | operational | clear | - | - | whether a step failed that the run goes on after |
+| `kernel.resource_reports` | `reported_at` | operational | clear | - | - | - |
+| `kernel.resource_work` | `org_id` | operational | clear | - | - | - |
+| `kernel.resource_work` | `id` | operational | clear | - | - | the id of the resource |
+| `kernel.resource_work` | `last_run_id` | operational | clear | - | - | - |
+| `kernel.resource_work` | `last_run_number` | operational | clear | - | - | - |
+| `kernel.resource_work` | `last_run_status` | operational | clear | - | - | - |
+| `kernel.resource_work` | `last_run_at` | operational | clear | - | - | - |
+| `kernel.resource_work` | `decided_number` | operational | clear | - | - | the number of the run that last said whether it is failing |
+| `kernel.resource_work` | `is_failing` | operational | clear | - | - | - |
+| `kernel.resource_work` | `has_tolerated` | operational | clear | - | - | - |
 | `kernel.resources` | `org_id` | operational | clear | - | - | - |
 | `kernel.resources` | `id` | operational | clear | - | - | the id the module gives the resource |
 | `kernel.resources` | `kind_name` | operational | clear | - | - | - |
@@ -1274,6 +1304,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.resources` | `visibility` | operational | clear | - | - | - |
 | `kernel.resources` | `created_at` | operational | clear | - | - | - |
 | `kernel.resources` | `updated_at` | operational | clear | - | - | - |
+| `kernel.resources` | `follows_id` | operational | clear | - | - | the id of the resource this one follows, none when it follows nothing |
+| `kernel.resources` | `follow_stopped_at` | operational | clear | - | - | when a person moved it elsewhere than the one it follows, none while it goes where that one is moved |
+| `kernel.resources` | `hidden_at` | operational | clear | - | - | when the module left it out of its own lists, and so a Project list does, none while it is in them |
 | `kernel.role_join_codes` | `id` | operational | clear | - | - | the id the code text carries: a code is found by it, never by its secret |
 | `kernel.role_join_codes` | `server_id` | operational | clear | - | - | - |
 | `kernel.role_join_codes` | `verifier_sealed` | secret | sealed | checking the secret of a join code | `row-lifetime` | the SHA-256 of the secret, sealed under the installation key for a platform-run server or the owning Organization key for a customer-run one, with the row id as the row |
@@ -1448,6 +1481,27 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.tokens` | `created_by_kind` | operational | clear | - | - | - |
 | `kernel.tokens` | `created_by` | operational | clear | - | - | the member who made the token, and none for a token the host made |
 | `kernel.tokens` | `connection_id` | operational | clear | - | - | the provider connection a member had proved who they are through when they made the token, unset for one made after a passkey |
+| `kernel.variable_changes` | `org_id` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `id` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `project_id` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `name` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `environment` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `action` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `value` | operational | clear | - | - | a variable value, never a secret |
+| `kernel.variable_changes` | `is_locked` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `changed_at` | operational | clear | - | - | - |
+| `kernel.variables` | `org_id` | operational | clear | - | - | - |
+| `kernel.variables` | `id` | operational | clear | - | - | - |
+| `kernel.variables` | `project_id` | operational | clear | - | - | - |
+| `kernel.variables` | `name` | operational | clear | - | - | - |
+| `kernel.variables` | `environment` | operational | clear | - | - | - |
+| `kernel.variables` | `type_name` | operational | clear | - | - | - |
+| `kernel.variables` | `value` | operational | clear | - | - | configuration that every member of the level reads: never a secret, and a value shaped like a credential is refused |
+| `kernel.variables` | `description` | operational | clear | - | - | - |
+| `kernel.variables` | `is_trusted_only` | operational | clear | - | - | - |
+| `kernel.variables` | `is_locked` | operational | clear | - | - | - |
+| `kernel.variables` | `version` | operational | clear | - | - | - |
+| `kernel.variables` | `updated_at` | operational | clear | - | - | - |
 | `ping.echoes` | `org_id` | operational | clear | - | - | - |
 | `ping.echoes` | `id` | operational | clear | - | - | - |
 | `ping.echoes` | `message_length` | operational | clear | - | - | the length of the message in characters, not the message |
@@ -1487,6 +1541,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flight_counters` | `id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `pipeline_id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `next_number` | operational | clear | - | - | the number of the next Flight, one more than the last one taken |
+| `pipelines.flight_inputs` | `org_id` | operational | clear | - | - | - |
+| `pipelines.flight_inputs` | `id` | operational | clear | - | - | the id of the Flight |
+| `pipelines.flight_inputs` | `given` | operational | clear | - | - | the values a start gave for inputs: never a secret, and one shaped like a credential is refused |
+| `pipelines.flight_inputs` | `resolved` | operational | clear | - | - | the value each declared input has, with where it came from: never a secret |
 | `pipelines.flights` | `org_id` | operational | clear | - | - | - |
 | `pipelines.flights` | `id` | operational | clear | - | - | - |
 | `pipelines.flights` | `pipeline_id` | operational | clear | - | - | - |

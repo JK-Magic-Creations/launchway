@@ -80,6 +80,9 @@ func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, autho
 	deps.Stations, deps.Crypt = fix.Units(), keys
 	authz := authorizer(scope)
 	deps.Authorizer, deps.Organizations = authz, api.CellOrganizations(cell) // the module asks what the door would answer
+	if err = moduletest.Register(set, &deps); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

@@ -20,6 +20,8 @@ The scope is `kernel/projects`: the Projects of each Organization, their old pat
 
 Terms used exactly. A **Project** is a folder. Its **name** is one segment (`^[a-z0-9][a-z0-9-]{0,62}$`); its **path** is the names from the top down joined by `/`. Its **ancestors** are the ids from the top Project down to itself; its **depth** is their number. A **subtree** is a Project and every Project below it. A Project is **archived** when its own state says so, and **frozen** when it or one of its ancestors is archived. An **old path** (an alias) is a path a Project had before a rename or a move. A **resource** is a thing a module keeps, of a **kind** the module declares (`<module>.<name>`), registered in one Project with a **visibility**.
 
+Rights are held for the whole Organization today: a resource that is moved is listed elsewhere, and who may read or change it does not change. Rights per Project are planned.
+
 Out of scope: who may do what in a Project (the rights part), what a resource is (its module's), and display names and descriptions (kept by whoever shows them).
 
 ## Invariants

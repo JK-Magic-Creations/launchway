@@ -72,7 +72,7 @@ func (f *Flights) ReadAgain(ctx context.Context, u *work.Unit, raw []byte) error
 		return fmt.Errorf("the pipeline of a Flight: %w", err)
 	}
 	if pr.PoolID == nil {
-		return endFlight(ctx, u, fl, flight.Failed, CauseGitUnreachable, []definition.Problem{unreadable(CodeUnreachable)}, "", "")
+		return f.endFlight(ctx, u, fl, flight.Failed, CauseGitUnreachable, []definition.Problem{unreadable(CodeUnreachable)}, "", "")
 	}
 	item, err := f.queueRead(ctx, u, *pr.PoolID, fl.ID)
 	if err != nil {
@@ -123,5 +123,5 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 	if code == CodeUnreachable {
 		cause = CauseGitUnreachable
 	}
-	return endFlight(ctx, u, fl, flight.Failed, cause, []definition.Problem{why}, "", "")
+	return f.endFlight(ctx, u, fl, flight.Failed, cause, []definition.Problem{why}, "", "")
 }

@@ -274,7 +274,8 @@ SELECT
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id::uuid)::bigint AS step_attempts,
     (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters,
     (SELECT count(*) FROM pipelines.artifacts x WHERE x.org_id = @org_id::uuid)::bigint AS artifacts,
-    (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = @org_id::uuid)::bigint AS outputs;
+    (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = @org_id::uuid)::bigint AS outputs,
+    (SELECT count(*) FROM pipelines.flight_inputs i WHERE i.org_id = @org_id::uuid)::bigint AS flight_inputs;
 
 -- name: GetPipelineByID :one
 -- The pipeline of an id, live or not: a Flight keeps running its plan work if its pipeline was moved after it started.
@@ -474,16 +475,53 @@ WHERE pipelines.definition_files.org_id = @org_id::uuid AND pipelines.definition
     SELECT d.id FROM pipelines.definition_files d WHERE d.org_id = @org_id::uuid ORDER BY d.id LIMIT @batch::int
 );
 
+-- name: DefaultBranchOf :one
+-- The default branch of a pipeline.
+SELECT default_branch FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id;
+
+-- name: GoingFlights :many
+-- The Flights of a pipeline that go on, at most row_limit (the index of the open ones).
+SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
+WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.status IN ('queued', 'running') LIMIT @row_limit;
+
+-- name: NewestFlight :many
+-- The newest Flight of a pipeline.
+SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
+WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id ORDER BY f.number DESC LIMIT 1;
+
+-- name: NewestDecidedFlight :many
+-- The newest Flight of a pipeline at a ref that succeeded or failed.
+SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
+WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.status IN ('succeeded', 'failed')
+    AND coalesce(f.trigger_ref_kind, f.ref_kind, '') IN ('', 'branch')
+ORDER BY f.number DESC LIMIT 1;
+
+-- name: CountFlightDays :many
+-- One statement, so that both parts are of one moment: the Flights of a pipeline that ended on each day from since on, counted
+-- (part 1), and the ids of those that ended at or after recent, newest first, at most row_limit (part 2).
+SELECT 1::int4 AS part, floor(extract(epoch FROM f.finished_at) / 86400)::int4 AS day, count(*) AS runs,
+    count(*) FILTER (WHERE f.status = 'failed') AS failed, '00000000-0000-0000-0000-000000000000'::uuid AS flight_id
+FROM pipelines.flights f WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.finished_at >= @since::timestamptz
+GROUP BY 2
+UNION ALL
+(SELECT 2, 0, 0, 0, f.id FROM pipelines.flights f
+WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.finished_at >= @recent::timestamptz
+ORDER BY f.finished_at DESC LIMIT @row_limit);
+
 -- name: SetFlightGiven :exec
 -- The values a start gave for inputs, kept until the definition that declares them has been read.
-UPDATE pipelines.flights SET inputs_given = @inputs_given::jsonb WHERE org_id = @org_id AND id = @id;
+INSERT INTO pipelines.flight_inputs (org_id, id, given) VALUES (@org_id, @id, @given::jsonb);
 
 -- name: SetFlightInputs :exec
 -- The value every declared input of a Flight has. The caller holds the Flight's row lock.
-UPDATE pipelines.flights SET inputs = @inputs::jsonb WHERE org_id = @org_id AND id = @id;
+INSERT INTO pipelines.flight_inputs (org_id, id, resolved) VALUES (@org_id, @id, @resolved::jsonb)
+ON CONFLICT (org_id, id) DO UPDATE SET resolved = excluded.resolved;
 
 -- name: CopyFlightInputs :exec
 -- A repeat of a Flight runs with the inputs of the one it repeats: it reads no variable again.
-UPDATE pipelines.flights f SET inputs_given = s.inputs_given, inputs = s.inputs
-FROM pipelines.flights s
-WHERE f.org_id = @org_id AND f.id = @id AND s.org_id = f.org_id AND s.id = @source_id;
+INSERT INTO pipelines.flight_inputs (org_id, id, given, resolved)
+SELECT s.org_id, @id, s.given, s.resolved FROM pipelines.flight_inputs s WHERE s.org_id = @org_id AND s.id = @source_id;
+
+-- name: InputsOfFlights :many
+-- The inputs of those of the Flights given that have any: a page of Flights at most.
+SELECT id, given, resolved FROM pipelines.flight_inputs WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);

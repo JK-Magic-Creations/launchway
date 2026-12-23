@@ -93,6 +93,27 @@ type InputValue struct {
 	Variable string `json:"variable,omitempty"`
 }
 
+// resolve is the value one input gets and where it comes from, or why it can have none.
+func (in Input) resolve(given string, has bool, variables map[string]VariableValue) (InputValue, string) {
+	variable, bound := variables[in.From]
+	bound = bound && in.From != ""
+	switch {
+	case has && bound && variable.Locked && given != variable.Value:
+		return InputValue{}, "the variable " + in.From + " is locked, so the start cannot give another value"
+	case has:
+		return InputValue{Name: in.Name, Value: given, Source: FromStart}, ""
+	case bound:
+		return InputValue{Name: in.Name, Value: variable.Value, Source: FromVariable, Variable: in.From}, ""
+	case in.Default != nil:
+		return InputValue{Name: in.Name, Value: *in.Default, Source: FromDefault}, ""
+	case !in.Required:
+		return InputValue{Name: in.Name, Source: FromNothing}, ""
+	case in.From != "":
+		return InputValue{}, "a value is required: give one at the start, or set the variable " + in.From
+	}
+	return InputValue{}, "a value is required"
+}
+
 // ResolveInputs gives every declared input its value: what the start gave, else the variable it names, else its default, else
 // nothing. It refuses a value for an input that is not declared, one that does not fit, one that would replace a locked variable
 // and a required input with no value; each refusal is a sentence that begins with the input's name.
@@ -104,30 +125,11 @@ func ResolveInputs(inputs []Input, given map[string]string, variables map[string
 	for _, in := range inputs {
 		declared[in.Name] = true
 		value, has := given[in.Name]
-		variable, bound := variables[in.From]
-		bound = bound && in.From != ""
-		v := InputValue{Name: in.Name, Value: value, Source: FromStart}
-		switch {
-		case has && bound && variable.Locked && value != variable.Value:
-			refuse(in.Name, "the variable "+in.From+" is locked, so the start cannot give another value")
-			continue
-		case has:
-		case bound:
-			v.Value, v.Source, v.Variable = variable.Value, FromVariable, in.From
-		case in.Default != nil:
-			v.Value, v.Source = *in.Default, FromDefault
-		case in.Required:
-			why := "a value is required"
-			if in.From != "" {
-				why += ": give one at the start, or set the variable " + in.From
-			}
-			refuse(in.Name, why)
-			continue
-		default:
-			out = append(out, InputValue{Name: in.Name, Source: FromNothing})
-			continue
+		v, why := in.resolve(value, has, variables)
+		if why == "" && v.Source != FromNothing {
+			why = in.fits(v.Value)
 		}
-		if why := in.fits(v.Value); why != "" {
+		if why != "" {
 			refuse(in.Name, why)
 			continue
 		}
@@ -175,19 +177,66 @@ func (p *parser) parseInputs(d *Definition, n *yaml.Node) {
 	}
 }
 
+func (p *parser) inputType(in *Input, v *yaml.Node, at string) {
+	s, ok := p.text(v, at)
+	if !ok {
+		return
+	}
+	if types := []string{"string", "number", "boolean", "choice"}; !slices.Contains(types, s) {
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a type of input", s), "a type is "+strings.Join(types, ", "))
+		return
+	}
+	in.Type = s
+}
+
+func (p *parser) inputFrom(in *Input, v *yaml.Node, at string) {
+	s, ok := p.text(v, at)
+	if !ok {
+		return
+	}
+	if !variableNameRe.MatchString(s) {
+		p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a name of a variable", s), "from: names a variable of the Project or the Organization")
+		return
+	}
+	in.From = s
+}
+
+func (p *parser) inputOptions(in *Input, v *yaml.Node, at string) {
+	if v.Kind != yaml.SequenceNode || len(v.Content) == 0 || len(v.Content) > 100 {
+		p.fail(v, at, CodeType, "options is a list of 1 to 100 texts", "write options: [dev, prod]")
+		return
+	}
+	for _, item := range v.Content {
+		if s, ok := p.text(item, at); ok {
+			in.Options = append(in.Options, s)
+		}
+	}
+}
+
+// inputDefault is judged once the type is known, whatever the order of the keys.
+func (p *parser) inputDefault(in *Input, n *yaml.Node, path string) {
+	if n == nil {
+		return
+	}
+	at := join(path, "default")
+	s, ok := p.text(n, at)
+	if !ok {
+		return
+	}
+	if why := in.fits(s); why != "" {
+		p.fail(n, at, CodeValue, why, "")
+		return
+	}
+	in.Default = &s
+}
+
 func (p *parser) parseInput(in *Input, n *yaml.Node, path string) {
 	var defaultNode *yaml.Node
 	p.object(n, path, p.g.input, func(name string, _, v *yaml.Node) {
 		at := join(path, name)
 		switch name {
 		case "type":
-			if s, ok := p.text(v, at); ok {
-				if types := []string{"string", "number", "boolean", "choice"}; !slices.Contains(types, s) {
-					p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a type of input", s), "a type is "+strings.Join(types, ", "))
-					return
-				}
-				in.Type = s
-			}
+			p.inputType(in, v, at)
 		case "description":
 			if s, ok := p.text(v, at); ok {
 				in.Description = s
@@ -197,23 +246,9 @@ func (p *parser) parseInput(in *Input, n *yaml.Node, path string) {
 		case "required":
 			in.Required, _ = p.boolean(v, at)
 		case "from":
-			if s, ok := p.text(v, at); ok {
-				if !variableNameRe.MatchString(s) {
-					p.fail(v, at, CodeValue, fmt.Sprintf("%q is not a name of a variable", s), "from: names a variable of the Project or the Organization")
-					return
-				}
-				in.From = s
-			}
+			p.inputFrom(in, v, at)
 		case "options":
-			if v.Kind != yaml.SequenceNode || len(v.Content) == 0 || len(v.Content) > 100 {
-				p.fail(v, at, CodeType, "options is a list of 1 to 100 texts", "write options: [dev, prod]")
-				return
-			}
-			for _, item := range v.Content {
-				if s, ok := p.text(item, at); ok {
-					in.Options = append(in.Options, s)
-				}
-			}
+			p.inputOptions(in, v, at)
 		}
 	})
 	if in.Type == "" {
@@ -225,15 +260,5 @@ func (p *parser) parseInput(in *Input, n *yaml.Node, path string) {
 		p.fail(n, path, CodeValue, "options goes with type: choice, and a choice needs it", "")
 		return
 	}
-	// The default is judged once the type is known, whatever the order of the keys.
-	if defaultNode != nil {
-		at := join(path, "default")
-		if s, ok := p.text(defaultNode, at); ok {
-			if why := in.fits(s); why != "" {
-				p.fail(defaultNode, at, CodeValue, why, "")
-				return
-			}
-			in.Default = &s
-		}
-	}
+	p.inputDefault(in, defaultNode, path)
 }

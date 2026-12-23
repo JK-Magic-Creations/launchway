@@ -621,7 +621,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	if err != nil {
 		return nil, err
 	}
-	places, softwareGraph, err := registerParts(base, a, log, rec, api.RecordApart(cell, rec), clk, set, jobReg, cell)
+	places, softwareGraph, err := registerParts(base, a, log, rec, api.RecordApart(cell, rec), clk, set, jobReg, cell, fwd)
 	if err != nil {
 		return nil, err
 	}

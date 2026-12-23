@@ -198,6 +198,10 @@ type Hosting struct {
 	// holds says whether an actor holds a permission now in the Organization with the slug. It is asked once the unit of the request is over,
 	// when the question may take a connection of its own. Nil means it cannot be asked.
 	holds func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)
+	// register holds the places of repositories in Projects, and mayPlace says whether the actor of a unit may make one in a
+	// Project they name; nil means nobody may.
+	register register
+	mayPlace func(ctx context.Context, u *work.Unit) (bool, error)
 	// may says whether the actor of an open unit holds a permission, asked in that unit. Nil means it cannot be asked.
 	may func(ctx context.Context, u *work.Unit, permission string) (bool, error)
 	// memberHolds says whether a member, who need not be the actor of the open unit, holds a permission. Nil means it cannot be asked.

@@ -111,7 +111,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: change
       x-launchway-records: [pipelines.pipeline_created]
-      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, forbidden, step_up_required]
+      x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, forbidden, step_up_required, conflict]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -2612,6 +2612,10 @@ components:
           description: The id of the hosted repository whose pushes start the pipeline's Flights (its branches, tags and paths come from the definition's on.push). Absent for a pipeline that only people start.
           minLength: 36
           maxLength: 36
+        project:
+          type: string
+          format: uuid
+          description: The Project the pipeline is made in, which takes the permission project.place. Beside its repository when not given, and in the default Project when it has none.
     PipelineChange:
       type: object
       description: The changes to make; a field left out is not changed.
@@ -2861,11 +2865,21 @@ components:
           minLength: 1
           maxLength: 256
         inputs:
-          type: object
-          description: "Values for the inputs the pipeline's file declares, by name. Whether they fit is known once the file has been read at the ref: at most 30 of them. A Flight whose inputs do not fit fails with the cause inputs_refused and says why. Never a secret."
-          additionalProperties:
-            type: string
-            maxLength: 4096
+          type: array
+          maxItems: 30
+          description: "Values for the inputs the pipeline's file declares, by name, each name once. Whether they fit is known once the file has been read at the ref. A Flight whose inputs do not fit fails with the cause inputs_refused and says why. Never a secret."
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 64
+              value:
+                type: string
+                maxLength: 4096
     FlightCancel:
       type: object
       description: Why a Flight is canceled.

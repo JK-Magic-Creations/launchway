@@ -580,7 +580,7 @@ func (f *Flights) endUnanswered(ctx context.Context, u *work.Unit, fl pipelinesd
 // settle goes on with a canceled Flight: with the clean-up when what is before it has ended, and to its end once every step of it has.
 func (f *Flights) settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
 	if fl.DefinitionID == nil {
-		return finishWhenDone(ctx, u, fl, nil)
+		return f.finishWhenDone(ctx, u, fl, nil)
 	}
 	def, err := definitionOf(ctx, u, *fl.DefinitionID)
 	if err != nil {

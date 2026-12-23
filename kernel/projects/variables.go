@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -31,7 +32,7 @@ type refusedVariable struct{ why string }
 func (r *refusedVariable) Error() string { return ErrVariable.Error() + ": " + r.why }
 
 // Is makes a refusal an ErrVariable.
-func (r *refusedVariable) Is(target error) bool { return target == ErrVariable }
+func (*refusedVariable) Is(target error) bool { return target == ErrVariable }
 
 func refusedf(format string, args ...any) error {
 	return &refusedVariable{why: fmt.Sprintf(format, args...)}
@@ -144,7 +145,7 @@ func check(v Variable) (string, error) {
 
 // Variables reads the rows of the names (all of them when none is named) at the Organization and at project, or at the
 // Organization alone when project is the zero id.
-func (s *Service) Variables(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, names ...string) ([]Variable, error) {
+func (*Service) Variables(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, names ...string) ([]Variable, error) {
 	if names == nil {
 		names = []string{}
 	}
@@ -174,6 +175,44 @@ func level(project uuid.UUID) *uuid.UUID {
 	return &project
 }
 
+// held is the value of those read that v replaces, nil when there is none, and refuses one the Organization does not let a
+// Project replace.
+func held(rows []Variable, v Variable) (*Variable, error) {
+	var had *Variable
+	for i, r := range rows {
+		if r.Project == v.Project && r.Environment == v.Environment {
+			had = &rows[i]
+		}
+		if r.Project != uuid.Nil || v.Project == uuid.Nil {
+			continue
+		}
+		if r.Locked && (r.Environment == "" || r.Environment == v.Environment) {
+			return nil, ErrVariableLocked
+		}
+		if r.Type != v.Type {
+			return nil, refusedf("the Organization's %s is a %s", v.Name, r.Type)
+		}
+	}
+	return had, nil
+}
+
+// addVariable keeps a first value of a name at its level and environment.
+func addVariable(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, v Variable, now time.Time) (Variable, error) {
+	n, err := q.VariableCount(ctx, projectsdb.VariableCountParams{OrgID: org, ProjectID: level(v.Project)})
+	if err != nil {
+		return Variable{}, err
+	}
+	if n >= MaxVariables {
+		return Variable{}, refusedf("a level holds at most %d variables", MaxVariables)
+	}
+	if v.ID, err = uuid.NewV7(); err != nil {
+		return Variable{}, err
+	}
+	v.Version, v.Locked = 1, false
+	return v, q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: v.ID, ProjectID: level(v.Project), Name: v.Name,
+		Environment: v.Environment, TypeName: v.Type, Value: v.Value, Description: v.Description, IsTrustedOnly: v.TrustedOnly, UpdatedAt: now})
+}
+
 // SetVariable sets the value of a name at its level and environment. A Project's value may not replace one the Organization
 // locked, and has the type the Organization gave the name. A lock stays as it is.
 func (s *Service) SetVariable(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Variable) (Variable, error) {
@@ -191,36 +230,13 @@ func (s *Service) SetVariable(ctx context.Context, tx tenancy.Tx, scope tenancy.
 	if err != nil {
 		return Variable{}, err
 	}
-	var had *Variable
-	for i, r := range rows {
-		if r.Project == v.Project && r.Environment == v.Environment {
-			had = &rows[i]
-		}
-		if r.Project == uuid.Nil && v.Project != uuid.Nil {
-			if r.Locked && (r.Environment == "" || r.Environment == v.Environment) {
-				return Variable{}, ErrVariableLocked
-			}
-			if r.Type != v.Type {
-				return Variable{}, refusedf("the Organization's %s is a %s", v.Name, r.Type)
-			}
-		}
+	had, err := held(rows, v)
+	if err != nil {
+		return Variable{}, err
 	}
 	q, now := projectsdb.New(tx), s.clock.Now()
 	if had == nil {
-		n, cerr := q.VariableCount(ctx, projectsdb.VariableCountParams{OrgID: scope.Organization().ID(), ProjectID: level(v.Project)})
-		if cerr != nil {
-			return Variable{}, cerr
-		}
-		if n >= MaxVariables {
-			return Variable{}, refusedf("a level holds at most %d variables", MaxVariables)
-		}
-		if v.ID, err = uuid.NewV7(); err != nil {
-			return Variable{}, err
-		}
-		v.Version, v.Locked = 1, false
-		err = q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: scope.Organization().ID(), ID: v.ID, ProjectID: level(v.Project),
-			Name: v.Name, Environment: v.Environment, TypeName: v.Type, Value: v.Value, Description: v.Description,
-			IsTrustedOnly: v.TrustedOnly, UpdatedAt: now})
+		v, err = addVariable(ctx, q, scope.Organization().ID(), v, now)
 	} else {
 		v.ID, v.Version, v.Locked = had.ID, had.Version+1, had.Locked
 		err = q.UpdateVariable(ctx, projectsdb.UpdateVariableParams{OrgID: scope.Organization().ID(), ID: v.ID, TypeName: v.Type,

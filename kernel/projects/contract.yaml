@@ -14,6 +14,10 @@ x-launchway-permissions:
     description: "Lets a member rename, move, archive and restore Projects."
     held: organization
     roles: [maintainer, owner]
+  project.place:
+    description: "Lets a member make a repository or a pipeline in a Project they name."
+    held: organization
+    roles: [developer, maintainer, owner]
   project.delete:
     description: "Lets a member delete Projects that hold nothing."
     held: organization
@@ -35,11 +39,6 @@ x-launchway-permissions:
     held: organization
     roles: [owner]
 x-launchway-errors:
-  variable_locked:
-    status: 409
-    title: "The variable is locked"
-    description: >-
-      The Organization locked the variable: no Project replaces it, and it is unlocked before it is deleted. Nothing changed.
   project_not_empty:
     status: 409
     title: "The Project is not empty"
@@ -60,6 +59,11 @@ x-launchway-errors:
     title: "Past a limit of Projects"
     description: >-
       The Organization has as many Projects as it may, or the move or the deletion would change more Projects at once than one may.
+  variable_locked:
+    status: 409
+    title: "The variable is locked"
+    description: >-
+      The Organization locked the variable: no Project replaces it, and it is unlocked before it is deleted. Nothing changed.
 paths:
   /v1/organizations/{organization}/projects:
     get:
@@ -556,7 +560,7 @@ paths:
     post:
       operationId: moveProjectResource
       summary: Move a resource to another Project
-      description: "Moves a resource that lives in the Project to the Project named by to, whatever module it belongs to: from then on it takes what is granted there. Neither Project may be archived. Moving it to the Project it is in changes nothing."
+      description: "Moves a resource that lives in the Project to the Project named by to, whatever module it belongs to: the move changes where it is listed, not who may read or change it, as rights are held for the whole Organization today (rights per Project are planned). Neither Project may be archived. Moving it to the Project it is in changes nothing."
       tags: [projects]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -594,6 +598,61 @@ paths:
                 id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
                 name: api-server
                 placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/projects/{project}/resources/move:
+    post:
+      operationId: moveProjectResources
+      summary: Move several resources to another Project
+      description: "Moves resources that live in the Project to the Project named by to, all of them or none: the move changes where they are listed, not who may read or change them, as rights are held for the whole Organization today (rights per Project are planned). One that is in the Project to already is left as it is. Neither Project may be archived."
+      tags: [projects]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: project.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [projects.resource.moved]
+      x-launchway-error-codes: [unprocessable, not_found, project_archived, conflict, organization_suspended, idempotency_key_reuse]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/ProjectID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectResourcesMove"
+            example:
+              resources: [0193b9e1-1f00-7a2b-8c3d-4e5f60718291]
+              to: 0193b9e1-1f00-7a2b-8c3d-4e5f60718292
+      responses:
+        "200":
+          description: "The resources as they are now."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectResourcesMoved"
+              example:
+                items:
+                  - kind: git.repository
+                    id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                    name: api-server
+                    placed_at: "2026-12-13T09:00:00Z"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -906,6 +965,24 @@ paths:
           $ref: "#/components/responses/NotFound"
 components:
   parameters:
+    ResourceID:
+      name: resource
+      in: path
+      required: true
+      description: "The id of the resource, which its module gave it."
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    ProjectID:
+      name: project
+      in: path
+      required: true
+      description: "The id of the Project."
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
     VariableName:
       name: variable
       in: path
@@ -932,25 +1009,221 @@ components:
         type: string
         format: uuid
         maxLength: 36
-    ResourceID:
-      name: resource
-      in: path
-      required: true
-      description: "The id of the resource, which its module gave it."
-      schema:
-        type: string
-        format: uuid
-        maxLength: 36
-    ProjectID:
-      name: project
-      in: path
-      required: true
-      description: "The id of the Project."
-      schema:
-        type: string
-        format: uuid
-        maxLength: 36
   schemas:
+    ProjectResource:
+      type: object
+      description: "A resource of a module, as the Project that holds it lists it."
+      additionalProperties: false
+      required: [kind, id, placed_at]
+      properties:
+        kind:
+          type: string
+          description: "The kind: the module's name, a dot and the kind's name."
+          maxLength: 72
+        id:
+          type: string
+          format: uuid
+          description: "The id the module gave the resource."
+        name:
+          type: string
+          description: "The name the module gave it in the software graph; left out when it has written none."
+          maxLength: 1024
+        placed_at:
+          type: string
+          format: date-time
+          description: "When it was placed in the Project it is in now."
+    ProjectResourcePage:
+      type: object
+      description: "A page of resources of a Project."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The resources of the page, in the order of their kinds and ids."
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/ProjectResource"
+        next_cursor:
+          type: string
+          description: "Where the next page starts; left out on the last page."
+          maxLength: 1024
+    ProjectResourceMove:
+      type: object
+      description: "Where a resource goes."
+      additionalProperties: false
+      required: [to]
+      properties:
+        to:
+          type: string
+          format: uuid
+          description: "The id of the Project it moves to."
+    ProjectResourcesMove:
+      type: object
+      description: "Which resources go where."
+      additionalProperties: false
+      required: [resources, to]
+      properties:
+        resources:
+          type: array
+          description: "The ids of the resources, which their modules gave them."
+          minItems: 1
+          maxItems: 200
+          items:
+            type: string
+            format: uuid
+        to:
+          type: string
+          format: uuid
+          description: "The id of the Project they move to."
+    ProjectResourcesMoved:
+      type: object
+      description: "The resources of a move of several, as they are now."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The resources."
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/ProjectResource"
+    Project:
+      type: object
+      description: "A Project: a folder of the Organization."
+      additionalProperties: false
+      required: [id, name, path, depth, ancestors, default, state, frozen, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: "The id of the Project, which never changes."
+        parent:
+          type: string
+          format: uuid
+          description: "The id of the Project above; left out at the top."
+        name:
+          type: string
+          description: "The name, in the grammar of a slug."
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+          maxLength: 63
+        path:
+          type: string
+          description: "The names from the top down to this Project, joined by slashes."
+          maxLength: 4096
+        depth:
+          type: integer
+          description: "How many Projects the path names: 1 at the top."
+          minimum: 1
+          maximum: 64
+        ancestors:
+          type: array
+          description: "The ids of the Projects from the top down to this one."
+          maxItems: 64
+          items:
+            type: string
+            format: uuid
+        default:
+          type: boolean
+          description: "Whether it is the Organization's default Project, which always exists."
+        state:
+          type: string
+          description: "Whether the Project itself is archived."
+          enum: [active, archived]
+        frozen:
+          type: boolean
+          description: "Whether it, or a Project above it, is archived: it can be read, not changed."
+        created_at:
+          type: string
+          format: date-time
+          description: "When it was made."
+        updated_at:
+          type: string
+          format: date-time
+          description: "When it last changed."
+    ProjectPage:
+      type: object
+      description: "A page of Projects."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "The Projects of the page, in the order of their paths."
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/Project"
+        next_cursor:
+          type: string
+          description: "The cursor of the next page; left out on the last page."
+    NewProject:
+      type: object
+      description: "What is sent to make a Project."
+      additionalProperties: false
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: "The name, in the grammar of a slug: lower-case letters, digits and dashes, starting with a letter or a digit."
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+          maxLength: 63
+        parent:
+          type: string
+          format: uuid
+          description: "The id of the Project to make it below; left out, it is made at the top."
+    ProjectChange:
+      type: object
+      description: "A change to a Project: what is left out stays as it is."
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: "The new name."
+          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
+          maxLength: 63
+        parent:
+          type: string
+          format: uuid
+          description: "The id of the new parent. Not with top."
+        top:
+          type: boolean
+          description: "True moves the Project to the top. Not with parent."
+        archived:
+          type: boolean
+          description: "True archives the Project, false restores it."
+    ProjectSettings:
+      type: object
+      description: "The Organization's settings of its Projects."
+      additionalProperties: false
+      required: [max_depth, depth_ceiling, allow_public]
+      properties:
+        max_depth:
+          type: integer
+          description: "How deep the Organization's Projects may nest."
+          minimum: 1
+          maximum: 64
+        depth_ceiling:
+          type: integer
+          description: "The deepest the installation lets an Organization set."
+          minimum: 1
+          maximum: 64
+        allow_public:
+          type: boolean
+          description: "Whether a resource may be made readable by anyone."
+    ProjectSettingsChange:
+      type: object
+      description: "The settings to set."
+      additionalProperties: false
+      required: [max_depth, allow_public]
+      properties:
+        max_depth:
+          type: integer
+          description: "How deep the Organization's Projects may nest, at most the installation's ceiling."
+          minimum: 1
+          maximum: 64
+        allow_public:
+          type: boolean
+          description: "Whether a resource may be made readable by anyone."
     Variable:
       type: object
       description: "A value of a name at one level."
@@ -1169,187 +1442,3 @@ components:
           maxItems: 100
           items:
             $ref: "#/components/schemas/VariableChange"
-    ProjectResource:
-      type: object
-      description: "A resource of a module, as the Project that holds it lists it."
-      additionalProperties: false
-      required: [kind, id, placed_at]
-      properties:
-        kind:
-          type: string
-          description: "The kind: the module's name, a dot and the kind's name."
-          maxLength: 72
-        id:
-          type: string
-          format: uuid
-          description: "The id the module gave the resource."
-        name:
-          type: string
-          description: "The name the module gave it in the software graph; left out when it has written none."
-          maxLength: 1024
-        placed_at:
-          type: string
-          format: date-time
-          description: "When it was placed in the Project it is in now."
-    ProjectResourcePage:
-      type: object
-      description: "A page of resources of a Project."
-      additionalProperties: false
-      required: [items]
-      properties:
-        items:
-          type: array
-          description: "The resources of the page, in the order of their kinds and ids."
-          maxItems: 200
-          items:
-            $ref: "#/components/schemas/ProjectResource"
-        next_cursor:
-          type: string
-          description: "Where the next page starts; left out on the last page."
-          maxLength: 1024
-    ProjectResourceMove:
-      type: object
-      description: "Where a resource goes."
-      additionalProperties: false
-      required: [to]
-      properties:
-        to:
-          type: string
-          format: uuid
-          description: "The id of the Project it moves to."
-    Project:
-      type: object
-      description: "A Project: a folder of the Organization."
-      additionalProperties: false
-      required: [id, name, path, depth, ancestors, default, state, frozen, created_at, updated_at]
-      properties:
-        id:
-          type: string
-          format: uuid
-          description: "The id of the Project, which never changes."
-        parent:
-          type: string
-          format: uuid
-          description: "The id of the Project above; left out at the top."
-        name:
-          type: string
-          description: "The name, in the grammar of a slug."
-          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
-          maxLength: 63
-        path:
-          type: string
-          description: "The names from the top down to this Project, joined by slashes."
-          maxLength: 4096
-        depth:
-          type: integer
-          description: "How many Projects the path names: 1 at the top."
-          minimum: 1
-          maximum: 64
-        ancestors:
-          type: array
-          description: "The ids of the Projects from the top down to this one."
-          maxItems: 64
-          items:
-            type: string
-            format: uuid
-        default:
-          type: boolean
-          description: "Whether it is the Organization's default Project, which always exists."
-        state:
-          type: string
-          description: "Whether the Project itself is archived."
-          enum: [active, archived]
-        frozen:
-          type: boolean
-          description: "Whether it, or a Project above it, is archived: it can be read, not changed."
-        created_at:
-          type: string
-          format: date-time
-          description: "When it was made."
-        updated_at:
-          type: string
-          format: date-time
-          description: "When it last changed."
-    ProjectPage:
-      type: object
-      description: "A page of Projects."
-      additionalProperties: false
-      required: [items]
-      properties:
-        items:
-          type: array
-          description: "The Projects of the page, in the order of their paths."
-          maxItems: 200
-          items:
-            $ref: "#/components/schemas/Project"
-        next_cursor:
-          type: string
-          description: "The cursor of the next page; left out on the last page."
-    NewProject:
-      type: object
-      description: "What is sent to make a Project."
-      additionalProperties: false
-      required: [name]
-      properties:
-        name:
-          type: string
-          description: "The name, in the grammar of a slug: lower-case letters, digits and dashes, starting with a letter or a digit."
-          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
-          maxLength: 63
-        parent:
-          type: string
-          format: uuid
-          description: "The id of the Project to make it below; left out, it is made at the top."
-    ProjectChange:
-      type: object
-      description: "A change to a Project: what is left out stays as it is."
-      additionalProperties: false
-      properties:
-        name:
-          type: string
-          description: "The new name."
-          pattern: "^[a-z0-9][a-z0-9-]{0,62}$"
-          maxLength: 63
-        parent:
-          type: string
-          format: uuid
-          description: "The id of the new parent. Not with top."
-        top:
-          type: boolean
-          description: "True moves the Project to the top. Not with parent."
-        archived:
-          type: boolean
-          description: "True archives the Project, false restores it."
-    ProjectSettings:
-      type: object
-      description: "The Organization's settings of its Projects."
-      additionalProperties: false
-      required: [max_depth, depth_ceiling, allow_public]
-      properties:
-        max_depth:
-          type: integer
-          description: "How deep the Organization's Projects may nest."
-          minimum: 1
-          maximum: 64
-        depth_ceiling:
-          type: integer
-          description: "The deepest the installation lets an Organization set."
-          minimum: 1
-          maximum: 64
-        allow_public:
-          type: boolean
-          description: "Whether a resource may be made readable by anyone."
-    ProjectSettingsChange:
-      type: object
-      description: "The settings to set."
-      additionalProperties: false
-      required: [max_depth, allow_public]
-      properties:
-        max_depth:
-          type: integer
-          description: "How deep the Organization's Projects may nest, at most the installation's ceiling."
-          minimum: 1
-          maximum: 64
-        allow_public:
-          type: boolean
-          description: "Whether a resource may be made readable by anyone."

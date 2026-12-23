@@ -11,14 +11,15 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 )
 
 // StartFlightBody is the body of pipelinesStartFlight: the ref to run at, the pipeline's default branch when it is empty.
 type StartFlightBody struct {
-	Ref    string            `json:"ref,omitempty"`
-	Inputs map[string]string `json:"inputs,omitempty"`
+	Ref    string       `json:"ref,omitempty"`
+	Inputs []GivenInput `json:"inputs,omitempty"`
 }
 
 // PrincipalBody names who started a Flight.
@@ -276,7 +277,7 @@ func flightProblem(err error) error {
 }
 
 func (h *handlers) startFlight(ctx context.Context, call *api.OrgCall, in StartFlightBody) (FlightBody, error) {
-	f, err := h.StartWith(ctx, call.Unit, call.Path("pipeline"), in.Ref, in.Inputs)
+	f, err := h.startGiven(ctx, call.Unit, call.Path("pipeline"), in.Ref, in.Inputs)
 	if err != nil {
 		return FlightBody{}, flightProblem(err)
 	}
@@ -470,4 +471,22 @@ func (h *handlers) withReruns(ctx context.Context, call *api.OrgCall, f Flight) 
 		out.Reruns = append(out.Reruns, *flightRefOf(&r))
 	}
 	return out, err
+}
+
+// GivenInput is the value a start gives for one input.
+type GivenInput struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// startGiven starts a Flight with the values of a request, each name given once.
+func (h *handlers) startGiven(ctx context.Context, u *work.Unit, pipeline, ref string, inputs []GivenInput) (Flight, error) {
+	given := make(map[string]string, len(inputs))
+	for _, in := range inputs {
+		if _, twice := given[in.Name]; twice {
+			return Flight{}, refuse(ErrInvalid, "an input is given twice")
+		}
+		given[in.Name] = in.Value
+	}
+	return h.StartWith(ctx, u, pipeline, ref, given)
 }

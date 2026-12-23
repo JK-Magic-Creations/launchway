@@ -82,6 +82,8 @@ type NewPipeline struct {
 	RepositoryID uuid.UUID
 	// SecretRefs are the refs the pipeline's secrets may be used on besides the default branch (see Pipeline).
 	SecretRefs []string
+	// Project is the Project it is made in; none means beside its repository, or the default Project when it has none.
+	Project uuid.UUID
 	// Proof is asked when the pipeline would come to a secret; without one that is refused.
 	Proof Proof
 }
@@ -159,6 +161,8 @@ type Records struct {
 	blobs        byteStore
 	queue        jobEnqueuer
 	releaseBatch int
+	// register holds the places of pipelines in Projects and their nodes of the software graph.
+	register register
 }
 
 // finder is how the module asks whether a repository exists (module.Lookups).
@@ -378,10 +382,18 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, in NewPipeline) (Pip
 		}
 		return Pipeline{}, err
 	}
-	err = u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
+	return fromRow(row), r.placeCreated(ctx, u, id, in)
+}
+
+// placeCreated places a pipeline that was just made and records it, the place first, so that the last entry of the creation is the
+// pipeline's.
+func (r *Records) placeCreated(ctx context.Context, u *work.Unit, id uuid.UUID, in NewPipeline) error {
+	if err := r.place(ctx, u, id, in.Name, in.Project, in.RepositoryID); err != nil {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindCreated, Target: target(id), Facts: map[string]any{
 		"name": in.Name, "default_branch": in.DefaultBranch, "definition_path": in.DefinitionPath,
 	}})
-	return fromRow(row), err
 }
 
 // checkNew holds the values of a new pipeline to their rules, and its link to a hosted repository to the repository.
@@ -483,6 +495,9 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 		IsArchived: next.Archived,
 	})
 	if err != nil {
+		return Pipeline{}, err
+	}
+	if err = r.afterChange(ctx, u, id, fromRow(row), next); err != nil {
 		return Pipeline{}, err
 	}
 	for _, e := range entries {
@@ -712,7 +727,7 @@ func canonicalJSON(raw json.RawMessage) ([]byte, error) {
 
 // Trash moves a live pipeline of the unit's Organization to the trash, made against version, and records it. Its name is free from
 // then on.
-func (*Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
+func (r *Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockLive(ctx, q, org, id, version)
 	if err != nil {
@@ -720,6 +735,9 @@ func (*Records) Trash(ctx context.Context, u *work.Unit, id uuid.UUID, version i
 	}
 	trashed, err := q.TrashPipeline(ctx, pipelinesdb.TrashPipelineParams{OrgID: org, ID: id, Version: version})
 	if err != nil {
+		return Pipeline{}, err
+	}
+	if err = r.keep(ctx, u, id, true); err != nil {
 		return Pipeline{}, err
 	}
 	return fromRow(trashed), u.Record(ctx, entry.Entry{Kind: KindTrashed, Target: target(id), Facts: map[string]any{"name": row.Name}})
@@ -741,7 +759,7 @@ func lockTrashed(ctx context.Context, q *pipelinesdb.Queries, org, id uuid.UUID,
 
 // Restore makes a pipeline of the trash live again under the name it had, and records it. A name another live pipeline holds is
 // refused.
-func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
+func (r *Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version int64) (Pipeline, error) {
 	q, org := pipelinesdb.New(u.Tx()), u.Organization()
 	row, err := lockTrashed(ctx, q, org, id, version)
 	if err != nil {
@@ -757,6 +775,9 @@ func (*Records) Restore(ctx context.Context, u *work.Unit, id uuid.UUID, version
 	}
 	restored, err := q.RestorePipeline(ctx, pipelinesdb.RestorePipelineParams{OrgID: org, ID: id})
 	if err != nil {
+		return Pipeline{}, err
+	}
+	if err = r.keep(ctx, u, id, false); err != nil {
 		return Pipeline{}, err
 	}
 	return fromRow(restored), u.Record(ctx, entry.Entry{Kind: KindRestored, Target: target(id), Facts: map[string]any{"name": row.Name}})
