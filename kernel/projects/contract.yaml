@@ -26,6 +26,18 @@ x-launchway-permissions:
     description: "Lets a member change how deep the Organization's Projects may nest and whether its resources may be public."
     held: organization
     roles: [owner]
+  variables.read:
+    description: "Lets a member read the variables of the Organization and of its Projects, and their history."
+    held: organization
+    roles: [viewer, reporter, developer, maintainer, owner, auditor]
+  variables.write:
+    description: "Lets a member set and delete the variables of Projects."
+    held: organization
+    roles: [maintainer, owner]
+  variables.manage:
+    description: "Lets a member set, delete, lock and unlock the variables of the Organization."
+    held: organization
+    roles: [owner]
 x-launchway-errors:
   project_not_empty:
     status: 409
@@ -47,6 +59,11 @@ x-launchway-errors:
     title: "Past a limit of Projects"
     description: >-
       The Organization has as many Projects as it may, or the move or the deletion would change more Projects at once than one may.
+  variable_locked:
+    status: 409
+    title: "The variable is locked"
+    description: >-
+      The Organization locked the variable: no Project replaces it, and it is unlocked before it is deleted. Nothing changed.
 paths:
   /v1/organizations/{organization}/projects:
     get:
@@ -650,6 +667,308 @@ paths:
           $ref: "#/components/responses/Conflict"
         "422":
           $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/variables:
+    get:
+      operationId: getOrganizationVariables
+      summary: List the Organization's variables
+      description: "Returns the values set on the Organization, every environment's, in the order of their names. A variable is configuration every member reads, never a secret."
+      tags: [projects]
+      x-launchway-class: quick
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: variables.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+      responses:
+        "200":
+          description: "Done."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VariableList"
+              example: {"items": [{"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1}]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/variables/{variable}:
+    put:
+      operationId: setVariable
+      summary: Set a variable of the Organization
+      description: "Sets the value of a name for every environment, or for one. The name begins with a letter or _ and not with LAUNCHWAY_. A value shaped like a credential is refused: secrets are named under a pipeline's secrets. A lock stays as it is."
+      tags: [projects]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: variables.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-records: [projects.variable.set]
+      x-launchway-error-codes: [not_found, unprocessable, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/VariableName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VariableValue"
+            example: {"type": "string", "value": "eu-west-1"}
+      responses:
+        "200":
+          description: "Done."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Variable"
+              example: {"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: deleteVariable
+      summary: Delete a variable of the Organization
+      description: "Removes the value of a name for every environment, or for the one named. Its history stays. A locked variable is unlocked first."
+      tags: [projects]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: variables.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-records: [projects.variable.deleted]
+      x-launchway-error-codes: [not_found, variable_locked, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/VariableName"
+        - $ref: "#/components/parameters/VariableEnvironment"
+      responses:
+        "204":
+          description: "Done."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/variables/{variable}/lock:
+    put:
+      operationId: setVariableLock
+      summary: Lock or unlock a variable of the Organization
+      description: "Locked, no Project replaces the value and no run is given another."
+      tags: [projects]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: variables.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-records: [projects.variable.locked, projects.variable.unlocked]
+      x-launchway-error-codes: [not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/VariableName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VariableLock"
+            example: {"locked": true}
+      responses:
+        "200":
+          description: "Done."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Variable"
+              example: {"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": true, "version": 2}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/variables/{variable}/history:
+    get:
+      operationId: getVariableHistory
+      summary: Read what a variable was
+      description: "Returns the latest 100 changes of a name, newest first, of the Organization, or of one Project when project is given: the value after each change and when. Who made each is in the records."
+      tags: [projects]
+      x-launchway-class: quick
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: variables.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/VariableName"
+        - $ref: "#/components/parameters/VariableProject"
+      responses:
+        "200":
+          description: "Done."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VariableHistory"
+              example: {"items": [{"environment": "", "action": "set", "value": "eu-west-1", "locked": false, "changed_at": "2026-12-22T09:00:00Z"}]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/projects/{project}/variables:
+    get:
+      operationId: getProjectVariables
+      summary: Read the variables in force in a Project
+      description: "Returns each name as a run of the Project reads it, in the environment named or in none, with every value set for it, the widest first. The nearest wins: the Project over the Organization, an environment's own over the one for every environment; a locked value of the Organization wins over all."
+      tags: [projects]
+      x-launchway-class: quick
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: variables.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/ProjectID"
+        - $ref: "#/components/parameters/VariableEnvironment"
+      responses:
+        "200":
+          description: "Done."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EffectiveVariables"
+              example: {"items": [{"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1, "level": "organization", "chain": [{"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1, "level": "organization"}]}]}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/projects/{project}/variables/{variable}:
+    put:
+      operationId: setProjectVariable
+      summary: Set a variable of a Project
+      description: "Sets the Project's value of a name for every environment, or for one. A name the Organization holds keeps its type, and one it locked is refused."
+      tags: [projects]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: variables.write
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [projects.variable.set]
+      x-launchway-error-codes: [not_found, unprocessable, variable_locked, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/ProjectID"
+        - $ref: "#/components/parameters/VariableName"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VariableValue"
+            example: {"type": "string", "value": "eu-west-1"}
+      responses:
+        "200":
+          description: "Done."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Variable"
+              example: {"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      operationId: deleteProjectVariable
+      summary: Delete a variable of a Project
+      description: "Removes the Project's value of a name, so the Organization's applies again. Its history stays."
+      tags: [projects]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: variables.write
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-records: [projects.variable.deleted]
+      x-launchway-error-codes: [not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/ProjectID"
+        - $ref: "#/components/parameters/VariableName"
+        - $ref: "#/components/parameters/VariableEnvironment"
+      responses:
+        "204":
+          description: "Done."
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
 components:
   parameters:
     ResourceID:
@@ -666,6 +985,32 @@ components:
       in: path
       required: true
       description: "The id of the Project."
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+    VariableName:
+      name: variable
+      in: path
+      required: true
+      description: "The name of the variable."
+      schema:
+        type: string
+        pattern: "^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"
+        maxLength: 64
+    VariableEnvironment:
+      name: environment
+      in: query
+      required: false
+      description: "The environment; left out, the value for every environment."
+      schema:
+        type: string
+        maxLength: 63
+    VariableProject:
+      name: project
+      in: query
+      required: false
+      description: "The history of this Project's values instead of the Organization's."
       schema:
         type: string
         format: uuid
@@ -885,3 +1230,221 @@ components:
         allow_public:
           type: boolean
           description: "Whether a resource may be made readable by anyone."
+    Variable:
+      type: object
+      description: "A value of a name at one level."
+      additionalProperties: false
+      required: [name, environment, type, value, description, trusted_only, locked, version]
+      properties:
+        name:
+          type: string
+          description: "The name."
+          maxLength: 64
+        environment:
+          type: string
+          description: "The environment it is for; empty for every environment."
+          maxLength: 63
+        type:
+          type: string
+          description: "string, number or boolean."
+          enum: [string, number, boolean]
+        value:
+          type: string
+          description: "The value, as text."
+          maxLength: 4096
+        description:
+          type: string
+          description: "What it is for."
+          maxLength: 500
+        trusted_only:
+          type: boolean
+          description: "Only runs that are trusted read it: no run is untrusted yet."
+        locked:
+          type: boolean
+          description: "The Organization's value wins everywhere."
+        version:
+          type: integer
+          description: "One more for each change."
+    VariableList:
+      type: object
+      description: "The values of one level."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "In the order of names and environments."
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/Variable"
+    VariableAt:
+      type: object
+      description: "A value of a chain, with its level."
+      additionalProperties: false
+      required: [name, environment, type, value, description, trusted_only, locked, version, level]
+      properties:
+        name:
+          type: string
+          description: "The name."
+          maxLength: 64
+        environment:
+          type: string
+          description: "The environment it is for; empty for every environment."
+          maxLength: 63
+        type:
+          type: string
+          description: "string, number or boolean."
+          enum: [string, number, boolean]
+        value:
+          type: string
+          description: "The value, as text."
+          maxLength: 4096
+        description:
+          type: string
+          description: "What it is for."
+          maxLength: 500
+        trusted_only:
+          type: boolean
+          description: "Only runs that are trusted read it: no run is untrusted yet."
+        locked:
+          type: boolean
+          description: "The Organization's value wins everywhere."
+        version:
+          type: integer
+          description: "One more for each change."
+        level:
+          type: string
+          description: "Where the value is set."
+          enum: [organization, project]
+    EffectiveVariable:
+      type: object
+      description: "A name as a run reads it."
+      additionalProperties: false
+      required: [name, environment, type, value, description, trusted_only, locked, version, level, chain]
+      properties:
+        name:
+          type: string
+          description: "The name."
+          maxLength: 64
+        environment:
+          type: string
+          description: "The environment it is for; empty for every environment."
+          maxLength: 63
+        type:
+          type: string
+          description: "string, number or boolean."
+          enum: [string, number, boolean]
+        value:
+          type: string
+          description: "The value, as text."
+          maxLength: 4096
+        description:
+          type: string
+          description: "What it is for."
+          maxLength: 500
+        trusted_only:
+          type: boolean
+          description: "Only runs that are trusted read it: no run is untrusted yet."
+        locked:
+          type: boolean
+          description: "The Organization's value wins everywhere."
+        version:
+          type: integer
+          description: "One more for each change."
+        level:
+          type: string
+          description: "Where the value is set."
+          enum: [organization, project]
+        chain:
+          type: array
+          description: "Every value set for the name, the widest first."
+          maxItems: 4
+          items:
+            $ref: "#/components/schemas/VariableAt"
+    EffectiveVariables:
+      type: object
+      description: "The variables in force in a Project."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "In the order of names."
+          maxItems: 400
+          items:
+            $ref: "#/components/schemas/EffectiveVariable"
+    VariableValue:
+      type: object
+      description: "The value to set."
+      additionalProperties: false
+      required: [type, value]
+      properties:
+        type:
+          type: string
+          description: "string, number or boolean."
+          enum: [string, number, boolean]
+        value:
+          type: string
+          description: "The value, as text."
+          maxLength: 4096
+        environment:
+          type: string
+          description: "One environment only; left out for every environment."
+          maxLength: 63
+        description:
+          type: string
+          description: "What it is for."
+          maxLength: 500
+        trusted_only:
+          type: boolean
+          description: "Only trusted runs read it."
+    VariableLock:
+      type: object
+      description: "Lock or unlock."
+      additionalProperties: false
+      required: [locked]
+      properties:
+        locked:
+          type: boolean
+          description: "Whether it is locked."
+        environment:
+          type: string
+          description: "The environment of the value; left out for every environment."
+          maxLength: 63
+    VariableChange:
+      type: object
+      description: "One change."
+      additionalProperties: false
+      required: [environment, action, value, locked, changed_at]
+      properties:
+        environment:
+          type: string
+          description: "The environment."
+          maxLength: 63
+        action:
+          type: string
+          description: "What was done."
+          enum: [set, deleted, locked, unlocked]
+        value:
+          type: string
+          description: "The value after the change, or the one deleted."
+          maxLength: 4096
+        locked:
+          type: boolean
+          description: "Whether it was locked after."
+        changed_at:
+          type: string
+          description: "When."
+          format: date-time
+    VariableHistory:
+      type: object
+      description: "The latest changes of a name."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "Newest first."
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/VariableChange"

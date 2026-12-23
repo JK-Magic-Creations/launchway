@@ -347,12 +347,12 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	if replaced, rerr := f.replacedByNewer(ctx, u, fl); rerr != nil || replaced {
 		return rerr
 	}
-	problems, err := f.poolProblems(ctx, u, fl, pr, res.Pools)
+	cause, problems, err := f.unrunnable(ctx, u, fl, pr, res)
 	if err != nil {
 		return err
 	}
-	if len(problems) > 0 {
-		return f.endFlight(ctx, u, fl, flight.Failed, CauseDefinitionInvalid, problems, in.Commit, in.RefKind)
+	if cause != "" {
+		return f.endFlight(ctx, u, fl, flight.Failed, cause, problems, in.Commit, in.RefKind)
 	}
 	waits, err := f.waitsForOlder(ctx, u, fl, pr, res.Definition)
 	if err != nil {
@@ -700,4 +700,18 @@ func later(at, now time.Time) *time.Time {
 		return nil
 	}
 	return &at
+}
+
+// unrunnable says why a definition that reads cannot be run for this Flight, with the cause to end it with; an empty cause when it can.
+// It gives the Flight's inputs their values on the way.
+func (f *Flights) unrunnable(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, res definition.Result) (string, []definition.Problem, error) {
+	problems, err := f.poolProblems(ctx, u, fl, pr, res.Pools)
+	if err != nil || len(problems) > 0 {
+		return CauseDefinitionInvalid, problems, err
+	}
+	refused, err := f.giveInputs(ctx, u, fl, res.Definition)
+	if err != nil || len(refused) > 0 {
+		return CauseInputsRefused, refused, err
+	}
+	return "", nil, nil
 }

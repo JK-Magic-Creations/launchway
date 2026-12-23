@@ -25,6 +25,7 @@ var allowed = []string{
 	module + "/kernel/awsauth",
 	module + "/kernel/blob/sigv4",
 	module + "/kernel/clock",
+	module + "/kernel/credshape", // a standard-library-only leaf: what a report hides is held to it by a test
 	module + "/kernel/httpclient",
 	module + "/kernel/pattern", // a standard-library-only leaf: the server and the Station match a name against a pattern the same way
 	module + "/kernel/observe", // a standard-library-only leaf, used so that one scrubber protects both programs' logs

@@ -634,6 +634,9 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 				return aerr
 			}
 			if n == 0 {
+				if err = q.SetFlightGiven(ctx, pipelinesdb.SetFlightGivenParams{OrgID: u.Organization(), ID: f.ID, Given: []byte("{}")}); err != nil {
+					return err
+				}
 				if err = insertFilesOf(ctx, q, u.Organization(), f.ID, attempt.ID); err != nil {
 					return err
 				}
@@ -652,16 +655,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.mustStart(t, w.a, "gone-started", "")
-	before := w.holdingsOf(t, w.a)
-	if want := (holdings{Definitions: 1, DefinitionFiles: 1, FlightPulls: 1, Flights: flights + 1, StepAttempts: flights, FlightCounters: 1, Artifacts: 1, Outputs: 1}); before != want {
-		t.Fatalf("what the Organization holds before its deletion: %+v, want %+v", before, want)
-	}
-	kept := w.holdingsOf(t, w.b)
-	wall.DeleteOrganization(t, w.cell, w.a, 60)
-	w.erasure.checkErasure(t, before)
-	if after := w.holdingsOf(t, w.b); after != kept {
-		t.Errorf("what the other Organization holds after the deletion: %+v, want %+v", after, kept)
-	}
+	w.deleteAndCheck(t, holdings{Definitions: 1, DefinitionFiles: 1, FlightPulls: 1, Flights: flights + 1, StepAttempts: flights, FlightCounters: 1, Artifacts: 1, Outputs: 1, FlightInputs: 1})
 	if err := w.do(t, w.b, true, func(ctx context.Context, u *work.Unit) error {
 		rows, err := w.flights.ListFlights(ctx, u, "kept", 0, 10, false)
 		if err != nil || len(rows) != 1 || rows[0].ID != keptFlight.ID {
@@ -674,7 +668,22 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 }
 
 // holdings is how many rows of the tables of Flights an Organization holds.
-type holdings struct{ Definitions, DefinitionFiles, FlightPulls, Flights, StepAttempts, FlightCounters, Artifacts, Outputs int64 }
+type holdings struct{ Definitions, DefinitionFiles, FlightPulls, Flights, StepAttempts, FlightCounters, Artifacts, Outputs, FlightInputs int64 }
+
+// deleteAndCheck deletes the first Organization, which holds want, and sees that all of it goes and nothing of the other's does.
+func (w *flightWorld) deleteAndCheck(t *testing.T, want holdings) {
+	t.Helper()
+	before := w.holdingsOf(t, w.a)
+	if before != want {
+		t.Fatalf("what the Organization holds before its deletion: %+v, want %+v", before, want)
+	}
+	kept := w.holdingsOf(t, w.b)
+	wall.DeleteOrganization(t, w.cell, w.a, 60)
+	w.erasure.checkErasure(t, before)
+	if after := w.holdingsOf(t, w.b); after != kept {
+		t.Errorf("what the other Organization holds after the deletion: %+v, want %+v", after, kept)
+	}
+}
 
 // holdingsOf counts the rows of the tables of Flights that the Organization of the scope holds, in the module's own read of them.
 func (w *flightWorld) holdingsOf(t *testing.T, scope tenancy.Scope) holdings {
@@ -682,7 +691,7 @@ func (w *flightWorld) holdingsOf(t *testing.T, scope tenancy.Scope) holdings {
 	var out holdings
 	if err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) error {
 		row, err := pipelinesdb.New(u.Tx()).CountFlightHoldings(ctx, u.Organization())
-		out = holdings{row.Definitions, row.DefinitionFiles, row.FlightPulls, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
+		out = holdings{row.Definitions, row.DefinitionFiles, row.FlightPulls, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs, row.FlightInputs}
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -713,7 +722,7 @@ func (p *watched) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
 	var held holdings
 	err = e.InOrg(ctx, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		row, countErr := pipelinesdb.New(tx).CountFlightHoldings(ctx, e.Organization())
-		held = holdings{row.Definitions, row.DefinitionFiles, row.FlightPulls, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
+		held = holdings{row.Definitions, row.DefinitionFiles, row.FlightPulls, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs, row.FlightInputs}
 		return countErr
 	})
 	p.mu.Lock()

@@ -55,6 +55,8 @@ type Definition struct {
 	SupersedeDefaultBranch bool  `json:"supersede_default_branch,omitempty"`
 	// Workspace says what is left out of the workspace that travels between steps.
 	Workspace *Workspace `json:"workspace,omitempty"`
+	// Inputs are the values a run is started with, in the order the file declares them.
+	Inputs []Input `json:"inputs,omitempty"`
 	// Services are the service containers by name.
 	Services map[string]Service `json:"services,omitempty"`
 	// Station is where the steps run that say nothing else (see StationOf); nil means the pipeline's own pool.

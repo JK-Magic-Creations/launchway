@@ -3142,6 +3142,28 @@ components:
         next_cursor:
           type: string
           description: The cursor of the next page, absent on the last one.
+    FlightInput:
+      type: object
+      description: One input of a Flight.
+      additionalProperties: false
+      required: [name, value, source]
+      properties:
+        name:
+          type: string
+          description: The input's name.
+          maxLength: 64
+        value:
+          type: string
+          description: The value the steps read.
+          maxLength: 4096
+        source:
+          type: string
+          description: "Where the value came from: the start, a variable, the input's default, or nothing."
+          enum: [start, variable, default, none]
+        variable:
+          type: string
+          description: The variable the value was taken from.
+          maxLength: 64
     FlightStart:
       type: object
       description: What a Flight is started with.
@@ -3152,6 +3174,23 @@ components:
           description: The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -.
           minLength: 1
           maxLength: 256
+        inputs:
+          type: array
+          maxItems: 30
+          description: "Values for the inputs the pipeline's file declares, by name, each name once. Whether they fit is known once the file has been read at the ref. A Flight whose inputs do not fit fails with the cause inputs_refused and says why. Never a secret."
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, value]
+            properties:
+              name:
+                type: string
+                minLength: 1
+                maxLength: 64
+                pattern: "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+              value:
+                type: string
+                maxLength: 4096
     FlightCancel:
       type: object
       description: Why a Flight is canceled.
@@ -4244,6 +4283,12 @@ components:
       additionalProperties: false
       required: [id, pipeline_id, number, status, ref, started_by, trigger, cancel_requested, allowed_failures, deadline, created_at]
       properties:
+        inputs:
+          type: array
+          description: The value of each input the definition declares, and where it came from. Absent before the definition was read, or when it declares none; a list of Flights leaves it out.
+          maxItems: 30
+          items:
+            $ref: "#/components/schemas/FlightInput"
         id:
           type: string
           format: uuid

@@ -310,7 +310,8 @@ SELECT
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id::uuid)::bigint AS step_attempts,
     (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters,
     (SELECT count(*) FROM pipelines.artifacts x WHERE x.org_id = @org_id::uuid)::bigint AS artifacts,
-    (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = @org_id::uuid)::bigint AS outputs;
+    (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = @org_id::uuid)::bigint AS outputs,
+    (SELECT count(*) FROM pipelines.flight_inputs i WHERE i.org_id = @org_id::uuid)::bigint AS flight_inputs;
 
 -- name: GetPipelineByID :one
 -- The pipeline of an id, live or not: a Flight keeps running its plan work if its pipeline was moved after it started.
@@ -601,3 +602,26 @@ WHERE d.org_id = @org_id AND d.pipeline_id = @pipeline_id AND d.status <> 'waiti
 -- name: EraseFileReads :execrows
 DELETE FROM pipelines.file_reads d
 WHERE d.org_id = @org_id::uuid AND d.id IN (SELECT r.id FROM pipelines.file_reads r WHERE r.org_id = @org_id::uuid ORDER BY r.id LIMIT @batch::int);
+
+-- name: SetFlightGiven :exec
+-- The values a start gave for inputs, kept until the definition that declares them has been read.
+INSERT INTO pipelines.flight_inputs (org_id, id, given) VALUES (@org_id, @id, @given::jsonb);
+
+-- name: SetFlightInputs :exec
+-- The value every declared input of a Flight has. The caller holds the Flight's row lock.
+INSERT INTO pipelines.flight_inputs (org_id, id, resolved) VALUES (@org_id, @id, @resolved::jsonb)
+ON CONFLICT (org_id, id) DO UPDATE SET resolved = excluded.resolved;
+
+-- name: CopyFlightInputs :exec
+-- A repeat of a Flight runs with the inputs of the one it repeats: it reads no variable again.
+INSERT INTO pipelines.flight_inputs (org_id, id, given, resolved)
+SELECT s.org_id, @id, s.given, s.resolved FROM pipelines.flight_inputs s WHERE s.org_id = @org_id AND s.id = @source_id;
+
+-- name: GivenInputs :one
+-- What a Flight's start gave, with the values its inputs have once they have them.
+SELECT given, resolved FROM pipelines.flight_inputs WHERE org_id = @org_id AND id = @id;
+
+-- name: ResolvedInputs :one
+-- The values a Flight's inputs have; what its start gave is not read.
+SELECT resolved FROM pipelines.flight_inputs WHERE org_id = @org_id AND id = @id;
+

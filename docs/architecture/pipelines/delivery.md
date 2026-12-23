@@ -116,7 +116,7 @@ What this does not protect: the **scripts** a file calls come from the merge, so
 
 When the target's file cannot be read (Git failed, the Station was refused, the server did not answer), the Flight fails and so does its check. It is never judged by a file that was read before.
 
-**After an upgrade** from a release without pull request runs, none starts until no server of that release is left: such a server would have the pipeline file read at the change. The operator says so by running the [removing migrations](../../reference/run-the-server.md) after the rollout (`0044_contract_pull_secrets.sql` and `0045_contract_validate_pull_secrets.sql`). A pull request opened or pushed to meanwhile waits and is looked at again every five minutes, so its test starts soon after. Do these in order:
+**After an upgrade** from a release without pull request runs, none starts until no server of that release is left: such a server would have the pipeline file read at the change. The operator says so by running the [removing migrations](../../reference/run-the-server.md) after the rollout (`0045_contract_pull_secrets.sql` and `0046_contract_validate_pull_secrets.sql`). A pull request opened or pushed to meanwhile waits and is looked at again every five minutes, so its test starts soon after. Do these in order:
 
 1. Roll out the release, and run the removing migrations when every server is new.
 2. Look at your pools. A pool whose list of starts is empty takes any start, and from now on that includes pull requests: **changes that nobody has merged or approved run on its Stations**, without secrets. Name the starts it takes (`push`, `manual`) where that is not wanted.

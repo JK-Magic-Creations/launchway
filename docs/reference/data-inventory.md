@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-164 tables and 1709 columns.
+167 tables and 1734 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 14 |
-| operational | 1648 |
+| operational | 1673 |
 | public | 6 |
 
 ## Tables
@@ -163,6 +163,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.token_feed` | operational | the API tokens and holders whose tokens ended, read by every server of the cell to drop them from memory |
 | `kernel.token_use` | personal | when each API token was last used, how often in the current hour, and from where |
 | `kernel.tokens` | secret | the API tokens of an Organization, each held by a member or a service account |
+| `kernel.variable_changes` | operational | the earlier values of variables, for the history of one |
+| `kernel.variables` | operational | the values runs read by name, set on an Organization or a Project |
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
 | `pipelines.artifacts` | operational | the named sets of files a step attempt kept, each one stored object with the list of its files |
@@ -170,6 +172,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.file_reads` | operational | the reads of a definition file that were asked for without a Flight, the newest of each pipeline |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
+| `pipelines.flight_inputs` | operational | the inputs of the Flights that have any |
 | `pipelines.flight_pulls` | operational | the pull request each Flight of one is for |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
 | `pipelines.grant_counts` | operational | how many grants each Organization holds against its limit |
@@ -1548,6 +1551,27 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.tokens` | `created_by_kind` | operational | clear | - | - | - |
 | `kernel.tokens` | `created_by` | operational | clear | - | - | the member who made the token, and none for a token the host made |
 | `kernel.tokens` | `connection_id` | operational | clear | - | - | the provider connection a member had proved who they are through when they made the token, unset for one made after a passkey |
+| `kernel.variable_changes` | `org_id` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `id` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `project_id` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `name` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `environment` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `action` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `value` | operational | clear | - | - | a variable value, never a secret |
+| `kernel.variable_changes` | `is_locked` | operational | clear | - | - | - |
+| `kernel.variable_changes` | `changed_at` | operational | clear | - | - | - |
+| `kernel.variables` | `org_id` | operational | clear | - | - | - |
+| `kernel.variables` | `id` | operational | clear | - | - | - |
+| `kernel.variables` | `project_id` | operational | clear | - | - | - |
+| `kernel.variables` | `name` | operational | clear | - | - | - |
+| `kernel.variables` | `environment` | operational | clear | - | - | - |
+| `kernel.variables` | `type_name` | operational | clear | - | - | - |
+| `kernel.variables` | `value` | operational | clear | - | - | configuration that every member of the level reads: never a secret, and a value shaped like a credential is refused |
+| `kernel.variables` | `description` | operational | clear | - | - | - |
+| `kernel.variables` | `is_trusted_only` | operational | clear | - | - | - |
+| `kernel.variables` | `is_locked` | operational | clear | - | - | - |
+| `kernel.variables` | `version` | operational | clear | - | - | - |
+| `kernel.variables` | `updated_at` | operational | clear | - | - | - |
 | `ping.echoes` | `org_id` | operational | clear | - | - | - |
 | `ping.echoes` | `id` | operational | clear | - | - | - |
 | `ping.echoes` | `message_length` | operational | clear | - | - | the length of the message in characters, not the message |
@@ -1603,6 +1627,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flight_counters` | `id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `pipeline_id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `next_number` | operational | clear | - | - | the number of the next Flight, one more than the last one taken |
+| `pipelines.flight_inputs` | `org_id` | operational | clear | - | - | - |
+| `pipelines.flight_inputs` | `id` | operational | clear | - | - | the id of the Flight |
+| `pipelines.flight_inputs` | `given` | operational | clear | - | - | the values a start gave for inputs: never a secret, and one shaped like a credential is refused |
+| `pipelines.flight_inputs` | `resolved` | operational | clear | - | - | the value each declared input has, with where it came from: never a secret |
 | `pipelines.flight_pulls` | `org_id` | operational | clear | - | - | - |
 | `pipelines.flight_pulls` | `id` | operational | clear | - | - | - |
 | `pipelines.flight_pulls` | `flight_id` | operational | clear | - | - | - |

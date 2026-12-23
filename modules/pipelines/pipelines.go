@@ -166,7 +166,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 
 // flights are the work on Flights with what the server hands the module.
 func (m Module) flights(kit *module.Kit, records *Records, queue jobEnqueuer) *Flights {
-	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit).WithReports(kit.Reports())
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithVariables(kit).WithLogger(kit.Logger()).WithLedger(kit).WithReports(kit.Reports())
 	if m.store != nil {
 		flights.blobs = m.store
 	}

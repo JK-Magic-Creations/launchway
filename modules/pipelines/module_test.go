@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func seedOrganization(ctx context.Context, q *pipelinesdb.Queries, org uuid.UUID
 	if _, err := q.ReserveGrantSlot(ctx, pipelinesdb.ReserveGrantSlotParams{OrgID: org, ID: uuid.New(), Most: 100}); err != nil {
 		return err
 	}
-	for _, name := range []string{tag + "-one", tag + "-two"} {
+	for n, name := range []string{tag + "-one", tag + "-two"} {
 		p, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
 			OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), RepositoryUrl: "https://git.example.com/" + name + ".git",
 			DefaultBranch: "main", DefinitionPath: ".launchway/pipeline.yaml", Settings: []byte("{}"),
@@ -46,7 +47,7 @@ func seedOrganization(ctx context.Context, q *pipelinesdb.Queries, org uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err = seedFlight(ctx, q, org, p.ID, tag+"-"+name); err != nil {
+		if err = seedFlight(ctx, q, org, p.ID, seededFlight(org, n), tag+"-"+name); err != nil {
 			return err
 		}
 		if _, err = q.InsertGrant(ctx, pipelinesdb.InsertGrantParams{OrgID: org, ID: uuid.New(), Store: "vault", KeyPattern: tag + "-" + name,
@@ -101,6 +102,7 @@ func tuned(_ string, params any) {
 		*p = failureParams(p.OrgID, p.ReportID, "tuned")
 	default:
 		tunedSplit(params)
+		tunedInputs(params)
 	}
 }
 
@@ -115,15 +117,32 @@ func tunedSplit(params any) {
 	}
 }
 
+// tunedInputs points the statements of a Flight's inputs at a seeded Flight.
+func tunedInputs(params any) {
+	switch p := params.(type) {
+	case *pipelinesdb.SetFlightGivenParams:
+		p.ID, p.Given = seededFlight(p.OrgID, 1), []byte("{}")
+	case *pipelinesdb.SetFlightInputsParams:
+		p.ID, p.Resolved = seededFlight(p.OrgID, 0), []byte("[]")
+	case *pipelinesdb.GivenInputsParams:
+		p.ID = seededFlight(p.OrgID, 0)
+	case *pipelinesdb.ResolvedInputsParams:
+		p.ID = seededFlight(p.OrgID, 0)
+	}
+}
+
+// seededFlight is the id of the n-th seeded Flight of an Organization.
+func seededFlight(org uuid.UUID, n int) uuid.UUID { return uuid.NewSHA1(org, []byte(strconv.Itoa(n))) }
+
 // seedFlight writes a Flight of a pipeline, a definition and a step attempt of the Flight.
-func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.UUID, tag string) error {
+func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline, id uuid.UUID, tag string) error {
 	number, err := q.TakeFlightNumber(ctx, pipelinesdb.TakeFlightNumberParams{OrgID: org, ID: uuid.New(), PipelineID: pipeline})
 	if err != nil {
 		return err
 	}
 	wait := "definition_pending"
 	f, err := q.InsertFlight(ctx, pipelinesdb.InsertFlightParams{
-		OrgID: org, ID: uuid.New(), PipelineID: pipeline, Number: number, WaitReason: &wait, Ref: tag, StartedByKind: "person",
+		OrgID: org, ID: id, PipelineID: pipeline, Number: number, WaitReason: &wait, Ref: tag, StartedByKind: "person",
 		StartedBy: uuid.New(), DeadlineAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
@@ -144,6 +163,12 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 	})
 	if err != nil {
 		return err
+	}
+	// The first Flight has inputs; the second has none, so that the probe of the first write of them has a Flight to give them to.
+	if id == seededFlight(org, 0) {
+		if err = q.SetFlightGiven(ctx, pipelinesdb.SetFlightGivenParams{OrgID: org, ID: f.ID, Given: []byte("{}")}); err != nil {
+			return err
+		}
 	}
 	if _, err = q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
 		OrgID: org, ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", ObjectID: uuid.New(), Files: 0, Bytes: 0, Manifest: []byte("[]"),

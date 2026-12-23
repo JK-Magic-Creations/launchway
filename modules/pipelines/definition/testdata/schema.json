@@ -208,6 +208,53 @@
         "cache": "caches are not supported yet"
       }
     },
+    "input": {
+      "additionalProperties": false,
+      "description": "an input",
+      "properties": {
+        "default": {
+          "description": "The value when the start gives none and no variable does.",
+          "type": [
+            "string",
+            "number",
+            "boolean"
+          ]
+        },
+        "description": {
+          "description": "What the value is for.",
+          "type": "string"
+        },
+        "from": {
+          "description": "The variable whose value the input takes when the start gives none.",
+          "maxLength": 64,
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        "options": {
+          "description": "The values a choice may take.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 100,
+          "minItems": 1,
+          "type": "array"
+        },
+        "required": {
+          "description": "true: a run with no value for it fails.",
+          "type": "boolean"
+        },
+        "type": {
+          "description": "string (default, or choice when options are given), number, boolean or choice.",
+          "enum": [
+            "string",
+            "number",
+            "boolean",
+            "choice"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "on": {
       "additionalProperties": false,
       "description": "on",
@@ -281,6 +328,17 @@
           "$ref": "#/$defs/defaults",
           "description": "What every step takes unless it sets its own: image, env, timeout and retry."
         },
+        "inputs": {
+          "additionalProperties": {
+            "$ref": "#/$defs/input"
+          },
+          "description": "The typed values a run is started with, by name. A step reads each as LAUNCHWAY_INPUT_<NAME>. A value comes from the start, else from the variable from: names, else from default.",
+          "maxProperties": 30,
+          "propertyNames": {
+            "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$"
+          },
+          "type": "object"
+        },
         "on": {
           "$ref": "#/$defs/on",
           "description": "What starts a Flight. Absent means manual start only."
@@ -343,7 +401,6 @@
       "x-not-yet-supported": {
         "add": "changing the steps of a template, with change: and add:, is not supported yet",
         "change": "changing the steps of a template, with change: and add:, is not supported yet",
-        "inputs": "inputs for a run are not supported yet",
         "lane": "lanes are not supported yet",
         "libraries": "shared libraries are not supported yet; write the steps in this file",
         "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",

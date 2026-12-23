@@ -522,6 +522,9 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err = repeatsPull(ctx, u, fl.ID, r.first); err != nil {
 		return Flight{}, err
 	}
+	if err = pipelinesdb.New(u.Tx()).CopyFlightInputs(ctx, pipelinesdb.CopyFlightInputsParams{OrgID: u.Organization(), ID: fl.ID, SourceID: r.first.ID}); err != nil {
+		return Flight{}, err
+	}
 	if err = f.watch(ctx, u, JobDeadline, fl.ID, fl.DeadlineAt); err != nil {
 		return Flight{}, err
 	}
@@ -534,7 +537,11 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 		return Flight{}, err
 	}
 	if r.ReadsDefinition {
-		return flightOf(ctx, u, fl)
+		out, ferr := flightOf(ctx, u, fl)
+		if ferr != nil {
+			return Flight{}, ferr
+		}
+		return out, withInputs(ctx, u, &out)
 	}
 	if err = f.stepsOfRerun(ctx, u, fl, pr, r); err != nil {
 		return Flight{}, err

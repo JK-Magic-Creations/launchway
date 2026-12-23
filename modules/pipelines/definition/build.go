@@ -58,6 +58,9 @@ func (p *parser) document(root *yaml.Node) *Definition {
 	if v, ok := nodes["supersede"]; ok {
 		p.parseSupersede(d, v)
 	}
+	if v, ok := nodes["inputs"]; ok {
+		p.parseInputs(d, v)
+	}
 	if v, ok := nodes["workspace"]; ok {
 		p.parseWorkspace(d, v)
 	}

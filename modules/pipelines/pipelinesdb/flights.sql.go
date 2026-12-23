@@ -97,6 +97,23 @@ func (q *Queries) CancelStepAttempt(ctx context.Context, arg CancelStepAttemptPa
 	return result.RowsAffected(), nil
 }
 
+const copyFlightInputs = `-- name: CopyFlightInputs :exec
+INSERT INTO pipelines.flight_inputs (org_id, id, given, resolved)
+SELECT s.org_id, $1, s.given, s.resolved FROM pipelines.flight_inputs s WHERE s.org_id = $2 AND s.id = $3
+`
+
+type CopyFlightInputsParams struct {
+	ID       uuid.UUID
+	OrgID    uuid.UUID
+	SourceID uuid.UUID
+}
+
+// A repeat of a Flight runs with the inputs of the one it repeats: it reads no variable again.
+func (q *Queries) CopyFlightInputs(ctx context.Context, arg CopyFlightInputsParams) error {
+	_, err := q.db.Exec(ctx, copyFlightInputs, arg.ID, arg.OrgID, arg.SourceID)
+	return err
+}
+
 const countFlightDays = `-- name: CountFlightDays :many
 SELECT 1::int4 AS part, d.day::int4 AS day, sum(d.runs)::int8 AS runs, sum(d.failed)::int8 AS failed, '00000000-0000-0000-0000-000000000000'::uuid AS flight_id
 FROM (
@@ -175,7 +192,8 @@ SELECT
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = $1::uuid)::bigint AS step_attempts,
     (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = $1::uuid)::bigint AS flight_counters,
     (SELECT count(*) FROM pipelines.artifacts x WHERE x.org_id = $1::uuid)::bigint AS artifacts,
-    (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = $1::uuid)::bigint AS outputs
+    (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = $1::uuid)::bigint AS outputs,
+    (SELECT count(*) FROM pipelines.flight_inputs i WHERE i.org_id = $1::uuid)::bigint AS flight_inputs
 `
 
 type CountFlightHoldingsRow struct {
@@ -187,6 +205,7 @@ type CountFlightHoldingsRow struct {
 	FlightCounters  int64
 	Artifacts       int64
 	Outputs         int64
+	FlightInputs    int64
 }
 
 // How many rows of each table of Flights the Organization holds, for a test that reads them as the owner after a deletion.
@@ -202,6 +221,7 @@ func (q *Queries) CountFlightHoldings(ctx context.Context, orgID uuid.UUID) (Cou
 		&i.FlightCounters,
 		&i.Artifacts,
 		&i.Outputs,
+		&i.FlightInputs,
 	)
 	return i, err
 }
@@ -1148,6 +1168,28 @@ func (q *Queries) GetStepAttempt(ctx context.Context, arg GetStepAttemptParams) 
 		&i.PoolID,
 		&i.LogCutAt,
 	)
+	return i, err
+}
+
+const givenInputs = `-- name: GivenInputs :one
+SELECT given, resolved FROM pipelines.flight_inputs WHERE org_id = $1 AND id = $2
+`
+
+type GivenInputsParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GivenInputsRow struct {
+	Given    []byte
+	Resolved []byte
+}
+
+// What a Flight's start gave, with the values its inputs have once they have them.
+func (q *Queries) GivenInputs(ctx context.Context, arg GivenInputsParams) (GivenInputsRow, error) {
+	row := q.db.QueryRow(ctx, givenInputs, arg.OrgID, arg.ID)
+	var i GivenInputsRow
+	err := row.Scan(&i.Given, &i.Resolved)
 	return i, err
 }
 
@@ -3373,6 +3415,23 @@ func (q *Queries) RerunsOf(ctx context.Context, arg RerunsOfParams) ([]RerunsOfR
 	return items, nil
 }
 
+const resolvedInputs = `-- name: ResolvedInputs :one
+SELECT resolved FROM pipelines.flight_inputs WHERE org_id = $1 AND id = $2
+`
+
+type ResolvedInputsParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// The values a Flight's inputs have; what its start gave is not read.
+func (q *Queries) ResolvedInputs(ctx context.Context, arg ResolvedInputsParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, resolvedInputs, arg.OrgID, arg.ID)
+	var resolved []byte
+	err := row.Scan(&resolved)
+	return resolved, err
+}
+
 const setFileReadItem = `-- name: SetFileReadItem :execrows
 UPDATE pipelines.file_reads SET item_id = $1 WHERE org_id = $2 AND id = $3
 `
@@ -3488,6 +3547,39 @@ func (q *Queries) SetFlightForPull(ctx context.Context, arg SetFlightForPullPara
 		&i.FileReadAt,
 	)
 	return i, err
+}
+
+const setFlightGiven = `-- name: SetFlightGiven :exec
+INSERT INTO pipelines.flight_inputs (org_id, id, given) VALUES ($1, $2, $3::jsonb)
+`
+
+type SetFlightGivenParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+	Given []byte
+}
+
+// The values a start gave for inputs, kept until the definition that declares them has been read.
+func (q *Queries) SetFlightGiven(ctx context.Context, arg SetFlightGivenParams) error {
+	_, err := q.db.Exec(ctx, setFlightGiven, arg.OrgID, arg.ID, arg.Given)
+	return err
+}
+
+const setFlightInputs = `-- name: SetFlightInputs :exec
+INSERT INTO pipelines.flight_inputs (org_id, id, resolved) VALUES ($1, $2, $3::jsonb)
+ON CONFLICT (org_id, id) DO UPDATE SET resolved = excluded.resolved
+`
+
+type SetFlightInputsParams struct {
+	OrgID    uuid.UUID
+	ID       uuid.UUID
+	Resolved []byte
+}
+
+// The value every declared input of a Flight has. The caller holds the Flight's row lock.
+func (q *Queries) SetFlightInputs(ctx context.Context, arg SetFlightInputsParams) error {
+	_, err := q.db.Exec(ctx, setFlightInputs, arg.OrgID, arg.ID, arg.Resolved)
+	return err
 }
 
 const setFlightProblems = `-- name: SetFlightProblems :execrows

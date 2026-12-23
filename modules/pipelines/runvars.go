@@ -44,6 +44,9 @@ func variablesOfRun(s stepOf) map[string]string {
 func stepEnv(ctx context.Context, u *work.Unit, s stepOf, written map[string]string) (map[string]string, error) {
 	out := variablesOfRun(s)
 	partVariables(s, out)
+	if err := inputEnv(ctx, u, s.flight.ID, out); err != nil {
+		return nil, err
+	}
 	maps.Copy(out, written)
 	if s.step().After == "" {
 		return out, nil

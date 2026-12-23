@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 
@@ -241,4 +242,31 @@ func (p *Units) ListIn(ctx context.Context, u *work.Unit, f Filter) ([]Project, 
 		return nil, err
 	}
 	return p.s.List(ctx, k.Tx, k.Scope, f)
+}
+
+// VariablesFor reads the values the names have for a resource of the module, those for every environment, in the unit's
+// transaction: of the Project the resource lives in over the Organization's, unless the Organization locked its own. One that has
+// no place reads the Organization's. It answers which are locked; a name with no value is in neither map. Plain maps, so no type
+// of the part reaches a module through it.
+func (p *Units) VariablesFor(ctx context.Context, u *work.Unit, kind string, id uuid.UUID, names ...string) (values map[string]string, locked map[string]bool, err error) {
+	project := uuid.Nil
+	switch r, rerr := p.ResourceIn(ctx, u, kind, id); {
+	case rerr == nil:
+		project = r.Project
+	case !errors.Is(rerr, ErrNotFound):
+		return nil, nil, rerr
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows, err := p.s.Variables(ctx, k.Tx, k.Scope, project, names...)
+	if err != nil {
+		return nil, nil, err
+	}
+	values, locked = map[string]string{}, map[string]bool{}
+	for _, v := range Resolve(rows, "") {
+		values[v.Name], locked[v.Name] = v.Value, v.Locked
+	}
+	return values, locked, nil
 }

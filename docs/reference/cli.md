@@ -287,13 +287,21 @@ The `launchway` program makes one command of each operation a bearer token can r
 |---|---|---|---|
 | `projects create-project` | `createProject` | Make a Project | `project.create` |
 | `projects delete-project <project>` | `deleteProject` | Delete a Project that holds nothing | `project.delete` |
+| `projects delete-project-variable <project> <variable>` | `deleteProjectVariable` | Delete a variable of a Project | `variables.write` |
+| `projects delete-variable <variable>` | `deleteVariable` | Delete a variable of the Organization | `variables.manage` |
+| `projects get-organization-variables` | `getOrganizationVariables` | List the Organization's variables | `variables.read` |
 | `projects get-project <project>` | `getProject` | Read a Project | `project.read` |
 | `projects get-project-settings` | `getProjectSettings` | Read the Organization's settings of its Projects | `project.read` |
+| `projects get-project-variables <project>` | `getProjectVariables` | Read the variables in force in a Project | `variables.read` |
+| `projects get-variable-history <variable>` | `getVariableHistory` | Read what a variable was | `variables.read` |
 | `projects list-project-resources <project>` | `listProjectResources` | List what a Project holds | `project.read` |
 | `projects list-projects` | `listProjects` | List the Projects of an Organization | `project.read` |
 | `projects move-project-resource <project> <resource>` | `moveProjectResource` | Move a resource to another Project | `project.manage` |
 | `projects move-project-resources <project>` | `moveProjectResources` | Move several resources to another Project | `project.manage` |
 | `projects resolve-project-path` | `resolveProjectPath` | Find the Project at a path | `project.read` |
+| `projects set-project-variable <project> <variable>` | `setProjectVariable` | Set a variable of a Project | `variables.write` |
+| `projects set-variable <variable>` | `setVariable` | Set a variable of the Organization | `variables.manage` |
+| `projects set-variable-lock <variable>` | `setVariableLock` | Lock or unlock a variable of the Organization | `variables.manage` |
 | `projects update-project <project>` | `updateProject` | Rename, move, archive or restore a Project | `project.manage` |
 
 ### registry

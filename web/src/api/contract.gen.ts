@@ -985,6 +985,34 @@ export interface Schemas {
     /** The text to repeat, one to two hundred characters. */
     readonly message: string;
   };
+  /** A name as a run reads it. */
+  readonly EffectiveVariable: {
+    /** What it is for. */
+    readonly description: string;
+    /** The name. */
+    readonly name: string;
+    /** string, number or boolean. */
+    readonly type: "string" | "number" | "boolean";
+    /** Every value set for the name, the widest first. */
+    readonly chain: readonly Schemas["VariableAt"][];
+    /** The environment it is for; empty for every environment. */
+    readonly environment: string;
+    /** Where the value is set. */
+    readonly level: "organization" | "project";
+    /** The Organization's value wins everywhere. */
+    readonly locked: boolean;
+    /** Only runs that are trusted read it: no run is untrusted yet. */
+    readonly trusted_only: boolean;
+    /** The value, as text. */
+    readonly value: string;
+    /** One more for each change. */
+    readonly version: number;
+  };
+  /** The variables in force in a Project. */
+  readonly EffectiveVariables: {
+    /** In the order of names. */
+    readonly items: readonly Schemas["EffectiveVariable"][];
+  };
   /** No fields. */
   readonly Empty: Record<string, never>;
   /** What an end did. */
@@ -1062,6 +1090,8 @@ export interface Schemas {
     readonly finished_at?: string;
     /** The id of the Flight; it never changes. */
     readonly id: string;
+    /** The value of each input the definition declares, and where it came from. Absent before the definition was read, or when it declares none; a list of Flights leaves it out. */
+    readonly inputs?: readonly Schemas["FlightInput"][];
     /** The number of the Flight among those of its pipeline, from one. A number is never reused. */
     readonly number: number;
     /** The id of the pipeline the Flight runs. */
@@ -1118,6 +1148,17 @@ export interface Schemas {
     readonly ends_at: string;
     /** What runs, and how a person stops it. */
     readonly note: string;
+  };
+  /** One input of a Flight. */
+  readonly FlightInput: {
+    /** The input's name. */
+    readonly name: string;
+    /** Where the value came from: the start, a variable, the input's default, or nothing. */
+    readonly source: "start" | "variable" | "default" | "none";
+    /** The value the steps read. */
+    readonly value: string;
+    /** The variable the value was taken from. */
+    readonly variable?: string;
   };
   /** A page of Flights, newest first. */
   readonly FlightPage: {
@@ -1205,6 +1246,11 @@ export interface Schemas {
   };
   /** What a Flight is started with. */
   readonly FlightStart: {
+    /** Values for the inputs the pipeline's file declares, by name, each name once. Whether they fit is known once the file has been read at the ref. A Flight whose inputs do not fit fails with the cause inputs_refused and says why. Never a secret. */
+    readonly inputs?: readonly {
+      readonly name: string;
+      readonly value: string;
+    }[];
     /** The branch, tag or full commit id to run at. The pipeline's default branch when not given. A ref uses only letters, digits and . _ / @ + { } -, and does not start with . / + or -. */
     readonly ref?: string;
   };
@@ -5152,6 +5198,89 @@ export interface Schemas {
     readonly items: readonly Schemas["TokenInfo"][];
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
+  };
+  /** A value of a name at one level. */
+  readonly Variable: {
+    /** What it is for. */
+    readonly description: string;
+    /** The name. */
+    readonly name: string;
+    /** string, number or boolean. */
+    readonly type: "string" | "number" | "boolean";
+    /** The environment it is for; empty for every environment. */
+    readonly environment: string;
+    /** The Organization's value wins everywhere. */
+    readonly locked: boolean;
+    /** Only runs that are trusted read it: no run is untrusted yet. */
+    readonly trusted_only: boolean;
+    /** The value, as text. */
+    readonly value: string;
+    /** One more for each change. */
+    readonly version: number;
+  };
+  /** A value of a chain, with its level. */
+  readonly VariableAt: {
+    /** What it is for. */
+    readonly description: string;
+    /** The name. */
+    readonly name: string;
+    /** string, number or boolean. */
+    readonly type: "string" | "number" | "boolean";
+    /** The environment it is for; empty for every environment. */
+    readonly environment: string;
+    /** Where the value is set. */
+    readonly level: "organization" | "project";
+    /** The Organization's value wins everywhere. */
+    readonly locked: boolean;
+    /** Only runs that are trusted read it: no run is untrusted yet. */
+    readonly trusted_only: boolean;
+    /** The value, as text. */
+    readonly value: string;
+    /** One more for each change. */
+    readonly version: number;
+  };
+  /** One change. */
+  readonly VariableChange: {
+    /** What was done. */
+    readonly action: "set" | "deleted" | "locked" | "unlocked";
+    /** When. */
+    readonly changed_at: string;
+    /** The environment. */
+    readonly environment: string;
+    /** Whether it was locked after. */
+    readonly locked: boolean;
+    /** The value after the change, or the one deleted. */
+    readonly value: string;
+  };
+  /** The latest changes of a name. */
+  readonly VariableHistory: {
+    /** Newest first. */
+    readonly items: readonly Schemas["VariableChange"][];
+  };
+  /** The values of one level. */
+  readonly VariableList: {
+    /** In the order of names and environments. */
+    readonly items: readonly Schemas["Variable"][];
+  };
+  /** Lock or unlock. */
+  readonly VariableLock: {
+    /** The environment of the value; left out for every environment. */
+    readonly environment?: string;
+    /** Whether it is locked. */
+    readonly locked: boolean;
+  };
+  /** The value to set. */
+  readonly VariableValue: {
+    /** What it is for. */
+    readonly description?: string;
+    /** string, number or boolean. */
+    readonly type: "string" | "number" | "boolean";
+    /** One environment only; left out for every environment. */
+    readonly environment?: string;
+    /** Only trusted runs read it. */
+    readonly trusted_only?: boolean;
+    /** The value, as text. */
+    readonly value: string;
   };
   /** An entry of the vault. It names where a value is kept and never holds the value. */
   readonly VaultEntry: {
@@ -10180,6 +10309,61 @@ export interface Operations {
     readonly body: Schemas["ProjectResourceMove"];
     readonly result: Schemas["ProjectResource"];
   };
+  /** Read the variables in force in a Project */
+  readonly getProjectVariables: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+    };
+    readonly query: {
+      /** The environment; left out, the value for every environment. */
+      readonly environment?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["EffectiveVariables"];
+  };
+  /** Set a variable of a Project */
+  readonly setProjectVariable: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+      /** The name of the variable. */
+      readonly variable: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["VariableValue"];
+    readonly result: Schemas["Variable"];
+  };
+  /** Delete a variable of a Project */
+  readonly deleteProjectVariable: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Project. */
+      readonly project: string;
+      /** The name of the variable. */
+      readonly variable: string;
+    };
+    readonly query: {
+      /** The environment; left out, the value for every environment. */
+      readonly environment?: string;
+    };
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
   /** List the image repositories */
   readonly registryListRepositories: {
     readonly path: {
@@ -11310,6 +11494,84 @@ export interface Operations {
     };
     readonly body: Schemas["Empty"];
     readonly result: undefined;
+  };
+  /** List the Organization's variables */
+  readonly getOrganizationVariables: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["VariableList"];
+  };
+  /** Set a variable of the Organization */
+  readonly setVariable: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the variable. */
+      readonly variable: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["VariableValue"];
+    readonly result: Schemas["Variable"];
+  };
+  /** Delete a variable of the Organization */
+  readonly deleteVariable: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the variable. */
+      readonly variable: string;
+    };
+    readonly query: {
+      /** The environment; left out, the value for every environment. */
+      readonly environment?: string;
+    };
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: undefined;
+  };
+  /** Read what a variable was */
+  readonly getVariableHistory: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the variable. */
+      readonly variable: string;
+    };
+    readonly query: {
+      /** The history of this Project's values instead of the Organization's. */
+      readonly project?: string;
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["VariableHistory"];
+  };
+  /** Lock or unlock a variable of the Organization */
+  readonly setVariableLock: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the variable. */
+      readonly variable: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["VariableLock"];
+    readonly result: Schemas["Variable"];
   };
   /** List the entries of the vault */
   readonly vaultListEntries: {
@@ -13884,6 +14146,30 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  getProjectVariables: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/projects/{project}/variables",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  setProjectVariable: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/projects/{project}/variables/{variable}",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deleteProjectVariable: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/projects/{project}/variables/{variable}",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   registryListRepositories: {
     method: "GET",
     path: "/v1/organizations/{organization}/registry/repositories",
@@ -14396,6 +14682,46 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  getOrganizationVariables: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/variables",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  setVariable: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/variables/{variable}",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  deleteVariable: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/variables/{variable}",
+    answer: "none",
+    status: 204,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  getVariableHistory: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/variables/{variable}/history",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 5000,
+  },
+  setVariableLock: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/variables/{variable}/lock",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   vaultListEntries: {
     method: "GET",
     path: "/v1/organizations/{organization}/vault/entries",
@@ -14541,4 +14867,5 @@ export type ErrorCode =
   | "unauthenticated"
   | "unavailable"
   | "unprocessable"
-  | "unsupported_media_type";
+  | "unsupported_media_type"
+  | "variable_locked";

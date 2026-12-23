@@ -219,6 +219,18 @@ type PipelinesFlightCounter struct {
 	NextNumber int64
 }
 
+// class=operational; about=the inputs of the Flights that have any
+type PipelinesFlightInput struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the Flight
+	ID uuid.UUID
+	// class=operational; note=the values a start gave for inputs: never a secret, and one shaped like a credential is refused
+	Given []byte
+	// class=operational; note=the value each declared input has, with where it came from: never a secret
+	Resolved []byte
+}
+
 // class=operational; about=the pull request each Flight of one is for
 type PipelinesFlightPull struct {
 	// class=operational

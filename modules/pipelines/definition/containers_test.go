@@ -90,7 +90,7 @@ func TestThePipelineOfThisRepositoryIsRead(t *testing.T) {
 		}
 	}
 	slices.Sort(refused)
-	if want := []string{"not_yet_supported cache", "not_yet_supported inputs"}; !slices.Equal(refused, want) {
+	if want := []string{"not_yet_supported cache"}; !slices.Equal(refused, want) {
 		t.Errorf("refused: %v, want %v\n%v", refused, want, r.Problems)
 	}
 }

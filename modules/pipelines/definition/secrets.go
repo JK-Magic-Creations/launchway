@@ -1,9 +1,9 @@
 package definition
 
 import (
-	"regexp"
 	"strings"
-	"sync"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/credshape"
 )
 
 // A definition lives in Git and is read by many people, so it never holds a secret value (decision 2,
@@ -11,53 +11,12 @@ import (
 // credential so that it is refused before it is committed, and say what kind of thing it looks like without
 // repeating it.
 
-type secretShape struct {
-	kind string
-	re   *regexp.Regexp
-}
-
-// secretShapes are credentials with a fixed, recognisable form. They are specific enough to refuse on sight.
-var secretShapes = sync.OnceValue(func() []secretShape {
-	shapes := []struct{ kind, pattern string }{
-		{"a private key", `-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----`},
-		{"a Git host access token", `\b(?:gh[pousr]_[A-Za-z0-9]{36,}|` + "git" + `hub_pat_[A-Za-z0-9_]{22,})`},
-		{"a Git host token", `\bglpat-[A-Za-z0-9_-]{20,}`},
-		{"a chat service token", `\bxox[abprs]-[A-Za-z0-9-]{10,}`},
-		{"a cloud access key", `\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`},
-		{"a cloud API key", `\bAIza[0-9A-Za-z_-]{35}`},
-		{"a payment service key", `\b[sr]k_live_[0-9a-zA-Z]{24,}`},
-		{"a package registry token", `\bnpm_[A-Za-z0-9]{36}\b`},
-		{"an API key", `\bsk-[A-Za-z0-9_-]{40,}`},
-		{"a JSON web token", `\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}`},
-		{"a password in an address", `://[^/\s:@$<{]+:[^/\s@$<{][^/\s@]*@`},
-	}
-	out := make([]secretShape, len(shapes))
-	for i, s := range shapes {
-		out[i] = secretShape{kind: s.kind, re: regexp.MustCompile(s.pattern)}
-	}
-	return out
-})
-
 // findSecret reports the kind of credential text holds, and where it starts, or "" when it holds none.
-func findSecret(text string) (kind string, offset int) {
-	for _, s := range secretShapes() {
-		if loc := s.re.FindStringIndex(text); loc != nil {
-			return s.kind, loc[0]
-		}
-	}
-	return "", 0
-}
+func findSecret(text string) (kind string, offset int) { return credshape.Find(text) }
 
 // redactSecrets replaces every part of text that has the shape of a credential, so that a message never
 // repeats the value it refuses.
-func redactSecrets(text string) string {
-	for _, s := range secretShapes() {
-		if s.re.MatchString(text) {
-			text = s.re.ReplaceAllString(text, "[redacted]")
-		}
-	}
-	return text
-}
+func redactSecrets(text string) string { return credshape.Redact(text) }
 
 // secretWords are the last words of a variable name that say it holds a credential.
 func secretName(name string) bool {

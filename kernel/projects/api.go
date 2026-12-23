@@ -48,6 +48,7 @@ func (s *Service) Register(r *api.Registry) error {
 		alsoHolds(r, "moveProjectResources", reads),
 		api.HandlePart(r, "getProjectSettings", s.getSettings),
 		api.HandlePart(r, "updateProjectSettings", s.updateSettings),
+		s.registerVariables(r),
 	)
 }
 
@@ -119,14 +120,27 @@ func settingsETag(st Settings) string {
 	return api.ETagOf("project-settings", strconv.FormatInt(st.Version, 10))
 }
 
+// saysItself is the answer of an error that carries its own: one of the API's, or a refused variable with the reason.
+func saysItself(err error) error {
+	var known *api.Error
+	var variable *refusedVariable
+	switch {
+	case errors.As(err, &known):
+		return err
+	case errors.As(err, &variable):
+		return api.NewError("unprocessable", variable.why)
+	}
+	return nil
+}
+
 // answer turns an error of the part into the API's; nothing of another Organization is told.
 func answer(err error) error {
-	var known *api.Error
+	if told := saysItself(err); told != nil {
+		return told
+	}
 	switch {
 	case err == nil:
 		return nil
-	case errors.As(err, &known):
-		return err
 	case errors.Is(err, ErrNotFound):
 		return api.NewError("not_found", "There is no such Project.")
 	case errors.Is(err, ErrTaken):
@@ -149,6 +163,8 @@ func answer(err error) error {
 		return api.NewError("default_project", "The default Project cannot be deleted, archived or moved below another.")
 	case errors.Is(err, ErrVersion):
 		return api.NewError("precondition_failed", "The Project changed since it was read. Read it again.")
+	case errors.Is(err, ErrVariableLocked):
+		return api.NewError("variable_locked", "The Organization locked the variable.")
 	}
 	return err
 }

@@ -19,9 +19,13 @@ const (
 	KindResourceRemoved   entry.Kind = "projects.resource.removed"
 	KindVisibilityChanged entry.Kind = "projects.resource.visibility_changed"
 	// KindPublicCarried is the upgrade turning public resources on for an Organization that had public repositories already.
-	KindPublicCarried   entry.Kind = "projects.settings.public_carried"
-	KindGraphBackfilled entry.Kind = "projects.graph.backfilled"
-	KindHooksCaughtUp   entry.Kind = "projects.hooks.caught_up"
+	KindPublicCarried    entry.Kind = "projects.settings.public_carried"
+	KindGraphBackfilled  entry.Kind = "projects.graph.backfilled"
+	KindHooksCaughtUp    entry.Kind = "projects.hooks.caught_up"
+	KindVariableSet      entry.Kind = "projects.variable.set"
+	KindVariableDeleted  entry.Kind = "projects.variable.deleted"
+	KindVariableLocked   entry.Kind = "projects.variable.locked"
+	KindVariableUnlocked entry.Kind = "projects.variable.unlocked"
 )
 
 // fields are the facts the part's entries may carry.
@@ -66,6 +70,10 @@ func Kinds() []entry.Spec {
 		{KindPublicCarried, "The upgrade allowed public resources for an Organization that had public repositories already."},
 		{KindGraphBackfilled, "A page of the Projects that were there before the software graph, or changed while an older build served, was written into it, or the nodes of Projects deleted meanwhile were ended."},
 		{KindHooksCaughtUp, "A module whose hooks on Projects are new to the server was told of a page of the Projects that were already there, or made while it was being told."},
+		{KindVariableSet, "A variable of the Organization or of a Project was given a value: the earlier ones are in its history."},
+		{KindVariableDeleted, "A variable was deleted at one level and environment."},
+		{KindVariableLocked, "A variable of the Organization was locked: no Project replaces it and no run is given another value."},
+		{KindVariableUnlocked, "A variable of the Organization was unlocked."},
 	}
 	out := make([]entry.Spec, 0, len(explain))
 	for _, e := range explain {
@@ -77,6 +85,9 @@ func Kinds() []entry.Spec {
 			fs = []entry.Field{{Name: "public_resources", Type: entry.FieldInt}}
 		case KindHooksCaughtUp:
 			fs = []entry.Field{{Name: "module", Type: entry.FieldString, Max: 40}, {Name: "projects", Type: entry.FieldInt}}
+		case KindVariableSet, KindVariableDeleted, KindVariableLocked, KindVariableUnlocked:
+			fs = []entry.Field{{Name: "name", Type: entry.FieldString, Max: 64}, {Name: "environment", Type: entry.FieldString, Max: 63},
+				{Name: "version", Type: entry.FieldInt}, {Name: "project_id", Type: entry.FieldUUID}}
 		}
 		out = append(out, entry.Spec{Kind: e.kind, Explain: e.text, Fields: fs})
 	}
