@@ -412,89 +412,96 @@ func (w *cloudWorld) givenPlan(t *testing.T, item uuid.UUID, fence int64) {
 	}
 }
 
+// moved is what somebody who may change a pipeline does between the read of a run's definition and its next step or its repeat.
+type moved struct {
+	readAt, link   bool // the address is left where the definition was read; a repository is linked afterwards
+	repeat, listed bool // the run is repeated; the definition was read where the pipeline still reads it from
+}
+
+// readThenMoved starts a run whose definition is read from one place, moves the pipeline as told and limits the pool "cloud" to it.
+func (w *cloudWorld) readThenMoved(t *testing.T, c moved) (pipelines.Flight, held) {
+	t.Helper()
+	const src = head + "  build: {run: make}\n  train: {run: make train, needs: build}\n"
+	const own, other = "https://git.example.com/flights-a/payments.git", "https://git.example.com/somebody/else.git"
+	repo := w.repository("payments")
+	p := w.pipeline(t, w.a, "payments")
+	read, address := other, own
+	if c.listed || c.link {
+		read = own
+	}
+	if c.readAt {
+		address = other
+	}
+	p = w.change(t, p, pipelines.Change{RepositoryURL: &read})
+	f := w.mustStart(t, w.a, "payments", "")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.givenPlan(t, item, fence)
+	if _, err := w.report(t, item, readResult(fence, src)); err != nil {
+		t.Fatal(err)
+	}
+	build := w.take(t)
+	if c.repeat {
+		w.mustEnd(t, build, failResult(build, pipelines.CodeScriptExit))
+	}
+
+	after := pipelines.Change{RepositoryURL: &address, PoolID: &w.cloud}
+	// The pool lists the pipeline as it reads from its own address, or the repository linked to it.
+	serves := listing(p)
+	serves.Pipelines[0].RepositoryURL = own
+	if c.link {
+		after.RepositoryID, serves = &repo, stationsfix.PoolServes{Repositories: []uuid.UUID{repo}}
+	}
+	w.change(t, p, after)
+	w.fix.Serves(t, w.cloud, serves)
+	return f, build
+}
+
 // Somebody who may change a pipeline reads a definition from a repository of their own on the ordinary pool, then sets the address back
 // and the pool to one that lists this pipeline. Neither the next step nor a repeat of the run goes there, and a pool takes the run that
 // read its definition where the pipeline still reads it from.
 func TestAListedPoolTakesOnlyARunThatReadFromWhereThePipelineReadsNow(t *testing.T) {
-	const src = head + "  build: {run: make}\n  train: {run: make train, needs: build}\n"
-	const own, other = "https://git.example.com/flights-a/payments.git", "https://git.example.com/somebody/else.git"
-	for name, c := range map[string]struct {
-		readAt, link   bool
-		repeat, listed bool
-	}{
-		"the next step, address set back":   {},
-		"a repeat, address set back":        {repeat: true},
-		"the next step, linked afterwards":  {link: true},
-		"a repeat, linked afterwards":       {link: true, repeat: true},
-		"the next step, the address left":   {readAt: true},
-		"the next step, read where it is":   {listed: true},
-		"a repeat, read where it is":        {listed: true, repeat: true},
+	for name, c := range map[string]moved{
+		"the next step, address set back":  {},
+		"a repeat, address set back":       {repeat: true},
+		"the next step, linked afterwards": {link: true},
+		"a repeat, linked afterwards":      {link: true, repeat: true},
+		"the next step, the address left":  {readAt: true},
+		"the next step, read where it is":  {listed: true},
+		"a repeat, read where it is":       {listed: true, repeat: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newCloudWorld(t)
-			repo := w.repository("payments")
-			p := w.pipeline(t, w.a, "payments")
-			read := other
-			if c.listed || c.link {
-				read = own
-			}
-			p = w.change(t, p, pipelines.Change{RepositoryURL: &read})
-			f := w.mustStart(t, w.a, "payments", "")
-			item, fence := w.fix.ClaimQueued(t, w.station)
-			w.givenPlan(t, item, fence)
-			if _, err := w.report(t, item, readResult(fence, src)); err != nil {
-				t.Fatal(err)
-			}
-			build := w.take(t)
-			if c.repeat {
-				w.mustEnd(t, build, failResult(build, pipelines.CodeScriptExit))
-			}
-
-			address := own
-			if c.readAt {
-				address = other
-			}
-			after := pipelines.Change{RepositoryURL: &address, PoolID: &w.cloud}
-			serves := stationsfix.PoolServes{}
-			if c.link {
-				after.RepositoryID, serves.Repositories = &repo, []uuid.UUID{repo}
-			}
-			// The pool lists the pipeline as it reads from its own address.
-			if !c.link {
-				serves = listing(p)
-				serves.Pipelines[0].RepositoryURL = own
-			}
-			w.change(t, p, after)
-			w.fix.Serves(t, w.cloud, serves)
-
-			if c.repeat && !c.listed {
-				flights := len(w.flightsOf(t, "payments"))
-				if _, err := w.rerun(t, f.ID, pipelines.RerunSelection{}); !errors.Is(err, pipelines.ErrNoPool) || len(w.flightsOf(t, "payments")) != flights {
-					t.Fatalf("the repeat: %v", err)
-				}
-				w.nothingFor(t, w.plain, w.gpu)
-				return
-			}
-			run := f.ID
-			if c.repeat {
-				run = w.mustRerun(t, f.ID, pipelines.RerunSelection{}).ID
-			} else {
+			f, build := w.readThenMoved(t, c)
+			switch {
+			case c.repeat && !c.listed:
+				w.wantNoRepeat(t, f.ID)
+			case c.repeat:
+				w.wantQueuedOnCloud(t, w.mustRerun(t, f.ID, pipelines.RerunSelection{}).ID, "build")
+			case c.listed:
 				w.mustEnd(t, build, okResult(build))
+				w.wantQueuedOnCloud(t, f.ID, "train")
+			default:
+				w.mustEnd(t, build, okResult(build))
+				w.wantPoolRefusal(t, f.ID, "train")
 			}
-			step := "train"
-			if c.repeat {
-				step = "build"
-			}
-			got := w.stepsOf(t, run)[step]
-			if c.listed {
-				if got.Status != flight.StepQueued || got.Pool != "cloud" {
-					t.Fatalf("%s is %+v, want queued for the pool cloud", step, got)
-				}
-				return
-			}
-			w.wantPoolRefusal(t, run, step)
 		})
 	}
+}
+
+func (w *cloudWorld) wantQueuedOnCloud(t *testing.T, run uuid.UUID, step string) {
+	t.Helper()
+	if got := w.stepsOf(t, run)[step]; got.Status != flight.StepQueued || got.Pool != "cloud" {
+		t.Errorf("%s is %+v, want queued for the pool cloud", step, got)
+	}
+}
+
+func (w *cloudWorld) wantNoRepeat(t *testing.T, id uuid.UUID) {
+	t.Helper()
+	flights := len(w.flightsOf(t, "payments"))
+	if _, err := w.rerun(t, id, pipelines.RerunSelection{}); !errors.Is(err, pipelines.ErrNoPool) || len(w.flightsOf(t, "payments")) != flights {
+		t.Errorf("the repeat: %v", err)
+	}
+	w.nothingFor(t, w.plain, w.gpu)
 }
 
 // A step its pool refuses is answered as refused to a Station of any age, never as work: not even as the commands that tell an older

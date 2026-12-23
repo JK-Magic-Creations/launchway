@@ -120,11 +120,11 @@ func (f *Fixture) NewPool(t testing.TB, name string) uuid.UUID {
 	return pool.ID
 }
 
-// PoolServes and PoolPipeline are what a pool is to serve, for the tests of a module, which does not import the identity part.
-type (
-	PoolServes   = access.PoolServes
-	PoolPipeline = access.PoolPipeline
-)
+// PoolServes is what a pool is to serve, for the tests of a module, which does not import the identity part.
+type PoolServes = access.PoolServes
+
+// PoolPipeline is one pipeline a pool serves, as it read when it was listed.
+type PoolPipeline = access.PoolPipeline
 
 // Serves says whose work a pool takes and what may have started it, as a member who manages Stations does.
 func (f *Fixture) Serves(t testing.TB, pool uuid.UUID, serves PoolServes) {
