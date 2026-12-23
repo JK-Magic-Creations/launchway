@@ -22,16 +22,28 @@ func pushableOnly() []string {
 	return out
 }
 
+const takenNames = "Only refs/heads/, refs/tags/ and refs/notes/ can be pushed here"
+
+// atomicRefused says why an atomic push that has a name nobody may push is refused whole, or "". Git refuses a hidden ref by itself
+// before it moves the others together, so it would move them.
+func atomicRefused(req pushRequest) string {
+	if !req.atomic || !slices.ContainsFunc(req.updates, notPushable) {
+		return ""
+	}
+	return takenNames + ". This push asks for all or nothing and has another name, so nothing was changed."
+}
+
+func notPushable(u RefUpdate) bool {
+	return !slices.ContainsFunc(pushableRefs(), func(ns string) bool { return strings.HasPrefix(u.Ref, ns) })
+}
+
 // tellRefused says, ahead of Git's answer to a push, which names are taken when the push has one that is not: Git itself only says of
 // such a ref that it is hidden. It says nothing to a client that did not ask for progress messages.
 func tellRefused(w io.Writer, sideband bool, updates []RefUpdate) error {
-	outside := func(u RefUpdate) bool {
-		return !slices.ContainsFunc(pushableRefs(), func(ns string) bool { return strings.HasPrefix(u.Ref, ns) })
-	}
-	if !sideband || !slices.ContainsFunc(updates, outside) {
+	if !sideband || !slices.ContainsFunc(updates, notPushable) {
 		return nil
 	}
-	msg := "\x02Only refs/heads/, refs/tags/ and refs/notes/ can be pushed here: every other name is refused.\n"
+	msg := "\x02" + takenNames + ": every other name is refused.\n"
 	_, err := fmt.Fprintf(w, "%04x%s", len(msg)+4, msg)
 	return err
 }

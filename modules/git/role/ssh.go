@@ -550,6 +550,11 @@ func (s *Server) sshAllowPush(ctx context.Context, c *call, say func(string, ...
 		say("This push did not ask the server for the status of each ref, which the server needs to report how Git answered each command. Update your Git client.")
 		return false
 	}
+	if why := atomicRefused(req); why != "" {
+		c.outcome = OutcomeRefused
+		say("%s", why)
+		return false
+	}
 	if s.gate == nil && c.judge == nil {
 		return true
 	}
