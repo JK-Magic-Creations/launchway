@@ -13,6 +13,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
@@ -101,7 +103,8 @@ func ageObjects(t *testing.T, repo string) {
 
 // Temporary pack files a stopped run left are removed once they are a day old, and another repository waits while one is packed.
 func TestMaintenanceClearsLeftOversAndPacksOneRepositoryAtATime(t *testing.T) {
-	h := newHarness(t)
+	clk := clock.NewFake(time.Now())
+	h := newHarnessOn(t, []StorageOption{WithRetention(clk, MinRetention)})
 	org, repo, other := newID(t), newID(t), newID(t)
 	for _, r := range []uuid.UUID{repo, other} {
 		h.repository(org, r, "main", policy{writers: people("alice")})
@@ -117,7 +120,7 @@ func TestMaintenanceClearsLeftOversAndPacksOneRepositoryAtATime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	now := h.storage.clk.Now()
+	now := clk.Now()
 	for name, at := range map[string]time.Time{old: now.Add(-leftOverAge - time.Hour), fresh: now.Add(time.Hour - leftOverAge)} {
 		if err = os.Chtimes(name, at, at); err != nil {
 			t.Fatal(err)
@@ -128,6 +131,17 @@ func TestMaintenanceClearsLeftOversAndPacksOneRepositoryAtATime(t *testing.T) {
 		t.Errorf("while another repository is packed: %v", err)
 	}
 	h.storage.stopMaintaining(repoKey{org: org, repo: other})
+	// A clock that has run ahead of what was trusted removes nothing, though by it every file is old: one may be being written.
+	clk.Advance(ClockGap + leftOverAge)
+	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{old, fresh} {
+		if _, err = os.Stat(name); err != nil {
+			t.Errorf("under a clock that cannot be trusted: %v", err)
+		}
+	}
+	clk.Advance(-ClockGap - leftOverAge)
 	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); err != nil {
 		t.Fatal(err)
 	}

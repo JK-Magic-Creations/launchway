@@ -214,9 +214,15 @@ func storageRoot(t *testing.T) string {
 
 func newHarness(t *testing.T, tune ...func(*Config)) *harness {
 	t.Helper()
+	return newHarnessOn(t, nil, tune...)
+}
+
+// newHarnessOn is newHarness with a storage that is opened with the options.
+func newHarnessOn(t *testing.T, opts []StorageOption, tune ...func(*Config)) *harness {
+	t.Helper()
 	gitPath := testlib.NeedTool(t, "git")
 	runner := &recordingRunner{inner: execRunner{binary: gitPath}}
-	storage, err := NewStorage(t.Context(), storageRoot(t), gitPath, runner)
+	storage, err := NewStorage(t.Context(), storageRoot(t), gitPath, runner, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}

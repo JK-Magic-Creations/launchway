@@ -89,8 +89,18 @@ func (s *Storage) maintain(ctx context.Context, org, repo uuid.UUID, loose, pack
 }
 
 // removeLeftOvers removes the temporary files of a pack that a run or a push that was stopped left, once they are old enough that
-// nothing is still writing them.
+// nothing is still writing them. Their age is read by the storage's clock, and nothing is removed without a clock or while it cannot
+// be trusted (see checkClock): a clock far ahead would take a file that is being written for an old one.
 func (s *Storage) removeLeftOvers(repo string) error {
+	if s.clk == nil {
+		return nil
+	}
+	now := s.clk.Now()
+	if err := s.checkClock(now, nil); errors.Is(err, ErrClock) {
+		return nil
+	} else if err != nil {
+		return err
+	}
 	dir := filepath.Join(repo, "objects", "pack")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -110,7 +120,7 @@ func (s *Storage) removeLeftOvers(repo string) error {
 		if ierr != nil {
 			return ierr
 		}
-		if s.clk.Since(info.ModTime()) > leftOverAge {
+		if now.Sub(info.ModTime()) > leftOverAge {
 			if err = os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}
