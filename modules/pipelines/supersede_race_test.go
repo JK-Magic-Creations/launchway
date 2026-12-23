@@ -11,7 +11,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -58,11 +57,11 @@ func (w *flightWorld) keepRow(t *testing.T, id uuid.UUID, has chan<- struct{}, f
 // lockOlder locks the Flights that a Flight would replace, and gives them in the order in which they came.
 func (w *flightWorld) lockOlder(t *testing.T, id uuid.UUID) (got []uuid.UUID, err error) {
 	err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		rows, err := pipelinesdb.New(u.Tx()).LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), ID: id, Most: 10})
+		rows, lerr := pipelinesdb.New(u.Tx()).LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), ID: id, Most: 10})
 		for _, r := range rows {
 			got = append(got, r.ID)
 		}
-		return errors.Join(err, errUndone)
+		return errors.Join(lerr, errUndone)
 	})
 	return got, err
 }
@@ -73,7 +72,7 @@ func waitForLocks(t *testing.T, watch *testlib.Watcher, want int) {
 	waited, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 	for watch.LockWaiters(t.Context()) < want {
-		if err := wait.For(waited, "sessions held up by a lock", 10*time.Millisecond); err != nil {
+		if waited.Err() != nil {
 			t.Fatalf("%d sessions wait for a lock, want %d", watch.LockWaiters(t.Context()), want)
 		}
 	}
