@@ -199,11 +199,8 @@ type Server struct {
 // example of the contract does not fit the Go types of its handler; and when the document is not explorer-ready (Lint). The
 // context is the life of the server: its background work (the removal of expired idempotency keys) ends with it, and with Shutdown.
 func NewServer(ctx context.Context, cfg Config) (*Server, error) {
-	if cfg.Logger == nil || cfg.Clock == nil || len(cfg.CursorKeys) == 0 {
-		return nil, fmt.Errorf("%w: a Logger, a Clock and a cursor key are required", ErrConfig)
-	}
-	if cfg.Recorder == nil {
-		return nil, fmt.Errorf("%w: a Recorder is required: every change is recorded in its transaction", ErrConfig)
+	if err := required(cfg); err != nil {
+		return nil, err
 	}
 	codec, err := NewCursorCodec(cfg.Clock, cfg.CursorKeys...)
 	if err != nil {
@@ -256,6 +253,17 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 	s.denials = startDenials(life, cfg)
 	cfg.Logger.LogAttrs(ctx, slog.LevelInfo, "how forwarded requests are read", slog.String("rule", network.Describe()))
 	return s, nil
+}
+
+// required says what a server cannot be made without.
+func required(cfg Config) error {
+	if cfg.Logger == nil || cfg.Clock == nil || len(cfg.CursorKeys) == 0 {
+		return fmt.Errorf("%w: a Logger, a Clock and a cursor key are required", ErrConfig)
+	}
+	if cfg.Recorder == nil {
+		return fmt.Errorf("%w: a Recorder is required: every change is recorded in its transaction", ErrConfig)
+	}
+	return nil
 }
 
 // prepareMCP has the agents' endpoint make the tools of the contract, when it is one that prepares them.

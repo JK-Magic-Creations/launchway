@@ -197,14 +197,8 @@ func shardOf(t *[shardCount]shard, name string) *shard {
 // bucketOf names the key, the table it belongs to and the limit that applies to it.
 func (b *tokenBucket) bucketOf(key RateKey) (kind, string, Bucket) {
 	switch {
-	case key.Address != "" && key.Failed && key.Signer:
-		return kindRefused, key.Address + "|" + key.Credential, b.cfg.AuthFailureAddress
-	case key.Address != "" && key.Failed && key.Credential != "":
-		return kindRefused, key.Address + "|" + key.Credential, b.cfg.AuthFailure
-	case key.Address != "" && key.Failed:
-		return kindRefusedAddress, key.Address, b.cfg.AuthFailureAddress
 	case key.Address != "":
-		return kindAddress, key.Address, b.cfg.Address
+		return b.bucketOfAddress(key)
 	case key.Token != "" && key.Transfer:
 		return kindTransfer, key.Token, b.cfg.Transfer
 	case key.Site != "":
@@ -217,6 +211,19 @@ func (b *tokenBucket) bucketOf(key RateKey) (kind, string, Bucket) {
 		return kindEnding, key.Caller, b.cfg.Ending
 	}
 	return kindCaller, key.Caller, b.cfg.Caller
+}
+
+// bucketOfAddress is the bucket of a request that is counted against its address.
+func (b *tokenBucket) bucketOfAddress(key RateKey) (kind, string, Bucket) {
+	switch {
+	case key.Failed && key.Signer:
+		return kindRefused, key.Address + "|" + key.Credential, b.cfg.AuthFailureAddress
+	case key.Failed && key.Credential != "":
+		return kindRefused, key.Address + "|" + key.Credential, b.cfg.AuthFailure
+	case key.Failed:
+		return kindRefusedAddress, key.Address, b.cfg.AuthFailureAddress
+	}
+	return kindAddress, key.Address, b.cfg.Address
 }
 
 func (b *tokenBucket) Allow(_ context.Context, key RateKey) RateDecision {

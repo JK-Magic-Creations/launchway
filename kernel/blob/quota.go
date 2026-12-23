@@ -3,13 +3,13 @@ package blob
 import (
 	"context"
 	"fmt"
-	"math/rand/v2"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/internal/blobdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	kernelwait "github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // The quota of an Organization is a limit on bytes and on objects, kept so that no request waits for another and no number of
@@ -116,7 +116,7 @@ func (s *Service) reserveFor(ctx context.Context, q *blobdb.Queries, scope tenan
 			select {
 			case <-ctx.Done():
 				return reservation{}, ctx.Err()
-			case <-time.After(wait + rand.N(wait)):
+			case <-time.After(kernelwait.Jitter(2 * wait)):
 			}
 			continue
 		}
