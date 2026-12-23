@@ -16,7 +16,8 @@ started=$(date +%s)
 # go test vets what it builds; go test -c does not.
 go vet "$package"
 go test -c -race -cover -covermode=atomic -o "$work/pkg.test" "$package"
-(cd "$dir" && "$work/pkg.test" -test.list .) >"$work/list"
+# A binary built for coverage warns when it has nowhere to write it; the list run writes none anyone reads.
+(cd "$dir" && GOCOVERDIR="$work" "$work/pkg.test" -test.list .) >"$work/list"
 shardtest plan "$work" "$shards" "$root/$times"
 for plan in "$work"/shard-*.run; do
 	id=${plan##*/shard-}
