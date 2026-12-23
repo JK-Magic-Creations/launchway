@@ -23,7 +23,14 @@ func usesEntry(code string) string {
 // opensDoor is a file that opens the raw door of an Organization.
 var opensDoor = head + "import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.InOrg() }\n"
 
+// opensReading is a file that opens the read-only door of the reports.
+var opensReading = head + "import \"example.test/fx/kernel/tenancy\"\n\nfunc f() { tenancy.ReadOrg() }\n"
+
 var workFixtures = []dataFixture{
+	tf("a module opens the door of the reports", "modules/m/a.go", opensReading, "org-read", workFixture),
+	tf("the API part opens the door of the reports", "kernel/api/a.go", opensReading, "org-read", workFixture),
+	tf("the unit's own package opens the door of the reports", "kernel/work/a.go", opensReading, "org-read", workFixture),
+	tf("the server program opens the door of the reports", "cmd/server/a.go", opensReading, "", workFixture),
 	tf("a module opens the raw door", "modules/m/a.go", opensDoor, "org-door", workFixture),
 	tf("a module's test opens the raw door", "modules/m/a_test.go", opensDoor, "org-door", workFixture),
 	tf("the API part outside its door opens the raw door", "kernel/api/a.go", opensDoor, "org-door", workFixture),

@@ -6,8 +6,10 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -57,6 +59,7 @@ func TestTheErrorsOfAReadCrossAsTheyAre(t *testing.T) {
 	for _, sent := range []error{
 		gitview.NoRepository(), gitview.NoPath("a"), gitview.Invalid("a ref"), gitview.Missing("no ref"), gitview.ErrBusy, gitview.ErrUnknown,
 		errors.Join(gitview.ErrTooSlow, gitview.ErrTooLarge), errors.New("anything else"),
+		&gitview.NoMerge{Why: gitview.Conflicts, Files: []string{"a"}, More: true, Detail: "a is in conflict"},
 		&gitview.Conflict{Branch: "main", Tip: "abc", Files: []gitview.MovedFile{{Path: "a", Blob: "b"}}, Detail: "a moved"},
 	} {
 		c, _ := behind(t, failing{err: sent})
@@ -81,12 +84,46 @@ func TestTheErrorsOfAReadCrossAsTheyAre(t *testing.T) {
 	}
 }
 
+// merging makes a merge of what it is asked, and names two refs.
+type merging struct {
+	git.Browser
+	asked gitview.Merge
+}
+
+func (m *merging) PrepareMerge(_ context.Context, _ gitview.Caller, asked gitview.Merge) (gitview.Prepared, error) {
+	m.asked = asked
+	return gitview.Prepared{Ref: "refs/heads/main", Commit: "c", Pack: []byte{0, 1}, Drop: "refs/heads/topic", DropAt: "h"}, nil
+}
+
+func (*merging) Names(context.Context, gitview.Caller) ([]gitview.RefAt, error) {
+	return []gitview.RefAt{{Ref: "refs/heads/main", Commit: "a"}, {Ref: "refs/tags/v1", Commit: "b"}}, nil
+}
+
+// A merge and the list of names cross whole: a server with no disk merges pull requests too.
+func TestAMergeAndTheNamesOfRefsCross(t *testing.T) {
+	b := &merging{}
+	c, _ := behind(t, b)
+	want := gitview.Merge{Source: "topic", Target: "main", Head: "h", Method: gitview.Squash, Message: "m", CreditAuthors: true, By: gitview.Person{Name: "n", Address: "a"},
+		When: time.Unix(1_700_000_000, 0).UTC(), DeleteSource: true}
+	p, err := c.PrepareMerge(t.Context(), gitview.Caller{}, want)
+	if err != nil || b.asked != want || p.Drop != "refs/heads/topic" || p.DropAt != "h" || len(p.Pack) != 2 {
+		t.Errorf("asked %+v, was asked %+v, answered %+v %v", want, b.asked, p, err)
+	}
+	if names, nerr := c.Names(t.Context(), gitview.Caller{}); nerr != nil || len(names) != 2 || names[1] != (gitview.RefAt{Ref: "refs/tags/v1", Commit: "b"}) {
+		t.Errorf("the names: %v %v", names, nerr)
+	}
+}
+
 // sameDetail says what a refusal and a conflict say crossed with them.
 func sameDetail(t *testing.T, sent, got error) {
 	t.Helper()
 	var wantR, gotR *gitview.Refusal
 	if errors.As(sent, &wantR) != errors.As(got, &gotR) || (wantR != nil && wantR.Detail != gotR.Detail) {
 		t.Errorf("the refusal of %v crossed as %v", sent, got)
+	}
+	var wantM, gotM *gitview.NoMerge
+	if errors.As(sent, &wantM) != errors.As(got, &gotM) || (wantM != nil && (wantM.Why != gotM.Why || wantM.More != gotM.More || wantM.Detail != gotM.Detail || !slices.Equal(wantM.Files, gotM.Files))) {
+		t.Errorf("why a merge cannot be made crossed as %v", got)
 	}
 	var wantC, gotC *gitview.Conflict
 	if errors.As(sent, &wantC) && (!errors.As(got, &gotC) || gotC.Detail != wantC.Detail || len(gotC.Files) != 1 || gotC.Tip != "abc") {

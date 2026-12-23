@@ -58,6 +58,8 @@ type Repository struct {
 	Visibility    Visibility
 	DefaultBranch string
 	Archived      bool
+	// DefaultPush says who may push to the default branch.
+	DefaultPush DefaultPush
 	// GitServer is the Git server that holds the repository's data.
 	GitServer uuid.UUID
 	// Version counts the changes of the repository; a change names the version it was made against.
@@ -71,7 +73,8 @@ type Repository struct {
 func fromRow(r gitdb.GitRepository) Repository {
 	return Repository{
 		ID: r.ID, Name: r.Name, Visibility: Visibility(r.Visibility), DefaultBranch: r.DefaultBranch, Archived: r.IsArchived,
-		GitServer: r.GitServerID, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
+		DefaultPush: defaultPushOf(r.DefaultPushOpenedAt),
+		GitServer:   r.GitServerID, Version: r.Version, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, TrashedAt: r.TrashedAt,
 	}
 }
 
@@ -328,6 +331,11 @@ func (h *Hosting) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 			return Repository{}, err
 		}
 	}
+	if next.DefaultBranch != row.DefaultBranch { // a clone checks out what HEAD names, so the disk follows
+		if err = h.onDisk(ctx, u, q, updated, wantHead); err != nil {
+			return Repository{}, err
+		}
+	}
 	return fromRow(updated), nil
 }
 
@@ -387,7 +395,7 @@ func (h *Hosting) apply(row gitdb.GitRepository, c Change) (gitdb.GitRepository,
 			return row, nil, invalid(err)
 		}
 		next.DefaultBranch = *c.DefaultBranch
-		out = append(out, entry.Entry{Kind: KindDefaultBranchChanged, Facts: map[string]any{"from": row.DefaultBranch, "to": next.DefaultBranch}})
+		out = append(out, defaultBranchEntries(row, next.DefaultBranch)...)
 	}
 	if c.Archived != nil && *c.Archived != row.IsArchived {
 		next.IsArchived = *c.Archived
@@ -566,7 +574,25 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	return err
 }
 
-// purgeStep erases one batch of the revisions, or when none are left one batch of the pull requests, of a repository being purged. When a
+// eraseReviewsOf erases a batch of what was said about the pull requests of a repository, and says whether there may be more.
+func eraseReviewsOf(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, batch int32) (bool, error) {
+	marks, err := q.ErasePullViewedOfRepository(ctx, gitdb.ErasePullViewedOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
+	if err != nil || marks == int64(batch) {
+		return true, err
+	}
+	comments, err := q.ErasePullCommentsOfRepository(ctx, gitdb.ErasePullCommentsOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
+	if err != nil || comments == int64(batch) {
+		return true, err
+	}
+	threads, err := q.ErasePullThreadsOfRepository(ctx, gitdb.ErasePullThreadsOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
+	if err != nil || threads == int64(batch) {
+		return true, err
+	}
+	reviews, err := q.ErasePullReviewsOfRepository(ctx, gitdb.ErasePullReviewsOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
+	return reviews == int64(batch), err
+}
+
+// purgeStep erases one batch of the comments, the reviews and the revisions, or when none are left one batch of the pull requests, of a repository being purged. When a
 // batch was full there may be more, and the next step is queued; otherwise the repository is removed, with its old names, and the removal
 // is recorded with how many pull requests went with it.
 //
@@ -575,11 +601,15 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 // for it, or it for them, and none holds a row meanwhile.
 func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepository, erased int64) (bool, error) {
 	q, org, batch := gitdb.New(u.Tx()), u.Organization(), h.cfg.EraseBatch
+	more, err := eraseReviewsOf(ctx, q, org, row.ID, batch)
+	if err != nil {
+		return false, err
+	}
 	n, err := q.ErasePullRevisionsOfRepository(ctx, gitdb.ErasePullRevisionsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch})
 	if err != nil {
 		return false, err
 	}
-	more := n == int64(batch)
+	more = more || n == int64(batch)
 	if !more {
 		var prs int64
 		if prs, err = q.ErasePullRequestsOfRepository(ctx, gitdb.ErasePullRequestsOfRepositoryParams{OrgID: org, RepositoryID: row.ID, Batch: batch}); err != nil {
@@ -600,7 +630,7 @@ func (h *Hosting) purgeStep(ctx context.Context, u *work.Unit, row gitdb.GitRepo
 	if _, err = q.PurgeRepository(ctx, gitdb.PurgeRepositoryParams{OrgID: org, ID: row.ID}); err != nil {
 		return false, err
 	}
-	if err = h.purgeDisk(ctx, u, q, row); err != nil {
+	if err = h.onDisk(ctx, u, q, row, wantAbsent); err != nil {
 		return false, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindPurged, Target: target(row.ID), Facts: map[string]any{"name": row.Name, "pulls": erased}}); err != nil {
@@ -639,8 +669,9 @@ func fromRows(rows []gitdb.GitRepository) []Repository {
 	return out
 }
 
-// purgeDisk enqueues the removal of a purged repository from disk, when its Git server is one the platform runs.
-func (h *Hosting) purgeDisk(ctx context.Context, u *work.Unit, q *gitdb.Queries, row gitdb.GitRepository) error {
+// onDisk enqueues what is wanted of the disk for a repository that has its record, when its Git server is one the platform runs: the removal
+// of a purged one, or that HEAD follows the default branch.
+func (h *Hosting) onDisk(ctx context.Context, u *work.Unit, q *gitdb.Queries, row gitdb.GitRepository, wanted string) error {
 	if h.jobs == nil {
 		return nil // a module with no queue has no disk either: records only
 	}
@@ -648,5 +679,5 @@ func (h *Hosting) purgeDisk(ctx context.Context, u *work.Unit, q *gitdb.Queries,
 	if err != nil {
 		return err
 	}
-	return h.wantDisk(ctx, u, serverOf(server), row.ID, wantAbsent, "")
+	return h.wantDisk(ctx, u, serverOf(server), row.ID, wanted, "")
 }

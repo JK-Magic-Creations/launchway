@@ -156,3 +156,29 @@ func TestRemoveOrganizationRemovesWhatTheServerDidNotMakeAndFollowsNoLink(t *tes
 		t.Errorf("a file outside the storage was reached through a link: %v", err)
 	}
 }
+
+// SetHead makes HEAD name another branch, one that is not there yet included, and Head says which it names. A name that is no branch's, and a
+// repository that is not there, are refused and change nothing.
+func TestTheHeadOfARepositoryIsSetToAnotherBranch(t *testing.T) {
+	s, org, repo := newStorage(t), newID(t), newID(t)
+	if err := s.Ensure(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetHead(t.Context(), org, repo, "release/1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "a..b", "-x y", "a\nb"} {
+		if err := s.SetHead(t.Context(), org, repo, bad); err == nil {
+			t.Errorf("HEAD was set to %q", bad)
+		}
+	}
+	if head, err := s.Head(org, repo); err != nil || head != "release/1" {
+		t.Errorf("HEAD names %q: %v", head, err)
+	}
+	if err := s.SetHead(t.Context(), org, newID(t), "main"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a repository that is not there: %v", err)
+	}
+	if ok, err := s.Exists(org, repo); err != nil || !ok {
+		t.Errorf("the repository serves after it: %v %v", ok, err)
+	}
+}

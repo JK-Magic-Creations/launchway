@@ -25,6 +25,8 @@ type workArea struct {
 	// by and when are the author and the committer of the commit and its time.
 	by   gitview.Person
 	when time.Time
+	// author, when set, is who the next commit is written down as being by, when that is another than who makes it.
+	author *signed
 }
 
 // newWorkArea makes the directory.
@@ -60,11 +62,15 @@ func (a *workArea) put(n int, text string) (string, error) {
 // is by.
 func (a *workArea) environment(repo string) []string {
 	date := strconv.FormatInt(a.when.Unix(), 10) + " +0000"
+	author := signed{by: a.by, date: date}
+	if a.author != nil {
+		author = *a.author
+	}
 	return []string{
 		"GIT_OBJECT_DIRECTORY=" + filepath.Join(a.dir, "objects"),
 		"GIT_ALTERNATE_OBJECT_DIRECTORIES=" + quoteAlternate(filepath.Join(repo, "objects")),
 		"GIT_INDEX_FILE=" + filepath.Join(a.dir, "index"),
-		"GIT_AUTHOR_NAME=" + a.by.Name, "GIT_AUTHOR_EMAIL=" + a.by.Address, "GIT_AUTHOR_DATE=" + date,
+		"GIT_AUTHOR_NAME=" + author.by.Name, "GIT_AUTHOR_EMAIL=" + author.by.Address, "GIT_AUTHOR_DATE=" + author.date,
 		"GIT_COMMITTER_NAME=" + a.by.Name, "GIT_COMMITTER_EMAIL=" + a.by.Address, "GIT_COMMITTER_DATE=" + date,
 	}
 }

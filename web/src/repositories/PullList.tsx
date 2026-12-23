@@ -13,9 +13,9 @@ import { Tabs } from "../kit/Tabs.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "./addresses.ts";
 import { hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
 import { openedBy, type PullQuery, type PullSummary, type Pulls, pullState } from "./pulls.ts";
+import { Failed } from "./shared.tsx";
 
 type Which = "open" | "mine" | "merged" | "closed";
 

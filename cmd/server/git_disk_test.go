@@ -124,6 +124,12 @@ func (f *faultDisk) RemoveOrganization(ctx context.Context, org uuid.UUID, limit
 
 func (f *faultDisk) Exists(org, repo uuid.UUID) (bool, error) { return f.inner.Exists(org, repo) }
 
+func (f *faultDisk) Head(org, repo uuid.UUID) (string, error) { return f.inner.Head(org, repo) }
+
+func (f *faultDisk) SetHead(ctx context.Context, org, repo uuid.UUID, branch string) error {
+	return f.inner.SetHead(ctx, org, repo, branch)
+}
+
 func (f *faultDisk) List(org uuid.UUID, limit int) ([]uuid.UUID, error) {
 	return f.inner.List(org, limit)
 }
