@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -40,54 +41,65 @@ var threeParts = strings.Repeat("0123456789abcde\n", (2*LogChunk+LogChunk/2)/16)
 // A log the server takes no more of is not taken: its file stays whole and says why at its end, the result names the cause, the part that was
 // sent before is not ended as if it were all, a refused part is not sent for ever, and the step's artifacts are sent as ever.
 func TestALogTheServerRefusesStaysAndTheResultSaysWhy(t *testing.T) {
-	for cause, c := range refusals {
+	for cause := range refusals {
 		for name, from := range map[string]int64{"the first part": 0, "a later part": LogChunk} {
-			t.Run(cause+" "+name, func(t *testing.T) {
-				r := newRig(t, func(w *stepWork) { w.Artifacts = []artifactWork{{Name: "dist", Paths: []string{"dist/"}}} },
-					func(out io.Writer, s agent.Step) (agent.Outcome, error) {
-						writeWorkspace(t, s.Workspace, map[string]string{"dist/app": "app"})
-						_, err := io.WriteString(out, threeParts)
-						return agent.Outcome{}, err
-					})
-				objs, refused := newFakeObjects(), 0
-				objs.failFor = func(s sent) error {
-					if s.kind != "append" || s.offset < from {
-						return nil
-					}
-					if refused++; refused > 5 {
-						return errors.New("the same part is sent for ever")
-					}
-					return &client.Error{Status: c.status, Code: c.code}
-				}
-				r.withObjects(objs)
-				var said bytes.Buffer
-				r.h.Log = slog.New(slog.NewTextHandler(&said, nil))
-				w := work(t, 3)
-				res, report, err := r.handle(w)
-				if err != nil || !res.Reported || report.Outcome != "succeeded" || len(report.Artifacts) != 1 {
-					t.Fatalf("%+v, %+v, %v", res, report, err)
-				}
-				if !report.LogUnfinished || report.LogRefused != cause {
-					t.Errorf("the result says unfinished %v, refused %q", report.LogUnfinished, report.LogRefused)
-				}
-				if refused != c.times || slices.ContainsFunc(objs.callsOf("commit"), func(s sent) bool { return s.name == logName }) {
-					t.Errorf("the part was sent %d times, want %d; the ends: %+v", refused, c.times, objs.callsOf("commit"))
-				}
-				if got := objs.object(logName); int64(len(got)) != from {
-					t.Errorf("the server holds %d bytes, want %d", len(got), from)
-				}
-				kept, err := os.ReadFile(filepath.Join(r.dirs.logs, w.Item.String()+logSuffix))
-				if err != nil {
-					t.Fatalf("the file of the log went: %v", err)
-				}
-				if _, end, whole := strings.Cut(string(kept), threeParts); !whole || !strings.Contains(end, c.says) {
-					t.Errorf("the file holds %d bytes and ends %q", len(kept), kept[max(0, len(kept)-200):])
-				}
-				if !strings.Contains(said.String(), c.says) {
-					t.Errorf("the Station's log says %s", said.String())
-				}
-			})
+			t.Run(cause+" "+name, func(t *testing.T) { refusedFrom(t, cause, from) })
 		}
+	}
+}
+
+// refusedFrom runs a step whose log the server refuses for the cause from an offset on.
+func refusedFrom(t *testing.T, cause string, from int64) {
+	t.Helper()
+	c := refusals[cause]
+	r := newRig(t, func(w *stepWork) { w.Artifacts = []artifactWork{{Name: "dist", Paths: []string{"dist/"}}} },
+		func(out io.Writer, s agent.Step) (agent.Outcome, error) {
+			writeWorkspace(t, s.Workspace, map[string]string{"dist/app": "app"})
+			_, err := io.WriteString(out, threeParts)
+			return agent.Outcome{}, err
+		})
+	objs, refused := newFakeObjects(), 0
+	objs.failFor = func(s sent) error {
+		if s.kind != "append" || s.offset < from {
+			return nil
+		}
+		if refused++; refused > 5 {
+			return errors.New("the same part is sent for ever")
+		}
+		return &client.Error{Status: c.status, Code: c.code}
+	}
+	r.withObjects(objs)
+	var said bytes.Buffer
+	r.h.Log = slog.New(slog.NewTextHandler(&said, nil))
+	w := work(t, 3)
+	res, report, err := r.handle(w)
+	if err != nil || !res.Reported || report.Outcome != "succeeded" || len(report.Artifacts) != 1 {
+		t.Fatalf("%+v, %+v, %v", res, report, err)
+	}
+	if !report.LogUnfinished || report.LogRefused != cause {
+		t.Errorf("the result says unfinished %v, refused %q", report.LogUnfinished, report.LogRefused)
+	}
+	if refused != c.times || slices.ContainsFunc(objs.callsOf("commit"), func(s sent) bool { return s.name == logName }) {
+		t.Errorf("the part was sent %d times, want %d; the ends: %+v", refused, c.times, objs.callsOf("commit"))
+	}
+	if got := objs.object(logName); int64(len(got)) != from {
+		t.Errorf("the server holds %d bytes, want %d", len(got), from)
+	}
+	leftWhole(t, r.dirs.logs, w.Item.String()+logSuffix, said.String(), c.says)
+}
+
+// leftWhole checks that the file of a refused log is there, whole, and that its end and the Station's log say why it was refused.
+func leftWhole(t *testing.T, dir, file, said, why string) {
+	t.Helper()
+	kept, err := fs.ReadFile(os.DirFS(dir), file)
+	if err != nil {
+		t.Fatalf("the file of the log went: %v", err)
+	}
+	if _, end, whole := strings.Cut(string(kept), threeParts); !whole || !strings.Contains(end, why) {
+		t.Errorf("the file holds %d bytes and ends %q", len(kept), kept[max(0, len(kept)-200):])
+	}
+	if !strings.Contains(said, why) {
+		t.Errorf("the Station's log says %s", said)
 	}
 }
 
@@ -161,7 +173,7 @@ func TestAKeptLogTheServerRefusesAfterARestartStays(t *testing.T) {
 // A log the server did not take stays for its seven days, also when the Station is started again, and goes at the first start after them.
 func TestALogTheServerDidNotTakeOutlivesARestart(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 0)
-	objs.failFor = func(s sent) error { return &client.Error{Status: http.StatusUnprocessableEntity, Code: "storage_full"} }
+	objs.failFor = func(sent) error { return &client.Error{Status: http.StatusUnprocessableEntity, Code: "storage_full"} }
 	h := r.startedAgain(disk, objs, io.Discard)
 	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
 		t.Fatal(err)

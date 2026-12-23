@@ -357,9 +357,9 @@ func lookUntil(t *testing.T, what string, is func() bool) {
 
 // stepLog is the log of a step as the server gives it to a viewer: the Station removes its own when the server has it. It is empty when
 // the server says there is none.
-func (w *cloneWorld) stepLog(t *testing.T, flight, step string) string {
+func (w *cloneWorld) stepLog(t *testing.T, id, step string) string {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, w.base+flightsOfAcme+flight+"/steps/"+step+"/log", nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, w.base+flightsOfAcme+id+"/steps/"+step+"/log", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

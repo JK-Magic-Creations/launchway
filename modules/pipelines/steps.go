@@ -161,8 +161,8 @@ type StepResult struct {
 }
 
 func (r StepResult) check() error {
-	if r.LogRefused != "" && (!r.LogUnfinished || refusedBecause(r.LogRefused) == "") {
-		return refuse(ErrInvalid, "log_refused is quota, size, parts, checksum or other, of a log that is unfinished")
+	if err := r.checkLog(); err != nil {
+		return err
 	}
 	switch r.Outcome {
 	case stations.OutcomeSucceeded:

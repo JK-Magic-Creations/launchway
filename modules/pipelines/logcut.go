@@ -16,6 +16,14 @@ type logEnd struct {
 	cause *string
 }
 
+// checkLog checks why the server took no more of the log: one of the words of refusedBecause, of a log that is unfinished.
+func (r StepResult) checkLog() error {
+	if r.LogRefused != "" && (!r.LogUnfinished || refusedBecause(r.LogRefused) == "") {
+		return refuse(ErrInvalid, "log_refused is quota, size, parts, checksum or other, of a log that is unfinished")
+	}
+	return nil
+}
+
 // endOf is the end of the log of a step whose Station reported it.
 func endOf(in StepResult) logEnd {
 	if in.LogRefused == "" {
