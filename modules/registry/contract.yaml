@@ -1,0 +1,618 @@
+tags:
+  - name: registry
+    description: The container registry. Image repositories, their manifests and tags, served by the registry protocol at /v2/.
+x-launchway-permissions:
+  registry.read:
+    description: "Lets a member pull the Organization's images and list their tags."
+    held: organization
+    roles: [viewer, reporter, developer, maintainer, owner]
+  registry.push:
+    description: "Lets a member push images and tags, and make a repository by pushing to it."
+    held: organization
+    roles: [developer, maintainer, owner]
+  registry.delete:
+    description: "Lets a member delete the Organization's manifests and tags."
+    held: organization
+    roles: [maintainer, owner]
+  registry.uploads:
+    description: "Lets a member see the uploads under way in the Organization and end another person's."
+    held: organization
+    roles: [owner]
+paths:
+  /v1/organizations/{organization}/registry/repositories:
+    get:
+      operationId: registryListRepositories
+      summary: List the image repositories
+      description: Returns a page of the image repositories of the Organization in the order of their names, with a cursor for the next page. A repository is made by the first push that names it.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor]
+      x-launchway-list:
+        sorts: [name]
+        default-sort: name
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [name]
+      responses:
+        "200":
+          description: A page of repositories.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistryRepositoryPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4e10
+                    name: team/app
+                    created_by:
+                      kind: person
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    created_at: '2026-01-02T03:04:05Z'
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/registry/repositories/{repository_id}:
+    get:
+      operationId: registryGetRepository
+      summary: Read an image repository
+      description: Returns the image repository with the id.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [not_found]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/RegistryRepositoryID"
+      responses:
+        "200":
+          description: The repository.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistryRepository"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4e10
+                name: team/app
+                created_by:
+                  kind: person
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                created_at: '2026-01-02T03:04:05Z'
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/registry/repositories/{repository_id}/tags:
+    get:
+      operationId: registryListTags
+      summary: List the tags of an image repository
+      description: Returns a page of the tags of the repository in the order of the bytes of their names, each with the manifest it names, the size of what that manifest names and who set the tag when.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [name]
+        default-sort: name
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/RegistryRepositoryID"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [name]
+      responses:
+        "200":
+          description: A page of tags.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistryTagPage"
+              example:
+                items:
+                  - name: v1
+                    digest: sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                    media_type: application/vnd.oci.image.manifest.v1+json
+                    size: 527
+                    total_size: 3145728
+                    pushed_by:
+                      kind: person
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    pushed_at: '2026-01-02T03:04:05Z'
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/registry/repositories/{repository_id}/manifests:
+    get:
+      operationId: registryListManifests
+      summary: List the manifests of an image repository
+      description: Returns a page of the manifests of the repository, the oldest first, tagged or not, with their sizes and who pushed each when.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.read
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/RegistryRepositoryID"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of manifests.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistryManifestPage"
+              example:
+                items:
+                  - digest: sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+                    media_type: application/vnd.oci.image.manifest.v1+json
+                    size: 527
+                    total_size: 3145728
+                    pushed_by:
+                      kind: person
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    pushed_at: '2026-01-02T03:04:05Z'
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/registry/repositories/{repository_id}/manifests/{digest}:
+    delete:
+      operationId: registryDeleteManifest
+      summary: Delete a manifest
+      description: Deletes the manifest of the repository with the digest, and every tag that names it. A manifest an index names is not deleted. What nothing refers to any longer is removed from storage after a day.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.delete
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [registry.manifest_deleted, registry.tag_deleted]
+      x-launchway-error-codes: [conflict, organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/RegistryRepositoryID"
+        - $ref: "#/components/parameters/RegistryDigest"
+      responses:
+        "204":
+          description: The manifest was deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/registry/repositories/{repository_id}/delete:
+    post:
+      operationId: registryDeleteRepository
+      summary: Delete an image repository
+      description: Deletes the repository with its tags and manifests, when confirm is its name exactly as it is shown. It cannot be undone. Its name is free at once; what it held is removed from storage after a day, except what another repository mounted. It is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-permission: registry.delete
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-step-up: 300
+      x-launchway-records: [registry.repository_deleted]
+      x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/RegistryRepositoryID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistryDeleteRepository"
+            example:
+              confirm: team/app
+      responses:
+        "204":
+          description: The repository was deleted.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+  /v1/organizations/{organization}/registry/uploads:
+    get:
+      operationId: registryListUploads
+      summary: List the uploads under way
+      description: Returns a page of the uploads of blobs under way in the Organization, the oldest first, with who began each and when it last moved.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.uploads
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 100
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: The most a page holds.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: sort
+          in: query
+          required: false
+          description: The order of the list.
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: A page of uploads.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegistryUploadPage"
+              example:
+                items:
+                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4e20
+                    repository: team/app
+                    started_by:
+                      kind: person
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                    started_at: '2026-01-02T03:04:05Z'
+                    moved_at: '2026-01-02T03:05:05Z'
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/registry/uploads/{upload_id}:
+    delete:
+      operationId: registryEndUpload
+      summary: End an upload under way
+      description: Ends an upload, whoever began it. Its sender can add nothing more to it, and what it holds is removed from storage once it has been left for a day.
+      tags: [registry]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: registry.uploads
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: destructive
+      x-launchway-records: [registry.upload_ended]
+      x-launchway-error-codes: [organization_suspended, not_found]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - name: upload_id
+          in: path
+          required: true
+          description: The id of the upload.
+          schema:
+            type: string
+            format: uuid
+            maxLength: 36
+            pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      responses:
+        "204":
+          description: The upload was ended.
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  parameters:
+    RegistryRepositoryID:
+      name: repository_id
+      in: path
+      required: true
+      description: The id of the image repository.
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    RegistryDigest:
+      name: digest
+      in: path
+      required: true
+      description: The digest of the manifest.
+      schema:
+        type: string
+        maxLength: 71
+        pattern: "^sha256:[0-9a-f]{64}$"
+  schemas:
+    RegistryPrincipal:
+      type: object
+      description: Who did something.
+      additionalProperties: false
+      required: [kind, id]
+      properties:
+        kind:
+          type: string
+          enum: [person, service, agent, operator]
+          description: What kind of actor it is.
+        id:
+          type: string
+          format: uuid
+          description: The id of the actor.
+    RegistryRepository:
+      type: object
+      description: An image repository.
+      additionalProperties: false
+      required: [id, name, created_by, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the repository.
+        name:
+          type: string
+          description: The name, the path after the Organization in its address.
+          maxLength: 255
+        created_by:
+          $ref: "#/components/schemas/RegistryPrincipal"
+        created_at:
+          type: string
+          format: date-time
+          description: When the first push made it.
+    RegistryTag:
+      type: object
+      description: A tag and the manifest it names.
+      additionalProperties: false
+      required: [name, digest, media_type, size, total_size, pushed_by, pushed_at]
+      properties:
+        name:
+          type: string
+          description: The tag.
+          maxLength: 128
+        digest:
+          type: string
+          description: The digest of the manifest.
+          maxLength: 71
+        media_type:
+          type: string
+          description: The media type of the manifest.
+          maxLength: 80
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The size of the manifest itself, in bytes.
+        total_size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The size of what the manifest names, added up, in bytes.
+        pushed_by:
+          $ref: "#/components/schemas/RegistryPrincipal"
+        pushed_at:
+          type: string
+          format: date-time
+          description: When the tag was set on this manifest.
+    RegistryManifest:
+      type: object
+      description: A manifest of a repository.
+      additionalProperties: false
+      required: [digest, media_type, size, total_size, pushed_by, pushed_at]
+      properties:
+        digest:
+          type: string
+          description: The digest of the manifest.
+          maxLength: 71
+        media_type:
+          type: string
+          description: The media type of the manifest.
+          maxLength: 80
+        size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The size of the manifest itself, in bytes.
+        total_size:
+          type: integer
+          format: int64
+          minimum: 0
+          description: The size of what it names, added up, in bytes.
+        pushed_by:
+          $ref: "#/components/schemas/RegistryPrincipal"
+        pushed_at:
+          type: string
+          format: date-time
+          description: When it was pushed.
+    RegistryUpload:
+      type: object
+      description: An upload of a blob under way.
+      additionalProperties: false
+      required: [id, repository, started_by, started_at, moved_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The id of the upload.
+        repository:
+          type: string
+          description: The name of the repository it is for.
+          maxLength: 255
+        started_by:
+          $ref: "#/components/schemas/RegistryPrincipal"
+        started_at:
+          type: string
+          format: date-time
+          description: When it began.
+        moved_at:
+          type: string
+          format: date-time
+          description: When a part of it last arrived.
+    RegistryUploadPage:
+      type: object
+      description: A page of uploads under way.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/RegistryUpload"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent at the end.
+          maxLength: 1024
+    RegistryRepositoryPage:
+      type: object
+      description: A page of image repositories.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/RegistryRepository"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent at the end.
+          maxLength: 1024
+    RegistryTagPage:
+      type: object
+      description: A page of tags.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/RegistryTag"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent at the end.
+          maxLength: 1024
+    RegistryManifestPage:
+      type: object
+      description: A page of manifests.
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: The items of the page.
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/RegistryManifest"
+        next_cursor:
+          type: string
+          description: The cursor of the next page, absent at the end.
+          maxLength: 1024
+    RegistryDeleteRepository:
+      type: object
+      description: The confirmation of the deletion of a repository.
+      additionalProperties: false
+      required: [confirm]
+      properties:
+        confirm:
+          type: string
+          description: The name of the repository, exactly as it is shown.
+          maxLength: 255

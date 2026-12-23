@@ -9,6 +9,9 @@ var (
 	// ErrNotFound: there is no such object, session or part in the Organization. An id of another Organization is the same
 	// answer, so an id says nothing about what exists elsewhere.
 	ErrNotFound = errors.New("blob: not found")
+	// ErrCaller says a form of an upload that runs after its unit was given the context of another caller than the unit's, or of none: an
+	// upload moves only in the name, and through the request, of the caller of the unit that decided it. It is also an ErrInvalid.
+	ErrCaller = errors.New("blob: an upload moves only in the name of the caller of the unit that decided it")
 	// ErrInvalid: an argument is not allowed (a size, a part number, a checksum, a name).
 	ErrInvalid = errors.New("blob: invalid argument")
 	// ErrQuotaExceeded: the Organization's limit (bytes or objects) leaves no room for the request. It is a hard cap, and not

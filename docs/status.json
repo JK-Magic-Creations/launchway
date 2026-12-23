@@ -191,8 +191,8 @@
     {
       "name": "Registry and packages",
       "page": "concepts/next/registry.md",
-      "status": "planned",
-      "sentence": "The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval; the registry's design and invariants are written and nothing of it is built."
+      "status": "building",
+      "sentence": "A first slice of the container registry is built: push and pull of images and Helm charts with standard clients, inside one Organization, signed in with an access token, with rights held in the whole Organization. Not built: the other package formats, the bearer token flow, referrers, anonymous pull, retention, scanning and taking in outside images."
     },
     {
       "name": "Delivery",

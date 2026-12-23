@@ -235,6 +235,9 @@ type RateKey struct {
 	Site string
 	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
 	Token string
+	// Transfer says, with Token, that the request is one of a protocol that moves content in many small requests
+	// (ProtocolDecl.Transfers): it is counted apart from the token's other requests, against BucketConfig.Transfer.
+	Transfer bool
 	// Ending says, with a Caller, that the request ends a session (the route class ending): it is counted apart from the caller's others, so
 	// that whoever uses up what a caller may do cannot keep them from ending the session it is done with.
 	Ending bool
@@ -416,11 +419,17 @@ func (p Principal) Reaches(repository uuid.UUID) bool {
 	return ok
 }
 
+// narrowed says the credential reaches only some repositories (a deploy key, an item credential): every kind of caller the Git door
+// limits by repository (limitRepository), and no other. A door that has no such limit refuses these callers.
+func (p Principal) narrowed() bool {
+	return p.Kind == entry.ActorDeployKey || p.Kind == entry.ActorItem
+}
+
 // limitRepository narrows the decision of the module to what the credential may reach: a deploy key reaches the repositories it names, an item
 // credential the one it was made for, and no other, and any other repository, a public one too, is answered as one that is not there (the zero id, not allowed). Every other
 // kind of caller is not narrowed.
 func (p Principal) limitRepository(repository uuid.UUID, version int64, allowed bool) (uuid.UUID, int64, bool) {
-	if (p.Kind == entry.ActorDeployKey || p.Kind == entry.ActorItem) && !p.Repositories.Contains(repository) {
+	if p.narrowed() && !p.Repositories.Contains(repository) {
 		return uuid.Nil, 0, false
 	}
 	return repository, version, allowed

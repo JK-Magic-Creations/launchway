@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/cleanup"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
@@ -19,6 +21,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // Started is a set of modules that started, with the registry of kinds of job they bound theirs on.
@@ -64,6 +67,44 @@ func try(ctx context.Context, keys *crypt.Service, mods []module.Module) (Starte
 		return Started{}, err
 	}
 	return Started{Started: started, Set: set, Jobs: reg}, nil
+}
+
+// NewRegistry is a registry of kinds of job, for a test that starts its modules itself.
+func NewRegistry() *operate.Registry { return operate.NewRegistry() }
+
+// QueueParts is what a queue that runs jobs is made of in a test.
+type QueueParts struct {
+	Cell     *wall.Cell
+	Registry *operate.Registry
+	Clock    *clock.Fake
+	Crypt    *crypt.Service
+	Recorder entry.Recorder
+	Units    *work.Checker
+}
+
+// Queue makes a job queue over a test cell, for a test of a module whose jobs must run: what enqueues on it, and how to start
+// it. The queue stops when the test ends.
+func Queue(t testing.TB, p QueueParts) (*jobs.Queue, func()) {
+	t.Helper()
+	queue, err := operate.NewQueue(operate.Config{Cell: p.Cell, Registry: p.Registry, Clock: p.Clock, StateClock: p.Clock, Crypt: p.Crypt,
+		Recorder: p.Recorder, Units: p.Units, Poll: 5 * time.Millisecond, Tick: 5 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jobs.QueueOf(queue), func() {
+		t.Helper()
+		run, err := queue.Start(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := cleanup.Context()
+			defer cancel()
+			if err := run.Stop(ctx); err != nil {
+				t.Error(err)
+			}
+		})
+	}
 }
 
 // GraphFor makes the software graph of the kinds the set of modules declares, as the server composes it, for a test that starts a

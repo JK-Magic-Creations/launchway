@@ -334,7 +334,8 @@ func growPlanCases(org, session, growing uuid.UUID, now time.Time) []planCase {
 		{"nextQuarantinedGrowing", "nextQuarantinedGrowing", []string{o, fmt.Sprint(planBatch)}, planBatch, 500},
 		{"quarantineGrowing", "quarantineGrowing", []string{at, o, gr}, 0, 0},
 		{"deferGrowing", "deferGrowing", []string{at, o, gr}, 0, 0},
-		{"appendSegment", "appendSegment", []string{"gen_random_uuid()", "14400", "10", "74", zeros, envelope(), at, late, o, gr, "1", "100000", "1099511627776"}, 0, 5},
+		{"appendSegment", "appendSegment", []string{"gen_random_uuid()", "14400", "10", "74", zeros, envelope(), at, late, envelope(), o, gr, "1", "100000", "1099511627776"}, 0, 5},
+		{"countOpenGrowing", "countOpenGrowing", []string{o, "'image'"}, 1, 5},
 		{"abandonGrowing", "abandonGrowing", []string{o, gr, "99", at}, 0, 0},
 		{"commitGrowing", "commitGrowing", []string{at, zeros, "'none'", o, gr, "99", "1"}, 0, 0},
 		{"deleteGrowing", "deleteGrowing", []string{o, lit(uuid.Nil)}, 0, 0},
@@ -377,7 +378,7 @@ func TestEveryStatementIsPlannedOrInsertsOnly(t *testing.T) {
 		planned[c.query] = true
 	}
 	inserts := map[string]bool{"insertPlacement": true, "insertPlacementIfNone": true, "insertSession": true, "insertObject": true, "insertRef": true, "insertCandidate": true, "insertHold": true,
-		"insertSlice": true, "insertTotals": true, "insertChange": true, "claimPart": true, "updatePlacement": true, "tryLockSetup": true, "insertGrowing": true}
+		"insertSlice": true, "insertTotals": true, "insertChange": true, "claimPart": true, "updatePlacement": true, "tryLockSetup": true, "insertGrowing": true, "lockOpenUploads": true}
 	for _, name := range blobCalls().Names {
 		lower := strings.ToLower(name[:1]) + name[1:]
 		if !planned[lower] && !inserts[lower] {

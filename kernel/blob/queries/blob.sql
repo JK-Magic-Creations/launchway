@@ -407,7 +407,7 @@ SELECT * FROM kernel.blob_growing WHERE org_id = @org_id AND id = @id;
 WITH g AS (
     UPDATE kernel.blob_growing o
     SET plain_size = o.plain_size + sqlc.arg(plain_bytes)::bigint, size = o.size + sqlc.arg(stored_bytes)::bigint, segments = o.segments + 1,
-        written_at = @now, lease_expires_at = @lease_until
+        written_at = @now, lease_expires_at = @lease_until, digest_state_sealed = sqlc.narg('digest_state_sealed')
     WHERE o.org_id = @org_id AND o.id = @object_id AND o.state = 'growing' AND o.lease_token = @token AND o.plain_size = sqlc.arg(plain_offset)::bigint
       AND o.size + sqlc.arg(stored_bytes)::bigint <= o.reserved_bytes AND o.segments < sqlc.arg(max_segments)::int4
       AND o.plain_size + sqlc.arg(plain_bytes)::bigint <= sqlc.arg(max_size)::bigint
@@ -417,6 +417,16 @@ WITH g AS (
 )
 INSERT INTO kernel.blob_growing_parts (org_id, id, object_id, plain_offset, plain_size, size, checksum, content_digest_sealed, created_at)
 SELECT g.org_id, @id, g.id, sqlc.arg(plain_offset)::bigint, sqlc.arg(plain_bytes)::bigint, sqlc.arg(stored_bytes)::bigint, @checksum, sqlc.narg('content_digest_sealed'), @now FROM g;
+
+-- name: LockOpenUploads :exec
+-- Held to the end of the transaction that makes an upload: two uploads of an Organization made at once are counted one after the
+-- other, so the cap on open uploads cannot be passed between a count and the row it allows.
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.open-uploads:' || (@org_id::uuid)::text, 0));
+
+-- name: CountOpenGrowing :one
+-- How many growing objects of a holder's kind of record the Organization has open: the count an Organization's cap on open uploads is
+-- held to.
+SELECT count(*) FROM kernel.blob_growing WHERE org_id = @org_id AND state = 'growing' AND holder_name = @holder_name;
 
 -- name: RenewLease :many
 -- An append of nothing: the holder of the lease says it is still there, and learns how much is durable.

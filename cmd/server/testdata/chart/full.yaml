@@ -860,6 +860,9 @@ spec:
             runAsNonRoot: true
             capabilities:
               drop: ["ALL"]
+          env:
+            # The Go runtime collects before the container's limit is reached, instead of being killed at it.
+            - {name: GOMEMLIMIT, value: "435MiB"}
           resources:
             limits:
               cpu: "2"
@@ -1358,6 +1361,9 @@ spec:
             runAsNonRoot: true
             capabilities:
               drop: ["ALL"]
+          env:
+            # The Go runtime collects before the container's limit is reached, instead of being killed at it.
+            - {name: GOMEMLIMIT, value: "870MiB"}
           resources:
             limits:
               cpu: "2"

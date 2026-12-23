@@ -78,7 +78,7 @@ Only what shows damage sets content apart (`damaged` in `damage.go`): bytes that
 
 | Step | Transaction | Lock taken | Who else can hold it | Behavior when held |
 |---|---|---|---|---|
-| `ReserveOneSlice` | Organization, write | one slice row `FOR UPDATE SKIP LOCKED` | another reservation | takes another slice, or `ErrBusy` |
+| `ReserveOneSlice` | Organization, write | one slice row `FOR UPDATE SKIP LOCKED` | another reservation | takes another slice; with every slice held, looks again after short pauses (about a quarter of a second in all), then `ErrBusy` |
 | `syncLimits` | Organization, repeatable read, rerun up to 5 | the totals row, by `TouchTotalsForSync` | another sync | the second fails to serialize and runs again |
 | `ClaimRemoval` | Organization, write | the object row | another remover | skips it |
 | `BeginDeletion` asks `Refuse` | tenancy, global | the Organization's lock, exclusive | every writer | waits for them, then asks; a writer after it sees `tenancy.ErrGone` |

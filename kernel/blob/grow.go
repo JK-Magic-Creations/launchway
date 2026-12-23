@@ -278,6 +278,12 @@ func (s *Service) TakeLease(ctx context.Context, scope tenancy.Scope, id uuid.UU
 // a second sent while one is under way is ErrBusy, so the bytes at the store not yet counted in the quota are at most one part per
 // object on each server.
 func (s *Service) Append(ctx context.Context, scope tenancy.Scope, id uuid.UUID, token, offset int64, body io.Reader, size int64, sha256hex string) (Appended, error) {
+	return s.appendPart(ctx, scope, id, token, offset, body, size, sha256hex, nil)
+}
+
+// appendPart is Append with, for an upload in parts, the state of the running digest as it stands once the part is in: it is sealed and
+// written in the statement that makes the part durable, so the row's digest state always stands for exactly the bytes it holds.
+func (s *Service) appendPart(ctx context.Context, scope tenancy.Scope, id uuid.UUID, token, offset int64, body io.Reader, size int64, sha256hex string, state []byte) (Appended, error) {
 	if err := store.CheckDeclared(size, sha256hex); err != nil {
 		return Appended{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
@@ -304,7 +310,7 @@ func (s *Service) Append(ctx context.Context, scope tenancy.Scope, id uuid.UUID,
 	if err != nil {
 		return Appended{}, err
 	}
-	row := segmentRow{id: seg, offset: offset, plain: size, stored: stored, sum: sum, plainHex: sha256hex}
+	row := segmentRow{id: seg, offset: offset, plain: size, stored: stored, sum: sum, plainHex: sha256hex, state: state}
 	out, err := s.makeDurable(ctx, scope, id, token, row)
 	if errors.Is(err, errStalePlacement) {
 		// The placement changed since this server learned the object: learn it again (the store must still be allowed) and make the
@@ -411,6 +417,8 @@ type segmentRow struct {
 	offset, plain int64
 	stored        int64
 	sum, plainHex string
+	// state is the state of the running digest once the part is in, for an upload in parts; nil for any other growing object.
+	state []byte
 }
 
 // durable is what the transaction of an append decided: how much the object holds, and whether the part was one it held already.
@@ -436,16 +444,8 @@ func (s *Service) makeDurable(ctx context.Context, scope tenancy.Scope, id uuid.
 		now := s.now()
 		p := blobdb.AppendSegmentParams{OrgID: org, ObjectID: id, ID: seg.id, Token: token, PlainOffset: seg.offset, PlainBytes: seg.plain, StoredBytes: seg.stored,
 			Checksum: checksum, Now: now, LeaseUntil: now.Add(s.cfg.Grow.LeaseTTL), MaxSegments: s.cfg.Grow.MaxSegments, MaxSize: s.maxGrowth()}
-		if s.cfg.Keys != nil {
-			digest, derr := hex.DecodeString(seg.plainHex)
-			if derr != nil {
-				return fmt.Errorf("%w: the digest of a part is not hex", ErrInvalid)
-			}
-			sealed, serr := s.sealDigest(ctx, tx, scope, tableGrowingParts, seg.id, digest)
-			if serr != nil {
-				return serr
-			}
-			p.ContentDigestSealed = sealed
+		if serr := s.sealForAppend(ctx, tx, scope, id, seg, &p); serr != nil {
+			return serr
 		}
 		for attempt := 0; ; attempt++ {
 			n, aerr := q.AppendSegment(ctx, p)
@@ -472,6 +472,25 @@ func (s *Service) makeDurable(ctx context.Context, scope tenancy.Scope, id uuid.
 		err = refusal
 	}
 	return out, err
+}
+
+// sealForAppend seals what an append keeps of the part under the Organization's key: the part's digest and the running digest state of
+// the whole object, so the row holds the state that stands for exactly the bytes it holds. Without a key service nothing is sealed.
+func (s *Service) sealForAppend(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, id uuid.UUID, seg segmentRow, p *blobdb.AppendSegmentParams) error {
+	if s.cfg.Keys == nil {
+		return nil
+	}
+	digest, err := hex.DecodeString(seg.plainHex)
+	if err != nil {
+		return fmt.Errorf("%w: the digest of a part is not hex", ErrInvalid)
+	}
+	if p.ContentDigestSealed, err = s.sealDigest(ctx, tx, scope, tableGrowingParts, seg.id, digest); err != nil {
+		return err
+	}
+	if len(seg.state) > 0 {
+		p.DigestStateSealed, err = s.sealDigestState(ctx, tx, scope, id, seg.state)
+	}
+	return err
 }
 
 // maxGrowth is the largest a growing object may grow: the largest object, and what the parts of an ordinary object can hold.

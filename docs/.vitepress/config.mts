@@ -141,6 +141,7 @@ const guideItems = [{
     { text: "Using pipelines", link: '/guide/pipelines' },
     { text: "Using the shared library", link: '/guide/library' },
     { text: "Using Git hosting", link: '/guide/git-hosting' },
+    { text: "Using the registry", link: '/guide/registry' },
     { text: "Run a Station", link: '/guide/run-a-station' },
     { text: "Invite and remove members", link: '/guide/manage-members' },
     { text: "Connect an identity provider", link: '/guide/connect-an-identity-provider' },

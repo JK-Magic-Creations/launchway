@@ -694,7 +694,7 @@ func TestAServerWithBytesAndNoQueueDoesNotStartTheModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := moduletest.Deps()
-	deps.Blobs, deps.Crypt = module.NewBlobs(nil, nil), crypttest.New(t)
+	deps.Blobs, deps.Crypt = module.NewBlobs(nil, nil, nil), crypttest.New(t)
 	if err = moduletest.Register(set, &deps); err != nil {
 		t.Fatal(err)
 	}

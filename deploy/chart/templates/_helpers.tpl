@@ -161,6 +161,9 @@ imagePullSecrets:
 {{- with $v.server.proxyHeaders.relayed }}
 - {{ printf "-proxy-relayed-header=%s" . | quote }}
 {{- end }}
+{{- if $v.server.uploadMemoryMiB }}
+- {{ printf "-upload-memory-mib=%d" (int $v.server.uploadMemoryMiB) | quote }}
+{{- end }}
 {{- if $v.server.databaseMaxConnections }}
 - {{ printf "-database-max-connections=%d" (int $v.server.databaseMaxConnections) | quote }}
 {{- end }}
@@ -219,6 +222,21 @@ imagePullSecrets:
 {{- else if $v.git.enabled }}
 - {{ printf "-git-role-address=%s-git-peer:%d" (include "launchway.fullname" .root) (int $v.git.peerPort) | quote }}
 {{- end }}
+{{- end -}}
+
+{{/* 85 parts in 100 of a container's memory limit, as GOMEMLIMIT reads it; nothing when there is no limit, or one not written in
+     Mi or Gi. */}}
+{{- define "launchway.goMemoryLimit" -}}
+{{- $limit := toString (dig "limits" "memory" "" (. | default dict)) -}}
+{{- $mib := 0 -}}
+{{- if regexMatch "^[0-9]+Mi$" $limit -}}
+{{- $mib = int (trimSuffix "Mi" $limit) -}}
+{{- else if regexMatch "^[0-9]+Gi$" $limit -}}
+{{- $mib = mul (int (trimSuffix "Gi" $limit)) 1024 -}}
+{{- end -}}
+{{- if gt (int $mib) 0 -}}
+{{- printf "%dMiB" (div (mul (int $mib) 85) 100) -}}
+{{- end -}}
 {{- end -}}
 
 {{/* The pod of a program that is the server: the API and the Git role. It is told which by .component ("server" or "git"). The
@@ -368,6 +386,11 @@ containers:
       failureThreshold: 3
     securityContext:
       {{- include "launchway.containerSecurityContext" $root | nindent 6 }}
+    {{- with include "launchway.goMemoryLimit" $resources }}
+    env:
+      # The Go runtime collects before the container's limit is reached, instead of being killed at it.
+      - {name: GOMEMLIMIT, value: {{ . | quote }}}
+    {{- end }}
     resources:
       {{- toYaml $resources | nindent 6 }}
     volumeMounts:

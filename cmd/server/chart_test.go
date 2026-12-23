@@ -326,12 +326,17 @@ func (r chartRender) of(kind string) []chartObject {
 
 func (o chartObject) component() string { return o.podLabels["app.kubernetes.io/component"] }
 
-// environmentProblems are what a container's environment may not be: the programs read none, except the backup scripts, which are
-// set by plain values (paths, counts, the names of files in memory); no value of theirs comes from a Secret or a ConfigMap, and
+// memoryLimit is the one thing the server's environment may hold: the Go runtime's soft limit on memory, which the runtime reads
+// and the program does not. It is a plain number of MiB.
+var memoryLimit = regexp.MustCompile(`^map\[name:GOMEMLIMIT value:[1-9][0-9]*MiB\]$`)
+
+// environmentProblems are what a container's environment may not be: the programs read none (the Go runtime's memory limit of the
+// server is not the program's), except the backup scripts, which are set by plain values (paths, counts, the names of files in memory); no value of theirs comes from a Secret or a ConfigMap, and
 // nothing is taken whole.
 func environmentProblems(o chartObject, c chartContainer) []string {
 	if !isBackup(o) {
-		if len(c.Env) != 0 || len(c.EnvFrom) != 0 {
+		limit := c.Name == "server" && len(c.Env) == 1 && memoryLimit.MatchString(fmt.Sprint(c.Env[0]))
+		if (len(c.Env) != 0 && !limit) || len(c.EnvFrom) != 0 {
 			return []string{o.label() + "/" + c.Name + " sets an environment: the programs read none"}
 		}
 		return nil

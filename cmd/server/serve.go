@@ -52,6 +52,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/modules/inventory"
 	"github.com/jk-magic-creations/launchway-kernel/modules/ping"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
+	"github.com/jk-magic-creations/launchway-kernel/modules/registry"
 	"github.com/jk-magic-creations/launchway-kernel/modules/toggles"
 	"github.com/jk-magic-creations/launchway-kernel/modules/vault"
 )
@@ -233,7 +234,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.UnitAuthorize
 // serves; nil for every other use of the set, which keeps no repositories on disk. cloneBase and sshAddress are where people reach the
 // server's Git over HTTPS and over SSH, empty when the server was not told.
 func modules(disk *git.DiskLink, cloneBase, sshAddress string) []module.Module {
-	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, SecretsReach: pipelines.SecretsReach, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, SecretsReach: pipelines.SecretsReach, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, registry.Module{}, toggles.Module{}, vault.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -318,7 +319,17 @@ const (
 	maxDBConns = 1000
 )
 
+// The memory for the parts of uploads that arrive: what it is unless -upload-memory-mib says otherwise, and the least it may be,
+// which holds one part and its sealed copy.
+const (
+	defaultUploadMiB = 128
+	minUploadMiB     = 64
+)
+
 func (a serveArgs) checkPool() error {
+	if a.uploadMiB < minUploadMiB || a.uploadMiB > 1<<20 {
+		return fmt.Errorf("%w: -upload-memory-mib is %d to %d", errUsage, minUploadMiB, 1<<20)
+	}
 	if a.dbConns != 0 && (a.dbConns < minDBConns || a.dbConns > maxDBConns) {
 		return fmt.Errorf("%w: -database-max-connections is %d to %d", errUsage, minDBConns, maxDBConns)
 	}
@@ -359,7 +370,9 @@ type serveArgs struct {
 	// marks are the headers the furthest of them writes about who connected to it.
 	marks forwarded.Marks
 	// dbConns is the most connections the server's own pool opens; zero is the default.
-	dbConns   int
+	dbConns int
+	// uploadMiB is the memory the parts of uploads that arrive may take at once, in MiB, their sealed copies counted.
+	uploadMiB int64
 	providers []access.PrivateProvider
 	more      moreArgs
 }
@@ -386,6 +399,7 @@ func configure(args []string) (serveArgs, error) {
 	fs.StringVar(&a.marks.Client, "proxy-client-header", "", "a header in which the public proxy, the furthest one named with -trusted-proxies, writes the address of who connected to it; a request where it differs from the address read is counted under one shared address")
 	fs.StringVar(&a.marks.Relayed, "proxy-relayed-header", "", "a header the public proxy puts on a request made by a program on its own platform; a request that carries it is counted under one shared address")
 	providers := fs.String("identity-provider-networks", "", "hosts inside your network that an Organization's OpenID Connect provider may be on, each with its port and the network its address is in, host:port=cidr, separated by commas; @ and the ids of Organizations joined by + after one lets only those use it; empty allows public addresses only")
+	fs.Int64Var(&a.uploadMiB, "upload-memory-mib", defaultUploadMiB, fmt.Sprintf("the memory the parts of uploads that arrive may take at once, in MiB; at least %d", minUploadMiB))
 	fs.IntVar(&a.dbConns, "database-max-connections", 0, fmt.Sprintf("the most connections the server opens to the database as the application login, at least %d; 0 is %d", minDBConns, data.DefaultMaxConns))
 	a.more.register(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
@@ -611,7 +625,9 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	}
 	fwd := &forward{late: &jobs.Late{}}
 	svc, err := blob.New(&blob.Config{Stores: stores, DefaultStore: storeID, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk,
-		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
+		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...),
+		// A part is held twice while it is written: as it arrived and sealed.
+		MaxUploadBufferBytes: a.uploadMiB << 20 / 2})
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}
@@ -628,7 +644,7 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 		return nil, err
 	}
 	askable := &module.LateAuthorizer{}
-	started, err := set.Start(ctx, module.Deps{Graph: softwareGraph, Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Blobs: module.NewBlobs(svc.Units(), sp.objects.Units()), Crypt: keys, Authorizer: askable, Organizations: api.CellOrganizations(cell)})
+	started, err := set.Start(ctx, module.Deps{Graph: softwareGraph, Jobs: jobs.RegistryOf(jobReg), Queue: fwd.late.Units(), Clock: clk, Logger: log, Projects: places.Units(), Stations: sp.units, Blobs: module.NewBlobs(svc.Units(), svc.UploadUnits(), sp.objects.Units()), Crypt: keys, Authorizer: askable, Organizations: api.CellOrganizations(cell)})
 	if err != nil {
 		return nil, err
 	}
@@ -866,12 +882,12 @@ func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, o
 		return err
 	}
 	ready := withGitListenReadiness(a, withSSHReadiness(&a, append([]api.ReadyCheck{{Name: "stopping", Check: stop.check}, filesReadyCheck(a.neededFiles())}, readyChecks(pool, erase, schema, p)...)))
-	authn, authz := w.hooks(p.access)
-	if err = p.authz.Set(authz); err != nil { // the modules ask what the door would answer
+	authn, authz, doors, err := bindDoors(p, w, a, clk, log)
+	if err != nil {
 		return err
 	}
 	srv, err := api.NewServer(base, api.Config{
-		Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
+		Protocols: doors, Modules: append(p.started.API(), trailModule, p.orgs, p.places), Units: p.units, Identity: p.access, Organizations: api.CellOrganizations(p.cell), Platform: api.CellPlatform(p.cell), Authenticator: authn, Authorizer: authz,
 		Recorder: p.rec, Crypt: p.keys, Jobs: jobs.QueueOf(p.queue), Web: web, MCP: a.more.mcp.endpoint(mcp.Options{Clock: clk, Origins: []string{a.origin}}),
 		Ready: ready, ReadyCacheFor: readyCacheFor, Logger: log, Clock: clk, CursorKeys: [][]byte{key}, TrustedProxies: a.trusted, ProxyMarks: a.marks, MaxAnonymousInFlight: a.anonymousAtOnce(),
 	})

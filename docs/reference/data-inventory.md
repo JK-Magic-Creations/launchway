@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-150 tables and 1554 columns.
+156 tables and 1607 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
-| customer-content | 9 |
-| operational | 1498 |
+| customer-content | 14 |
+| operational | 1546 |
 | public | 6 |
 
 ## Tables
@@ -175,6 +175,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
 | `pipelines.test_failures` | secret | the tests of the step attempts that did not simply pass |
 | `pipelines.test_reports` | operational | how the tests of a step attempt ended, by the result files the step wrote |
+| `registry.contents` | operational | the objects of blob storage the registry holds, and the uploads under way |
+| `registry.links` | customer-content | the blobs of each repository, by digest |
+| `registry.manifest_needs` | operational | what each manifest names |
+| `registry.manifests` | customer-content | the manifests of each repository |
+| `registry.repositories` | operational | the image repositories of an Organization |
+| `registry.tags` | operational | the tags of each repository |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
 | `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column |
 | `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
@@ -662,6 +668,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.blob_growing` | `committed_at` | operational | clear | - | - | - |
 | `kernel.blob_growing` | `composed_at` | operational | clear | - | - | - |
 | `kernel.blob_growing` | `quarantined_at` | operational | clear | - | - | - |
+| `kernel.blob_growing` | `digest_state_sealed` | customer-content | sealed | checking the digest a client declares for an object it uploads in parts, against the bytes the kernel received | `row-lifetime` | the internal state of a running SHA-256 over the plaintext, which stands for exactly the bytes in plain_size |
 | `kernel.blob_growing_parts` | `org_id` | operational | clear | - | - | - |
 | `kernel.blob_growing_parts` | `id` | operational | clear | - | - | - |
 | `kernel.blob_growing_parts` | `object_id` | operational | clear | - | - | - |
@@ -1695,6 +1702,58 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.test_reports` | `is_complete` | operational | clear | - | - | every file was read whole and every test that did not succeed has a row, so that a test without one succeeded or was skipped |
 | `pipelines.test_reports` | `problems` | operational | clear | - | - | the files that could not be read, or not whole, and why |
 | `pipelines.test_reports` | `created_at` | operational | clear | - | - | - |
+| `registry.contents` | `org_id` | operational | clear | - | - | - |
+| `registry.contents` | `id` | operational | clear | - | - | what holds the object in blob storage |
+| `registry.contents` | `repository_id` | operational | clear | - | - | the repository the bytes were first sent to, a note with no key, as other repositories may hold them after a mount |
+| `registry.contents` | `kind` | operational | clear | - | - | - |
+| `registry.contents` | `object_id` | operational | clear | - | - | - |
+| `registry.contents` | `lease_token` | operational | clear | - | - | the number of the writer of the upload, a fencing counter |
+| `registry.contents` | `size` | operational | clear | - | - | empty while the upload is under way |
+| `registry.contents` | `started_by_kind` | operational | clear | - | - | - |
+| `registry.contents` | `started_by` | operational | clear | - | - | - |
+| `registry.contents` | `created_at` | operational | clear | - | - | - |
+| `registry.contents` | `touched_at` | operational | clear | - | - | - |
+| `registry.links` | `org_id` | operational | clear | - | - | - |
+| `registry.links` | `id` | operational | clear | - | - | - |
+| `registry.links` | `repository_id` | operational | clear | - | - | - |
+| `registry.links` | `content_id` | operational | clear | - | - | - |
+| `registry.links` | `digest_sealed` | customer-content | sealed | - | - | the digest of the blob, which tells what the Organization stores |
+| `registry.links` | `digest_bidx` | customer-content | blind of `digest_sealed` | - | - | - |
+| `registry.links` | `touched_at` | operational | clear | - | - | - |
+| `registry.links` | `collected_at` | operational | clear | - | - | when the collection stopped showing it, removed after the grace unless a manifest takes it back |
+| `registry.manifest_needs` | `org_id` | operational | clear | - | - | - |
+| `registry.manifest_needs` | `id` | operational | clear | - | - | - |
+| `registry.manifest_needs` | `manifest_id` | operational | clear | - | - | - |
+| `registry.manifest_needs` | `link_id` | operational | clear | - | - | - |
+| `registry.manifest_needs` | `child_id` | operational | clear | - | - | - |
+| `registry.manifests` | `org_id` | operational | clear | - | - | - |
+| `registry.manifests` | `id` | operational | clear | - | - | - |
+| `registry.manifests` | `repository_id` | operational | clear | - | - | - |
+| `registry.manifests` | `content_id` | operational | clear | - | - | - |
+| `registry.manifests` | `digest_sealed` | customer-content | sealed | - | - | the digest of the manifest |
+| `registry.manifests` | `digest_bidx` | customer-content | blind of `digest_sealed` | - | - | - |
+| `registry.manifests` | `media_type` | operational | clear | - | - | one of the media types of a manifest the registry takes |
+| `registry.manifests` | `size` | operational | clear | - | - | - |
+| `registry.manifests` | `total_size` | operational | clear | - | - | the sizes of what it names, added up |
+| `registry.manifests` | `pushed_by_kind` | operational | clear | - | - | - |
+| `registry.manifests` | `pushed_by` | operational | clear | - | - | - |
+| `registry.manifests` | `pushed_at` | operational | clear | - | - | - |
+| `registry.repositories` | `org_id` | operational | clear | - | - | - |
+| `registry.repositories` | `id` | operational | clear | - | - | - |
+| `registry.repositories` | `name` | operational | clear | - | - | an address: the path after the Organization, as a client writes it |
+| `registry.repositories` | `created_by_kind` | operational | clear | - | - | - |
+| `registry.repositories` | `created_by` | operational | clear | - | - | - |
+| `registry.repositories` | `created_at` | operational | clear | - | - | - |
+| `registry.repositories` | `deleted_at` | operational | clear | - | - | when it was deleted, from which time nothing shows it |
+| `registry.tags` | `org_id` | operational | clear | - | - | - |
+| `registry.tags` | `id` | operational | clear | - | - | - |
+| `registry.tags` | `repository_id` | operational | clear | - | - | - |
+| `registry.tags` | `name` | operational | clear | - | - | a name a person gives, as a ref name is |
+| `registry.tags` | `name_key` | operational | clear | - | - | the name as bytes |
+| `registry.tags` | `manifest_id` | operational | clear | - | - | - |
+| `registry.tags` | `moved_by_kind` | operational | clear | - | - | - |
+| `registry.tags` | `moved_by` | operational | clear | - | - | - |
+| `registry.tags` | `moved_at` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

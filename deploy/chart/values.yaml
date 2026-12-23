@@ -175,6 +175,9 @@ server:
   # The most connections a replica opens to the database (at least 10); 0 is the server's default, 10. Keep replicas times this
   # below the database's own limit.
   databaseMaxConnections: 0
+  # The memory, in MiB, the parts of uploads that arrive may take at once, in each pod of the server and of the Git role (at least
+  # 64; 0 is the server's default, 128). The memory limit must have room for it. Set it only with an image that knows the flag.
+  uploadMemoryMiB: 0
   # The proxies whose X-Forwarded-For header is believed, in order, the one that connects to the server first: each a list of its
   # networks (CIDR). One entry of the header is read past for each further proxy and no more; the next is the client. None
   # believes none. Count the proxies that ADD an entry to the header:

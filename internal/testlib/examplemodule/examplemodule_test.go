@@ -73,11 +73,12 @@ type world struct {
 	keys    *crypt.Service
 }
 
-func newWorld(t *testing.T) *world {
+func newWorld(t *testing.T, more ...tenancy.Participant) *world {
 	t.Helper()
 	started := moduletest.Start(t, examplemodule.Module{})
 	keys := crypttest.New(t)
 	participants := append([]tenancy.Participant{keys.Participant()}, started.Set.Participants(clock.NewFake(time.Now()))...)
+	participants = append(participants, more...)
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants}, wall.SourceOf(example.Name, example.Migrations()))
 	scope := wall.NewOrganization(t, cell, "acme")
 	crypttest.Provision(t, keys, scope)
@@ -236,4 +237,104 @@ func TestTheWallSuitePassesTheExampleModule(t *testing.T) {
 			return nil
 		},
 	})
+}
+
+type protocolAnyone struct{}
+
+func (protocolAnyone) AuthenticateTransport(_ context.Context, header string) (api.Principal, error) {
+	if header == "Bearer x" {
+		return api.Principal{ID: person, Kind: entry.ActorPerson, Via: entry.ViaToken}, nil
+	}
+	return api.Principal{}, api.ErrUnauthenticated
+}
+
+// doorOf serves the module's protocol door beside the API, and returns a client of it: the status, the body and the headers of an answer.
+func doorOf(t *testing.T, w *world) func(method, path, auth, body string) (int, string, http.Header) {
+	t.Helper()
+	doors := w.started.Protocols()
+	if len(doors) != 1 || doors[0].Module != "example" || doors[0].Decl.Prefix != examplemodule.ProtocolPrefix {
+		t.Fatalf("the doors the module declared: %+v", doors)
+	}
+	// The door sets the deadlines of a real connection, so its clock is the real time.
+	clk := clock.NewFake(time.Now())
+	door, err := api.NewProtocol(api.ProtocolConfig{Module: doors[0].Module, ProtocolDecl: doors[0].Decl, Organizations: api.CellOrganizations(w.cell),
+		Authenticator: protocolAnyone{}, Authorizer: everything{}, Recorder: w.rec, Units: w.units, Clock: clk, Reserved: admin.CannotBeSlug})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := api.NewServer(t.Context(), api.Config{
+		Modules: w.started.API(), Units: w.units, Organizations: api.CellOrganizations(w.cell), Authenticator: anyone{}, Authorizer: everything{}, Clock: clk,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), CursorKeys: [][]byte{bytes.Repeat([]byte("k"), 32)}, Recorder: w.rec, Crypt: w.keys, Ready: w.started.Ready(),
+		Protocols: []api.ProtocolMount{{Prefix: doors[0].Decl.Prefix, Handler: door}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+	return func(method, path, auth, body string) (int, string, http.Header) {
+		req, rerr := http.NewRequestWithContext(t.Context(), method, ts.URL+path, strings.NewReader(body))
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		res, derr := ts.Client().Do(req)
+		if derr != nil {
+			t.Fatal(derr)
+		}
+		b, rerr := io.ReadAll(res.Body)
+		if cerr := errors.Join(rerr, res.Body.Close()); cerr != nil {
+			t.Fatal(cerr)
+		}
+		return res.StatusCode, string(b), res.Header
+	}
+}
+
+// The module's protocol door is served beside the API at its prefix: a body is read outside any unit, the note it makes and its entry
+// commit together in a short unit of the module's, and a note is read back in another.
+func TestTheExampleModulesProtocolDoorStoresAndReadsNotesInTheCallersUnits(t *testing.T) {
+	w := newWorld(t)
+	do := doorOf(t, w)
+	status, id, _ := do("POST", "/v2/acme/notes", "Bearer x", "remember the protocol")
+	if status != http.StatusCreated || id == "" {
+		t.Fatalf("add a note through the door: %d %q", status, id)
+	}
+	if status, body, _ := do("GET", "/v2/acme/notes/"+id, "Bearer x", ""); status != http.StatusOK || body != "remember the protocol" {
+		t.Errorf("read it back: %d %q", status, body)
+	}
+	if got := w.notes(t); len(got) != 1 || got[0].Body != "remember the protocol" {
+		t.Errorf("the notes: %+v", got)
+	}
+	var kinds []entry.Kind
+	for _, r := range w.rec.Entries() {
+		kinds = append(kinds, r.Kind)
+	}
+	if len(kinds) != 2 || kinds[0] != example.KindNoteAdded || kinds[1] != entry.CallKind {
+		t.Errorf("the entries: %v: the note and the end of the call, in the caller's unit", kinds)
+	}
+}
+
+// The door refuses in the module's own format, asks a caller with no credential to log in, and leaves the API beside it alone.
+func TestTheExampleModulesProtocolDoorRefusesInTheModulesOwnFormat(t *testing.T) {
+	w := newWorld(t)
+	do := doorOf(t, w)
+	if status, _, challenge := do("GET", "/v2/acme/notes/"+uuid.NewString(), "", ""); status != http.StatusUnauthorized || challenge.Get("WWW-Authenticate") == "" {
+		t.Errorf("a read with no credential: %d, challenge %q", status, challenge.Get("WWW-Authenticate"))
+	}
+	if status, _, _ := do("POST", "/v2/acme/notes", "Bearer x", strings.Repeat("x", 5000)); status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a body past the route's limit: %d", status)
+	}
+	for name, target := range map[string]string{"an id that is no id": "/v2/acme/notes/nope", "a note that is not there": "/v2/acme/notes/" + uuid.NewString(), "an unknown route": "/v2/acme/other"} {
+		if status, body, _ := do("GET", target, "Bearer x", ""); status != http.StatusNotFound || !strings.Contains(body, `"errors"`) {
+			t.Errorf("%s: %d %q, want 404 in the module's format", name, status, body)
+		}
+	}
+	if status, _, _ := do("GET", "/v2/", "", ""); status != http.StatusOK {
+		t.Errorf("the version check with no credential: %d", status)
+	}
+	if status, _, _ := do("GET", "/v1/organizations/acme/example/notes", "Bearer x", ""); status == http.StatusUnauthorized || status == http.StatusRequestEntityTooLarge {
+		t.Errorf("the API beside the door: %d", status)
+	}
 }
