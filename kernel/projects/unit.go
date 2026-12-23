@@ -125,6 +125,42 @@ func (p *Units) CarryPublicIn(ctx context.Context, u *work.Unit, public int64) e
 	return p.s.CarryPublic(ctx, k.Tx, k.Scope, public)
 }
 
+// ReportIn records that a run of a resource of the module started or ended (see Service.Report).
+func (p *Units) ReportIn(ctx context.Context, u *work.Unit, id uuid.UUID, r Report) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.Report(ctx, k.Tx, k.Scope, id, r)
+}
+
+// RecountStartIn takes the lock of a resource's sums before the module reads its runs (see Service.RecountStart).
+func (p *Units) RecountStartIn(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.RecountStart(ctx, k.Tx, k.Scope, id)
+}
+
+// RecountIn writes the sums of a resource of the module anew from its runs (see Service.Recount).
+func (p *Units) RecountIn(ctx context.Context, u *work.Unit, id uuid.UUID, runs []Report) error {
+	if err := writable(u); err != nil {
+		return err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return err
+	}
+	return p.s.Recount(ctx, k.Tx, k.Scope, id, runs)
+}
+
 // MoveIn moves a resource of the module to another Project, in the unit's transaction (see Service.MoveResource).
 func (p *Units) MoveIn(ctx context.Context, u *work.Unit, kind string, id, project uuid.UUID) (Resource, error) {
 	if err := writable(u); err != nil {

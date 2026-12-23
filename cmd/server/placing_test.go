@@ -200,6 +200,24 @@ func (w *placingWorld) expectHeld(project uuid.UUID, repositories, pipelinesHeld
 	}
 }
 
+// expectWork holds what the runs of the two first pipelines of the seed add up to: the second never ran.
+func (w *placingWorld) expectWork() {
+	w.t.Helper()
+	ran, idle := uuid.MustParse("0192a3b4-0002-7000-8000-000000000001"), uuid.MustParse("0192a3b4-0002-7000-8000-000000000002")
+	if err := wall.InOrg(w.t.Context(), w.scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		got, err := w.places.WorkOf(ctx, tx, w.scope, []uuid.UUID{ran, idle})
+		if err != nil {
+			return err
+		}
+		if work := got[ran]; len(got) != 1 || work.Runs != 2 || work.Failed != 1 || !work.IsFailing || work.LastRunNumber != 3 || work.LastRunStatus != "" {
+			w.t.Errorf("the runs add up to %+v", got)
+		}
+		return nil
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 // expectVisibility holds the Organization's say over public resources and what the register holds of the repositories named by
 // their number in the seed.
 func (w *placingWorld) expectVisibility(allowed bool, repositories map[int]projects.Listing) {
@@ -250,9 +268,13 @@ func TestWhatAnEarlierBuildMadeIsGivenAPlaceOnceEvenAfterAStop(t *testing.T) {
 	w.idle()
 	w.expectHeld(home, 159, 59) // the one in the trash is listed by no list
 
+	// The runs the earlier build made, which it reported to nobody, are read and counted.
+	w.expectWork()
+
 	// The pass runs again at the next change of build and changes nothing.
 	w.queueThePass()
 	w.idle()
+	w.expectWork()
 	w.expectHeld(home, 159, 59) // the one in the trash is listed by no list
 
 	// The Organization had public repositories, so it goes on allowing them; each is held with who may read it.

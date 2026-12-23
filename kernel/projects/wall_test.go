@@ -22,7 +22,7 @@ import (
 func TestTheWallSuitePassesTheProjectsTables(t *testing.T) {
 	wall.Run(t, wall.Module[projectsdb.Queries]{
 		Name:   "kernel",
-		Tables: []string{"projects", "project_aliases", "project_settings", "resources"},
+		Tables: []string{"projects", "project_aliases", "project_settings", "resources", "resource_reports", "resource_work", "resource_days"},
 		New:    func(tx tenancy.Tx) *projectsdb.Queries { return projectsdb.New(tx) },
 		Calls:  projectCalls(),
 		Seed:   seedProjects,
@@ -31,7 +31,7 @@ func TestTheWallSuitePassesTheProjectsTables(t *testing.T) {
 }
 
 // seedProjects writes a few rows of every table for one Organization, through the part's own queries: a Project at the top and
-// one below it, an alias, the settings and a resource.
+// one below it, an alias, the settings, and a resource with a run reported and summed.
 func seedProjects(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, tag string) error {
 	at := callTime()
 	top, child, res := uuid.New(), uuid.New(), uuid.New()
@@ -63,6 +63,15 @@ func seedProjects(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, tag
 		},
 		func() error {
 			return q.InsertResource(ctx, projectsdb.InsertResourceParams{OrgID: org, ID: res, KindName: "ping.thing", ProjectID: child, Visibility: projects.VisibilityPrivate, Now: at})
+		},
+		func() error {
+			return q.InsertReport(ctx, projectsdb.InsertReportParams{OrgID: org, ID: uuid.New(), ResourceID: res, RunID: uuid.New(), RunNumber: 1, Status: "succeeded", At: at})
+		},
+		func() error {
+			return q.UpsertWork(ctx, projectsdb.UpsertWorkParams{OrgID: org, ID: res, LastRunID: uuid.New(), LastRunNumber: 1, LastRunStatus: "succeeded", LastRunAt: at})
+		},
+		func() error {
+			return q.AddDay(ctx, projectsdb.AddDayParams{OrgID: org, ID: uuid.New(), ResourceID: res, Day: 1, Runs: 1})
 		},
 	}
 	for _, step := range steps {

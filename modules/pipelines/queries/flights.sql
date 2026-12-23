@@ -382,3 +382,17 @@ RETURNING *;
 INSERT INTO pipelines.push_skips (org_id, id, pipeline_id, event_id)
 SELECT p.org_id, @id, p.id, @event_id FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 ON CONFLICT (org_id, pipeline_id, event_id) DO NOTHING;
+
+-- name: DefaultBranchOf :one
+-- The default branch of a pipeline.
+SELECT default_branch FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id;
+
+-- name: FlightsToRecount :many
+-- The Flights of a pipeline that its sums are made of: those going on, those ended from since on, the newest, and the newest on the
+-- default branch that ran to an end; at most row_limit, newest first.
+SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
+WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND (f.finished_at IS NULL OR f.finished_at >= @since::timestamptz
+    OR f.number = (SELECT max(n.number) FROM pipelines.flights n WHERE n.org_id = @org_id AND n.pipeline_id = @pipeline_id)
+    OR f.number = (SELECT max(d.number) FROM pipelines.flights d WHERE d.org_id = @org_id AND d.pipeline_id = @pipeline_id
+        AND d.status IN ('succeeded', 'failed') AND d.ref IN (@default_branch::text, 'refs/heads/' || @default_branch::text)))
+ORDER BY f.number DESC LIMIT @row_limit;
