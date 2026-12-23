@@ -69,7 +69,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image edge-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check backup-test $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: openbao-test test-runtime test-kubernetes help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image edge-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check backup-test $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -119,6 +119,8 @@ help:
 	@echo "make bench-api    the benchmarks of the API framework that are too slow for make check (the rate limiter at a million keys)"
 	@echo "make judge     the judge against local main: the gates of main over main's protected files and this change's others"
 	@echo "make judge-go  the judge in Go, built from main's commit, against local main"
+	@echo "make test-runtime     the tests that need a container runtime (rootless Podman or Docker); not part of make check"
+	@echo "make test-kubernetes  the tests that put steps in pods of the cluster of LAUNCHWAY_TEST_KUBECONFIG; not part of make check"
 	@echo "make docs-site   the whole documentation site check (needs Node); not part of make check"
 	@echo "make tools     install the pinned tools into bin/tools"
 	@echo "make chart-check   helm lint, the committed renders and the refusals of deploy/chart; needs Helm, so not a gate"
@@ -192,12 +194,18 @@ $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION):
 
 # ---- the gates ---------------------------------------------------------------------------------
 
+# Where the files with the build tag runtime are: vet and lint read these packages a second time, with the tag. Lint does not read
+# those of cmd/server with the tag yet.
+RUNTIME_TAGGED := ./station/... ./cmd/...
+RUNTIME_LINTED := ./station/...
+
 # gofmt and goimports would change nothing.
 fmt: $(STAMPS)/goimports-$(GOIMPORTS_VERSION)-$(GOTOOLCHAIN)
 	sh scripts/quality/go-hygiene.sh fmt
 
 vet:
 	sh scripts/quality/go-hygiene.sh vet
+	go vet -tags runtime $(RUNTIME_TAGGED)
 
 # go mod tidy would change nothing.
 tidy:
@@ -278,6 +286,7 @@ arch: $(GATE_STAMP)
 
 lint: $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $(GATE_STAMP)
 	sh scripts/quality/lint-go.sh
+	golangci-lint run --config .golangci.yml --build-tags runtime $(RUNTIME_LINTED)
 
 lint-shell: $(STAMPS)/shellcheck-$(SHELLCHECK_VERSION)
 	sh scripts/quality/lint-shell.sh
@@ -388,9 +397,18 @@ fuzz-crypt: tools
 
 # The long runs of the fuzz targets of the passkey readers (canonical CBOR and authenticator data). Not a gate, like fuzz-crypt: the
 # test gate runs their checks on their seeds and on a fixed set of mutations.
-# test-runtime runs the tests that need a container runtime (tag runtime): they fail, never skip, when no runtime socket answers.
+# test-runtime runs the tests that need a container runtime (tag runtime): they fail, never skip, when no runtime socket answers. Some
+# run a Station's own program in a container, which is built for them here, static, as the released one is. A step writes to its
+# workspace only where the root of its container is the Station's user, so they want rootless Podman or Docker.
+TEST_STATION := $(CURDIR)/bin/launchway-station-test
 test-runtime: tools
-	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -tags runtime -count=1 -race ./station/container ./cmd/server -run '^TestReal|^TestAStationRuns'
+	CGO_ENABLED=0 go build -trimpath -o $(TEST_STATION) ./cmd/station
+	$(PG) LAUNCHWAY_TEST_STATION_BINARY=$(TEST_STATION) go test -timeout $(GO_TEST_TIMEOUT) -tags runtime -count=1 -race ./station/container ./cmd/server -run '^TestReal|^TestAStationRuns|^TestTwoStations'
+
+# test-kubernetes runs the tests that put steps in pods (tag runtime). They fail, never skip, without LAUNCHWAY_TEST_KUBECONFIG, the
+# kubeconfig of a cluster made for them: kind create cluster --name steps --kubeconfig FILE. The machine's own context is never used.
+test-kubernetes:
+	go test -timeout $(GO_TEST_TIMEOUT) -tags runtime -count=1 -race ./station/kubernetes -run '^TestReal'
 
 fuzz-webauthn: tools
 	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -run '^$$' -fuzz '^FuzzCBOR$$' -fuzztime=$(FUZZ_LONG) ./kernel/access/webauthn
