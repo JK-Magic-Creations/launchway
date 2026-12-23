@@ -14,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/recordtest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
@@ -21,6 +22,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -39,6 +41,8 @@ type mirrorWorld struct {
 	pool  uuid.UUID
 	st    stationsfix.Station
 	repo  git.Repository
+	// queue makes the kernel's queue over the world's cell, for a test whose jobs must run, and says how to start it.
+	queue func(t *testing.T, handlers map[string]jobs.Handler) (*jobs.Queue, func())
 	// poolGone makes the pool check say that no pool exists.
 	poolGone atomic.Bool
 	// events are the signals the module sent.
@@ -82,6 +86,17 @@ func newMirrorWorldWith(t *testing.T, cfg git.Config) *mirrorWorld {
 	pool, st := fx.Provision(t)
 	w := &mirrorWorld{h: h, jobs: q, events: events, appURL: appURL, keyClk: keyClk, keyHold: keyHold, scope: scope, rec: rec, clk: clk, fx: fx, pool: pool, st: st,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell, man.Bookkeeping...), Clock: clk}}
+	w.queue = func(t *testing.T, handlers map[string]jobs.Handler) (*jobs.Queue, func()) {
+		t.Helper()
+		reg := moduletest.NewRegistry()
+		r := jobs.RegistryOf(reg)
+		for kind, run := range handlers {
+			if err := r.Register("git", kind, run, jobs.KindOptions{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return moduletest.Queue(t, moduletest.QueueParts{Cell: cell, Registry: reg, Clock: clk, Crypt: k, Recorder: rec, Units: w.units.Checker})
+	}
 	// A test can make the pool go away: a pool is never deleted through the API, so the test says it is gone.
 	// (The kernel's check is proved in kernel/access/stations; a module does not import it, so the pool the world made is the one that exists.)
 	h.SetStations(fx.Units().WithPools(func(_ context.Context, _ *work.Unit, p uuid.UUID) (bool, error) {
@@ -674,43 +689,42 @@ func TestAPushAndAChangeOfTheSameMirrorDoNotDeadlock(t *testing.T) {
 	}
 }
 
-// A mirror with an interval is pushed again when the interval is over, and the chain goes on: each success queues the next, and a mirror
-// that is not at rest when its time comes is waited for.
+// A mirror with an interval is pushed again when the interval is over, and has one job waiting for that: a success queues no other,
+// a run that finds the mirror busy queues the next, and a job that names a moment the schedule has left does nothing.
 func TestAMirrorWithAnIntervalIsPushedAgainWhenItIsOver(t *testing.T) {
 	w := newMirrorWorld(t)
 	s := w.settings()
 	s.IntervalSecs = 3600
 	m := w.create(t, s)
-	if n := w.jobs.count(git.KindMirrorResync); n != 1 {
-		t.Fatalf("resync jobs after the mirror was made: %d, want 1", n)
+	scheduled := func(want int, when string) {
+		t.Helper()
+		if n := w.jobs.count(git.KindMirrorInterval); n != want {
+			t.Fatalf("jobs of the interval %s: %d, want %d", when, n, want)
+		}
 	}
-	w.resync(t, m.ID) // the mirror still has its first push out: the job waits again
-	if n := w.jobs.count(git.KindMirrorResync); n != 2 {
-		t.Fatalf("resync jobs after one that found the push out: %d, want 2", n)
-	}
+	scheduled(1, "after the mirror was made")
+	first := w.jobs.payloads(t, git.KindMirrorInterval)[0]
+	w.clk.Advance(time.Hour)
+	w.interval(t, first) // the mirror still has its first push out: the next run is queued
+	scheduled(2, "after a run that found the push out")
+	w.interval(t, first)
+	scheduled(2, "after the same job again")
 	item, fence := w.claim(t)
 	w.finish(t, item, fence, stations.OutcomeSucceeded, "ok")
-	if n := w.jobs.count(git.KindMirrorResync); n != 3 {
-		t.Fatalf("resync jobs after a success: %d, want 3", n)
-	}
-	w.resync(t, m.ID)
+	scheduled(2, "after a success")
+	w.clk.Advance(time.Hour)
+	w.interval(t, w.jobs.payloads(t, git.KindMirrorInterval)[1])
 	if got := w.read(t, m.ID); got.State != git.MirrorQueued {
 		t.Errorf("the mirror after its interval: %+v", got)
 	}
-	plain := w.create(t, w.settings())
-	_ = plain
-	if n := w.jobs.count(git.KindMirrorResync); n != 4 {
-		t.Errorf("resync jobs: %d, want 4 (a mirror with no interval has none)", n)
-	}
+	scheduled(3, "after the push of the interval was queued")
+	w.create(t, w.settings())
+	scheduled(3, "after a mirror with no interval was made")
 }
 
-func (w *mirrorWorld) resync(t *testing.T, id uuid.UUID) {
+func (w *mirrorWorld) interval(t *testing.T, raw []byte) {
 	t.Helper()
-	raw, err := json.Marshal(map[string]string{"mirror": id.String()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.ResyncMirror(ctx, u, raw) })
+	w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.IntervalMirror(ctx, u, raw) })
 }
 
 // A Station is told where to read the repository and given the read credential made for this push (a server with no source address does not
