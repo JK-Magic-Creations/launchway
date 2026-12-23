@@ -444,7 +444,7 @@ describe("the page of a pipeline", () => {
   });
 
   it("names a run of a pull request by the pull request, and any other by its ref", () => {
-    const pull_request = { number: 12, head: sha, into: "main", base: sha };
+    const pull_request = { number: 12, head: sha, into: "main", base: sha, proposed: false };
     expect(refWords({ ref: "refs/launchway/pull/12/merge", pull_request })).toBe("pull request #12 into main");
     expect(refWords({ ref: "release/1" })).toBe("release/1");
   });

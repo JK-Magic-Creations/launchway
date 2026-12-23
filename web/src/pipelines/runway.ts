@@ -456,11 +456,7 @@ export function readRunway(text: string, fallback = "pipeline"): Read {
     ? refused(graph)
     : {
         ok: true,
-        definition: definitionOf(
-          graph.name,
-          graph.starts,
-          layersOf(graph.steps),
-        ),
+        definition: definitionOf(graph.name, graph.starts, layersOf(graph.steps)),
         graph,
       };
 }

@@ -18,9 +18,7 @@ export function stateWords(f: Pick<Flight, "status" | "allowed_failures">): stri
 
 /** refWords is what a run is at: its branch, tag or commit, or the pull request it is for, whose own ref says nothing to a person. */
 export function refWords(f: Pick<Flight, "ref" | "pull_request">): string {
-  return f.pull_request === undefined
-    ? f.ref
-    : `pull request #${f.pull_request.number} into ${f.pull_request.into}`;
+  return f.pull_request === undefined ? f.ref : `pull request #${f.pull_request.number} into ${f.pull_request.into}`;
 }
 
 /** The light of a Flight, beside its state in words. */

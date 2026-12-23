@@ -39,13 +39,15 @@ FOR UPDATE;
 -- name: LockOlderPushes :many
 -- The open Flights of a pipeline that pushes to a branch started before that of the Flight id, locked, oldest first, at most most of
 -- them. One that was canceled and is stopping is left out. The revisions of one pull request are ordered as the pushes to one branch.
-SELECT f.* FROM pipelines.flights f JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
-    AND mine.pull ->> 'lane' IS NOT DISTINCT FROM f.pull ->> 'lane'
-WHERE mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
-    AND f.status IN ('queued', 'running') AND NOT f.is_cancel_requested
-ORDER BY f.trigger_push_order
+SELECT * FROM pipelines.flights
+WHERE org_id = @org_id AND status IN ('queued', 'running') AND NOT is_cancel_requested AND id IN (
+    SELECT f.id FROM pipelines.flights f JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
+        AND mine.pull ->> 'lane' IS NOT DISTINCT FROM f.pull ->> 'lane'
+    WHERE mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
+        AND f.status IN ('queued', 'running'))
+ORDER BY trigger_push_order
 LIMIT @most::int
-FOR UPDATE OF f;
+FOR UPDATE;
 
 -- name: HasOpenOlderPush :one
 -- Whether a step of a Flight of a push to a branch before the push of the number order may still run: the Flight has not ended, one that is
