@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +106,7 @@ func TestAMergeAndTheNamesOfRefsCross(t *testing.T) {
 	want := gitview.Merge{Source: "topic", Target: "main", Head: "h", Method: gitview.Squash, Message: "m", CreditAuthors: true, By: gitview.Person{Name: "n", Address: "a"},
 		When: time.Unix(1_700_000_000, 0).UTC(), DeleteSource: true}
 	p, err := c.PrepareMerge(t.Context(), gitview.Caller{}, want)
-	if err != nil || !reflect.DeepEqual(b.asked, want) || p.Drop != "refs/heads/topic" || p.DropAt != "h" || len(p.Pack) != 2 {
+	if err != nil || b.asked != want || p.Drop != "refs/heads/topic" || p.DropAt != "h" || len(p.Pack) != 2 {
 		t.Errorf("asked %+v, was asked %+v, answered %+v %v", want, b.asked, p, err)
 	}
 	if names, nerr := c.Names(t.Context(), gitview.Caller{}); nerr != nil || len(names) != 2 || names[1] != (gitview.RefAt{Ref: "refs/tags/v1", Commit: "b"}) {
@@ -122,7 +122,7 @@ func sameDetail(t *testing.T, sent, got error) {
 		t.Errorf("the refusal of %v crossed as %v", sent, got)
 	}
 	var wantM, gotM *gitview.NoMerge
-	if errors.As(sent, &wantM) != errors.As(got, &gotM) || (wantM != nil && !reflect.DeepEqual(wantM, gotM)) {
+	if errors.As(sent, &wantM) != errors.As(got, &gotM) || (wantM != nil && (wantM.Why != gotM.Why || wantM.More != gotM.More || wantM.Detail != gotM.Detail || !slices.Equal(wantM.Files, gotM.Files))) {
 		t.Errorf("why a merge cannot be made crossed as %v", got)
 	}
 	var wantC, gotC *gitview.Conflict
