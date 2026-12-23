@@ -12,8 +12,8 @@ import (
 // notEnforced is the one sentence that says what a freeze, window or approval rule does today. Nothing on a deploy path asks
 // delivery.Admit yet. The slice "admit" makes it ask, and changes this test and the contract together: the sentence goes, and the
 // texts may then say what the rules hold.
-const notEnforced = "Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what " +
-	"freezes and windows would refuse, but no deployment is held by them."
+const notEnforced = "Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews " +
+	"what freezes and windows would refuse, but no deployment is held by them and no change record is made."
 
 // promisesAHold matches wording that says a rule stops or delays a real launch.
 var promisesAHold = regexp.MustCompile(`(?i)\bno launch (to|is allowed)|\btakes no launch|\blaunches? (are|is) (held|frozen|refused|allowed)|` +

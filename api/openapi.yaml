@@ -14,7 +14,7 @@ tags:
     name: platform
   - description: The operators of the installation, their passkeys and their sessions. An operator signs in with a passkey only; the first one registers with a one-time code the host prints.
     name: access
-  - description: 'Delivery. The tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+  - description: 'Delivery. The tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
     name: delivery
   - description: Device management. The records of the devices an Organization manages or tracks, their facts, enrollment history, configuration profiles and versions, targets and assignments. Nothing here reaches a device.
     name: devices
@@ -4229,7 +4229,7 @@ paths:
         - delivery
       operationId: deliverySetDefaults
       summary: Set what the Organization sets for all its environments
-      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record makes a change record and does not wait, required says the change is to wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record or required, stored as what is asked of a change: record that it be noted without waiting, required that it wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4372,7 +4372,7 @@ paths:
         - delivery
       operationId: deliveryCreateEnvironment
       summary: Make an environment
-      description: 'Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out (dash, dot and underscore split it, digits at the end of a word are ignored, and a name that reads as nothing is taken to be production until a person sets its tier) and the environment is then marked tier_guessed. A tier less strict than the name reads as, or a setting looser than the tier''s default (protection open, a change setting below the Organization''s default, self-approval allow or an emergency rollback with allow in a production-like tier), is made only by a holder of delivery.protect, and the entry says weaker; without it the request is refused and names the setting. The entry records every setting that was given. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out (dash, dot and underscore split it, digits at the end of a word are ignored, and a name that reads as nothing is taken to be production until a person sets its tier) and the environment is then marked tier_guessed. A tier less strict than the name reads as, or a setting looser than the tier''s default (protection open, a change setting below the Organization''s default, self-approval allow or an emergency rollback with allow in a production-like tier), is made only by a holder of delivery.protect, and the entry says weaker; without it the request is refused and names the setting. The entry records every setting that was given. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4801,7 +4801,7 @@ paths:
         - delivery
       operationId: deliveryCheckEnvironment
       summary: Check whether a launch to an environment may go
-      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing, and it is advisory: a purpose given here is a preview, labeled so in the answer (basis is preview). When delivery launches something, the server sets the purpose from the run''s facts (a rollback is a target that is a release earlier deployed there), never from the caller. This check does not look at approvals. A window inside the hour that a spring-forward day skips does not open that day. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing, and it is advisory: a purpose given here is a preview, labeled so in the answer (basis is preview). When delivery launches something, the server sets the purpose from the run''s facts (a rollback is a target that is a release earlier deployed there), never from the caller. This check does not look at approvals. A window inside the hour that a spring-forward day skips does not open that day. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/DeliveryEnvironmentName'
@@ -4981,7 +4981,7 @@ paths:
         - delivery
       operationId: deliveryProtectEnvironment
       summary: Change the protection of an environment
-      description: 'Changes the tier, change setting, protection, approvals, self-approval, emergency rollback or window of an environment, when If-Match holds the ETag of the version that was read. Each field changed is its own entry in the ledger with what it was and what it became, and says whether the change weakens a protection. A person decides this; an agent may propose it. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'Changes the tier, change setting, protection, approvals, self-approval, emergency rollback or window of an environment, when If-Match holds the ETag of the version that was read. Each field changed is its own entry in the ledger with what it was and what it became, and says whether the change weakens a protection. A person decides this; an agent may propose it. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -5308,7 +5308,7 @@ paths:
         - delivery
       operationId: deliveryListFreezes
       summary: List the freezes of an Organization
-      description: 'Returns a page of the freezes, newest end first. The environment filter lists the freezes of that environment and the Organization-wide ones; state=current lists only those that have not ended or been lifted. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'Returns a page of the freezes, newest end first. The environment filter lists the freezes of that environment and the Organization-wide ones; state=current lists only those that have not ended or been lifted. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Cursor'
@@ -5389,7 +5389,7 @@ paths:
         - delivery
       operationId: deliveryCreateFreeze
       summary: Set a freeze
-      description: 'Sets a freeze: a period, from its start to its end, in which no launch is meant to be made to the environment named, or to any environment when none is named. It ends in the future, lasts at most a year and gives a reason. A freeze never holds a rollback. Send an Idempotency-Key to make a retry safe. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'Sets a freeze: a period, from its start to its end, in which no launch is meant to be made to the environment named, or to any environment when none is named. It ends in the future, lasts at most a year and gives a reason. A freeze never holds a rollback. Send an Idempotency-Key to make a retry safe. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -5447,7 +5447,7 @@ paths:
         - delivery
       operationId: deliveryLiftFreeze
       summary: Lift a freeze
-      description: 'Ends a freeze that has not ended, now. Lifting a freeze takes away a protection, so a person decides it; an agent may propose it. A freeze that is over or was lifted already is a conflict. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'Ends a freeze that has not ended, now. Lifting a freeze takes away a protection, so a person decides it; an agent may propose it. A freeze that is over or was lifted already is a conflict. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -25831,7 +25831,7 @@ components:
         organization:
           $ref: '#/components/schemas/OrganizationInfo'
     DeliveryAdmission:
-      description: 'Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - environment
         - at
@@ -25889,7 +25889,7 @@ components:
             - waiting
             - refused
     DeliveryDefaults:
-      description: 'What the Organization sets for all its environments. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'What the Organization sets for all its environments. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - change
         - self_approval
@@ -25916,7 +25916,7 @@ components:
             - allow
             - deny
     DeliveryEffective:
-      description: 'What applies to an environment once the defaults of its tier are filled in. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'What applies to an environment once the defaults of its tier are filled in. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - production_like
         - change
@@ -25929,7 +25929,7 @@ components:
       additionalProperties: false
       properties:
         change:
-          description: 'The change setting that applies: none makes no change record, record makes one and does not wait, required makes one and asks for its Clearance.'
+          description: 'The change setting that applies, a stored setting that says what is asked of a change: none asks for no change record, record for one without waiting, required for one and its Clearance.'
           type: string
           enum:
             - none
@@ -25965,7 +25965,7 @@ components:
       additionalProperties: false
       properties: {}
     DeliveryEnvironment:
-      description: 'An environment of the Organization. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'An environment of the Organization. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - id
         - name
@@ -26091,7 +26091,7 @@ components:
           type: string
           maxLength: 40
     DeliveryEnvironmentNew:
-      description: 'What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - name
       type: object
@@ -26163,7 +26163,7 @@ components:
           description: The cursor of the next page, absent on the last one.
           type: string
     DeliveryFreeze:
-      description: 'A period in which no launch is meant to be made. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'A period in which no launch is meant to be made. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - id
         - reason
@@ -26212,7 +26212,7 @@ components:
             - lifted
             - environment_removed
     DeliveryFreezeNew:
-      description: 'What a freeze is made with. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'What a freeze is made with. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - reason
         - starts_at
@@ -26268,7 +26268,7 @@ components:
             maxLength: 64
           maxItems: 5000
     DeliveryProtectionChange:
-      description: 'A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       type: object
       additionalProperties: false
       properties:
@@ -26427,7 +26427,7 @@ components:
           type: string
           maxLength: 40
     DeliveryWindow:
-      description: 'When launches to an environment are meant to be made: on the days, between from and to in the zone. For a time outside it the check answers that a launch waits until the window opens, or is refused. Freezes, windows and approvals are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them.'
+      description: 'When launches to an environment are meant to be made: on the days, between from and to in the zone. For a time outside it the check answers that a launch waits until the window opens, or is refused. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       type: object
       additionalProperties: false
       properties:
