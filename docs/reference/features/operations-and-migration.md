@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in install, operations a
 
 # Feature ledger: Install, operations and migration
 
-**In short.** 12 capabilities in this area. The chart, its network policies and and readiness with draining are built, and backup covers a blob store on a file system, not yet a bucket; the upgrade path, support and offline bundles, metrics, and the migration tooling are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 12 capabilities in this area. The chart, its network policies and readiness with draining are built, and backup covers a blob store on a file system, not yet a bucket; the upgrade path, support and offline bundles, metrics, and the migration tooling are planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
