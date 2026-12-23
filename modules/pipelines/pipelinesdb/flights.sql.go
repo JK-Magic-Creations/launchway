@@ -1927,12 +1927,14 @@ func (q *Queries) LockLiveShared(ctx context.Context, arg LockLiveSharedParams) 
 }
 
 const lockOlderPushes = `-- name: LockOlderPushes :many
-SELECT o.org_id, o.id, o.pipeline_id, o.number, o.status, o.wait_reason, o.ref, o.revision, o.definition_id, o.started_by_kind, o.started_by, o.is_cancel_requested, o.cancel_reason, o.deadline_at, o.version, o.created_at, o.started_at, o.finished_at, o.ref_kind, o.cause, o.problems, o.trigger_event, o.trigger_commit, o.trigger_ref_kind, o.trigger_changed, o.trigger_push, o.trigger_push_order, o.plan_item_id, o.cancel_requested_at, o.cancel_requested_by_kind, o.cancel_requested_by, o.cancel_cause, o.event, o.rerun_of, o.rerun_of_number, o.secrets_withheld, o.replaced_by, o.replaced_by_number, o.allowed_failures, o.asked_at, o.repeated_in_person_at, o.failed_reads, o.clean_up_ends_at, o.read_source, o.read_repository, o.file_id, o.file_read_at FROM pipelines.flights f
-JOIN pipelines.flights o ON o.org_id = f.org_id AND o.pipeline_id = f.pipeline_id AND o.ref = f.ref AND o.trigger_push_order < f.trigger_push_order
-WHERE f.org_id = $1 AND f.id = $2 AND o.trigger_ref_kind = 'branch' AND o.status IN ('queued', 'running') AND NOT o.is_cancel_requested
+SELECT org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures, asked_at, repeated_in_person_at, failed_reads, clean_up_ends_at, read_source, read_repository, file_id, file_read_at FROM pipelines.flights o
+WHERE o.org_id = $1 AND o.status IN ('queued', 'running') AND NOT o.is_cancel_requested AND o.id IN (
+    SELECT b.id FROM pipelines.flights f
+    JOIN pipelines.flights b ON b.org_id = f.org_id AND b.pipeline_id = f.pipeline_id AND b.ref = f.ref AND b.trigger_push_order < f.trigger_push_order
+    WHERE f.org_id = $1 AND f.id = $2 AND b.trigger_ref_kind = 'branch' AND b.status IN ('queued', 'running'))
 ORDER BY o.trigger_push_order
 LIMIT $3::int
-FOR UPDATE OF o
+FOR UPDATE
 `
 
 type LockOlderPushesParams struct {
