@@ -57,14 +57,15 @@ func (e *Executor) TryGuard(ctx context.Context, workspaces string) error {
 	// Labelled under the workspaces, so a trial that was not removed goes with the next Sweep.
 	trial := agent.Step{Workspace: filepath.Join(workspaces, "guard-trial")}
 	network := newNetworkName()
-	if err := e.makeNetwork(ctx, network, trial.Workspace); err != nil {
-		return fmt.Errorf("%w: %w", ErrNetwork, err)
-	}
 	defer func() {
+		// Also after a failure: the runtime may have made it and then warned, or not answered.
 		if rerr := e.removeNetwork(ctx, network); rerr != nil {
 			e.cfg.Log.Warn("the network of a trial was not removed", "network", network, "error", rerr)
 		}
 	}()
+	if err := e.makeNetwork(ctx, network, trial.Workspace); err != nil {
+		return fmt.Errorf("%w: %w", ErrNetwork, err)
+	}
 	held, err := e.guard(ctx, trial, network)
 	if held.id != "" {
 		if rerr := e.remove(ctx, held.id); rerr != nil {

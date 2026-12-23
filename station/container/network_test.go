@@ -60,8 +60,8 @@ func checkStepNetworks(t *testing.T, f *fakeEngine, workspace string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := fmt.Sprintf(`{"Driver":"bridge","Labels":{"launchway.station.workspace":%q},"Name":%q,"Options":{"isolate":"strict"}}`, workspace, n["Name"])
-		if !ownNetwork(n["Name"]) || string(made) != want {
+		want := fmt.Sprintf(`{"dns_enabled":false,"driver":"bridge","labels":{"launchway.station.workspace":%q},"name":%q,"options":{"isolate":"strict"}}`, workspace, n["name"])
+		if !ownNetwork(n["name"]) || string(made) != want {
 			t.Errorf("the network: %s", made)
 		}
 	}
@@ -72,15 +72,77 @@ func checkStepNetworks(t *testing.T, f *fakeEngine, workspace string) {
 			used = append(used, mode)
 		}
 	}
-	if len(used) != 2 || used[0] != f.madeNetworks[0]["Name"] || used[1] != f.madeNetworks[1]["Name"] || used[0] == used[1] {
+	if len(used) != 2 || used[0] != f.madeNetworks[0]["name"] || used[1] != f.madeNetworks[1]["name"] || used[0] == used[1] {
 		t.Errorf("the steps joined %v of %v", used, f.madeNetworks)
+	}
+}
+
+// docker is an executor that takes its runtime for Docker.
+func docker(t *testing.T, f *fakeEngine) *container.Executor {
+	t.Helper()
+	e, err := container.New(container.Config{Runtime: "docker", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// Docker is asked by its own route, with no option: it keeps its bridge networks apart itself.
+func TestDockerIsAskedForAPlainBridgeNetwork(t *testing.T) {
+	f := newFakeEngine(t)
+	s := step(t, time.Minute)
+	if _, err := docker(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err != nil {
+		t.Fatal(err)
+	}
+	f.locked(func() {
+		if len(f.madeNetworks) != 1 {
+			t.Fatalf("%d networks made", len(f.madeNetworks))
+		}
+		made := f.madeNetworks[0]
+		if !ownNetwork(made["Name"]) || made["Driver"] != "bridge" || made["Options"] != nil {
+			t.Errorf("the network: %v", made)
+		}
+	})
+	noNetworksLeft(t, f)
+}
+
+// A runtime that does not make the network as asked gets no step, and what it made is removed. A Podman too old to isolate is told which
+// is needed. None of it is taken for a guard that cannot be had.
+func TestANetworkThatIsNotAsAskedFailsTheStep(t *testing.T) {
+	const needed = "Podman 4.6 with netavark 1.7, or later, is needed"
+	for name, c := range map[string]struct {
+		executor func(*testing.T, *fakeEngine) *container.Executor
+		arrange  func(*fakeEngine)
+		says     string
+	}{
+		"Docker warns":               {docker, func(f *fakeEngine) { f.networkWarning = "something was left out" }, "something was left out"},
+		"Podman makes it open":       {executor, func(f *fakeEngine) { f.noIsolation = true }, needed},
+		"Podman 3.4 refuses":         {executor, func(f *fakeEngine) { f.networkRefusal = "unsupported option isolate" }, needed},
+		"Podman 4.5 refuses":         {executor, func(f *fakeEngine) { f.networkRefusal = `strconv.ParseBool: parsing "strict": invalid syntax` }, needed},
+		"Podman refuses another way": {executor, func(f *fakeEngine) { f.networkRefusal = "no space left" }, "no space left"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			c.arrange(f)
+			e := c.executor(t, f)
+			_, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, time.Minute))
+			if !errors.Is(err, container.ErrNetwork) || !strings.Contains(err.Error(), c.says) {
+				t.Errorf("the run: %v", err)
+			}
+			f.locked(func() {
+				if len(f.creates) != 0 {
+					t.Errorf("%d containers were made", len(f.creates))
+				}
+			})
+			noNetworksLeft(t, f)
+		})
 	}
 }
 
 // A runtime that gives no network gets no step, and that is not the answer that switches the guard off.
 func TestAStepWithoutItsNetworkDoesNotRun(t *testing.T) {
 	f := newFakeEngine(t)
-	f.refuseNetworks = true
+	f.networkRefusal = "all predefined address pools have been fully subnetted"
 	e := guarded(t, f)
 	_, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, time.Minute))
 	if !errors.Is(err, container.ErrNetwork) || errors.Is(err, container.ErrCannotGuard) {

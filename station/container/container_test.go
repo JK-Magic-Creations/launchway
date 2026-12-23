@@ -102,10 +102,13 @@ type fakeEngine struct {
 	// mapExit is what the Station's check of the user map ends with.
 	mapExit int
 	ownExit int
-	// networks are the networks the engine holds, by name; madeNetworks every request that made one, and refuseNetworks refuses them.
-	networks       map[string]map[string]string
-	madeNetworks   []map[string]any
-	refuseNetworks bool
+	// networks are the networks the engine holds, by name, and madeNetworks every request that made one.
+	networks     map[string]map[string]string
+	madeNetworks []map[string]any
+	// networkRefusal, when set, is what a request for a network is refused with; networkWarning is the warning Docker's route answers with, and
+	// noIsolation has Podman's route make a network without the option.
+	networkRefusal, networkWarning string
+	noIsolation                    bool
 }
 
 // frameOut is one frame of a container's output.
@@ -176,7 +179,7 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(f.t, w, map[string]string{"DockerRootDir": "/var/lib/runtime"})
 	case strings.HasPrefix(p, "/images/"):
 		f.images(w, r)
-	case p == "/networks" || strings.HasPrefix(p, "/networks/"):
+	case p == "/networks" || strings.HasPrefix(p, "/networks/") || p == "/v4.0.0/libpod/networks/create":
 		f.network(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
@@ -347,27 +350,8 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 // network makes, lists and removes networks. One that a container is still on is not removed, as no runtime removes it.
 func (f *fakeEngine) network(w http.ResponseWriter, r *http.Request) {
 	switch name := strings.TrimPrefix(r.URL.Path, "/networks/"); {
-	case r.Method == http.MethodPost && name == "create":
-		var body struct {
-			Name   string            `json:"Name"`
-			Labels map[string]string `json:"Labels"`
-		}
-		var raw bytes.Buffer
-		if err := json.NewDecoder(io.TeeReader(r.Body, &raw)).Decode(&body); err != nil {
-			f.t.Error(err)
-		}
-		if f.refuseNetworks {
-			http.Error(w, `{"message":"all predefined address pools have been fully subnetted"}`, http.StatusInternalServerError)
-			return
-		}
-		var made map[string]any
-		if err := json.Unmarshal(raw.Bytes(), &made); err != nil {
-			f.t.Error(err)
-		}
-		f.madeNetworks = append(f.madeNetworks, made)
-		f.networks[body.Name] = body.Labels
-		w.WriteHeader(http.StatusCreated)
-		writeJSON(f.t, w, map[string]string{"Id": body.Name})
+	case r.Method == http.MethodPost:
+		f.makeNetwork(w, r)
 	case r.Method == http.MethodGet && r.URL.Path == "/networks":
 		out := []map[string]any{}
 		for n, labels := range f.networks {
@@ -375,21 +359,63 @@ func (f *fakeEngine) network(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(f.t, w, out)
 	case r.Method == http.MethodDelete:
-		if _, ok := f.networks[name]; !ok {
-			http.Error(w, `{"message":"no such network"}`, http.StatusNotFound)
-			return
-		}
-		for _, c := range f.containers {
-			if !c.deleted && c.network == name {
-				http.Error(w, `{"message":"network has active endpoints"}`, http.StatusForbidden)
-				return
-			}
-		}
-		delete(f.networks, name)
-		w.WriteHeader(http.StatusNoContent)
+		f.removeNetwork(w, name)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// makeNetwork answers Docker's route and Podman's own, each as its runtime does.
+func (f *fakeEngine) makeNetwork(w http.ResponseWriter, r *http.Request) {
+	var made map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&made); err != nil {
+		f.t.Error(err)
+	}
+	if f.networkRefusal != "" {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(f.t, w, map[string]string{"message": f.networkRefusal})
+		return
+	}
+	docker := r.URL.Path == "/networks/create"
+	nameKey, labelsKey := "name", "labels"
+	if docker {
+		nameKey, labelsKey = "Name", "Labels"
+	}
+	name, named := made[nameKey].(string)
+	given, labelled := made[labelsKey].(map[string]any)
+	if !named || !labelled {
+		f.t.Errorf("a network with no name or labels: %v", made)
+	}
+	labels := map[string]string{}
+	for k, v := range given {
+		labels[k] = fmt.Sprint(v)
+	}
+	f.madeNetworks = append(f.madeNetworks, made)
+	f.networks[name] = labels
+	w.WriteHeader(http.StatusCreated)
+	switch {
+	case docker:
+		writeJSON(f.t, w, map[string]string{"Id": name, "Warning": f.networkWarning})
+	case f.noIsolation:
+		writeJSON(f.t, w, map[string]any{"name": name})
+	default:
+		writeJSON(f.t, w, map[string]any{"name": name, "options": made["options"]})
+	}
+}
+
+func (f *fakeEngine) removeNetwork(w http.ResponseWriter, name string) {
+	if _, ok := f.networks[name]; !ok {
+		http.Error(w, `{"message":"no such network"}`, http.StatusNotFound)
+		return
+	}
+	for _, c := range f.containers {
+		if !c.deleted && c.network == name {
+			http.Error(w, `{"message":"network has active endpoints"}`, http.StatusForbidden)
+			return
+		}
+	}
+	delete(f.networks, name)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // networkModeOf is the network a container is asked to be on, "" when the request says none.

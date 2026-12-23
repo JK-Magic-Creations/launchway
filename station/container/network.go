@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -25,16 +26,54 @@ var ErrNetwork = errors.New("container: the step was not started, as the runtime
 // newNetworkName is a name no other step has.
 func newNetworkName() string { return networkPrefix + uuid.NewString() }
 
-// makeNetwork makes the network of the step with the workspace given. Podman lets its networks reach each other unless told to isolate
-// them: strict keeps this one from every other, the runtime's default one included. Docker isolates its bridge networks and does not know the
-// option.
+// podmanNeeded is what a Podman that cannot isolate a step's network is told. Podman 4.5 and earlier refuse the option strict, and so does
+// netavark before 1.7 when a container starts.
+const podmanNeeded = "Podman 4.6 with netavark 1.7, or later, is needed to keep a step's network apart from others"
+
+// makeNetwork makes the network of the step with the workspace given. Docker keeps its bridge networks apart itself. Podman does not unless
+// told to (makeIsolated). A warning about the network is a failure: the runtime then made something other than what was asked for.
 func (e *Executor) makeNetwork(ctx context.Context, name, workspace string) error {
-	return e.call(ctx, http.MethodPost, "/networks/create", nil, map[string]any{
-		"Name":    name,
-		"Driver":  "bridge",
-		"Labels":  map[string]string{labelWorkspace: workspace},
-		"Options": map[string]string{"isolate": "strict"},
-	}, nil)
+	labels := map[string]string{labelWorkspace: workspace}
+	if e.cfg.Runtime == "podman" {
+		return e.makeIsolated(ctx, name, labels)
+	}
+	var made struct {
+		Warning string `json:"Warning"`
+	}
+	err := e.call(ctx, http.MethodPost, "/networks/create", nil, map[string]any{"Name": name, "Driver": "bridge", "Labels": labels}, &made)
+	switch {
+	case err != nil:
+		return err
+	case made.Warning != "":
+		return fmt.Errorf("the runtime warned about the network: %s", made.Warning)
+	}
+	return nil
+}
+
+// makeIsolated makes a network with Podman's own API, as the one it shares with Docker does not take the option isolate. strict keeps the
+// network from every other, the runtime's default one included. The network has no name service: a step finds its services on localhost.
+// The answer is the network as made, and one that does not say strict is refused.
+func (e *Executor) makeIsolated(ctx context.Context, name string, labels map[string]string) error {
+	var made struct {
+		Options map[string]string `json:"options"`
+	}
+	err := e.call(ctx, http.MethodPost, "/v4.0.0/libpod/networks/create", nil, map[string]any{
+		"name":        name,
+		"driver":      "bridge",
+		"labels":      labels,
+		"dns_enabled": false,
+		"options":     map[string]string{"isolate": "strict"},
+	}, &made)
+	var r *refusal
+	switch {
+	case errors.As(err, &r) && (strings.Contains(r.message, "isolate") || strings.Contains(r.message, `"strict"`)):
+		return fmt.Errorf("%s: %w", podmanNeeded, err)
+	case err != nil:
+		return err
+	case made.Options["isolate"] != "strict":
+		return fmt.Errorf("the network was made without isolation: %s", podmanNeeded)
+	}
+	return nil
 }
 
 // removeNetwork removes a step's network. One that is gone, or was never made, is not an error.
