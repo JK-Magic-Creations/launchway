@@ -535,9 +535,9 @@ func (s *Service) accountOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 
 // personOfLink is the person of a link, who may sign in: active, a member, not recovered since the link was made, and the link still
 // there once the person is locked.
-func (*Service) personOfLink(ctx context.Context, tx tenancy.Tx, org, connection uuid.UUID, link memberdb.FindExternalIdentityRow) (uuid.UUID, error) {
+func (s *Service) personOfLink(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, e tripEnd, link memberdb.FindExternalIdentityRow) (uuid.UUID, error) {
 	q := accessdb.New(tx)
-	person, err := q.GetMember(ctx, accessdb.GetMemberParams{OrganizationID: org, MemberID: link.MemberID})
+	person, err := q.GetMember(ctx, accessdb.GetMemberParams{OrganizationID: e.org, MemberID: link.MemberID})
 	if tenancy.IsNoRows(err) {
 		return uuid.Nil, errRefused
 	}
@@ -549,13 +549,14 @@ func (*Service) personOfLink(ctx context.Context, tx tenancy.Tx, org, connection
 	if _, err = q.LockPerson(ctx, person); err != nil {
 		return uuid.Nil, err
 	}
-	// The link was read before the lock: it is read again, and held.
-	held, err := memberdb.New(tx).ShareMemberIdentity(ctx, memberdb.ShareMemberIdentityParams{OrgID: org, ConnectionID: connection, MemberID: link.MemberID})
-	if tenancy.IsNoRows(err) || err == nil && held.ID != link.ID {
-		return uuid.Nil, errRefused
-	}
+	// The link was read before the lock, so it is read again. It is not locked: a removal of the member takes their links before their
+	// person, and would wait for this as this waited for it. One that has not committed takes the person after this and ends the session.
+	now, ok, err := s.accountOf(ctx, tx, scope, e)
 	if err != nil {
 		return uuid.Nil, err
+	}
+	if !ok || now.ID != link.ID {
+		return uuid.Nil, errRefused
 	}
 	standing, err := q.GetPersonStanding(ctx, person)
 	if err != nil {
@@ -564,7 +565,7 @@ func (*Service) personOfLink(ctx context.Context, tx tenancy.Tx, org, connection
 	if standing.State != "active" || standing.RecoveredAt != nil && !link.LinkedAt.After(*standing.RecoveredAt) {
 		return uuid.Nil, errRefused
 	}
-	_, err = memberOf(ctx, tx, person, org)
+	_, err = memberOf(ctx, tx, person, e.org)
 	return person, err
 }
 
@@ -592,7 +593,7 @@ func (s *Service) signInByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if err = lockCookiePerson(ctx, tx, e.old); err != nil {
 		return tripResult{}, err
 	}
-	person, err := s.personOfLink(ctx, tx, e.org, e.connection, link)
+	person, err := s.personOfLink(ctx, tx, scope, e, link)
 	if err != nil {
 		return tripResult{}, err
 	}
@@ -696,7 +697,7 @@ func (s *Service) stepUpByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if !ok || link.MemberID != row.MemberID {
 		return tripResult{}, errRefused
 	}
-	person, err := s.personOfLink(ctx, tx, e.org, e.connection, link)
+	person, err := s.personOfLink(ctx, tx, scope, e, link)
 	if err != nil {
 		return tripResult{}, err
 	}
