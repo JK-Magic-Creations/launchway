@@ -220,3 +220,5 @@
 .portal .top nav{justify-content:flex-start;gap:4px 20px}
 .portal .wrap{padding:0 24px}
 }
+.portal .strip i.done{background:var(--way-done)}
+.dark .portal .end .b.p,.dark .portal .ask .b.p{color:#0e1430}
