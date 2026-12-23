@@ -62,7 +62,7 @@ func OpenSealed(root []byte, b Binding, plainSize int64, src io.Reader) (io.Read
 	}
 	var hdr [HeaderSize]byte
 	if _, err = io.ReadFull(src, hdr[:]); err != nil {
-		return nil, fmt.Errorf("%w: reading the header: %w", ErrIntegrity, err)
+		return nil, readFailed(err, "reading the header")
 	}
 	if err = s.checkHeader(hdr[:]); err != nil {
 		return nil, err

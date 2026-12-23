@@ -53,11 +53,11 @@ func newFlightServer(t *testing.T) *flightServer { return newFlightServerWith(t,
 // newFlightServerWith is newFlightServer with the module as given: one with a store of bytes of its own, say.
 func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	t.Helper()
-	return newFlightServerOn(t, mod, wall.Pool{}, func(tenancy.Scope) api.Authorizer { return flightRoles })
+	return newFlightServerOn(t, mod, wall.Pool{}, func(tenancy.Scope) api.UnitAuthorizer { return flightRoles })
 }
 
 // newFlightServerOn is newFlightServerWith with the pool of connections and the Authorizer as given.
-func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, authorizer func(tenancy.Scope) api.Authorizer) *flightServer {
+func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, authorizer func(tenancy.Scope) api.UnitAuthorizer) *flightServer {
 	t.Helper()
 	set, err := module.Load(mod, gitStub{}, identityStub{})
 	if err != nil {

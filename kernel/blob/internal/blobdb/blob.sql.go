@@ -393,6 +393,25 @@ func (q *Queries) DebitSlices(ctx context.Context, arg DebitSlicesParams) (Debit
 	return i, err
 }
 
+const deferGrowing = `-- name: DeferGrowing :execrows
+UPDATE kernel.blob_growing SET committed_at = $1 WHERE org_id = $2 AND id = $3 AND state = 'committed'
+`
+
+type DeferGrowingParams struct {
+	Now   *time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A committed growing object whose making failed goes behind the others.
+func (q *Queries) DeferGrowing(ctx context.Context, arg DeferGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deferGrowing, arg.Now, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteGrowing = `-- name: DeleteGrowing :execrows
 DELETE FROM kernel.blob_growing WHERE org_id = $1 AND id = $2 AND state IN ('composed', 'abandoned')
 `
@@ -1706,6 +1725,45 @@ func (q *Queries) NamedKeys(ctx context.Context, arg NamedKeysParams) ([]NamedKe
 	return items, nil
 }
 
+const neighbourKeys = `-- name: NeighbourKeys :many
+SELECT store_key FROM kernel.blob_objects WHERE org_id = $1 AND kind_name = $2 AND store = $3 AND state = 'live' AND id <> $4 LIMIT $5
+`
+
+type NeighbourKeysParams struct {
+	OrgID    uuid.UUID
+	KindName string
+	Store    string
+	ID       uuid.UUID
+	Batch    int32
+}
+
+// The keys of a few other objects of the Organization of a kind at a store: what it should hold, asked when it says it lacks another.
+func (q *Queries) NeighbourKeys(ctx context.Context, arg NeighbourKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, neighbourKeys,
+		arg.OrgID,
+		arg.KindName,
+		arg.Store,
+		arg.ID,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var store_key string
+		if err := rows.Scan(&store_key); err != nil {
+			return nil, err
+		}
+		items = append(items, store_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextAsserted = `-- name: NextAsserted :many
 SELECT id, kind_name, size, plain_size, seal_mode, created_at FROM kernel.blob_objects WHERE org_id = $1 AND state = 'live' AND content_check = 'asserted' AND seal_mode <> 'client' ORDER BY id LIMIT $2
 `
@@ -2001,6 +2059,35 @@ func (q *Queries) NextQuarantinedGrowing(ctx context.Context, arg NextQuarantine
 	return items, nil
 }
 
+const nextQuarantinedObjects = `-- name: NextQuarantinedObjects :many
+SELECT id FROM kernel.blob_objects WHERE org_id = $1 AND state = 'live' AND content_check = 'mismatch' ORDER BY id LIMIT $2
+`
+
+type NextQuarantinedObjectsParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+func (q *Queries) NextQuarantinedObjects(ctx context.Context, arg NextQuarantinedObjectsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, nextQuarantinedObjects, arg.OrgID, arg.Batch)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const nextSessions = `-- name: NextSessions :many
 SELECT id, state FROM kernel.blob_sessions WHERE org_id = $1 AND expires_at <= $2 ORDER BY expires_at, id LIMIT $3
 `
@@ -2191,6 +2278,24 @@ func (q *Queries) QuotaState(ctx context.Context, orgID uuid.UUID) (QuotaStateRo
 	return i, err
 }
 
+const releaseGrowing = `-- name: ReleaseGrowing :execrows
+UPDATE kernel.blob_growing SET state = 'committed', quarantined_at = NULL WHERE org_id = $1 AND id = $2 AND state = 'quarantined'
+`
+
+type ReleaseGrowingParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A quarantined growing object whose parts read right again waits to be made an object, as when it was committed.
+func (q *Queries) ReleaseGrowing(ctx context.Context, arg ReleaseGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseGrowing, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const releaseHold = `-- name: ReleaseHold :execrows
 UPDATE kernel.blob_holds SET released_at = $1 WHERE org_id = $2 AND object_id = $3 AND holder_name = $4 AND holder_id = $5 AND holder_kind = $6 AND released_at IS NULL
 `
@@ -2213,6 +2318,24 @@ func (q *Queries) ReleaseHold(ctx context.Context, arg ReleaseHoldParams) (int64
 		arg.HolderID,
 		arg.HolderKind,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const releaseObject = `-- name: ReleaseObject :execrows
+UPDATE kernel.blob_objects SET content_check = 'verified', quarantined_at = NULL WHERE org_id = $1 AND id = $2 AND state = 'live' AND content_check = 'mismatch'
+`
+
+type ReleaseObjectParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// A quarantined object that was read again and is what was declared.
+func (q *Queries) ReleaseObject(ctx context.Context, arg ReleaseObjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, releaseObject, arg.OrgID, arg.ID)
 	if err != nil {
 		return 0, err
 	}

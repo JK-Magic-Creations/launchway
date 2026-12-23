@@ -345,12 +345,14 @@ func (s *Service) verifyAsserted(ctx context.Context, scope tenancy.Scope) (int,
 	if err != nil {
 		return 0, err
 	}
+	// One that cannot be read now does not keep the others waiting.
+	var failed []error
 	for _, o := range due {
 		if err = s.verifyOne(ctx, scope, o.ID); err != nil {
-			return 0, fmt.Errorf("verifying the object %s: %w", o.ID, err)
+			failed = append(failed, fmt.Errorf("verifying the object %s: %w", o.ID, err))
 		}
 	}
-	return len(due), nil
+	return len(due), errors.Join(failed...)
 }
 
 func (s *Service) verifyOne(ctx context.Context, scope tenancy.Scope, id uuid.UUID) error {
@@ -379,6 +381,8 @@ func (s *Service) verifyOne(ctx context.Context, scope tenancy.Scope, id uuid.UU
 		return s.settleDigest(ctx, scope, id, false, reasonNotDeclared)
 	case errors.Is(rerr, ErrIntegrity):
 		return s.settleDigest(ctx, scope, id, false, reasonDoesNotOpen)
+	case errors.Is(rerr, errContentMissing):
+		return s.quarantineIfLost(ctx, scope, o.Store, o.KindName, id, rerr)
 	default:
 		return rerr // the store or the key service could not be reached: try again
 	}
@@ -429,6 +433,9 @@ func (s *Service) settleDigest(ctx context.Context, scope tenancy.Scope, id uuid
 		}
 		n, err := q.QuarantineObject(ctx, blobdb.QuarantineObjectParams{OrgID: org, ID: id, Now: ptr(s.now())})
 		if err != nil || n == 0 {
+			return err
+		}
+		if err = s.releaseLater(ctx, tx, scope, id, releaseFirst); err != nil {
 			return err
 		}
 		return s.record(ctx, tx, scope, event{kind: KindObjectQuarantined, object: id, reason: why})
@@ -493,10 +500,7 @@ func (s *Service) lifecycleRound(ctx context.Context, scope tenancy.Scope) (more
 		return false, err
 	}
 	checked, err := s.verifyAsserted(ctx, scope)
-	if err != nil {
-		return false, err
-	}
-	return expired == expireBatch || checked == verifyBatch, nil
+	return expired == expireBatch || checked == verifyBatch, err
 }
 
 // verifyJob is the job: it checks a batch of the objects whose digest was only asserted, and enqueues itself again while there are
@@ -512,4 +516,14 @@ func (s *Service) verifyJob(ctx context.Context, scope tenancy.Scope) error {
 	return tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		return s.enqueue(ctx, tx, scope, jobVerify, foldPayload{}, dedup("blob.verify"))
 	})
+}
+
+// quarantineIfLost sets an object apart whose store says it does not hold the bytes, when they are lost and not only out of
+// reach; otherwise it answers the failure of the read.
+func (s *Service) quarantineIfLost(ctx context.Context, scope tenancy.Scope, storeID, kind string, id uuid.UUID, rerr error) error {
+	lost, err := s.missingIsLost(ctx, scope, storeID, kind, id, rerr)
+	if err != nil || !lost {
+		return errors.Join(rerr, err)
+	}
+	return s.settleDigest(ctx, scope, id, false, reasonDoesNotOpen)
 }

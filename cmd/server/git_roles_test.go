@@ -11,6 +11,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // The callers of the Git module's tests, one for each role of the contract's table, and one who holds nothing.
@@ -38,6 +39,10 @@ func (h holds) Authorize(_ context.Context, req api.AuthzRequest) error {
 		return nil
 	}
 	return api.ErrDenied
+}
+
+func (h holds) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return h.Authorize(ctx, req)
 }
 
 // gitRoles is a server whose callers hold the permissions of the roles, with the repository payments made by a developer.

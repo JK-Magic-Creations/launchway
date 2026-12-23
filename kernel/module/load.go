@@ -103,7 +103,7 @@ func checkManifest(m Manifest) error {
 	case (m.Migrations != nil || len(m.Blobs) > 0) && m.Participant == nil:
 		return bad("it keeps data of Organizations and has no part in their deletion (Participant)")
 	}
-	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkItems, checkBlobs, checkResources, checkGraph, checkSettings, checkBookkeeping, checkSealed, checkHealth} {
+	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkItems, checkBlobs, checkResources, checkGraph, checkSettings, checkBookkeeping, checkDecisions, checkSealed, checkHealth} {
 		if err := check(m); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}
@@ -265,6 +265,28 @@ func checkSettings(m Manifest) error {
 		seen[s.Name] = true
 	}
 	return nil
+}
+
+// checkDecisions holds the permissions a module calls decisions to those its own contract declares.
+func checkDecisions(m Manifest) error {
+	if len(m.Decisions) == 0 {
+		return nil
+	}
+	doc, err := contract.Merge(api.CoreContract(), contract.Fragment{Name: m.Name, Data: m.Contract})
+	if err != nil {
+		return err
+	}
+	for _, d := range m.Decisions {
+		if !slices.ContainsFunc(doc.Permissions(), func(p contract.Permission) bool { return p.Name == d }) || !strings.HasPrefix(d, m.Name+".") {
+			return fmt.Errorf("%s is no permission of the module's own contract", d)
+		}
+	}
+	return nil
+}
+
+// isDecision says whether a module of the set declares the permission as one whose use is a decision (Manifest.Decisions).
+func (s *Set) isDecision(permission string) bool {
+	return slices.ContainsFunc(s.manifests, func(m Manifest) bool { return slices.Contains(m.Decisions, permission) })
 }
 
 // checkBookkeeping holds a module's bookkeeping to its own schema and to tables it can have: a module with no migrations has none.

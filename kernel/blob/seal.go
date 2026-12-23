@@ -149,13 +149,16 @@ func (s *sealer) sealStream(l layout, n int, src io.Reader, h header) ([]byte, e
 	for i := int64(0); i < chunksOf(want); i++ {
 		take := min(int64(ChunkSize), want-i*ChunkSize)
 		if err := fillBuffer(src, buf[:take]); err != nil {
-			return nil, fmt.Errorf("%w: reading part %d: %w", ErrIntegrity, n, err)
+			return nil, readFailed(err, fmt.Sprintf("reading part %d", n))
 		}
 		out = append(out, s.chunk(buf[:take], first+i)...)
 	}
 	var one [1]byte
-	if m, err := src.Read(one[:]); m != 0 || !errors.Is(err, io.EOF) {
+	switch m, err := src.Read(one[:]); {
+	case m != 0 || err == nil:
 		return nil, fmt.Errorf("%w: reading the end of part %d: %w", ErrIntegrity, n, errors.Join(err, errMoreBytes(m), errNoEnd))
+	case !errors.Is(err, io.EOF):
+		return nil, readFailed(err, fmt.Sprintf("reading the end of part %d", n))
 	}
 	return out, nil
 }

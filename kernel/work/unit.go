@@ -143,6 +143,15 @@ func KernelOf(ctx context.Context, u *Unit) (context.Context, Kernel, error) {
 	return entry.WithTally(ctx, u.tally), Kernel{Scope: u.scope, Tx: u.raw}, nil
 }
 
+// OrganizationOf is the Organization a unit works for, for a part of the kernel that is asked about it inside the unit. It refuses an
+// ended unit. It is a function, not a method, for the reason KernelOf is one.
+func OrganizationOf(u *Unit) (tenancy.Organization, error) {
+	if err := u.alive(); err != nil {
+		return tenancy.Organization{}, err
+	}
+	return u.scope.Organization(), nil
+}
+
 // OrganizationSetting reads the Organization's own value for a setting of the unit's module, in the unit's transaction (one
 // statement on a unique index): the value and true if the operator gave one, else false. The module is the unit's, so the work of
 // one module never reads another's. It is the kernel's: a module reads its settings typed and checked, through module.Settings.

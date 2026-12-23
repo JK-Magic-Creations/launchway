@@ -619,7 +619,7 @@ func TestNoFlightIsRunAgainBeforeTheOlderBuildIsGone(t *testing.T) {
 		if held != "" {
 			size.Database = testlib.DatabaseURLBeforeNamed(t, man.Name, held, source)
 		}
-		s := newFlightServerOn(t, pipelines.Module{}, size, func(tenancy.Scope) api.Authorizer { return flightRoles })
+		s := newFlightServerOn(t, pipelines.Module{}, size, func(tenancy.Scope) api.UnitAuthorizer { return flightRoles })
 		s.pipeline(t, "payments", s.pool)
 		started, _ := s.send(t, "owner", "POST", "/pipelines/payments/flights", `{"ref":"`+testCommit+`"}`)
 		at := "/flights/" + field(started.body, "id")

@@ -55,9 +55,15 @@ type cloneWorld struct {
 
 func newCloneWorld(t *testing.T) *cloneWorld {
 	t.Helper()
+	return newCloneWorldOn(t, newSetup(t))
+}
+
+// newCloneWorldOn is newCloneWorld on a setup made by the test, with further arguments of the server.
+func newCloneWorldOn(t *testing.T, s setup, extra ...string) *cloneWorld {
+	t.Helper()
 	var target atomic.Pointer[string]
 	front, certificate := tlsRelay(t, &target)
-	w := &cloneWorld{gitTokenWorld: newGitTokenWorldWith(t, front), front: front, caFile: filepath.Join(t.TempDir(), "ca.pem")}
+	w := &cloneWorld{gitTokenWorld: newGitTokenWorldOn(t, s, front, extra...), front: front, caFile: filepath.Join(t.TempDir(), "ca.pem")}
 	target.Store(&w.addr)
 	if err := os.WriteFile(w.caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: certificate}), 0o600); err != nil {
 		t.Fatal(err)
@@ -303,6 +309,32 @@ func (w *cloneWorld) runStation(t *testing.T, cl *client.Client, g *stationGit, 
 		}
 	})
 	return logs, stationLog
+}
+
+// lookUntil looks on a beat, so that a token's rate is not used up, until what is looked for is there.
+func lookUntil(t *testing.T, what string, is func() bool) {
+	t.Helper()
+	within, stop := context.WithTimeout(t.Context(), 40*time.Second)
+	defer stop()
+	beat := make(chan struct{})
+	beating := spawn.Go(within, "the looks for "+what, func(ctx context.Context) error {
+		return wait.Every(ctx, 200*time.Millisecond, func(ctx context.Context) {
+			select {
+			case beat <- struct{}{}:
+			case <-ctx.Done():
+			}
+		})
+	})
+	for {
+		select {
+		case <-within.Done():
+			t.Fatalf("%s did not come (%v)", what, beating.Wait(t.Context()))
+		case <-beat:
+		}
+		if is() {
+			return
+		}
+	}
 }
 
 // ended waits for the Flight to end and returns it.
@@ -646,13 +678,23 @@ const flightsOfAcme = "/v1/organizations/acme/flights/"
 // heldChange is a request that changes a Flight: where it goes and its body.
 type heldChange struct{ path, body string }
 
-// wantTwoFlights fails the test when the open Flight was canceled or another was started.
+// wantTwoFlights fails the test when the open Flight was canceled or a caller started another.
 func (w *cloneWorld) wantTwoFlights(t *testing.T, open string) {
 	t.Helper()
 	if _, got := w.callAs(t, w.owner.Text, "GET", flightsOfAcme+open, "", ""); fmt.Sprint(got["cancel_requested"]) != "false" {
 		t.Errorf("the open Flight was canceled: %v", got)
 	}
-	if _, got := w.callAs(t, w.owner.Text, "GET", paymentsFlights, "", ""); countOf(t, got) != 2 {
+	// The push that put the pipeline's file into the repository was made before the pipeline was; when it is delivered after it, it starts a
+	// Flight of its own, which none of the callers asked for.
+	_, got := w.callAs(t, w.owner.Text, "GET", paymentsFlights, "", "")
+	items, listed := got["items"].([]any)
+	asked := 0
+	for _, item := range items {
+		if f, ok := item.(map[string]any); ok && f["trigger"] != "push" {
+			asked++
+		}
+	}
+	if !listed || asked != 2 {
 		t.Errorf("a repeat was started: %v", got)
 	}
 }

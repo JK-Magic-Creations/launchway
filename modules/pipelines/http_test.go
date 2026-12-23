@@ -26,6 +26,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 )
 
@@ -73,6 +74,10 @@ func (h roles) Authorize(_ context.Context, req api.AuthzRequest) error {
 		return nil
 	}
 	return api.ErrDenied
+}
+
+func (h roles) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return h.Authorize(ctx, req)
 }
 
 var contractRoles = roles{byCaller: map[uuid.UUID][]string{

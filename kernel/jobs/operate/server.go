@@ -67,6 +67,8 @@ type Running struct {
 	visiting map[uuid.UUID]bool
 	// known holds the scope of an Organization served at its limit, for the visit that follows at once; guarded by mu.
 	known map[uuid.UUID]again
+	// kicked wakes a worker that waits for a poll, one for each value: what it is to look for is there now.
+	kicked chan struct{}
 	// full and free count the samples (one each PeerEvery) in a row at which every worker was busy, and at which one was not; sat is whether
 	// the server says it is saturated. Used by the watch task alone.
 	full, free int
@@ -126,7 +128,7 @@ func (q *Queue) Start(ctx context.Context) (*Running, error) {
 	if err := q.registerSchedules(ctx); err != nil {
 		return nil, err
 	}
-	r := &Running{q: q, held: map[string]*hold{}, handoff: make(chan *claimed, maxClaimBatch), visiting: map[uuid.UUID]bool{}, known: map[uuid.UUID]again{}}
+	r := &Running{q: q, held: map[string]*hold{}, handoff: make(chan *claimed, maxClaimBatch), visiting: map[uuid.UUID]bool{}, known: map[uuid.UUID]again{}, kicked: make(chan struct{}, q.cfg.Concurrency)}
 	claims, stopClaims := context.WithCancel(ctx)
 	work, stopWork := context.WithCancel(ctx)
 	r.stopClaims, r.stopWork = stopClaims, stopWork
@@ -161,6 +163,9 @@ func (q *Queue) Start(ctx context.Context) (*Running, error) {
 	}
 	for range wakeWorkers {
 		r.tasks = append(r.tasks, spawn.Go(claims, "jobs.wake", func(c context.Context) error { return r.wakes(c) }))
+	}
+	if len(q.reg.needs) > 0 {
+		r.tasks = append(r.tasks, spawn.Go(claims, "jobs.needs", func(c context.Context) error { return r.needs(c) }))
 	}
 	r.tasks = append(r.tasks, spawn.Go(claims, "jobs.watch", func(c context.Context) error { return r.watch(c, ctx, work) }))
 	return r, nil
@@ -270,7 +275,7 @@ func (r *Running) worker(ctx, base, work context.Context) error {
 		}
 		if idle || err != nil {
 			q.obs.Round("poll")
-			if !q.pause(ctx, "the next look at the queue for work", q.cfg.Poll) {
+			if !r.idle(ctx, q.cfg.Poll) {
 				break
 			}
 		}
@@ -551,6 +556,9 @@ func (q *Queue) report(ctx context.Context) {
 		q.obs.Error("backlog", err)
 	}
 	v, err := q.OperatorView(ctx)
+	if err == nil {
+		v.Unserved, err = q.unservedNow(ctx)
+	}
 	switch {
 	case err == nil:
 		q.obs.Counts(v)
@@ -563,9 +571,10 @@ func (q *Queue) report(ctx context.Context) {
 func (r *Running) fireSchedules(ctx, base, work context.Context) error {
 	q := r.q
 	q.obs.Round("schedules")
+	leave := q.leftToOthers()
 	var due bool
 	if err := admin.ReadGlobal(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
-		due, err = claimdb.New(tx).SchedulesDue(ctx, q.now())
+		due, err = claimdb.New(tx).SchedulesDue(ctx, claimdb.SchedulesDueParams{Now: q.now(), Leave: leave})
 		return err
 	}); err != nil || !due {
 		return err
@@ -573,7 +582,7 @@ func (r *Running) fireSchedules(ctx, base, work context.Context) error {
 	var fired []claimdb.FireSchedulesRow
 	err := admin.Housekeep(ctx, q.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
 		fired, err = claimdb.New(tx).FireSchedules(ctx, claimdb.FireSchedulesParams{
-			Now: q.now(), FiredBy: q.name, RunLimitMs: scheduleRunLimit.Milliseconds(), GraceMs: q.lateGrace().Milliseconds(), BatchSize: 100})
+			Now: q.now(), FiredBy: q.name, RunLimitMs: scheduleRunLimit.Milliseconds(), GraceMs: q.lateGrace().Milliseconds(), BatchSize: 100, Leave: leave})
 		return err
 	})
 	if err != nil {

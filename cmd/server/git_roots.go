@@ -106,6 +106,18 @@ func (d importingDisk) Import(ctx context.Context, org, repo uuid.UUID, in gitmo
 	return gitmodule.ImportReport{Refs: rep.Refs, Compared: rep.Compared, PackBytes: rep.PackBytes, Resumed: rep.Resumed}, err
 }
 
+// gitRootRecord is what the module asks on a server with no Git transport: whether any server keeps repositories on a root. The modules are made
+// before the database is opened, so serve gives it the pool later.
+type gitRootRecord struct{ pool atomic.Pointer[data.Pool] }
+
+func (r *gitRootRecord) inUse(ctx context.Context) (bool, error) {
+	pool := r.pool.Load()
+	if pool == nil {
+		return false, errors.New("server: the record of the Git roots was asked before the database was opened")
+	}
+	return data.StorageRootInUse(ctx, pool, gitRootKind)
+}
+
 // errAdoptUsage: the command line of storage-adopt.
 var errAdoptUsage = errors.New("usage: server storage-adopt -owner-database-url-file file -owner-login name -git-root dir [-git-binary path] [-git-holder name] " +
 	"(-trust-root | -trust-database) [-root-is-empty] [-i-have-verified reason]")
