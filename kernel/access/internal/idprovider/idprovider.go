@@ -140,6 +140,7 @@ type Client struct {
 	waiting map[uuid.UUID]int
 	total   int
 	seated  map[seat]bool
+	queued  map[uuid.UUID]bool
 	left    chan struct{}
 }
 
@@ -175,7 +176,7 @@ type document struct {
 
 // New makes a client.
 func New(cfg Config) (*Client, error) {
-	c := &Client{clock: cfg.Clock, log: cfg.Log, private: map[string]privateHost{}, kept: map[source]kept{}, waiting: map[uuid.UUID]int{}, seated: map[seat]bool{}, left: make(chan struct{})}
+	c := &Client{clock: cfg.Clock, log: cfg.Log, private: map[string]privateHost{}, kept: map[source]kept{}, waiting: map[uuid.UUID]int{}, seated: map[seat]bool{}, queued: map[uuid.UUID]bool{}, left: make(chan struct{})}
 	if c.log == nil {
 		c.log = slog.Default()
 	}

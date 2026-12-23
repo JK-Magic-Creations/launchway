@@ -21,6 +21,10 @@ const (
 	//
 	// placeWait is how long a step waits for a place before it is told that there is none.
 	placeWait = 2 * time.Second
+	// A step that waits holds its request meanwhile, and a sign-in's request holds one of the server's few places for requests with no
+	// credential, which every Organization's sign-in runs in. So few wait: one for one connection and waiters on the server. Whoever
+	// comes after them is told at once that there is no place.
+	waiters = 2
 )
 
 // seat is one client address at one connection.
@@ -36,23 +40,49 @@ type Place struct {
 	once  sync.Once
 }
 
-// Hold takes one of the connection's places, waiting a short while for one, or says that there is none (ReasonBusy). Of the party only
-// the Organization, the connection and From count. The place is held until Free.
+// Hold takes one of the connection's places, waiting a short while for one if few others wait, or says that there is none
+// (ReasonBusy). Of the party only the Organization, the connection and From count. The place is held until Free.
 func (c *Client) Hold(ctx context.Context, p Party) (*Place, error) {
-	ctx, cancel := context.WithTimeout(ctx, placeWait)
-	defer cancel()
-	for {
-		entered, left := c.enter(p)
-		if entered {
-			return &Place{c: c, party: p}, nil
+	entered, left := c.enter(p)
+	if !entered {
+		if !c.queue(p.Connection) {
+			return nil, errBusy()
 		}
-		// Somebody leaving is what makes room: nothing is asked again before that.
-		select {
-		case <-left:
-		case <-ctx.Done():
-			return nil, problem(ReasonBusy, "Too many sign-ins are waiting for this provider. Try again.")
+		defer c.unqueue(p.Connection)
+		limit, cancel := context.WithTimeout(ctx, placeWait)
+		defer cancel()
+		for !entered {
+			// Somebody leaving is what makes room: nothing is asked again before that.
+			select {
+			case <-left:
+			case <-limit.Done():
+				return nil, errBusy()
+			}
+			entered, left = c.enter(p)
 		}
 	}
+	return &Place{c: c, party: p}, nil
+}
+
+func errBusy() error {
+	return problem(ReasonBusy, "Too many sign-ins are waiting for this provider. Try again.")
+}
+
+// queue lets a step of the connection wait for a place, unless enough steps wait already.
+func (c *Client) queue(connection uuid.UUID) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.queued) >= waiters || c.queued[connection] {
+		return false
+	}
+	c.queued[connection] = true
+	return true
+}
+
+func (c *Client) unqueue(connection uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.queued, connection)
 }
 
 // Free gives the place back. More than one call gives back one place.

@@ -2,6 +2,7 @@ package access_test
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"sync"
 	"testing"
@@ -71,4 +72,25 @@ func TestAPersonToldBusyCanTryAgainWithTheSameTrip(t *testing.T) {
 	must(t, s.finish(honest, in), 503)
 	done()
 	must(t, s.finish(honest, in), 200)
+}
+
+// A request that waits for a place with the provider holds one of the server's few places for requests with no credential, which
+// every Organization's sign-in runs in. So few may wait: one connection, full and pushed from many addresses, stops nobody else.
+func TestAFullConnectionLeavesOtherOrganizationsTheirSignIn(t *testing.T) {
+	w, _ := newProviderWorld(t)
+	w.anonymousAtOnce = 6 // what the program allows with its default pool
+	s := w.server()
+	_, _, c, _, _ := w.linked(s)
+	s.org("globex")
+	var attacker []*browser
+	for i := range 6 {
+		attacker = append(attacker, newBrowser(fmt.Sprintf("198.51.100.%d", 20+i)))
+	}
+	done := w.junkFinishes(s, c, attacker, 4)
+	defer done()
+	// The two that found no place are given time to start waiting for one.
+	settled, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	<-settled.Done()
+	must(t, s.do(newBrowser("192.0.2.50"), "POST", "/v1/access/member/sign-in/start", map[string]string{"organization": "globex"}), 200)
 }

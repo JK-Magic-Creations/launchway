@@ -428,6 +428,22 @@ func TestOneAddressHoldsOneOfAConnectionsPlaces(t *testing.T) {
 	}
 }
 
+// Few steps wait for a place, because each holds its request meanwhile: one for one connection and two on the server.
+func TestFewStepsWaitForAPlace(t *testing.T) {
+	r := newRig(t, inside())
+	first, second, third := uuid.New(), uuid.New(), uuid.New()
+	if !r.c.queue(first) || r.c.queue(first) {
+		t.Error("one step of a connection waits, and no second")
+	}
+	if !r.c.queue(second) || r.c.queue(third) {
+		t.Error("two steps wait on a server, and no third")
+	}
+	r.c.unqueue(first)
+	if !r.c.queue(third) {
+		t.Error("the room of one that stopped waiting is free")
+	}
+}
+
 // A step waits for a place that is given back, and gives up when none is.
 func TestAStepWaitsForAPlace(t *testing.T) {
 	r := newRig(t, inside())
