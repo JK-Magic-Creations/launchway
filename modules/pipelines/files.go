@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -149,9 +150,15 @@ func whyUnread(fl Flight) error {
 	return refuse(ErrNoFile, fmt.Sprintf("Flight %d ended before a Station had read the file", fl.Number))
 }
 
-// keepFile keeps the text a Station read for a Flight, each text once for its pipeline, whether or not it is a definition: a file with a
-// mistake in it is the one a person wants to see.
+// hasSteps finds the key steps at the start of a line, or in a mapping written in braces.
+var hasSteps = regexp.MustCompile(`(?m)^["']?steps["']?\s*:|[{,]\s*["']?steps["']?\s*:`)
+
+// keepFile keeps the text a Station read for a Flight, each text once for its pipeline, also when it has mistakes in it: that is the file a
+// person wants to see. A text that names no steps is no pipeline file at all, but some other file the path leads to, and is not kept.
 func keepFile(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, text string) error {
+	if !hasSteps.MatchString(text) {
+		return nil
+	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return err
