@@ -117,9 +117,9 @@ func (e *heardExecutor) hears(text string) bool {
 }
 
 // stepLog is the log of a step as the server gives it to a viewer.
-func (f flightsWorld) stepLog(flight, step string) string {
+func (f flightsWorld) stepLog(id, step string) string {
 	f.t.Helper()
-	status, text, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+flight+"/steps/"+step+"/log", viewer, "")
+	status, text, _ := f.r.call("GET", "/v1/organizations/acme/flights/"+id+"/steps/"+step+"/log", viewer, "")
 	if status != 200 {
 		f.t.Fatalf("the log of %s: %d %s", step, status, text)
 	}
