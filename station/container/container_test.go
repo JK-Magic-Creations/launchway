@@ -1321,6 +1321,13 @@ func TestAHeldDigestAsksNoRegistry(t *testing.T) {
 	}
 }
 
+// logged is the line the Station writes in its log of an error: what a person reads of it.
+func logged(err error) string {
+	var line bytes.Buffer
+	slog.New(slog.NewTextHandler(&line, nil)).Info("failed", "error", err)
+	return line.String()
+}
+
 // A refused pull names the registry, and for a pull limit says so and what to do.
 func TestARefusedPullNamesTheRegistry(t *testing.T) {
 	f := newFakeEngine(t)
@@ -1329,10 +1336,9 @@ func TestARefusedPullNamesTheRegistry(t *testing.T) {
 	if !errors.Is(err, container.ErrPull) {
 		t.Fatalf("got %v, want ErrPull", err)
 	}
-	var logged bytes.Buffer // what the Station writes in its log of it
-	slog.New(slog.NewTextHandler(&logged, nil)).Info("pull", "error", err)
+	line := logged(err)
 	for _, want := range []string{"registry.example.test", "pull limit", "toomanyrequests"} {
-		if !strings.Contains(logged.String(), want) {
+		if !strings.Contains(line, want) {
 			t.Errorf("the refusal %v does not say %q", err, want)
 		}
 	}

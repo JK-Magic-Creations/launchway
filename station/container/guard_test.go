@@ -213,7 +213,7 @@ func TestOnlyARefusalOrAHolderThatSaidWhyMeansItCannotGuard(t *testing.T) {
 				t.Errorf("%v: want ErrCannotGuard %v", err, c.cannot)
 			}
 			// A program that said why did run: that it must be a static one is no help there.
-			if name == "it said why" && (!strings.HasSuffix(err.Error(), "cannot run here: operation not permitted") || strings.Contains(err.Error(), "static")) {
+			if line := logged(err); name == "it said why" && (!strings.HasSuffix(line, "cannot run here: operation not permitted\"\n") || strings.Contains(line, "static")) {
 				t.Errorf("the refusal: %v", err)
 			}
 		})

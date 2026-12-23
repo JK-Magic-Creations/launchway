@@ -1034,9 +1034,11 @@ func TestOneAskedForPassOfTheReconcilerWaitsForAnOrganization(t *testing.T) {
 	if ok, failed := w.finished(t, 2); ok != 2 || failed != 0 {
 		t.Fatalf("the passes: %d succeeded, %d failed", ok, failed)
 	}
+	soon, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
 	select {
 	case o := <-w.runs:
 		t.Errorf("a third pass ran: %v", o)
-	case <-time.After(time.Second):
+	case <-soon.Done():
 	}
 }

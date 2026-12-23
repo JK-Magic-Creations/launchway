@@ -159,30 +159,34 @@ func startStationsWith(t *testing.T, n int, itemsEvery time.Duration, extra []mo
 // number.
 func startStationsRoles(t *testing.T, n int, itemsEvery time.Duration, roleEntries func(server int) bool, extra []module.Module) (*stationWorld, []*running) {
 	t.Helper()
+	return startStationsWired(t, n, roleEntries, wiring{itemsEvery: itemsEvery, extraModules: extra})
+}
+
+// startStationsWired is startStationsRoles with the wiring of the servers given, to which the world adds its clock and what it keeps of
+// each server.
+func startStationsWired(t *testing.T, n int, roleEntries func(server int) bool, given wiring) (*stationWorld, []*running) {
+	t.Helper()
 	s := newSetup(t)
 	w := &stationWorld{t: t, setup: s, clk: clock.NewFake(time.Date(2026, 12, 12, 1, 2, 3, 0, time.UTC))}
 	w.scopes = organizations(t, s, w.clk, "acme", "globex")
 	var asked []string
 	var servers []*running
 	for i := range n {
-		wire := wiring{
-			clock:      w.clk,
-			itemsEvery: itemsEvery, extraModules: extra,
-			hooksOf: func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
-				w.mu.Lock()
-				w.ids = append(w.ids, ids)
-				w.mu.Unlock()
-				roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read", "ping.write", "audit.read", "roles.manage", "roles.read"}}}
-				return peopleAndStations{ids}, stationsOrRoles{ids: ids, roles: roles}
-			},
-			composed: func(p *parts) {
-				w.mu.Lock()
-				defer w.mu.Unlock()
-				w.queues = append(w.queues, p.stations.queue)
-				w.waiting = append(w.waiting, p.stations.waiters)
-				w.parts = append(w.parts, p)
-				w.parts = append(w.parts, p)
-			},
+		wire := given
+		wire.clock = w.clk
+		wire.hooksOf = func(ids *access.Service) (api.Authenticator, api.UnitAuthorizer) {
+			w.mu.Lock()
+			w.ids = append(w.ids, ids)
+			w.mu.Unlock()
+			roles := holds{asked: &asked, byCaller: map[string][]string{alice: {"stations.manage", "stations.read", "ping.write", "audit.read", "roles.manage", "roles.read"}}}
+			return peopleAndStations{ids}, stationsOrRoles{ids: ids, roles: roles}
+		}
+		wire.composed = func(p *parts) {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.queues = append(w.queues, p.stations.queue)
+			w.waiting = append(w.waiting, p.stations.waiters)
+			w.parts = append(w.parts, p)
 		}
 		own := s
 		own.args = slices.Clone(s.args)
