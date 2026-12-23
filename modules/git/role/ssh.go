@@ -488,6 +488,17 @@ func (s *Server) sshPush(parent context.Context, r SSHRequest, c *call, l *lease
 	if !s.sshAllowPush(ctx, c, say, req) {
 		return 1
 	}
+	switch why, rerr := s.roomFor(ctx, c, l, req.updates); {
+	case rerr != nil:
+		s.log.Error("reading the size of a repository", "organization", c.req.org, "repository", c.req.repo, "error", rerr)
+		c.outcome = OutcomeError
+		say("The size of this repository could not be read just now, so the push was refused. Try again in a minute.")
+		return 1
+	case why != "":
+		c.outcome = OutcomeRefused
+		say("%s", why)
+		return 1
+	}
 	done() // the commands are judged: the idle watch of the first stretch ends, and the run has its own
 	return s.sshReceive(ctx, r, c, l, say, req, in, &current)
 }

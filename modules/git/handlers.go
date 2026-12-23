@@ -148,6 +148,10 @@ func problem(err error) error {
 		return api.NewError("already_exists", sentence(err))
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrConfirm), errors.Is(err, ErrNotAvailable):
 		return api.NewError("unprocessable", sentence(err))
+	case errors.Is(err, ErrLimit):
+		return api.NewError("unprocessable", sentence(err))
+	case errors.Is(err, ErrTooFast):
+		return api.NewError("rate_limited", sentence(err)).WithRetryAfter(60)
 	case errors.Is(err, ErrMoved):
 		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrStorageNotVerified):

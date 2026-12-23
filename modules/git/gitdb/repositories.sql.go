@@ -130,6 +130,25 @@ func (q *Queries) CommitIntentOf(ctx context.Context, arg CommitIntentOfParams) 
 	return id, err
 }
 
+const countRepositoriesMade = `-- name: CountRepositoriesMade :one
+SELECT count(*) FILTER (WHERE state = 'live') AS live,
+       count(*) FILTER (WHERE created_at > now() - interval '1 minute') AS last_minute
+FROM git.repositories WHERE org_id = $1
+`
+
+type CountRepositoriesMadeRow struct {
+	Live       int64
+	LastMinute int64
+}
+
+// How many live repositories the Organization holds, and how many it made in the last minute, whatever became of them.
+func (q *Queries) CountRepositoriesMade(ctx context.Context, orgID uuid.UUID) (CountRepositoriesMadeRow, error) {
+	row := q.db.QueryRow(ctx, countRepositoriesMade, orgID)
+	var i CountRepositoriesMadeRow
+	err := row.Scan(&i.Live, &i.LastMinute)
+	return i, err
+}
+
 const createRepository = `-- name: CreateRepository :one
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
 SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()

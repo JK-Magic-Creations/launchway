@@ -1239,6 +1239,7 @@ func (doorDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error         { re
 func (doorDisk) Exists(uuid.UUID, uuid.UUID) (bool, error)                  { return true, nil }
 func (doorDisk) List(uuid.UUID, int) ([]uuid.UUID, error)                   { return nil, nil }
 func (doorDisk) SweepRemoved(int) (bool, error)                             { return false, nil }
+func (doorDisk) Maintain(context.Context, uuid.UUID, uuid.UUID) error       { return nil }
 func (doorDisk) RemoveOrganization(context.Context, uuid.UUID, int) (bool, error) {
 	return true, nil
 }

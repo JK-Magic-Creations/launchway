@@ -250,6 +250,15 @@ func (s *Server) receive(parent context.Context, w *respWriter, r *http.Request,
 	if !s.allowPush(ctx, w, r, c, req) {
 		return nil, false
 	}
+	switch why, rerr := s.roomFor(ctx, c, l, req.updates); {
+	case rerr != nil:
+		s.log.Error("reading the size of a repository", "organization", c.req.org, "repository", c.req.repo, "error", rerr)
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "The size of this repository could not be read just now, so the push was refused. Try again in a minute.")
+		return nil, false
+	case why != "":
+		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, why)
+		return nil, false
+	}
 	f, err := s.storage.stage()
 	if err != nil {
 		s.log.Error("holding a push", "error", err)
@@ -393,6 +402,9 @@ func (s *Server) packProcess(c *call, l *lease, protocol string, limit int64, up
 	cmd := command(c.req, l.path, protocol, limit)
 	if c.req.service == receivePack {
 		cmd.denyNonFastForward = c.denyForce || s.storage.touchesDefault(l.path, updates)
+		if c.room > 0 {
+			cmd.maxInput = min(cmd.maxInput, c.room)
+		}
 	}
 	return s.storage.git.process(cmd, stdin, out, &limitedBuffer{buf: stderr, max: 64 << 10})
 }

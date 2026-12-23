@@ -130,6 +130,10 @@ func (f *faultDisk) List(org uuid.UUID, limit int) ([]uuid.UUID, error) {
 
 func (f *faultDisk) SweepRemoved(limit int) (bool, error) { return f.inner.SweepRemoved(limit) }
 
+func (f *faultDisk) Maintain(ctx context.Context, org, repo uuid.UUID) error {
+	return f.inner.Maintain(ctx, org, repo)
+}
+
 func (f *faultDisk) callsOf(op string) (n int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
