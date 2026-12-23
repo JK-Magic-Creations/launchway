@@ -224,11 +224,16 @@ func TestTheLookFillsBatchAfterBatchUntilNoneAreLeft(t *testing.T) {
 	r.clock = clk
 	r.fill = func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after graph.FillPosition) (int, graph.FillPosition, error) {
 		// Each batch takes most of what a look may be silent for: the record must never be found older than that.
+		// Read in a goroutine of its own: the fill's transaction is this one's, and the record is the cell's.
 		var seen projects.Sweep
-		if err := admin.Housekeep(ctx, w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
-			seen, _, err = w.places.LockSweep(ctx, tx, resweepName)
-			return err
-		}); err != nil {
+		read := make(chan error, 1)
+		go func() {
+			read <- admin.Housekeep(t.Context(), w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+				seen, _, err = w.places.LockSweep(ctx, tx, resweepName)
+				return err
+			})
+		}()
+		if err := <-read; err != nil {
 			t.Error(err)
 		}
 		if silent := clk.Now().Sub(seen.SeenAt); silent > resweepGap {

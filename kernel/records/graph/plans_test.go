@@ -107,7 +107,7 @@ func (w *world) provePlans(t *testing.T, s shape) {
 		{"into a node, ended, from some kinds", "graphInEndedAfterAmong", []string{farIDs, uid(org), uid(plain), dependsOnKind, ts(before), ts(before), uid(uuid.Nil), fmt.Sprint(page), allowed}, []string{farIn, unfilledIn, nodesKey}, 2 * page},
 		{"a step of a walk out, to some kinds", "graphFrontierOutAmong", []string{uids(frontier...), farIDs, uid(org), ts(far), texts("notes.depends_on"), "2001", allowed}, []string{farOut, unfilledOut, nodesKey}, 2 * 2001},
 		{"a step of a walk in, from some kinds", "graphFrontierInAmong", []string{uids(frontier...), farIDs, uid(org), ts(far), texts("notes.depends_on"), "2001", allowed}, []string{farIn, unfilledIn, nodesKey}, 2 * 2001},
-		{"a batch of edges not filled", "unfilledEdges", []string{uid(org), "2001"}, []string{unfilledOut, nodesKey}, 2001},
+		{"a batch of edges not filled", "unfilledEdges", []string{uid(org), uid(uuid.Nil), "'-infinity'", uid(uuid.Nil), "2001"}, []string{unfilledOut, nodesKey}, 2001},
 		{"the nodes of Projects that hold", "graphProjectsHolding", []string{uid(org), uid(uuid.Nil), fmt.Sprint(page)}, []string{"graph_nodes_org_id_node_id_ended_at_idx"}, page},
 		{"nodes begun", "graphNodesBegun", []string{uid(org), ts(far), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{nodesBegun}, page},
 		{"nodes ended", "graphNodesEnded", []string{uid(org), ts(far), ts(before), uid(uuid.Nil), fmt.Sprint(page)}, []string{nodesEnded}, page},

@@ -55,7 +55,7 @@ func TestTheWriteStatementsWalkTheKeysWithNoStatistics(t *testing.T) {
 		"endEdges":             {"'r'", uid(org), uids(edges...)},
 		"deleteNodesBegunHere": {uid(org), uids(ids...), "'notes'", "'r'"},
 		"endNodes":             {"'r'", uid(org), uids(ids...)},
-		"unfilledEdges":        {uid(org), "200"},
+		"unfilledEdges":        {uid(org), uid(uuid.Nil), "'-infinity'", uid(uuid.Nil), "200"},
 		"fillEdgeFarIDs":       {uid(org), uids(edges...), uids(edges...), uids(edges...)},
 	} {
 		plan := testlib.ExplainBound(t, w.url, org.String(), testlib.Custom, "", "kernel/records/internal/recordsdb", query, args...)

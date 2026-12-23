@@ -210,6 +210,8 @@ func tuneFarReads(params any) {
 		p.FarIds, p.Allowed, p.NodeIds, p.Kinds, p.At, p.Most = wallFar(), []string{"wall.node"}, []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, []string{"wall.edge"}, wallUntil, 100
 	case *recordsdb.GraphFrontierInAmongParams:
 		p.FarIds, p.Allowed, p.NodeIds, p.Kinds, p.At, p.Most = wallFar(), []string{"wall.node"}, []uuid.UUID{seedNode(p.OrgID, 0), seedNode(p.OrgID, 1)}, []string{"wall.edge"}, wallUntil, 100
+	case *recordsdb.UnfilledEdgesParams:
+		p.AfterEnded = "-infinity"
 	case *recordsdb.FillEdgeFarIDsParams:
 		p.Ids, p.OutFarIds, p.InFarIds = []uuid.UUID{seedEdge(p.OrgID)}, wallFar(), wallFar()
 	}
