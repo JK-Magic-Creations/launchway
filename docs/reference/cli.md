@@ -423,6 +423,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `revokeRoleServer` | the route does not take a bearer token |
 | `rotateRoleKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `rotateStationKey` | route of a Station, which signs its own requests |
+| `setStationPoolServes` | the route does not take a bearer token |
 | `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `startIdentityLink` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
