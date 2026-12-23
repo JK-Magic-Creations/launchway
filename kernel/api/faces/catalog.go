@@ -291,7 +291,7 @@ func Ineligible(op contract.Operation) string {
 	case op.Credential == contract.CredentialStation:
 		return "route of a Station, which signs its own requests"
 	case op.Scope != "organization" && op.Credential == contract.CredentialOperator:
-		return "an operator's route outside every Organization: the command line makes no commands for these yet"
+		return OperatorNotBuilt
 	case op.Scope != "organization":
 		return "a signed-in person's route outside every Organization: it takes the session cookie, not a token"
 	case op.Credential != contract.CredentialPerson:
@@ -305,6 +305,9 @@ func Ineligible(op contract.Operation) string {
 	}
 	return ""
 }
+
+// OperatorNotBuilt is the reason of an operator's route outside every Organization. It is a gap, not a rule: a test counts them.
+const OperatorNotBuilt = "an operator's route outside every Organization: the command line makes no commands for these yet"
 
 // Unexplained is the reason of an operation that takes no token and of which nothing says why. No operation of the product may have
 // it: it is how a command and a tool go missing by oversight.
@@ -324,7 +327,8 @@ func sessionOnly(op contract.Operation) string {
 
 // AgentIneligible says why an operation that has a command has no tool for an agent, or "": a tool carries JSON, so an operation that takes
 // or gives a file has none, and an agent is given the log as text by the operation that gives it so (the one the contract lists
-// beside it); a decision is never a tool, for any caller, since a tool does not settle what a person decides. The tools endpoint uses this one rule and the parity list of the catalog names what it leaves out.
+// beside it); a decision is never a tool, for any caller, since a tool does not settle what a person decides. The tools
+// endpoint uses this one rule and the parity list of the catalog names what it leaves out.
 func AgentIneligible(op contract.Operation) string {
 	if reason := Ineligible(op); reason != "" {
 		return reason

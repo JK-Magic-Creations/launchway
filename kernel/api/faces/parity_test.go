@@ -1,33 +1,59 @@
 package faces_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/faces"
 )
 
-// The command line and the tools of an agent are equal faces of one contract: every operation has a command and a tool, or the
-// contract says why it has not. The reasons are declared in the contract (the safety decision, the passkey, the credential it issues,
-// x-launchway-session, x-launchway-mcp) and worded by the two rules of this package; this test keeps no list of its own.
-func TestEveryOperationHasACommandAndAToolOrSaysWhyNot(t *testing.T) {
+// The command line and the tools of an agent are equal faces of one contract: every operation has a command, or the contract says why
+// it has not. The reasons are declared in the contract (the passkey, the credential it issues, x-launchway-session, x-launchway-mcp)
+// and worded by the rules of this package. An operation with a command and no tool is listed with its reason by the same rules.
+func TestEveryOperationHasACommandOrSaysWhyNot(t *testing.T) {
 	cat := catalog(t)
-	noCommand, noTool := map[string]string{}, map[string]string{}
+	noCommand := map[string]string{}
 	for _, s := range cat.Skipped {
 		noCommand[s.OperationID] = s.Reason
-	}
-	for _, s := range cat.AgentSkipped {
-		noTool[s.OperationID] = s.Reason
 	}
 	for _, op := range cat.Document().Operations() {
 		why, skipped := noCommand[op.ID]
 		_, has := cat.Lookup(areaOf(cat, op.ID))
-		switch {
-		case !has && (!skipped || why == "" || why == faces.Unexplained):
+		if !has && (!skipped || why == "" || why == faces.Unexplained) {
 			t.Errorf("%s has no command and no tool, and the contract declares no reason: let it take a token (x-launchway-bearer: true), or say why not (x-launchway-session)", op.ID)
-		case has && faces.AgentIneligible(op) != "" && noTool[op.ID] == "":
-			t.Errorf("%s has no tool and the catalog gives no reason", op.ID)
 		}
+	}
+}
+
+// A sentence can explain anything, so each route that says in words why it takes a signed-in person only is named here: a new one is
+// added on purpose, where whoever reviews it sees it.
+func TestTheRoutesThatSayWhyTheyTakeNoTokenAreTheOnesNamed(t *testing.T) {
+	var got []string
+	for _, op := range catalog(t).Document().Operations() {
+		if op.SessionReason != "" {
+			got = append(got, op.ID)
+		}
+	}
+	slices.Sort(got)
+	want := []string{"gitPurgeRepository", "openAuditTrailEntryPrivate", "pipelinesPurgePipeline", "togglesRemoveToggle", "updateProjectSettings"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the routes with x-launchway-session are %v, want %v", got, want)
+	}
+}
+
+// Not built yet: the routes of an operator, outside every Organization, have no command, since no operator token can be issued. The
+// number only goes down: a command made for one lowers it, and a new operator route is not added to the pile without a look here.
+func TestTheOperatorRoutesWithNoCommandOnlyGoDown(t *testing.T) {
+	const notBuiltYet = 35
+	n := 0
+	for _, s := range catalog(t).Skipped {
+		if s.Reason == faces.OperatorNotBuilt {
+			n++
+		}
+	}
+	if n != notBuiltYet {
+		t.Errorf("%d operator routes have no command, pinned at %d: lower the pin when one gets a command, and do not raise it", n, notBuiltYet)
 	}
 }
 
