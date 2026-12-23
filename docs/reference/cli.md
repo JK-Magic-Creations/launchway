@@ -338,22 +338,22 @@ The `launchway` program makes one command of each operation a bearer token can r
 
 | Operation | Why it has none |
 |---|---|
-| `addDeployKey` | the route does not take a bearer token |
-| `addIdentityConnection` | the route does not take a bearer token |
+| `addDeployKey` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `addIdentityConnection` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `addMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `appendStationObject` | route of a Station, which signs its own requests |
 | `beginOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `changeMemberRole` | the route does not take a bearer token |
+| `changeMemberRole` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `claimStationItems` | route of a Station, which signs its own requests |
 | `commitStationObject` | route of a Station, which signs its own requests |
 | `confirmInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `confirmRoleReplica` | the route does not take a bearer token |
-| `createDelegation` | the route does not take a bearer token |
+| `confirmRoleReplica` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `createDelegation` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `createInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `createOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `createPersonalToken` | the route does not take a bearer token |
-| `createRoleServer` | the route does not take a bearer token |
-| `createServiceAccountToken` | the route does not take a bearer token |
+| `createPersonalToken` | the operation issues a credential, and a credential never makes another |
+| `createRoleServer` | the route does not take a bearer token, and nothing says why |
+| `createServiceAccountToken` | the operation issues a credential, and a credential never makes another |
 | `dropStationItems` | route of a Station, which signs its own requests |
 | `finishInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishInvitationWithPasskey` | open route: it needs no credential and is not an operation of a signed-in caller |
@@ -367,7 +367,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `finishOperatorStepUp` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `finishProviderTrip` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `finishStationItem` | route of a Station, which signs its own requests |
-| `forgetFormerMember` | the route does not take a bearer token |
+| `forgetFormerMember` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `getContract` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getHealth` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `getInstallation` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -379,35 +379,35 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `getOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getOrganizationDeletion` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `getReadiness` | open route: it needs no credential and is not an operation of a signed-in caller |
-| `getRoleReplica` | the route does not take a bearer token |
+| `getRoleReplica` | the route does not take a bearer token, and nothing says why |
 | `getRoleSelf` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
-| `getRoleServer` | the route does not take a bearer token |
-| `gitCreateMirror` | the route does not take a bearer token |
-| `gitCreateOrgRefRule` | the route does not take a bearer token |
-| `gitCreateRefRule` | the route does not take a bearer token |
-| `gitDeleteMirror` | the route does not take a bearer token |
-| `gitDeleteOrgRefRule` | the route does not take a bearer token |
-| `gitDeleteRefRule` | the route does not take a bearer token |
+| `getRoleServer` | the route does not take a bearer token, and nothing says why |
+| `gitCreateMirror` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `gitCreateOrgRefRule` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `gitCreateRefRule` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `gitDeleteMirror` | the route does not take a bearer token, and nothing says why |
+| `gitDeleteOrgRefRule` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `gitDeleteRefRule` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `gitFinishMirrorPush` | route of a Station, which signs its own requests |
-| `gitGetMirror` | the route does not take a bearer token |
+| `gitGetMirror` | the route does not take a bearer token, and nothing says why |
 | `gitGetMirrorPush` | route of a Station, which signs its own requests |
-| `gitGetOrgRefRule` | the route does not take a bearer token |
-| `gitGetRefProtection` | the route does not take a bearer token |
-| `gitGetRefRule` | the route does not take a bearer token |
-| `gitListMirrors` | the route does not take a bearer token |
-| `gitListOrgRefRules` | the route does not take a bearer token |
-| `gitListRefRules` | the route does not take a bearer token |
-| `gitPurgeRepository` | the route does not take a bearer token |
-| `gitReconcileDisk` | the route does not take a bearer token |
-| `gitSetDefaultBranchPush` | the route does not take a bearer token |
-| `gitSyncMirror` | the route does not take a bearer token |
-| `gitUpdateMirror` | the route does not take a bearer token |
-| `gitUpdateOrgRefRule` | the route does not take a bearer token |
-| `gitUpdateRefRule` | the route does not take a bearer token |
-| `inviteMember` | the route does not take a bearer token |
+| `gitGetOrgRefRule` | the route does not take a bearer token, and nothing says why |
+| `gitGetRefProtection` | the route does not take a bearer token, and nothing says why |
+| `gitGetRefRule` | the route does not take a bearer token, and nothing says why |
+| `gitListMirrors` | the route does not take a bearer token, and nothing says why |
+| `gitListOrgRefRules` | the route does not take a bearer token, and nothing says why |
+| `gitListRefRules` | the route does not take a bearer token, and nothing says why |
+| `gitPurgeRepository` | only a signed-in person may call it: A purge of a repository cannot be undone. |
+| `gitReconcileDisk` | the route does not take a bearer token, and nothing says why |
+| `gitSetDefaultBranchPush` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `gitSyncMirror` | the route does not take a bearer token, and nothing says why |
+| `gitUpdateMirror` | the route does not take a bearer token, and nothing says why |
+| `gitUpdateOrgRefRule` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `gitUpdateRefRule` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `inviteMember` | the operation issues a credential, and a credential never makes another |
 | `issueInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `issueRoleJoinCode` | the route does not take a bearer token |
-| `issueStationJoinCode` | the route does not take a bearer token |
+| `issueRoleJoinCode` | the operation issues a credential, and a credential never makes another |
+| `issueStationJoinCode` | the operation issues a credential, and a credential never makes another |
 | `joinRole` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `joinStation` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `listInstallationRoleReplicas` | an operator's route outside every Organization: the command line makes no commands for these yet |
@@ -422,52 +422,52 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `listOperatorSessions` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOrganizationOwners` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `listOrganizations` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `listRoleReplicas` | the route does not take a bearer token |
-| `listRoleServers` | the route does not take a bearer token |
+| `listRoleReplicas` | the route does not take a bearer token, and nothing says why |
+| `listRoleServers` | the route does not take a bearer token, and nothing says why |
 | `listSignInProviders` | open route: it needs no credential and is not an operation of a signed-in caller |
-| `openAuditTrailEntryPrivate` | the route does not take a bearer token |
+| `openAuditTrailEntryPrivate` | only a signed-in person may call it: It opens personal data that the trail keeps sealed. |
 | `ping` | open route: it needs no credential and is not an operation of a signed-in caller |
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
 | `pingGetStationEcho` | route of a Station, which signs its own requests |
-| `pipelinesCreateSecretGrant` | the route does not take a bearer token |
+| `pipelinesCreateSecretGrant` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `pipelinesDivideStep` | route of a Station, which signs its own requests |
 | `pipelinesFinishPlan` | route of a Station, which signs its own requests |
 | `pipelinesFinishStep` | route of a Station, which signs its own requests |
 | `pipelinesHeldPlan` | route of a Station, which signs its own requests |
 | `pipelinesHeldStep` | route of a Station, which signs its own requests |
-| `pipelinesPurgePipeline` | the route does not take a bearer token |
+| `pipelinesPurgePipeline` | only a signed-in person may call it: A purge of a pipeline cannot be undone. |
 | `pipelinesReadInput` | route of a Station, which signs its own requests |
-| `pipelinesSetCredential` | the route does not take a bearer token |
-| `pipelinesSetSecretRefs` | the route does not take a bearer token |
+| `pipelinesSetCredential` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `pipelinesSetSecretRefs` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `readInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |
-| `registryDeleteRepository` | the route does not take a bearer token |
-| `reissueInvitation` | the route does not take a bearer token |
+| `registryDeleteRepository` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `reissueInvitation` | the operation issues a credential, and a credential never makes another |
 | `reissueOwnerInvitation` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `rejectPendingInstallationRoleReplicas` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `rejectPendingRoleReplicas` | the route does not take a bearer token |
-| `rejectRoleReplica` | the route does not take a bearer token |
+| `rejectPendingRoleReplicas` | the route does not take a bearer token, and nothing says why |
+| `rejectRoleReplica` | the route does not take a bearer token, and nothing says why |
 | `releaseStationItem` | route of a Station, which signs its own requests |
-| `removeIdentityConnection` | the route does not take a bearer token |
-| `removeMember` | the route does not take a bearer token |
+| `removeIdentityConnection` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `removeMember` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `removeMemberIdentity` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeMemberPasskey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeMemberSSHKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `removeOperatorPasskey` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `renameMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `renewStationItem` | route of a Station, which signs its own requests |
-| `replaceIdentityConnectionCredentials` | the route does not take a bearer token |
+| `replaceIdentityConnectionCredentials` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `resumeOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `revokeInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `revokeInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `revokeMemberSession` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `revokeOperatorSession` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `revokeRoleReplica` | the route does not take a bearer token |
-| `revokeRoleServer` | the route does not take a bearer token |
+| `revokeRoleReplica` | the route does not take a bearer token, and nothing says why |
+| `revokeRoleServer` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `rotateRoleKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `rotateStationKey` | route of a Station, which signs its own requests |
-| `setStationPoolInstalls` | the route does not take a bearer token |
-| `setStationPoolServes` | the route does not take a bearer token |
+| `setStationPoolInstalls` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `setStationPoolServes` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `startIdentityLink` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
@@ -486,20 +486,20 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `startProviderStepUp` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `startStationObject` | route of a Station, which signs its own requests |
 | `suspendOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `togglesArchiveToggle` | the route does not take a bearer token |
-| `togglesCreateToggle` | the route does not take a bearer token |
-| `togglesRemoveToggle` | the route does not take a bearer token |
-| `togglesSetProtectedState` | the route does not take a bearer token |
-| `togglesUpdateToggle` | the route does not take a bearer token |
-| `turnOffIdentityConnection` | the route does not take a bearer token |
-| `turnOnIdentityConnection` | the route does not take a bearer token |
-| `updateProjectSettings` | the route does not take a bearer token |
+| `togglesArchiveToggle` | the route does not take a bearer token, and nothing says why |
+| `togglesCreateToggle` | the route does not take a bearer token, and nothing says why |
+| `togglesRemoveToggle` | the route does not take a bearer token, and nothing says why |
+| `togglesSetProtectedState` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `togglesUpdateToggle` | the route does not take a bearer token, and nothing says why |
+| `turnOffIdentityConnection` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `turnOnIdentityConnection` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `updateProjectSettings` | only a signed-in person may call it: It can make the public resources of a Project readable by anyone, which weakens its security. |
 | `uploadStationObjectPart` | route of a Station, which signs its own requests |
-| `vaultChangeEntry` | the route does not take a bearer token |
-| `vaultCreateEntry` | the route does not take a bearer token |
-| `vaultRemoveEntry` | the route does not take a bearer token |
+| `vaultChangeEntry` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `vaultCreateEntry` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
+| `vaultRemoveEntry` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `voidInstallationRoleJoinCode` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `voidRoleJoinCode` | the route does not take a bearer token |
+| `voidRoleJoinCode` | the route does not take a bearer token, and nothing says why |
 | `watch` | stream: it has no one-shot command |
-| `withdrawInvitation` | the route does not take a bearer token |
+| `withdrawInvitation` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 <!-- reference:end -->

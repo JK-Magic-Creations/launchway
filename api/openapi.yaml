@@ -3950,6 +3950,7 @@ paths:
       x-launchway-recorded-read: each
       x-launchway-safety: read
       x-launchway-scope: organization
+      x-launchway-session: It opens personal data that the trail keeps sealed.
   /v1/organizations/{organization}/delegations:
     get:
       tags:
@@ -14338,6 +14339,7 @@ paths:
         - git.repository_purging
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: A purge of a repository cannot be undone.
   /v1/organizations/{organization}/git/trash/{repository_id}/restore:
     post:
       tags:
@@ -17331,6 +17333,7 @@ paths:
         - pipelines.pipeline_purged
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: A purge of a pipeline cannot be undone.
   /v1/organizations/{organization}/pipelines/trash/{pipeline_id}/restore:
     post:
       tags:
@@ -18624,6 +18627,7 @@ paths:
         - projects.settings.changed
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: It can make the public resources of a Project readable by anyone, which weakens its security.
   /v1/organizations/{organization}/projects:
     get:
       tags:

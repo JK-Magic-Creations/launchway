@@ -74,6 +74,9 @@ type Operation struct {
 	// later: a session, a passkey, a join code, an invitation, a Station's identity, an API token. No such operation accepts a bearer
 	// token, whatever else the contract says of it: a credential never makes another.
 	IssuesCredential bool
+	// SessionReason (x-launchway-session) says why a route that no rule already keeps from a token takes a signed-in person and no
+	// token. A route without Bearer that nothing explains has neither a command nor a tool by oversight, and a test fails on it.
+	SessionReason string
 	// Safety (x-launchway-safety) says how much harm a call can do: SafetyRead, SafetyChange, SafetyDestructive or SafetyDecision.
 	// The server hands it to the Authorizer with every request, and the faces use it to say what a call does. Required on every
 	// operation (the lint refuses an operation without one).
@@ -291,6 +294,7 @@ func (d *Document) readOperation(method, path string, item, raw node) (Operation
 	op.Credential = getString(raw, acceptsKey)
 	op.Bearer = getBool(raw, bearerKey)
 	op.IssuesCredential = getBool(raw, issuesKey)
+	op.SessionReason = getString(raw, sessionKey)
 	readMarks(&op, raw)
 	op.BytesAnswer = getString(raw, answerKey) == bodyBytes
 	op.RoleStanding, op.ReplayGate = getString(raw, "x-launchway-role-standing"), getString(raw, "x-launchway-replay-gate")

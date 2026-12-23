@@ -706,6 +706,7 @@ paths:
       x-launchway-scope: organization
       x-launchway-auth: required
       x-launchway-permission: git.purge
+      x-launchway-session: A purge of a repository cannot be undone.
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision

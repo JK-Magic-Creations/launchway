@@ -14,6 +14,7 @@ const (
 	answerKey        = "x-launchway-answer"
 	safetyKey        = "x-launchway-safety"
 	mcpKey           = "x-launchway-mcp"
+	sessionKey       = "x-launchway-session"
 	recordsKey       = "x-launchway-records"
 	recordsReasonKey = "x-launchway-records-reason"
 	unitKey          = "x-launchway-unit"
@@ -79,6 +80,7 @@ func (l *linter) marks(id string, op Operation) {
 	raw := l.doc.rawOperation(op)
 	l.safety(id, op, raw)
 	l.mcpMark(id, raw)
+	l.sessionMark(id, op, raw)
 	l.recordsMark(id, op, raw)
 	l.unitMark(id, op, raw)
 	l.waitMark(id, op, raw)
@@ -169,6 +171,20 @@ func (l *linter) mcpMark(id string, raw node) {
 	}
 	if len(strings.TrimSpace(getString(m, "reason"))) < minReason {
 		l.add(id, "mcp", "%s needs a reason of at least %d characters for why the operation is no tool", mcpKey, minReason)
+	}
+}
+
+// sessionMark holds x-launchway-session to a sentence, on a route that needs authentication and takes no bearer token: on any other
+// route it would say something that is not so.
+func (l *linter) sessionMark(id string, op Operation, raw node) {
+	if _, declared := raw[sessionKey]; !declared {
+		return
+	}
+	switch {
+	case op.Bearer || op.Auth != "required":
+		l.add(id, "session", "%s is for a route that needs authentication and takes no bearer token", sessionKey)
+	case len(strings.TrimSpace(op.SessionReason)) < minReason:
+		l.add(id, "session", "%s is a reason of at least %d characters for why the route takes no token", sessionKey, minReason)
 	}
 }
 
