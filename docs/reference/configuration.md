@@ -168,7 +168,7 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-erase-login` | none, required | The name of the erase login; the pool refuses to open as any other. |
 | `-cursor-key-file` | none, required | A file holding the key that signs cursors, at least 32 bytes. |
 | `-keyring-file` | none, required | A keyring file, readable by its owner only, of the key-encryption keys that wrap the keys of the Organizations and of the directory (the operators' secrets). It is the one key provider built in. |
-| `-key-ref` | none, required | The reference, in the keyring, of the key that wraps new keys. The server wraps and unwraps a key under it at start and in its readiness check. |
+| `-key-ref` | none, required | The reference, in the keyring, of the key that wraps new keys. The server wraps and unwraps a key under it at start and in its readiness check. To change the root key, add the new one and keep the old one in the keyring: the installation's own keys are not yet wrapped again under a new root key, so without the old one the server cannot open them, and it is locked out. |
 | `-public-origin` | none, required | The installation's public origin, `https://host[:port]`, as browsers reach it: every passkey is bound to its host, and a request that changes something must come from it. |
 | `-web-dir` | none, required | The directory of the built web application: `index.html`, an icon and `assets/`. It is read whole at start (at most 10,000 files and 64 MiB); a link, a hidden file or a missing `index.html` refuses the start. |
 | `-web-headers-file` | none, required | `web/security-headers.json`: the headers and caching rules the application is served with. A file that differs from what the server is built to send (a directive dropped or added, a source changed, a header or caching rule changed) refuses the start. |
@@ -218,7 +218,7 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 | `server git-restore -git-root DIR -git-bundle-dir DIR [-git-binary P]` | Makes a Git disk from the bundles and manifest of another one, into a directory that holds no repository, and compares every ref with the manifest. The server must not be running on it. |
 | `server contract` | Prints the merged contract and exits. |
 | `server setup-code` and `server recovery-code` | Print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands). |
-| `server rotate-peer-key` | Make a new version of the key the servers of a cell prove themselves to one another with, and exit. Takes `-cell`, `-database-url-file`, `-keyring-file`, `-key-ref` and `-public-origin` as the server does. See [Cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers). |
+| `server rotate-peer-key` | Make a new version of the key the servers of a cell prove themselves to one another with, and exit. Takes `-cell`, `-database-url-file`, `-keyring-file`, `-key-ref` and `-public-origin` as the server does. A key that was rotated before is rotated again only with `-servers-restarted`. See [Cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers). |
 
 ## Behind a public proxy
 
