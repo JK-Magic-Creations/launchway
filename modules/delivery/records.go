@@ -65,7 +65,7 @@ func kinds() []entry.Spec {
 				{Name: "weakened", Type: entry.FieldString, Max: 200}, value("change"), value("protection"), value("self_approval"), value("emergency_rollback"),
 				{Name: "approvals", Type: entry.FieldInt}, value("window")}},
 		{Kind: KindEnvironmentChanged, Explain: "The description of an environment was changed; the entry names the field, never its value.", Fields: []entry.Field{field}},
-		{Kind: KindEnvironmentArchived, Explain: "An environment was archived: it keeps its record and its name and takes no launch."},
+		{Kind: KindEnvironmentArchived, Explain: "An environment was archived: it keeps its record and its name."},
 		{Kind: KindEnvironmentUnarchived, Explain: "An environment was taken out of the archive."},
 		{Kind: KindEnvironmentDeleted, Explain: "An archived environment was removed for good; its freezes stay as history.", Fields: []entry.Field{name}},
 		{Kind: KindEnvironmentsOrdered, Explain: "The order environments are promoted through was set; the entry holds the order before and after (cut short for a long one) and whether a production-like environment moved ahead of one that is not.",
@@ -79,7 +79,7 @@ func kinds() []entry.Spec {
 		{Kind: KindDefaultsChanged, Explain: "A default of the whole Organization for production-like environments was set: the change setting, self-approval or the emergency rollback; one entry for each field changed.",
 			Fields: []entry.Field{field, value("from"), value("to"), {Name: "weaker", Type: entry.FieldBool}}},
 		{Kind: KindStageDeleted, Explain: "A tier that no environment named was removed.", Fields: []entry.Field{value("key")}},
-		{Kind: KindFreezeCreated, Explain: "A freeze was set: no launch to the environment, or to any, in the period.",
+		{Kind: KindFreezeCreated, Explain: "A freeze was set for one environment, or for all of them, for a period.",
 			Fields: []entry.Field{value("environment"), {Name: "starts_at", Type: entry.FieldTime}, {Name: "ends_at", Type: entry.FieldTime}}},
 		{Kind: KindFreezeLifted, Explain: "A freeze was lifted before its end.", Fields: []entry.Field{value("environment")}},
 	}

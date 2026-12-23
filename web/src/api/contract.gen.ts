@@ -352,7 +352,7 @@ export interface Schemas {
     readonly done: boolean;
     readonly organization: Schemas["OrganizationInfo"];
   };
-  /** Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze. */
+  /** Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryAdmission: {
     /** The time asked about. */
     readonly at: string;
@@ -361,7 +361,7 @@ export interface Schemas {
     /** The answer in a sentence. */
     readonly detail: string;
     readonly environment: Schemas["DeliveryEnvironment"];
-    /** Whether the purpose is not held by windows and freezes: a rollback. */
+    /** Whether the check passes over windows and freezes for this purpose: a rollback. */
     readonly exempt: boolean;
     readonly freeze?: Schemas["DeliveryFreeze"];
     /** When a waiting launch may go. */
@@ -370,10 +370,10 @@ export interface Schemas {
     readonly purpose: "launch" | "rollback";
     /** Why it is not open: archived, frozen, window_closed or window_never_opens. */
     readonly reason?: "archived" | "frozen" | "window_closed" | "window_never_opens";
-    /** open: it may go now. waiting: it goes when the window opens. refused: it does not go. */
+    /** What the check answers. open: it may go now. waiting: the window is closed and says to wait. refused: it is told not to go. */
     readonly state: "open" | "waiting" | "refused";
   };
-  /** What the Organization sets for all its environments. */
+  /** What the Organization sets for all its environments. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryDefaults: {
     /** The change setting production-like environments follow when they name none of their own: record or required. */
     readonly change: "record" | "required";
@@ -382,9 +382,9 @@ export interface Schemas {
     /** Whether the person who made a change may approve it in a production-like environment that follows the default (the setting inherit): deny or allow. Deny until the Organization says allow. */
     readonly self_approval: "allow" | "deny";
   };
-  /** What applies to an environment once the defaults of its tier are filled in. */
+  /** What applies to an environment once the defaults of its tier are filled in. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryEffective: {
-    /** The change setting that applies: none makes no change record, record makes one and does not wait, required makes one and waits for its Clearance. */
+    /** The change setting that applies, a stored setting that says what is asked of a change: none asks for no change record, record for one without waiting, required for one and its Clearance. */
     readonly change: "none" | "record" | "required";
     /** Whether the change setting follows the tier. */
     readonly change_inherited: boolean;
@@ -392,7 +392,7 @@ export interface Schemas {
     readonly emergency_rollback: "allow" | "require_approval";
     /** Whether the tier of the environment is production-like: the meaning that rules key on. */
     readonly production_like: boolean;
-    /** Whether approvals apply to launches to the environment. */
+    /** Whether approvals are asked for launches to the environment. */
     readonly protected: boolean;
     /** Whether protection follows the tier. */
     readonly protected_inherited: boolean;
@@ -401,24 +401,24 @@ export interface Schemas {
   };
   /** An empty body: the operation takes no fields. */
   readonly DeliveryEmpty: Record<string, never>;
-  /** An environment of the Organization. */
+  /** An environment of the Organization. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryEnvironment: {
     /** What the environment is for. */
     readonly description: string;
     /** The name of the environment. */
     readonly name: string;
-    /** Whether the environment is archived: it keeps its record and name and takes no launch. */
+    /** Whether the environment is archived: it keeps its record and name, and the check refuses a launch to it. */
     readonly archived: boolean;
     /** The change setting: none, record, required, or tier to follow the tier. */
     readonly change: "none" | "record" | "required" | "tier";
     /** When the environment was made. */
     readonly created_at: string;
     readonly effective: Schemas["DeliveryEffective"];
-    /** Whether an emergency rollback waits for a reviewer: inherit, allow, or require_approval. */
+    /** Whether an emergency rollback is to wait for a reviewer: inherit, allow, or require_approval. */
     readonly emergency_rollback: "inherit" | "allow" | "require_approval";
     /** The id of the environment; it never changes. */
     readonly id: string;
-    /** The fewest different people who must approve a launch here when it is protected. */
+    /** The fewest different people who are to approve a launch here when it is protected. */
     readonly min_approvals: number;
     /** The place of the environment in the order a change is promoted through, first is 0. */
     readonly order: number;
@@ -435,7 +435,7 @@ export interface Schemas {
     /** When the environment was last changed. */
     readonly updated_at: string;
     readonly window?: Schemas["DeliveryWindow"];
-    /** Whether the stored window cannot be read; launches are refused until a person sets it again. */
+    /** Whether the stored window cannot be read; the check answers refused until a person sets it again. */
     readonly window_unreadable?: boolean;
   };
   /** A change of the description of an environment. */
@@ -450,7 +450,7 @@ export interface Schemas {
     /** The key of the tier to make it in when it does not exist; read from the name when left out. */
     readonly tier?: string;
   };
-  /** What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given. */
+  /** What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryEnvironmentNew: {
     /** What the environment is for. */
     readonly description?: string;
@@ -460,7 +460,7 @@ export interface Schemas {
     readonly change?: "none" | "record" | "required" | "tier";
     /** inherit, allow, or require_approval. */
     readonly emergency_rollback?: "inherit" | "allow" | "require_approval";
-    /** The fewest different people who must approve a launch here when it is protected. */
+    /** The fewest different people who are to approve a launch here when it is protected. */
     readonly min_approvals?: number;
     /** protected, open, or tier to follow the tier. */
     readonly protection?: "protected" | "open" | "tier";
@@ -477,7 +477,7 @@ export interface Schemas {
     /** The cursor of the next page, absent on the last one. */
     readonly next_cursor?: string;
   };
-  /** A period when no launch is allowed. */
+  /** A period in which no launch is meant to be made. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryFreeze: {
     /** When the freeze was set. */
     readonly created_at: string;
@@ -489,14 +489,14 @@ export interface Schemas {
     readonly id: string;
     /** When the freeze was lifted before its end; absent if it was not. */
     readonly lifted_at?: string;
-    /** Why launches are frozen. */
+    /** Why the freeze was set. */
     readonly reason: string;
     /** When the freeze starts. */
     readonly starts_at: string;
-    /** scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing). */
+    /** scheduled before it starts, active during its period, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing). */
     readonly state: "scheduled" | "active" | "ended" | "lifted" | "environment_removed";
   };
-  /** What a freeze is made with. */
+  /** What a freeze is made with. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryFreezeNew: {
     /** When it ends: in the future, at most a year after it starts. */
     readonly ends_at: string;
@@ -519,17 +519,17 @@ export interface Schemas {
     /** The names, first to last. */
     readonly names: readonly string[];
   };
-  /** A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window. */
+  /** A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryProtectionChange: {
     /** The change setting: none, record, required, or tier to follow the tier. */
     readonly change?: "none" | "record" | "required" | "tier";
     /** inherit, allow, or require_approval. */
     readonly emergency_rollback?: "inherit" | "allow" | "require_approval";
-    /** The fewest different people who must approve. */
+    /** The fewest different people who are to approve. */
     readonly min_approvals?: number;
     /** protected, open, or tier to follow the tier. */
     readonly protection?: "protected" | "open" | "tier";
-    /** Remove the window: launches go at any time. Not with window. */
+    /** Remove the window: it is then always open. Not with window. */
     readonly remove_window?: boolean;
     /** inherit, allow or deny. */
     readonly self_approval?: "inherit" | "allow" | "deny";
@@ -587,13 +587,13 @@ export interface Schemas {
     /** The key of the tier; the one the environment has confirms it. */
     readonly tier: string;
   };
-  /** When launches to an environment are allowed: on the days, between from and to in the zone. Outside it a launch waits until the window opens, or is refused. */
+  /** When launches to an environment are meant to be made: on the days, between from and to in the zone. For a time outside it the check answers that a launch waits until the window opens, or is refused. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. */
   readonly DeliveryWindow: {
     /** The days the window is open: mon, tue, wed, thu, fri, sat or sun. None means every day. */
     readonly days?: readonly ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
     /** The time of day it opens, 24-hour, such as 09:00. Empty is midnight. */
     readonly from?: string;
-    /** What happens to a launch outside the window: wait until it opens, or refuse. */
+    /** What the check answers for a launch outside the window: wait until it opens, or refuse. */
     readonly outside?: "wait" | "refuse";
     /** The time of day it closes, such as 16:00. A time before from means over midnight. Empty is the end of the day. */
     readonly to?: string;

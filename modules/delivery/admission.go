@@ -169,23 +169,23 @@ func Admit(e Environment, freezes []Freeze, at time.Time, purpose Purpose) Admis
 		return Admission{State: StateOpen, Exempt: true, Detail: "a rollback is not held by a window or a freeze"}
 	}
 	if e.WindowUnreadable {
-		return Admission{State: StateRefused, Reason: ReasonWindowClosed, Detail: "the stored window cannot be read, so launches are refused"}
+		return Admission{State: StateRefused, Reason: ReasonWindowClosed, Detail: "the stored window cannot be read, so the check refuses"}
 	}
 	for i := range freezes {
 		f := freezes[i]
 		if f.LiftedAt == nil && f.EnvironmentDeletedAt == nil && !at.Before(f.StartsAt) && at.Before(f.EndsAt) {
-			return Admission{State: StateRefused, Reason: ReasonFrozen, Freeze: &f, Detail: "launches are frozen until " + f.EndsAt.UTC().Format(time.RFC3339) + ": " + f.Reason}
+			return Admission{State: StateRefused, Reason: ReasonFrozen, Freeze: &f, Detail: "a freeze covers this time, until " + f.EndsAt.UTC().Format(time.RFC3339) + ": " + f.Reason}
 		}
 	}
 	c, err := e.Window.compile()
 	if err != nil {
-		return Admission{State: StateRefused, Reason: ReasonWindowClosed, Detail: "the window cannot be read, so launches are refused"}
+		return Admission{State: StateRefused, Reason: ReasonWindowClosed, Detail: "the window cannot be read, so the check refuses"}
 	}
 	if c.open(at) {
 		return Admission{State: StateOpen, Detail: "the environment is open"}
 	}
 	if c.refuse {
-		return Admission{State: StateRefused, Reason: ReasonWindowClosed, Detail: "launches are refused outside the window: " + e.Window.Describe()}
+		return Admission{State: StateRefused, Reason: ReasonWindowClosed, Detail: "the time is outside the window, which says to refuse: " + e.Window.Describe()}
 	}
 	next := c.nextOpen(at)
 	if next.IsZero() {

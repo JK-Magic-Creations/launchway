@@ -25,7 +25,7 @@ An **environment** has a name (unique in any case), a tier, a place in the order
 
 | Setting | Values | When left alone |
 |---|---|---|
-| Change | `none`, `record`, `required` | follows the tier, then the Organization: where production-like, the Organization's default (`record` until it says `required`; a change record is made and nothing waits for a person, or it waits for a Clearance), `none` elsewhere |
+| Change | `none`, `record`, `required` | follows the tier, then the Organization: where production-like, the Organization's default (`record` until it says `required`; the setting is stored and says whether a change is to be recorded without waiting for a person, or also to wait for a Clearance; no change record is made yet), `none` elsewhere |
 | Protection | `protected`, `open` | follows the tier: protected where production-like |
 | Approvals | 1 to 10 different people | 1 |
 | Self-approval | `inherit`, `allow`, `deny` | `inherit`: in a production-like tier the Organization's default (`deny` until it says `allow`), `allow` elsewhere |
@@ -34,13 +34,13 @@ An **environment** has a name (unique in any case), a tier, a place in the order
 
 The order is the Organization's: a new environment goes to the end, and one operation sets the whole order at once, refusing a list that leaves one out or repeats one. An environment is archived, not deleted, while anything may still name it; an archived one can be removed for good by typing its name. An environment with live deployments should not be archived: the deployment slice will refuse it, and until it exists nothing here knows of a deployment. Archiving a production-like environment needs `delivery.protect`.
 
-A **freeze** is a period when no launch is allowed, for one environment or for all of them, with a reason. A freeze that is lifted keeps its row, and so does a freeze of an environment that was removed for good: the row keeps the name the environment had, holds nothing from then on, and stays in the list as history. The list of freezes is paged, newest end first, and an index serves the list of all of an Organization's.
+A **freeze** is a period in which no launch is meant to be made, to one environment or to all of them, with a reason. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. A freeze that is lifted keeps its row, and so does a freeze of an environment that was removed for good: the row keeps the name the environment had, holds nothing from then on, and stays in the list as history. The list of freezes is paged, newest end first, and an index serves the list of all of an Organization's.
 
 ## The check
 
-The check says whether a launch to an environment may go at a time, and it writes nothing. A launch is open, waits for its window to open, or is refused. It is refused when the environment is archived, when a freeze holds it, or when its window is closed and says to refuse; a window that cannot be read, whether the stored one or one set with a from and a to that are the same time, refuses, so the check fails closed. A window inside the hour that a spring-forward day skips does not open that day. A **rollback is never held by a window or a freeze**, so a bad change can always be taken back.
+The check says whether a launch to an environment may go at a time, and it writes nothing. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made. A launch is open, waits for its window to open, or is refused. It is refused when the environment is archived, when a freeze holds it, or when its window is closed and says to refuse; a window that cannot be read, whether the stored one or one set with a from and a to that are the same time, refuses, so the check fails closed. A window inside the hour that a spring-forward day skips does not open that day. A **rollback is never held by a window or a freeze**, so a bad change can always be taken back.
 
-The check is **advisory**. A purpose a caller gives is a preview and is labeled so in the answer (`basis` is `preview`). When delivery launches something, the server sets the purpose from the facts of the run (a target that is a release deployed there earlier is a rollback), never the caller. That an emergency rollback with `require_approval` waits for a reviewer is enforced by the approval step, not by the check.
+The check is **advisory**. A purpose a caller gives is a preview and is labeled so in the answer (`basis` is `preview`). When delivery launches something, the server sets the purpose from the facts of the run (a target that is a release deployed there earlier is a rollback), never the caller. The check does not look at approvals: that an emergency rollback with `require_approval` waits for a reviewer is for the approval step, which is not built.
 
 ## Nothing makes production weaker by accident
 

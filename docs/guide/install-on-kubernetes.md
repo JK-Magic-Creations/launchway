@@ -287,7 +287,7 @@ Without `networkPolicy.egress.database` the chart does not render, because a def
 
 ## Uninstall
 
-`helm uninstall` removes what the release owns and keeps the volumes: the blob volume carries `helm.sh/resource-policy: keep`, and the StatefulSets keep their volume claims. It leaves the traffic rules of the migrate Jobs in place (`<release>-migrate` and `<release>-migrate-removing`), because they are hooks and Helm does not delete hooks. They only allow, to DNS and the database, for pods of the migrate component, so keeping them opens nothing; delete them by hand when you remove the installation for good. The step namespace's rules and the Station's Role and binding are release resources and are removed with it. Secrets, the namespace and the database are yours and are not touched.
+`helm uninstall` removes what the release owns and keeps the volumes: the blob volume, the volume of the backup sets and the volume of the Git bundles carry `helm.sh/resource-policy: keep`, and the StatefulSets keep their volume claims. It leaves the traffic rules of the migrate Jobs in place (`<release>-migrate` and `<release>-migrate-removing`), because they are hooks and Helm does not delete hooks. They only allow, to DNS and the database, for pods of the migrate component, so keeping them opens nothing; delete them by hand when you remove the installation for good. The step namespace's rules and the Station's Role and binding are release resources and are removed with it. Secrets, the namespace and the database are yours and are not touched. When you remove the installation for good, delete the kept volumes by hand. The volume of the Git bundles holds unencrypted copies of your repositories.
 
 ## What the gates check
 
