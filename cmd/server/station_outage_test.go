@@ -93,7 +93,7 @@ func (l *line) carry(from net.Conn) {
 type outageWorld struct {
 	flightsWorld
 	line *line
-	logs string
+	ex   *heardExecutor
 	id   string
 }
 
@@ -127,12 +127,13 @@ func newOutage(t *testing.T) *outageWorld {
 		t.Fatal(err)
 	}
 	rt, sock := realRuntime(t)
-	ex, err := stepcontainer.New(stepcontainer.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: 10 * time.Minute})
+	containers, err := stepcontainer.New(stepcontainer.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: 10 * time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.logs = filepath.Join(dir, "logs")
-	if err = os.Mkdir(w.logs, 0o700); err != nil {
+	w.ex = &heardExecutor{Executor: containers}
+	logs := filepath.Join(dir, "logs")
+	if err = os.Mkdir(logs, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	a, err := agent.New(agent.Config{Server: &programServer{Client: st.cl}, Client: st.cl, Clock: clock.Real(), Slots: 2, Grace: 5 * time.Second, Log: slog.New(slog.NewTextHandler(testLog{t}, nil))})
@@ -140,7 +141,7 @@ func newOutage(t *testing.T) *outageWorld {
 		t.Fatal(err)
 	}
 	a.Register("pipelines.plan", &flight.PlanHandler{Git: gc})
-	a.Register("pipelines.step", flight.NewStepHandler(ex, gc, nil, filepath.Join(dir, "work"), w.logs))
+	a.Register("pipelines.step", flight.NewStepHandler(w.ex, gc, nil, filepath.Join(dir, "work"), logs))
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() { done <- a.Run(ctx) }()
@@ -196,21 +197,12 @@ func (w *outageWorld) read(part string) string {
 	return strings.ReplaceAll(text, " ", "")
 }
 
-// beats are the times each attempt of a step said that it ran, by what its container wrote on the Station's machine: the first and the last,
-// the attempts in the order they began. It is what happened, whatever the server says.
+// beats are the times each attempt of a step said that it ran, by what its container wrote on the Station's machine, as the executor heard
+// it: the first and the last, the attempts in the order they began. It is what happened, whatever the server says.
 func (w *outageWorld) beats(step string) (out [][2]int64) {
-	w.t.Helper()
-	files, err := filepath.Glob(filepath.Join(w.logs, "*.log"))
-	if err != nil {
-		w.t.Fatal(err)
-	}
 	pattern := regexp.MustCompile(step + ` beat (\d+)`)
-	for _, f := range files {
-		raw, rerr := os.ReadFile(f)
-		if rerr != nil {
-			continue // it was sent and removed since
-		}
-		if all := pattern.FindAllStringSubmatch(string(raw), -1); len(all) > 0 {
+	for _, said := range w.ex.heard() {
+		if all := pattern.FindAllStringSubmatch(said, -1); len(all) > 0 {
 			first, _ := strconv.ParseInt(all[0][1], 10, 64)
 			last, _ := strconv.ParseInt(all[len(all)-1][1], 10, 64)
 			out = append(out, [2]int64{first, last})
