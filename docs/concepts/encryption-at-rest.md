@@ -1,7 +1,7 @@
 ---
 title: "Encryption at rest"
 level: concepts
-status: exists
+status: in-development
 question: "How are stored secrets and customer content kept unreadable in a copy of the database?"
 ---
 

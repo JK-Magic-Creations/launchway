@@ -569,7 +569,7 @@ function Body({
         )}
       </Verdict>
       {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
-      {unheard(latest) ? (
+      {unheard(latest) || flight.clean_up !== undefined ? (
         <Suspense>
           <Notices source={source} flight={flight} steps={latest} mayStop={mayStop} onForced={run.refresh} />
         </Suspense>

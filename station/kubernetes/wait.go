@@ -90,7 +90,8 @@ func (e *Executor) waitRunning(ctx context.Context, name string, roomLeft time.D
 }
 
 // podStarted says whether every container of the pod runs. An error says the pod will not start: a stopped pod, an image that cannot be
-// pulled, or a container that cannot be created.
+// pulled, or a container that cannot be created. A service that has ended started too: that it ended is said with its last lines, by the wait
+// for the services.
 func podStarted(pod *corev1.Pod) (bool, error) {
 	if pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded {
 		return false, cannotStart("the pod stopped: %s", podProblem(pod))
@@ -98,7 +99,7 @@ func podStarted(pod *corev1.Pod) (bool, error) {
 	for _, st := range pod.Status.ContainerStatuses {
 		w := st.State.Waiting
 		if w == nil {
-			if t := st.State.Terminated; t != nil {
+			if t := st.State.Terminated; t != nil && !isService(st.Name) {
 				return false, cannotStart("the container %s (%s) stopped at once (exit %d): its image needs sh and sleep", st.Name, st.Image, t.ExitCode)
 			}
 			continue
@@ -114,7 +115,7 @@ func podStarted(pod *corev1.Pod) (bool, error) {
 		return false, nil
 	}
 	for _, st := range pod.Status.ContainerStatuses {
-		if !st.Ready {
+		if !st.Ready && (!isService(st.Name) || st.State.Terminated == nil) {
 			return false, nil
 		}
 	}

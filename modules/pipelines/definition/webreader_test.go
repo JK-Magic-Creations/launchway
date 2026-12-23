@@ -37,6 +37,7 @@ type webStep struct {
 	Needs       []string `json:"needs"`
 	Description string   `json:"description"`
 	Conditional bool     `json:"conditional"`
+	After       string   `json:"after"`
 }
 
 // paddedText is the text of a case as the parser and the reader both read it.
@@ -65,7 +66,7 @@ func serverReads(c webCase) webServer {
 		out.Starts = append(out.Starts, "pull_request")
 	}
 	for _, s := range d.Steps {
-		out.Steps = append(out.Steps, webStep{Name: s.Name, Needs: s.Needs, Description: s.Description, Conditional: s.When != nil})
+		out.Steps = append(out.Steps, webStep{Name: s.Name, Needs: s.Needs, Description: s.Description, Conditional: s.When != nil, After: s.After})
 	}
 	return out
 }

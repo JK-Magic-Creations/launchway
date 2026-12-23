@@ -123,6 +123,25 @@ describe("the runway and the file, one text", () => {
     expect(within(chips).getByLabelText("Only when")).toBeTruthy();
   });
 
+  it("says which container a step runs in, and has no box for an image it cannot have", async () => {
+    open("both", {
+      initial:
+        "defaults:\n  container: go\ncontainers:\n  go:\n    image: a.example/go:1\nsteps:\n  - name: build\n    container: go\n    run: make\n  - name: lint\n    run: make lint\n",
+    });
+    fireEvent.click(marker("build"));
+    const chips = screen.getByRole("region", { name: "Main options of build" });
+    expect(within(chips).queryByLabelText("Image")).toBeNull();
+    press("more…");
+    expect(screen.getByText(/It runs in the container go/)).toBeTruthy();
+    expect(screen.queryByLabelText("In which image?")).toBeNull();
+    fireEvent.click(marker("lint"));
+    expect(
+      within(screen.getByRole("region", { name: "Main options of lint" }))
+        .getByLabelText("Image")
+        .getAttribute("placeholder"),
+    ).toBe("the container go, from the defaults");
+  });
+
   it("redraws the runway as the file is typed, and keeps the last one when it cannot be drawn", async () => {
     open("both");
     type(text.replaceAll("package", "publish"));
@@ -213,7 +232,7 @@ describe("the runway and the file, one text", () => {
   it("names forms it does not change", () => {
     open("runway", {
       initial:
-        "steps:\n  - name: a\n    run: >\n      x\n    image: a\n      b\n    description: a\n      b\n    when: [1]\n    timeout: 1\n      m\n",
+        "steps:\n  - name: a\n    run: >\n      x\n    image: a\n      b\n    description: a\n      b\n    when:\n      if: >\n        flight.branch\n    timeout: 1\n      m\n",
     });
     fireEvent.click(marker("a"));
     press("More options");

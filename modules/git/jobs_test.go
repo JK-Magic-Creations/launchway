@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -17,18 +18,23 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
 // scriptDisk is a disk the test tells what to answer, and that keeps what it was asked.
 type scriptDisk struct {
-	mu        sync.Mutex
-	calls     []string
-	ensureErr error
-	removeErr error
-	sweepErr  error
-	existsErr error
-	missing   map[uuid.UUID]bool // repositories the disk does not have
-	listed    []uuid.UUID        // the directories the disk has for any Organization
+	mu          sync.Mutex
+	calls       []string
+	ensureErr   error
+	removeErr   error
+	sweepErr    error
+	existsErr   error
+	maintainErr error
+	missing     map[uuid.UUID]bool   // repositories the disk does not have
+	heads       map[uuid.UUID]string // what HEAD names, main where nothing is said
+	headErr     error
+	listed      []uuid.UUID // the directories the disk has for any Organization
 }
 
 func (d *scriptDisk) note(call string) {
@@ -64,9 +70,33 @@ func (d *scriptDisk) Exists(_, repo uuid.UUID) (bool, error) {
 	return !d.missing[repo], d.existsErr
 }
 
+func (d *scriptDisk) Head(_, repo uuid.UUID) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if head, ok := d.heads[repo]; ok {
+		return head, nil
+	}
+	return "main", nil
+}
+
+func (d *scriptDisk) SetHead(_ context.Context, _, repo uuid.UUID, branch string) error {
+	d.note("head")
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.headErr == nil {
+		d.heads[repo] = branch
+	}
+	return d.headErr
+}
+
 func (d *scriptDisk) List(uuid.UUID, int) ([]uuid.UUID, error) {
 	d.note("list")
 	return d.listed, nil
+}
+
+func (d *scriptDisk) Maintain(context.Context, uuid.UUID, uuid.UUID) error {
+	d.note("maintain")
+	return d.maintainErr
 }
 
 func (d *scriptDisk) SweepRemoved(int) (bool, error) {
@@ -88,7 +118,7 @@ type jobWorld struct {
 func newJobWorld(t *testing.T) *jobWorld {
 	t.Helper()
 	w := newWorld(t)
-	disk := &scriptDisk{missing: map[uuid.UUID]bool{}}
+	disk := &scriptDisk{missing: map[uuid.UUID]bool{}, heads: map[uuid.UUID]string{}}
 	h, err := git.NewOnDisk(git.Config{ReconcilePage: 2}, disk, w.queue)
 	if err != nil {
 		t.Fatal(err)
@@ -116,6 +146,19 @@ func (w *jobWorld) fails(t *testing.T, handler func(context.Context, uuid.UUID, 
 
 func diskPayload(repo uuid.UUID, wanted string) string {
 	return fmt.Sprintf(`{"repository":%q,"wanted":%q,"branch":"main"}`, repo, wanted)
+}
+
+// waited is how many rows say that the repository is not there yet.
+func (w *jobWorld) waited(t *testing.T, repo uuid.UUID) (n int) {
+	t.Helper()
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		rows, err := gitdb.New(u.Tx()).StorageOf(ctx, gitdb.StorageOfParams{OrgID: u.Organization(), Ids: []uuid.UUID{repo}})
+		n = len(rows)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func (w *jobWorld) count(kind string) int {
@@ -248,6 +291,81 @@ func TestTheReconcilerQueuesWhatTheDiskLacksReportsWhatHasNoRecordAndPages(t *te
 	}
 }
 
+// A clone checks out what HEAD names, so a change of the default branch queues a job that makes the disk follow. The job sets what the record
+// says when it runs, so two changes end right in whatever order their jobs run; one that cannot is tried again and then gives up on the trail.
+func TestTheHeadOnDiskFollowsTheDefaultBranchOfTheRecord(t *testing.T) {
+	w := newJobWorld(t)
+	repo := w.mustCreate(t, w.a, "shop")
+	change := func(c git.Change) int {
+		before := len(w.queue.kinds())
+		if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+			repo, err = w.h.Update(ctx, u, repo.ID, repo.Version, c)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return len(w.queue.kinds()) - before
+	}
+	if n := change(git.Change{Name: ptr("store")}); n != 0 {
+		t.Errorf("a rename queued %d jobs", n)
+	}
+	if n := change(git.Change{DefaultBranch: ptr("dev")}) + change(git.Change{DefaultBranch: ptr("next")}); n != 2 {
+		t.Errorf("two changes of the default branch queued %d jobs", n)
+	}
+	head := diskPayload(repo.ID, git.WantHead)
+	for range 2 {
+		if herr, uerr := w.run(t, w.h.DiskSync, 1, head); herr != nil || uerr != nil || w.disk.heads[repo.ID] != "next" {
+			t.Errorf("the job left HEAD at %q: %v, %v", w.disk.heads[repo.ID], herr, uerr)
+		}
+	}
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(uuid.New(), git.WantHead)); herr != nil || uerr != nil || w.disk.called("head") != 2 {
+		t.Errorf("a repository that is gone: %v, %v, the disk was asked %d times", herr, uerr, w.disk.called("head"))
+	}
+	w.disk.headErr = errors.New("the disk is full")
+	if !w.fails(t, w.h.DiskSync, git.DiskAttempts-1, head) {
+		t.Error("a job that is not on its last attempt did not ask to be tried again")
+	}
+	if herr, uerr := w.run(t, w.h.DiskSync, git.DiskAttempts, head); herr != nil || uerr != nil || w.count(string(git.KindDiskGaveUp)) != 1 {
+		t.Errorf("the last attempt: %v, %v, %d give-ups", herr, uerr, w.count(string(git.KindDiskGaveUp)))
+	}
+}
+
+// A repository goes on being served while its HEAD follows: only one that is made is waited for.
+func TestARepositoryIsThereWhileItsHeadFollows(t *testing.T) {
+	w := newJobWorld(t)
+	repo := w.mustCreate(t, w.a, "shop")
+	if n := w.waited(t, repo.ID); n != 1 {
+		t.Errorf("%d rows wait for a repository that is not on disk yet", n)
+	}
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(repo.ID, git.WantPresent)); herr != nil || uerr != nil {
+		t.Fatalf("make it on disk: %v %v", herr, uerr)
+	}
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.Update(ctx, u, repo.ID, repo.Version, git.Change{DefaultBranch: ptr("next")})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if n := w.waited(t, repo.ID); n != 0 {
+		t.Error("the repository is held for one that is still being made while its HEAD follows")
+	}
+}
+
+// The reconciler finds a HEAD that does not name the default branch, as every change before this left it, and queues the job for it alone.
+func TestTheReconcilerQueuesAHeadThatIsBehindTheRecord(t *testing.T) {
+	w := newJobWorld(t)
+	behind := w.mustCreate(t, w.a, "behind")
+	w.mustCreate(t, w.a, "right")
+	w.disk.heads[behind.ID] = "old"
+	before := len(w.queue.kinds())
+	if herr, uerr := w.run(t, w.reconcile, 1, `{}`); herr != nil || uerr != nil {
+		t.Fatalf("%v, %v", herr, uerr)
+	}
+	if got := w.queue.kinds()[before:]; len(got) != 2 || got[0] != git.KindDiskSync || got[1] != git.KindReconcile {
+		t.Errorf("queued %v, want one disk job and the next page", got)
+	}
+}
+
 // reconcile is the handler of the reconcile job, which takes the job's reference for nothing the test needs.
 func (w *jobWorld) reconcile(ctx context.Context, _ uuid.UUID, _ int, payload []byte) (jobs.Record, error) {
 	return w.h.Reconcile(ctx, work.Ref{}, payload)
@@ -332,4 +450,31 @@ func sameIDs(got, want []uuid.UUID) bool {
 	w := slices.Clone(want)
 	slices.SortFunc(w, func(x, y uuid.UUID) int { return strings.Compare(x.String(), y.String()) })
 	return slices.Equal(got, w)
+}
+
+// A repository that waits for the server's one place is queued to be looked at again, one that does not fit on the disk is left,
+// and another failure is the job's to try again.
+func TestAPackingThatWaitsIsQueuedAgainAndOneWithNoRoomIsLeft(t *testing.T) {
+	w := newJobWorld(t)
+	w.h.SetLogForTest(slog.New(slog.DiscardHandler))
+	payload := fmt.Sprintf(`{"repository":%q}`, uuid.New())
+	run := func(err error) (queued int, herr, uerr error) {
+		t.Helper()
+		w.disk.maintainErr = err
+		before := len(w.queue.dedups(git.KindMaintain))
+		rec, herr := w.h.Maintain(t.Context(), w.a.Organization().ID(), []byte(payload))
+		if herr == nil && rec != nil {
+			uerr = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return rec(ctx, u) })
+		}
+		return len(w.queue.dedups(git.KindMaintain)) - before, herr, uerr
+	}
+	if queued, herr, uerr := run(gitview.ErrMaintainLater); herr != nil || uerr != nil || queued != 1 {
+		t.Errorf("another repository is being packed: %v %v, %d queued", herr, uerr, queued)
+	}
+	if queued, herr, uerr := run(gitview.ErrMaintainNoRoom); herr != nil || uerr != nil || queued != 0 {
+		t.Errorf("no room: %v, %d queued", herr, queued)
+	}
+	if _, herr, uerr := run(errors.New("the disk broke")); herr == nil || uerr != nil {
+		t.Error("a failure that is not waiting was swallowed")
+	}
 }

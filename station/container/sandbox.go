@@ -70,13 +70,13 @@ func (e *Executor) helper(ctx context.Context, kind, workspace string, command, 
 	var made struct {
 		ID string `json:"Id"`
 	}
-	if err := e.call(ctx, http.MethodPost, "/containers/create", nil, map[string]any{
+	if cerr := e.call(ctx, http.MethodPost, "/containers/create", nil, map[string]any{
 		"Image": image, "Entrypoint": []string{guardPath}, "Cmd": command, "User": "0:0",
 		"Healthcheck": map[string]any{"Test": []string{"NONE"}},
 		"Labels":      map[string]string{labelWorkspace: workspace, labelHelper: kind},
 		"HostConfig":  host,
-	}, &made); err != nil {
-		return 0, err
+	}, &made); cerr != nil {
+		return 0, cerr
 	}
 	if made.ID == "" {
 		return 0, errors.New("the runtime gave no container id")
@@ -85,8 +85,8 @@ func (e *Executor) helper(ctx context.Context, kind, workspace string, command, 
 		// What this cannot remove, because ctx has ended, Sweep does.
 		err = errors.Join(err, e.remove(ctx, made.ID))
 	}()
-	if err := e.start(ctx, made.ID); err != nil {
-		return 0, err
+	if serr := e.start(ctx, made.ID); serr != nil {
+		return 0, serr
 	}
 	within, cancel := context.WithTimeout(ctx, guardWait)
 	defer cancel()

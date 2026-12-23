@@ -62,3 +62,42 @@ func TestRealStepCannotReachTheMetadataService(t *testing.T) {
 	}
 	t.Logf("a step took %s without the holder and %s with it", took[""], took[program])
 }
+
+// The services of a guarded step are behind the holder from their first moment: one that listens only when it has no way to the metadata
+// addresses is ready, and the step, on the same network, finds it on localhost and has no way either.
+func TestRealServiceOfAGuardedStepCannotReachTheMetadataService(t *testing.T) {
+	program := os.Getenv("LAUNCHWAY_TEST_STATION_BINARY")
+	if program == "" {
+		t.Skip("LAUNCHWAY_TEST_STATION_BINARY is not set")
+	}
+	rt, sock := runtimeSocket(t)
+	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 1, MaxTimeout: time.Minute, GuardProgram: program, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := realStep(t, e, []agent.Service{{Name: "probe", Command: []string{"sh", "-c", "ip route get 169.254.169.254 >/dev/null 2>&1 || exec nc -lk -p 7777 -e echo guarded"},
+		Ready: &agent.Ready{TCP: 7777, Every: time.Second, Within: 30 * time.Second}}},
+		"nc 127.0.0.1 7777 < /dev/null", "ip route get 169.254.169.254 >/dev/null 2>&1 && echo ROUTE || echo no-route")
+	var stdout, stderr bytes.Buffer
+	out, err := e.Run(t.Context(), &stdout, &stderr, s)
+	if err != nil || out.Exit != 0 || stdout.String() != "guarded\nno-route\n" {
+		t.Errorf("outcome %+v, %v\nstdout %q\nstderr %q", out, err, stdout.String(), stderr.String())
+	}
+	left(t, e, s)
+}
+
+// A step reads the files it is given and cannot change them, with its root filesystem read-only.
+func TestRealStepReadsItsFiles(t *testing.T) {
+	rt, sock := runtimeSocket(t)
+	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 1, MaxTimeout: time.Minute, Log: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	out, err := e.Run(t.Context(), &stdout, &stderr, agent.Step{Image: localAlpine(t), Workspace: t.TempDir(),
+		Commands: []string{"cat /run/launchway/files/ECR/config.json", "echo x >/run/launchway/files/ECR/config.json 2>/dev/null && echo WROTE || echo read-only"},
+		Files:    []agent.StepFiles{{Name: "ECR", Files: map[string]string{"config.json": "held\n"}}}})
+	if err != nil || out.Exit != 0 || stdout.String() != "held\nread-only\n" {
+		t.Errorf("outcome %+v, %v\nstdout %q\nstderr %q", out, err, stdout.String(), stderr.String())
+	}
+}

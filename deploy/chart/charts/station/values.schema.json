@@ -230,6 +230,24 @@
               "maximum": 16777216,
               "description": "the temporary disk of one step's pod (--step-disk-mib)"
             },
+            "stepMemoryMaxMiB": {
+              "type": "integer",
+              "minimum": 128,
+              "maximum": 1048576,
+              "description": "the most memory a step may ask for (--step-memory-max-mib)"
+            },
+            "stepCPUsMax": {
+              "type": "number",
+              "minimum": 0.25,
+              "maximum": 1024,
+              "description": "the most CPUs a step may ask for (--step-cpus-max)"
+            },
+            "servicesMemoryMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576,
+              "description": "the memory all the services of one step may have together (--services-memory-mib)"
+            },
             "namespace": {
               "type": "string",
               "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$",
@@ -303,6 +321,30 @@
         }
       },
       "additionalProperties": false
+    },
+    "reports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "the most files of test results read for one attempt of a step (--reports-files)"
+        },
+        "fileMiB": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "description": "the most of one of them that is read (--reports-file-mib)"
+        },
+        "totalMiB": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "description": "the most of all of them that is read (--reports-total-mib)"
+        }
+      }
     },
     "resources": {
       "$ref": "#/definitions/resources"

@@ -76,7 +76,7 @@ const key = (extra: object = {}) => ({
 
 const routes: Readonly<Record<string, Reply>> = {
   [`GET ${base}`]: ok(repository(), '"v1"'),
-  [`GET ${base}/refs?kind=branch&limit=1`]: ok({ items: [] }),
+  [`GET ${base}/refs?kind=branch&limit=100`]: ok({ items: [] }),
   [`GET ${base}/ref-rules?limit=50`]: ok({
     items: [
       rule(),

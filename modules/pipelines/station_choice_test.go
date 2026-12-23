@@ -560,3 +560,44 @@ func TestAStrictStepIsHandedOutWithWhy(t *testing.T) {
 		})
 	}
 }
+
+// A clean-up step keeps the Station and pool it asks for, with its services and the run's variables: after a cancel, and in a repeat.
+func TestACleanUpAndARepeatKeepTheStepsStationAndPool(t *testing.T) {
+	w := newCloudWorld(t)
+	src := "containers:\n  db: {service: true, image: 'registry.example/db:1'}\n" + head +
+		"  build: {run: make}\n  clean: {run: make clean, when: always, services: [db], station: {pool: cloud, labels: [gpu]}}\n"
+	f, _ := w.planFor(t, "payments", src, func(p pipelines.Pipeline) { w.serves(t, p) })
+	build := w.take(t)
+	if _, err := w.cancel(t, person, f.ID, "enough"); err != nil {
+		t.Fatal(err)
+	}
+	w.nothingFor(t, w.plain, w.gpu)
+	w.mustEnd(t, build, stoppedResult(build))
+	w.nothingFor(t, w.station, w.plain)
+	clean := w.takeAs(t, w.gpu)
+	w.wantOnCloudGPU(t, f.ID, "clean")
+	if len(clean.work.Services) != 1 || clean.work.Env["LAUNCHWAY_FLIGHT_STATE"] != "canceled" {
+		t.Errorf("the clean-up on the other pool: services %v, state %q", clean.work.Services, clean.work.Env["LAUNCHWAY_FLIGHT_STATE"])
+	}
+	w.endAs(t, w.gpu, clean, okResult(clean))
+
+	var again pipelines.Flight
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
+		again, err = w.flights.Rerun(ctx, u, f.ID, pipelines.RerunSelection{Failed: true})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	build = w.take(t)
+	w.mustEnd(t, build, okResult(build))
+	w.nothingFor(t, w.station, w.plain)
+	w.takeAs(t, w.gpu)
+	w.wantOnCloudGPU(t, again.ID, "clean")
+}
+
+func (w *cloudWorld) wantOnCloudGPU(t *testing.T, run uuid.UUID, step string) {
+	t.Helper()
+	if s := w.stepsOf(t, run)[step]; s.Pool != "cloud" || !slices.Equal(s.Labels, []string{"gpu"}) {
+		t.Errorf("%s runs on %q with %v", step, s.Pool, s.Labels)
+	}
+}

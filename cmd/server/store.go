@@ -27,22 +27,22 @@ const storeTimeout = httpclient.MaxTimeout
 var errCredentials = errors.New(`server: the blob store's credentials file is not {"access_key_id": "...", "secret_access_key": "..."} (and optionally "session_token")`)
 
 // openStores makes the one store the configuration names. It reaches nothing: the self-check at start does (blob.CheckStores).
-func openStores(a storeArgs, log *slog.Logger, clk clock.Clock) (*blob.Stores, error) {
-	st, err := openStore(a, log, clk)
+func openStores(ctx context.Context, a storeArgs, log *slog.Logger, clk clock.Clock) (*blob.Stores, error) {
+	st, err := openStore(ctx, a, log, clk)
 	if err != nil {
 		return nil, fmt.Errorf("the blob store: %w", err)
 	}
 	return blob.NewStores(blob.StoreSpec{ID: storeID, Region: a.region, Store: st})
 }
 
-func openStore(a storeArgs, log *slog.Logger, clk clock.Clock) (store.Store, error) {
+func openStore(ctx context.Context, a storeArgs, log *slog.Logger, clk clock.Clock) (store.Store, error) {
 	if a.dir != "" {
 		return filesystem.New(a.dir)
 	}
 	cfg := s3.Config{Endpoint: a.endpoint, Region: a.s3Region, Bucket: a.bucket, Prefix: a.prefix, Clock: clk}
 	var err error
 	if a.role {
-		cfg.Source, err = roleSource(a, log, clk)
+		cfg.Source, err = roleSource(ctx, a, log, clk)
 	} else {
 		cfg.Credentials, err = readCredentials(a.credentialsFile)
 	}
@@ -62,13 +62,14 @@ func openStore(a storeArgs, log *slog.Logger, clk clock.Clock) (store.Store, err
 }
 
 // roleSource signs with the AWS role the server runs as, which the variables AWS sets for a pod, or the machine, describe.
-func roleSource(a storeArgs, log *slog.Logger, clk clock.Clock) (func(context.Context) (s3.Credentials, error), error) {
+// ctx lasts as long as the store is used: new credentials are asked for under it.
+func roleSource(ctx context.Context, a storeArgs, log *slog.Logger, clk clock.Clock) (func(context.Context) (s3.Credentials, error), error) {
 	env := a.identity
 	env.Clock, env.Instance = clk, a.instance
 	if env.Region == "" {
 		env.Region = a.s3Region
 	}
-	identity, err := awsauth.New(context.Background(), env)
+	identity, err := awsauth.New(ctx, env)
 	if err != nil {
 		return nil, err
 	}

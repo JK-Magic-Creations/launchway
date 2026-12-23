@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"slices"
 
@@ -47,10 +48,10 @@ func dropPackets(addresses []netip.Addr) error {
 func dropFamily(family byte, offset uint32, addresses []netip.Addr) error {
 	var batch []byte
 	seq := uint32(0)
-	add := func(message int, flags uint16, attributes ...[]byte) {
+	add := func(message, flags uint16, attributes ...[]byte) {
 		seq++
 		body := append([]byte{family, 0, 0, 0}, slices.Concat(attributes...)...)
-		batch = append(batch, netlinkMessage(uint16(unix.NFNL_SUBSYS_NFTABLES<<8|message), flags, seq, body)...)
+		batch = append(batch, netlinkMessage(unix.NFNL_SUBSYS_NFTABLES<<8|message, flags, seq, body)...)
 	}
 	mark := func(kind uint16) {
 		body := []byte{unix.AF_UNSPEC, 0, 0, unix.NFNL_SUBSYS_NFTABLES}
@@ -64,7 +65,11 @@ func dropFamily(family byte, offset uint32, addresses []netip.Addr) error {
 		nest(unix.NFTA_CHAIN_HOOK, number(unix.NFTA_HOOK_HOOKNUM, unix.NF_INET_LOCAL_OUT), number(unix.NFTA_HOOK_PRIORITY, 0)),
 		number(unix.NFTA_CHAIN_POLICY, 1), text(unix.NFTA_CHAIN_TYPE, "filter"))
 	for _, a := range addresses {
-		match := [][]byte{payload(unix.NFT_PAYLOAD_NETWORK_HEADER, offset, uint32(a.BitLen()/8)), compare(unix.NFT_CMP_EQ, a.AsSlice())}
+		size := uint32(net.IPv4len)
+		if a.Is6() {
+			size = net.IPv6len
+		}
+		match := [][]byte{payload(unix.NFT_PAYLOAD_NETWORK_HEADER, offset, size), compare(unix.NFT_CMP_EQ, a.AsSlice())}
 		if servesNames(a) {
 			// Only what is not a question for a name: TCP to any port but 53.
 			match = append(match, expression("meta", number(unix.NFTA_META_DREG, unix.NFT_REG_1), number(unix.NFTA_META_KEY, unix.NFT_META_L4PROTO)),

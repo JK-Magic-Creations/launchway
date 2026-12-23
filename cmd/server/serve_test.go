@@ -379,7 +379,7 @@ func composeOn(t *testing.T, clk clock.Clock, log *slog.Logger, participantsOf p
 		t.Fatal(err)
 	}
 	t.Cleanup(erase.Close)
-	stores, err := openStores(a.more.store, log, clk)
+	stores, err := openStores(t.Context(), a.more.store, log, clk)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -174,7 +174,7 @@ func (f *Flights) startWaited(ctx context.Context, u *work.Unit, fl pipelinesdb.
 	if err != nil {
 		return notFound(err)
 	}
-	return f.advance(ctx, u, fl, pr, def, "")
+	return f.advance(ctx, u, fl, pr, def)
 }
 
 // newerReplacing is the Flight of the newest push after the one of the Flight that takes its place, or nil. The definition of the newer one
@@ -240,8 +240,8 @@ func (f *Flights) replacesOn(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 		return true, nil
 	}
 	branch, _, _, err := f.linkAndGrants(ctx, u, pr)
-	if branch == "" {
-		branch = pr.DefaultBranch
+	if branch.name == "" {
+		branch.name = pr.DefaultBranch
 	}
-	return fl.Ref != branch, err
+	return fl.Ref != branch.name, err
 }

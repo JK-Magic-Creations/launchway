@@ -740,10 +740,11 @@ func NoRepository(err error) bool {
 	return !Refused(err) && anyOf(err, "' not found", "returned error: 404")
 }
 
-// Unreachable reports whether a command failed because the server could not be reached: its name, its address or its certificate.
+// Unreachable reports whether a command failed because the server could not be reached (its name, its address or its certificate) or stopped
+// while it answered.
 func Unreachable(err error) bool {
 	return !Refused(err) && anyOf(err, "could not resolve host", "failed to connect", "couldn't connect", "connection refused", "connection timed out",
-		"connection reset", "operation timed out", "ssl certificate problem", "ssl connect error", "returned error: 502", "returned error: 503", "returned error: 504")
+		"connection reset", "operation timed out", "empty reply from server", "early eof", "unexpected disconnect", "ssl certificate problem", "ssl connect error", "returned error: 502", "returned error: 503", "returned error: 504")
 }
 
 func anyOf(err error, words ...string) bool {
@@ -773,8 +774,21 @@ func (s *session) largeFiles(ctx context.Context, dir, sha string) error {
 	if _, err := s.git(ctx, dir, localTimeout, "lfs", "install", "--local", "--skip-repo"); err != nil {
 		return err
 	}
-	_, pullErr := s.git(ctx, dir, networkTimeout, "lfs", "pull")
+	_, pullErr := s.git(ctx, dir, networkTimeout, append(s.lfsAddress(), "lfs", "pull")...)
 	return pullErr
+}
+
+// lfsAddress is the setting that asks for the large files of an origin at a web address at that address: without it a .lfsconfig in the
+// repository would choose where the Station's machine connects, outside what keeps a step from the machine's own services.
+func (s *session) lfsAddress() []string {
+	if !strings.HasPrefix(s.url, "https://") && !strings.HasPrefix(s.url, "http://") {
+		return nil
+	}
+	at := strings.TrimSuffix(s.url, "/")
+	if !strings.HasSuffix(at, ".git") {
+		at += ".git"
+	}
+	return []string{"-c", "lfs.url=" + at + "/info/lfs"}
 }
 
 // usesLFS reports whether an attributes file names the LFS filter for any path.

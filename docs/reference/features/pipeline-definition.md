@@ -43,16 +43,16 @@ question: "Which capabilities does the platform specify in pipeline definition, 
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| CEL condition on a step over the trigger, inputs and outputs, for what the closed fields cannot say | Covered by CEL, one expression language for every condition | [Pipeline definition: Order and conditions](../../architecture/pipelines/definition.md#order-and-conditions) | Built |
-| Template if condition that keeps or drops a step or list entry by parameter value | Covered by CEL, one expression language for every condition | [Pipeline definition: Order and conditions](../../architecture/pipelines/definition.md#order-and-conditions) | Built |
+| CEL condition on a step over the trigger, inputs and outputs, for what the closed fields cannot say | Covered by CEL, one expression language for every condition | [Pipeline definition: Order and conditions](../../architecture/pipelines/definition.md#order-and-conditions) | Building |
+| Template if condition that keeps or drops a step or list entry by parameter value | Covered by CEL, one expression language for every condition | [Pipeline definition: Order and conditions](../../architecture/pipelines/definition.md#order-and-conditions) | Planned |
 
 ### Inputs and forms
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Conditional field visibility, required, enabled and default rules, with dependencies tracked, circular references refused and a hidden input taking its default | Covered by CEL, one expression language for every condition | [Pipeline definition: Inputs and forms](../../architecture/pipelines/definition.md#inputs-and-forms) | Built |
-| Computed default for an input | Covered by a CEL expression | [Pipeline definition: Inputs and forms](../../architecture/pipelines/definition.md#inputs-and-forms) | Built |
-| Option source parameter that is itself an expression over other inputs | Covered by a CEL expression | [Pipeline definition: Inputs and forms](../../architecture/pipelines/definition.md#inputs-and-forms) | Built |
+| Conditional field visibility, required, enabled and default rules, with dependencies tracked, circular references refused and a hidden input taking its default | Covered by CEL, one expression language for every condition | [Pipeline definition: Inputs and forms](../../architecture/pipelines/definition.md#inputs-and-forms) | Planned |
+| Computed default for an input | Covered by a CEL expression | [Pipeline definition: Inputs and forms](../../architecture/pipelines/definition.md#inputs-and-forms) | Planned |
+| Option source parameter that is itself an expression over other inputs | Covered by a CEL expression | [Pipeline definition: Inputs and forms](../../architecture/pipelines/definition.md#inputs-and-forms) | Planned |
 
 ### Expressions
 
@@ -60,17 +60,17 @@ question: "Which capabilities does the platform specify in pipeline definition, 
 |---|---|---|---|
 | CEL decisions with a typed yes or no result, no loops or side effects, and a cost limit | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
 | Expressions checked when saved for type and cost | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Conditions over arbitrary data with payload, variables, boolean logic and regular expressions | Covered by CEL, one language in every field | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Numeric and pattern tests on outputs and inputs, such as greater than, matches and in a set | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Status logic across steps, such as succeeded, failed, skipped and omitted | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Expression-driven retry, approval and gate conditions | Covered by CEL, one language in every field | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Event filters, event-to-input mappings and dedupe keys over the event body, headers and source | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Result-trigger filters and mappings over the finished Flight, its outputs and Launch | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Form context of inputs, the current person with groups, and the Flight event, for input visibility, computed defaults and option parameters | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Verification rules, verify placeholders, routing matches and access rules written as expressions | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Notification text and policy conditions written as expressions, and dynamic pipeline generation from Flight data | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Expression-driven change risk weights and standard-change conditions over the change, service, component, environment, Flight and variables | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
-| Expression-driven transforms for software inventory records over record and value | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
+| Conditions over arbitrary data with payload, variables, boolean logic and regular expressions | Covered by CEL, one language in every field | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Building |
+| Numeric and pattern tests on outputs and inputs, such as greater than, matches and in a set | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Status logic across steps, such as succeeded, failed, skipped and omitted | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Expression-driven retry, approval and gate conditions | Covered by CEL, one language in every field | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Event filters, event-to-input mappings and dedupe keys over the event body, headers and source | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Result-trigger filters and mappings over the finished Flight, its outputs and Launch | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Form context of inputs, the current person with groups, and the Flight event, for input visibility, computed defaults and option parameters | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Verification rules, verify placeholders, routing matches and access rules written as expressions | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Notification text and policy conditions written as expressions, and dynamic pipeline generation from Flight data | Covered by CEL | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Expression-driven change risk weights and standard-change conditions over the change, service, component, environment, Flight and variables | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
+| Expression-driven transforms for software inventory records over record and value | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Planned |
 | Shared helper functions for path walk, comparisons, membership, text, pattern match, glob, default, join, dates, hash, encoding and version | Dates, hashes, encoding and version helpers added | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
 | Standard CEL library with optional types and literal-pattern limits | - | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |
 | Evaluation work budget, timeout, depth, length, result size and per-owner and global limits, run sandboxed | Every limit is a visible setting | [Pipeline definition: Expressions](../../architecture/pipelines/definition.md#expressions) | Built |

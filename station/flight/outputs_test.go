@@ -281,7 +281,7 @@ func TestAnOutputIsNotWrittenThroughALinkOfTheCheckout(t *testing.T) {
 		return nil
 	}
 	r.h.Log = slog.New(slog.NewTextHandler(writerFunc(func(p []byte) (int, error) {
-		if strings.Contains(string(p), "x, on the way to it, is a link") {
+		if strings.Contains(string(p), ", on the way to it, is a link") {
 			_, err := os.Stat(filepath.Join(r.dirs.ws, w.Item.String(), ".git/hooks/mine"))
 			stays = err == nil
 		}
@@ -304,10 +304,11 @@ func TestAFileNamedAfterASecretIsNotNamedInALog(t *testing.T) {
 		files  map[string]string
 		change func(*rig)
 		says   string
+		hidden string
 	}{
-		"an output":   {mutate: distOutput, files: map[string]string{"out/dist/" + fakeValue: "link:/etc", "version.txt": "1"}, says: "an output of the step was not handed on"},
-		"an artifact": {mutate: func(w *stepWork) { w.Artifacts = []artifactWork{{Name: "all", Paths: []string{"out/"}}} }, files: map[string]string{"out/" + fakeValue: "too large"}, change: func(r *rig) { r.h.ArtifactFileBytes = 3 }, says: "an artifact of the step was not kept"},
-		"what arrives": {mutate: func(w *stepWork) {
+		"an output":   {hidden: "***", mutate: distOutput, files: map[string]string{"out/dist/" + fakeValue: "link:/etc", "version.txt": "1"}, says: "an output of the step was not handed on"},
+		"an artifact": {hidden: "***", mutate: func(w *stepWork) { w.Artifacts = []artifactWork{{Name: "all", Paths: []string{"out/"}}} }, files: map[string]string{"out/" + fakeValue: "too large"}, change: func(r *rig) { r.h.ArtifactFileBytes = 3 }, says: "an artifact of the step was not kept"},
+		"what arrives": {hidden: "(its name is left out)", mutate: func(w *stepWork) {
 			w.Inputs = []inputWork{{ID: "one", Step: "build", Name: "dist", Type: "directory", Path: "dist"}}
 		}, says: "a step does not start without the files"},
 	} {
@@ -338,7 +339,7 @@ func TestAFileNamedAfterASecretIsNotNamedInALog(t *testing.T) {
 				t.Fatal(err)
 			}
 			all := said.String() + string(objs.object("log"))
-			if strings.Contains(all, fakeValue) || !strings.Contains(all, tc.says) || !strings.Contains(all, "***") {
+			if strings.Contains(all, fakeValue) || !strings.Contains(all, tc.says) || !strings.Contains(all, tc.hidden) {
 				t.Errorf("the logs say %q", all)
 			}
 		})
@@ -352,8 +353,16 @@ func TestTheTarFilesOfAKilledStationGoWhenItStarts(t *testing.T) {
 	if err := r.h.Recover(t.Context()); err != nil {
 		t.Fatalf("a Station that has no directory yet: %v", err)
 	}
-	writeWorkspace(t, r.dirs.logs, map[string]string{"input-1.tar": "a", "packed-2.tar": "b", "an-item.log": "c"})
-	if err := r.h.Recover(t.Context()); err != nil {
+	writeWorkspace(t, r.dirs.logs, map[string]string{"input-1.tar": "a", "packed-2.tar": "b", "tests-3.jsonl": "d", "an-item.log": "c"})
+	if err := os.MkdirAll(filepath.Join(r.dirs.logs, "input-4.tar", "in the way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var said bytes.Buffer
+	r.h.Log = slog.New(slog.NewTextHandler(&said, nil))
+	if err := r.h.Recover(t.Context()); err != nil || !strings.Contains(said.String(), "were not removed") {
+		t.Fatalf("what cannot be removed is said and keeps no Station from its work: %v, %q", err, said.String())
+	}
+	if err := os.RemoveAll(filepath.Join(r.dirs.logs, "input-4.tar")); err != nil {
 		t.Fatal(err)
 	}
 	left, err := filepath.Glob(filepath.Join(r.dirs.logs, "*"))

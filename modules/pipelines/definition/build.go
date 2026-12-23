@@ -24,8 +24,10 @@ type defaultsRead struct {
 	retry      *Retry
 	cache      []Cache
 	hasCache   bool
-	// services are the names of the services the file defines: what a step that names none starts.
-	services []string
+	// container is the one a step runs in that names none and has no image; wroteContainer says that one was written, good or not.
+	container      *containerRead
+	wroteContainer bool
+	containers     containersRead
 }
 
 func (p *parser) document(root *yaml.Node) *Definition {
@@ -46,8 +48,11 @@ func (p *parser) document(root *yaml.Node) *Definition {
 		p.parseCheckout(d, v)
 	}
 	var def defaultsRead
+	if v, ok := nodes["containers"]; ok {
+		def.containers = p.parseContainers(d, v)
+	}
 	if v, ok := nodes["defaults"]; ok {
-		def = p.parseDefaults(v)
+		def = p.parseDefaults(v, def.containers)
 	}
 	if v, ok := nodes["supersede"]; ok {
 		p.parseSupersede(d, v)
@@ -61,13 +66,6 @@ func (p *parser) document(root *yaml.Node) *Definition {
 	if v, ok := nodes["station"]; ok {
 		d.Station = p.parseStation(v, "station")
 	}
-	if v, ok := nodes["services"]; ok {
-		p.parseServices(d, v)
-	}
-	for name := range d.Services {
-		def.services = append(def.services, name)
-	}
-	slices.Sort(def.services)
 	steps, ok := nodes["steps"]
 	if !ok {
 		p.fail(root, "steps", CodeRequired, "the file has no steps: a pipeline needs at least one", "write steps: { build: { image: registry.example/tool:1, run: make } }")
@@ -172,12 +170,13 @@ func (p *parser) parseOn(d *Definition, n *yaml.Node) {
 		p.fail(n, "on", CodeValue, "on is empty", "remove it for a pipeline that is only started by hand, or write on: { push: { branches: [main] } }")
 		return
 	}
-	p.object(n, "on", p.g.on, func(name string, _, v *yaml.Node) {
+	p.object(n, "on", p.g.on, func(name string, k, v *yaml.Node) {
 		switch name {
 		case "push":
 			d.On.Push = p.parsePush(v)
 		case "pull_request":
 			d.On.PullRequest = p.parsePullRequest(v)
+			p.warn(k, "on.pull_request", CodeNotStarted, "pull requests do not start runs yet", "write on: { push: {} } to run at every push to the branch of a pull request")
 		}
 	})
 }
@@ -281,16 +280,19 @@ func (p *parser) submodules(d *Definition, v *yaml.Node, at string) {
 	}
 }
 
-func (p *parser) parseDefaults(n *yaml.Node) defaultsRead {
-	r := defaultsRead{env: map[string]string{}, envNodes: map[string]*yaml.Node{}}
+func (p *parser) parseDefaults(n *yaml.Node, have containersRead) defaultsRead {
+	r := defaultsRead{containers: have, env: map[string]string{}, envNodes: map[string]*yaml.Node{}}
 	if isNull(n) {
 		return r
 	}
+	var containerNode *yaml.Node
 	p.object(n, "defaults", p.g.defaults, func(name string, _, v *yaml.Node) {
 		at := "defaults." + name
 		switch name {
 		case "image":
 			r.image, r.imageNode = p.image(v, at), v
+		case "container":
+			r.container, containerNode = p.containerOf(v, at, have), v
 		case "env":
 			r.env, r.envNodes = p.parseEnv(v, at)
 		case "timeout":
@@ -303,6 +305,8 @@ func (p *parser) parseDefaults(n *yaml.Node) defaultsRead {
 			r.cache, r.hasCache = p.parseCaches(v, at), true
 		}
 	})
+	r.wroteContainer = containerNode != nil
+	p.oneOfImageAndContainer(r.imageNode, containerNode, "defaults.container")
 	return r
 }
 

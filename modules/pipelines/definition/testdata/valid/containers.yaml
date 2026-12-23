@@ -1,0 +1,33 @@
+# containers named once: steps pick one with container, and those with service: true run beside them
+pipeline: containers
+defaults:
+  container: go
+  env: { TZ: UTC, FROM: defaults }
+containers:
+  go:
+    image: registry.example/golang:1.27
+    env: { FROM: container, GOFLAGS: -mod=readonly }
+    cpu: 1
+    memory: 2Gi
+  node:
+    image: registry.example/node:26
+  db:
+    image: registry.example/postgres:17
+    service: true
+    env: { POSTGRES_PASSWORD: test }
+    ready: { tcp: 5432 }
+steps:
+  build:
+    run: make
+    env: { FROM: step }
+  test:
+    container: go
+    run: make test
+    resources: { memory: 4Gi }
+  web:
+    container: node
+    services: []
+    run: npm test
+  other:
+    image: registry.example/tool:1
+    run: tool

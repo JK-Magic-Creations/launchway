@@ -36,7 +36,6 @@ steps:
     label: "Lint and test together, then build",
     text: `on:
   push: {}
-  pull_request: {}
 defaults:
   image: ${image}
 steps:
@@ -54,7 +53,6 @@ steps:
     label: "Test everywhere, publish from main",
     text: `on:
   push: {}
-  pull_request: {}
 defaults:
   image: ${image}
 steps:

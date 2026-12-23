@@ -14,6 +14,8 @@ export type Station = { readonly pool: string; readonly labels: readonly string[
 export type StepText = {
   readonly name: string;
   readonly image: string;
+  /** The container it runs in, by the name the file gives it: such a step writes no image. */
+  readonly container: string;
   readonly run: string;
   readonly description: string;
   /** The expression under when.if. */
@@ -315,6 +317,7 @@ function stepText(step: Step, list: boolean, together: boolean, start: number): 
   return {
     name: nameOf(step, list),
     image: image.value,
+    container: scalarOf(valueAt(keys, "container")).value,
     run: run.value,
     description: description.value,
     timeout: timeout.value,
@@ -456,18 +459,24 @@ function write(
   step.body = bodyOf(step, keys, list);
 }
 
-/** The image a step with none of its own runs in: the one under defaults, or "" when the file writes none. */
-export function defaultImageOf(text: string): string {
+/** What a step that names neither image nor container runs in, in words: what the file writes under defaults, or "" when that is nothing. */
+export function defaultPlaceOf(text: string): string {
   const top = shapeOf(text);
   const defaults = typeof top === "string" ? undefined : top.find((n) => n.key === "defaults");
   if (defaults === undefined) {
     return "";
   }
-  const written =
-    defaults.inline === ""
-      ? defaults.children.find((n) => n.key === "image")?.inline
-      : flowPairs(defaults.inline)?.get("image");
-  return unquoted(written ?? "") ?? "";
+  const of = (key: string): string =>
+    unquoted(
+      (defaults.inline === ""
+        ? defaults.children.find((n) => n.key === key)?.inline
+        : flowPairs(defaults.inline)?.get(key)) ?? "",
+    ) ?? "";
+  const [image, container] = [of("image"), of("container")];
+  if (image !== "") {
+    return `${image}, from the defaults`;
+  }
+  return container === "" ? "" : `the container ${container}, from the defaults`;
 }
 
 /** setField gives a step's key a value, or takes it out when the value is empty. */
@@ -565,6 +574,8 @@ export function removeStep(text: string, name: string): string | null {
 type NewStep = {
   readonly name: string;
   readonly image: string;
+  /** The container to run in instead of an image. */
+  readonly container?: string;
   readonly run: string;
   /** For a file that names its steps as a mapping: what the new step waits for. */
   readonly needs: readonly string[];
@@ -588,6 +599,7 @@ export function addStep(text: string, step: NewStep, before: string | null): str
   const key = pad(tree.indent + 2);
   const keys = [
     ...(step.image === "" ? [] : [`${key}image: ${written(step.image)}`]),
+    ...(step.container === undefined || step.container === "" ? [] : [`${key}container: ${written(step.container)}`]),
     `${key}run: ${written(step.run)}`,
   ];
   const body = tree.list

@@ -17,7 +17,7 @@ import { SelectField } from "../../kit/SelectField.tsx";
 import { ShowMore } from "../../kit/ShowMore.tsx";
 import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
-import { CopyText } from "../../repositories/Clone.tsx";
+import { CopyText } from "../../repositories/shared.tsx";
 
 type Token = Schemas["TokenInfo"];
 type Made = Schemas["CreatedToken"];

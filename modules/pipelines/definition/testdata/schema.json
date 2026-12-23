@@ -87,10 +87,80 @@
         "ref": "cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit"
       }
     },
+    "container": {
+      "additionalProperties": false,
+      "description": "a container",
+      "properties": {
+        "command": {
+          "description": "For a service: the command to run instead of the image's own, one value or a list of arguments.",
+          "oneOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        },
+        "cpu": {
+          "description": "CPU promised, such as 500m or 2: the service's, or that of a step in it that writes no resources.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "env": {
+          "additionalProperties": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "description": "Variables of the service, or of every step that runs in the container; a step's own value wins.",
+          "maxProperties": 100,
+          "propertyNames": {
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+          },
+          "type": "object"
+        },
+        "image": {
+          "description": "The image: a registry address with a tag or a digest.",
+          "maxLength": 512,
+          "pattern": "^(localhost|[^\\s/@]*[.:][^\\s/@]*)/\\S+[:@]\\S+$",
+          "type": "string"
+        },
+        "memory": {
+          "description": "Memory promised, such as 512Mi or 2Gi, in the same way.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        },
+        "ready": {
+          "$ref": "#/$defs/ready",
+          "description": "For a service: when it is ready. The step's commands start only then."
+        },
+        "service": {
+          "description": "true: it runs beside the steps, started fresh for each. Without it, steps run in it by naming it.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
     "defaults": {
       "additionalProperties": false,
       "description": "defaults",
       "properties": {
+        "container": {
+          "description": "The container of a step that names neither one nor an image. Not with image.",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+          "type": "string"
+        },
         "env": {
           "additionalProperties": {
             "type": [
@@ -135,8 +205,7 @@
       },
       "type": "object",
       "x-not-yet-supported": {
-        "cache": "caches are not supported yet",
-        "container": "named containers are not supported yet"
+        "cache": "caches are not supported yet"
       }
     },
     "on": {
@@ -145,7 +214,7 @@
       "properties": {
         "pull_request": {
           "$ref": "#/$defs/pull_request",
-          "description": "Start a Flight for a pull request. Written pull_request: {} it matches every pull request."
+          "description": "Start a Flight for a pull request, which is read and does not start runs yet. Written pull_request: {} it matches every pull request."
         },
         "push": {
           "$ref": "#/$defs/push",
@@ -196,6 +265,17 @@
               "$ref": "#/$defs/checkout"
             }
           ]
+        },
+        "containers": {
+          "additionalProperties": {
+            "$ref": "#/$defs/container"
+          },
+          "description": "Containers named once: images steps run in, which they pick with container: name, and with service: true those that run beside the steps, such as a database for the tests.",
+          "maxProperties": 20,
+          "propertyNames": {
+            "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$"
+          },
+          "type": "object"
         },
         "defaults": {
           "$ref": "#/$defs/defaults",
@@ -263,11 +343,9 @@
       "x-not-yet-supported": {
         "add": "changing the steps of a template, with change: and add:, is not supported yet",
         "change": "changing the steps of a template, with change: and add:, is not supported yet",
-        "containers": "named containers are not supported yet; write image: on each step, or set defaults.image",
         "inputs": "inputs for a run are not supported yet",
         "lane": "lanes are not supported yet",
         "libraries": "shared libraries are not supported yet; write the steps in this file",
-        "services": "service containers are not supported yet",
         "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",
         "uses": "using a pipeline template is not supported yet; write the steps in this file",
         "with": "using a pipeline template is not supported yet",
@@ -421,6 +499,155 @@
       },
       "type": "object"
     },
+    "ready": {
+      "additionalProperties": false,
+      "description": "a service's ready check",
+      "properties": {
+        "every": {
+          "description": "How often to check, at least 1s. Default 2s.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        },
+        "http": {
+          "$ref": "#/$defs/ready_http",
+          "description": "A GET on localhost that answers 2xx: { path, port }."
+        },
+        "run": {
+          "description": "A command run inside the service; ready when it exits 0. Exactly one of run, tcp and http.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "tcp": {
+          "description": "A port on localhost that accepts connections.",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "within": {
+          "description": "How long to wait, at most 10m. Default 60s.",
+          "minLength": 2,
+          "pattern": "^([0-9]+h)?([0-9]+m)?([0-9]+s)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ready_http": {
+      "additionalProperties": false,
+      "description": "a service's http check",
+      "properties": {
+        "path": {
+          "description": "Starts with /, with no spaces or shell characters. Default /.",
+          "pattern": "^/[A-Za-z0-9._~:@%/+,=-]*$",
+          "type": "string"
+        },
+        "port": {
+          "description": "The port on localhost.",
+          "maximum": 65535,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "reports": {
+      "additionalProperties": false,
+      "description": "reports",
+      "properties": {
+        "tests": {
+          "description": "Test results in JUnit XML, go test -json and other formats: files, or { paths, attachments }.",
+          "oneOf": [
+            {
+              "oneOf": [
+                {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "items": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "minItems": 1,
+                  "type": "array"
+                }
+              ]
+            },
+            {
+              "$ref": "#/$defs/reports_tests"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "x-not-yet-supported": {
+        "coverage": "reading coverage is not supported yet",
+        "findings": "reading security findings is not supported yet",
+        "html": "hosting HTML reports is not supported yet; keep the directory with artifacts",
+        "sbom": "reading software bills of materials is not supported yet; keep the file with artifacts"
+      }
+    },
+    "reports_tests": {
+      "additionalProperties": false,
+      "description": "tests reports",
+      "properties": {
+        "paths": {
+          "description": "The test result files.",
+          "oneOf": [
+            {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "items": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          ]
+        }
+      },
+      "type": "object",
+      "x-not-yet-supported": {
+        "attachments": "keeping the files a test report names is not supported yet; keep the directory with artifacts"
+      }
+    },
+    "resources": {
+      "additionalProperties": false,
+      "description": "resources",
+      "properties": {
+        "cpu": {
+          "description": "CPU promised, such as 500m, 2 or 0.5; at least 1m.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "cpu_limit": {
+          "description": "The most CPU the step may use. Not below cpu. Default: cpu.",
+          "pattern": "^([0-9]+(\\.[0-9]+)?|[0-9]+m)$",
+          "type": "string"
+        },
+        "memory": {
+          "description": "Memory promised, such as 512Mi, 6Gi or 2G (Ki Mi Gi Ti are powers of 1024, k M G T of 1000).",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        },
+        "memory_limit": {
+          "description": "The most memory the step may use; above it the step is stopped. Not below memory. Default: memory.",
+          "pattern": "^[0-9]+(\\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "retry": {
       "additionalProperties": false,
       "description": "retry",
@@ -524,6 +751,12 @@
           "maxItems": 10,
           "type": "array"
         },
+        "container": {
+          "description": "The container the commands run in, by its name under the top-level containers: its image, variables and size. Not with image.",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+          "type": "string"
+        },
         "description": {
           "description": "One line saying what the step is for.",
           "maxLength": 200,
@@ -597,6 +830,14 @@
           },
           "type": "object"
         },
+        "reports": {
+          "$ref": "#/$defs/reports",
+          "description": "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html."
+        },
+        "resources": {
+          "$ref": "#/$defs/resources",
+          "description": "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit)."
+        },
         "retry": {
           "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
           "oneOf": [
@@ -632,6 +873,24 @@
           },
           "type": "object"
         },
+        "services": {
+          "description": "The services this step starts, by their names under the top-level containers. Absent: every service. []: none.",
+          "oneOf": [
+            {
+              "const": "all"
+            },
+            {
+              "items": {
+                "maxLength": 40,
+                "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": "array",
+              "uniqueItems": true
+            }
+          ]
+        },
         "station": {
           "$ref": "#/$defs/station",
           "description": "Which Stations run this step: a pool, labels a Station must all have, or both. It replaces the file's station; with no pool written it keeps the file's pool, else the pipeline's own."
@@ -643,8 +902,18 @@
           "type": "string"
         },
         "when": {
-          "$ref": "#/$defs/when",
-          "description": "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }."
+          "description": "When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: \"flight.branch == 'main'\" }.",
+          "oneOf": [
+            {
+              "enum": [
+                "failed",
+                "always"
+              ]
+            },
+            {
+              "$ref": "#/$defs/when"
+            }
+          ]
         }
       },
       "required": [
@@ -656,7 +925,6 @@
         "approvers": "approval steps are not supported yet",
         "cache": "caches are not supported yet",
         "change": "changing the steps of a template, with change:, is not supported yet",
-        "container": "named containers are not supported yet; write the image with image:",
         "continue_for": "repeating a step over lists is not supported yet",
         "deployment": "delivery steps are not supported yet",
         "exclude": "repeating a step over lists is not supported yet",
@@ -667,10 +935,7 @@
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
         "reads": "lookup steps are not supported yet",
-        "reports": "test, coverage and finding reports are not supported yet",
-        "resources": "setting CPU and memory is not supported yet",
         "serial": "repeating a step over lists is not supported yet",
-        "services": "service containers are not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",
         "with": "using a template or a custom step is not supported yet"
@@ -687,6 +952,12 @@
           },
           "maxItems": 10,
           "type": "array"
+        },
+        "container": {
+          "description": "The container the commands run in, by its name under the top-level containers: its image, variables and size. Not with image.",
+          "maxLength": 40,
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+          "type": "string"
         },
         "description": {
           "description": "One line saying what the step is for.",
@@ -766,6 +1037,14 @@
           },
           "type": "object"
         },
+        "reports": {
+          "$ref": "#/$defs/reports",
+          "description": "Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html."
+        },
+        "resources": {
+          "$ref": "#/$defs/resources",
+          "description": "CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit)."
+        },
         "retry": {
           "description": "Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried.",
           "oneOf": [
@@ -801,6 +1080,24 @@
           },
           "type": "object"
         },
+        "services": {
+          "description": "The services this step starts, by their names under the top-level containers. Absent: every service. []: none.",
+          "oneOf": [
+            {
+              "const": "all"
+            },
+            {
+              "items": {
+                "maxLength": 40,
+                "pattern": "^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$",
+                "type": "string"
+              },
+              "maxItems": 10,
+              "type": "array",
+              "uniqueItems": true
+            }
+          ]
+        },
         "station": {
           "$ref": "#/$defs/station",
           "description": "Which Stations run this step: a pool, labels a Station must all have, or both. It replaces the file's station; with no pool written it keeps the file's pool, else the pipeline's own."
@@ -812,8 +1109,18 @@
           "type": "string"
         },
         "when": {
-          "$ref": "#/$defs/when",
-          "description": "The condition under which the step runs, written when: { if: \"flight.branch == 'main'\" }."
+          "description": "When the step runs: failed (a step before it failed), always (however those ended), or a mapping such as { if: \"flight.branch == 'main'\" }.",
+          "oneOf": [
+            {
+              "enum": [
+                "failed",
+                "always"
+              ]
+            },
+            {
+              "$ref": "#/$defs/when"
+            }
+          ]
         }
       },
       "required": [
@@ -826,7 +1133,6 @@
         "approvers": "approval steps are not supported yet",
         "cache": "caches are not supported yet",
         "change": "changing the steps of a template, with change:, is not supported yet",
-        "container": "named containers are not supported yet; write the image with image:",
         "continue_for": "repeating a step over lists is not supported yet",
         "deployment": "delivery steps are not supported yet",
         "exclude": "repeating a step over lists is not supported yet",
@@ -837,10 +1143,7 @@
         "max_parallel": "repeating a step over lists is not supported yet",
         "message": "approval steps are not supported yet",
         "reads": "lookup steps are not supported yet",
-        "reports": "test, coverage and finding reports are not supported yet",
-        "resources": "setting CPU and memory is not supported yet",
         "serial": "repeating a step over lists is not supported yet",
-        "services": "service containers are not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",
         "with": "using a template or a custom step is not supported yet"
@@ -897,6 +1200,13 @@
       "additionalProperties": false,
       "description": "when",
       "properties": {
+        "after": {
+          "description": "failed: the step runs when a step before it failed. always: it runs however those ended, also when the Flight was canceled. Without it, it runs when all of them succeeded.",
+          "enum": [
+            "failed",
+            "always"
+          ]
+        },
         "if": {
           "description": "A CEL expression over flight.* that must be true for the step to run.",
           "minLength": 1,
@@ -912,7 +1222,7 @@
         "input": "inputs are not supported yet",
         "output": "outputs are not supported yet",
         "tag": "testing the tag with a list is not supported yet; write when: { if: \"flight.tag != ''\" }",
-        "upstream": "testing how the needed steps ended is not supported yet"
+        "upstream": "how the steps before it ended is written when: failed, when: always, or after in a mapping"
       }
     }
   },

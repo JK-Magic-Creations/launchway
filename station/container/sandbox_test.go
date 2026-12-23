@@ -16,17 +16,31 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
 )
 
-func installing(t *testing.T, f *fakeEngine) *container.Executor {
+// withProgram makes an executor that is given a copy of the Station's program, by set.
+func withProgram(t *testing.T, f *fakeEngine, set func(cfg *container.Config, program string)) *container.Executor {
 	t.Helper()
 	program := filepath.Join(t.TempDir(), "station")
-	if err := os.WriteFile(program, []byte("the program"), 0o700); err != nil {
+	if err := os.WriteFile(program, []byte("the program"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, SandboxProgram: program, Log: slog.New(slog.DiscardHandler)})
+	cfg := container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, Log: slog.New(slog.DiscardHandler)}
+	set(&cfg, program)
+	e, err := container.New(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return e
+}
+
+func installing(t *testing.T, f *fakeEngine) *container.Executor {
+	t.Helper()
+	return withProgram(t, f, func(cfg *container.Config, program string) { cfg.SandboxProgram = program })
+}
+
+// isBool says that a value of a request is the boolean want, and not absent.
+func isBool(v any, want bool) bool {
+	b, ok := v.(bool)
+	return ok && b == want
 }
 
 func hostOf(t *testing.T, c map[string]any) map[string]any {
@@ -39,10 +53,14 @@ func hostOf(t *testing.T, c map[string]any) map[string]any {
 }
 
 func texts(v any) (out []string) {
-	list, _ := v.([]any)
+	list, ok := v.([]any)
+	if !ok {
+		return nil
+	}
 	for _, x := range list {
-		s, _ := x.(string)
-		out = append(out, s)
+		if s, is := x.(string); is {
+			out = append(out, s)
+		}
 	}
 	return out
 }
@@ -63,8 +81,8 @@ func TestAStepThatMayInstallIsRootAfterTheMapCheck(t *testing.T) {
 		t.Errorf("the check: %v", check)
 	}
 	h := hostOf(t, of)
-	if of["User"] != "0:0" || h["ReadonlyRootfs"] != false || !slices.Equal(texts(h["CapAdd"]), sandbox.Capabilities()) ||
-		!slices.Equal(texts(h["CapDrop"]), []string{"ALL"}) || !slices.Contains(texts(h["SecurityOpt"]), "no-new-privileges") || h["Privileged"] != false {
+	if of["User"] != "0:0" || !isBool(h["ReadonlyRootfs"], false) || !slices.Equal(texts(h["CapAdd"]), sandbox.Capabilities()) ||
+		!slices.Equal(texts(h["CapDrop"]), []string{"ALL"}) || !slices.Contains(texts(h["SecurityOpt"]), "no-new-privileges") || !isBool(h["Privileged"], false) {
 		t.Errorf("the step: %v %v", of["User"], h)
 	}
 }
@@ -72,7 +90,7 @@ func TestAStepThatMayInstallIsRootAfterTheMapCheck(t *testing.T) {
 func strictOne(t *testing.T, c map[string]any) {
 	t.Helper()
 	h := hostOf(t, c)
-	if c["User"] != nil || h["ReadonlyRootfs"] != true || h["CapAdd"] != nil {
+	if c["User"] != nil || !isBool(h["ReadonlyRootfs"], true) || h["CapAdd"] != nil {
 		t.Errorf("the step is not strict: %v %v", c["User"], h)
 	}
 }
@@ -125,7 +143,7 @@ func TestWhatARootStepLeftIsGivenBackAfterItsContainerIsGone(t *testing.T) {
 	}
 	own := f.creates[2]
 	h := hostOf(t, own)
-	if !slices.Equal(texts(own["Cmd"]), []string{"sandbox-own"}) || h["NetworkMode"] != "none" || h["ReadonlyRootfs"] != true ||
+	if !slices.Equal(texts(own["Cmd"]), []string{"sandbox-own"}) || h["NetworkMode"] != "none" || !isBool(h["ReadonlyRootfs"], true) ||
 		!slices.Equal(texts(h["CapAdd"]), []string{"CHOWN", "DAC_OVERRIDE", "FOWNER"}) || !slices.Equal(texts(h["Binds"]), []string{s.Workspace + ":" + container.OwnedDir + ":rw"}) {
 		t.Errorf("the container that gives it back: %v", own)
 	}

@@ -33,7 +33,7 @@
     {
       "name": "Encryption at rest",
       "page": "concepts/encryption-at-rest.md",
-      "status": "built",
+      "status": "building",
       "sentence": "Stored secrets and customer content are sealed under a key of each Organization.",
       "provides": "Secrets and customer content sealed under a key of each Organization."
     },
@@ -248,9 +248,7 @@
       "state": "Clone, fetch and push work over HTTPS and SSH, with person keys, deploy keys and tokens. Push mirrors are built: a Station copies a repository to an outside host over HTTPS after every push, with retries, and the server never holds the credential. Rules for branches and tags are built: a rule of a repository or of the Organization forbids deleting, forcing, pushing directly to or creating the refs its pattern covers, with a list of who may bypass it and why, and every push over HTTPS and SSH is judged before it is applied. Pull requests are built as far as opening, reading, listing, editing, closing and reopening, with a revision for each push and the files and diffs of a pull request. Not built: reviews, approvals, comments, merge, a readiness gate, a merge queue, reviewers, assignees and labels, a close reason, forks, mergeability, notifications and linked checks; a merge the server makes, pull mirrors and mirrors over SSH. See [Git hosting](concepts/next/git-hosting.md) and [Git hosting design](architecture/git/index.md).",
       "status": "building",
       "openRows": [
-        "Smart push over HTTPS and SSH",
-        "Force push to a branch",
-        "Moving or deleting a tag"
+        "Smart push over HTTPS and SSH"
       ]
     },
     {
@@ -319,7 +317,7 @@
     },
     {
       "date": "2026-12-21",
-      "text": "A pipeline file may write its steps as a list that runs top to bottom, with blocks of steps that run in parallel. A file that uses a setting the platform does not run yet, such as services, caches or a kind of step other than a script, is refused by name."
+      "text": "A pipeline file may write its steps as a list that runs top to bottom, with blocks of steps that run in parallel. A file that uses a setting the platform does not run yet, such as caches, reports or a kind of step other than a script, is refused by name."
     },
     {
       "date": "2026-12-21",

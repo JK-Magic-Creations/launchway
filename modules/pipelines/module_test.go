@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/modulecalls/pipelines/pipelinesdbcalls"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -78,6 +79,11 @@ func tuned(_ string, params any) {
 		p.Name, p.Manifest = "dist", []byte("[]")
 	case *pipelinesdb.InsertOutputParams:
 		p.Name, p.Type, p.Path, p.Sha256 = "dist", "directory", "dist", strings.Repeat("a", 64)
+	case *pipelinesdb.InsertTestReportParams:
+		// The suite's own values are counts that do not add up.
+		p.Files, p.Total, p.Passed, p.Failed, p.Errored, p.Skipped, p.Flaky, p.Listed, p.Problems = 1, 1, 1, 0, 0, 0, 0, 1, []byte("[]")
+	case *pipelinesdb.InsertTestFailureParams:
+		*p = failureParams(p.OrgID, p.ReportID, "tuned")
 	}
 }
 
@@ -111,11 +117,28 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 	}); err != nil {
 		return err
 	}
-	_, err = q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
+	if _, err = q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
 		OrgID: org, ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", Type: "directory", Path: "dist",
 		ObjectID: uuid.New(), Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
+	}); err != nil {
+		return err
+	}
+	report, err := q.InsertTestReport(ctx, pipelinesdb.InsertTestReportParams{
+		OrgID: org, ID: uuid.New(), AttemptID: attempt.ID, Files: 1, Total: 1, Failed: 1, Listed: 1, Problems: []byte("[]"),
 	})
+	if err != nil {
+		return err
+	}
+	_, err = q.InsertTestFailure(ctx, failureParams(org, report.ID, tag))
 	return err
+}
+
+// failureParams is one test that failed, as a report holds it.
+func failureParams(org, report uuid.UUID, name string) pipelinesdb.InsertTestFailureParams {
+	return pipelinesdb.InsertTestFailureParams{
+		OrgID: org, ReportID: report, ID: uuid.New(), TestKey: strings.Repeat("0a", 16), Suite: "api", Name: name,
+		Status: pipelines.TestFailed, DurationMs: 1, MessageSealed: crypttest.Envelope(),
+	}
 }
 
 func sha256Of(s string) []byte {

@@ -18,13 +18,11 @@ import (
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
 		Names: []string{"GetPool", "GetPoolByName", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "ListStationsMadeBy", "LockStation", "PoolPresence", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "SetPoolInstalls", "SetPoolServes", "StationsWithoutMaker", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesMadeBy"},
-		Calls: append(poolMakerCalls(), []call.Call[stationdb.Queries]{
+		Calls: append(append(poolMakerCalls(), poolSettingCalls()...), []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetPoolByName", Run: runGetPoolByName},
 			{Name: "GetStation", Run: runGetStation},
 			{Name: "PoolPresence", Run: runPoolPresence},
-			{Name: "SetPoolInstalls", Run: runSetPoolInstalls},
-			{Name: "SetPoolServes", Run: runSetPoolServes},
 			{Name: "HoldStation", Run: runHoldStation},
 			{Name: "InsertJoinCode", Run: runInsertJoinCode},
 			{Name: "InsertPool", Run: runInsertPool},
@@ -482,6 +480,11 @@ func makestationdbLockStationParams(v call.Values) stationdb.LockStationParams {
 func collectstationdbLockStationParams(dst *[]string, v stationdb.LockStationParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
+}
+
+// poolSettingCalls are the queries of what a pool is set to.
+func poolSettingCalls() []call.Call[stationdb.Queries] {
+	return []call.Call[stationdb.Queries]{{Name: "SetPoolInstalls", Run: runSetPoolInstalls}, {Name: "SetPoolServes", Run: runSetPoolServes}}
 }
 
 // poolMakerCalls are the queries of who made a pool or a join code.

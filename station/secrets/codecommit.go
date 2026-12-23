@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/sigv4"
@@ -28,6 +29,17 @@ const (
 	ErrNotThatRepository Refusal = "secrets: the address is not the CodeCommit repository the reference names, at this store's endpoint"
 )
 
+// awsRegion is the form of a region's name.
+var awsRegion = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`)
+
+// awsDomain is where a region's services are: the China regions have their own.
+func awsDomain(region string) string {
+	if strings.HasPrefix(region, "cn-") {
+		return ".amazonaws.com.cn"
+	}
+	return ".amazonaws.com"
+}
+
 // codeCommitName is what CodeCommit allows as a repository's name.
 var codeCommitName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 
@@ -44,10 +56,10 @@ type codeCommit struct {
 
 // newCodeCommit checks the region and the endpoint (host or host:port; empty is the region's public one).
 func newCodeCommit(region, endpoint string, credentials AWSCredentials, clk clock.Clock) (*codeCommit, error) {
-	if !regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d$`).MatchString(region) {
+	if !awsRegion.MatchString(region) {
 		return nil, errors.New("a store of kind codecommit needs a region such as us-east-2")
 	}
-	c := &codeCommit{region: region, host: "git-codecommit." + region + ".amazonaws.com", port: "443", credentials: credentials, clock: clk}
+	c := &codeCommit{region: region, host: "git-codecommit." + region + awsDomain(region), port: "443", credentials: credentials, clock: clk}
 	if endpoint != "" {
 		c.host = endpoint
 		if host, port, err := net.SplitHostPort(endpoint); err == nil {

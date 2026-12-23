@@ -122,6 +122,8 @@ const (
 	WithheldUnlinked = "unlinked"
 	// WithheldRef: the ref of the Flight is not one the secrets may be used on.
 	WithheldRef = "ref_not_allowed"
+	// WithheldLateRef: the ref of the Flight, or where the pipeline reads from, was allowed after what the Flight runs was asked for.
+	WithheldLateRef = "allowed_after_start"
 )
 
 // secretRefPatterns are the patterns on full ref names that a pipeline's secrets may be used on: the default branch of the repository the
@@ -138,23 +140,50 @@ func secretRefPatterns(pr pipelinesdb.PipelinesPipeline, gitDefault string) []st
 // mayUseSecretsOn says whether a pipeline linked to a repository with that default branch may use its secrets on a full ref. It is the one
 // rule of it, for the steps that are given secrets and for whoever asks beforehand (SecretsReach).
 func mayUseSecretsOn(pr pipelinesdb.PipelinesPipeline, gitDefault, full string) bool {
-	return anyMatch(secretRefPatterns(pr, gitDefault), full)
+	return anySecretRefCovers(secretRefPatterns(pr, gitDefault), full)
 }
 
 // secretsWithheldFor says why a Flight may not be given its pipeline's secrets, or nothing when it may: the pipeline is linked to a
 // repository the Git module knows, the Flight's full ref is known, is not a commit, and matches a pattern. The patterns are matched on the
-// whole name, so a tag named main never matches the rule for the branch main.
-func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.PipelinesFlight, gitDefault string) string {
+// whole name, so a tag named main never matches the rule for the branch main. What was allowed must have been so before what the Flight runs was
+// asked for, as a grant must (askedAt).
+func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.PipelinesFlight, branch defaultBranch) string {
 	full := fullRefOf(fl)
 	switch {
 	case fl.SecretsWithheld != nil:
 		return *fl.SecretsWithheld // decided when the Flight was started as a repeat of another
-	case pr.RepositoryID == nil || gitDefault == "":
+	case pr.RepositoryID == nil || branch.name == "":
 		return WithheldUnlinked
-	case full == "" || refKindOf(fl) == RefCommit || !mayUseSecretsOn(pr, gitDefault, full):
+	case full == "" || refKindOf(fl) == RefCommit || !mayUseSecretsOn(pr, branch.name, full):
 		return WithheldRef
+	case !allowedBefore(pr, branch, full, askedAt(fl)):
+		return WithheldLateRef
 	}
 	return ""
+}
+
+// defaultBranch is the default branch of the repository a pipeline is linked to, as the Git module says it: its name, empty when the pipeline is
+// linked to none, and when it was last made the default one, the zero time when it always was.
+type defaultBranch struct {
+	name  string
+	setAt time.Time
+}
+
+// allowedBefore says whether a full ref was allowed for the secrets of a pipeline before a time: the pipeline read from where it reads now, and
+// one of the patterns that match the ref was there. A pattern whose time is not kept was there from the start. A time that cannot be read is
+// no yes.
+func allowedBefore(pr pipelinesdb.PipelinesPipeline, branch defaultBranch, full string, at time.Time) bool {
+	if pr.SourceSetAt != nil && !pr.SourceSetAt.Before(at) {
+		return false
+	}
+	if full == "refs/heads/"+branch.name && branch.setAt.Before(at) {
+		return true
+	}
+	since := map[string]time.Time{}
+	if len(pr.SecretRefsSince) > 0 && json.Unmarshal(pr.SecretRefsSince, &since) != nil {
+		return false
+	}
+	return slices.ContainsFunc(pr.SecretRefs, func(p string) bool { return since[p].Before(at) && anyMatch([]string{p}, full) })
 }
 
 // The decisions a trigger records.
@@ -347,7 +376,7 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if f.units == nil {
 		return ErrNoQueue
 	}
-	row, ok, err := startable(ctx, u, in.Pipeline, t.Event)
+	row, ok, err := startable(ctx, u, in.Pipeline, t)
 	if err != nil || !ok {
 		return err
 	}
@@ -380,17 +409,17 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 }
 
 // startable finds the pipeline a push is to start a Flight of, held against a change while it is started, and says whether there is one to
-// start: not when the event started a Flight of it before (the job is delivered again), and not when the pipeline was archived, trashed or
-// removed since the push was queued.
-func startable(ctx context.Context, u *work.Unit, pipeline, event uuid.UUID) (pipelinesdb.PipelinesPipeline, bool, error) {
+// start: not when the event started a Flight of it before (the job is delivered again), and not when the pipeline was archived, trashed,
+// or removed since the push was queued, or was linked to its repository after the push.
+func startable(ctx context.Context, u *work.Unit, pipeline uuid.UUID, t PushTrigger) (pipelinesdb.PipelinesPipeline, bool, error) {
 	db := pipelinesdb.New(u.Tx())
-	if _, err := db.TriggeredFlight(ctx, pipelinesdb.TriggeredFlightParams{OrgID: u.Organization(), PipelineID: pipeline, TriggerEvent: &event}); err == nil {
+	if _, err := db.TriggeredFlight(ctx, pipelinesdb.TriggeredFlightParams{OrgID: u.Organization(), PipelineID: pipeline, TriggerEvent: &t.Event}); err == nil {
 		return pipelinesdb.PipelinesPipeline{}, false, nil
 	} else if !tenancy.IsNoRows(err) {
 		return pipelinesdb.PipelinesPipeline{}, false, err
 	}
 	row, err := db.LockLiveShared(ctx, pipelinesdb.LockLiveSharedParams{OrgID: u.Organization(), ID: pipeline})
-	if tenancy.IsNoRows(err) || err == nil && row.IsArchived {
+	if tenancy.IsNoRows(err) || err == nil && (row.IsArchived || t.Order <= row.LinkedPushOrder.Int64) {
 		return row, false, nil
 	}
 	return row, err == nil, err

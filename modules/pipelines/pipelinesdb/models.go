@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 )
 
 // class=operational; about=the named sets of files a step attempt kept, each one stored object with the list of its files
@@ -139,6 +141,10 @@ type PipelinesFlight struct {
 	AskedAt *time.Time
 	// class=operational; note=when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none
 	RepeatedInPersonAt *time.Time
+	// class=operational; note=how many times a Station could not read the definition of the Flight because the Git server did not answer
+	FailedReads pgtype.Int4
+	// class=operational; note=until when the steps of a canceled Flight that run always may run, none for one that was not canceled
+	CleanUpEndsAt *time.Time
 	// class=operational; note=where the definition was read from: address, repository link, file and default branch
 	ReadSource *string
 	// class=operational; note=the hosted repository whose own address the definition was read from
@@ -251,6 +257,12 @@ type PipelinesPipeline struct {
 	SecretRefs []string
 	// class=operational; note=when the removal for good of the pipeline began, empty until then
 	PurgingAt *time.Time
+	// class=operational; note=for each pattern of secret_refs that was named after the pipeline was made, when it was
+	SecretRefsSince []byte
+	// class=operational; note=when the address, the linked repository or the file of the pipeline last changed, empty when none has
+	SourceSetAt *time.Time
+	// class=operational; note=the number of the last push of the Organization when the pipeline was linked to its hosted repository: only a push with a larger one starts it
+	LinkedPushOrder pgtype.Int8
 }
 
 // class=operational; about=the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered
@@ -353,4 +365,92 @@ type PipelinesStepAttempt struct {
 	MayRunUntilAt *time.Time
 	// class=operational; note=the pool of Stations the attempt was queued for
 	PoolID *uuid.UUID
+}
+
+// class=secret; about=the tests of the step attempts that did not simply pass
+type PipelinesTestFailure struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational
+	FlightID uuid.UUID
+	// class=operational; note=the attempt the test ran in
+	AttemptID uuid.UUID
+	// class=operational; note=the name of the step, as the attempt names it
+	Step string
+	// class=operational; note=the commit the test ran at
+	Revision string
+	// class=operational; note=the same for the same test in every run: a digest of its suite, name, file and variant
+	TestKey string
+	// class=operational; note=the suite, class or package of the test, as its report names it
+	Suite string
+	// class=operational; note=the name of the test, as its report names it
+	Name string
+	// class=operational; note=the file of the test, empty when its report names none
+	File string
+	// class=operational; note=what the test ran as when it runs several ways, such as a browser
+	Variant string
+	// class=operational; note=failed, errored, or passed for one that passed only when it was tried again
+	Status string
+	// class=operational
+	DurationMs int64
+	// class=secret; enc=sealed; purpose=showing why the test failed; retention=row-lifetime; note=the output of the code under test, so it is held as the strictest class a module may seal into, sealed under the Organization key with the row id as the row
+	MessageSealed module.Sealed
+	// class=operational; note=the test also passed at the same commit
+	IsFlaky bool
+	// class=operational
+	CreatedAt time.Time
+}
+
+// class=operational; about=how the tests of a step attempt ended, by the result files the step wrote
+type PipelinesTestReport struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational
+	FlightID uuid.UUID
+	// class=operational; note=the attempt that shows the report
+	AttemptID uuid.UUID
+	// class=operational; note=the attempt the tests ran in: another one when the step was taken over by a repeat
+	RanAttemptID uuid.UUID
+	// class=operational; note=the name of the step, as the attempt names it
+	Step string
+	// class=operational; note=the number of the attempt
+	Attempt int32
+	// class=operational; note=the commit the tests ran at
+	Revision string
+	// class=operational; note=the stored object that holds the list of all tests, none when it was not kept
+	ObjectID *uuid.UUID
+	// class=operational; note=how many bytes the stored list holds
+	Bytes int64
+	// class=operational; note=how many result files were read
+	Files int32
+	// class=operational
+	Total int32
+	// class=operational
+	Passed int32
+	// class=operational; note=tests with an assertion that did not hold
+	Failed int32
+	// class=operational; note=tests that could not run to their end
+	Errored int32
+	// class=operational
+	Skipped int32
+	// class=operational; note=tests that passed only when their tool tried them again, counted among the passed
+	Flaky int32
+	// class=operational; note=how many tests the stored list holds
+	Listed int32
+	// class=operational
+	DurationMs int64
+	// class=operational; note=every file was read whole and every test that did not succeed has a row, so that a test without one succeeded or was skipped
+	IsComplete bool
+	// class=operational; note=the files that could not be read, or not whole, and why
+	Problems []byte
+	// class=operational
+	CreatedAt time.Time
 }

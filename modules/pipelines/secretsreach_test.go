@@ -18,7 +18,7 @@ func (w *flightWorld) reach(t *testing.T, repository uuid.UUID) string {
 	t.Helper()
 	var got map[string]bool
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
-		got, err = pipelines.SecretsReach(ctx, u, repository, "main", []string{"refs/heads/main", "refs/heads/live", "refs/heads/topic", "refs/tags/main", "refs/tags/v1"})
+		_, got, err = pipelines.SecretsReach(ctx, u, repository, "main", []string{"refs/heads/main", "refs/heads/live", "refs/heads/topic", "refs/tags/main", "refs/tags/v1"})
 		return err
 	}); err != nil {
 		t.Fatal(err)

@@ -82,6 +82,8 @@ sequenceDiagram
 
    There is no clone step to write: every step starts with a checkout of the Flight's commit. A pipeline whose image already holds its code sets `checkout: false`.
 
+   An image that several steps run in is named once under `containers`, and a step picks it with `container: name`. A database for the tests is a container with `service: true`: it runs beside the step, which reaches it at `localhost`. See [a container](../reference/pipeline-file.md#a-container-containersname).
+
 3. **Register the pipeline.** Read the repository's id, then make the pipeline and link it to the repository. The address is the repository's own, as the server publishes it:
 
    ```sh
@@ -106,7 +108,7 @@ sequenceDiagram
    launchway pipelines read-step-log-text <flight-id> test
    ```
 
-6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over.
+6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. Steps with `when: always` still clean up, for at most 15 minutes; the answer says until when, and a second cancel stops them too. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over.
 
    ```sh
    launchway pipelines cancel-flight <flight-id> --reason "The change was withdrawn"
@@ -115,6 +117,19 @@ sequenceDiagram
    ```
 
    To have a newer push to a branch stop the runs of older ones, write `supersede: true` in the pipeline file.
+
+### See which tests failed
+
+Name the files your test tool writes, and the platform reads them when the step ends:
+
+```yaml
+  test:
+    image: registry.example/tools/go@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+    run: go test -json ./... > tests.json
+    reports: { tests: tests.json }
+```
+
+JUnit XML, which most tools can write, `go test -json` and a dozen other formats are read. The step still fails or succeeds by its commands. `launchway pipelines list-flight-test-failures <flight>` prints the tests that failed with their messages, and `launchway pipelines list-test-failures <pipeline> --flaky true` the ones that also passed at the same commit. The values of the step's secrets are hidden in what is kept.
 
 ## What you should see
 
@@ -132,7 +147,8 @@ It does not cover another repository. With submodules on, a submodule in another
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| The push starts no Flight. | The event does not match `on`, or the pipeline is not linked to the repository. | Adjust `on`; make the pipeline with `repository_id`. |
+| The push starts no Flight. | The event does not match `on`, the pipeline is not linked to the repository, or it was linked after the push. | Adjust `on`; make the pipeline with `repository_id`; push again, or start the pipeline yourself. |
+| The Flight waits with "The Git server did not answer". | The Git server restarts, or the Station cannot reach it. | Nothing: the file is read again after 10 seconds and then after longer pauses, for about 40 minutes. A Git server that stays away fails the Flight with the cause `git_unreachable`. |
 | The Flight fails with "the Git server refused the credential". | The pipeline is linked to no hosted repository and names no credential that works. | Link it (`repository_id`), or name a credential and grant it. |
 | The Flight fails with "the Git server could not be reached". | The Station cannot reach the repository's address, or does not trust its certificate. | Open the way from the Station, or pass its authority with `--git-ca-file`. |
 | A step waits and never starts. | No Station of the pipeline's pool is connected. | Start a Station of the pool; the wait reason says so. |

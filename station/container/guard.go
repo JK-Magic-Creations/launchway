@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
@@ -25,7 +26,8 @@ import (
 // an image says what runs in its containers (a health check, a volume over a path), and the holder may change the network. The program
 // sets a packet filter and routes, gives up every capability it had (it leaves user 0, which needs two more to change user) and waits.
 // A step has no capability over that network, so it cannot take them away. A step whose holder does not say it is ready, or is not
-// running once the step has started, does not run.
+// running once the step has started, does not run. Podman starts a holder that has died again when a container joins it, with a network that
+// has no rules yet, so for that moment the container can run before they are set, until the check after its start ends it.
 
 const (
 	// labelGuard marks a holder, which is removed after the step that shares its network.
@@ -43,10 +45,10 @@ const (
 	guardSaid   = 1024
 )
 
-// ErrCannotGuard: a holder was made and the runtime or the holder itself refused: this runtime cannot keep steps from the service.
+// ErrCannotGuard means a holder was made and the runtime or the holder itself refused: this runtime cannot keep steps from the service.
 var ErrCannotGuard = errors.New("container: a holder cannot run here")
 
-// ErrGuard: the holder that keeps a step from the metadata service could not be had, so the step was not started.
+// ErrGuard means the holder that keeps a step from the metadata service could not be had, so the step was not started.
 var ErrGuard = errors.New("container: the step was not started, as it could not be kept from the machine's cloud metadata service (--block-metadata)")
 
 // TryGuard makes one holder as a step would get it and removes it, so a Station learns at its start whether it can guard at all. An
@@ -59,7 +61,49 @@ func (e *Executor) TryGuard(ctx context.Context, workspaces string) error {
 			e.cfg.Log.Warn("the holder of a trial was not removed", "container", held.id, "error", rerr)
 		}
 	}
+	if err == nil {
+		image, ierr := e.holderImage(ctx)
+		if ierr == nil {
+			ierr = e.removeOlderGuardImages(ctx, image)
+		}
+		if ierr != nil {
+			e.cfg.Log.Warn("an older image of the holders was not removed", "error", ierr)
+		}
+	}
 	return err
+}
+
+// removeOlderGuardImages removes the images that earlier programs of a Station made their holders from: only those under the holders'
+// own name, and only those older than the one in use, so a newer Station on the same runtime keeps its own. What cannot be removed,
+// an image in use for one, stays.
+func (e *Executor) removeOlderGuardImages(ctx context.Context, current string) error {
+	var images []struct {
+		ID       string   `json:"Id"`
+		RepoTags []string `json:"RepoTags"`
+		Created  int64    `json:"Created"`
+	}
+	filters := url.Values{"filters": {`{"reference":["` + guardImageName + `"]}`}}
+	if err := e.call(ctx, http.MethodGet, "/images/json", filters, nil, &images); err != nil {
+		return err
+	}
+	var made int64
+	for _, img := range images {
+		if img.ID == current {
+			made = img.Created
+		}
+	}
+	var errs []error
+	for _, img := range images {
+		if img.ID == current || img.Created >= made {
+			continue
+		}
+		for _, tag := range img.RepoTags {
+			if name, ok := strings.CutPrefix(tag, guardImageName+":"); ok {
+				errs = append(errs, e.call(ctx, http.MethodDelete, "/images/"+url.PathEscape(guardImageName+":"+name), nil, nil, nil))
+			}
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // holder is a holder that said it is ready, and when it was started.
@@ -117,8 +161,8 @@ func rootArchive(program string) ([]byte, string, error) {
 		w.WriteHeader(&tar.Header{Typeflag: tar.TypeReg, Name: guardPath[1:], Mode: 0o755, Size: int64(len(raw))}),
 	)
 	_, werr := w.Write(raw)
-	if err := errors.Join(err, werr, w.Close()); err != nil {
-		return nil, "", err
+	if closed := errors.Join(err, werr, w.Close()); closed != nil {
+		return nil, "", closed
 	}
 	sum := sha256.Sum256(raw)
 	return out.Bytes(), hex.EncodeToString(sum[:8]), nil
@@ -153,8 +197,11 @@ func (e *Executor) guard(ctx context.Context, s agent.Step) (holder, error) {
 		return h, fmt.Errorf("%w: %w", ErrGuard, err)
 	}
 	started, running, err := e.state(ctx, made.ID)
-	if err != nil || !running {
-		return h, fmt.Errorf("%w: the holder did not stay: %w", ErrGuard, errors.Join(ErrCannotGuard, err))
+	if err != nil {
+		return h, fmt.Errorf("%w: the holder could not be looked at: %w", ErrGuard, err)
+	}
+	if !running {
+		return h, fmt.Errorf("%w: the holder did not stay", ErrGuard)
 	}
 	h.started = started
 	return h, nil
@@ -175,7 +222,10 @@ func (e *Executor) stillGuarding(ctx context.Context, h holder) error {
 	if err == nil && running && started == h.started {
 		return nil
 	}
-	return fmt.Errorf("%w: the holder stopped or was started again as the step started: %w", ErrGuard, errors.Join(ErrCannotGuard, err))
+	if err != nil {
+		return fmt.Errorf("%w: the holder could not be looked at: %w", ErrGuard, err)
+	}
+	return fmt.Errorf("%w: the holder stopped or was started again as the step started", ErrGuard)
 }
 
 func (e *Executor) state(ctx context.Context, id string) (started string, running bool, err error) {
@@ -189,7 +239,7 @@ func (e *Executor) state(ctx context.Context, id string) (started string, runnin
 	return c.State.StartedAt, c.State.Running, err
 }
 
-func (e *Executor) holderConfig(image, workspace string) map[string]any {
+func (*Executor) holderConfig(image, workspace string) map[string]any {
 	return map[string]any{
 		"Image":       image,
 		"Entrypoint":  []string{guardPath},
@@ -220,15 +270,23 @@ func (e *Executor) startGuard(ctx context.Context, id string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, resp.Body.Close()) }()
-	if err := e.call(within, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
-		return cannot(err)
+	if serr := e.call(within, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); serr != nil {
+		return cannot(serr)
 	}
 	said := &readiness{}
 	err = demux(resp.Body, said, said)
 	if said.ready {
 		return nil
 	}
-	return errors.Join(fmt.Errorf("%w: it ended without saying it is ready: %q. The Station's program must be a static one", ErrCannotGuard, said.text), err)
+	// Only a holder that ended and said why shows that none can run here. A wait that ran out, a stream that broke and an end with nothing
+	// said can each be a passing fault, after which the guard must still be on.
+	if err = errors.Join(err, within.Err()); err != nil {
+		return fmt.Errorf("the holder was not heard to be ready: %q: %w", said.text, err)
+	}
+	if len(said.text) == 0 {
+		return errors.New("the holder ended without a word")
+	}
+	return fmt.Errorf("%w: it ended without saying it is ready: %q. The Station's program must be a static one", ErrCannotGuard, said.text)
 }
 
 // readiness keeps the start of what a holder says, and ends the read at its ready line.

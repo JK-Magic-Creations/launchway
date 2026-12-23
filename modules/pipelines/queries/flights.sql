@@ -71,6 +71,24 @@ UPDATE pipelines.flights SET wait_reason = @wait_reason::text, version = version
 WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was::text
 RETURNING *;
 
+-- name: DelayDefinitionRead :one
+-- A queued Flight whose definition the Git server did not give: one more read that failed, and what the Flight waits for.
+UPDATE pipelines.flights SET failed_reads = COALESCE(failed_reads, 0) + 1, wait_reason = @wait_reason::text, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status = 'queued' AND definition_id IS NULL
+RETURNING id;
+
+-- name: QueueDefinitionRead :one
+-- The item that reads the definition of a queued Flight again. No row when the Flight no longer waits for the reason given before.
+UPDATE pipelines.flights SET plan_item_id = @plan_item_id::uuid, wait_reason = @wait_reason::text, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was::text
+RETURNING id;
+
+-- name: LastDefinitionOf :one
+-- The definition of the newest Flight of a pipeline that was planned.
+SELECT definition_id FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND definition_id IS NOT NULL
+ORDER BY number DESC LIMIT 1;
+
 -- name: NewerPushes :many
 -- The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
 -- newest first, at most most of them: a start that waited for room can come after the start of a newer push.
@@ -333,7 +351,7 @@ RETURNING *;
 -- name: SkipStepAttempt :one
 -- A pending attempt that will not run, and why: its condition was false, or a step it needs did not succeed. No row when the attempt is
 -- not pending.
-UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = @skip_kind, finished_at = now()
+UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = @skip_kind, cause = sqlc.narg('cause'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status = 'pending'
 RETURNING *;
 
@@ -351,9 +369,13 @@ RETURNING *;
 UPDATE pipelines.flights f
 SET is_cancel_requested = true, cancel_requested_at = @now::timestamptz, cancel_requested_by_kind = @by_kind::text, cancel_requested_by = @by::uuid,
     cancel_cause = @cause::text, cancel_reason = sqlc.narg('reason'), replaced_by = sqlc.narg('replaced_by'), replaced_by_number = (SELECT n.number FROM pipelines.flights n WHERE n.org_id = @org_id AND n.id = sqlc.narg('replaced_by')),
-    wait_reason = NULL, version = f.version + 1
+    clean_up_ends_at = sqlc.narg('clean_up_ends_at')::timestamptz, wait_reason = NULL, version = f.version + 1
 WHERE f.org_id = @org_id AND f.id = @id AND f.status IN ('queued', 'running') AND NOT f.is_cancel_requested
 RETURNING *;
+
+-- name: MoveCleanUp :one
+-- Until when the clean-up of a canceled Flight may run, moved.
+UPDATE pipelines.flights SET clean_up_ends_at = @until::timestamptz WHERE org_id = @org_id AND id = @id AND is_cancel_requested RETURNING *;
 
 -- name: CancelStepAttempt :execrows
 -- An attempt that has not ended, ended canceled, with a cause when the cancel had to end it without its Station. No row changes when it had

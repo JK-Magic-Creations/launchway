@@ -34,6 +34,8 @@ var (
 	ErrNoPool = errors.New("pipelines: the pipeline names no pool of Stations")
 	// ErrNoQueue means the server has no queue of Station work, so a Flight could not be given to a Station.
 	ErrNoQueue = errors.New("pipelines: the server has no queue of Station work")
+	// ErrNoJobs says the server keeps bytes and has no queue of jobs, so it could not remove a pipeline for good a page at a time.
+	ErrNoJobs = errors.New("pipelines: the server keeps bytes and has no queue of jobs")
 	// ErrFlightLimit means the pipeline already has as many Flights that have not ended as the Organization's setting allows.
 	ErrFlightLimit = errors.New("pipelines: the pipeline holds its limit of open Flights")
 	// ErrWaitingLimit: the pipelines of a repository hold the most Flights that wait for their definition to be read.
@@ -181,6 +183,8 @@ type Flights struct {
 	log *slog.Logger
 	// ledger says whether the servers of an older build are gone (olderBuildsGone).
 	ledger ledger
+	// sealer seals the messages of tests; nil on a server that gives no key service.
+	sealer messageSealer
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
@@ -199,7 +203,10 @@ func (f *Flights) WithBlobs(b *module.Blobs) *Flights {
 
 func flightTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetFlight, ID: id} }
 
-func flightKinds() []entry.Spec {
+func flightKinds() []entry.Spec { return append(runKinds(), stepKinds()...) }
+
+// runKinds are the entries of a Flight as a whole, and stepKinds those of its steps.
+func runKinds() []entry.Spec {
 	return []entry.Spec{{
 		Kind: KindFlightStarted, Explain: "A Flight of a pipeline was started at a ref; its number and ref are kept. Of a repeat, also the Flight it repeats, how many steps it took over and why it is given no secrets, if it is not.",
 		Fields: []entry.Field{
@@ -219,6 +226,18 @@ func flightKinds() []entry.Spec {
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "cause", Type: entry.FieldString, Max: 64}, {Name: "reason_given", Type: entry.FieldBool}, {Name: "stopping", Type: entry.FieldInt},
 		},
 	}, {
+		Kind: KindReadFailed, Explain: "A Station could not read the definition of a Flight because the Git server did not answer: how often that was so by now, and after how long it is read again.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "reads", Type: entry.FieldInt}, {Name: "again_in_seconds", Type: entry.FieldInt}},
+	}, {
+		Kind: KindReadQueued, Explain: "The definition of a Flight was given to a Station to read again, after a read that the Git server did not answer.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "item", Type: entry.FieldUUID}},
+	}, {
+		Kind: KindCleanUpHeld, Explain: "The steps of a canceled Flight that run always wait for a Station that does not answer and may still run a step before them: until when they have time.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "until", Type: entry.FieldString, Max: 32}},
+	}, {
+		Kind: KindCleanUpStopped, Explain: "A person canceled a Flight once more, or forced its end, before its clean-up was done: how many steps that run always were stopped or did not run.",
+		Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "steps", Type: entry.FieldInt}},
+	}, {
 		Kind: KindStopForced, Explain: "A canceled Flight was ended by force, although a Station that did not answer may still run a step of it: how many steps, and until when they may run there.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "steps", Type: entry.FieldInt}, {Name: "may_run_until", Type: entry.FieldString, Max: 32},
@@ -228,7 +247,11 @@ func flightKinds() []entry.Spec {
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "status", Type: entry.FieldString, Max: 16}, {Name: "cause", Type: entry.FieldString, Max: 64},
 		},
-	}, {
+	}}
+}
+
+func stepKinds() []entry.Spec {
+	return []entry.Spec{{
 		Kind: KindStepFinished, Explain: "A step attempt ended: its status, the cause when it failed and whether the Flight goes on without it, its exit code and the digest of the image it ran in.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
@@ -406,7 +429,7 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	}
 	wait := flight.WaitDefinitionPending
 	deadline := u.Now().Add(time.Duration(hours) * time.Hour)
-	item, err := f.units.EnqueueIn(ctx, u, stations.Item{Pool: pool, Kind: KindPlanItem, Subject: id, MaxAttempts: planAttempts})
+	item, err := f.queueRead(ctx, u, pool, id)
 	if err != nil {
 		return Flight{}, err
 	}
@@ -579,13 +602,19 @@ func (f *Flights) FlightSteps(ctx context.Context, u *work.Unit, id uuid.UUID, a
 	if err != nil {
 		return nil, err
 	}
+	cleanUp := map[string]bool{} // what a cancel does not stop; it is asked for only while the Flight is stopping
+	if of.Stopping() && of.DefinitionID != uuid.Nil {
+		if cleanUp, err = cleanUpOf(ctx, u, pipelinesdb.PipelinesFlight{DefinitionID: &of.DefinitionID, CleanUpEndsAt: of.Cancel.CleanUpEndsAt}, u.Now()); err != nil {
+			return nil, err
+		}
+	}
 	out := make([]Step, 0, len(rows))
 	for _, r := range rows {
 		step, serr := fromStepRow(r)
 		if serr != nil {
 			return nil, serr
 		}
-		step.Stopping = of.Stopping() && !step.Status.Final()
+		step.Stopping = of.Stopping() && !step.Status.Final() && !cleanUp[step.Name]
 		if k, ok := kept[r.ID]; ok && k.Silent {
 			step.Silent = &k
 		}

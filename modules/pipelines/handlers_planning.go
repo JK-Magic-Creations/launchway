@@ -120,10 +120,15 @@ type StepWorkBody struct {
 	SecretsWithheld string         `json:"secrets_withheld,omitempty"`
 	Withheld        []WithheldBody `json:"withheld,omitempty"`
 	GrantHint       string         `json:"grant_hint,omitempty"`
-	TimeoutSeconds  int            `json:"timeout_seconds"`
+	// Services run beside the step, and Resources is what it asks for of CPU and memory.
+	Services       []ServiceBody  `json:"services,omitempty"`
+	Resources      *ResourcesBody `json:"resources,omitempty"`
+	TimeoutSeconds int            `json:"timeout_seconds"`
 	// Strict is why the step runs with nothing of root, and where that is changed; empty when its Station decides.
 	Strict    string         `json:"strict,omitempty"`
 	Artifacts []ArtifactBody `json:"artifacts"`
+	// Reports are the files of results the Station reads when the step ends; absent for a step that names none.
+	Reports *ReportsBody `json:"reports,omitempty"`
 	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
 	Outputs []OutputBody `json:"outputs,omitempty"`
 	Inputs  []InputBody  `json:"inputs,omitempty"`
@@ -146,6 +151,35 @@ type InputBody struct {
 	Files  int    `json:"files"`
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256"`
+}
+
+// ServiceBody is a service a Station starts beside a step.
+type ServiceBody struct {
+	Name        string     `json:"name"`
+	Image       string     `json:"image"`
+	Env         []EnvBody  `json:"env"`
+	Command     []string   `json:"command,omitempty"`
+	Ready       *ReadyBody `json:"ready,omitempty"`
+	CPUMillis   int        `json:"cpu_millis,omitempty"`
+	MemoryBytes int64      `json:"memory_bytes,omitempty"`
+}
+
+// ReadyBody is when a service counts as started.
+type ReadyBody struct {
+	Kind          string `json:"kind"`
+	Run           string `json:"run,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	Path          string `json:"path,omitempty"`
+	EverySeconds  int    `json:"every_seconds"`
+	WithinSeconds int    `json:"within_seconds"`
+}
+
+// ResourcesBody is the CPU and memory a step asks for; a part that is zero is left to the Station.
+type ResourcesBody struct {
+	CPUMillis        int   `json:"cpu_millis,omitempty"`
+	CPULimitMillis   int   `json:"cpu_limit_millis,omitempty"`
+	MemoryBytes      int64 `json:"memory_bytes,omitempty"`
+	MemoryLimitBytes int64 `json:"memory_limit_bytes,omitempty"`
 }
 
 // WithheldBody is a secret a step names and was given none of.
@@ -187,6 +221,11 @@ type ImageBody struct {
 	Digest string `json:"digest,omitempty"`
 }
 
+// ReportsBody are the patterns of the files of results a step writes, by what they hold.
+type ReportsBody struct {
+	Tests []string `json:"tests,omitempty"`
+}
+
 // ArtifactBody is a set of files a step keeps.
 type ArtifactBody struct {
 	Name  string   `json:"name"`
@@ -207,6 +246,8 @@ type StepResultBody struct {
 	Output  string         `json:"output,omitempty"`
 	// LogUnfinished says the Station could not end the step's log.
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
+	// Tests is what the test result files of the step say.
+	Tests *TestsResult `json:"tests,omitempty"`
 }
 
 func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence) (StepWorkBody, error) {
@@ -232,10 +273,20 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 		Flight: w.FlightID.String(), Step: w.Step, Attempt: w.Attempt, RepositoryURL: w.RepositoryURL, Commit: w.Commit, Ref: w.Ref, RefKind: w.RefKind, Event: w.Event, SecretsWithheld: w.SecretsWithheld, CredentialWithheld: w.CredentialWithheld, CloneToken: w.CloneToken, GrantHint: w.GrantHint, Run: w.Run, Strict: w.Strict,
 		Checkout: CheckoutBody{Enabled: w.Checkout.Enabled, Depth: w.Checkout.Depth, Sparse: nonNil(w.Checkout.Sparse), Submodules: w.Checkout.Submodules, LargeFiles: w.Checkout.LargeFiles},
 		Image:    ImageBody{Ref: w.Image.Ref, Digest: w.Image.Digest}, TimeoutSeconds: w.TimeoutSeconds,
-		Env: []EnvBody{}, Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},
+		Secrets: []SecretBody{}, Artifacts: []ArtifactBody{},
 	}
-	for _, name := range slices.Sorted(maps.Keys(w.Env)) {
-		out.Env = append(out.Env, EnvBody{Name: name, Value: w.Env[name]})
+	out.Env = envBodies(w.Env)
+	for _, v := range w.Services {
+		body := ServiceBody{Name: v.Name, Image: v.Image.Ref, Env: envBodies(v.Env), Command: v.Command, CPUMillis: v.CPUMillis, MemoryBytes: v.MemoryBytes}
+		if v.Ready != nil {
+			ready := ReadyBody(*v.Ready)
+			body.Ready = &ready
+		}
+		out.Services = append(out.Services, body)
+	}
+	if w.Resources != nil {
+		resources := ResourcesBody(*w.Resources)
+		out.Resources = &resources
 	}
 	if w.Credential != nil {
 		out.Credential = &CredentialRefBody{Store: w.Credential.Store, Key: w.Credential.Key, Field: w.Credential.Field}
@@ -255,6 +306,18 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 	}
 	for _, o := range w.Inputs {
 		out.Inputs = append(out.Inputs, InputBody{ID: o.ID.String(), Step: o.Step, Name: o.Name, Type: o.Type, Path: o.Path, Files: o.Files, Bytes: o.Bytes, SHA256: o.SHA256})
+	}
+	if len(w.Tests) > 0 {
+		out.Reports = &ReportsBody{Tests: w.Tests}
+	}
+	return out
+}
+
+// envBodies is an environment by name.
+func envBodies(env map[string]string) []EnvBody {
+	out := make([]EnvBody, 0, len(env))
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		out = append(out, EnvBody{Name: name, Value: env[name]})
 	}
 	return out
 }
