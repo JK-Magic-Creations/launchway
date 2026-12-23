@@ -164,6 +164,26 @@ func TestARefIsAllowedForWhatIsAskedForAfterIt(t *testing.T) {
 	w.isGivenOr(t, "a repeat after the pattern was taken off and named again", false, pipelines.WithheldLateRef)
 }
 
+// An old pattern that does not cover a ref makes no newer one older for it: whether a permission was there when the run was asked for is judged
+// by the same star as whether there is a permission at all, which never crosses a slash.
+func TestAnOldPatternThatDoesNotCoverARefDoesNotDateANewOneThatDoes(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("repo")
+	p := w.linked(t, "p", repo)
+	w.mustGrant(t, "vault", "k", pipelines.GrantToPipeline, p.ID)
+	p = w.change(t, p, pipelines.Change{SecretRefs: &[]string{"refs/heads/**"}, Proof: proved})
+	source := strings.Replace(oneSecretStep, "branches: ['*']", "branches: ['**']", 1) // on.push has its own patterns
+	first := w.startedByPush(t, push(t, uuid.New(), repo, "refs/heads/release/1", pushA, pushB, nil, false), source)
+	h := w.take(t)
+	if h.work.SecretsWithheld != pipelines.WithheldRef {
+		t.Fatalf("before a pattern covers the ref: %q", h.work.SecretsWithheld)
+	}
+	w.mustEnd(t, h, okResult(h))
+	w.change(t, p, pipelines.Change{SecretRefs: &[]string{"refs/heads/**", "refs/heads/release/*"}, Proof: proved})
+	w.rerunAs(t, first.ID, entry.ActorPerson, entry.ViaMCP)
+	w.isGivenOr(t, "a repeat asked for after the covering pattern", false, pipelines.WithheldLateRef)
+}
+
 // A server of the build before takes a pattern off and leaves its time behind. Named again, the pattern is allowed from then on and not from
 // before; one that stays keeps its time, or none.
 func TestATimeLeftBehindForARefIsNotBelieved(t *testing.T) {

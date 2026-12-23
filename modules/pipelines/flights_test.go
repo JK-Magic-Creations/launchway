@@ -52,6 +52,8 @@ type flightWorld struct {
 	auth    *fakeAuth
 	queued  *recordedJobs
 	told    *toldChecks
+	// queueOf is what a queue that runs the jobs of the world is made of.
+	queueOf moduletest.QueueParts
 }
 
 func newFlightWorld(t *testing.T) *flightWorld {
@@ -93,7 +95,7 @@ func newFlightWorldOn(t *testing.T, database string) *flightWorld {
 		sealed = append(sealed, [2]string{c.Table, c.Column})
 	}
 	return &flightWorld{
-		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}).WithReports(told).UseSealer(crypttest.Sealer(t, keys, sealed...)), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued, told: told,
+		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, queueOf: moduletest.QueueParts{Cell: cell, Clock: clk, Crypt: keys, Recorder: rec}, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}).WithReports(told).UseSealer(crypttest.Sealer(t, keys, sealed...)), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued, told: told,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }

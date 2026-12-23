@@ -30,12 +30,24 @@ SELECT count(*)::bigint AS waiting FROM (
 
 -- name: LockWaitingPushes :many
 -- The Flights of a pipeline that a push to the same ref, or the same pull request, started and that still wait for their definition, locked: a
--- newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition.
+-- newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition. In the
+-- order of their ids, so that two starts for one ref never each hold one the other asks for.
 SELECT w.* FROM pipelines.flights w
 WHERE w.org_id = @org_id AND w.pipeline_id = @pipeline_id AND w.ref = @ref
     AND @lane::text = CASE WHEN w.event IS DISTINCT FROM 'pull_request' THEN w.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = w.org_id AND p.flight_id = w.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
     AND w.status = 'queued' AND w.trigger_event IS NOT NULL AND w.definition_id IS NULL
+ORDER BY w.id
 FOR UPDATE;
+
+-- name: HasStartedNewerPush :one
+-- Whether a push after the one numbered push_order to the same ref of a pipeline, or the same pull request, started a Flight that the definition
+-- wanted and nobody canceled, open or ended: the conditions of NewerPushes, for a push that has no Flight yet. lane is as in LockWaitingPushes.
+SELECT (EXISTS (
+    SELECT 1 FROM pipelines.flights n
+    WHERE n.org_id = @org_id AND n.pipeline_id = @pipeline_id AND n.ref = @ref AND n.trigger_push_order > @push_order::bigint
+        AND @lane::text = CASE WHEN n.event IS DISTINCT FROM 'pull_request' THEN n.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = n.org_id AND p.flight_id = n.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
+        AND n.trigger_ref_kind = 'branch' AND n.definition_id IS NOT NULL AND NOT n.is_cancel_requested
+)) AS started;
 
 -- name: LockOlderPushes :many
 -- The open Flights of the same pipeline and branch, or the same pull request, that a push before the one of the Flight given started, locked, oldest
@@ -80,6 +92,12 @@ LIMIT @most::int;
 -- Why a queued Flight that was planned waits. No row when it no longer waits for the reason given before.
 UPDATE pipelines.flights SET wait_reason = @wait_reason::text, version = version + 1
 WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was::text
+RETURNING *;
+
+-- name: SetStepHold :one
+-- Why a step of an open Flight is held back, or with no reason that it is not. No row when the Flight ended or says so already.
+UPDATE pipelines.flights SET wait_reason = sqlc.narg('wait_reason')::text, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status IN ('queued', 'running') AND wait_reason IS DISTINCT FROM sqlc.narg('wait_reason')::text
 RETURNING *;
 
 -- name: DelayDefinitionRead :one

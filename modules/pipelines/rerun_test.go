@@ -12,11 +12,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
-	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -560,7 +557,7 @@ func TestARepeatThatReadsTheDefinitionRunsOnlyAPushTheFileWants(t *testing.T) {
 }
 
 // Hours can lie between the start of a repeat and a step of it: when the step is read Git is asked again, and a commit that was taken off its ref
-// meanwhile gets no secret. While Git does not answer the step is not begun, so a Station can read it later.
+// meanwhile gets no secret. While Git does not answer the step is not begun, so a Station can read it later, and the Flight says why it is held.
 func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testing.T) {
 	const source = "defaults: {image: 'registry.example/tool:1'}\non: {push: {branches: ['*']}}\nsteps:\n  build: {run: make}\n  deploy: {run: make, needs: build, secrets: {TOKEN: {store: vault, key: k}}}\n"
 	w := newFlightWorld(t)
@@ -585,10 +582,8 @@ func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testin
 		})
 		return got, err
 	}
-	w.repos.silent = errors.New("no answer")
-	if got, err := read(); !errors.Is(err, pipelines.ErrGitSilent) {
-		t.Fatalf("Git does not answer: %+v, %v", got, err)
-	}
+	repeat := w.flightsOf(t, "p")[0].ID
+	w.isHeldForGit(t, repeat, read)
 	w.repos.silent = nil
 	for id := range w.repos.names {
 		w.repos.gone = map[string]bool{id.String() + " " + pushB + " refs/heads/main": true}
@@ -596,6 +591,9 @@ func TestAStepOfARepeatIsGivenSecretsOnlyWhileItsCommitIsStillOnItsRef(t *testin
 	got, err := read()
 	if err != nil || len(got.Secrets) != 0 || got.SecretsWithheld != pipelines.WithheldCommit || len(got.Withheld) != 1 || got.Withheld[0].Name != "TOKEN" {
 		t.Errorf("the commit was taken off its ref: %+v, %v", got, err)
+	}
+	if f := w.flightOf(t, repeat); f.WaitReason != "" {
+		t.Errorf("after the step was read the Flight still waits for %q", f.WaitReason)
 	}
 	if rows := w.entriesOf(pipelines.KindSecretWithheld); len(rows) != 1 {
 		t.Errorf("%d entries of secrets withheld, want 1", len(rows))
@@ -635,37 +633,23 @@ func (ownLedger) Migrated(ctx context.Context, u *work.Unit, name string) (bool,
 	return work.Migrated(ctx, u, pipelines.Name, name)
 }
 
-// No Flight is run again, and no plan of it is given, while servers of the older build may run: until the operator has run the removing
-// migrations. The answer says what to wait for and what to do meanwhile.
-func TestNoFlightIsRunAgainBeforeTheOlderBuildIsGone(t *testing.T) {
-	man := pipelines.Module{}.Manifest()
-	source := wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir})
-	for _, held := range []string{"contract_reruns", "contract_validate_reruns", ""} {
-		size := wall.Pool{}
-		if held != "" {
-			size.Database = testlib.DatabaseURLAwaiting(t, man.Name, held, source)
+// isHeldForGit reads a step twice while Git does not answer: neither begins it, and its Flight says why, with one entry.
+func (w *flightWorld) isHeldForGit(t *testing.T, repeat uuid.UUID, read func() (pipelines.StepWork, error)) {
+	t.Helper()
+	w.repos.silent = errors.New("no answer")
+	for range 2 {
+		got, err := read()
+		if err != nil || !got.GitSilent || got.Step != "" || len(got.Secrets) != 0 || got.CloneToken != "" {
+			t.Fatalf("Git does not answer: %+v, %v", got, err)
 		}
-		s := newFlightServerOn(t, pipelines.Module{}, size, func(tenancy.Scope) api.UnitAuthorizer { return flightRoles })
-		s.pipeline(t, "payments", s.pool)
-		started, _ := s.send(t, "owner", "POST", "/pipelines/payments/flights", `{"ref":"`+testCommit+`"}`)
-		at := "/flights/" + field(started.body, "id")
-		s.send(t, "owner", "POST", at+"/cancel", `{}`)
-		plan, _ := s.send(t, "owner", "GET", at+"/rerun-plan", "")
-		made, _ := s.send(t, "owner", "POST", at+"/rerun", `{}`)
-		if held == "" {
-			if plan.status != 200 || made.status != 201 {
-				t.Errorf("nothing held: the plan %d %v, the repeat %d %v", plan.status, plan.body, made.status, made.body)
-			}
-			continue
+		if f := w.flightOf(t, repeat); f.WaitReason != flight.WaitGitRef || f.Status != flight.Running {
+			t.Errorf("the Flight of a step held back is %s and waits for %q", f.Status, f.WaitReason)
 		}
-		for what, got := range map[string]answer{"the plan": plan, "the repeat": made} {
-			if says := field(got.body, "detail"); got.status != 409 || !strings.Contains(says, "removing migrations") || !strings.Contains(says, "start a new Flight") {
-				t.Errorf("%s held: %s: %d %v", held, what, got.status, got.body)
-			}
+		if deploy := w.stepsOf(t, repeat)["deploy"]; deploy.Status.Final() || deploy.StartedAt != nil {
+			t.Errorf("the step held back is %s", deploy.Status)
 		}
-		all, _ := s.send(t, "owner", "GET", "/pipelines/payments/flights", "")
-		if items, is := all.body["items"].([]any); !is || len(items) != 1 {
-			t.Errorf("%s held: the Flights are %v, want the first alone", held, all.body)
-		}
+	}
+	if n := len(w.entriesOf(pipelines.KindStepHeld)); n != 1 {
+		t.Errorf("%d entries of a step held back twice, want 1", n)
 	}
 }

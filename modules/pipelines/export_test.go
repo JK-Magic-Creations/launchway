@@ -13,6 +13,9 @@ import (
 // DecidePush is decidePush, for the tests of the matching that stand outside the package.
 var DecidePush = decidePush
 
+// PushHeldBackoffMax is the longest wait between two looks at a start held at a limit.
+const PushHeldBackoffMax = pushHeldBackoffMax
+
 // GrantCovers is Grant.covers, for the tests of what a grant covers; SecretRef is the reference it is asked about.
 func GrantCovers(g Grant, ref SecretRef) bool { return g.covers(ref) }
 

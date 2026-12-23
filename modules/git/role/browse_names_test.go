@@ -1,6 +1,9 @@
 package role
 
 import (
+	"context"
+	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -25,6 +28,42 @@ func TestADefaultBranchNamedLikeAnExpressionOrACommitIsReadAsABranch(t *testing.
 		tree, err := hs.h.srv.Tree(t.Context(), hs.caller, gitview.TreeQuery{Rev: headBranch + name})
 		if err != nil || tree.Commit != third {
 			t.Errorf("the tree of %s: %v %v", name, tree.Commit, err)
+		}
+	}
+}
+
+// A name is that of one ref: when it is gone, a branch whose own name is the full name of the other is not read in its place.
+func TestAFullNameIsNeverReadAsABranchNamedLikeIt(t *testing.T) {
+	hs := newHistory(t)
+	_, _, third := hs.standard()
+	for _, name := range []string{"refs/tags/v9", "refs/heads/v9"} {
+		hs.bare("update-ref", headBranch+name, third)
+		if page, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: name, Limit: 1}); !errors.Is(err, gitview.ErrNotFound) {
+			t.Errorf("%s is read as %q, %v, want not found", name, page.Tip, err)
+		}
+		if page, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: headBranch + name, Limit: 1}); err != nil || page.Tip != third {
+			t.Errorf("the branch named %s: %q, %v", name, page.Tip, err)
+		}
+	}
+}
+
+// A Git that could not be started or was killed did not say that a ref or a commit is missing: a reader that takes a missing one for deleted must
+// be told of the failure.
+func TestAGitThatDidNotEndByItselfIsNoMissingCommit(t *testing.T) {
+	hs := newHistory(t)
+	_, _, third := hs.standard()
+	inner := hs.h.srv.storage.git.runner
+	for _, c := range []struct{ rev, command string }{{"refs/tags/v1", "for-each-ref"}, {"refs/tags/v2", "rev-parse"}, {third, "rev-parse"}} {
+		for failure, absent := range map[error]bool{errors.New("fork: resource temporarily unavailable"): false, exited(-1): false, exited(128): true} {
+			hs.h.srv.storage.git.runner = runnerFunc(func(ctx context.Context, p Process) error {
+				if slices.Contains(p.Args, c.command) {
+					return failure
+				}
+				return inner.Run(ctx, p)
+			})
+			if _, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: c.rev, Limit: 1}); err == nil || errors.Is(err, gitview.ErrNotFound) != absent {
+				t.Errorf("%s when %s fails with %v: %v, want not found: %v", c.rev, c.command, failure, err, absent)
+			}
 		}
 	}
 }

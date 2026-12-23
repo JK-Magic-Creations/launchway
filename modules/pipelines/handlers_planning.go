@@ -269,6 +269,10 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 		api.KeepAndRefuse(call, flightProblem(ErrNotHeld))
 		return StepWorkBody{}, nil
 	}
+	if w.GitSilent {
+		api.KeepAndRefuse(call, flightProblem(ErrGitSilent)) // keeps that the Flight says why the step is held
+		return StepWorkBody{}, nil
+	}
 	named, _ := call.Header("Launchway-Station-Runs")
 	return stepWorkBodyOf(w.For(strings.Split(named, ","))), nil
 }

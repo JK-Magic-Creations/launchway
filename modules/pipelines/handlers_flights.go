@@ -275,7 +275,7 @@ func flightProblem(err error) error {
 		return api.NewError("not_found", "There is no such Flight.")
 	case errors.Is(err, ErrGitSilent):
 		return api.NewError("unavailable", "The Git server did not say whether the commit is still on its ref, which decides whether the Flight may use secrets. Try again in a moment.").WithCause(err).WithRetryAfter(5)
-	case errors.Is(err, ErrEnded), errors.Is(err, ErrCannotRerun), errors.Is(err, ErrUpgrading):
+	case errors.Is(err, ErrEnded), errors.Is(err, ErrCannotRerun):
 		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrNoLog):
 		return api.NewError("not_found", "The step has no log.")

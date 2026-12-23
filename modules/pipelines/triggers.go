@@ -193,7 +193,7 @@ func allowedBefore(pr pipelinesdb.PipelinesPipeline, branch defaultBranch, full 
 	if len(pr.SecretRefsSince) > 0 && json.Unmarshal(pr.SecretRefsSince, &since) != nil {
 		return false
 	}
-	return slices.ContainsFunc(pr.SecretRefs, func(p string) bool { return since[p].Before(at) && anyMatch([]string{p}, full) })
+	return slices.ContainsFunc(pr.SecretRefs, func(p string) bool { return since[p].Before(at) && inScope([]string{p}, full) })
 }
 
 // The decisions a trigger records.
@@ -301,6 +301,8 @@ type pushStart struct {
 	Push  uuid.UUID `json:"push"`
 	Order int64     `json:"order"`
 	Until time.Time `json:"until"`
+	// Held is how many times the start found a limit held and was queued again.
+	Held int `json:"held,omitempty"`
 	// PushedAt is when the push was recorded, by the clock of the database; zero in a job queued by a server that did not say it.
 	PushedAt time.Time `json:"pushed_at"`
 	// Pull is set, and Version is pullStartVersion, when a pull request and not a push is to start the Flight.
@@ -362,7 +364,7 @@ func (f *Flights) startEach(ctx context.Context, u *work.Unit, repository uuid.U
 	for _, row := range rows {
 		start.Pipeline = row.ID
 		for _, s := range withProposed(start, row.DefinitionPath) {
-			if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, s, jobs.DedupKey(s.Event.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
+			if err = f.queueStart(ctx, u, s); err != nil {
 				return err
 			}
 		}
@@ -370,10 +372,85 @@ func (f *Flights) startEach(ctx context.Context, u *work.Unit, repository uuid.U
 	return nil
 }
 
-// pushStartAttempts is how many times the job that starts a pipeline's Flight for a push is tried: with the queue's back-off, which
-// doubles up to its ceiling, that is a couple of hours, and the setting push_retry_hours says when a start that still finds a limit held
-// is given up and recorded instead.
+// pushStartAttempts is how many times the job that starts a pipeline's Flight for a push is tried when it fails. A start that finds a limit
+// held is no failure and uses none of them: it is queued again (queueHeld) for as long as the setting push_retry_hours says.
 const pushStartAttempts = 20
+
+// A start held at a limit is looked at again after a wait that grows with the times it was held.
+const (
+	pushHeldBackoff    = 15 * time.Second
+	pushHeldBackoffMax = 5 * time.Minute
+)
+
+// queueStart queues the start of one pipeline's Flight, one waiting job for each event and pipeline.
+func (f *Flights) queueStart(ctx context.Context, u *work.Unit, s pushStart, opts ...jobs.Option) error {
+	opts = append(opts, jobs.DedupKey(s.Event.String()+":"+s.Pipeline.String()), jobs.MaxAttempts(pushStartAttempts))
+	_, err := f.queue.EnqueueFor(ctx, u, JobPushStart, s, opts...)
+	return err
+}
+
+// takeItsPlace ends the Flights of the ref that still wait for their definition, which this start replaces, unless it is to be made later
+// or not at all: a reason says why it is not made, and held that a limit is held and it was queued again. A start that is held ends no
+// Flight. It ends the pipeline's overdue Flights first, as a start does, and takes no Flight number.
+func (f *Flights) takeItsPlace(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, in pushStart) (reason string, held bool, err error) {
+	if err = f.endOverdue(ctx, u, row.ID); err != nil {
+		return "", false, err
+	}
+	older, reason, err := overtaken(ctx, u, row.ID, in)
+	if err != nil || reason != "" {
+		return reason, false, err
+	}
+	// The Flights that wait for their definition are not open, so ending them makes no room among the open ones: that limit is looked at first.
+	full, err := f.openHeld(ctx, u, row)
+	if err != nil {
+		return "", false, err
+	}
+	if full != "" {
+		return "", true, f.queueHeld(ctx, u, in)
+	}
+	for _, waiting := range older {
+		if err = f.endFlight(ctx, u, waiting, flight.Canceled, CauseSuperseded, nil, "", ""); err != nil {
+			return "", false, err
+		}
+	}
+	if full, err = f.limitHeld(ctx, u, row); err != nil || full == "" {
+		return "", false, err
+	}
+	return "", true, f.queueHeld(ctx, u, in)
+}
+
+// overtaken gives the Flights of the ref that still wait for their definition, locked, or says why a newer push leaves nothing to start: it waits
+// too, or it started while this start was held, so that an old commit would follow a newer one (a tag is no line of commits). Whether one started is
+// asked once the waiting ones are locked: a newer Flight that is planned at this moment waits no more when the lock is given, and has started.
+func overtaken(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older []pipelinesdb.PipelinesFlight, reason string, err error) {
+	older, newer, err := waitingOfRef(ctx, u, pipeline, in)
+	if err != nil {
+		return nil, "", err
+	}
+	if newer {
+		return nil, "superseded: a newer push to the ref is waiting for its definition", nil
+	}
+	if in.Held == 0 || in.Kind == RefTag {
+		return older, "", nil
+	}
+	started, err := pipelinesdb.New(u.Tx()).HasStartedNewerPush(ctx, pipelinesdb.HasStartedNewerPushParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, Lane: in.lane(), PushOrder: in.Order})
+	if err != nil {
+		return nil, "", err
+	}
+	if started {
+		return nil, "superseded: a newer push to the ref started first", nil
+	}
+	return older, "", nil
+}
+
+// queueHeld queues the start of a push that found a limit held once more, after a wait.
+func (f *Flights) queueHeld(ctx context.Context, u *work.Unit, in pushStart) error {
+	if f.queue == nil {
+		return ErrNoQueue
+	}
+	in.Held++
+	return f.queueStart(ctx, u, in, jobs.Delay(jobs.RetryDelay(in.Held, pushHeldBackoff, pushHeldBackoffMax)))
+}
 
 // PermissionRun is the permission to start Flights, which a pusher must hold for a push to start any.
 const PermissionRun = "pipelines.run"
@@ -383,7 +460,7 @@ const PermissionRun = "pipelines.run"
 // with no pool, or for a ref a Flight cannot run at; those leave an entry. A Flight of the same push exists already: nothing. A newer push
 // to the same ref replaces a Flight still waiting for its definition (it ends canceled with the cause superseded). Flights waiting for
 // their definition are counted apart from open Flights, in a cap for the repository; a start past that cap, or past the pipeline's open
-// Flights, is refused with an error, so the job is retried when room has been made, and takes no Flight number.
+// Flights, takes no Flight number and is queued again, so it is made when there is room, or recorded as given up.
 func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error {
 	var in pushStart
 	if err := json.Unmarshal(raw, &in); err != nil {
@@ -402,19 +479,21 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	}
 	by := entry.Actor{Kind: entry.ActorKind(in.PusherKind), Ref: in.Pusher}
 	pool := poolOf(row.PoolID)
-	reason := refusalOf(in, by, pool)
-	if reason == "" {
-		reason, err = f.ownPoolRefusal(ctx, u, row, in.event(), nil)
-	}
-	if reason == "" && err == nil {
-		reason, err = f.holdsOff(ctx, u, row, in)
-	}
+	reason, err := f.refusedStart(ctx, u, row, in, by, pool)
 	if err != nil {
 		return err
 	}
 	if reason != "" {
 		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
 	}
+	reason, held, err := f.takeItsPlace(ctx, u, row, in)
+	switch {
+	case err != nil || held:
+		return err
+	case reason != "":
+		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	}
+	// A limit reached between that look and this start is refused with an error, and the queue tries again.
 	if err = f.roomToWait(ctx, u, row); err != nil {
 		return err
 	}
@@ -439,6 +518,17 @@ func (in pushStart) event() string {
 	return EventPush
 }
 
+// refusedStart says why the start of a push is not made and not retried, or nothing when it may go on.
+func (f *Flights) refusedStart(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, in pushStart, by entry.Actor, pool uuid.UUID) (string, error) {
+	if reason := refusalOf(in, by, pool); reason != "" {
+		return reason, nil
+	}
+	if reason, err := f.ownPoolRefusal(ctx, u, row, in.event(), nil); err != nil || reason != "" {
+		return reason, err
+	}
+	return f.holdsOff(ctx, u, row, in)
+}
+
 // startable finds the pipeline a push is to start a Flight of, held against a change while it is started, and says whether there is one to
 // start: not when the event started a Flight of it before (the job is delivered again), and not when the pipeline was archived, trashed,
 // or removed since the push was queued, or was linked to its repository after the push.
@@ -456,9 +546,7 @@ func startable(ctx context.Context, u *work.Unit, pipeline uuid.UUID, t PushTrig
 	return row, err == nil, err
 }
 
-// holdsOff says why the start of a push is not made and not retried, or nothing when it goes on: it was retried past its time and still finds
-// a limit held (it is given up), or it is older than a push to the same ref that waits (it is superseded). When it goes on, the older
-// pushes of the ref that still wait have ended superseded.
+// holdsOff says why the start of a push is given up, or nothing when it may go on: it was retried past its time and still finds a limit held.
 func (f *Flights) holdsOff(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, in pushStart) (string, error) {
 	if u.Now().After(in.Until) {
 		reason, err := f.limitHeld(ctx, u, row)
@@ -466,33 +554,19 @@ func (f *Flights) holdsOff(ctx context.Context, u *work.Unit, row pipelinesdb.Pi
 			return "gave_up: " + reason, err
 		}
 	}
-	older, err := f.supersede(ctx, u, row.ID, in)
-	if err != nil || !older {
-		return "", err
-	}
-	return "superseded: a newer push to the ref is waiting for its definition", nil
+	return "", nil
 }
 
-// limitHeld says, for a start that has been retried past its time, whether it still finds a limit held (in words), without changing
+// limitHeld says whether a start finds a limit held (in the words of a start that is given up), without changing
 // anything: the open Flights of the pipeline, or the Flights waiting for their definition in the repository's pipelines. The error is a
 // failure to look.
 func (f *Flights) limitHeld(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline) (string, error) {
+	full, err := f.openHeld(ctx, u, row)
+	if err != nil || full != "" || row.RepositoryID == nil {
+		return full, err
+	}
 	db := pipelinesdb.New(u.Tx())
-	most, err := f.records.settings.Int(ctx, u, SettingMaxOpenFlights)
-	if err != nil {
-		return "", err
-	}
-	open, err := db.CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: u.Organization(), PipelineID: row.ID, Most: clampInt32(most)})
-	if err != nil {
-		return "", err
-	}
-	if open >= most {
-		return fmt.Sprintf("the pipeline still holds its limit of %d open Flights after the time a push is retried", most), nil
-	}
-	if row.RepositoryID == nil {
-		return "", nil
-	}
-	most, err = f.records.settings.Int(ctx, u, SettingMaxWaitingPushes)
+	most, err := f.records.settings.Int(ctx, u, SettingMaxWaitingPushes)
 	if err != nil {
 		return "", err
 	}
@@ -504,6 +578,19 @@ func (f *Flights) limitHeld(ctx context.Context, u *work.Unit, row pipelinesdb.P
 		return fmt.Sprintf("the pipelines of the repository still hold their limit of %d Flights waiting for their definition after the time a push is retried", most), nil
 	}
 	return "", nil
+}
+
+// openHeld is limitHeld for the open Flights of the pipeline alone.
+func (f *Flights) openHeld(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline) (string, error) {
+	most, err := f.records.settings.Int(ctx, u, SettingMaxOpenFlights)
+	if err != nil {
+		return "", err
+	}
+	open, err := pipelinesdb.New(u.Tx()).CountOpenFlights(ctx, pipelinesdb.CountOpenFlightsParams{OrgID: u.Organization(), PipelineID: row.ID, Most: clampInt32(most)})
+	if err != nil || open < most {
+		return "", err
+	}
+	return fmt.Sprintf("the pipeline still holds its limit of %d open Flights after the time a push is retried", most), nil
 }
 
 // refusalOf says why a push starts no Flight of a pipeline, in words, or nothing when it may: the pusher may not run it, the pipeline has
@@ -524,25 +611,20 @@ func refusalOf(in pushStart, by entry.Actor, pool uuid.UUID) string {
 	return ""
 }
 
-// supersede ends the Flights that older pushes to the same ref of the pipeline started and that still wait for their definition: the newer
-// push is the one that is wanted. Pushes are ordered by the number each was given in the unit that recorded it, whatever order the jobs are
-// delivered in. When a push that waits is newer than this one, this one is the older and nothing is ended: it says so by answering true.
-func (f *Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older bool, err error) {
+// waitingOfRef locks the Flights that pushes to the same ref of the pipeline started and that still wait for their definition. Pushes are
+// ordered by the number each was given in the unit that recorded it, whatever order the jobs are delivered in: when one that waits is newer
+// than this one, this one is the older and replaces nothing, and newer is true. Otherwise they are the ones this start replaces.
+func waitingOfRef(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older []pipelinesdb.PipelinesFlight, newer bool, err error) {
 	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, Lane: in.lane()})
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	for _, waiting := range rows {
 		if waiting.TriggerPushOrder.Int64 > in.Order {
-			return true, nil
+			return nil, true, nil
 		}
 	}
-	for _, waiting := range rows {
-		if err = f.endFlight(ctx, u, waiting, flight.Canceled, CauseSuperseded, nil, "", ""); err != nil {
-			return false, err
-		}
-	}
-	return false, nil
+	return rows, false, nil
 }
 
 // roomToWait refuses a start when the repository's pipelines already hold the most Flights waiting for their definition that the

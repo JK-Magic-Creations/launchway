@@ -85,6 +85,8 @@ type Caller struct {
 	Key string
 	// Organization and Repository are the repository to read.
 	Organization, Repository uuid.UUID
+	// Unattended says nobody waits for the answer: a commit made so leaves one of the places for commits to the people who do.
+	Unattended bool
 }
 
 // CommitSummary is a commit as a list shows it.

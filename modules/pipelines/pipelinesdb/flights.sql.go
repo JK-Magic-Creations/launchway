@@ -1278,6 +1278,38 @@ func (q *Queries) HasOpenOlderPush(ctx context.Context, arg HasOpenOlderPushPara
 	return open, err
 }
 
+const hasStartedNewerPush = `-- name: HasStartedNewerPush :one
+SELECT (EXISTS (
+    SELECT 1 FROM pipelines.flights n
+    WHERE n.org_id = $1 AND n.pipeline_id = $2 AND n.ref = $3 AND n.trigger_push_order > $4::bigint
+        AND $5::text = CASE WHEN n.event IS DISTINCT FROM 'pull_request' THEN n.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = n.org_id AND p.flight_id = n.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
+        AND n.trigger_ref_kind = 'branch' AND n.definition_id IS NOT NULL AND NOT n.is_cancel_requested
+)) AS started
+`
+
+type HasStartedNewerPushParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Ref        string
+	PushOrder  int64
+	Lane       string
+}
+
+// Whether a push after the one numbered push_order to the same ref of a pipeline, or the same pull request, started a Flight that the definition
+// wanted and nobody canceled, open or ended: the conditions of NewerPushes, for a push that has no Flight yet. lane is as in LockWaitingPushes.
+func (q *Queries) HasStartedNewerPush(ctx context.Context, arg HasStartedNewerPushParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasStartedNewerPush,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Ref,
+		arg.PushOrder,
+		arg.Lane,
+	)
+	var started bool
+	err := row.Scan(&started)
+	return started, err
+}
+
 const insertFileRead = `-- name: InsertFileRead :one
 INSERT INTO pipelines.file_reads (org_id, id, pipeline_id, ref, source, asked_by_kind, asked_by, created_at)
 SELECT p.org_id, $1, p.id, $2, $3, $4, $5, $6 FROM pipelines.pipelines p WHERE p.org_id = $7 AND p.id = $8
@@ -2588,6 +2620,7 @@ SELECT w.org_id, w.id, w.pipeline_id, w.number, w.status, w.wait_reason, w.ref, 
 WHERE w.org_id = $1 AND w.pipeline_id = $2 AND w.ref = $3
     AND $4::text = CASE WHEN w.event IS DISTINCT FROM 'pull_request' THEN w.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = w.org_id AND p.flight_id = w.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
     AND w.status = 'queued' AND w.trigger_event IS NOT NULL AND w.definition_id IS NULL
+ORDER BY w.id
 FOR UPDATE
 `
 
@@ -2599,7 +2632,8 @@ type LockWaitingPushesParams struct {
 }
 
 // The Flights of a pipeline that a push to the same ref, or the same pull request, started and that still wait for their definition, locked: a
-// newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition.
+// newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition. In the
+// order of their ids, so that two starts for one ref never each hold one the other asks for.
 func (q *Queries) LockWaitingPushes(ctx context.Context, arg LockWaitingPushesParams) ([]PipelinesFlight, error) {
 	rows, err := q.db.Query(ctx, lockWaitingPushes,
 		arg.OrgID,
@@ -3625,6 +3659,74 @@ func (q *Queries) SetFlightWait(ctx context.Context, arg SetFlightWaitParams) (P
 		arg.ID,
 		arg.Was,
 	)
+	var i PipelinesFlight
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.PipelineID,
+		&i.Number,
+		&i.Status,
+		&i.WaitReason,
+		&i.Ref,
+		&i.Revision,
+		&i.DefinitionID,
+		&i.StartedByKind,
+		&i.StartedBy,
+		&i.IsCancelRequested,
+		&i.CancelReason,
+		&i.DeadlineAt,
+		&i.Version,
+		&i.CreatedAt,
+		&i.StartedAt,
+		&i.FinishedAt,
+		&i.RefKind,
+		&i.Cause,
+		&i.Problems,
+		&i.TriggerEvent,
+		&i.TriggerCommit,
+		&i.TriggerRefKind,
+		&i.TriggerChanged,
+		&i.TriggerPush,
+		&i.TriggerPushOrder,
+		&i.PlanItemID,
+		&i.CancelRequestedAt,
+		&i.CancelRequestedByKind,
+		&i.CancelRequestedBy,
+		&i.CancelCause,
+		&i.Event,
+		&i.RerunOf,
+		&i.RerunOfNumber,
+		&i.SecretsWithheld,
+		&i.ReplacedBy,
+		&i.ReplacedByNumber,
+		&i.AllowedFailures,
+		&i.AskedAt,
+		&i.RepeatedInPersonAt,
+		&i.FailedReads,
+		&i.CleanUpEndsAt,
+		&i.ReadSource,
+		&i.ReadRepository,
+		&i.FileID,
+		&i.FileReadAt,
+	)
+	return i, err
+}
+
+const setStepHold = `-- name: SetStepHold :one
+UPDATE pipelines.flights SET wait_reason = $1::text, version = version + 1
+WHERE org_id = $2 AND id = $3 AND status IN ('queued', 'running') AND wait_reason IS DISTINCT FROM $1::text
+RETURNING org_id, id, pipeline_id, number, status, wait_reason, ref, revision, definition_id, started_by_kind, started_by, is_cancel_requested, cancel_reason, deadline_at, version, created_at, started_at, finished_at, ref_kind, cause, problems, trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, plan_item_id, cancel_requested_at, cancel_requested_by_kind, cancel_requested_by, cancel_cause, event, rerun_of, rerun_of_number, secrets_withheld, replaced_by, replaced_by_number, allowed_failures, asked_at, repeated_in_person_at, failed_reads, clean_up_ends_at, read_source, read_repository, file_id, file_read_at
+`
+
+type SetStepHoldParams struct {
+	WaitReason *string
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+}
+
+// Why a step of an open Flight is held back, or with no reason that it is not. No row when the Flight ended or says so already.
+func (q *Queries) SetStepHold(ctx context.Context, arg SetStepHoldParams) (PipelinesFlight, error) {
+	row := q.db.QueryRow(ctx, setStepHold, arg.WaitReason, arg.OrgID, arg.ID)
 	var i PipelinesFlight
 	err := row.Scan(
 		&i.OrgID,

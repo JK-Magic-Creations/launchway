@@ -87,6 +87,19 @@ describe("the lines of what stands now", () => {
     expect(screen.getByRole("link", { name: "1 more" })).toBeTruthy();
   });
 
+  it("says that the Git server is waited for when a step is held back for it", () => {
+    fakeServer({});
+    render(<NowList slug="acme" now={[line("a", "queued", "git_unconfirmed")]} />);
+    expect(lines().join(" ")).toContain("The Git server has not confirmed its commit yet");
+  });
+
+  it("says that an older run is waited for while it stops", () => {
+    fakeServer({});
+    render(<NowList slug="acme" now={[line("a", "queued", "older_stopping")]} />);
+    expect(lines().join(" ")).toContain("Waiting for an older run to stop");
+    expect(lines().join(" ")).not.toContain("pipeline file");
+  });
+
   it("draws a number with or without the line under it and the chart beside it", () => {
     render(
       <Numbers

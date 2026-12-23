@@ -33,19 +33,12 @@ var ErrCannotRerun = errors.New("pipelines: the Flight cannot run again so")
 // ErrGitSilent means the Git module could not say whether the commit is still on the ref, which decides about the secrets.
 var ErrGitSilent = errors.New("pipelines: the Git server did not say whether the commit is still on the ref")
 
-// ErrUpgrading means that servers of an older release may still run, which would give a repeat what this one keeps from it.
-var ErrUpgrading = errors.New("pipelines: the upgrade of this installation is not finished")
-
-// RerunsReady is the last removing migration of running a Flight again. Until it is recorded a server of the older build may answer the
-// Stations, and that one does not know that a repeat can be kept from its secrets, nor the image a step must run in.
-const RerunsReady = "contract_validate_reruns"
-
 // ledger says which migrations of the module the database has had (module.Kit.Migrated).
 type ledger interface {
 	Migrated(ctx context.Context, u *work.Unit, name string) (bool, error)
 }
 
-// WithLedger gives the work on Flights its way to the ledger of the module's migrations and answers it. Without one no Flight is repeated.
+// WithLedger gives the work on Flights its way to the ledger of the module's migrations and answers it. Without one no pull request is tested.
 func (f *Flights) WithLedger(l ledger) *Flights {
 	f.ledger = l
 	return f
@@ -59,20 +52,13 @@ func (f *Flights) stopped(ctx context.Context, u *work.Unit, marker string) (boo
 	return f.ledger.Migrated(ctx, u, marker)
 }
 
-// olderBuildsGone refuses until the removing migrations of running a Flight again are recorded.
-func (f *Flights) olderBuildsGone(ctx context.Context, u *work.Unit) error {
-	gone, err := f.stopped(ctx, u, RerunsReady)
-	if err == nil && !gone {
-		return refuse(ErrUpgrading, "the upgrade of this installation is not finished: a Flight can be run again once the operator of this installation has run the removing migrations, which nothing runs by itself: after the rollout, when no server of the older release is left, `server migrate -removing -older-builds-stopped`, or an upgrade of the chart with migrate.removing.run. Until then start a new Flight on the ref")
-	}
-	return err
-}
-
 // LookupCommitOnRef is the lookup of the Git module that says whether a ref holds a commit now. Its key is the id of the repository, the
 // commit and the full name of the ref, with a space between them.
 const LookupCommitOnRef = "git.commit_on_ref"
 
-// WithheldCommit says that the Flight repeats another, and that its commit is no longer in the history of the ref it ran for.
+// WithheldCommit says that the ref a Flight ran for no longer holds its commit: the branch was force-pushed or deleted, or the tag was deleted or
+// made again. It is asked when a Flight is repeated and when a step is about to be given secrets some time after its push (recheck). What a ref
+// holds is the Git module's to say.
 const WithheldCommit = "commit_not_on_ref"
 
 // rerunsShown is how many repeats of a Flight it names.
@@ -129,9 +115,6 @@ type rerun struct {
 
 // PlanRerun says what Rerun would do with the same selection, or refuses as it would. It changes nothing.
 func (f *Flights) PlanRerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel RerunSelection) (RerunPlan, error) {
-	if err := f.olderBuildsGone(ctx, u); err != nil {
-		return RerunPlan{}, err
-	}
 	first, pr, err := firstOf(ctx, u, id, false)
 	if err != nil {
 		return RerunPlan{}, err
@@ -175,9 +158,6 @@ func (f *Flights) poolNotes(ctx context.Context, u *work.Unit, r rerun) ([]strin
 func (f *Flights) Rerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel RerunSelection) (Flight, error) {
 	if !mayStart(u.Actor().Kind) {
 		return Flight{}, refuse(ErrInvalid, "only a person, a service account, an agent, the system or an operator starts a Flight")
-	}
-	if err := f.olderBuildsGone(ctx, u); err != nil {
-		return Flight{}, err
 	}
 	first, pr, err := firstOf(ctx, u, id, true)
 	if err != nil {
@@ -468,10 +448,15 @@ func (f *Flights) gone(ctx context.Context, u *work.Unit, repository uuid.UUID, 
 	return "", nil
 }
 
+// askAgainAfter is how old a push is when the first step of its Flight asks again whether the commit is still on its ref.
+const askAgainAfter = 10 * time.Minute
+
 // recheck asks again whether the commit is on its ref when a step is about to be given secrets, and takes them out of its work when it is not. It
-// asks for a repeat of a Flight, and for a repeated attempt of any: hours can lie between the start of a Flight and either.
+// asks for a repeat of a Flight, for a repeated attempt of any, and for a Flight of a push older than askAgainAfter: hours can lie between
+// the push and each of these, as when it was held at a limit or waited for a Station.
 func (f *Flights) recheck(ctx context.Context, u *work.Unit, s stepOf, out *StepWork) error {
-	if s.flight.RerunOf == nil && s.attempt.Attempt == 1 || len(out.Secrets) == 0 || s.pipe.RepositoryID == nil {
+	old := s.flight.TriggerEvent != nil && u.Now().Sub(askedAt(s.flight)) > askAgainAfter
+	if s.flight.RerunOf == nil && s.attempt.Attempt == 1 && !old || len(out.Secrets) == 0 || s.pipe.RepositoryID == nil {
 		return nil
 	}
 	if f.records.lookups == nil {

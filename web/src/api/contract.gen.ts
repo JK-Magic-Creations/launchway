@@ -1132,8 +1132,13 @@ export interface Schemas {
     readonly trigger: "push" | "pull_request" | "manual" | "rerun";
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
-    /** A code that says why a queued Flight waits. Absent when it does not. */
-    readonly wait_reason?: "definition_pending" | "no_station" | "older_stopping" | "git_unreachable";
+    /** A code that says why a queued Flight waits, or why a step of an open one is held back (git_unconfirmed). Absent when neither. */
+    readonly wait_reason?:
+      | "definition_pending"
+      | "no_station"
+      | "older_stopping"
+      | "git_unreachable"
+      | "git_unconfirmed";
   };
   /** Why a Flight is canceled. */
   readonly FlightCancel: {
@@ -4771,7 +4776,7 @@ export interface Schemas {
       readonly refs: readonly string[];
       readonly store: string;
     }[];
-    /** Why the step, which names secrets, was given none or only some. pull_request means that the Flight is for a pull request, whose steps are given no secret, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets. */
+    /** Why the step, which names secrets, was given none or only some. pull_request means that the Flight is for a pull request, whose steps are given no secret, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the ref of the Flight no longer holds its commit (the branch was force-pushed or deleted, or the tag deleted or made again), which is asked when the Flight repeats another, in a later attempt of a step, and when the push that started the Flight is more than ten minutes old; withheld lists those it was given none of. Absent when the step was given its secrets. */
     readonly secrets_withheld?:
       | "pull_request"
       | "unlinked"

@@ -205,17 +205,44 @@ func (r reader) commit(ctx context.Context, rev string) (string, error) {
 		return r.reachable(ctx, rev)
 	}
 	for _, full := range refCandidates(rev) {
-		out, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", full+"^{commit}")
-		id := strings.TrimSpace(string(out))
-		var f *gitFailure
-		switch {
-		case err == nil && gitview.CheckCommitID(id) == nil:
-			return id, nil
-		case err != nil && !errors.As(err, &f):
-			return "", err
+		if id, err := r.commitAt(ctx, full); err != nil || id != "" {
+			return id, err
 		}
 	}
 	return "", gitview.Missing("there is no branch, tag or commit %q", rev)
+}
+
+// commitAt is the commit that the ref of a full name ends at, or empty when there is no such ref or it ends at no commit. The ref is looked for by its
+// name alone: rev-parse takes refs/tags/v1, when there is no such tag, for a branch that is itself named refs/tags/v1.
+func (r reader) commitAt(ctx context.Context, full string) (string, error) {
+	at := full
+	if full != "HEAD" {
+		out, err := r.run(ctx, "", "for-each-ref", "--count=1", "--format=%(refname) %(objectname) %(objecttype)", "--", full)
+		f := strings.Fields(string(out))
+		if err != nil || len(f) != 3 || f[0] != full {
+			return "", unanswered(err)
+		}
+		if at = f[1]; f[2] == "commit" {
+			return at, nil
+		}
+	}
+	out, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", at+"^{commit}")
+	id := strings.TrimSpace(string(out))
+	if err != nil || gitview.CheckCommitID(id) != nil {
+		return "", unanswered(err)
+	}
+	return id, nil
+}
+
+// unanswered is the error of a Git command that says nothing of what was asked: Git could not be started, was killed or took too long. It is nil
+// when Git ended by itself, with whatever status: it looked, and there is no such commit it can read.
+func unanswered(err error) error {
+	var failed *gitFailure
+	var status interface{ ExitCode() int }
+	if errors.As(err, &failed) && errors.As(failed.Cause, &status) && status.ExitCode() > 0 {
+		return nil
+	}
+	return err
 }
 
 // refCandidates are the full names a branch or tag name may stand for.
@@ -234,11 +261,10 @@ func (r reader) reachable(ctx context.Context, id string) (string, error) {
 		return id, nil
 	}
 	out, err := r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", id+"^{commit}")
-	var f *gitFailure
-	switch {
-	case err != nil && !errors.As(err, &f):
-		return "", err
-	case err != nil || strings.TrimSpace(string(out)) != id:
+	if lost := unanswered(err); lost != nil {
+		return "", lost
+	}
+	if err != nil || strings.TrimSpace(string(out)) != id {
 		return "", gitview.Missing("there is no branch, tag or commit %q", id)
 	}
 	held, err := r.run(ctx, "", "for-each-ref", "--count=1", "--format=%(refname)", "--contains="+id, "--", "refs/heads/", "refs/tags/")

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -184,4 +186,59 @@ func (w *flightWorld) runJob(t *testing.T, j queuedJob) error {
 		run = w.flights.Replace
 	}
 	return w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error { return run(ctx, u, j.payload) })
+}
+
+// keepPlanned plans a Flight as the Station's report does, says that it has, and commits once free is closed.
+func (w *flightWorld) keepPlanned(t *testing.T, item uuid.UUID, read pipelines.PlanResult, has chan<- struct{}, free <-chan struct{}) error {
+	return w.asStation(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.FinishPlan(ctx, u, item, read)
+		close(has)
+		<-free
+		return err
+	})
+}
+
+// startPush runs the job that starts the Flight of a push, in a unit of its own.
+func (w *flightWorld) startPush(t *testing.T, j queuedJob) error {
+	return w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		return w.flights.StartPush(ctx, u, j.payload)
+	})
+}
+
+// A newer push is planned while the start of an older one that was held looks: the start waits for that unit, and then finds that the newer push
+// has started, so that the old commit does not run after the new one.
+func TestAHeldPushSeesANewerOneThatIsPlannedWhileItLooks(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("repo")
+	w.linked(t, "p", repo)
+	w.limitOpen(t, "1")
+	holder := w.mustStart(t, w.a, "p", "")
+	again := w.pushHeld(t, repo, "refs/heads/main", 1)
+	w.mustCancel(t, holder.ID, "")
+	if err := w.onPush(t, pushNumbered(t, uuid.New(), repo, "refs/heads/main", 2)); err != nil {
+		t.Fatal(err)
+	}
+	w.limitOpen(t, "2") // there is room for both
+	before := len(w.flightsOf(t, "p"))
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	read := readResult(fence, replacing)
+	read.Commit, read.RefKind = pushB, pipelines.RefCommit
+	has, free, planned := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() { planned <- w.keepPlanned(t, item, read, has, free) }()
+	<-has
+	started := make(chan error, 1)
+	go func() { started <- w.startPush(t, again[0]) }()
+	waitForLocks(t, testlib.Watch(t, w.appURL), 1)
+	close(free)
+	if err := errors.Join(<-planned, <-started); err != nil {
+		t.Fatal(err)
+	}
+	if made := len(w.flightsOf(t, "p")) - before; made != 0 {
+		t.Errorf("the held push made %d Flights after a newer one started", made)
+	}
+	if !slices.ContainsFunc(w.entriesOf(pipelines.KindTriggerDecided), func(r entry.Row) bool {
+		return strings.Contains(string(r.Facts), "superseded: a newer push to the ref started first")
+	}) {
+		t.Error("no entry says that a newer push started first")
+	}
 }

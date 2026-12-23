@@ -56,8 +56,24 @@ type fakeRepos struct {
 	// gone are the commits a ref holds no more, each as the key of the question; asked are the keys that were asked for.
 	gone  map[string]bool
 	asked []string
+	// tags are where the tags are, by the id of the repository and the full name with a space between them. A tag that is not here is not there.
+	tags map[string]tagAt
 	// last is the number of the last push Git has recorded.
 	last int64
+}
+
+// tagAt is where a tag is: the id its ref holds, which a push of it says, and the commit that ends at. They are one id for a tag without a message.
+type tagAt struct{ object, commit string }
+
+// holds is the answer the Git module gives (its tests ask a real repository): a tag holds the object it points at and the commit it ends at, and a
+// branch every commit but those the test took off it.
+func (r *fakeRepos) holds(key string) bool {
+	parts := strings.Split(key, " ")
+	if len(parts) == 3 && strings.HasPrefix(parts[2], "refs/tags/") {
+		at, ok := r.tags[parts[0]+" "+parts[2]]
+		return ok && (parts[1] == at.object || parts[1] == at.commit)
+	}
+	return !r.gone[key]
 }
 
 func (r *fakeRepos) FindByKey(ctx context.Context, u *work.Unit, kind, key string) (module.Found, bool, error) {
@@ -80,7 +96,7 @@ func (r *fakeRepos) FindByKey(ctx context.Context, u *work.Unit, kind, key strin
 	}
 	r.asked = append(r.asked, key)
 	err := errors.Join(r.err, r.silent)
-	return module.Found{}, err == nil && !r.gone[key], err
+	return module.Found{}, err == nil && r.holds(key), err
 }
 
 func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {
@@ -651,11 +667,11 @@ func TestWaitingPushesAreNotOpenFlightsAndHaveACapOfTheirOwn(t *testing.T) {
 	if got := w.flightsOf(t, "p"); len(got) != 2 {
 		t.Fatalf("two pushes that wait are %d Flights with a limit of one open Flight", len(got))
 	}
-	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/three", pushA, pushB, nil, false)); !errors.Is(err, pipelines.ErrWaitingLimit) {
-		t.Fatalf("a push past the cap of waiting Flights: %v", err)
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/three", pushA, pushB, nil, false)); err != nil || !w.queuedAgain() {
+		t.Fatalf("a push past the cap of waiting Flights: %v, queued again %v", err, w.queuedAgain())
 	}
 	if got := w.flightsOf(t, "p"); len(got) != 2 {
-		t.Errorf("%d Flights after a refused start", len(got))
+		t.Errorf("%d Flights after a held start", len(got))
 	}
 }
 
@@ -845,8 +861,12 @@ func TestASkipIsRecordedOnceHoweverOftenTheJobIsDelivered(t *testing.T) {
 	}
 }
 
-// A start that finds a limit held is retried until the time the setting allows, and then given up with the reason recorded; before that
-// it is an error, which the queue retries.
+// queuedAgain says whether a start the last push queued was queued once more, as one that finds a limit held is.
+func (w *flightWorld) queuedAgain() bool {
+	return len(w.queued.jobs) == 2 && w.queued.jobs[1].kind == pipelines.JobPushStart
+}
+
+// A start that finds a limit held is queued again until the time the setting allows, and then given up with the reason recorded.
 func TestAStartAtALimitIsRetriedAndThenGivenUpWithItsReason(t *testing.T) {
 	w := newFlightWorld(t)
 	repo := uuid.New()
@@ -855,8 +875,11 @@ func TestAStartAtALimitIsRetriedAndThenGivenUpWithItsReason(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.mustStart(t, w.a, "p", "")
-	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); !errors.Is(err, pipelines.ErrFlightLimit) {
-		t.Fatalf("a start at the limit, soon: %v", err)
+	if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, pushB, nil, false)); err != nil || !w.queuedAgain() {
+		t.Fatalf("a start at the limit, soon: %v, queued again %v", err, w.queuedAgain())
+	}
+	if rows := w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 0 {
+		t.Fatalf("a start at the limit, soon, was decided: %v", rows)
 	}
 	late := pushNumbered(t, uuid.New(), repo, "refs/heads/main", nextPushOrder())
 	if err := w.onPushAfter(t, late, 3*time.Hour); err != nil {

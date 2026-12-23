@@ -104,6 +104,8 @@ type Server struct {
 	// writes bounds the commits the server makes of files, by Organization: how many are put together at once is how much of the staging
 	// directory they can take.
 	writes *limiter
+	// unattended is the share of writes that the commits nobody waits for may take.
+	unattended *limiter
 	// prepareTime is how long a commit of files may take to be put together.
 	prepareTime time.Duration
 	lasts       *lastCache
@@ -128,7 +130,7 @@ func NewServer(c Config) (*Server, error) {
 		c.AuditContext = c.Context
 	}
 	s := &Server{pushes: make(chan *pushJob), life: c.Context, stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
-		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock), reads: newReadLimiter(limits, c.Clock), orgReads: newOrgLimiter(limits, c.Clock), archives: gitview.NewPlaces(gitview.ArchivesAtOnce, gitview.ArchivesPerOrgAtOnce, c.Clock), making: gitview.NewPlaces(1, 1, c.Clock), writes: newWriteLimiter(c.Clock), prepareTime: prepareTime, lasts: newLastCache()}
+		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock), reads: newReadLimiter(limits, c.Clock), orgReads: newOrgLimiter(limits, c.Clock), archives: gitview.NewPlaces(gitview.ArchivesAtOnce, gitview.ArchivesPerOrgAtOnce, c.Clock), making: gitview.NewPlaces(1, 1, c.Clock), writes: newWriteLimiter(c.Clock), unattended: newUnattendedLimiter(c.Clock), prepareTime: prepareTime, lasts: newLastCache()}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
 	}
