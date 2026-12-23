@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,6 +211,10 @@ func TestOnlyARefusalOrAHolderThatSaidWhyMeansItCannotGuard(t *testing.T) {
 			err := guarded(t, f).TryGuard(within, t.TempDir())
 			if !errors.Is(err, container.ErrGuard) || errors.Is(err, container.ErrCannotGuard) != c.cannot {
 				t.Errorf("%v: want ErrCannotGuard %v", err, c.cannot)
+			}
+			// A program that said why did run: that it must be a static one is no help there.
+			if name == "it said why" && (!strings.HasSuffix(err.Error(), "cannot run here: operation not permitted") || strings.Contains(err.Error(), "static")) {
+				t.Errorf("the refusal: %v", err)
 			}
 		})
 	}

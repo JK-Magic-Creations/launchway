@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -83,12 +84,28 @@ func TestTheFilterLetsNobodyConnectInAndNothingOutToTheMetadataAddresses(t *test
 			for _, a := range c.addresses {
 				addresses = append(addresses, netip.MustParseAddr(a))
 			}
-			batch, answers := filterOf(c.family, addresses)
+			batch, answers, tracking := filterOf(c.family, addresses)
 			got := inWords(t, c.family, batch)
 			if !slices.Equal(got, c.want) || answers != len(c.want) {
 				t.Errorf("%d answers for\n%s\nwant\n%s", answers, strings.Join(got, "\n"), strings.Join(c.want, "\n"))
 			}
+			if n := slices.Index(got, "in: "+established); int(tracking) != n+1 {
+				t.Errorf("connection tracking is said to be needed by message %d, and is by %d", tracking, n+1)
+			}
 		})
+	}
+}
+
+// Only the refusal of the rule that needs it is said to be a want of connection tracking.
+func TestAKernelWithoutConnectionTrackingIsSaidToBeThat(t *testing.T) {
+	for seq, says := range map[uint32]bool{6: true, 2: false} {
+		err := named(&refusedMessage{seq: seq, err: syscall.ENOENT}, 6)
+		if strings.Contains(err.Error(), "no connection tracking for nftables (its module nft_ct)") != says || !errors.Is(err, syscall.ENOENT) {
+			t.Errorf("a refusal of message %d: %v", seq, err)
+		}
+	}
+	if err := named(nil, 6); err != nil {
+		t.Errorf("no refusal: %v", err)
 	}
 }
 

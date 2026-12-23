@@ -38,7 +38,9 @@ const (
 	guardPath      = "/launchway-guard"
 	guardImageName = "localhost/launchway-guard"
 	// GuardReady is the line the holder writes when the routes are there.
-	GuardReady = "launchway-guard: ready"
+	GuardReady = GuardVoice + "ready"
+	// GuardVoice begins every line the program says as a holder, so what it says is told from what is said of it.
+	GuardVoice = "launchway-guard: "
 	// guardWait bounds the start of a holder, to its ready line.
 	guardWait = stopWait
 	// guardMemory and guardPids are a holder's limits: it sets its rules and sleeps.
@@ -298,6 +300,9 @@ func (e *Executor) startGuard(ctx context.Context, id string) (err error) {
 	}
 	if len(said.text) == 0 {
 		return errors.New("the holder ended without a word")
+	}
+	if why, ok := bytes.CutPrefix(said.text, []byte(GuardVoice)); ok {
+		return fmt.Errorf("%w: %s", ErrCannotGuard, bytes.TrimSpace(why))
 	}
 	return fmt.Errorf("%w: it ended without saying it is ready: %q. The Station's program must be a static one", ErrCannotGuard, said.text)
 }

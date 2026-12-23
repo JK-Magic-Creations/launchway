@@ -53,8 +53,8 @@ func filterPackets(addresses []netip.Addr) error {
 		is     func(netip.Addr) bool
 	}{{unix.NFPROTO_IPV4, netip.Addr.Is4}, {unix.NFPROTO_IPV6, netip.Addr.Is6}} {
 		of := slices.DeleteFunc(slices.Clone(addresses), func(a netip.Addr) bool { return !family.is(a) })
-		batch, answers := filterOf(family.number, of)
-		err := netlinkAsk(unix.NETLINK_NETFILTER, batch, answers)
+		batch, answers, tracking := filterOf(family.number, of)
+		err := named(netlinkAsk(unix.NETLINK_NETFILTER, batch, answers), tracking)
 		if family.number == unix.NFPROTO_IPV6 && errors.Is(err, unix.EAFNOSUPPORT) && noIPv6() {
 			continue // Nothing is sent or received there.
 		}
@@ -63,6 +63,16 @@ func filterPackets(addresses []netip.Addr) error {
 		}
 	}
 	return nil
+}
+
+// named says it in words when the kernel refused the rule that needs connection tracking, which is a module of its own that a kernel with
+// nftables can be without: the kernel's own answer is "no such file or directory".
+func named(err error, tracking uint32) error {
+	var r *refusedMessage
+	if errors.As(err, &r) && r.seq == tracking {
+		return fmt.Errorf("the kernel of this machine has no connection tracking for nftables (its module nft_ct), which the guard needs: %w", err)
+	}
+	return err
 }
 
 // noIPv6 says the kernel has no IPv6 at all, not only no packet filter for it.
@@ -74,9 +84,9 @@ func noIPv6() bool {
 	return errors.Is(err, unix.EAFNOSUPPORT)
 }
 
-// filterOf is the request that makes the table of one family with both its chains, as one change: the kernel takes all of it or none. The
-// second result is how many answers the kernel gives.
-func filterOf(family byte, addresses []netip.Addr) (batch []byte, answers int) {
+// filterOf is the request that makes the table of one family with both its chains, as one change: the kernel takes all of it or none. It
+// gives as many answers as answers says, and tracking is the number of the message whose rule needs connection tracking.
+func filterOf(family byte, addresses []netip.Addr) (batch []byte, answers int, tracking uint32) {
 	seq := uint32(0)
 	add := func(message, flags uint16, attributes ...[]byte) {
 		seq++
@@ -109,6 +119,7 @@ func filterOf(family byte, addresses []netip.Addr) (batch []byte, answers int) {
 	chain(chainIn, unix.NF_INET_LOCAL_IN, verdictDrop)
 	rule(chainIn, meta(unix.NFT_META_IIFNAME), compare(unix.NFT_CMP_EQ, []byte(loopback)), verdict(verdictAccept))
 	rule(chainIn, append(connectionIs(stateEstablished|stateRelated), verdict(verdictAccept))...)
+	tracking = seq
 	rule(chainIn, meta(unix.NFT_META_MARK), compare(unix.NFT_CMP_EQ, mine), verdict(verdictAccept))
 	if family == unix.NFPROTO_IPV6 {
 		for _, kind := range []byte{neighbourAsks, neighbourTells} {
@@ -118,7 +129,7 @@ func filterOf(family byte, addresses []netip.Addr) (batch []byte, answers int) {
 	}
 	answers = int(seq)
 	mark(unix.NFNL_MSG_BATCH_END)
-	return batch, answers
+	return batch, answers, tracking
 }
 
 // toAddress matches what is sent to a metadata address.

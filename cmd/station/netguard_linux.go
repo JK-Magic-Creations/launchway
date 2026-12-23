@@ -22,10 +22,10 @@ import (
 // addresses unreachable and lets nobody outside connect in, gives up every capability, says so, and waits to be removed.
 func netguard(stdout, stderr io.Writer) int {
 	if err := block(httpclient.MetadataAddresses()); err != nil {
-		return say(stderr, exitFailed, "launchway-guard: %v\n", err)
+		return say(stderr, exitFailed, container.GuardVoice+"%v\n", err)
 	}
 	if err := dropCapabilities(); err != nil {
-		return say(stderr, exitFailed, "launchway-guard: giving up the capability: %v\n", err)
+		return say(stderr, exitFailed, container.GuardVoice+"giving up the capability: %v\n", err)
 	}
 	ended := make(chan os.Signal, 1)
 	signal.Notify(ended, syscall.SIGTERM, syscall.SIGINT)
@@ -145,6 +145,15 @@ func attribute(kind uint16, data []byte) []byte {
 	return out
 }
 
+// refusedMessage is the kernel's refusal of one message of a request.
+type refusedMessage struct {
+	seq uint32
+	err error
+}
+
+func (r *refusedMessage) Error() string { return r.err.Error() }
+func (r *refusedMessage) Unwrap() error { return r.err }
+
 // netlinkAsk sends the messages and reads until the kernel has accepted as many as answers says, or refused one.
 func netlinkAsk(protocol int, messages []byte, answers int) (err error) {
 	fd, err := unix.Socket(unix.AF_NETLINK, unix.SOCK_RAW, protocol)
@@ -175,7 +184,7 @@ func netlinkAsk(protocol int, messages []byte, answers int) (err error) {
 			}
 			// The kernel says the error number negated, as a signed 32-bit number.
 			if code := o.Uint32(m.Data); code != 0 {
-				return unix.Errno(-code)
+				return &refusedMessage{seq: m.Header.Seq, err: unix.Errno(-code)}
 			}
 			answers--
 		}
