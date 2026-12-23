@@ -16,15 +16,20 @@ import (
 // The packet filter of a holder's network, spoken to the kernel directly, for IPv4 and IPv6. In nft's words, for each:
 //
 //	table ip launchway {
-//		chain out { type filter hook output priority 0; policy accept; ip daddr ADDRESS drop; ... }
-//		chain in  { type filter hook input priority 0; policy drop; iifname "lo" accept; ct state established,related accept }
+//		chain out { type filter hook output priority 0; policy accept; ip daddr ADDRESS drop; ...; meta mark set OURS }
+//		chain in  { type filter hook input priority 0; policy drop; iifname "lo" accept; ct state established,related accept; meta mark OURS accept }
 //	}
 //
 // "out" keeps the step from the metadata addresses, whatever route or device a socket picks. "in" lets nobody outside open a connection to
 // the step or its services, which reach each other on localhost, so that steps are kept apart also where the runtime's own firewall does not
 // do it. An ICMP error about a connection of the step's is related to it. For IPv6 "in" also accepts the neighbour's question and answer,
-// which are of no connection and without which nothing is sent. Only a socket of raw frames passes the filter, which needs a capability a
-// step does not have.
+// which are of no connection and without which nothing is sent.
+//
+// What a step sends to a multicast group or as a broadcast the kernel also gives back to the step's own listeners, as a packet that came in
+// on the network's device and not on lo. It is known by the mark that "out" set on it. A packet from outside has no mark, whoever sent it and
+// whatever it is addressed to: the kernel clears it when a packet passes into another network namespace.
+//
+// Only a socket of raw frames passes the filter, which needs a capability a step does not have.
 
 const (
 	filterName = "launchway"
@@ -38,6 +43,8 @@ const (
 	verdictDrop, verdictAccept     = 0, 1
 	stateEstablished, stateRelated = 1 << 1, 1 << 2
 	neighbourAsks, neighbourTells  = 135, 136
+	// ours is the mark of what the step's own network namespace sent.
+	ours = 0x6c77
 )
 
 func filterPackets(addresses []netip.Addr) error {
@@ -45,8 +52,8 @@ func filterPackets(addresses []netip.Addr) error {
 		number byte
 		is     func(netip.Addr) bool
 	}{{unix.NFPROTO_IPV4, netip.Addr.Is4}, {unix.NFPROTO_IPV6, netip.Addr.Is6}} {
-		ours := slices.DeleteFunc(slices.Clone(addresses), func(a netip.Addr) bool { return !family.is(a) })
-		batch, answers := filterOf(family.number, ours)
+		of := slices.DeleteFunc(slices.Clone(addresses), func(a netip.Addr) bool { return !family.is(a) })
+		batch, answers := filterOf(family.number, of)
 		err := netlinkAsk(unix.NETLINK_NETFILTER, batch, answers)
 		if family.number == unix.NFPROTO_IPV6 && errors.Is(err, unix.EAFNOSUPPORT) && noIPv6() {
 			continue // Nothing is sent or received there.
@@ -87,25 +94,26 @@ func filterOf(family byte, addresses []netip.Addr) (batch []byte, answers int) {
 			nest(unix.NFTA_CHAIN_HOOK, number(unix.NFTA_HOOK_HOOKNUM, hook), number(unix.NFTA_HOOK_PRIORITY, 0)),
 			number(unix.NFTA_CHAIN_POLICY, policy), text(unix.NFTA_CHAIN_TYPE, "filter"))
 	}
-	rule := func(chain string, verdict uint32, match ...[]byte) {
-		match = append(match, expression("immediate", number(unix.NFTA_IMMEDIATE_DREG, unix.NFT_REG_VERDICT),
-			nest(unix.NFTA_IMMEDIATE_DATA, nest(unix.NFTA_DATA_VERDICT, number(unix.NFTA_VERDICT_CODE, verdict)))))
+	rule := func(chain string, parts ...[]byte) {
 		add(unix.NFT_MSG_NEWRULE, unix.NLM_F_CREATE|unix.NLM_F_APPEND, text(unix.NFTA_RULE_TABLE, filterName), text(unix.NFTA_RULE_CHAIN, chain),
-			nest(unix.NFTA_RULE_EXPRESSIONS, match...))
+			nest(unix.NFTA_RULE_EXPRESSIONS, parts...))
 	}
 	mark(unix.NFNL_MSG_BATCH_BEGIN)
 	add(unix.NFT_MSG_NEWTABLE, unix.NLM_F_CREATE, text(unix.NFTA_TABLE_NAME, filterName))
 	chain(chainOut, unix.NF_INET_LOCAL_OUT, verdictAccept)
 	for _, a := range addresses {
-		rule(chainOut, verdictDrop, toAddress(a)...)
+		rule(chainOut, append(toAddress(a), verdict(verdictDrop))...)
 	}
+	mine := binary.NativeEndian.AppendUint32(nil, ours)
+	rule(chainOut, setMark(mine)...)
 	chain(chainIn, unix.NF_INET_LOCAL_IN, verdictDrop)
-	rule(chainIn, verdictAccept, meta(unix.NFT_META_IIFNAME), compare(unix.NFT_CMP_EQ, []byte(loopback)))
-	rule(chainIn, verdictAccept, connectionIs(stateEstablished|stateRelated)...)
+	rule(chainIn, meta(unix.NFT_META_IIFNAME), compare(unix.NFT_CMP_EQ, []byte(loopback)), verdict(verdictAccept))
+	rule(chainIn, append(connectionIs(stateEstablished|stateRelated), verdict(verdictAccept))...)
+	rule(chainIn, meta(unix.NFT_META_MARK), compare(unix.NFT_CMP_EQ, mine), verdict(verdictAccept))
 	if family == unix.NFPROTO_IPV6 {
 		for _, kind := range []byte{neighbourAsks, neighbourTells} {
-			rule(chainIn, verdictAccept, meta(unix.NFT_META_L4PROTO), compare(unix.NFT_CMP_EQ, []byte{unix.IPPROTO_ICMPV6}),
-				payload(unix.NFT_PAYLOAD_TRANSPORT_HEADER, icmpType, 1), compare(unix.NFT_CMP_EQ, []byte{kind}))
+			rule(chainIn, meta(unix.NFT_META_L4PROTO), compare(unix.NFT_CMP_EQ, []byte{unix.IPPROTO_ICMPV6}),
+				payload(unix.NFT_PAYLOAD_TRANSPORT_HEADER, icmpType, 1), compare(unix.NFT_CMP_EQ, []byte{kind}), verdict(verdictAccept))
 		}
 	}
 	answers = int(seq)
@@ -137,6 +145,19 @@ func connectionIs(states uint32) [][]byte {
 			nest(unix.NFTA_BITWISE_MASK, attribute(unix.NFTA_DATA_VALUE, binary.NativeEndian.AppendUint32(nil, states))),
 			nest(unix.NFTA_BITWISE_XOR, attribute(unix.NFTA_DATA_VALUE, none))),
 		compare(unix.NFT_CMP_NEQ, none),
+	}
+}
+
+func verdict(code uint32) []byte {
+	return expression("immediate", number(unix.NFTA_IMMEDIATE_DREG, unix.NFT_REG_VERDICT),
+		nest(unix.NFTA_IMMEDIATE_DATA, nest(unix.NFTA_DATA_VERDICT, number(unix.NFTA_VERDICT_CODE, code))))
+}
+
+// setMark puts the mark on a packet and lets it go on. The kernel keeps a mark in its own byte order.
+func setMark(mark []byte) [][]byte {
+	return [][]byte{
+		expression("immediate", number(unix.NFTA_IMMEDIATE_DREG, unix.NFT_REG_1), nest(unix.NFTA_IMMEDIATE_DATA, attribute(unix.NFTA_DATA_VALUE, mark))),
+		expression("meta", number(unix.NFTA_META_KEY, unix.NFT_META_MARK), number(unix.NFTA_META_SREG, unix.NFT_REG_1)),
 	}
 }
 

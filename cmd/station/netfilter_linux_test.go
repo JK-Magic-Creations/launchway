@@ -24,6 +24,7 @@ const (
 	exprName, exprData                     = 1, 2
 	payloadBase, payloadOffset, payloadLen = 2, 3, 4
 	networkHeader, transportHeader         = 1, 2
+	metaSource, metaMark                   = 3, 3
 	metaKey, ctKey                         = 2, 2
 	cmpOp, cmpData, cmpEqual, cmpNotEqual  = 2, 3, 0, 1
 	bitwiseMask, immediateData             = 4, 2
@@ -34,7 +35,11 @@ const (
 // The filter of a family is one change of the kernel's, with the drops of the metadata addresses on the way out and, on the way in, a chain
 // that drops all but localhost, answers and, for IPv6, the neighbours' questions and answers.
 func TestTheFilterLetsNobodyConnectInAndNothingOutToTheMetadataAddresses(t *testing.T) {
-	const established = "ct 0; and 06000000; is not 00000000; accept" // the kernel's bits for established and related
+	const (
+		established = "ct 0; and 06000000; is not 00000000; accept" // the kernel's bits for established and related
+		marks       = "out: put 776c0000; mark"
+		marked      = "in: meta 3; is 776c0000; accept"
+	)
 	for name, c := range map[string]struct {
 		family    byte
 		addresses []string
@@ -45,26 +50,32 @@ func TestTheFilterLetsNobodyConnectInAndNothingOutToTheMetadataAddresses(t *test
 			"chain out: hook 3, else accept",
 			"out: network 16+4; is a9fea9fe; drop",
 			"out: network 16+4; is a83f8110; meta 16; is 06; transport 2+2; is not 0035; drop",
+			marks,
 			"chain in: hook 1, else drop",
 			"in: meta 6; is 6c6f00; accept",
 			"in: " + established,
+			marked,
 		}},
 		"IPv6": {familyIPv6, []string{"fd00:ec2::254"}, []string{
 			"table launchway",
 			"chain out: hook 3, else accept",
 			"out: network 24+16; is fd000ec2000000000000000000000254; drop",
+			marks,
 			"chain in: hook 1, else drop",
 			"in: meta 6; is 6c6f00; accept",
 			"in: " + established,
+			marked,
 			"in: meta 16; is 3a; transport 0+1; is 87; accept",
 			"in: meta 16; is 3a; transport 0+1; is 88; accept",
 		}},
 		"no address of the family": {familyIPv4, nil, []string{
 			"table launchway",
 			"chain out: hook 3, else accept",
+			marks,
 			"chain in: hook 1, else drop",
 			"in: meta 6; is 6c6f00; accept",
 			"in: " + established,
+			marked,
 		}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -103,7 +114,7 @@ func inWords(t *testing.T, family byte, batch []byte) []string {
 			out = append(out, "table "+word(a[tableName]))
 		case newChain:
 			out = append(out, fmt.Sprintf("chain %s: hook %d, else %s", word(a[chainName]),
-				binary.BigEndian.Uint32(attributes(a[chainHook])[hookNumber]), verdict(a[chainPolicy])))
+				binary.BigEndian.Uint32(attributes(a[chainHook])[hookNumber]), verdictOf(a[chainPolicy])))
 		case newRule:
 			out = append(out, word(a[ruleChain])+": "+strings.Join(expressions(a[ruleExpressions]), "; "))
 		default:
@@ -126,18 +137,24 @@ func expressions(list []byte) []string {
 			base := map[uint32]string{networkHeader: "network", transportHeader: "transport"}[n(payloadBase)]
 			out = append(out, fmt.Sprintf("%s %d+%d", base, n(payloadOffset), n(payloadLen)))
 		case "meta":
+			if data[metaSource] != nil && n(metaKey) == metaMark {
+				out = append(out, "mark")
+				return
+			}
 			out = append(out, fmt.Sprintf("meta %d", n(metaKey)))
 		case "ct":
 			out = append(out, fmt.Sprintf("ct %d", n(ctKey)))
 		case "bitwise":
-			// The kernel's own byte order, said as the little-endian one.
-			mask := binary.LittleEndian.AppendUint32(nil, binary.NativeEndian.Uint32(value(bitwiseMask)))
-			out = append(out, fmt.Sprintf("and %x", mask))
+			out = append(out, fmt.Sprintf("and %x", ownOrder(value(bitwiseMask))))
 		case "cmp":
 			is := map[uint32]string{cmpEqual: "is", cmpNotEqual: "is not"}[n(cmpOp)]
 			out = append(out, fmt.Sprintf("%s %x", is, value(cmpData)))
 		case "immediate":
-			out = append(out, verdict(attributes(attributes(data[immediateData])[dataVerdict])[verdictCode]))
+			if v := value(immediateData); v != nil {
+				out = append(out, fmt.Sprintf("put %x", ownOrder(v)))
+				return
+			}
+			out = append(out, verdictOf(attributes(attributes(data[immediateData])[dataVerdict])[verdictCode]))
 		default:
 			out = append(out, "unknown "+name)
 		}
@@ -145,7 +162,12 @@ func expressions(list []byte) []string {
 	return out
 }
 
-func verdict(code []byte) string {
+// ownOrder says a number in the kernel's own byte order as the little-endian one.
+func ownOrder(raw []byte) []byte {
+	return binary.LittleEndian.AppendUint32(nil, binary.NativeEndian.Uint32(raw))
+}
+
+func verdictOf(code []byte) string {
 	return map[uint32]string{0: "drop", 1: "accept"}[binary.BigEndian.Uint32(code)]
 }
 

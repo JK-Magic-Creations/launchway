@@ -207,7 +207,7 @@ The Station makes a bridge network for each step before anything of the step run
 **What keeps steps apart.** A step cannot reach another step that is on the machine at the same time, or its services. Two things see to that:
 
 - The runtime keeps the step's network from every other, its default one included. With Podman the network is made isolated (`isolate=strict`). Docker keeps its bridge networks apart itself, which needs Docker to manage the firewall, as it does unless `iptables` is off.
-- The guard, which is on unless you [switch it off](#steps-and-the-clouds-metadata-service), refuses every connection into the step's network from outside: from another step, from any other container and from the machine itself. A step and its services reach each other on `localhost`, so they notice nothing. This does not depend on the runtime's firewall.
+- The guard, which is on unless you [switch it off](#steps-and-the-clouds-metadata-service), refuses every connection into the step's network from outside: from another step, from any other container and from the machine itself. A step and its services reach each other on `localhost`, and find each other by multicast and broadcast as before; multicast and broadcast from outside are refused like everything else. This does not depend on the runtime's firewall.
 
 Addresses outside the runtime are reached as before, so this keeps steps from each other, not from your local network.
 
