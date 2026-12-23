@@ -944,7 +944,7 @@ func (diskStationPermission) Register(*api.Registry) error { return nil }
 func TestHowLongANewRepositoryWaitsForItsDiskJob(t *testing.T) {
 	const samples, others = 10, 100
 	w := newDiskWorld(t, diskOptions{served: true})
-	wait := func(name string) time.Duration {
+	waited := func(name string) time.Duration {
 		began := gitDoorClock{}.Now()
 		id := w.create(t, "acme", name)
 		dir := filepath.Join(w.root, "repositories", w.a.Organization().ID().String(), id.String()[len(id.String())-2:], id.String()+".git")
@@ -955,7 +955,7 @@ func TestHowLongANewRepositoryWaitsForItsDiskJob(t *testing.T) {
 	}
 	var idle, busy []time.Duration
 	for i := range samples {
-		idle = append(idle, wait(fmt.Sprintf("idle-%d", i)))
+		idle = append(idle, waited(fmt.Sprintf("idle-%d", i)))
 	}
 	first := w.create(t, "acme", "first")
 	for i := range 3 {
@@ -970,7 +970,7 @@ func TestHowLongANewRepositoryWaitsForItsDiskJob(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		busy = append(busy, wait(fmt.Sprintf("busy-%d", i)))
+		busy = append(busy, waited(fmt.Sprintf("busy-%d", i)))
 	}
 	slices.Sort(idle)
 	slices.Sort(busy)
