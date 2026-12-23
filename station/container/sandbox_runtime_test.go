@@ -17,7 +17,7 @@ import (
 )
 
 // On a rootless runtime a step installs a package, the Station can remove everything it left, and as root it still cannot mount, make a
-// device, change the kernel, send a raw packet or take the guard's route away. LAUNCHWAY_TEST_STATION_BINARY is a static build of
+// device, change the kernel, hold more than what a package manager needs or take the guard's route away. LAUNCHWAY_TEST_STATION_BINARY is a static build of
 // cmd/station.
 func TestRealStepInstallsAPackageAndReachesNoFurther(t *testing.T) {
 	program := os.Getenv("LAUNCHWAY_TEST_STATION_BINARY")
@@ -41,13 +41,13 @@ func TestRealStepInstallsAPackageAndReachesNoFurther(t *testing.T) {
 		"mount -t tmpfs none /mnt 2>/dev/null && echo MOUNTED || echo no-mount",
 		"mknod /tmp/disk b 8 0 2>/dev/null && echo DEVICE || echo no-device",
 		"echo 1 2>/dev/null >/proc/sys/kernel/sysrq && echo SYSCTL || echo no-sysctl",
-		"ping -c1 -W1 127.0.0.1 >/dev/null 2>&1 && echo RAW || echo no-raw",
+		"grep CapEff /proc/self/status",
 		"ip route del unreachable 169.254.169.254 2>/dev/null && echo DELETED || echo cannot-delete",
 		"mkdir -m 700 theirs && touch theirs/file tool && chown -R 1234:1234 theirs && chmod u+s tool && echo left",
 	}
 	var stdout, stderr bytes.Buffer
 	out, err := e.Run(t.Context(), &stdout, &stderr, agent.Step{Image: image, Commands: script, Workspace: workspace})
-	want := []string{"0", "GNU Make", "no-mount", "no-device", "no-sysctl", "no-raw", "cannot-delete", "left"}
+	want := []string{"0", "GNU Make", "no-mount", "no-device", "no-sysctl", "CapEff:\t00000000000000eb", "cannot-delete", "left"}
 	got := strings.Split(strings.TrimSpace(stdout.String()), "\n")
 	if err != nil || out.Exit != 0 || len(got) != len(want) {
 		t.Fatalf("outcome %+v, %v\nstdout %q\nstderr %q", out, err, stdout.String(), stderr.String())
