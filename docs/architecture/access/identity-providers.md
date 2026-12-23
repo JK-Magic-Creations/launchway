@@ -161,6 +161,7 @@ An operator cannot sign in through a provider in this slice. The design allows i
 
 - A provider with a certificate of a private authority cannot be connected.
 - People behind one client address (an office behind one router, an IPv6 /64) are served two at a time by each connection on each server. With a slow provider and many at once, some are told to try again.
+- An IPv6 client address is counted by its /64, so whoever holds a larger block, such as a /48, is as many addresses as they like and can fill a connection's places from one machine.
 - Places bound one address and not many: two addresses that send junk returns at once can still fill a connection's places on a server.
 - A step that asks a provider with no credential holds one of the server's few places for such requests, which the program's default sets at 6, while an Organization has 8 places with providers. Two slow connections can therefore take all 6, and sign-ins of every Organization are then told to try again.
 - The return page sends a return once. A person told there is no place starts again from the sign-in page, although their trip is still good.
