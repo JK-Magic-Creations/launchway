@@ -336,12 +336,13 @@ func TestAReportOfFullSizeIsHiddenAsItIsRead(t *testing.T) {
 		}
 		return agent.Outcome{}, errors.Join(err, f.Close())
 	})
-	held := func() int64 {
+	held := func() float64 {
 		s := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
 		metrics.Read(s)
-		return int64(s[0].Value.Uint64())
+		return float64(s[0].Value.Uint64())
 	}
-	var read, hidden, most int64
+	var read, hidden int64
+	var most float64
 	r.withObjects(newFakeObjects()).h.ReadReport = func(_ context.Context, in io.Reader, o ReportSize, _ func(testresults.Case) error) (ReportSummary, error) {
 		before, buf, kept := held(), make([]byte, 64<<10), ""
 		for {
@@ -366,6 +367,6 @@ func TestAReportOfFullSizeIsHiddenAsItIsRead(t *testing.T) {
 		t.Fatalf("%+v, %v", report.Tests, err)
 	}
 	if read < size/2 || hidden < size/int64(len(piece))-1 || most > 16<<20 {
-		t.Errorf("%d bytes read, %d values hidden, %d MiB of memory at most", read, hidden, most>>20)
+		t.Errorf("%d bytes read, %d values hidden, %.0f MiB of memory at most", read, hidden, most/(1<<20))
 	}
 }

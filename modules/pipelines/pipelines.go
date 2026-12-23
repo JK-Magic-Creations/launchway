@@ -138,6 +138,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesRevokeSecretGrant", h.revokeSecretGrant),
 		api.HandleOrg(r, "pipelinesListFlights", h.listFlights),
 		api.HandleOrg(r, "pipelinesGetFlight", h.getFlight),
+		api.HandleOrg(r, "pipelinesGetPipelineFile", h.getPipelineFile),
 		api.HandleOrg(r, "pipelinesGetFlightByNumber", h.getFlightByNumber),
 		api.HandleOrg(r, "pipelinesValidateDefinition", h.validateDefinition),
 		api.HandleOrg(r, "pipelinesListFlightSteps", h.listFlightSteps),
@@ -206,6 +207,9 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			},
 			func() (int64, error) {
 				return q.EraseDefinitions(ctx, pipelinesdb.EraseDefinitionsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseDefinitionFiles(ctx, pipelinesdb.EraseDefinitionFilesParams{OrgID: org, Batch: filesPage})
 			},
 			func() (int64, error) {
 				return q.EraseFlightCounters(ctx, pipelinesdb.EraseFlightCountersParams{OrgID: org, Batch: eraseBatch})

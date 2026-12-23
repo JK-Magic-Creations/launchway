@@ -630,6 +630,9 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 		if _, err := q.KeepDefinition(ctx, pipelinesdb.KeepDefinitionParams{OrgID: u.Organization(), ID: uuid.New(), Sha256: sum[:], Body: []byte("{}"), SchemaVersion: 1}); err != nil {
 			return err
 		}
+		if _, err := q.KeepDefinitionFile(ctx, pipelinesdb.KeepDefinitionFileParams{OrgID: u.Organization(), ID: uuid.New(), PipelineID: p.ID, Sha256: sum[:], Body: []byte("{}")}); err != nil {
+			return err
+		}
 		return u.Record(ctx, entry.Entry{Kind: pipelines.KindFlightStarted, Target: entry.Ref{Kind: pipelines.TargetFlight, ID: uuid.New()},
 			Facts: map[string]any{"flight": uuid.New(), "pipeline": p.ID, "number": int64(1), "ref": "main"}})
 	}); err != nil {
@@ -637,7 +640,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 	}
 	w.mustStart(t, w.a, "gone-started", "")
 	before := w.holdingsOf(t, w.a)
-	if want := (holdings{Definitions: 1, Flights: flights + 1, StepAttempts: flights, FlightCounters: 1, Artifacts: 1, Outputs: 1}); before != want {
+	if want := (holdings{Definitions: 1, DefinitionFiles: 1, Flights: flights + 1, StepAttempts: flights, FlightCounters: 1, Artifacts: 1, Outputs: 1}); before != want {
 		t.Fatalf("what the Organization holds before its deletion: %+v, want %+v", before, want)
 	}
 	kept := w.holdingsOf(t, w.b)
@@ -658,7 +661,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 }
 
 // holdings is how many rows of the tables of Flights an Organization holds.
-type holdings struct{ Definitions, Flights, StepAttempts, FlightCounters, Artifacts, Outputs int64 }
+type holdings struct{ Definitions, DefinitionFiles, Flights, StepAttempts, FlightCounters, Artifacts, Outputs int64 }
 
 // holdingsOf counts the rows of the tables of Flights that the Organization of the scope holds, in the module's own read of them.
 func (w *flightWorld) holdingsOf(t *testing.T, scope tenancy.Scope) holdings {
@@ -666,7 +669,7 @@ func (w *flightWorld) holdingsOf(t *testing.T, scope tenancy.Scope) holdings {
 	var out holdings
 	if err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) error {
 		row, err := pipelinesdb.New(u.Tx()).CountFlightHoldings(ctx, u.Organization())
-		out = holdings{row.Definitions, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
+		out = holdings{row.Definitions, row.DefinitionFiles, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -697,7 +700,7 @@ func (p *watched) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
 	var held holdings
 	err = e.InOrg(ctx, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		row, countErr := pipelinesdb.New(tx).CountFlightHoldings(ctx, e.Organization())
-		held = holdings{row.Definitions, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
+		held = holdings{row.Definitions, row.DefinitionFiles, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
 		return countErr
 	})
 	p.mu.Lock()
