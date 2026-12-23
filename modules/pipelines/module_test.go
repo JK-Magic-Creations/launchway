@@ -97,13 +97,21 @@ func tuned(_ string, params any) {
 	case *pipelinesdb.InsertTestReportParams:
 		// The suite's own values are counts that do not add up.
 		p.Files, p.Total, p.Passed, p.Failed, p.Errored, p.Skipped, p.Flaky, p.Listed, p.Problems = 1, 1, 1, 0, 0, 0, 0, 1, []byte("[]")
+	case *pipelinesdb.InsertTestFailureParams:
+		*p = failureParams(p.OrgID, p.ReportID, "tuned")
+	default:
+		tunedSplit(params)
+	}
+}
+
+// tunedSplit sets the values of the rows of a divided step.
+func tunedSplit(params any) {
+	switch p := params.(type) {
 	case *pipelinesdb.InsertSplitParams:
 		p.Step, p.Parts, p.Items, p.Bytes, p.ItemsKey, p.DealtBy, p.Dealt = "test", 2, 1, 2, strings.Repeat("a", 64), pipelines.DealtByName, []byte("[]")
 		p.PartItems, p.PartMs = []int32{1, 0}, []int64{0, 0}
 	case *pipelinesdb.KeepItemTimesParams:
 		p.Step, p.Ids, p.ItemKeys, p.TookMs, p.SeenAt = "test", []uuid.UUID{uuid.New()}, []string{strings.Repeat("0a", 16)}, []int64{1}, time.Now()
-	case *pipelinesdb.InsertTestFailureParams:
-		*p = failureParams(p.OrgID, p.ReportID, "tuned")
 	}
 }
 

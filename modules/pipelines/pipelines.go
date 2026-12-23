@@ -104,13 +104,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if q := kit.Jobs(); q != nil {
 		queue = q
 	}
-	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit).WithReports(kit.Reports())
-	if m.store != nil {
-		flights.blobs = m.store
-	}
-	if s := kit.Sealer(); s != nil {
-		flights.sealer = s
-	}
+	flights := m.flights(kit, records, queue)
 	if kit.Blobs() != nil && queue == nil {
 		return ErrNoJobs
 	}
@@ -168,6 +162,18 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesListTestFailures", h.listTestFailures),
 		asksWhoMayRun(r),
 	)
+}
+
+// flights are the work on Flights with what the server hands the module.
+func (m Module) flights(kit *module.Kit, records *Records, queue jobEnqueuer) *Flights {
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit).WithReports(kit.Reports())
+	if m.store != nil {
+		flights.blobs = m.store
+	}
+	if s := kit.Sealer(); s != nil {
+		flights.sealer = s
+	}
+	return flights
 }
 
 // bindJobs binds the jobs the module queues for itself.

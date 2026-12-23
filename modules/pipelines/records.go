@@ -541,15 +541,9 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 	if err != nil || len(entries) == 0 {
 		return fromRow(row), err
 	}
-	linked := row.LinkedPushOrder.Int64
-	if c.RepositoryID != nil || c.RepositoryURL != nil || c.DefaultBranch != nil {
-		after, lerr := r.checkLink(ctx, u, next.RepositoryID, next.RepositoryURL, next.DefaultBranch)
-		if lerr != nil {
-			return Pipeline{}, lerr
-		}
-		if next.RepositoryID != poolOf(row.RepositoryID) {
-			linked = after
-		}
+	linked, err := r.linkedAfter(ctx, u, row, c, next)
+	if err != nil {
+		return Pipeline{}, err
 	}
 	if err = r.checkSecrets(ctx, u, fromRow(row), next, c.Proof); err != nil {
 		return Pipeline{}, err
@@ -578,6 +572,18 @@ func (r *Records) Update(ctx context.Context, u *work.Unit, id uuid.UUID, versio
 		}
 	}
 	return fromRow(updated), nil
+}
+
+// linkedAfter checks the link of a change that touches it, and gives the order of pushes the pipeline is linked from.
+func (r *Records) linkedAfter(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, c Change, next Pipeline) (int64, error) {
+	if c.RepositoryID == nil && c.RepositoryURL == nil && c.DefaultBranch == nil {
+		return row.LinkedPushOrder.Int64, nil
+	}
+	after, err := r.checkLink(ctx, u, next.RepositoryID, next.RepositoryURL, next.DefaultBranch)
+	if err != nil || next.RepositoryID == poolOf(row.RepositoryID) {
+		return row.LinkedPushOrder.Int64, err
+	}
+	return after, nil
 }
 
 // apply checks a change against a pipeline and returns the pipeline as it would be and the entries the change makes.

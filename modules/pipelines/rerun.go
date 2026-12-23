@@ -536,22 +536,27 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if r.ReadsDefinition {
 		return flightOf(ctx, u, fl)
 	}
-	p, err := plan.Manual(r.def)
-	if err != nil {
-		return Flight{}, fmt.Errorf("planning the definition of a Flight again: %w", err)
-	}
-	if err = f.makeSteps(ctx, u, fl, p, r.taken, r.pins); err != nil {
-		return Flight{}, err
-	}
-	if !r.again {
-		if err = takeOverSplits(ctx, u, fl.ID, r.first.ID); err != nil {
-			return Flight{}, err
-		}
-	}
-	if err = f.advance(ctx, u, fl, pr, r.def); err != nil {
+	if err = f.stepsOfRerun(ctx, u, fl, pr, r); err != nil {
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)
+}
+
+// stepsOfRerun makes the steps of a repeat that has its definition, and queues the first.
+func (f *Flights) stepsOfRerun(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, r rerun) error {
+	p, err := plan.Manual(r.def)
+	if err != nil {
+		return fmt.Errorf("planning the definition of a Flight again: %w", err)
+	}
+	if err = f.makeSteps(ctx, u, fl, p, r.taken, r.pins); err != nil {
+		return err
+	}
+	if !r.again {
+		if err = takeOverSplits(ctx, u, fl.ID, r.first.ID); err != nil {
+			return err
+		}
+	}
+	return f.advance(ctx, u, fl, pr, r.def)
 }
 
 // takeOver makes the attempt of a repeat that shows how a step ended in an earlier Flight, with its log, its artifacts and its tests.
