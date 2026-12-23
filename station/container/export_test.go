@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
@@ -83,7 +84,10 @@ func On(t *testing.T, e *Executor, image, network string, command ...string) Oth
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if rerr := e.remove(context.WithoutCancel(t.Context()), id); rerr != nil && !isStatus(rerr, http.StatusNotFound) {
+		// The test's own context has ended by now.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if rerr := e.remove(ctx, id); rerr != nil && !isStatus(rerr, http.StatusNotFound) {
 			t.Error(rerr)
 		}
 	})
