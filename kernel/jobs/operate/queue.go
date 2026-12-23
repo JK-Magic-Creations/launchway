@@ -407,8 +407,9 @@ func encode(payload any) ([]byte, error) {
 // exists if and only if that transaction commits. payload is marshalled as JSON (json.RawMessage is used as it is; nil is {}).
 //
 // With DedupKey, a job of the same kind and key that is still waiting is returned instead of a second one, and nothing is
-// written. That job is held until tx ends: no server starts it before, so its run sees what tx committed. The kind need not be registered on the server that enqueues it: any server of the cell may run it, and a server
-// that does not know the kind parks the job, with the reason, instead of dropping it.
+// written. That job is held until tx ends: no server starts it before, so its run sees what tx committed. The kind need not be
+// registered on the server that enqueues it: any server of the cell may run it, and a server that does not know the kind parks the
+// job, with the reason, instead of dropping it.
 func (q *Queue) Enqueue(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, kind string, payload any, opts ...Option) (JobID, error) {
 	if err := holds(scope); err != nil {
 		return uuid.Nil, err

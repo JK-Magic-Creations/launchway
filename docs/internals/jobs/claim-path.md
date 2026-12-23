@@ -96,6 +96,8 @@ Each statement runs in one transaction at the isolation read committed. The Inde
 | `FindPending` | the caller's | read committed | `FOR KEY SHARE` on the job row that holds the key, until the caller commits | A claim or a promotion, which skip the row; a cancel, which waits | A claim in progress is waited for; the job is then not waiting and the insert is tried again | `jobs_org_id_topic_dedup_key_key` |
 | `CancelJob`, `RetryJob` | the caller's | read committed | the job row | The claim and the promotion, which skip it | Not applicable; cancel matches only scheduled or pending rows and retry only failed or parked rows | `jobs_pkey` |
 
+A job found by its key is not claimed while any enqueuing transaction of that key is open: the holders of `FOR KEY SHARE` do not queue behind the claim, so transactions that overlap without a gap keep the job waiting. One Organization that keeps about 10 such transactions open all the time (an estimate, not measured) delays `blob.fold`, `blob.verify` and also `blob.sweep`, the hourly fallback that folds, until the first gap. Nothing is lost: what waited is done then. A later change bounds the wait.
+
 ## Concurrent cases
 
 Two workers can reach the same Organization at the same time. The Round row decides which of them claims, and the other leaves without waiting.
