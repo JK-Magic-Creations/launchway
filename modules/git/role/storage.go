@@ -73,20 +73,22 @@ type Storage struct {
 
 	// lock is the exclusive hold on the storage root; clk and retention date and keep what Delete moves aside; syncer, when set,
 	// replaces the flushing of files and directories (a seam for tests that count the flushes).
-	lock       *os.File
-	closed     bool
-	clk        clock.Clock
-	retention  time.Duration
-	syncer     func(rel string) error
-	statfs     func(fd int) (int64, error)
-	free       func(dir string) (float64, error) // the room left on the disk of a directory (a seam for tests)
-	trustDate  string
-	warnings   []string
-	untrusted  error     // why the clock cannot be trusted since the storage opened (clockguard.go)
-	openedAt   time.Time // the clock when it opened, and the mark it opened with
-	openedMark time.Time
-	mark       time.Time // the latest time the clock was trusted (clockguard.go), and marked the latest written
-	marked     time.Time
+	lock      *os.File
+	closed    bool
+	clk       clock.Clock
+	retention time.Duration
+	syncer    func(rel string) error
+	statfs    func(fd int) (int64, error)
+	free      func(dir string) (float64, error) // the room left on the disk of a directory (a seam for tests)
+	trustDate string
+	// the longest one bundle may take to make and check (WithBundleTimeout)
+	bundleLimit time.Duration
+	warnings    []string
+	untrusted   error     // why the clock cannot be trusted since the storage opened (clockguard.go)
+	openedAt    time.Time // the clock when it opened, and the mark it opened with
+	openedMark  time.Time
+	mark        time.Time // the latest time the clock was trusted (clockguard.go), and marked the latest written
+	marked      time.Time
 
 	mu     sync.Mutex
 	leases map[repoKey]*leaseGroup
@@ -118,7 +120,7 @@ func NewStorage(ctx context.Context, root, binary string, runner Runner, opts ..
 			err = errors.Join(err, dirs.Close())
 		}
 	}()
-	s := &Storage{root: root, dirs: dirs, leases: map[repoKey]*leaseGroup{}}
+	s := &Storage{root: root, dirs: dirs, leases: map[repoKey]*leaseGroup{}, bundleLimit: DefaultBundleTimeout}
 	if err = s.configure(opts); err != nil {
 		return nil, err
 	}

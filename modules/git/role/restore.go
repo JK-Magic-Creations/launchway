@@ -145,7 +145,7 @@ func (r *Restore) keep(ctx context.Context, e BundleEntry) (kept bool, err error
 	defer l.release()
 	ctx, end := leaseContext(ctx, l)
 	defer func() { err = errors.Join(err, end()) }()
-	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
+	ctx, cancel := context.WithTimeout(ctx, restoreTimeout)
 	defer cancel()
 	if _, ferr := r.s.leaseCommand(ctx, l, "fsck", "--full", "--no-dangling", "--no-progress"); ferr != nil {
 		// A check that was stopped has found nothing wrong; one that failed leaves the repository to be made again.

@@ -32,9 +32,20 @@ import (
 // readTimeout is the longest a read of a repository's refs and counts may take.
 const readTimeout = 5 * time.Minute
 
-// bundleTimeout is the longest one bundle may take to make and check, and the longest one repository may take to be put back from its
-// bundle. It is the only limit on the commands that work through a whole bundle (see bundleCommand).
-const bundleTimeout = 2 * time.Hour
+// The longest one bundle may take to make and check, unless the storage is given another (WithBundleTimeout), and the longest it can
+// be given. One that takes longer keeps the entry of the earlier run, marked as failed.
+const (
+	DefaultBundleTimeout = 2 * time.Hour
+	MaxBundleTimeout     = 24 * time.Hour
+)
+
+// restoreTimeout is the longest one repository may take to be checked or put back from its bundle. It is the longest a command may
+// run at all and no setting: a restore holds up nothing but itself, and a repository it cannot put back is not restored at all. These
+// two are the only limits on the commands that work through a whole repository (see bundleCommand).
+const restoreTimeout = MaxBundleTimeout
+
+// WithBundleTimeout sets the longest one bundle may take to make and check.
+func WithBundleTimeout(d time.Duration) StorageOption { return func(s *Storage) { s.bundleLimit = d } }
 
 // maxListBytes is the most the list of refs of one repository may come to, read into memory.
 const maxListBytes = 64 << 20
@@ -97,7 +108,7 @@ func (s *Storage) readCommand(ctx context.Context, l *lease, args ...string) (st
 }
 
 // bundleCommand runs one Git command that works through a whole bundle, whose time grows with the size of the repository: it has the
-// time ctx has, which Bundle and RestoreBundle set to bundleTimeout, and no shorter one of its own.
+// time ctx has, which Bundle and RestoreBundle set, and no shorter one of its own.
 func (s *Storage) bundleCommand(ctx context.Context, l *lease, args ...string) error {
 	_, err := s.leaseCommand(ctx, l, append([]string{"bundle"}, args...)...)
 	return err
@@ -211,7 +222,7 @@ func (s *Storage) Bundle(ctx context.Context, org, repo uuid.UUID, dir *os.Root)
 	defer l.release()
 	ctx, end := leaseContext(ctx, l)
 	defer func() { err = errors.Join(err, end()) }()
-	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
+	ctx, cancel := context.WithTimeout(ctx, s.bundleLimit)
 	defer cancel()
 	e, err := s.snapshot(ctx, l, org, repo)
 	if err != nil || len(e.Refs) == 0 {
@@ -381,7 +392,7 @@ func (s *Storage) Repositories() ([][2]uuid.UUID, error) {
 // and what was made is read back and compared ref by ref. The repository must not exist. When a step after it is made fails, the
 // half-made repository is erased at once and not kept under .removed: it holds only what the bundle does, and the disk may be full.
 func (s *Storage) RestoreBundle(ctx context.Context, e BundleEntry, path string) (err error) {
-	ctx, cancel := context.WithTimeout(ctx, bundleTimeout)
+	ctx, cancel := context.WithTimeout(ctx, restoreTimeout)
 	defer cancel()
 	if err = checkBundleBytes(e, path); err != nil {
 		return err

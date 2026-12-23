@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -30,6 +31,8 @@ func TestTheBundleFlagsAreRefusedWhenTheyCannotWork(t *testing.T) {
 		"no transport":     {bundles: every("/b", time.Hour)},
 		"a relative path":  {listen: "127.0.0.1:0", root: "/x", bundles: every("b", time.Hour)},
 		"a short interval": {listen: "127.0.0.1:0", root: "/x", bundles: every("/b", time.Second)},
+		"a short limit":    {listen: "127.0.0.1:0", root: "/x", bundles: bundleArgs{dir: "/b", every: time.Hour, timeout: time.Second}},
+		"too long a limit": {listen: "127.0.0.1:0", root: "/x", bundles: bundleArgs{dir: "/b", every: time.Hour, timeout: 25 * time.Hour}},
 	} {
 		if err := g.validate(); err == nil {
 			t.Errorf("%s was accepted", name)
@@ -173,6 +176,56 @@ func adoptRestored(t *testing.T, url, root string) {
 	}
 	if code, text := adopt(t, url, root, "-trust-database", "-i-have-verified", "restored from the bundles"); code != 0 {
 		t.Fatalf("adopt: %d %s", code, text)
+	}
+}
+
+// deadlineOfBundles notes how long Git was given to make a bundle.
+type deadlineOfBundles struct {
+	gitRunner
+	given time.Duration
+}
+
+func (r *deadlineOfBundles) Run(ctx context.Context, p role.Process) error {
+	if deadline, ok := ctx.Deadline(); ok && slices.Contains(p.Args, "create") && slices.Contains(p.Args, "bundle") {
+		r.given = r.clk.Until(deadline)
+	}
+	return r.gitRunner.Run(ctx, p)
+}
+
+// -git-bundle-timeout is the time the storage gives a bundle.
+func TestTheBundleLimitIsTheOneTheFlagGives(t *testing.T) {
+	var g gitArgs
+	flags := flag.NewFlagSet("server", flag.ContinueOnError)
+	g.register(flags)
+	if err := flags.Parse([]string{"-git-bundle-timeout", "7h"}); err != nil {
+		t.Fatal(err)
+	}
+	clk := gitDoorClock{}
+	runner := &deadlineOfBundles{gitRunner: gitRunner{clk: clk}}
+	root := privateRoot(t)
+	s, err := role.NewStorage(t.Context(), root, testlib.NeedTool(t, "git"), runner, g.storageOptions(clk)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cerr := s.Close(); cerr != nil {
+			t.Error(cerr)
+		}
+	}()
+	org, repo := uuid.New(), uuid.New()
+	if err = s.Create(t.Context(), org, repo, "main"); err != nil {
+		t.Fatal(err)
+	}
+	commitAndPush(t, repoPath(root, org, repo), "main")
+	b, err := role.NewBundler(s, filepath.Join(t.TempDir(), "bundles"), time.Hour, clk, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.RunOnce(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if runner.given <= 7*time.Hour-time.Minute || runner.given > 7*time.Hour {
+		t.Errorf("a bundle was given %s, want 7h", runner.given)
 	}
 }
 

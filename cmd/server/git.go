@@ -189,6 +189,9 @@ func (g gitArgs) storageOptions(clk clock.Clock) []role.StorageOption {
 	if g.trustClock != "" {
 		opts = append(opts, role.WithTrustedClock(g.trustClock))
 	}
+	if g.bundles.timeout > 0 {
+		opts = append(opts, role.WithBundleTimeout(g.bundles.timeout))
+	}
 	return opts
 }
 

@@ -30,8 +30,9 @@ func (r *deadlineRunner) Run(ctx context.Context, p Process) error {
 	return r.inner.Run(ctx, p)
 }
 
-// A large repository takes longer than a listing of refs may: making its bundle, checking it and putting it back are given the whole
-// time of a bundle, and only the reads keep the short one.
+// A large repository takes longer than a listing of refs may: making its bundle and checking it are given the whole time of a bundle,
+// putting it back is given a day, since nothing waits behind it and a repository that cannot be put back is lost, and only the reads
+// keep the short one.
 func TestTheBundleCommandsAreGivenTheTimeOfABundle(t *testing.T) {
 	s := newStorage(t)
 	org, repo := newID(t), newID(t)
@@ -52,9 +53,9 @@ func TestTheBundleCommandsAreGivenTheTimeOfABundle(t *testing.T) {
 	if err = s.RestoreBundle(t.Context(), e, dir.Name()+"/"+e.File); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"bundle create", "bundle verify", "bundle unbundle"} {
-		if got := runner.given[name]; got <= bundleTimeout-time.Minute || got > bundleTimeout {
-			t.Errorf("%s was given %s, want the %s of a bundle", name, got, bundleTimeout)
+	for name, want := range map[string]time.Duration{"bundle create": 2 * time.Hour, "bundle verify": 2 * time.Hour, "bundle unbundle": 24 * time.Hour} {
+		if got := runner.given[name]; got <= want-time.Minute || got > want {
+			t.Errorf("%s was given %s, want %s", name, got, want)
 		}
 	}
 	if got := runner.given["for-each-ref"]; got <= 0 || got > readTimeout {
