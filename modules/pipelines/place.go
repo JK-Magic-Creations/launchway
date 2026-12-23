@@ -47,6 +47,15 @@ func (r *Records) WithRegister(places *projects.Units, graph graphWriter) *Recor
 	return r
 }
 
+// withKitRegister takes the register and the graph the server gave; a server that gave no graph gets none, not a nil one.
+func (r *Records) withKitRegister(kit *module.Kit) {
+	if g := kit.Graph(); g != nil {
+		r.WithRegister(kit.Projects(), g)
+		return
+	}
+	r.WithRegister(kit.Projects(), nil)
+}
+
 func nodeOf(id uuid.UUID) module.GraphRef {
 	return module.GraphRef{Kind: TargetPipeline, Key: id.String()}
 }

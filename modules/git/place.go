@@ -169,11 +169,7 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	}
 	q := gitdb.New(u.Tx())
 	if t.After == uuid.Nil {
-		public, err := q.CountPublicRepositories(ctx, u.Organization())
-		if err != nil {
-			return err
-		}
-		if err = h.register.places.CarryPublicIn(ctx, u, public); err != nil {
+		if err := h.carryPublic(ctx, u); err != nil {
 			return err
 		}
 	}
@@ -181,23 +177,9 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	if err != nil || len(rows) == 0 {
 		return err
 	}
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-	}
-	placed, err := h.register.places.ListingsIn(ctx, u, ids)
+	ids, err := h.placeRows(ctx, u, rows)
 	if err != nil {
 		return err
-	}
-	for _, row := range rows {
-		if _, ok := placed[row.ID]; !ok {
-			if err = h.place(ctx, u, row.ID, row.Name, uuid.Nil); err != nil {
-				return err
-			}
-		}
-		if err = h.keep(ctx, u, row.ID, Visibility(row.Visibility), row.State != "live"); err != nil {
-			return err
-		}
 	}
 	if len(rows) < placePage {
 		return nil
@@ -207,4 +189,37 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	}
 	_, err = h.jobs.EnqueueFor(ctx, u, KindPlace, placeTask{After: ids[len(ids)-1]})
 	return err
+}
+
+// carryPublic holds the Organization's say over public resources to what it did before: one that has public repositories goes on
+// allowing them.
+func (h *Hosting) carryPublic(ctx context.Context, u *work.Unit) error {
+	public, err := gitdb.New(u.Tx()).CountPublicRepositories(ctx, u.Organization())
+	if err != nil {
+		return err
+	}
+	return h.register.places.CarryPublicIn(ctx, u, public)
+}
+
+// placeRows places those of the repositories that have no place, writes to the register what each row holds, and returns their ids.
+func (h *Hosting) placeRows(ctx context.Context, u *work.Unit, rows []gitdb.RepositoriesToPlaceRow) ([]uuid.UUID, error) {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	placed, err := h.register.places.ListingsIn(ctx, u, ids)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if _, ok := placed[row.ID]; !ok {
+			if err = h.place(ctx, u, row.ID, row.Name, uuid.Nil); err != nil {
+				return nil, err
+			}
+		}
+		if err = h.keep(ctx, u, row.ID, Visibility(row.Visibility), row.State != "live"); err != nil {
+			return nil, err
+		}
+	}
+	return ids, nil
 }

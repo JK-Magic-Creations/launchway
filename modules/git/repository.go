@@ -147,11 +147,8 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if err := h.ValidBranch(in.DefaultBranch); err != nil {
 		return Repository{}, invalid(err)
 	}
-	if err := h.publicAllowed(ctx, u, in.Visibility); err != nil {
+	if err := h.madePrivate(ctx, u, in.Visibility); err != nil {
 		return Repository{}, err
-	}
-	if in.Visibility != Private {
-		return Repository{}, refuse(ErrInvalid, "a repository is made private; its visibility is changed afterward, by its own operation")
 	}
 	q, org, key := gitdb.New(u.Tx()), u.Organization(), nameKey(in.Name)
 	server, err := holder(ctx, u, q, in.GitServer)
@@ -193,6 +190,17 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 		return Repository{}, err
 	}
 	return fromRow(row), nil
+}
+
+// madePrivate refuses a new repository that is not private.
+func (h *Hosting) madePrivate(ctx context.Context, u *work.Unit, v Visibility) error {
+	if err := h.publicAllowed(ctx, u, v); err != nil {
+		return err
+	}
+	if v != Private {
+		return refuse(ErrInvalid, "a repository is made private; its visibility is changed afterward, by its own operation")
+	}
+	return nil
 }
 
 // takeName lets the repository self (the zero id for a new one) take a name: it refuses a name a live repository holds, and a
