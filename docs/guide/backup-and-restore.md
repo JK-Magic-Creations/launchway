@@ -175,6 +175,8 @@ server git-restore -git-root /var/lib/launchway/git/root -git-bundle-dir /restor
    Give the pod that runs this, and the one of step 4, the `securityContext` of the restore pod above, with `fsGroupChangePolicy: OnRootMismatch`. Without that line Kubernetes opens every directory of the volume to the group each time it is mounted, and step 4 refuses the disk ("the storage root has mode 0770, want 0700"). If that has happened, run `find /var/lib/launchway/git/root -type d -exec chmod 0700 {} +` on the volume and go on with step 4.
 
    It makes each repository as the server makes any, sets its refs and `HEAD`, and compares them with the manifest. A repository the manifest calls missed is named and not restored.
+
+   A repository that cannot be restored does not stop the others. The command ends with an error that names each one. Put right what stopped it (a damaged or missing bundle, a full disk) and run the same command again: it leaves the repositories it has restored, makes again one that it was stopped in the middle of, and finishes. It does this only on a disk where a restore is not finished; after a restore that succeeded, the disk takes no other.
 4. Tell the database that this disk is its own. A restored disk carries no mark of the installation and the server refuses to start on it until you do:
 
 ```sh

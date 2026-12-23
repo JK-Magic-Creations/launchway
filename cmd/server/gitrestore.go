@@ -15,7 +15,8 @@ import (
 
 // git-restore makes the Git disk of a server from the bundles its schedule wrote (-git-bundle-dir): every repository of the manifest is
 // made as the server makes any, from its bundle, and then read back and compared ref by ref with what the manifest says. The disk it
-// writes into must hold no repository. It runs from the server's own program because only that program runs Git as the server does.
+// writes into must hold no repository, or be one that an earlier run of it did not finish. A repository that cannot be restored is
+// named at the end, and the others are restored; the same command run again finishes what is left. It runs from the server's own program because only that program runs Git as the server does.
 //
 //	server git-restore -git-root dir -git-bundle-dir dir [-git-binary path]
 
@@ -93,26 +94,32 @@ func refCount(m role.Manifest) int {
 	return n
 }
 
-// restoreAll makes each repository of the manifest and then checks that the disk holds exactly those.
+// restoreAll makes each repository of the manifest and then checks that the disk holds exactly those. A repository that cannot be
+// restored does not stop the others: each failure is in the error returned, and a run made again takes up where this one stopped.
 func restoreAll(ctx context.Context, storage *role.Storage, m role.Manifest, dir string) (int, error) {
-	if held, err := storage.Repositories(); err != nil || len(held) != 0 {
-		return 0, errors.Join(errors.New("the Git disk to restore into holds repositories already"), err)
+	restore, err := storage.BeginRestore()
+	if err != nil {
+		return 0, err
 	}
+	var failed []error
 	for _, e := range m.Entries {
+		// A run that was told to stop says so once, not once for each repository that is left.
+		if err = ctx.Err(); err != nil {
+			return 0, errors.Join(append(failed, err)...)
+		}
 		path := ""
 		if e.File != "" {
 			path = filepath.Join(dir, e.File)
 		}
-		if err := storage.RestoreBundle(ctx, e, path); err != nil {
-			return 0, fmt.Errorf("repository %s of Organization %s: %w", e.Repository, e.Organization, err)
+		if err = restore.Repository(ctx, e, path); err != nil {
+			failed = append(failed, fmt.Errorf("repository %s of Organization %s: %w", e.Repository, e.Organization, err))
 		}
 	}
-	held, err := storage.Repositories()
-	if err != nil {
+	if len(failed) > 0 {
+		return 0, fmt.Errorf("%d of %d repositories are not restored; run git-restore again to finish:\n%w", len(failed), len(m.Entries), errors.Join(failed...))
+	}
+	if err = restore.Finish(len(m.Entries)); err != nil {
 		return 0, err
 	}
-	if len(held) != len(m.Entries) {
-		return 0, fmt.Errorf("the restored disk holds %d repositories and the manifest names %d", len(held), len(m.Entries))
-	}
-	return len(held), nil
+	return len(m.Entries), nil
 }
