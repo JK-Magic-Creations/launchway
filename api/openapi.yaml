@@ -8804,6 +8804,7 @@ paths:
                     default: false
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                     pattern: refs/heads/main
+                    required_checks: []
                     scope: repository
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -8874,6 +8875,7 @@ paths:
                 default: false
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 pattern: refs/heads/main
+                required_checks: []
                 scope: repository
         "401":
           $ref: '#/components/responses/Unauthenticated'
@@ -8974,6 +8976,7 @@ paths:
                 default: false
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 pattern: refs/heads/main
+                required_checks: []
                 scope: repository
         "404":
           $ref: '#/components/responses/NotFound'
@@ -9036,6 +9039,7 @@ paths:
                 default: false
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 pattern: refs/heads/main
+                required_checks: []
                 scope: repository
         "401":
           $ref: '#/components/responses/Unauthenticated'
@@ -10659,6 +10663,54 @@ paths:
         - git.pull_drafted
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/checks:
+    get:
+      tags:
+        - git
+      operationId: gitListPullChecks
+      summary: List the checks of a pull request
+      description: 'Lists what the pipelines came to that ran for a pull request at the commit it is at, each pipeline and each of its steps. A pipeline runs on the change merged with its target, by the pipeline file the target branch has. When the change touches that file, the file of the change runs besides, without secrets: that check is marked proposed, and no rule rests on it. required says that a rule of the target branch asks for the check, missing names those that did not report on this commit, and old says that the target moved on since the merge that was tested (gitTestPullRequest tests again).'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+      responses:
+        "200":
+          description: The checks.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPullChecks'
+              example:
+                base: 89abcdef0123456789abcdef0123456789abcdef
+                head: 0123456789abcdef0123456789abcdef01234567
+                items:
+                  - name: build
+                    required: true
+                    base: 89abcdef0123456789abcdef0123456789abcdef
+                    ended_at: "2026-01-02T03:05:05Z"
+                    flight: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d02
+                    head: 0123456789abcdef0123456789abcdef01234567
+                    old: false
+                    pipeline: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4d01
+                    proposed: false
+                    started_at: "2026-01-02T03:04:05Z"
+                    state: passed
+                missing: []
+                never_seen: []
+                text: 1 of 1 required checks passed on this commit.
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: git.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/close:
     post:
       tags:
@@ -10929,7 +10981,7 @@ paths:
         - git
       operationId: gitMergePullRequest
       summary: Merge a pull request
-      description: 'Merges a pull request at the commit that was read: head names it, and when the pull request is at another commit by then nothing is merged (conflict), so nobody merges code they did not see. merge makes a commit with both histories, squash one commit with the changes of all, and rebase the commits again on the target, each with its author, its date and its message. The commit of a merge or a squash is by the one who merges, and a squash names the authors of the commits. A draft, a title that says work in progress, conflicts, a request for changes, too few approvals and every rule of the target branch hold it back, and the answer says which; a rule that takes no direct push takes a merge. Only maintainers and Owners move the default branch and the refs that may use secrets: anyone else merges into them once one of those approved this very commit, who is neither its author nor anyone who pushed it. The results of pipelines are not looked at yet (checks_judged is false). A push that reaches the target meanwhile is never lost: nothing is merged, and the merge can be sent again. delete_branch removes the source branch in the same move, unless it is the default branch, a rule keeps it or another pull request needs it: branch_kept then says why, and the merge is made. An agent may not merge. A second request for a pull request that is merged is refused (conflict) and changes nothing, so it takes no Idempotency-Key.'
+      description: 'Merges a pull request at the commit that was read: head names it, and when the pull request is at another commit by then nothing is merged (conflict), so nobody merges code they did not see. merge makes a commit with both histories, squash one commit with the changes of all, and rebase the commits again on the target, each with its author, its date and its message. The commit of a merge or a squash is by the one who merges, and a squash names the authors of the commits. A draft, a title that says work in progress, conflicts, a request for changes, too few approvals, a required check that did not pass and every rule of the target branch hold it back, and the answer says which; a rule that takes no direct push takes a merge. Only maintainers and Owners move the default branch and the refs that may use secrets: anyone else merges into them once one of those approved this very commit, who is neither its author nor anyone who pushed it. So does a check that a rule asks for and that failed, goes on or has not reported on this commit; checks_judged is false when no rule asks for one. A push that reaches the target meanwhile is never lost: nothing is merged, and the merge can be sent again. delete_branch removes the source branch in the same move, unless it is the default branch, a rule keeps it or another pull request needs it: branch_kept then says why, and the merge is made. An agent may not merge. A second request for a pull request that is merged is refused (conflict) and changes nothing, so it takes no Idempotency-Key.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -10955,7 +11007,7 @@ paths:
               example:
                 branch_deleted: true
                 checks_judged: false
-                checks_text: 'Pipeline results are not looked at: this server does not hold a merge to them yet, so nothing here says that they passed.'
+                checks_text: 'No rule of the target branch asks for a check, so a merge waits for none: nothing here says that a pipeline passed.'
                 commit: 456789abcdef0123456789abcdef0123456789ab
                 pull_request:
                   title: Add the retry budget
@@ -11014,7 +11066,7 @@ paths:
         - git
       operationId: gitGetPullMergeability
       summary: Ask whether a pull request can be merged
-      description: 'Says whether a pull request can be merged now, for the commits it is at, and names each reason why not, in words and with whose turn it is: the author''s, the reviewers'' or the server''s. The merge is tried in Git without changing anything, so conflicts are named by file. The reviews, the rules of the target branch and who may move that branch are read as the merge itself reads them. The results of pipelines are not looked at yet (checks_judged is false): a pull request that can be merged is not one whose checks passed. can_merge says besides that the caller may merge it.'
+      description: 'Says whether a pull request can be merged now, for the commits it is at, and names each reason why not, in words and with whose turn it is: the author''s, the reviewers'' or the server''s. The merge is tried in Git without changing anything, so conflicts are named by file. The reviews, the rules of the target branch and who may move that branch are read as the merge itself reads them. The checks that the rules of the target branch ask for are read for this very commit, and checks_text says how many passed; when no rule asks for one, checks_judged is false and a pull request that can be merged is not one whose checks passed. can_merge says besides that the caller may merge it.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/GitRepositoryName'
@@ -11034,7 +11086,7 @@ paths:
                     whose: reviewers
                 can_merge: false
                 checks_judged: false
-                checks_text: 'Pipeline results are not looked at: this server does not hold a merge to them yet, so nothing here says that they passed.'
+                checks_text: 'No rule of the target branch asks for a check, so a merge waits for none: nothing here says that a pipeline passed.'
                 conflicts: []
                 conflicts_more: false
                 default_method: merge
@@ -11671,6 +11723,60 @@ paths:
         - git.push_refused
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/test:
+    post:
+      tags:
+        - git
+      operationId: gitTestPullRequest
+      summary: Test a pull request again
+      description: Has the change of an open pull request merged with its target as it is now, and the pipelines run on the result, as a push to the pull request does. Ask for it when the target moved on since the last run, or when a rule began to ask for a check. The author of the pull request may, and whoever may change those of others. The runs are given no secrets.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/GitPullNumber'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "202":
+          description: The merge is being made; the runs start after it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitPullTestAsked'
+              example:
+                head: 0123456789abcdef0123456789abcdef01234567
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+        - forbidden
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.pull_write
+      x-launchway-records:
+        - git.pull_test_asked
+      x-launchway-safety: change
+      x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/threads:
     get:
       tags:
@@ -12253,6 +12359,7 @@ paths:
                     default: false
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                     pattern: refs/heads/main
+                    required_checks: []
                     scope: repository
         "404":
           $ref: '#/components/responses/NotFound'
@@ -12319,6 +12426,7 @@ paths:
                     default: false
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                     pattern: refs/heads/main
+                    required_checks: []
                     scope: repository
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -12390,6 +12498,7 @@ paths:
                 default: false
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 pattern: refs/heads/main
+                required_checks: []
                 scope: repository
         "401":
           $ref: '#/components/responses/Unauthenticated'
@@ -12492,6 +12601,7 @@ paths:
                 default: false
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 pattern: refs/heads/main
+                required_checks: []
                 scope: repository
         "404":
           $ref: '#/components/responses/NotFound'
@@ -12555,6 +12665,7 @@ paths:
                 default: false
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 pattern: refs/heads/main
+                required_checks: []
                 scope: repository
         "401":
           $ref: '#/components/responses/Unauthenticated'
@@ -24722,7 +24833,7 @@ components:
           description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one.
           type: integer
         cancel_cause:
-          description: 'What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline''s file says supersede. Absent when it was not canceled.'
+          description: 'What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline''s file says supersede, or a newer change to the pull request has one. Absent when it was not canceled.'
           type: string
           maxLength: 64
         cancel_reason:
@@ -24763,6 +24874,7 @@ components:
           type: string
           enum:
             - push
+            - pull_request
             - manual
         finished_at:
           description: When the Flight ended. Absent while it is open.
@@ -24786,16 +24898,47 @@ components:
           items:
             $ref: '#/components/schemas/FlightProblem'
           maxItems: 100
+        pull_request:
+          description: The pull request the Flight is for. Its steps run on the change merged with the target branch (commit), and the definition is the one the target branch has, unless proposed says that it is the one of the pull request. Absent for any other Flight.
+          required:
+            - number
+            - head
+            - into
+            - base
+            - proposed
+          type: object
+          additionalProperties: false
+          properties:
+            base:
+              description: The commit the target branch was at. When it has moved since, the result says nothing of what the target holds now.
+              type: string
+              maxLength: 64
+            head:
+              description: The commit of the pull request that was merged.
+              type: string
+              maxLength: 64
+            into:
+              description: The target branch.
+              type: string
+              maxLength: 255
+            number:
+              description: The number of the pull request in the repository.
+              type: integer
+              format: int64
+            proposed:
+              description: The definition is the one the pull request brings, which has a Flight of its own when the pull request touches it. Its result is shown on the pull request and decides nothing.
+              type: boolean
         ref:
-          description: The branch, tag or commit the Flight was asked to run at, as given.
+          description: The branch, tag or commit the Flight was asked to run at, as given; for a pull request the ref its merge is kept under.
           type: string
         ref_kind:
-          description: What the ref named when a Station read the definition. Absent before that.
+          description: What the ref named when a Station read the definition, absent before that; pull_request for a Flight that is for one.
           type: string
           enum:
             - branch
             - tag
             - commit
+            - pull_request
         replaced_by:
           $ref: '#/components/schemas/FlightRef'
         rerun_of:
@@ -24807,9 +24950,10 @@ components:
             $ref: '#/components/schemas/FlightRef'
           maxItems: 20
         secrets_withheld:
-          description: Why no step of a repeat is given a secret, decided when it was started. commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise.
+          description: Why no step is given a secret, decided when the Flight was started. pull_request means that it is for a pull request; and for a repeat, commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise.
           type: string
           enum:
+            - pull_request
             - unlinked
             - ref_not_allowed
             - commit_not_on_ref
@@ -24832,10 +24976,11 @@ components:
           description: True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise.
           type: boolean
         trigger:
-          description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of).
+          description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); pull_request is a pull request that was opened, reopened or got new commits (started_by is who did that); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of).
           type: string
           enum:
             - push
+            - pull_request
             - manual
             - rerun
         wait:
@@ -25014,6 +25159,7 @@ components:
           description: Why no step would be given a secret, as in the Flight. Absent when that would be decided for each step.
           type: string
           enum:
+            - pull_request
             - unlinked
             - ref_not_allowed
             - commit_not_on_ref
@@ -25742,6 +25888,9 @@ components:
             - permission
             - branch_rule
             - archived
+            - check_failed
+            - check_pending
+            - check_missing
         text:
           description: The reason in words, and what to do about it.
           type: string
@@ -26437,6 +26586,120 @@ components:
           type: string
         owners:
           $ref: '#/components/schemas/GitPullOwners'
+    GitPullCheck:
+      description: What a pipeline or one of its steps came to for a pull request.
+      required:
+        - name
+        - pipeline
+        - state
+        - proposed
+        - required
+        - flight
+        - head
+        - base
+        - old
+        - started_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name a rule asks for it by, a pipeline, or a pipeline and a step with a slash between.
+          type: string
+          maxLength: 304
+        required:
+          description: Whether a rule of the target branch asks for it.
+          type: boolean
+        base:
+          description: The commit of the target it was merged with.
+          type: string
+          maxLength: 64
+        ended_at:
+          description: When it ended, left out while it goes on.
+          type: string
+          format: date-time
+        flight:
+          description: The run.
+          type: string
+          format: uuid
+        head:
+          description: The commit of the change that was tested.
+          type: string
+          maxLength: 64
+        old:
+          description: Whether the target moved on since.
+          type: boolean
+        pipeline:
+          description: The id of the pipeline.
+          type: string
+          format: uuid
+        proposed:
+          description: The pipeline file of the change ran, and not the one of the target branch. No rule rests on it; it becomes the file that counts when the pull request is merged.
+          type: boolean
+        reason:
+          description: Why it came to that, when there is more to say.
+          type: string
+          maxLength: 200
+        started_at:
+          description: When the run was started.
+          type: string
+          format: date-time
+        state:
+          description: What it came to. A check is not applicable when the pipeline file leaves this change out, which satisfies a rule.
+          type: string
+          enum:
+            - pending
+            - passed
+            - failed
+            - canceled
+            - not_applicable
+        step:
+          description: The step, left out for the pipeline as a whole.
+          type: string
+          maxLength: 200
+    GitPullChecks:
+      description: The checks of a pull request for the commit it is at.
+      required:
+        - head
+        - base
+        - items
+        - missing
+        - never_seen
+        - text
+      type: object
+      additionalProperties: false
+      properties:
+        base:
+          description: The commit of the target branch at the latest revision.
+          type: string
+          maxLength: 64
+        head:
+          description: The commit of the source branch the checks are of.
+          type: string
+          maxLength: 64
+        items:
+          description: The checks, those of the target's pipeline files first.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitPullCheck'
+          maxItems: 1000
+        missing:
+          description: The checks a rule asks for that did not report on this commit.
+          type: array
+          items:
+            type: string
+            maxLength: 200
+          maxItems: 1000
+        never_seen:
+          description: Those of the missing checks that no run reported in the last 30 days, so the rule may have the name wrong.
+          type: array
+          items:
+            type: string
+            maxLength: 200
+          maxItems: 1000
+        text:
+          description: What the required checks come to, in words.
+          type: string
+          maxLength: 256
     GitPullComment:
       description: A comment of a thread.
       required:
@@ -26614,7 +26877,7 @@ components:
           description: Whether the caller may merge it now.
           type: boolean
         checks_judged:
-          description: Whether the results of pipelines are looked at. They are not yet.
+          description: Whether a rule asks for checks. When none does, nothing says that a pipeline passed.
           type: boolean
         checks_text:
           description: The same in words, to show beside the merge.
@@ -26680,7 +26943,7 @@ components:
           type: string
           maxLength: 1024
         checks_judged:
-          description: Whether the results of pipelines were looked at. They are not yet.
+          description: Whether a rule asked for checks. When none did, nothing says that a pipeline passed.
           type: boolean
         checks_text:
           description: The same in words, to show beside the merge.
@@ -27197,6 +27460,17 @@ components:
           description: When it last changed.
           type: string
           format: date-time
+    GitPullTestAsked:
+      description: A test of a pull request that was asked for.
+      required:
+        - head
+      type: object
+      additionalProperties: false
+      properties:
+        head:
+          description: The commit of the change that is tested.
+          type: string
+          maxLength: 64
     GitPullThread:
       description: A thread of comments on a pull request.
       required:
@@ -27497,6 +27771,7 @@ components:
         - creators
         - bypass
         - approvals
+        - required_checks
         - default
         - created_at
       type: object
@@ -27552,12 +27827,27 @@ components:
         pattern:
           description: The full ref names the rule covers.
           type: string
+        required_checks:
+          description: 'The checks that must have passed for the very commit that is merged: a pipeline by name (build), or one of its steps (build/test). What counts is the run of the pipeline file the target branch has, on the change merged with the target. The checks of every rule that covers the branch are asked for together.'
+          type: array
+          items:
+            type: string
+            maxLength: 200
+            minLength: 1
+          maxItems: 20
         scope:
           description: Where the rule is made, in one repository or in the Organization (which every repository inherits).
           type: string
           enum:
             - repository
             - organization
+        warnings:
+          description: Said in the answer to a rule that is saved, and only there. It names the required checks that no run reported in the last 30 days, as a name that is wrong holds every merge back.
+          type: array
+          items:
+            type: string
+            maxLength: 5000
+          maxItems: 1
     GitRefRulePage:
       description: A page of rules of refs.
       required:
@@ -27585,7 +27875,7 @@ components:
           description: True.
           type: boolean
     GitRefRuleSettings:
-      description: 'What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it. The one exception is approvals, which a new rule may leave out to ask nothing of an approval; a change of a rule that asks something must give it.'
+      description: 'What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it. The exceptions are approvals and required_checks, which a new rule may leave out to ask nothing; a change of a rule that asks something must give them.'
       required:
         - pattern
         - allow_delete
@@ -27640,6 +27930,14 @@ components:
         require_signed_commits:
           description: Not available yet; true is refused.
           type: boolean
+        required_checks:
+          description: 'The checks that must have passed for the very commit that is merged: a pipeline by name (build), or one of its steps (build/test). What counts is the run of the pipeline file the target branch has, on the change merged with the target. The checks of every rule that covers the branch are asked for together.'
+          type: array
+          items:
+            type: string
+            maxLength: 200
+            minLength: 1
+          maxItems: 20
     GitReleaseOldName:
       description: The old name to release.
       required:
@@ -30250,6 +30548,7 @@ components:
           type: string
           enum:
             - push
+            - pull_request
             - manual
         flight_ref:
           description: The full name of the ref the Flight runs for, as for a step; empty while it is not known what a ref asked for by hand is.
@@ -30266,6 +30565,7 @@ components:
             - branch
             - tag
             - commit
+            - pull_request
         repository_url:
           description: The address of the repository, as the pipeline names it.
           type: string
@@ -32382,6 +32682,7 @@ components:
           type: string
           enum:
             - push
+            - pull_request
             - manual
         flight:
           description: The Flight the step belongs to.
@@ -32481,7 +32782,7 @@ components:
                 maxLength: 1024
           maxItems: 10
         ref:
-          description: The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet.
+          description: The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag, refs/launchway/pull/12/merge for a pull request), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet.
           type: string
           maxLength: 256
         ref_kind:
@@ -32491,6 +32792,7 @@ components:
             - branch
             - tag
             - commit
+            - pull_request
         reports:
           description: The files of results the Station reads when the step ends, by what they hold. Absent for a step that names none.
           type: object
@@ -32571,9 +32873,10 @@ components:
                 maxLength: 128
           maxItems: 50
         secrets_withheld:
-          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets.
+          description: Why the step, which names secrets, was given none or only some. pull_request means that the Flight is for a pull request, whose steps are given no secret, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets.
           type: string
           enum:
+            - pull_request
             - unlinked
             - ref_not_allowed
             - no_grant

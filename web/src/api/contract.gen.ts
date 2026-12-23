@@ -946,7 +946,7 @@ export interface Schemas {
   readonly Flight: {
     /** How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one. */
     readonly allowed_failures: number;
-    /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede. Absent when it was not canceled. */
+    /** What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline's file says supersede, or a newer change to the pull request has one. Absent when it was not canceled. */
     readonly cancel_cause?: string;
     /** Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given. */
     readonly cancel_reason?: string;
@@ -967,7 +967,7 @@ export interface Schemas {
     /** The definition the Flight was planned from. Absent before that. */
     readonly definition_id?: string;
     /** What the conditions of the steps read as flight.event. It is the trigger, and for a repeat what started the first Flight. */
-    readonly event?: "push" | "manual";
+    readonly event?: "push" | "pull_request" | "manual";
     /** When the Flight ended. Absent while it is open. */
     readonly finished_at?: string;
     /** The id of the Flight; it never changes. */
@@ -978,16 +978,29 @@ export interface Schemas {
     readonly pipeline_id: string;
     /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused, no_repository or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise. */
     readonly problems?: readonly Schemas["FlightProblem"][];
-    /** The branch, tag or commit the Flight was asked to run at, as given. */
+    /** The pull request the Flight is for. Its steps run on the change merged with the target branch (commit), and the definition is the one the target branch has, unless proposed says that it is the one of the pull request. Absent for any other Flight. */
+    readonly pull_request?: {
+      /** The commit the target branch was at. When it has moved since, the result says nothing of what the target holds now. */
+      readonly base: string;
+      /** The commit of the pull request that was merged. */
+      readonly head: string;
+      /** The target branch. */
+      readonly into: string;
+      /** The number of the pull request in the repository. */
+      readonly number: number;
+      /** The definition is the one the pull request brings, which has a Flight of its own when the pull request touches it. Its result is shown on the pull request and decides nothing. */
+      readonly proposed: boolean;
+    };
+    /** The branch, tag or commit the Flight was asked to run at, as given; for a pull request the ref its merge is kept under. */
     readonly ref: string;
-    /** What the ref named when a Station read the definition. Absent before that. */
-    readonly ref_kind?: "branch" | "tag" | "commit";
+    /** What the ref named when a Station read the definition, absent before that; pull_request for a Flight that is for one. */
+    readonly ref_kind?: "branch" | "tag" | "commit" | "pull_request";
     readonly replaced_by?: Schemas["FlightRef"];
     readonly rerun_of?: Schemas["FlightRef"];
     /** The Flights that repeat this one, newest first. A list of Flights leaves them out. */
     readonly reruns?: readonly Schemas["FlightRef"][];
-    /** Why no step of a repeat is given a secret, decided when it was started. commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise. */
-    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "commit_not_on_ref";
+    /** Why no step is given a secret, decided when the Flight was started. pull_request means that it is for a pull request; and for a repeat, commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise. */
+    readonly secrets_withheld?: "pull_request" | "unlinked" | "ref_not_allowed" | "commit_not_on_ref";
     /** When the first step began. Absent before that. */
     readonly started_at?: string;
     readonly started_by: Schemas["FlightPrincipal"];
@@ -995,8 +1008,8 @@ export interface Schemas {
     readonly status: "queued" | "running" | "succeeded" | "failed" | "canceled";
     /** True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise. */
     readonly stopping?: boolean;
-    /** What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of). */
-    readonly trigger: "push" | "manual" | "rerun";
+    /** What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); pull_request is a pull request that was opened, reopened or got new commits (started_by is who did that); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of). */
+    readonly trigger: "push" | "pull_request" | "manual" | "rerun";
     /** The reason in words. Absent when the Flight does not wait. */
     readonly wait?: string;
     /** A code that says why a queued Flight waits. Absent when it does not. */
@@ -1071,7 +1084,7 @@ export interface Schemas {
     /** The steps that would run, in the order of the definition. */
     readonly runs: readonly string[];
     /** Why no step would be given a secret, as in the Flight. Absent when that would be decided for each step. */
-    readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "commit_not_on_ref";
+    readonly secrets_withheld?: "pull_request" | "unlinked" | "ref_not_allowed" | "commit_not_on_ref";
     /** The steps that would be taken over, in the order of the definition. */
     readonly taken: readonly Schemas["FlightTakenStep"][];
   };
@@ -1410,7 +1423,10 @@ export interface Schemas {
       | "approvals"
       | "permission"
       | "branch_rule"
-      | "archived";
+      | "archived"
+      | "check_failed"
+      | "check_pending"
+      | "check_missing";
     /** The reason in words, and what to do about it. */
     readonly text: string;
     /** Whose turn it is. */
@@ -1711,6 +1727,50 @@ export interface Schemas {
     readonly merge_base?: string;
     readonly owners: Schemas["GitPullOwners"];
   };
+  /** What a pipeline or one of its steps came to for a pull request. */
+  readonly GitPullCheck: {
+    /** The name a rule asks for it by, a pipeline, or a pipeline and a step with a slash between. */
+    readonly name: string;
+    /** Whether a rule of the target branch asks for it. */
+    readonly required: boolean;
+    /** The commit of the target it was merged with. */
+    readonly base: string;
+    /** When it ended, left out while it goes on. */
+    readonly ended_at?: string;
+    /** The run. */
+    readonly flight: string;
+    /** The commit of the change that was tested. */
+    readonly head: string;
+    /** Whether the target moved on since. */
+    readonly old: boolean;
+    /** The id of the pipeline. */
+    readonly pipeline: string;
+    /** The pipeline file of the change ran, and not the one of the target branch. No rule rests on it; it becomes the file that counts when the pull request is merged. */
+    readonly proposed: boolean;
+    /** Why it came to that, when there is more to say. */
+    readonly reason?: string;
+    /** When the run was started. */
+    readonly started_at: string;
+    /** What it came to. A check is not applicable when the pipeline file leaves this change out, which satisfies a rule. */
+    readonly state: "pending" | "passed" | "failed" | "canceled" | "not_applicable";
+    /** The step, left out for the pipeline as a whole. */
+    readonly step?: string;
+  };
+  /** The checks of a pull request for the commit it is at. */
+  readonly GitPullChecks: {
+    /** The commit of the target branch at the latest revision. */
+    readonly base: string;
+    /** The commit of the source branch the checks are of. */
+    readonly head: string;
+    /** The checks, those of the target's pipeline files first. */
+    readonly items: readonly Schemas["GitPullCheck"][];
+    /** The checks a rule asks for that did not report on this commit. */
+    readonly missing: readonly string[];
+    /** Those of the missing checks that no run reported in the last 30 days, so the rule may have the name wrong. */
+    readonly never_seen: readonly string[];
+    /** What the required checks come to, in words. */
+    readonly text: string;
+  };
   /** A comment of a thread. */
   readonly GitPullComment: {
     /** What was written, in Markdown. Empty when it was deleted. */
@@ -1781,7 +1841,7 @@ export interface Schemas {
     readonly blockers: readonly Schemas["GitMergeBlocker"][];
     /** Whether the caller may merge it now. */
     readonly can_merge: boolean;
-    /** Whether the results of pipelines are looked at. They are not yet. */
+    /** Whether a rule asks for checks. When none does, nothing says that a pipeline passed. */
     readonly checks_judged: boolean;
     /** The same in words, to show beside the merge. */
     readonly checks_text: string;
@@ -1804,7 +1864,7 @@ export interface Schemas {
     readonly branch_deleted: boolean;
     /** Why the source branch is still there although its removal was asked for. */
     readonly branch_kept?: string;
-    /** Whether the results of pipelines were looked at. They are not yet. */
+    /** Whether a rule asked for checks. When none did, nothing says that a pipeline passed. */
     readonly checks_judged: boolean;
     /** The same in words, to show beside the merge. */
     readonly checks_text: string;
@@ -2019,6 +2079,11 @@ export interface Schemas {
     /** When it last changed. */
     readonly updated_at: string;
   };
+  /** A test of a pull request that was asked for. */
+  readonly GitPullTestAsked: {
+    /** The commit of the change that is tested. */
+    readonly head: string;
+  };
   /** A thread of comments on a pull request. */
   readonly GitPullThread: {
     /** All its comments, in order. */
@@ -2172,8 +2237,12 @@ export interface Schemas {
     readonly made_by?: string;
     /** The full ref names the rule covers. */
     readonly pattern: string;
+    /** The checks that must have passed for the very commit that is merged: a pipeline by name (build), or one of its steps (build/test). What counts is the run of the pipeline file the target branch has, on the change merged with the target. The checks of every rule that covers the branch are asked for together. */
+    readonly required_checks: readonly string[];
     /** Where the rule is made, in one repository or in the Organization (which every repository inherits). */
     readonly scope: "repository" | "organization";
+    /** Said in the answer to a rule that is saved, and only there. It names the required checks that no run reported in the last 30 days, as a name that is wrong holds every merge back. */
+    readonly warnings?: readonly string[];
   };
   /** A page of rules of refs. */
   readonly GitRefRulePage: {
@@ -2187,7 +2256,7 @@ export interface Schemas {
     /** True. */
     readonly removed: boolean;
   };
-  /** What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it. The one exception is approvals, which a new rule may leave out to ask nothing of an approval; a change of a rule that asks something must give it. */
+  /** What a rule of refs says, all of it: a rule says every field, and a field that is left out is refused, never taken as a default. Changing a rule replaces all of it. The exceptions are approvals and required_checks, which a new rule may leave out to ask nothing; a change of a rule that asks something must give them. */
   readonly GitRefRuleSettings: {
     /** Whether a covered ref that does not exist may be made. */
     readonly allow_create: boolean;
@@ -2210,6 +2279,8 @@ export interface Schemas {
     readonly require_linear_history?: boolean;
     /** Not available yet; true is refused. */
     readonly require_signed_commits?: boolean;
+    /** The checks that must have passed for the very commit that is merged: a pipeline by name (build), or one of its steps (build/test). What counts is the run of the pipeline file the target branch has, on the change merged with the target. The checks of every rule that covers the branch are asked for together. */
+    readonly required_checks?: readonly string[];
   };
   /** The old name to release. */
   readonly GitReleaseOldName: {
@@ -3282,13 +3353,13 @@ export interface Schemas {
     /** The path of the definition file in the repository. */
     readonly definition_path: string;
     /** What started the Flight. */
-    readonly event: "push" | "manual";
+    readonly event: "push" | "pull_request" | "manual";
     /** The full name of the ref the Flight runs for, as for a step; empty while it is not known what a ref asked for by hand is. */
     readonly flight_ref: string;
     /** The branch, tag or commit the definition is read at; for a Flight a push started, the commit the push moved the ref to. */
     readonly ref: string;
     /** What the ref of the Flight is; absent when it is not known yet (a Flight started by hand at a name the Station has not read). */
-    readonly ref_kind?: "branch" | "tag" | "commit";
+    readonly ref_kind?: "branch" | "tag" | "commit" | "pull_request";
     /** The address of the repository, as the pipeline names it. */
     readonly repository_url: string;
   };
@@ -4142,7 +4213,7 @@ export interface Schemas {
       readonly value: string;
     }[];
     /** What started the Flight. */
-    readonly event: "push" | "manual";
+    readonly event: "push" | "pull_request" | "manual";
     /** The Flight the step belongs to. */
     readonly flight: string;
     /** For secrets_withheld no_grant, exactly which grant is missing and how it is made; for granted_after_start and allowed_after_start, how to run it with the secret. */
@@ -4177,10 +4248,10 @@ export interface Schemas {
       /** Where it is in the workspace. */
       readonly path: string;
     }[];
-    /** The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet. */
+    /** The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag, refs/launchway/pull/12/merge for a pull request), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet. */
     readonly ref: string;
     /** What the ref is; absent only for a Flight started by hand whose ref the Station has not told apart. */
-    readonly ref_kind?: "branch" | "tag" | "commit";
+    readonly ref_kind?: "branch" | "tag" | "commit" | "pull_request";
     /** The files of results the Station reads when the step ends, by what they hold. Absent for a step that names none. */
     readonly reports?: {
       /** The patterns of the test result files. */
@@ -4210,8 +4281,9 @@ export interface Schemas {
       readonly refs: readonly string[];
       readonly store: string;
     }[];
-    /** Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets. */
+    /** Why the step, which names secrets, was given none or only some. pull_request means that the Flight is for a pull request, whose steps are given no secret, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, allowed_after_start the same for a ref that was allowed after that (a pattern of secret_refs or another default branch) and for a pipeline that read from elsewhere then, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets. */
     readonly secrets_withheld?:
+      | "pull_request"
       | "unlinked"
       | "ref_not_allowed"
       | "no_grant"
@@ -7394,6 +7466,21 @@ export interface Operations {
     readonly body: Schemas["GitPullChange"];
     readonly result: Schemas["GitPull"];
   };
+  /** List the checks of a pull request */
+  readonly gitListPullChecks: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["GitPullChecks"];
+  };
   /** Close a pull request */
   readonly gitClosePullRequest: {
     readonly path: {
@@ -7688,6 +7775,26 @@ export interface Operations {
     };
     readonly body: Schemas["GitPullSuggestionsApply"];
     readonly result: Schemas["GitCommitMade"];
+  };
+  /** Test a pull request again */
+  readonly gitTestPullRequest: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+      /** The number of the pull request in its repository. */
+      readonly number: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Record<string, never>;
+    readonly result: Schemas["GitPullTestAsked"];
   };
   /** List the comments on a pull request */
   readonly gitListPullThreads: {
@@ -11840,6 +11947,14 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  gitListPullChecks: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/checks",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   gitClosePullRequest: {
     method: "POST",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/close",
@@ -11960,6 +12075,14 @@ export const operations = {
     also: [201],
     idempotency: "none",
     timeoutMs: 60000,
+  },
+  gitTestPullRequest: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/test",
+    answer: "json",
+    status: 202,
+    idempotency: "optional",
+    timeoutMs: 15000,
   },
   gitListPullThreads: {
     method: "GET",

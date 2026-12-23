@@ -329,8 +329,8 @@ func (q *Queries) ListPullReviews(ctx context.Context, arg ListPullReviewsParams
 }
 
 const pullHeadBringers = `-- name: PullHeadBringers :many
-SELECT DISTINCT actor FROM git.pull_revisions
-WHERE org_id = $1 AND pull_request_id = $2 AND head = $3 AND pushed_side <> 'target' AND actor = ANY($4::uuid[])
+SELECT DISTINCT COALESCE(pusher, actor)::uuid AS actor FROM git.pull_revisions
+WHERE org_id = $1 AND pull_request_id = $2 AND head = $3 AND pushed_side <> 'target' AND COALESCE(pusher, actor) = ANY($4::uuid[])
 ORDER BY actor LIMIT $5::int
 `
 
@@ -370,7 +370,7 @@ func (q *Queries) PullHeadBringers(ctx context.Context, arg PullHeadBringersPara
 }
 
 const pullHeadPusher = `-- name: PullHeadPusher :one
-SELECT actor_kind, actor FROM git.pull_revisions
+SELECT COALESCE(pusher_kind, actor_kind)::text AS actor_kind, COALESCE(pusher, actor)::uuid AS actor FROM git.pull_revisions
 WHERE org_id = $1 AND pull_request_id = $2 AND head = $3 AND pushed_side <> 'target'
 ORDER BY seq DESC LIMIT 1
 `
@@ -386,8 +386,8 @@ type PullHeadPusherRow struct {
 	Actor     uuid.UUID
 }
 
-// Who brought the head commit of a pull request: the actor of its last revision that is of that commit and no move of the target branch. The
-// first revision names who opened the pull request.
+// Who brought the head commit of a pull request, by its last revision that is of that commit and no move of the target branch: the one it names as the
+// pusher, and its actor when it names none.
 func (q *Queries) PullHeadPusher(ctx context.Context, arg PullHeadPusherParams) (PullHeadPusherRow, error) {
 	row := q.db.QueryRow(ctx, pullHeadPusher, arg.OrgID, arg.PullRequestID, arg.Head)
 	var i PullHeadPusherRow

@@ -27,6 +27,26 @@ type GitAlias struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=who pushed each branch last, which an approval of a pull request is held against
+type GitBranchPush struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational; note=a branch name, as in the Git ref
+	Branch string
+	// class=operational; note=the commit the push left the branch at, a row says nothing of any other
+	Commit string
+	// class=operational
+	ActorKind string
+	// class=operational; note=the id of the principal that pushed, never a name
+	Actor uuid.UUID
+	// class=operational
+	PushedAt time.Time
+}
+
 // class=operational; about=the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes
 type GitCommitIntent struct {
 	// class=operational
@@ -311,6 +331,10 @@ type GitPullRevision struct {
 	Actor uuid.UUID
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=what the pusher is, empty when the actor pushed or it is not known who did
+	PusherKind *string
+	// class=operational; note=the id of the principal that pushed the head before the actor opened or reopened the pull request, never a name
+	Pusher *uuid.UUID
 }
 
 // class=secret; about=the threads of comments of a pull request: what each is about, and whether it is resolved

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-146 tables and 1509 columns.
+148 tables and 1545 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1453 |
+| operational | 1489 |
 | public | 6 |
 
 ## Tables
@@ -43,7 +43,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.profiles` | operational | the configuration profiles of an Organization, each a name for a series of immutable versions |
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
+| `git.branch_pushes` | operational | who pushed each branch last, which an approval of a pull request is held against |
 | `git.commit_intents` | operational | the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes |
+| `git.pull_checks` | operational | the last result of each pipeline and step that ran for a pull request, which the rules of a merge read |
 | `git.pull_comments` | secret | the comments of the threads of a pull request |
 | `git.pull_counters` | operational | the next pull request number of each repository |
 | `git.pull_requests` | secret | the pull requests of a repository: a proposed change from one branch to another, and where it stands |
@@ -314,6 +316,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.aliases` | `repository_id` | operational | clear | - | - | - |
 | `git.aliases` | `name_key` | operational | clear | - | - | an old name of the repository in lower case, as bytes |
 | `git.aliases` | `created_at` | operational | clear | - | - | - |
+| `git.branch_pushes` | `org_id` | operational | clear | - | - | - |
+| `git.branch_pushes` | `id` | operational | clear | - | - | - |
+| `git.branch_pushes` | `repository_id` | operational | clear | - | - | - |
+| `git.branch_pushes` | `branch` | operational | clear | - | - | a branch name, as in the Git ref |
+| `git.branch_pushes` | `commit` | operational | clear | - | - | the commit the push left the branch at, a row says nothing of any other |
+| `git.branch_pushes` | `actor_kind` | operational | clear | - | - | - |
+| `git.branch_pushes` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
+| `git.branch_pushes` | `pushed_at` | operational | clear | - | - | - |
 | `git.commit_intents` | `org_id` | operational | clear | - | - | - |
 | `git.commit_intents` | `id` | operational | clear | - | - | the id of the push the commit is recorded as |
 | `git.commit_intents` | `repository_id` | operational | clear | - | - | - |
@@ -331,6 +341,24 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.commit_intents` | `merge_method` | operational | clear | - | - | merge, squash or rebase |
 | `git.commit_intents` | `merge_head` | operational | clear | - | - | the commit of the source that is merged |
 | `git.commit_intents` | `drop_branch` | operational | clear | - | - | the source branch when the same move removes it, empty when it stays |
+| `git.pull_checks` | `org_id` | operational | clear | - | - | - |
+| `git.pull_checks` | `id` | operational | clear | - | - | - |
+| `git.pull_checks` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_checks` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_checks` | `source_id` | operational | clear | - | - | the id of the pipeline that ran |
+| `git.pull_checks` | `name` | operational | clear | - | - | the name of the pipeline when it reported |
+| `git.pull_checks` | `step` | operational | clear | - | - | the step the result is of, empty for the pipeline as a whole |
+| `git.pull_checks` | `is_proposed` | operational | clear | - | - | the pipeline file of the change was run and not the one of the target, which no rule rests on |
+| `git.pull_checks` | `head` | operational | clear | - | - | the commit of the change that was tested |
+| `git.pull_checks` | `base` | operational | clear | - | - | the commit of the target it was merged with, an older one than the target is at now makes the result old |
+| `git.pull_checks` | `test_number` | operational | clear | - | - | which merge to test the run is of, an earlier one never replaces a later one |
+| `git.pull_checks` | `flight` | operational | clear | - | - | the id of the run |
+| `git.pull_checks` | `run` | operational | clear | - | - | the number of the run, an earlier run of the same merge never replaces a later one |
+| `git.pull_checks` | `state` | operational | clear | - | - | - |
+| `git.pull_checks` | `reason` | operational | clear | - | - | a sentence or a code of the platform for why it ended so, no text of a customer |
+| `git.pull_checks` | `started_at` | operational | clear | - | - | - |
+| `git.pull_checks` | `ended_at` | operational | clear | - | - | - |
+| `git.pull_checks` | `updated_at` | operational | clear | - | - | - |
 | `git.pull_comments` | `org_id` | operational | clear | - | - | - |
 | `git.pull_comments` | `id` | operational | clear | - | - | - |
 | `git.pull_comments` | `repository_id` | operational | clear | - | - | - |
@@ -378,6 +406,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_requests` | `updated_at` | operational | clear | - | - | - |
 | `git.pull_requests` | `merged_at` | operational | clear | - | - | - |
 | `git.pull_requests` | `closed_at` | operational | clear | - | - | - |
+| `git.pull_requests` | `test_count` | operational | clear | - | - | how many times the change was merged with its target to be tested, which orders its runs, empty for none |
 | `git.pull_reviewers` | `org_id` | operational | clear | - | - | - |
 | `git.pull_reviewers` | `id` | operational | clear | - | - | - |
 | `git.pull_reviewers` | `pull_request_id` | operational | clear | - | - | - |
@@ -422,6 +451,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
 | `git.pull_revisions` | `created_at` | operational | clear | - | - | - |
+| `git.pull_revisions` | `pusher_kind` | operational | clear | - | - | what the pusher is, empty when the actor pushed or it is not known who did |
+| `git.pull_revisions` | `pusher` | operational | clear | - | - | the id of the principal that pushed the head before the actor opened or reopened the pull request, never a name |
 | `git.pull_threads` | `org_id` | operational | clear | - | - | - |
 | `git.pull_threads` | `id` | operational | clear | - | - | - |
 | `git.pull_threads` | `repository_id` | operational | clear | - | - | - |
@@ -492,6 +523,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted |
 | `git.ref_rules` | `approval_asks` | operational | clear | - | - | fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing |
 | `git.ref_rules` | `required_approvals` | operational | clear | - | - | how many approvals that count a pull request into a branch of the rule needs, empty for none |
+| `git.ref_rules` | `required_checks` | operational | clear | - | - | the checks that must have passed for the commit that is merged, each a pipeline or a pipeline and a step with a slash between, empty for none |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
@@ -1519,6 +1551,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `repeated_in_person_at` | operational | clear | - | - | when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none |
 | `pipelines.flights` | `failed_reads` | operational | clear | - | - | how many times a Station could not read the definition of the Flight because the Git server did not answer |
 | `pipelines.flights` | `clean_up_ends_at` | operational | clear | - | - | until when the steps of a canceled Flight that run always may run, none for one that was not canceled |
+| `pipelines.flights` | `pull_number` | operational | clear | - | - | the number of the pull request in its repository, none for a Flight that is for no pull request |
+| `pipelines.flights` | `pull_head` | operational | clear | - | - | the commit of the pull request that was merged with its target to be tested |
+| `pipelines.flights` | `pull_base` | operational | clear | - | - | the commit of the target branch it was merged with, where the definition is read |
+| `pipelines.flights` | `pull_into` | operational | clear | - | - | the name of the target branch |
+| `pipelines.flights` | `pull_order` | operational | clear | - | - | which merge to test of the pull request the Flight is of, a later one is higher |
+| `pipelines.flights` | `is_proposed` | operational | clear | - | - | the definition is the one the pull request brings and not that of the target branch, so nothing rests on how the Flight ends |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |

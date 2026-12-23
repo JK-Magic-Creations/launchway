@@ -479,7 +479,7 @@ func (q *Queries) GetPullRequestByID(ctx context.Context, arg GetPullRequestByID
 }
 
 const getPullRevision = `-- name: GetPullRevision :one
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at, pusher_kind, pusher FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
 `
 
 type GetPullRevisionParams struct {
@@ -514,14 +514,16 @@ func (q *Queries) GetPullRevision(ctx context.Context, arg GetPullRevisionParams
 		&i.ActorKind,
 		&i.Actor,
 		&i.CreatedAt,
+		&i.PusherKind,
+		&i.Pusher,
 	)
 	return i, err
 }
 
 const insertPendingPullRevisions = `-- name: InsertPendingPullRevisions :exec
-INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, created_at)
+INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, pusher_kind, pusher, created_at)
 SELECT $1::uuid, unnest($2::uuid[]), $3::uuid, unnest($4::uuid[]), unnest($5::int[]), unnest($6::text[]), unnest($7::text[]),
-    true, unnest($8::text[]), $9::text, $10::uuid, $11::timestamptz
+    true, unnest($8::text[]), $9::text, $10::uuid, $11::text, $12::uuid, $13::timestamptz
 `
 
 type InsertPendingPullRevisionsParams struct {
@@ -535,6 +537,8 @@ type InsertPendingPullRevisionsParams struct {
 	Sides          []string
 	ActorKind      string
 	Actor          uuid.UUID
+	PusherKind     *string
+	Pusher         *uuid.UUID
 	Now            time.Time
 }
 
@@ -553,6 +557,8 @@ func (q *Queries) InsertPendingPullRevisions(ctx context.Context, arg InsertPend
 		arg.Sides,
 		arg.ActorKind,
 		arg.Actor,
+		arg.PusherKind,
+		arg.Pusher,
 		arg.Now,
 	)
 	return err
@@ -649,8 +655,8 @@ func (q *Queries) InsertPullRequest(ctx context.Context, arg InsertPullRequestPa
 }
 
 const insertPullRevision = `-- name: InsertPullRevision :exec
-INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, pusher_kind, pusher, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text, $12::uuid, $13)
 `
 
 type InsertPullRevisionParams struct {
@@ -664,6 +670,8 @@ type InsertPullRevisionParams struct {
 	IsForced      bool
 	ActorKind     string
 	Actor         uuid.UUID
+	PusherKind    *string
+	Pusher        *uuid.UUID
 	Now           time.Time
 }
 
@@ -680,6 +688,8 @@ func (q *Queries) InsertPullRevision(ctx context.Context, arg InsertPullRevision
 		arg.IsForced,
 		arg.ActorKind,
 		arg.Actor,
+		arg.PusherKind,
+		arg.Pusher,
 		arg.Now,
 	)
 	return err
@@ -1282,7 +1292,7 @@ func (q *Queries) ListPullRequestsInState(ctx context.Context, arg ListPullReque
 }
 
 const listPullRevisions = `-- name: ListPullRevisions :many
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at, pusher_kind, pusher FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
 `
 
 type ListPullRevisionsParams struct {
@@ -1329,6 +1339,8 @@ func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsPa
 			&i.ActorKind,
 			&i.Actor,
 			&i.CreatedAt,
+			&i.PusherKind,
+			&i.Pusher,
 		); err != nil {
 			return nil, err
 		}

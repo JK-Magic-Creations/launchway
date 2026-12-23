@@ -70,7 +70,7 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 	return []call.Call[pipelinesdb.Queries]{
 		{Name: "GrantsAround", Run: runGrantsAround},
 		{Name: "GrantsFor", Run: runGrantsFor},
-		{Name: "HasOpenOlderPush", Run: runHasOpenOlderPush},
+		{Name: "HasOpenOlderPush", Run: runHasOpenOlderPush, Unsupported: []string{"pipelinesdb.HasOpenOlderPushParams"}},
 		{Name: "InsertArtifact", Run: runInsertArtifact},
 		{Name: "InsertFlight", Run: runInsertFlight},
 		{Name: "InsertGrant", Run: runInsertGrant},
@@ -101,12 +101,12 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 		{Name: "LivePipelinesOfRepository", Run: runLivePipelinesOfRepository},
 		{Name: "LockFlight", Run: runLockFlight},
 		{Name: "LockLiveShared", Run: runLockLiveShared},
-		{Name: "LockOlderPushes", Run: runLockOlderPushes},
+		{Name: "LockOlderPushes", Run: runLockOlderPushes, Unsupported: []string{"pipelinesdb.LockOlderPushesParams"}},
 		{Name: "LockOverdueFlights", Run: runLockOverdueFlights},
 		{Name: "LockPipeline", Run: runLockPipeline},
 		{Name: "LockPipelineForGrant", Run: runLockPipelineForGrant},
 		{Name: "LockPurging", Run: runLockPurging},
-		{Name: "LockWaitingPushes", Run: runLockWaitingPushes},
+		{Name: "LockWaitingPushes", Run: runLockWaitingPushes, Unsupported: []string{"pipelinesdb.LockWaitingPushesParams"}},
 		{Name: "LowestFlightFrom", Run: runLowestFlightFrom},
 	}
 }
@@ -116,7 +116,7 @@ func calls3() []call.Call[pipelinesdb.Queries] {
 	return []call.Call[pipelinesdb.Queries]{
 		{Name: "MarkFlakyTests", Run: runMarkFlakyTests},
 		{Name: "MoveCleanUp", Run: runMoveCleanUp},
-		{Name: "NewerPushes", Run: runNewerPushes},
+		{Name: "NewerPushes", Run: runNewerPushes, Unsupported: []string{"pipelinesdb.NewerPushesParams"}},
 		{Name: "OutputObjectsOfAttempts", Run: runOutputObjectsOfAttempts},
 		{Name: "OutputsForSteps", Run: runOutputsForSteps},
 		{Name: "OutputsOfAttempt", Run: runOutputsOfAttempt},
@@ -616,7 +616,7 @@ func runGrantsFor(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, t
 
 func runHasOpenOlderPush(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makepipelinesdbHasOpenOlderPushParams(v)
+	var a1 pipelinesdb.HasOpenOlderPushParams
 	call.Tune(tune, "HasOpenOlderPush", &a1)
 	collectpipelinesdbHasOpenOlderPushParams(&out.Given, a1)
 	_, err := qr.HasOpenOlderPush(ctx, a1)
@@ -956,7 +956,7 @@ func runLockLiveShared(ctx context.Context, qr *pipelinesdb.Queries, v call.Valu
 
 func runLockOlderPushes(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makepipelinesdbLockOlderPushesParams(v)
+	var a1 pipelinesdb.LockOlderPushesParams
 	call.Tune(tune, "LockOlderPushes", &a1)
 	collectpipelinesdbLockOlderPushesParams(&out.Given, a1)
 	r0, err := qr.LockOlderPushes(ctx, a1)
@@ -1011,7 +1011,7 @@ func runLockPurging(ctx context.Context, qr *pipelinesdb.Queries, v call.Values,
 
 func runLockWaitingPushes(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makepipelinesdbLockWaitingPushesParams(v)
+	var a1 pipelinesdb.LockWaitingPushesParams
 	call.Tune(tune, "LockWaitingPushes", &a1)
 	collectpipelinesdbLockWaitingPushesParams(&out.Given, a1)
 	r0, err := qr.LockWaitingPushes(ctx, a1)
@@ -1055,7 +1055,7 @@ func runMoveCleanUp(ctx context.Context, qr *pipelinesdb.Queries, v call.Values,
 
 func runNewerPushes(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := makepipelinesdbNewerPushesParams(v)
+	var a1 pipelinesdb.NewerPushesParams
 	call.Tune(tune, "NewerPushes", &a1)
 	collectpipelinesdbNewerPushesParams(&out.Given, a1)
 	r0, err := qr.NewerPushes(ctx, a1)
@@ -1799,6 +1799,9 @@ func collectpipelinesdbPipelinesFlight(dst *[]string, v pipelinesdb.PipelinesFli
 	call.IDPtr(dst, v.RerunOf)
 	call.TextPtr(dst, v.SecretsWithheld)
 	call.IDPtr(dst, v.ReplacedBy)
+	call.TextPtr(dst, v.PullHead)
+	call.TextPtr(dst, v.PullBase)
+	call.TextPtr(dst, v.PullInto)
 }
 
 func makepipelinesdbEraseAttemptsParams(v call.Values) pipelinesdb.EraseAttemptsParams {
@@ -2110,15 +2113,6 @@ func collectpipelinesdbGrantsForParams(dst *[]string, v pipelinesdb.GrantsForPar
 	call.ID(dst, v.RepositoryID)
 }
 
-func makepipelinesdbHasOpenOlderPushParams(v call.Values) pipelinesdb.HasOpenOlderPushParams {
-	var out pipelinesdb.HasOpenOlderPushParams
-	out.OrgID = v.OrgID()
-	out.PipelineID = v.ID()
-	out.Ref = v.Text()
-	out.PushOrder = int64(100)
-	return out
-}
-
 func collectpipelinesdbHasOpenOlderPushParams(dst *[]string, v pipelinesdb.HasOpenOlderPushParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
@@ -2379,6 +2373,11 @@ func collectpipelinesdbInsertTriggeredFlightParams(dst *[]string, v pipelinesdb.
 	call.TextPtr(dst, v.TriggerCommit)
 	call.Texts(dst, v.TriggerChanged)
 	call.IDPtr(dst, v.TriggerPush)
+	call.TextPtr(dst, v.Event)
+	call.TextPtr(dst, v.SecretsWithheld)
+	call.TextPtr(dst, v.PullHead)
+	call.TextPtr(dst, v.PullBase)
+	call.TextPtr(dst, v.PullInto)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
 }
@@ -2685,16 +2684,6 @@ func collectpipelinesdbLockLiveSharedParams(dst *[]string, v pipelinesdb.LockLiv
 	call.ID(dst, v.ID)
 }
 
-func makepipelinesdbLockOlderPushesParams(v call.Values) pipelinesdb.LockOlderPushesParams {
-	var out pipelinesdb.LockOlderPushesParams
-	out.OrgID = v.OrgID()
-	out.PipelineID = v.ID()
-	out.Ref = v.Text()
-	out.PushOrder = int64(100)
-	out.Most = int32(100)
-	return out
-}
-
 func collectpipelinesdbLockOlderPushesParams(dst *[]string, v pipelinesdb.LockOlderPushesParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
@@ -2757,15 +2746,6 @@ func collectpipelinesdbLockPurgingParams(dst *[]string, v pipelinesdb.LockPurgin
 	call.ID(dst, v.ID)
 }
 
-func makepipelinesdbLockWaitingPushesParams(v call.Values) pipelinesdb.LockWaitingPushesParams {
-	var out pipelinesdb.LockWaitingPushesParams
-	out.OrgID = v.OrgID()
-	out.PipelineID = v.ID()
-	out.Ref = v.Text()
-	out.TriggerRefKind = v.Text()
-	return out
-}
-
 func collectpipelinesdbLockWaitingPushesParams(dst *[]string, v pipelinesdb.LockWaitingPushesParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
@@ -2816,16 +2796,6 @@ func makepipelinesdbMoveCleanUpParams(v call.Values) pipelinesdb.MoveCleanUpPara
 func collectpipelinesdbMoveCleanUpParams(dst *[]string, v pipelinesdb.MoveCleanUpParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-}
-
-func makepipelinesdbNewerPushesParams(v call.Values) pipelinesdb.NewerPushesParams {
-	var out pipelinesdb.NewerPushesParams
-	out.OrgID = v.OrgID()
-	out.PipelineID = v.ID()
-	out.Ref = v.Text()
-	out.PushOrder = int64(100)
-	out.Most = int32(100)
-	return out
 }
 
 func collectpipelinesdbNewerPushesParams(dst *[]string, v pipelinesdb.NewerPushesParams) {
