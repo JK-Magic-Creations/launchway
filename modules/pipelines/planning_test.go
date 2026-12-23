@@ -34,8 +34,8 @@ func (w *flightWorld) asStation(t *testing.T, fn func(ctx context.Context, u *wo
 	return w.units.Do(actortest.Station(t.Context(), w.station.ID, w.station.TokenRef, uuid.New()), w.a, false, fn)
 }
 
-func readResult(fence int64, definition string) pipelines.PlanResult {
-	return pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeSucceeded, Code: pipelines.CodeRead, Commit: testCommit, RefKind: pipelines.RefBranch, Definition: definition}
+func readResult(fence int64, text string) pipelines.PlanResult {
+	return pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeSucceeded, Code: pipelines.CodeRead, Commit: testCommit, RefKind: pipelines.RefBranch, Definition: text}
 }
 
 // report is the Station's report of a plan item.

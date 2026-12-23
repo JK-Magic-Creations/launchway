@@ -525,27 +525,9 @@ func (f *Flights) Force(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight
 	case !fl.IsCancelRequested:
 		return Flight{}, refuse(ErrEnded, fmt.Sprintf("Flight %d was not canceled: cancel it first, and use force only when a Station does not answer", fl.Number))
 	}
-	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	ended, until, err := f.endUnanswered(ctx, u, fl)
 	if err != nil {
 		return Flight{}, err
-	}
-	kept, err := f.keptBy(ctx, u, rows)
-	if err != nil {
-		return Flight{}, err
-	}
-	var ended int64
-	var until time.Time
-	for _, r := range rows {
-		k, runs := kept[r.ID]
-		if !runs || !k.Silent {
-			continue
-		}
-		if err = f.cancelStep(ctx, u, fl, r, CauseStationSilent, k.Until); err != nil {
-			return Flight{}, err
-		}
-		if ended++; k.Until.After(until) {
-			until = k.Until
-		}
 	}
 	fl, stopped, err := endCleanUp(ctx, u, fl)
 	if err != nil {
@@ -568,6 +550,31 @@ func (f *Flights) Force(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)
+}
+
+// endUnanswered ends the steps whose Stations do not answer. It says how many, and until when the last of them may still run there.
+func (f *Flights) endUnanswered(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (ended int64, until time.Time, err error) {
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return 0, until, err
+	}
+	kept, err := f.keptBy(ctx, u, rows)
+	if err != nil {
+		return 0, until, err
+	}
+	for _, r := range rows {
+		k, runs := kept[r.ID]
+		if !runs || !k.Silent {
+			continue
+		}
+		if err = f.cancelStep(ctx, u, fl, r, CauseStationSilent, k.Until); err != nil {
+			return 0, until, err
+		}
+		if ended++; k.Until.After(until) {
+			until = k.Until
+		}
+	}
+	return ended, until, nil
 }
 
 // settle goes on with a canceled Flight: with the clean-up when what is before it has ended, and to its end once every step of it has.

@@ -104,6 +104,11 @@ func (p *parser) parseContainer(d *Definition, out *containersRead, k, v *yaml.N
 		}
 		return
 	}
+	out.run[name] = p.containerForSteps(at, nodes, image, sv)
+}
+
+// containerForSteps is a container that steps run in, of the keys that were read. The keys that only a service has are refused.
+func (p *parser) containerForSteps(at string, nodes map[string]*yaml.Node, image *Image, sv Service) *containerRead {
 	for _, key := range []string{"command", "ready"} {
 		if nodes[key] != nil {
 			p.fail(nodes[key], at+"."+key, CodeValue, key+" is for a service, and steps run in this container", "add service: true if it runs beside the steps, or remove "+key)
@@ -113,7 +118,7 @@ func (p *parser) parseContainer(d *Definition, out *containersRead, k, v *yaml.N
 	if sv.CPUMillis != 0 || sv.MemoryBytes != 0 {
 		c.resources = &Resources{CPUMillis: sv.CPUMillis, CPULimitMillis: sv.CPUMillis, MemoryBytes: sv.MemoryBytes, MemoryLimitBytes: sv.MemoryBytes}
 	}
-	out.run[name] = c
+	return c
 }
 
 // containerOf finds the container a step or the defaults name; nil when there is none of that name, or one no step can run in, which is said.

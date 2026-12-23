@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -115,7 +116,8 @@ func (r *TestsResult) complete(code string) bool {
 func testKey(t TestResult) string {
 	h := sha256.New()
 	for _, s := range []string{t.Suite, t.Name, t.File, t.Variant} {
-		fmt.Fprintf(h, "%d:%s", len(s), s) // with its length: two parts never read as one
+		h.Write(append(strconv.AppendInt(nil, int64(len(s)), 10), ':')) // with its length: two parts never read as one
+		h.Write([]byte(s))
 	}
 	return hex.EncodeToString(h.Sum(nil)[:16])
 }

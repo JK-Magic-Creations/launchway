@@ -182,8 +182,8 @@ func (r *testsReader) read(ctx context.Context, dir, workspace string, patterns,
 
 // file reads one file. Its error is one of the list, or of the context; a file that is no report is a problem said with the result.
 func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error {
-	f, size, err := openReport(root, rel)
-	if err != nil {
+	f, size, ok := openReport(root, rel)
+	if !ok {
 		r.problem(rel, "The file could not be read.")
 		return nil
 	}
@@ -202,11 +202,10 @@ func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error
 			return errors.Join(err, berr)
 		}
 	}
+	if err != nil && ctx.Err() != nil {
+		rep, err = ReportSummary{Refused: "The file was not read: the time for the test results of the step was over."}, nil
+	}
 	if err != nil {
-		if ctx.Err() != nil {
-			r.problem(rel, "The file was not read: the time for the test results of the step was over.")
-			return nil
-		}
 		return err
 	}
 	if rep.Refused != "" {
@@ -281,16 +280,17 @@ func (r *testsReader) problem(rel, text string) {
 	}
 }
 
-// openReport opens a regular file of the workspace and says how large it is.
-func openReport(root *os.Root, rel string) (f *os.File, size int64, err error) {
-	if f, err = root.Open(rel); err != nil {
-		return nil, 0, err
+// openReport opens a regular file of the workspace and says how large it is. ok is false for one that is no regular file or cannot be opened.
+func openReport(root *os.Root, rel string) (f *os.File, size int64, ok bool) {
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, 0, false
 	}
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, 0, errors.Join(err, os.ErrInvalid, f.Close())
+	if err == nil && info.Mode().IsRegular() {
+		return f, info.Size(), true
 	}
-	return f, info.Size(), nil
+	return nil, 0, errors.Join(err, os.ErrInvalid, f.Close()) == nil // never: it is not a file to read
 }
 
 // maskedReader gives what in has with the secrets hidden, and holds no more than a piece of it.
