@@ -1021,3 +1021,22 @@ func TestTheReconcilerEndsTheWaitOfARepositoryThatIsOnDisk(t *testing.T) {
 		})
 	}
 }
+
+// Asking for a pass of the reconciler again while one waits to start queues no second one, and another Organization's waits on its own.
+func TestOneAskedForPassOfTheReconcilerWaitsForAnOrganization(t *testing.T) {
+	w := newDiskWorld(t, diskOptions{hold: true})
+	for _, org := range []string{"acme", "acme", "acme", "other"} {
+		if a := w.call(t, org, "POST", "/disk/reconcile", "{}"); a.status != 202 {
+			t.Fatalf("reconcile of %s: %+v", org, a)
+		}
+	}
+	w.start(t)
+	if ok, failed := w.finished(t, 2); ok != 2 || failed != 0 {
+		t.Fatalf("the passes: %d succeeded, %d failed", ok, failed)
+	}
+	select {
+	case o := <-w.runs:
+		t.Errorf("a third pass ran: %v", o)
+	case <-time.After(time.Second):
+	}
+}

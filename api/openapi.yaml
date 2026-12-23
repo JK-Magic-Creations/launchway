@@ -9150,7 +9150,7 @@ paths:
         - git
       operationId: gitReconcileDisk
       summary: Compare the repositories with the disk
-      description: Starts a pass that compares the Organization's repository records on the platform's Git server with what is on disk, a page at a time, as jobs. It queues the making of a repository that has a record and no directory, and it reports, in the ledger, directories that have no record (how many and the first ids). It never removes anything. It answers at once, before the pass has run. Send an Idempotency-Key to make a retry safe.
+      description: Starts a pass that compares the Organization's repository records on the platform's Git server with what is on disk, a page at a time, as jobs. It queues the making of a repository that has a record and no directory, and it reports, in the ledger, directories that have no record (how many and the first ids). It never removes anything. It answers at once, before the pass has run; while a pass that was asked for still waits to start, asking again queues no other. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
