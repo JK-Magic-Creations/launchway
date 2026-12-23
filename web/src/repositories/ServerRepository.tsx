@@ -17,8 +17,8 @@ import { NewMenu } from "./NewMenu.tsx";
 import { ServerBranches } from "./ServerBranches.tsx";
 import { ServerCode } from "./ServerCode.tsx";
 import { ServerCommits } from "./ServerCommits.tsx";
-import { Failed } from "./shared.tsx";
 import { notMade, Storage } from "./Storage.tsx";
+import { Failed } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;
