@@ -10227,6 +10227,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - step_up_required
         - conflict
@@ -11337,6 +11339,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: bulk
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -11589,6 +11593,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -11794,6 +11800,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -11863,6 +11871,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -12290,6 +12300,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -20446,6 +20458,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
