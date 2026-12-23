@@ -224,6 +224,8 @@ var jobsFixtures = []dataFixture{
 	tf("a back-off written by hand in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "retry-loop", waitFixture),
 	tf("a jitter in the request path", "kernel/api/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Jitter() }\n", "retry-loop", waitFixture),
 	tf("a wait inside a retry loop in a module", "modules/m/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() {\n\tfor range 3 {\n\t\twait.For()\n\t}\n}\n", "retry-loop", waitFixture),
+	tf("the quota's wait for a slice, in the one file that is home", "kernel/blob/quota.go", "package blob\n\nimport \"example.test/fx/kernel/wait\"\n\nfunc f() {\n\tfor range 3 {\n\t\twait.For()\n\t\twait.Jitter()\n\t}\n}\n", "", waitFixture),
+	tf("the same wait in the file beside it", "kernel/blob/grow.go", "package blob\n\nimport \"example.test/fx/kernel/wait\"\n\nfunc f() {\n\tfor range 3 {\n\t\twait.For()\n\t}\n}\n", "retry-loop", waitFixture),
 	tf("a wait as a function value", "kernel/a/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() any { return wait.For }\n", "retry-loop", waitFixture),
 	tf("a back-off in a test of a module", "modules/m/a_test.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "retry-loop", waitFixture),
 	tf("a back-off in the jobs part", "kernel/jobs/operate/a.go", head+"import \"example.test/fx/kernel/wait\"\n\nfunc f() { wait.Backoff() }\n", "", waitFixture),

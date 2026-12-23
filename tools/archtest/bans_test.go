@@ -450,8 +450,8 @@ var checkers = map[string]func(*source, rule) []hit{
 	"constarg": checkConstArg, "surface": checkSurface, "scopetype": checkScopeType, "modulekeep": checkModuleKeep, "moduleescape": checkModuleEscape,
 }
 
-// applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree; a test_home is one too, and
-// excuses only the files whose names end in _test.go.
+// applies reports whether a rule covers a file. A home is one exact package (a directory), never a tree, or one exact .go file; a
+// test_home is a package, and excuses only the files whose names end in _test.go.
 func applies(r rule, s *source) bool {
 	if r.Kind == "importonly" {
 		return s.generated() || slices.Contains(r.Home, path.Dir(s.rel))
@@ -465,7 +465,7 @@ func applies(r rule, s *source) bool {
 		return false
 	}
 	dir := path.Dir(s.rel)
-	if slices.Contains(r.Home, dir) || (s.isTest && slices.Contains(r.TestHome, dir)) {
+	if slices.Contains(r.Home, dir) || slices.Contains(r.Home, s.rel) || (s.isTest && slices.Contains(r.TestHome, dir)) {
 		return false
 	}
 	return true

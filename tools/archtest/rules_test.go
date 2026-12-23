@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -228,7 +229,49 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 	}
 }
 
-// Every home a rule names is a package that exists: a home that names nothing is a rule that bans without an allowed place, or
+// Only one rule names a file as a home, and only this file: the form is for a part of a package that needs what the rest of it
+// must not have.
+func TestTheOneHomeThatIsAFileIsPinned(t *testing.T) {
+	var files []string
+	for _, r := range repoRules(t) {
+		for _, h := range r.Home {
+			if strings.HasSuffix(h, ".go") {
+				files = append(files, r.ID+" "+h)
+			}
+		}
+	}
+	if !slices.Equal(files, []string{"retry-loop kernel/blob/quota.go"}) {
+		t.Errorf("the homes that are files are %v: a change here is a design decision", files)
+	}
+}
+
+func TestAHomeThatIsAFileIsHeldToTheFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "kernel/a"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "kernel/a/one.go"), []byte("package a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		r    rule
+		want string
+	}{
+		"a file that exists":          {rule{ID: "x", Kind: "ref", Home: []string{"kernel/a/one.go"}}, ""},
+		"a file that does not exist":  {rule{ID: "x", Kind: "ref", Home: []string{"kernel/a/two.go"}}, "is not a file"},
+		"a pattern":                   {rule{ID: "x", Kind: "ref", Home: []string{"kernel/a/*.go"}}, "is not a file"},
+		"its package is home already": {rule{ID: "x", Kind: "ref", Home: []string{"kernel/a", "kernel/a/one.go"}}, "is home already"},
+		"a kind that reads packages":  {rule{ID: "x", Kind: "pkgvar", Home: []string{"kernel/a/one.go"}}, "only for the ref kind"},
+		"a test home":                 {rule{ID: "x", Kind: "ref", TestHome: []string{"kernel/a/one.go"}}, "is not a package"},
+	} {
+		got := strings.Join(missingHomes(root, []rule{c.r}), "\n")
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// Every home a rule names is a package or a file that exists: a home that names nothing is a rule that bans without an allowed place, or
 // worse, one that will allow whatever is later created there.
 func TestEveryHomeNamesAnExistingPackage(t *testing.T) {
 	for _, m := range missingHomes(testlib.Root(t), repoRules(t)) {
@@ -236,13 +279,18 @@ func TestEveryHomeNamesAnExistingPackage(t *testing.T) {
 	}
 }
 
-// missingHomes names every home and test_home of the rules that is not a package of the tree under root.
+// missingHomes names every home and test_home of the rules that is not a package of the tree under root, and every home that is a
+// .go file and is not one that may be named: it exists, its package is not home already, and the rule reads file by file.
 func missingHomes(root string, rules []rule) []string {
 	var out []string
 	for _, r := range rules {
 		for kind, list := range map[string][]string{"home": r.Home, "test_home": r.TestHome} {
 			for _, h := range list {
-				if !homeHasGo(root, h) {
+				if kind == "home" && strings.HasSuffix(h, ".go") {
+					if wrong := wrongFileHome(root, r, h); wrong != "" {
+						out = append(out, fmt.Sprintf("rule %q: home %q %s", r.ID, h, wrong))
+					}
+				} else if !homeHasGo(root, h) {
 					out = append(out, fmt.Sprintf("rule %q: %s %q is not a package of this repository", r.ID, kind, h))
 				}
 			}
@@ -278,6 +326,20 @@ func TestAHomeThatNamesNothingIsRefused(t *testing.T) {
 	if !homeHasGo(root, "kernel/config") {
 		t.Fatal("a package was refused as a home")
 	}
+}
+
+// wrongFileHome says what is wrong with a home that names a file, or nothing.
+func wrongFileHome(root string, r rule, home string) string {
+	info, err := os.Stat(filepath.Join(root, filepath.FromSlash(home)))
+	switch {
+	case err != nil || !info.Mode().IsRegular():
+		return "is not a file of this repository"
+	case slices.Contains(r.Home, path.Dir(home)):
+		return "names a file whose package is home already"
+	case r.Kind != "ref":
+		return "names a file, which is only for the ref kind"
+	}
+	return ""
 }
 
 func homeHasGo(root, home string) bool {
