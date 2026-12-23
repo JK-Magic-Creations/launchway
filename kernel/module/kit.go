@@ -34,18 +34,18 @@ var ErrStart = errors.New("module: the module did not start")
 // Kit is what a module is given when it starts: where it binds the handlers of what its manifest declares. It is the module's own
 // (it binds under the module's name), and is of no use once Start has returned.
 type Kit struct {
-	name      string
-	declare   Manifest
-	api       *api.Registry
-	jobs      *jobs.Registry
-	enqueue   *Jobs
-	signals   *Signals
-	finders   *Lookups
-	reporter  *Reports
-	authz     api.UnitAuthorizer
-	orgs      api.Organizations
-	set       *Set
-	places    *projects.Units
+	name     string
+	declare  Manifest
+	api      *api.Registry
+	jobs     *jobs.Registry
+	enqueue  *Jobs
+	signals  *Signals
+	finders  *Lookups
+	reporter *Reports
+	authz    api.UnitAuthorizer
+	orgs     api.Organizations
+	set      *Set
+	places   *projects.Units
 	// variables reads the Organization's variables; every module has it.
 	variables *projects.Units
 	graph     *graph.Units

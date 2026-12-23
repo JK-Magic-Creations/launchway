@@ -881,7 +881,7 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EffectiveVariables"
-              example: {"items": [{"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1, "level": "organization", "chain": [{"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1, "level": "organization"}]}]}
+              example: {"items": [{"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1, "level": "project", "chain": [{"name": "region", "environment": "", "type": "string", "value": "eu-west-1", "description": "", "trusted_only": false, "locked": false, "version": 1, "level": "project"}]}]}
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":

@@ -20,7 +20,7 @@ import (
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
 		Names: []string{"AddDay", "AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteDays", "DeleteProject", "DeleteReports", "DeleteReportsOfRuns", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "ForgetWork", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "GetWork", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertReport", "InsertResource", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListVisibleResources", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "LockWork", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "ReportsOf", "ResourcesAfter", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "TryLockWork", "Unfollow", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings", "UpsertWork", "WorkRows", "DeleteVariable", "InsertVariable", "InsertVariableChange", "TrimVariableChanges", "UpdateVariable", "VariableChanges", "VariableCount", "VariablesNamed"},
-		Calls: []call.Call[projectsdb.Queries]{
+		Calls: append(variableCalls(), []call.Call[projectsdb.Queries]{
 			{Name: "AddDay", Run: runAddDay},
 			{Name: "DeleteDays", Run: runDeleteDays},
 			{Name: "DeleteReports", Run: runDeleteReports},
@@ -86,15 +86,7 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "UpdateProjectPlace", Run: runUpdateProjectPlace},
 			{Name: "UpsertHookMark", Run: runUpsertHookMark},
 			{Name: "UpsertSettings", Run: runUpsertSettings},
-			{Name: "DeleteVariable", Run: runDeleteVariable},
-			{Name: "InsertVariable", Run: runInsertVariable},
-			{Name: "InsertVariableChange", Run: runInsertVariableChange},
-			{Name: "TrimVariableChanges", Run: runTrimVariableChanges},
-			{Name: "UpdateVariable", Run: runUpdateVariable},
-			{Name: "VariableChanges", Run: runVariableChanges},
-			{Name: "VariableCount", Run: runVariableCount},
-			{Name: "VariablesNamed", Run: runVariablesNamed},
-		},
+		}...),
 	}
 }
 
@@ -1695,4 +1687,18 @@ func runTrimVariableChanges(ctx context.Context, qr *projectsdb.Queries, v call.
 	call.ID(&out.Given, a1.OrgID)
 	out.Err = qr.TrimVariableChanges(ctx, a1)
 	return out
+}
+
+// variableCalls are the queries of the variables of an Organization and its Projects.
+func variableCalls() []call.Call[projectsdb.Queries] {
+	return []call.Call[projectsdb.Queries]{
+		{Name: "DeleteVariable", Run: runDeleteVariable},
+		{Name: "InsertVariable", Run: runInsertVariable},
+		{Name: "InsertVariableChange", Run: runInsertVariableChange},
+		{Name: "TrimVariableChanges", Run: runTrimVariableChanges},
+		{Name: "UpdateVariable", Run: runUpdateVariable},
+		{Name: "VariableChanges", Run: runVariableChanges},
+		{Name: "VariableCount", Run: runVariableCount},
+		{Name: "VariablesNamed", Run: runVariablesNamed},
+	}
 }

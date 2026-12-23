@@ -19185,13 +19185,13 @@ paths:
                         name: region
                         type: string
                         environment: ""
-                        level: organization
+                        level: project
                         locked: false
                         trusted_only: false
                         value: eu-west-1
                         version: 1
                     environment: ""
-                    level: organization
+                    level: project
                     locked: false
                     trusted_only: false
                     value: eu-west-1
