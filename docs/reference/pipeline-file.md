@@ -287,8 +287,10 @@ Divides one step into parts that run at the same time, on as many Stations as th
 - A part is a step of its own, named `test.1`, `test.2` and so on: it has its own attempts and its own log, and it can be [run again](../guide/pipelines.md) alone. What needs `test` waits for every part.
 - When a Station is lost, only its part runs again, if [`retry`](#retry) says so, with the same items.
 - A Flight that repeats another keeps the division of the first, so the same items meet the same way. Ask for a new division when you want one.
-- A part with nothing to do ends as succeeded and runs nothing. `time` never makes more parts with work than there are items.
-- A list holds at most 10,000 items and 512 KiB, and one line at most 1,000 bytes. A longer one fails with `list_too_long`: list packages or files instead of single tests.
+- A list that names nothing fails its part with `list_empty`, so that a list which broke before it named anything does not make the step green. When there are fewer items than parts, a part with nothing to do ends as succeeded and runs nothing. `time` never makes more parts with work than there are items.
+- A list holds at most 10,000 items and 512 KiB, and one line at most 1,000 bytes. The lists of all divided steps of a Flight hold at most 8 MiB together. A longer one fails with `list_too_long`: list packages or files instead of single tests.
+- **A list in a pipe can hide a failure.** A shell says of a pipe only how its last command ended: `go list ./... | grep -v /e2e` ends well when `go list` broke halfway. When it then gives the same shorter list each time, nobody can notice, and the items it left out are not run. Avoid pipes that hide a failure: write the list to a file first (`go list ./... > all && grep -v /e2e all`), or use `set -o pipefail` in a shell that has it.
+- **`xargs` can read an item as an option.** A line such as `-exec=...` reaches the tool behind `xargs` like any other word. When someone you do not trust can name the items, put `--` before them if the tool knows it (`xargs mytool --`), or have the list give paths that start with `./`.
 - The list runs in a container of its own, without the services of the step. What it installs is not there for `run`, so keep it light.
 - The `timeout` of the step holds for the list and for `run`, each on its own.
 - A line is data. The platform never places one into a script.

@@ -29,7 +29,17 @@ func aPart(w *stepWork) {
 // partRig runs a part whose list prints what is given; the commands are run by run, which may be nil.
 func partRig(t *testing.T, list string, given shareBody, run func(s agent.Step) (agent.Outcome, error)) *rig {
 	t.Helper()
-	r := newRig(t, aPart, func(stdout io.Writer, s agent.Step) (agent.Outcome, error) {
+	return partRigWith(t, nil, list, given, run)
+}
+
+// partRigWith is partRig for a part that change alters.
+func partRigWith(t *testing.T, change func(*stepWork), list string, given shareBody, run func(s agent.Step) (agent.Outcome, error)) *rig {
+	t.Helper()
+	r := newRig(t, func(w *stepWork) {
+		if aPart(w); change != nil {
+			change(w)
+		}
+	}, func(stdout io.Writer, s agent.Step) (agent.Outcome, error) {
 		if s.Commands[0] == listCommand {
 			_, err := io.WriteString(stdout, list)
 			return agent.Outcome{}, errors.Join(err, os.MkdirAll(filepath.Join(s.Workspace, ".git"), 0o750)) // what a checkout leaves
@@ -129,6 +139,8 @@ func TestAListThatCannotBeUsedFailsThePart(t *testing.T) {
 	for name, c := range map[string]struct{ list, code, said string }{
 		"a control character": {"a\x1b[31m\n", stepListFailed, "control character"},
 		"not text":            {"\xff\xfe\n", stepListFailed, "not text"},
+		"nothing":             {"", stepListEmpty, "named nothing"},
+		"empty lines":         {"\n  \n", stepListEmpty, "named nothing"},
 		"a long line":         {strings.Repeat("a", 1001) + "\n", stepListTooLong, "a line of its list is too long"},
 		"many items":          {strings.Repeat("a\n", 10_001), stepListTooLong, "too many items"},
 		"much text":           {strings.Repeat(strings.Repeat("a", 999)+"\n", 600), stepListTooLong, "printed too much"},
@@ -159,6 +171,7 @@ func TestAListThatFailsIsNotUsed(t *testing.T) {
 func TestAListTheServerDoesNotTake(t *testing.T) {
 	for want, answer := range map[string]error{
 		stepListFailed:  &client.Error{Status: 422, Code: "unprocessable"},
+		stepListTooLong: &client.Error{Status: 413, Code: "payload_too_large"},
 		stepCouldNotRun: errors.New("no route"),
 	} {
 		r := partRig(t, "a\n", shareBody{}, nil)

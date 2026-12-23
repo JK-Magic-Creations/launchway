@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-149 tables and 1544 columns.
+149 tables and 1547 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1488 |
+| operational | 1491 |
 | public | 6 |
 
 ## Tables
@@ -1639,9 +1639,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_splits` | `step` | operational | clear | - | - | the name of the step in the file, without the number of a part |
 | `pipelines.step_splits` | `parts` | operational | clear | - | - | how many parts there are |
 | `pipelines.step_splits` | `items` | operational | clear | - | - | how many items the list named |
+| `pipelines.step_splits` | `bytes` | operational | clear | - | - | how long the list was, one line for each item: all divisions of a Flight together are bounded by it |
 | `pipelines.step_splits` | `items_key` | operational | clear | - | - | the same for the same items: a digest of their names in order, which the list of every part must give |
 | `pipelines.step_splits` | `dealt_by` | operational | clear | - | - | time when earlier runs said how long an item takes, else name |
 | `pipelines.step_splits` | `dealt` | operational | clear | - | - | for each part its items and how long they should take |
+| `pipelines.step_splits` | `part_items` | operational | clear | - | - | how many items each part has, written with dealt so that a list of divisions does not read the items |
+| `pipelines.step_splits` | `part_ms` | operational | clear | - | - | how long each part should take in milliseconds, written with dealt for the same reason |
 | `pipelines.step_splits` | `created_at` | operational | clear | - | - | - |
 | `pipelines.test_failures` | `org_id` | operational | clear | - | - | - |
 | `pipelines.test_failures` | `id` | operational | clear | - | - | - |

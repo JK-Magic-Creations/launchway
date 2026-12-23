@@ -51,9 +51,11 @@ const (
 	// CodeInputUnavailable: the Station could not fetch an output of a step this one needs, or it was not what was stored. Nothing ran.
 	CodeInputUnavailable = "input_unavailable"
 	// CodeListFailed: the command that lists what a divided step has to do did not end with 0, or printed what is no list. CodeListTooLong: it
-	// lists more than a division holds. CodeListDiffers: it lists other items than the step was divided by. Nothing of the step ran.
+	// lists more than a division holds. CodeListEmpty: it ended with 0 and lists nothing, which is more often a list that failed unseen than a step
+	// with nothing to do. CodeListDiffers: it lists other items than the step was divided by. Nothing of the step ran.
 	CodeListFailed  = "list_failed"
 	CodeListTooLong = "list_too_long"
+	CodeListEmpty   = "list_empty"
 	CodeListDiffers = "list_differs"
 	// CodeCanceled: the Station stopped the step because the server told it to. It is accepted only for a Flight that was canceled.
 	CodeCanceled = "canceled"
@@ -161,9 +163,10 @@ func (r StepResult) check() error {
 	case stations.OutcomeFailed:
 		switch r.Code {
 		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable, CodeCanceled,
-			CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable, CodeOutputNotKept, CodeInputUnavailable, CodeListFailed, CodeListTooLong, CodeListDiffers:
+			CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable, CodeOutputNotKept, CodeInputUnavailable, CodeListFailed, CodeListTooLong, CodeListEmpty,
+			CodeListDiffers:
 		default:
-			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable, list_failed, list_too_long, list_differs or other")
+			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable, list_failed, list_too_long, list_empty, list_differs or other")
 		}
 		if r.ImageDigest != "" && !digestPattern.MatchString(r.ImageDigest) {
 			return refuse(ErrInvalid, "the digest of an image is sha256: and 64 hexadecimal digits")

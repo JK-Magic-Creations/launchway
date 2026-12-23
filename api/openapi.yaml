@@ -7471,7 +7471,7 @@ paths:
         - pipelines
       operationId: pipelinesDivideStep
       summary: Say what a divided step has to do, and learn the part
-      description: 'Takes what the list of a part of a divided step printed, from the Station that holds the part under the fence it names, and answers the items of the part. The first list of the Flight makes the division: every item goes to exactly one part, by how long each took in earlier runs. The list of every other part, and of every other attempt, must name the same items. One that does not is answered with differs and with what is missing and new, and that part must not run. The same list sent again is answered the same.'
+      description: 'Takes what the list of a part of a divided step printed, from the Station that holds the part under the fence it names, and answers the items of the part. The first list of the Flight makes the division: every item goes to exactly one part, by how long each took in earlier runs. The list of every other part, and of every other attempt, must name the same items. One that does not is answered with differs and with what is missing and new, and that part must not run. A list that names nothing is refused (unprocessable), and so is one with which the lists of all divided steps of the Flight would be longer than 8 MiB together (payload_too_large). The same list sent again is answered the same.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - description: The id of the queue's item.
@@ -7518,6 +7518,19 @@ paths:
           $ref: '#/components/responses/NotFound'
         "409":
           $ref: '#/components/responses/Conflict'
+        "413":
+          description: The lists of the divided steps of the Flight would be too long together.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+              example:
+                type: urn:launchway:problem:payload_too_large
+                title: The body is too large
+                code: payload_too_large
+                detail: The lists of the divided steps of a Flight are at most 8 MiB together.
+                request_id: 01890a5d-ac96-774b-bcce-b302099a8057
+                status: 413
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
@@ -7525,6 +7538,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-credential: station
       x-launchway-error-codes:
+        - payload_too_large
         - conflict
         - unprocessable
         - not_found
@@ -32901,6 +32915,7 @@ components:
             type: string
             maxLength: 1000
           maxItems: 10000
+          minItems: 1
     StepMember:
       description: Set for a step that is one part of a step the definition divides.
       required:
@@ -32949,7 +32964,7 @@ components:
             $ref: '#/components/schemas/ArtifactResult'
           maxItems: 10
         code:
-          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. list_failed, list_too_long and list_differs are for a part of a divided step that did not run, because its list ended with an error, was too long or named other items than the step was divided by.
+          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. list_failed, list_too_long, list_empty and list_differs are for a part of a divided step that did not run, because its list ended with an error, was too long, named nothing or named other items than the step was divided by.
           type: string
           enum:
             - ok
@@ -32969,6 +32984,7 @@ components:
             - input_unavailable
             - list_failed
             - list_too_long
+            - list_empty
             - list_differs
         exit_code:
           description: The exit code of the commands, when they ran.

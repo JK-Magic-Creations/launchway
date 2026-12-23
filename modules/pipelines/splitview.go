@@ -9,7 +9,6 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
-	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/deal"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
@@ -75,12 +74,8 @@ func (f *Flights) FlightSplits(ctx context.Context, u *work.Unit, id uuid.UUID) 
 		if i < 0 {
 			continue
 		}
-		dealt, rerr := readParts(r.Dealt)
-		if rerr != nil {
-			return nil, rerr
-		}
 		views[i].Items, views[i].DealtBy = int(r.Items), r.DealtBy
-		views[i].expect(dealt)
+		views[i].expect(r.PartItems, r.PartMs)
 	}
 	reports, err := db.TestsOfLastAttempts(ctx, pipelinesdb.TestsOfLastAttemptsParams{OrgID: org, FlightID: id, Steps: names})
 	if err != nil {
@@ -152,21 +147,20 @@ func wholeOf(parts []flight.StepResult) flight.StepStatus {
 	return flight.StepSkipped
 }
 
-// expect gives the parts what they were dealt.
-func (v *SplitView) expect(dealt []deal.Part) {
+// expect gives the parts how many items they were dealt and how long those should take, each in the order of the parts.
+func (v *SplitView) expect(items []int32, ms []int64) {
 	for i := range v.Parts {
 		p := &v.Parts[i]
-		if p.Part < 1 || p.Part > len(dealt) {
+		if p.Part < 1 || p.Part > min(len(items), len(ms)) {
 			continue
 		}
-		d := dealt[p.Part-1]
-		p.Items = len(d.Items)
+		p.Items = int(items[p.Part-1])
 		if v.DealtBy != DealtByTime {
 			continue
 		}
-		p.ExpectedMs = &d.ExpectedMs
-		if v.ExpectedMs == nil || d.ExpectedMs > *v.ExpectedMs {
-			v.ExpectedMs = &d.ExpectedMs
+		p.ExpectedMs = &ms[p.Part-1]
+		if v.ExpectedMs == nil || *p.ExpectedMs > *v.ExpectedMs {
+			v.ExpectedMs = p.ExpectedMs
 		}
 	}
 }

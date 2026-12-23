@@ -265,6 +265,8 @@ func flightProblem(err error) error {
 		return api.NewError("not_found", sentence(err))
 	case errors.Is(err, ErrNoPart):
 		return api.NewError("not_found", "The Flight has no such part of a divided step, or it was not given its items yet.")
+	case errors.Is(err, ErrListsTooLong):
+		return api.NewError("payload_too_large", sentence(err))
 	case errors.Is(err, ErrNoTests):
 		return api.NewError("not_found", "There is no such list of tests.")
 	case errors.Is(err, ErrNotHeld), errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):

@@ -12,6 +12,40 @@ import (
 	"github.com/google/uuid"
 )
 
+const capItemTimes = `-- name: CapItemTimes :execrows
+DELETE FROM pipelines.split_times t
+WHERE t.org_id = $1 AND t.pipeline_id = $2 AND t.step = $3 AND t.id = ANY(ARRAY(
+    SELECT o.id FROM pipelines.split_times o
+    WHERE o.org_id = $1 AND o.pipeline_id = $2 AND o.step = $3 AND o.id = ANY(ARRAY(
+        SELECT c.id FROM pipelines.split_times c
+        WHERE c.org_id = $1 AND c.pipeline_id = $2 AND c.step = $3 ORDER BY c.seen_at DESC, c.id DESC OFFSET $4::int LIMIT $5::int
+    )) ORDER BY o.id FOR UPDATE SKIP LOCKED
+))
+`
+
+type CapItemTimesParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Step       string
+	Kept       int32
+	Batch      int32
+}
+
+// A batch of the times of a step past the newest ones, whatever their age. One that another run is changing is left alone.
+func (q *Queries) CapItemTimes(ctx context.Context, arg CapItemTimesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, capItemTimes,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Step,
+		arg.Kept,
+		arg.Batch,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteItemTimes = `-- name: DeleteItemTimes :execrows
 DELETE FROM pipelines.split_times t
 WHERE t.org_id = $1 AND t.pipeline_id = $2 AND (t.step, t.item_key) IN (
@@ -59,26 +93,25 @@ func (q *Queries) EraseItemTimes(ctx context.Context, arg EraseItemTimesParams) 
 
 const forgetItemTimes = `-- name: ForgetItemTimes :execrows
 DELETE FROM pipelines.split_times t
-WHERE t.org_id = $1 AND t.pipeline_id = $2 AND t.step = $3 AND t.item_key IN (
-    SELECT o.item_key FROM pipelines.split_times o
-    WHERE o.org_id = $1 AND o.pipeline_id = $2 AND o.step = $3 AND o.seen_at < $4 ORDER BY o.item_key LIMIT $5::int
-)
+WHERE t.org_id = $1 AND t.pipeline_id = $2 AND t.id = ANY(ARRAY(
+    SELECT o.id FROM pipelines.split_times o
+    WHERE o.org_id = $1 AND o.pipeline_id = $2 AND o.seen_at < $3 ORDER BY o.seen_at LIMIT $4::int FOR UPDATE SKIP LOCKED
+))
 `
 
 type ForgetItemTimesParams struct {
 	OrgID      uuid.UUID
 	PipelineID uuid.UUID
-	Step       string
 	Since      time.Time
 	Batch      int32
 }
 
-// A batch of the times of a step that no run saw since the time given: the items are gone from its list.
+// A batch of the times of a pipeline that no run saw since the time given: the items are gone from its lists, or the step from its file. One that
+// another run is changing is left alone.
 func (q *Queries) ForgetItemTimes(ctx context.Context, arg ForgetItemTimesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, forgetItemTimes,
 		arg.OrgID,
 		arg.PipelineID,
-		arg.Step,
 		arg.Since,
 		arg.Batch,
 	)
@@ -89,7 +122,7 @@ func (q *Queries) ForgetItemTimes(ctx context.Context, arg ForgetItemTimesParams
 }
 
 const getSplit = `-- name: GetSplit :one
-SELECT id, step, parts, items, items_key, dealt_by, created_at FROM pipelines.step_splits WHERE org_id = $1 AND flight_id = $2 AND step = $3
+SELECT id, step, parts, items, bytes, items_key, dealt_by, created_at FROM pipelines.step_splits WHERE org_id = $1 AND flight_id = $2 AND step = $3
 `
 
 type GetSplitParams struct {
@@ -103,6 +136,7 @@ type GetSplitRow struct {
 	Step      string
 	Parts     int32
 	Items     int32
+	Bytes     int32
 	ItemsKey  string
 	DealtBy   string
 	CreatedAt time.Time
@@ -117,6 +151,7 @@ func (q *Queries) GetSplit(ctx context.Context, arg GetSplitParams) (GetSplitRow
 		&i.Step,
 		&i.Parts,
 		&i.Items,
+		&i.Bytes,
 		&i.ItemsKey,
 		&i.DealtBy,
 		&i.CreatedAt,
@@ -125,21 +160,24 @@ func (q *Queries) GetSplit(ctx context.Context, arg GetSplitParams) (GetSplitRow
 }
 
 const insertSplit = `-- name: InsertSplit :exec
-INSERT INTO pipelines.step_splits (org_id, id, pipeline_id, flight_id, step, parts, items, items_key, dealt_by, dealt)
-SELECT f.org_id, $1, f.pipeline_id, f.id, $2, $3, $4, $5, $6, $7
-FROM pipelines.flights f WHERE f.org_id = $8 AND f.id = $9
+INSERT INTO pipelines.step_splits (org_id, id, pipeline_id, flight_id, step, parts, items, bytes, items_key, dealt_by, dealt, part_items, part_ms)
+SELECT f.org_id, $1, f.pipeline_id, f.id, $2, $3, $4, $5, $6, $7, $8, $9, $10
+FROM pipelines.flights f WHERE f.org_id = $11 AND f.id = $12
 `
 
 type InsertSplitParams struct {
-	ID       uuid.UUID
-	Step     string
-	Parts    int32
-	Items    int32
-	ItemsKey string
-	DealtBy  string
-	Dealt    []byte
-	OrgID    uuid.UUID
-	FlightID uuid.UUID
+	ID        uuid.UUID
+	Step      string
+	Parts     int32
+	Items     int32
+	Bytes     int32
+	ItemsKey  string
+	DealtBy   string
+	Dealt     []byte
+	PartItems []int32
+	PartMs    []int64
+	OrgID     uuid.UUID
+	FlightID  uuid.UUID
 }
 
 // The division of a step in a Flight, once: no row when there is no such Flight.
@@ -149,9 +187,12 @@ func (q *Queries) InsertSplit(ctx context.Context, arg InsertSplitParams) error 
 		arg.Step,
 		arg.Parts,
 		arg.Items,
+		arg.Bytes,
 		arg.ItemsKey,
 		arg.DealtBy,
 		arg.Dealt,
+		arg.PartItems,
+		arg.PartMs,
 		arg.OrgID,
 		arg.FlightID,
 	)
@@ -202,17 +243,18 @@ func (q *Queries) ItemTimes(ctx context.Context, arg ItemTimesParams) ([]ItemTim
 }
 
 const keepItemTimes = `-- name: KeepItemTimes :execrows
-INSERT INTO pipelines.split_times (org_id, id, pipeline_id, step, item_key, mean_ms, runs)
-SELECT p.org_id, t.id, p.id, $1::text, t.item_key, t.took_ms, 1
-FROM pipelines.pipelines p, (SELECT unnest($2::uuid[]) AS id, unnest($3::text[]) AS item_key, unnest($4::bigint[]) AS took_ms) t
-WHERE p.org_id = $5 AND p.id = $6
+INSERT INTO pipelines.split_times (org_id, id, pipeline_id, step, item_key, mean_ms, runs, seen_at)
+SELECT p.org_id, t.id, p.id, $1::text, t.item_key, t.took_ms, 1, $2::timestamptz
+FROM pipelines.pipelines p, (SELECT unnest($3::uuid[]) AS id, unnest($4::text[]) AS item_key, unnest($5::bigint[]) AS took_ms) t
+WHERE p.org_id = $6 AND p.id = $7
 ORDER BY t.item_key
 ON CONFLICT (org_id, pipeline_id, step, item_key) DO UPDATE
-SET mean_ms = (pipelines.split_times.mean_ms * 3 + excluded.mean_ms) / 4, runs = LEAST(pipelines.split_times.runs + 1, 1000000), seen_at = now()
+SET mean_ms = (pipelines.split_times.mean_ms * 3 + excluded.mean_ms) / 4, runs = LEAST(pipelines.split_times.runs + 1, 1000000), seen_at = excluded.seen_at
 `
 
 type KeepItemTimesParams struct {
 	Step       string
+	SeenAt     time.Time
 	Ids        []uuid.UUID
 	ItemKeys   []string
 	TookMs     []int64
@@ -224,6 +266,7 @@ type KeepItemTimesParams struct {
 func (q *Queries) KeepItemTimes(ctx context.Context, arg KeepItemTimesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, keepItemTimes,
 		arg.Step,
+		arg.SeenAt,
 		arg.Ids,
 		arg.ItemKeys,
 		arg.TookMs,
@@ -255,7 +298,7 @@ func (q *Queries) LatestSplitDealt(ctx context.Context, arg LatestSplitDealtPara
 }
 
 const listSplits = `-- name: ListSplits :many
-SELECT org_id, id, pipeline_id, flight_id, step, parts, items, items_key, dealt_by, dealt, created_at FROM pipelines.step_splits WHERE org_id = $1 AND flight_id = $2 ORDER BY step LIMIT 500
+SELECT step, items, dealt_by, part_items, part_ms FROM pipelines.step_splits WHERE org_id = $1 AND flight_id = $2 ORDER BY step LIMIT 500
 `
 
 type ListSplitsParams struct {
@@ -263,28 +306,31 @@ type ListSplitsParams struct {
 	FlightID uuid.UUID
 }
 
-// The divisions of a Flight with the items of their parts. A Flight has fewer than its steps.
-func (q *Queries) ListSplits(ctx context.Context, arg ListSplitsParams) ([]PipelinesStepSplit, error) {
+type ListSplitsRow struct {
+	Step      string
+	Items     int32
+	DealtBy   string
+	PartItems []int32
+	PartMs    []int64
+}
+
+// The divisions of a Flight, with how many items each part has and how long it should take, in the order of the parts. The items stay where they
+// are. A Flight has fewer divisions than steps.
+func (q *Queries) ListSplits(ctx context.Context, arg ListSplitsParams) ([]ListSplitsRow, error) {
 	rows, err := q.db.Query(ctx, listSplits, arg.OrgID, arg.FlightID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []PipelinesStepSplit{}
+	items := []ListSplitsRow{}
 	for rows.Next() {
-		var i PipelinesStepSplit
+		var i ListSplitsRow
 		if err := rows.Scan(
-			&i.OrgID,
-			&i.ID,
-			&i.PipelineID,
-			&i.FlightID,
 			&i.Step,
-			&i.Parts,
 			&i.Items,
-			&i.ItemsKey,
 			&i.DealtBy,
-			&i.Dealt,
-			&i.CreatedAt,
+			&i.PartItems,
+			&i.PartMs,
 		); err != nil {
 			return nil, err
 		}
@@ -294,6 +340,23 @@ func (q *Queries) ListSplits(ctx context.Context, arg ListSplitsParams) ([]Pipel
 		return nil, err
 	}
 	return items, nil
+}
+
+const splitBytes = `-- name: SplitBytes :one
+SELECT COALESCE(sum(bytes), 0)::bigint FROM pipelines.step_splits WHERE org_id = $1 AND flight_id = $2
+`
+
+type SplitBytesParams struct {
+	OrgID    uuid.UUID
+	FlightID uuid.UUID
+}
+
+// How long the lists of the divisions of a Flight are together.
+func (q *Queries) SplitBytes(ctx context.Context, arg SplitBytesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, splitBytes, arg.OrgID, arg.FlightID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const splitDealt = `-- name: SplitDealt :one
@@ -345,8 +408,8 @@ func (q *Queries) SplitSteps(ctx context.Context, arg SplitStepsParams) ([]strin
 }
 
 const takeOverSplit = `-- name: TakeOverSplit :execrows
-INSERT INTO pipelines.step_splits (org_id, id, pipeline_id, flight_id, step, parts, items, items_key, dealt_by, dealt)
-SELECT s.org_id, $1, s.pipeline_id, $2, s.step, s.parts, s.items, s.items_key, s.dealt_by, s.dealt
+INSERT INTO pipelines.step_splits (org_id, id, pipeline_id, flight_id, step, parts, items, bytes, items_key, dealt_by, dealt, part_items, part_ms)
+SELECT s.org_id, $1, s.pipeline_id, $2, s.step, s.parts, s.items, s.bytes, s.items_key, s.dealt_by, s.dealt, s.part_items, s.part_ms
 FROM pipelines.step_splits s WHERE s.org_id = $3 AND s.flight_id = $4 AND s.step = $5
 `
 

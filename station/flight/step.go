@@ -590,7 +590,7 @@ func resultOf(r agent.Result, err error) stepResult {
 		out.Outcome, out.Code = outcomeSucceeded, stepOK
 	case r.Outcome == outcomeSucceeded && r.Code == agent.CodeNothing && digestPattern.MatchString(r.Digest):
 		out.Outcome, out.Code, out.Idle = outcomeSucceeded, stepOK, true
-	case r.Code == stepListFailed, r.Code == stepListTooLong, r.Code == stepListDiffers:
+	case r.Code == stepListFailed, r.Code == stepListTooLong, r.Code == stepListEmpty, r.Code == stepListDiffers:
 		out.Outcome, out.Code = outcomeFailed, r.Code
 	case r.Code == agent.CodeCanceled:
 		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepCanceled, r.Exit

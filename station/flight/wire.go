@@ -212,9 +212,10 @@ const (
 	stepOutputUnusable   = "output_unusable"
 	stepOutputNotKept    = "output_not_kept"
 	stepInputUnavailable = "input_unavailable"
-	// stepListFailed, stepListTooLong and stepListDiffers are for a part of a divided step whose list was no use, so its commands did not run.
+	// stepListFailed, stepListTooLong, stepListEmpty and stepListDiffers are for a part of a divided step whose list was no use, so its commands did not run.
 	stepListFailed  = agent.CodeListFailed
 	stepListTooLong = agent.CodeListTooLong
+	stepListEmpty   = "list_empty"
 	stepListDiffers = "list_differs"
 	// stepCanceled: the server asked for the step to be stopped, and it did not end by itself before.
 	stepCanceled = "canceled"

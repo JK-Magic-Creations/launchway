@@ -423,12 +423,18 @@ type PipelinesStepSplit struct {
 	Parts int32
 	// class=operational; note=how many items the list named
 	Items int32
+	// class=operational; note=how long the list was, one line for each item: all divisions of a Flight together are bounded by it
+	Bytes int32
 	// class=operational; note=the same for the same items: a digest of their names in order, which the list of every part must give
 	ItemsKey string
 	// class=operational; note=time when earlier runs said how long an item takes, else name
 	DealtBy string
 	// class=operational; note=for each part its items and how long they should take
 	Dealt []byte
+	// class=operational; note=how many items each part has, written with dealt so that a list of divisions does not read the items
+	PartItems []int32
+	// class=operational; note=how long each part should take in milliseconds, written with dealt for the same reason
+	PartMs []int64
 	// class=operational
 	CreatedAt time.Time
 }

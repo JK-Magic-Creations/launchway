@@ -91,9 +91,10 @@ func tuned(_ string, params any) {
 		// The suite's own values are counts that do not add up.
 		p.Files, p.Total, p.Passed, p.Failed, p.Errored, p.Skipped, p.Flaky, p.Listed, p.Problems = 1, 1, 1, 0, 0, 0, 0, 1, []byte("[]")
 	case *pipelinesdb.InsertSplitParams:
-		p.Step, p.Parts, p.Items, p.ItemsKey, p.DealtBy, p.Dealt = "test", 2, 0, strings.Repeat("a", 64), pipelines.DealtByName, []byte("[]")
+		p.Step, p.Parts, p.Items, p.Bytes, p.ItemsKey, p.DealtBy, p.Dealt = "test", 2, 1, 2, strings.Repeat("a", 64), pipelines.DealtByName, []byte("[]")
+		p.PartItems, p.PartMs = []int32{1, 0}, []int64{0, 0}
 	case *pipelinesdb.KeepItemTimesParams:
-		p.Step, p.Ids, p.ItemKeys, p.TookMs = "test", []uuid.UUID{uuid.New()}, []string{strings.Repeat("0a", 16)}, []int64{1}
+		p.Step, p.Ids, p.ItemKeys, p.TookMs, p.SeenAt = "test", []uuid.UUID{uuid.New()}, []string{strings.Repeat("0a", 16)}, []int64{1}, time.Now()
 	case *pipelinesdb.InsertTestFailureParams:
 		*p = failureParams(p.OrgID, p.ReportID, "tuned")
 	}
@@ -136,12 +137,12 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 		return err
 	}
 	if err = q.InsertSplit(ctx, pipelinesdb.InsertSplitParams{
-		OrgID: org, ID: uuid.New(), FlightID: f.ID, Step: "test", Parts: 1, ItemsKey: strings.Repeat("a", 64), DealtBy: pipelines.DealtByName, Dealt: []byte("[]"),
+		OrgID: org, ID: uuid.New(), FlightID: f.ID, Step: "test", Parts: 1, Items: 1, Bytes: 2, ItemsKey: strings.Repeat("a", 64), DealtBy: pipelines.DealtByName, Dealt: []byte("[]"), PartItems: []int32{1}, PartMs: []int64{0},
 	}); err != nil {
 		return err
 	}
 	if _, err = q.KeepItemTimes(ctx, pipelinesdb.KeepItemTimesParams{
-		OrgID: org, Ids: []uuid.UUID{uuid.New()}, PipelineID: pipeline, Step: "test", ItemKeys: []string{strings.Repeat("0a", 16)}, TookMs: []int64{1},
+		OrgID: org, Ids: []uuid.UUID{uuid.New()}, PipelineID: pipeline, Step: "test", ItemKeys: []string{strings.Repeat("0a", 16)}, TookMs: []int64{1}, SeenAt: time.Now(),
 	}); err != nil {
 		return err
 	}

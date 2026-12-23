@@ -62,7 +62,9 @@ Every row names the file and the identifier that define the value. The column "W
 | Sets of files one step keeps | 10 | `modules/pipelines/definition/limits.go`, `Artifacts`; `bytes.go`, `artifactSlots` | `main` |
 | Outputs one step hands on | 10 | `modules/pipelines/definition/outputs.go`, `maxOutputs` | `main` |
 | Parts of one divided step | 2 to 100; each counts as a step of the Flight | `modules/pipelines/definition/limits.go`, `Parts` | `main` |
-| The list of a divided step | 10,000 items, 512 KiB, 1,000 bytes for one item | `modules/pipelines/splits.go`, `MaxSplitItems`, `MaxSplitBytes`, `MaxItemBytes`; the Station holds the same before it sends | `main`; the part fails with `list_too_long` |
+| The list of a divided step | 10,000 items, 512 KiB, 1,000 bytes for one item | `modules/pipelines/splits.go`, `MaxSplitItems`, `MaxSplitBytes`, `MaxItemBytes`; the Station holds the same before it sends | `main`; the part fails with `list_too_long`; one that names nothing fails with `list_empty` |
+| The lists of all divided steps of one Flight together | 8 MiB | `modules/pipelines/splits.go`, `MaxFlightSplitBytes` | `main`; the part whose list would pass it fails with `list_too_long` |
+| Items of one divided step that have a time | 20,000, the ones timed last | `modules/pipelines/splits.go`, `MaxItemTimes` | `main`; an older time is removed, and the item then counts as the average of the others |
 | How long the time of an item is kept that no list names any more | 90 days | `modules/pipelines/splits.go`, `itemTimesKept` | `main` |
 | One request for the files of a step before | 8 MiB, sent again while the server does not answer | `station/flight/outputs.go`, `inputPart` | `main` |
 | How long an output is kept | 7 days; a deleted one cannot be taken back | `modules/pipelines/outputs.go`, `outputDays` | `main` |

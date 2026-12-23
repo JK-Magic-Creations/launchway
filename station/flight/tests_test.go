@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/metrics"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -281,7 +282,7 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			objs := newFakeObjects()
-			r := newRig(t, func(w *stepWork) { w.Reports.Tests = []string{"reports/*.xml"} }, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
+			r := partRigWith(t, func(w *stepWork) { w.Reports.Tests = []string{"reports/*.xml"} }, "x/b\nx/g\n", shareBody{Items: []string{"x/b", "x/g"}, DealtBy: "name"}, func(s agent.Step) (agent.Outcome, error) {
 				writeWorkspace(t, s.Workspace, map[string]string{"reports/a.xml": "good", "reports/b.xml": "bad, and longer than a good one", "reports/c.xml": "good"})
 				return agent.Outcome{}, nil
 			})
@@ -290,7 +291,7 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 				if err != nil {
 					return exitNotRead, err
 				}
-				one := testresults.Case{Suite: "s", Name: string(file), Status: testresults.Failed, Message: "no"}
+				one := testresults.Case{Suite: "x/" + string(file[:1]), Name: string(file), Status: testresults.Failed, Message: "no", DurationMs: 7}
 				if err = writeLine(out, reportLine{Test: &one}); err != nil {
 					return exitNotRead, err
 				}
@@ -313,6 +314,9 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 			}
 			if list := string(objs.object(testsObject)); strings.Count(list, "\n") != 2 || strings.Count(list, "good") != 2 || strings.Contains(list, "bad") {
 				t.Errorf("the list: %q", list)
+			}
+			if !slices.Equal(report.ItemTimes, []int64{-1, 14}) {
+				t.Errorf("the items took %v: what a file that was not read whole said of one is no time", report.ItemTimes)
 			}
 		})
 	}

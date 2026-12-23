@@ -94,15 +94,16 @@ func itemsOf(printed []byte, said *slog.Logger) (items []string, code string) {
 		said.Error("the step does not run: its list names too many items; list packages or files instead of single tests", "items", len(items), "at_most", MaxItems)
 		return nil, stepListTooLong
 	}
+	if len(items) == 0 {
+		said.Error("the step does not run: its list named nothing, which is not taken for a step with nothing to do; in a pipe, only the last command says whether it failed")
+		return nil, stepListEmpty
+	}
 	return items, ""
 }
 
 // divide asks the server which of the items are of this part. A list that differs from the one the step was divided by is a code, and the log names
 // what differs.
 func divide(ctx context.Context, c Caller, w agent.Work, items []string, said *slog.Logger) (given shareBody, code string, err error) {
-	if items == nil {
-		items = []string{}
-	}
 	send := func(ctx context.Context) error {
 		given = shareBody{}
 		return call(ctx, c, w.Item, "split", listBody{Fence: w.Fence, Items: items}, &given)
@@ -112,9 +113,15 @@ func divide(ctx context.Context, c Caller, w agent.Work, items []string, said *s
 	} else {
 		err = w.Retry(ctx, "the list of the step to reach the server", send)
 	}
-	if answer := (*client.Error)(nil); errors.As(err, &answer) && (answer.Status == http.StatusUnprocessableEntity || answer.Status == http.StatusRequestEntityTooLarge) {
-		said.Error("the step does not run: the server did not take its list", "answer", answer.Code)
-		return given, stepListFailed, nil
+	if answer := (*client.Error)(nil); errors.As(err, &answer) {
+		switch answer.Status {
+		case http.StatusUnprocessableEntity:
+			said.Error("the step does not run: the server did not take its list", "answer", answer.Code)
+			return given, stepListFailed, nil
+		case http.StatusRequestEntityTooLarge:
+			said.Error("the step does not run: its list is too long, alone or with those of the other divided steps of the run", "answer", answer.Code)
+			return given, stepListTooLong, nil
+		}
 	}
 	if err != nil {
 		return given, "", fmt.Errorf("flight: sending the list of the step: %w", err)

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -171,6 +172,10 @@ func TestATimeDecidesHowManyPartsThereAre(t *testing.T) {
 	if n := len(w.stepsOf(t, f.ID)); n != 3 {
 		t.Errorf("%d steps, want 2 parts for 95 seconds and one more", n)
 	}
+	w.runParts(t, 2, fivePackages[:2], nil)
+	if v := w.splitOf(t, f.ID); v.Parts[0].Items != 1 || *v.Parts[0].ExpectedMs != 50_000 || *v.Parts[1].ExpectedMs != 45_000 || *v.ExpectedMs != 50_000 {
+		t.Errorf("the Flight shows %+v", v)
+	}
 }
 
 // A part whose list names other items than the first is told what differs and gets none, so that nothing is left out in silence.
@@ -204,6 +209,8 @@ func TestAPartCannotLeaveItsItemsOut(t *testing.T) {
 		t.Errorf("a success without a list: %v", err)
 	}
 	for name, items := range map[string][]string{
+		"empty":    {},
+		"no lines": {"", "  "},
 		"long":     {strings.Repeat("a", pipelines.MaxItemBytes+1)},
 		"two":      {"a\nb"},
 		"control":  {"a\x1b[1m"},
@@ -243,6 +250,78 @@ func TestAPartWithoutItemsIsDone(t *testing.T) {
 	}
 	if v := w.splitOf(t, f.ID); v.Status != flight.StepSucceeded {
 		t.Errorf("the step is %s", v.Status)
+	}
+}
+
+// A list that names nothing gives no part anything, fails its part, and the Flight says why: such a step never succeeds without having run.
+func TestAnEmptyListFailsTheStep(t *testing.T) {
+	w := newFlightWorld(t)
+	f := w.planFlight(t, "payments", divided("2"))
+	for range 2 {
+		h := w.take(t)
+		if s, err := w.divide(t, h, nil); !refusedWith(err, pipelines.ErrInvalid, "one item at least") {
+			t.Fatalf("a list with nothing in it is answered %+v, %v", s, err)
+		}
+		idle := okResult(h)
+		idle.Idle = true
+		if _, err := w.endStep(t, h, idle); !errors.Is(err, pipelines.ErrInvalid) {
+			t.Errorf("%s succeeds with nothing to do: %v", h.work.Step, err)
+		}
+		w.mustEnd(t, h, failResult(h, pipelines.CodeListEmpty))
+	}
+	got := w.flightOf(t, f.ID)
+	if got.Status != flight.Failed || w.stepsOf(t, f.ID)["after"].Status != flight.StepSkipped {
+		t.Errorf("the Flight is %s, with %+v", got.Status, w.stepsOf(t, f.ID))
+	}
+	if !slices.ContainsFunc(got.Problems, func(p definition.Problem) bool {
+		return string(p.Code) == pipelines.CodeListEmpty && p.Path == "steps.test.list" && strings.Contains(p.Message, "named nothing")
+	}) {
+		t.Errorf("the Flight says %+v", got.Problems)
+	}
+	if v := w.splitOf(t, f.ID); v.Status != flight.StepFailed || v.DealtBy != "" {
+		t.Errorf("the step shows %+v", v)
+	}
+}
+
+// longList is a list of n items that is nearly as long as one may be.
+func longList(prefix string) []string {
+	out := make([]string, 0, pipelines.MaxSplitBytes/1000)
+	for i := range pipelines.MaxSplitBytes / 1000 {
+		name := fmt.Sprintf("%s%d", prefix, i)
+		out = append(out, name+strings.Repeat("x", 999-len(name)))
+	}
+	return out
+}
+
+// The lists of all divided steps of a Flight are bounded together: the one that would pass the bound is refused as too long, and the ones before keep
+// what they have. A repeat takes the divisions over with their length.
+func TestTheListsOfAFlightAreBoundedTogether(t *testing.T) {
+	w := newFlightWorld(t)
+	const lists = pipelines.MaxFlightSplitBytes/pipelines.MaxSplitBytes + 1
+	src := head
+	for i := range lists {
+		src += fmt.Sprintf("  t%02d: {run: xargs test, list: find, split: 2}\n", i)
+	}
+	f := w.planFlight(t, "payments", src)
+	refused := 0
+	for range 2 * lists {
+		h := w.take(t)
+		of, _, _ := definition.PartOf(h.work.Step)
+		_, err := w.divide(t, h, longList(of))
+		if err == nil {
+			w.mustEnd(t, h, okResult(h))
+			continue
+		}
+		if refused++; !refusedWith(err, pipelines.ErrListsTooLong, "8 MiB together") {
+			t.Fatalf("%s: %v", h.work.Step, err)
+		}
+		w.mustEnd(t, h, failResult(h, pipelines.CodeListTooLong))
+	}
+	if refused != 2 {
+		t.Errorf("%d parts were refused, want the two of the last step", refused)
+	}
+	if p := w.flightOf(t, f.ID).Problems; !slices.ContainsFunc(p, func(x definition.Problem) bool { return strings.Contains(x.Message, "8 MiB") }) {
+		t.Errorf("the Flight says %+v", p)
 	}
 }
 
@@ -347,5 +426,64 @@ func TestTheItemsOfAPartAreRead(t *testing.T) {
 	}
 	if _, err = read(3, "", 2); !errors.Is(err, pipelines.ErrNoPart) {
 		t.Errorf("a part there is not: %v", err)
+	}
+}
+
+// A step has times for a bounded number of items: a list whose items are others each time pushes out the oldest, never those of the last run.
+func TestTheTimesOfAStepAreBounded(t *testing.T) {
+	w := newFlightWorld(t)
+	src := divided("2")
+	list := func(n int) []string {
+		out := manyItems(pipelines.MaxSplitItems)
+		for i := range out {
+			out[i] = fmt.Sprintf("run%d/%s", n, out[i])
+		}
+		return out
+	}
+	timed := func(items []string) map[string]int64 {
+		out := map[string]int64{}
+		for _, i := range items {
+			out[i] = 1000
+		}
+		return out
+	}
+	const lists = pipelines.MaxItemTimes/pipelines.MaxSplitItems + 1
+	w.planFlight(t, "payments", src)
+	for n := range lists {
+		w.runParts(t, 2, list(n), timed(list(n)))
+		w.runs(t, 1)
+		w.planAgain(t, "payments", src)
+	}
+	dealtBy := func(n int, want string) {
+		t.Helper()
+		h := w.take(t)
+		if s := w.mustDivide(t, h, list(n)); s.DealtBy != want {
+			t.Errorf("the list of run %d is dealt by %s, want %s", n, s.DealtBy, want)
+		}
+		w.mustEnd(t, h, failResult(h, pipelines.CodeScriptExit))
+		w.take(t)
+		w.planAgain(t, "payments", src)
+	}
+	dealtBy(0, pipelines.DealtByName)
+	dealtBy(1, pipelines.DealtByTime)
+	dealtBy(lists-1, pipelines.DealtByTime)
+}
+
+// The time of an item no run saw for ninety days is forgotten with the next division of any step of the pipeline, so that a step that is gone from the
+// file leaves none behind.
+func TestTheTimesNobodyNeedsAreForgotten(t *testing.T) {
+	w := newOutageWorld(t)
+	src := divided("2")
+	w.planFlight(t, "payments", src)
+	w.runParts(t, 2, fivePackages, map[string]int64{"m/a": 1000})
+	w.runs(t, 1)
+	w.pass(91 * 24 * time.Hour)
+	w.planAgain(t, "payments", strings.NewReplacer("  test:", "  other:", "needs: test", "needs: other").Replace(src))
+	w.runParts(t, 2, fivePackages, nil)
+	w.runs(t, 1)
+	f := w.planAgain(t, "payments", src)
+	w.runParts(t, 2, fivePackages, nil)
+	if v := w.splitOf(t, f.ID); v.DealtBy != pipelines.DealtByName {
+		t.Errorf("dealt by %s, want by name: the times are ninety days old", v.DealtBy)
 	}
 }

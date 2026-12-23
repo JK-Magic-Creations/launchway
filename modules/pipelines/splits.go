@@ -39,9 +39,15 @@ const (
 	MaxSplitBytes = 512 << 10
 	// MaxItemBytes is how long one line of it is at most.
 	MaxItemBytes = 1000
-	// itemTimesKept is how long the time of an item nobody lists any more is kept, and forgetBatch how many such are removed with one division.
+	// MaxFlightSplitBytes is how long the lists of all divided steps of a Flight are together at most: sixteen of the longest ones.
+	MaxFlightSplitBytes = 8 << 20
+	// MaxItemTimes is how many items of one step have a time at most, the ones timed last: twice what a list holds, so that two branches with other
+	// items do not push each other's out.
+	MaxItemTimes = 2 * MaxSplitItems
+	// itemTimesKept is how long the time of an item nobody lists any more is kept. As many are removed at once as one list can bring, so that what
+	// is removed keeps up with what is added.
 	itemTimesKept = 90 * 24 * time.Hour
-	forgetBatch   = 1000
+	forgetBatch   = MaxSplitItems
 	// differShown is how many items a Station is told of that are missing in its list, and as many that are new.
 	differShown = 20
 	// codeDealtByName is the code of what a Flight says of a step whose items were never timed.
@@ -53,6 +59,9 @@ const (
 	DealtByTime = "time"
 	DealtByName = "name"
 )
+
+// ErrListsTooLong says a list cannot be taken because the lists of the divided steps of the Flight would be longer together than a Flight may hold.
+var ErrListsTooLong = errors.New("pipelines: the lists of the divided steps of a Flight are too long together")
 
 // Share is what a Station is answered for the list of a part: the items of the part, or how the list differs from the one that made the division.
 type Share struct {
@@ -68,7 +77,8 @@ type Share struct {
 	MissingCount, NewCount int
 }
 
-// tidyItems are the items of a list in the order of their names, each once, without empty lines.
+// tidyItems are the items of a list in the order of their names, each once, without empty lines. There is one at least: a list that names nothing
+// is refused, because a command that fails unseen, in a pipe say, names nothing either, and the step would then succeed without having run.
 func tidyItems(lines []string) ([]string, error) {
 	items, size := make([]string, 0, len(lines)), 0
 	for _, l := range lines {
@@ -84,6 +94,9 @@ func tidyItems(lines []string) ([]string, error) {
 	}
 	if len(items) > MaxSplitItems || size > MaxSplitBytes {
 		return nil, refuse(ErrInvalid, fmt.Sprintf("a list has at most %d items and %d bytes", MaxSplitItems, MaxSplitBytes))
+	}
+	if len(items) == 0 {
+		return nil, refuse(ErrInvalid, "a list names one item at least")
 	}
 	slices.Sort(items)
 	return slices.Compact(items), nil
@@ -174,6 +187,10 @@ func (*Flights) divide(ctx context.Context, u *work.Unit, s stepOf, m *definitio
 	if err != nil {
 		return row, nil, err
 	}
+	size, err := roomForList(ctx, u, s.flight.ID, items)
+	if err != nil {
+		return row, nil, err
+	}
 	parts, byTime := deal.Deal(timed, m.Parts)
 	raw, err := json.Marshal(parts)
 	if err != nil {
@@ -183,24 +200,44 @@ func (*Flights) divide(ctx context.Context, u *work.Unit, s stepOf, m *definitio
 	if err != nil {
 		return row, nil, err
 	}
-	row = pipelinesdb.GetSplitRow{ID: id, Step: m.Of, Parts: clampInt32(int64(m.Parts)), Items: clampInt32(int64(len(items))), ItemsKey: digestOf(items), DealtBy: DealtByName}
+	row = pipelinesdb.GetSplitRow{ID: id, Step: m.Of, Parts: clampInt32(int64(m.Parts)), Items: clampInt32(int64(len(items))), Bytes: clampInt32(size), ItemsKey: digestOf(items), DealtBy: DealtByName}
 	if byTime {
 		row.DealtBy = DealtByTime
 	}
-	if err = db.InsertSplit(ctx, pipelinesdb.InsertSplitParams{
-		OrgID: u.Organization(), ID: id, FlightID: s.flight.ID, Step: row.Step, Parts: row.Parts, Items: row.Items, ItemsKey: row.ItemsKey, DealtBy: row.DealtBy, Dealt: raw,
-	}); err != nil {
+	in := pipelinesdb.InsertSplitParams{
+		OrgID: u.Organization(), ID: id, FlightID: s.flight.ID, Step: row.Step, Parts: row.Parts, Items: row.Items, Bytes: row.Bytes, ItemsKey: row.ItemsKey, DealtBy: row.DealtBy, Dealt: raw,
+	}
+	for _, p := range parts {
+		in.PartItems, in.PartMs = append(in.PartItems, clampInt32(int64(len(p.Items)))), append(in.PartMs, p.ExpectedMs)
+	}
+	if err = db.InsertSplit(ctx, in); err != nil {
 		return row, nil, err
 	}
-	if _, err = db.ForgetItemTimes(ctx, pipelinesdb.ForgetItemTimesParams{OrgID: u.Organization(), PipelineID: s.pipe.ID, Step: m.Of, Since: u.Now().Add(-itemTimesKept), Batch: forgetBatch}); err != nil {
+	if _, err = db.ForgetItemTimes(ctx, pipelinesdb.ForgetItemTimesParams{OrgID: u.Organization(), PipelineID: s.pipe.ID, Since: u.Now().Add(-itemTimesKept), Batch: forgetBatch}); err != nil {
 		return row, nil, err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepDivided, Target: flightTarget(s.flight.ID), Facts: map[string]any{
 		"flight": s.flight.ID, "step": m.Of, "parts": int64(m.Parts), "items": int64(len(items)), "dealt_by": row.DealtBy,
-	}}); err != nil || byTime || len(items) == 0 {
+	}}); err != nil || byTime {
 		return row, parts, err
 	}
 	return row, parts, noteFlight(ctx, u, s.flight.ID, []definition.Problem{dealtByName(s.step())})
+}
+
+// roomForList is how long a list is, when the Flight may hold it beside those of its other divided steps. The Flight's row is locked, so two steps
+// that are divided at once are counted one after the other.
+func roomForList(ctx context.Context, u *work.Unit, flightID uuid.UUID, items []string) (size int64, err error) {
+	for _, i := range items {
+		size += int64(len(i)) + 1
+	}
+	held, err := pipelinesdb.New(u.Tx()).SplitBytes(ctx, pipelinesdb.SplitBytesParams{OrgID: u.Organization(), FlightID: flightID})
+	if err != nil {
+		return 0, err
+	}
+	if held+size > MaxFlightSplitBytes {
+		return 0, refuse(ErrListsTooLong, fmt.Sprintf("the lists of the divided steps of a Flight are at most %d MiB together", MaxFlightSplitBytes>>20))
+	}
+	return size, nil
 }
 
 // dealtByName is what a Flight says of a step whose items were dealt with no times to go by.
@@ -344,8 +381,12 @@ func listProblem(s stepOf, in StepResult) (definition.Problem, bool) {
 		p.Message = fmt.Sprintf("Part %d of the step %q did not run: its list did not end with 0, or printed something that is not lines of text.", m.Part, m.Of)
 		p.Suggestion = "the log of the part shows what the list printed"
 	case CodeListTooLong:
-		p.Message = fmt.Sprintf("The list of the step %q is longer than a step can be divided by: at most %d items and %d KiB, and %d bytes for an item.", m.Of, MaxSplitItems, MaxSplitBytes>>10, MaxItemBytes)
+		p.Message = fmt.Sprintf("The list of the step %q is longer than a step can be divided by: at most %d items and %d KiB, %d bytes for an item, and %d MiB for the lists of all divided steps of a Flight together.",
+			m.Of, MaxSplitItems, MaxSplitBytes>>10, MaxItemBytes, MaxFlightSplitBytes>>20)
 		p.Suggestion = "list packages or files instead of single tests"
+	case CodeListEmpty:
+		p.Message = fmt.Sprintf("Part %d of the step %q did not run: its list ended with 0 and named nothing. A step with nothing to do is not taken for one that succeeded.", m.Part, m.Of)
+		p.Suggestion = "check the command under list: in a pipe, only the last command says whether it failed; for a step that has nothing to do at times, use when"
 	case CodeListDiffers:
 		p.Message = fmt.Sprintf("Part %d of the step %q did not run: its list names other items than the one the step was divided by, so an item could be left out.", m.Part, m.Of)
 		p.Suggestion = "write a list that gives the same lines each time; the log of the part names the items that differ"
@@ -361,7 +402,7 @@ func keepItemTimes(ctx context.Context, u *work.Unit, s stepOf, in StepResult) e
 	if len(in.ItemTimes) == 0 || len(in.ItemTimes) != len(s.part.Items) || in.Code != CodeStepOk && in.Code != CodeScriptExit {
 		return nil
 	}
-	params := pipelinesdb.KeepItemTimesParams{OrgID: u.Organization(), PipelineID: s.pipe.ID, Step: s.step().Member.Of}
+	params := pipelinesdb.KeepItemTimesParams{OrgID: u.Organization(), PipelineID: s.pipe.ID, Step: s.step().Member.Of, SeenAt: u.Now()}
 	for i, ms := range in.ItemTimes {
 		if ms < 0 {
 			continue
@@ -376,7 +417,11 @@ func keepItemTimes(ctx context.Context, u *work.Unit, s stepOf, in StepResult) e
 	if len(params.ItemKeys) == 0 {
 		return nil
 	}
-	_, err := pipelinesdb.New(u.Tx()).KeepItemTimes(ctx, params)
+	db := pipelinesdb.New(u.Tx())
+	if _, err := db.KeepItemTimes(ctx, params); err != nil {
+		return err
+	}
+	_, err := db.CapItemTimes(ctx, pipelinesdb.CapItemTimesParams{OrgID: params.OrgID, PipelineID: params.PipelineID, Step: params.Step, Kept: MaxItemTimes, Batch: forgetBatch})
 	return err
 }
 

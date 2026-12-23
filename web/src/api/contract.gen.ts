@@ -4219,7 +4219,7 @@ export interface Schemas {
   readonly StepResult: {
     /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
     readonly artifacts?: readonly Schemas["ArtifactResult"][];
-    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. list_failed, list_too_long and list_differs are for a part of a divided step that did not run, because its list ended with an error, was too long or named other items than the step was divided by. */
+    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. list_failed, list_too_long, list_empty and list_differs are for a part of a divided step that did not run, because its list ended with an error, was too long, named nothing or named other items than the step was divided by. */
     readonly code:
       | "ok"
       | "script_exit"
@@ -4238,6 +4238,7 @@ export interface Schemas {
       | "input_unavailable"
       | "list_failed"
       | "list_too_long"
+      | "list_empty"
       | "list_differs";
     /** The exit code of the commands, when they ran. */
     readonly exit_code?: number;
