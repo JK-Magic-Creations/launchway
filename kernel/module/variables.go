@@ -20,12 +20,12 @@ func (k *Kit) OrganizationVariables(ctx context.Context, u *work.Unit, names ...
 	if k.variables == nil || len(names) == 0 {
 		return out, nil
 	}
-	found, err := k.variables.OrganizationVariables(ctx, u, names...)
+	values, locked, err := k.variables.OrganizationVariables(ctx, u, names...)
 	if err != nil {
 		return nil, err
 	}
-	for _, v := range found {
-		out[v.Name] = Variable{Value: v.Value, Locked: v.Locked}
+	for name, value := range values {
+		out[name] = Variable{Value: value, Locked: locked[name]}
 	}
 	return out, nil
 }

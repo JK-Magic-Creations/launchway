@@ -243,15 +243,21 @@ func (p *Units) ListIn(ctx context.Context, u *work.Unit, f Filter) ([]Project, 
 	return p.s.List(ctx, k.Tx, k.Scope, f)
 }
 
-// OrganizationVariables reads the Organization's values of the names, those for every environment, in the unit's transaction.
-func (p *Units) OrganizationVariables(ctx context.Context, u *work.Unit, names ...string) ([]Resolved, error) {
+// OrganizationVariables reads the Organization's values of the names, those for every environment, in the unit's transaction,
+// and which of them are locked. A name with no value is in neither. It answers in plain maps, so no type of the part reaches a
+// module through it.
+func (p *Units) OrganizationVariables(ctx context.Context, u *work.Unit, names ...string) (values map[string]string, locked map[string]bool, err error) {
 	ctx, k, err := work.KernelOf(ctx, u)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	rows, err := p.s.Variables(ctx, k.Tx, k.Scope, uuid.Nil, names...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return Resolve(rows, ""), nil
+	values, locked = map[string]string{}, map[string]bool{}
+	for _, v := range Resolve(rows, "") {
+		values[v.Name], locked[v.Name] = v.Value, v.Locked
+	}
+	return values, locked, nil
 }
