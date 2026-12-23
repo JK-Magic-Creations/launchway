@@ -174,8 +174,8 @@ func (l *linter) mcpMark(id string, raw node) {
 	}
 }
 
-// sessionMark holds x-launchway-session to a sentence, on a route that needs authentication and takes no bearer token: on any other
-// route it would say something that is not so.
+// sessionMark holds x-launchway-session to a sentence, on a route that needs authentication, takes no bearer token and lets no
+// delegation stand in for the person: on any other route it would say something that is not so.
 func (l *linter) sessionMark(id string, op Operation, raw node) {
 	if _, declared := raw[sessionKey]; !declared {
 		return
@@ -183,6 +183,8 @@ func (l *linter) sessionMark(id string, op Operation, raw node) {
 	switch {
 	case op.Bearer || op.Auth != "required":
 		l.add(id, "session", "%s is for a route that needs authentication and takes no bearer token", sessionKey)
+	case op.Delegable():
+		l.add(id, "session", "%s goes with no delegation of an area: a token with one would reach the route", sessionKey)
 	case len(strings.TrimSpace(op.SessionReason)) < minReason:
 		l.add(id, "session", "%s is a reason of at least %d characters for why the route takes no token", sessionKey, minReason)
 	}

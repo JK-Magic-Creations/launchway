@@ -450,7 +450,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: decision
-      x-launchway-delegation: {area: general}
+      x-launchway-delegation: {person: "it can make public resources readable by anyone"}
       x-launchway-records: [projects.settings.changed]
       x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, not_found, organization_suspended]
       parameters:

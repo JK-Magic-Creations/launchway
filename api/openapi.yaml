@@ -18625,7 +18625,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-delegation:
-        area: general
+        person: it can make public resources readable by anyone
       x-launchway-error-codes:
         - precondition_failed
         - precondition_required
