@@ -160,6 +160,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git get-commit <repository> <commit>` | `gitGetCommit` | Read a commit | `git.read` |
 | `git get-pull-diff <repository> <number>` | `gitGetPullDiff` | Read the patch of one file of a pull request | `git.read` |
 | `git get-pull-files <repository> <number>` | `gitGetPullFiles` | List what a pull request changes | `git.read` |
+| `git get-pull-mergeability <repository> <number>` | `gitGetPullMergeability` | Ask whether a pull request can be merged | `git.read` |
 | `git get-pull-request <repository> <number>` | `gitGetPullRequest` | Read a pull request | `git.read` |
 | `git get-pull-review-standing <repository> <number>` | `gitGetPullReviewStanding` | See what the reviewers say now | `git.read` |
 | `git get-raw-file <repository>` | `gitGetRawFile` | Download a file of a repository | `git.read` |
@@ -175,6 +176,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git list-trash` | `gitListTrash` | List the trash of repositories | `git.admin` |
 | `git list-tree <repository>` | `gitListTree` | List a directory of a repository | `git.read` |
 | `git mark-pull-file-viewed <repository> <number>` | `gitMarkPullFileViewed` | Mark a file of a pull request as viewed | `git.read` |
+| `git merge-pull-request <repository> <number>` | `gitMergePullRequest` | Merge a pull request | `git.merge` |
 | `git open-pull-request <repository>` | `gitOpenPullRequest` | Open a pull request | `git.pull_write` |
 | `git prepare-repository <repository>` | `gitPrepareRepository` | Make a repository that was not made | `git.create` |
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
@@ -186,7 +188,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git review-pull-request <repository> <number>` | `gitReviewPullRequest` | Review a pull request | `git.review` |
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
 | `git start-pull-thread <repository> <number>` | `gitStartPullThread` | Comment on a pull request | `git.review` |
-| `git unask-pull-reviewer <repository> <number> <reviewer>` | `gitUnaskPullReviewer` | Take back the asking of a review | `git.pull_write` |
+| `git unask-pull-reviewer <repository> <number> <reviewer>` | `gitUnaskPullReviewer` | Take back the asking of a review | `git.pull_unask` |
 | `git update-pull-request <repository> <number>` | `gitUpdatePullRequest` | Change a pull request | `git.pull_write` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |
 
@@ -239,6 +241,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines get-flight <flight>` | `pipelinesGetFlight` | Read a Flight | `pipelines.read` |
 | `pipelines get-flight-by-number <pipeline> <number>` | `pipelinesGetFlightByNumber` | Read a Flight of a pipeline by its number | `pipelines.read` |
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
+| `pipelines get-pipeline-file <pipeline>` | `pipelinesGetPipelineFile` | Read the file of a pipeline as a Station read it | `pipelines.read` |
 | `pipelines list-flight-artifacts <flight>` | `pipelinesListFlightArtifacts` | List the artifacts of a Flight | `pipelines.read` |
 | `pipelines list-flight-steps <flight>` | `pipelinesListFlightSteps` | List the steps of a Flight | `pipelines.read` |
 | `pipelines list-flight-test-failures <flight>` | `pipelinesListFlightTestFailures` | List the tests of a Flight that failed | `pipelines.read` |
@@ -421,6 +424,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `revokeRoleServer` | the route does not take a bearer token |
 | `rotateRoleKey` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `rotateStationKey` | route of a Station, which signs its own requests |
+| `setStationPoolServes` | the route does not take a bearer token |
 | `signOutMember` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `signOutOperator` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `startIdentityLink` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |

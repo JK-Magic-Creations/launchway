@@ -109,6 +109,7 @@ func TestValuesAreChecked(t *testing.T) {
 		{"a bad name", "pipeline: ‹My_App\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeValue, path: "pipeline", msg: "not a valid pipeline name"}}},
 		{"no steps", "pipeline: a\nsteps: ‹{}\n", []want{{code: CodeRequired, path: "steps", msg: "needs at least one step"}}},
+		{"an empty list of steps", "pipeline: a\nsteps: ‹[]\n", []want{{code: CodeRequired, path: "steps", msg: "needs at least one step"}}},
 		{"steps missing", "‹pipeline: a\n", []want{{code: CodeRequired, path: "steps", msg: "no steps"}}},
 		{"a step of a list without a name", "pipeline: a\nsteps:\n  - ‹run: x\n", []want{{code: CodeRequired, path: "steps[0].name", msg: "needs a name"}}},
 		{"a bad step name", "pipeline: a\nsteps:\n  ‹Build_It: { image: " + okImage + ", run: x }\n",

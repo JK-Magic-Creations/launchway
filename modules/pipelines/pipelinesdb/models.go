@@ -57,6 +57,22 @@ type PipelinesDefinition struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the definition files Stations read, each text kept once for a pipeline
+type PipelinesDefinitionFile struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational; note=the SHA-256 of the text
+	Sha256 []byte
+	// class=operational; note=the text as it is in the repository: its steps and the names of its secrets, which hold their values elsewhere
+	Body []byte
+	// class=operational; note=when a Station read this text first
+	CreatedAt time.Time
+}
+
 // class=operational; about=the Flights of a pipeline: one run at a ref, its status and why it waits
 type PipelinesFlight struct {
 	// class=operational
@@ -149,6 +165,10 @@ type PipelinesFlight struct {
 	ReadSource *string
 	// class=operational; note=the hosted repository whose own address the definition was read from
 	ReadRepository *uuid.UUID
+	// class=operational; note=the text of the definition file the Station read for the Flight, none before that and in the rows of an earlier build
+	FileID *uuid.UUID
+	// class=operational; note=when the Station had read it. A Flight that repeats another has the time of that one
+	FileReadAt *time.Time
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes

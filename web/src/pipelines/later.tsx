@@ -8,6 +8,16 @@ import { Loading } from "../kit/Loading.tsx";
 const Definition = lazy(() => part(import("./DefinitionTab.tsx")).then((m) => ({ default: m.DefinitionTab })));
 const Started = lazy(() => part(import("./RunStarted.tsx")).then((m) => ({ default: m.RunStarted })));
 
+const Outside = lazy(() => part(import("./Elsewhere.tsx")).then((m) => ({ default: m.Elsewhere })));
+
+export function LaterElsewhere(props: ComponentProps<typeof Outside>) {
+  return (
+    <Suspense fallback={<Loading what="the file" />}>
+      <Outside {...props} />
+    </Suspense>
+  );
+}
+
 export function LaterDefinitionTab(props: ComponentProps<typeof Definition>) {
   return (
     <Suspense fallback={<Loading what="the file" />}>

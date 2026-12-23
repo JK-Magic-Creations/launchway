@@ -279,6 +279,35 @@ func TestAPipelineComesToASecretOnlyWithAPasskeyWhicheverWayItIsMade(t *testing.
 	}
 }
 
+// Whoever may change a pipeline does not choose by it which file of an outside repository its credential reads: that takes the right to decide
+// about credentials and a passkey, which a token never has. Without a credential the file is changed as before.
+func TestAnotherFileForACredentialToReadTakesThePasskey(t *testing.T) {
+	s := newServer(t)
+	plain := `{"name":"plain","repository_url":"https://git.example.com/acme/plain.git"}`
+	if a, b := s.call(t, "POST", "", payments), s.call(t, "POST", "", plain); a.status != 201 || b.status != 201 {
+		t.Fatalf("make the pipelines: %d, %d", a.status, b.status)
+	}
+	change := func(who, name string) answer {
+		return s.callAs(t, who, "PATCH", "/"+name, `{"definition_path":"config/`+who+`.yaml"}`, "If-Match", s.call(t, "GET", "/"+name, "").etag)
+	}
+	for _, who := range []string{"maintainer", "apitoken-maintainer"} {
+		if got := change(who, "payments"); got.status != 403 {
+			t.Errorf("%s: %d %v", who, got.status, got.body)
+		}
+	}
+	for _, who := range []string{"stale", "provider"} {
+		wantsPasskey(t, who, change(who, "payments"), "another file the credential would read")
+	}
+	if got := change("owner", "payments"); got.status != 200 || got.body["definition_path"] != "config/owner.yaml" || got.body["credential"] == nil {
+		t.Errorf("with a passkey: %d %v", got.status, got.body)
+	}
+	for _, who := range []string{"maintainer", "apitoken-maintainer", "stale"} {
+		if got := change(who, "plain"); got.status != 200 {
+			t.Errorf("%s changes the file of a pipeline with no credential: %d %v", who, got.status, got.body)
+		}
+	}
+}
+
 // mustGrantUse is mustGrant for a use.
 func (w *flightWorld) mustGrantUse(t *testing.T, use, store, key, kind string, target uuid.UUID) pipelines.Grant {
 	t.Helper()

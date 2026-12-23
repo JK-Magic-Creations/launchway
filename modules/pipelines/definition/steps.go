@@ -28,7 +28,7 @@ type stepRead struct {
 func stepPath(name string) string { return join("steps", name) }
 
 func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
-	if isNull(n) || n.Kind == yaml.MappingNode && len(n.Content) == 0 {
+	if isNull(n) || (n.Kind == yaml.MappingNode || n.Kind == yaml.SequenceNode) && len(n.Content) == 0 {
 		p.fail(n, "steps", CodeRequired, "steps is empty: a pipeline needs at least one step", "write steps: [ { name: build, image: registry.example/tool:1, run: make } ]")
 		return
 	}

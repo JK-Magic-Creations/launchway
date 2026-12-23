@@ -893,7 +893,12 @@ func TestATokenIsRefusedWithTheReason(t *testing.T) {
 	if status, detail := w.call(t, w.owner.Text, "POST", purge, "{}", ""); status != 403 || !strings.Contains(detail, "signed-in person") {
 		t.Errorf("a good token on a route of a person: %d %s", status, detail)
 	}
-	if status, detail := w.call(t, w.owner.Text[:len(w.owner.Text)-1]+"0", "POST", purge, "{}", ""); status != 401 {
+	// The last character is changed to one it is not: a token that already ends in it would be the good one.
+	bad := w.owner.Text[:len(w.owner.Text)-1] + "0"
+	if bad == w.owner.Text {
+		bad = w.owner.Text[:len(w.owner.Text)-1] + "1"
+	}
+	if status, detail := w.call(t, bad, "POST", purge, "{}", ""); status != 401 {
 		t.Errorf("a bad token on a route of a person: %d %s", status, detail)
 	}
 }

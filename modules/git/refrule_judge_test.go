@@ -31,8 +31,10 @@ type judgeWorld struct {
 	units worktest.Units
 	scope tenancy.Scope
 	rec   *recordtest.MemoryRecorder
-	repo  uuid.UUID
-	h     *git.Hosting
+	// refusals takes the entries of refused pushes apart, so that a test that reads the whole trail reads what the judge world did.
+	refusals *recordtest.MemoryRecorder
+	repo     uuid.UUID
+	h        *git.Hosting
 }
 
 func newJudgeWorld(t *testing.T) *judgeWorld {
@@ -42,7 +44,8 @@ func newJudgeWorld(t *testing.T) *judgeWorld {
 	h, _ := onDisk(t, git.Config{})
 	h.SetHoldsForTest(func(context.Context, entry.Actor, string, string) (bool, error) { return true, nil })
 	w := &judgeWorld{h: h, scope: wall.NewOrganization(t, cell, "judge"), rec: recordtest.Memory()}
-	if err := w.rec.Registry().Declare(man.Name, man.Records...); err != nil {
+	w.refusals = recordtest.Memory()
+	if err := errors.Join(w.rec.Registry().Declare(man.Name, man.Records...), w.refusals.Registry().Declare(man.Name, man.Records...)); err != nil {
 		t.Fatal(err)
 	}
 	w.units = worktest.Units{Module: man.Name, Recorder: w.rec, Checker: wall.Checker(t, cell, man.Bookkeeping...)}
@@ -84,6 +87,14 @@ func (w *judgeWorld) judge(t *testing.T, who uuid.UUID, changes ...api.RefChange
 		return nil
 	}); e != nil {
 		t.Fatal(e)
+	}
+	var r *api.RefusedPush
+	if errors.As(err, &r) && r.Record != nil { // as the server does: a refusal that cannot be recorded is answered as an error of the server
+		apart := w.units
+		apart.Recorder = w.refusals
+		if e := apart.Do(actortest.User(t.Context(), who, uuid.New()), w.scope, false, func(ctx context.Context, u *work.Unit) error { return u.Record(ctx, *r.Record) }); e != nil {
+			t.Fatal(e)
+		}
 	}
 	return plan, err
 }
