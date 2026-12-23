@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
 
 // The artifacts of a step: each named set of files the definition lists is packed into one tar file from the step's workspace, sent whole
@@ -169,7 +170,9 @@ func startRetried(ctx context.Context, obj Objects, w agent.Work, name, what str
 		partSize, parts, serr = obj.StartObject(ctx, w.Item, name, w.Fence, size)
 		return serr
 	}
-	if err = retried(ctx, w, what+" to start", start); err != nil {
+	if err = retried(ctx, w, what+" to start", start); errors.Is(err, client.ErrRejected) {
+		return 0, 0, fmt.Errorf("%w or the storage of the Organization is used up: %w", errLimit, err)
+	} else if err != nil {
 		return 0, 0, err
 	}
 	if partSize < 1 || parts < 1 || int64(parts)*partSize < size {

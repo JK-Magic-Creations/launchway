@@ -16,7 +16,6 @@ import (
 	"strings"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
-	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
 
 // The files between steps. An output of a step is one file or one directory: this Station packs it into a tar file when the step has ended
@@ -63,6 +62,28 @@ var (
 	errUnfit    = errors.New("it cannot be handed on")
 )
 
+// unfit is an errUnfit about one file. A step chooses the names of its files, and a name can hold a secret: the Station that ran the step masks
+// it, and another one, which does not know that secret, leaves the name out (nameless).
+type unfit struct{ why, name string }
+
+func (e unfit) Error() string { return errUnfit.Error() + ": " + fmt.Sprintf(e.why, e.name) }
+
+func (unfit) Is(target error) bool { return target == errUnfit }
+
+// nameless is an error about files without the names of them: what went wrong is said, and not with which file.
+func nameless(err error) error {
+	if u := (unfit{}); errors.As(err, &u) {
+		return unfit{u.why, "(its name is left out)"}
+	}
+	if p := (*fs.PathError)(nil); errors.As(err, &p) {
+		return fmt.Errorf("%s: %w", p.Op, p.Err)
+	}
+	if l := (*os.LinkError)(nil); errors.As(err, &l) {
+		return fmt.Errorf("%s: %w", l.Op, l.Err)
+	}
+	return err
+}
+
 // outputSlot is the name of the object the server declares for the output at a place in the step's sorted list.
 func outputSlot(i int) string { return fmt.Sprintf("output-%d", i+1) }
 
@@ -91,7 +112,7 @@ func outputCode(err error) string {
 		return stepOutputMissing
 	case errors.Is(err, errUnfit):
 		return stepOutputUnusable
-	case errors.Is(err, errLimit), errors.Is(err, client.ErrRejected):
+	case errors.Is(err, errLimit):
 		return stepOutputTooLarge
 	}
 	return stepOutputNotKept
@@ -158,13 +179,13 @@ func (p *packer) add(name string, d fs.DirEntry, werr error) error {
 		}
 		h.Typeflag = tar.TypeSymlink
 		if !linkStays(p.out.Path, name, h.Linkname) {
-			return fmt.Errorf("%w: the link %s leads out of it", errUnfit, name)
+			return unfit{"the link %s leads out of it", name}
 		}
 		return p.write(h, nil)
 	case info.Mode().IsRegular():
 		return p.file(name, h)
 	}
-	return fmt.Errorf("%w: %s is neither a file nor a directory", errUnfit, name)
+	return unfit{"%s is neither a file nor a directory", name}
 }
 
 func (p *packer) file(name string, h *tar.Header) (err error) {
@@ -178,7 +199,7 @@ func (p *packer) file(name string, h *tar.Header) (err error) {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%w: %s is not a file any more", errUnfit, name)
+		return unfit{"%s is not a file any more", name}
 	}
 	if info.Size() > p.lim.fileBytes {
 		return fmt.Errorf("%w: %s is larger than %d bytes", errLimit, name, p.lim.fileBytes)
@@ -206,7 +227,7 @@ func (p *packer) write(h *tar.Header, body io.Reader) error {
 	}
 	n, err := io.Copy(p.tw, io.LimitReader(body, h.Size))
 	if err == nil && n != h.Size {
-		return fmt.Errorf("%w: %s changed while it was read", errUnfit, h.Name)
+		return unfit{"%s changed while it was read", h.Name}
 	}
 	return err
 }
@@ -235,7 +256,7 @@ func noLinkIn(root *os.Root, dir string) error {
 		case err != nil:
 			return fmt.Errorf("%w: %w", errUnfit, err)
 		case info.Mode()&fs.ModeSymlink != 0:
-			return fmt.Errorf("%w: %s, on the way to it, is a link", errUnfit, at)
+			return unfit{"%s, on the way to it, is a link", at}
 		}
 	}
 	return nil
@@ -274,7 +295,7 @@ func placeInput(ctx context.Context, c Caller, w agent.Work, workspace, dir stri
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	return unpackInput(root, in, tmp)
+	return nameless(unpackInput(root, in, tmp))
 }
 
 // fetchInput reads the tar file in parts, each asked for again while the server cannot be reached, and checks the whole against its SHA-256.
@@ -363,13 +384,13 @@ func unpackEntry(root *os.Root, base, name string, h *tar.Header, body io.Reader
 		return root.Chmod(name, mode|0o700)
 	case tar.TypeSymlink:
 		if !linkStays(base, name, h.Linkname) {
-			return fmt.Errorf("%w: the link %s leads out of it", errUnfit, name)
+			return unfit{"the link %s leads out of it", name}
 		}
 		return root.Symlink(h.Linkname, name)
 	case tar.TypeReg:
 		return unpackFile(root, name, mode, h, body)
 	}
-	return fmt.Errorf("%w: %s is neither a file nor a directory", errUnfit, name)
+	return unfit{"%s is neither a file nor a directory", name}
 }
 
 // unpackFile writes one new file. The umask may take bits of its mode away, and the step may run as another user, so the mode is set again.

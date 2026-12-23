@@ -89,7 +89,10 @@ func (h *StepHandler) StopItem(ctx context.Context, item uuid.UUID) error {
 
 // Recover ends the containers an earlier run of the program left, and removes the tar files it was killed with. It makes the handler a Recoverer.
 func (h *StepHandler) Recover(ctx context.Context) error {
-	return errors.Join(h.inner.Recover(ctx), removeTars(h.logDir))
+	if err := removeTars(h.logDir); err != nil { // it costs room on the disk, and is no reason to take no work
+		h.logger().Warn("files of an earlier run of the program were not removed", "error", err)
+	}
+	return h.inner.Recover(ctx)
 }
 
 // plan gives the inner handler the step this handler prepared for the item.
@@ -131,7 +134,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
 	defer func() {
 		if rerr := os.RemoveAll(workspace); rerr != nil {
-			err = errors.Join(err, masked(&step, rerr))
+			err = errors.Join(err, nameless(rerr))
 		}
 	}()
 	step, failure := h.prepareUntilStopped(ctx, w, work, workspace)
