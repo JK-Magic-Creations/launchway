@@ -678,7 +678,7 @@ func seedReview(ctx context.Context, q *gitdb.Queries, org, repo, pull uuid.UUID
 	if pull == anchorPull(org) {
 		id = anchorOf(org, "pull-review")
 	}
-	if _, err := q.InsertPullReview(ctx, gitdb.InsertPullReviewParams{OrgID: org, ID: id, RepositoryID: repo, PullRequestID: pull, Revision: 1, Head: head,
+	if _, err := q.InsertPullReview(ctx, gitdb.InsertPullReviewParams{OrgID: org, ID: id, RepositoryID: repo, PullRequestID: pull, Revision: 1, Head: head, TargetBranch: "main",
 		Verdict: "approve", BodySealed: crypttest.Envelope(), ActorKind: "person", Actor: uuid.New(), Now: time.Now()}); err != nil {
 		return err
 	}

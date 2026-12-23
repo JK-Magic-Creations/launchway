@@ -246,7 +246,7 @@ func TestTryingAMergeWritesNothingAndSaysWhetherItCanBeMade(t *testing.T) {
 	hs.standard()
 	before := hs.bare("count-objects", "-v")
 	m := merging(hs.bare("rev-parse", "feature"), gitview.MergeCommit)
-	m.Try, m.Message = true, ""
+	m = gitview.Merge{Source: m.Source, Target: m.Target, Head: m.Head, Method: m.Method, Try: true} // as the question about a pull request asks
 	p, err := hs.h.srv.PrepareMerge(t.Context(), hs.caller, m)
 	if err != nil || p.Pack != nil || p.Commit == "" {
 		t.Errorf("trying it: %+v %v", p, err)

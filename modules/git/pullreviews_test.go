@@ -63,6 +63,9 @@ func newReviewServer(t *testing.T) reviewServer {
 	who := &reviewers{left: map[uuid.UUID]bool{}}
 	h.SetHoldsForTest(who.holds)
 	h.SetMaintainerForTest(func(_ context.Context, u *work.Unit) (bool, error) { return u.Actor().Ref == cy, nil })
+	h.SetSecretsReachForTest(func(context.Context, *work.Unit, uuid.UUID, string, []string) (map[string]string, map[string]bool, error) {
+		return nil, nil, nil // no run is given a secret
+	})
 	made := w.as(t, "ann", "POST", "/repositories", `{"name":"payments","default_branch":"trunk"}`)
 	expect(t, "create", made, 201)
 	repo, err := uuid.Parse(fmt.Sprint(made.body["id"]))

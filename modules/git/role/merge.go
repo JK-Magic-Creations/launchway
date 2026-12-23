@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -27,6 +28,9 @@ type merger struct {
 func (s *Server) PrepareMerge(ctx context.Context, c gitview.Caller, m gitview.Merge) (gitview.Prepared, error) {
 	if err := m.Check(); err != nil {
 		return gitview.Prepared{}, err
+	}
+	if m.Try { // its commit goes nowhere, so it is nobody's and says nothing
+		m.By, m.When, m.Message = gitview.Person{Name: "nobody", Address: "nobody@example.invalid"}, time.Unix(1_000_000_000, 0), "try"
 	}
 	return s.prepared(ctx, c, gitview.Write{By: m.By, When: m.When, Message: m.Message}, func(ctx context.Context, w *writer) (gitview.Prepared, error) {
 		return (&merger{writer: w, m: m}).prepare(ctx)
@@ -137,9 +141,6 @@ func (g *merger) join(ctx context.Context) (string, error) {
 			return "", cerr
 		}
 		message = strings.TrimRight(message, "\n") + "\n" + credit
-	}
-	if strings.TrimSpace(message) == "" {
-		message = "try" // a merge that is only tried out has no message, and its commit goes nowhere
 	}
 	return g.git(ctx, message, args...)
 }
