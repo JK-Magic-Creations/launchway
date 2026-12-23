@@ -151,7 +151,7 @@ function List({
     return <Loading what="the commits" />;
   }
   if (read.state === "failed") {
-    return <Failed error={read.error} what="The history" />;
+    return <Failed error={read.error} repository={name} what="The history" />;
   }
   const rows: ListRow[] = read.items.map((c) => ({
     id: c.id,

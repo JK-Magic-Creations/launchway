@@ -13,7 +13,7 @@ import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { hasHidden, orEmpty, shellWord, sizeWords } from "./code.ts";
 import { HiddenNote, Name } from "./Name.tsx";
-import { type CloneAddresses, CloneCard, CopyText, Failed, isBranch, RefPicker } from "./shared.tsx";
+import { type CloneAddresses, CloneCard, CopyText, Failed, isBranch, RefPicker, type Standing } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 // How a file and a read-me are shown is loaded when the first of them is opened.
@@ -158,6 +158,7 @@ function Directory({ source, name, view, title }: At) {
         {read.state === "failed" ? (
           <Failed
             error={read.error}
+            repository={name}
             what={dir === "" ? "The repository's file list" : "This folder"}
             {...(dir === "" ? {} : { action: <RootLink name={name} view={view} /> })}
           />
@@ -196,7 +197,7 @@ function File({ source, name, view, title, file, mayWrite = false }: At & { read
       <Path name={name} view={view} path={file} isFile={true} />
       {read.state === "loading" ? <Loading what="the file" /> : null}
       {read.state === "failed" ? (
-        <Failed error={read.error} what="This file" action={<RootLink name={name} view={view} />} />
+        <Failed error={read.error} repository={name} what="This file" action={<RootLink name={name} view={view} />} />
       ) : null}
       {hasHidden(file) ? <HiddenNote what="name" /> : null}
       {read.state === "done" ? (
@@ -280,6 +281,7 @@ function Push({
     `git remote add origin ${shellWord(url)}`,
     `git push -u origin ${branch}`,
   ].join("\n");
+  const existing = [`git remote add origin ${shellWord(url)}`, `git push -u origin HEAD:${branch}`].join("\n");
   return (
     <section className="push" aria-label={`Push over ${way}`}>
       <h3>Over {way}</h3>
@@ -288,6 +290,11 @@ function Push({
         <code>{text}</code>
       </pre>
       <CopyText label={`Copy the ${way} commands`} text={text} />
+      <p className="muted">For a repository you already have, run these in it:</p>
+      <pre className="command">
+        <code>{existing}</code>
+      </pre>
+      <CopyText label={`Copy the ${way} commands for an existing repository`} text={existing} />
     </section>
   );
 }
@@ -312,9 +319,6 @@ function Empty({ repo, clone }: { readonly repo: Repo; readonly clone: CloneAddr
               When Git asks, give any user name, and an <Link to="/account/tokens">access token</Link> as the password.
             </Push>
           )}
-          <p className="muted">
-            In a folder that is a Git repository already, run only the last two commands, with your own branch name.
-          </p>
         </>
       )}
     </Card>
@@ -329,40 +333,23 @@ export function ServerCode({
   view,
   clone,
   mayWrite,
+  standing,
 }: {
   readonly source: CodeSource;
   readonly repo: Repo;
   readonly view: RepositoryView;
   readonly clone: CloneAddresses;
   readonly mayWrite: boolean;
+  readonly standing: Standing["kind"];
 }) {
   const explicit = view.ref !== undefined;
-  // Whether the repository has a branch, and when it has none, whether it has a tag: read once, however often the ref changes.
-  const probe = useRead(
-    useCallback(
-      async (signal: AbortSignal) => {
-        const branches = (await source.refs({ kind: "branch", limit: 1 }, undefined, signal)).items.length > 0;
-        if (branches) {
-          return { branches, tags: true };
-        }
-        return { branches, tags: (await source.refs({ kind: "tag", limit: 1 }, undefined, signal)).items.length > 0 };
-      },
-      [source],
-    ),
-  );
-  if (probe.state === "loading") {
-    return <Loading what="the repository" />;
-  }
-  if (probe.state === "failed") {
-    return <Failed error={probe.error} what="The repository's list of branches" />;
-  }
   const side = (
     <Stack>
       <CloneCard {...clone} />
       <About repo={repo} />
     </Stack>
   );
-  if (!probe.value.branches && !probe.value.tags) {
+  if (standing === "empty") {
     return (
       <Split ratio="2:1">
         <Empty repo={repo} clone={clone} />
@@ -371,7 +358,7 @@ export function ServerCode({
     );
   }
   const shown = view.ref ?? orEmpty(repo.default_branch);
-  if (!probe.value.branches && !explicit) {
+  if (standing === "tags" && !explicit) {
     return (
       <Stack>
         <Toolbar>

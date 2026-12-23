@@ -32,7 +32,7 @@ function Result({
     return <Loading what="the comparison" />;
   }
   if (read.state === "failed") {
-    return <Failed error={read.error} what="This comparison" />;
+    return <Failed error={read.error} repository={repository} what="This comparison" />;
   }
   const c = read.value;
   const least = c.counts_bounded ? "at least " : "";
