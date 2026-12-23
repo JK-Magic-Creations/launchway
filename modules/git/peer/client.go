@@ -16,6 +16,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
@@ -54,12 +55,12 @@ type connected struct{ http, archives *http.Client }
 
 // NewClient makes a client with no connection yet (Connect). At most inFlight calls wait at once, half of them at most for one
 // Organization; one more is answered gitview.ErrBusy at once.
-func NewClient(holder Holder, inFlight int, log *slog.Logger) (*Client, error) {
-	if holder == nil || inFlight < 1 || log == nil {
+func NewClient(holder Holder, inFlight int, clk clock.Clock, log *slog.Logger) (*Client, error) {
+	if holder == nil || clk == nil || inFlight < 1 || log == nil {
 		return nil, errors.New("peer: a client needs an address, a bound and a log")
 	}
 	return &Client{holder: holder, inFlight: make(chan struct{}, inFlight), share: max(1, inFlight/2), held: map[uuid.UUID]int{}, log: log,
-		archives: gitview.NewPlaces(gitview.ArchivesAtOnce, gitview.ArchivesPerOrgAtOnce)}, nil
+		archives: gitview.NewPlaces(gitview.ArchivesAtOnce, gitview.ArchivesPerOrgAtOnce, clk)}, nil
 }
 
 // Connect gives the client the cell's peer HTTP clients (cellpeer), which the server can make only after its modules started: one for

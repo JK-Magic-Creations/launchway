@@ -211,7 +211,7 @@ func (s *Server) Archive(ctx context.Context, c gitview.Caller, q gitview.Archiv
 		}
 		// One snapshot is made at a time, the listing of its files included: what that takes is all the memory there is for it. A
 		// snapshot that is made is a file, and how long its download takes holds up no other.
-		made, ok := s.making.enter(c.Organization, s.clock.Now())
+		made, ok := s.making.Enter(c.Organization)
 		if !ok {
 			return gitview.ErrBusy
 		}

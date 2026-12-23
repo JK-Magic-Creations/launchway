@@ -10,8 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -80,33 +78,6 @@ func TestARefOfMillionsOfFilesOrFoldersIsNotArchived(t *testing.T) {
 			t.Logf("a ref of a million %s allocated %d MiB", name, made)
 		}
 	}
-}
-
-// The place in which a snapshot is made goes to the Organizations in the order in which they asked while it was taken, so that one
-// that asks again at once does not keep it; a turn that is not asked for again lapses.
-func TestTheMakingOfSnapshotsIsGivenInTurn(t *testing.T) {
-	var places turns
-	one, two, at := uuid.New(), uuid.New(), time.Unix(1_800_000_000, 0)
-	take := func(what string, org uuid.UUID, want bool) func() {
-		t.Helper()
-		leave, ok := places.enter(org, at)
-		if ok != want {
-			t.Errorf("%s: %v, want %v", what, ok, want)
-		}
-		return leave
-	}
-	first := take("the place is free", one, true)
-	take("another while it is taken", two, false)
-	first()
-	first()
-	take("the first again while the other waits", one, false)
-	second := take("the one that waited", two, true)
-	take("the first while the other has it", one, false)
-	second()
-	take("the other again while the first waits", two, false)
-	take("the first in its turn", one, true)()
-	at = at.Add(turnKept + time.Second)
-	take("a turn that was not asked for again lapses", one, true)()
 }
 
 // A commit too large to be answered with its pack leaves it with the repository: it is published from there, let go when the commit

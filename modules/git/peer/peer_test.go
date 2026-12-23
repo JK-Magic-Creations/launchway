@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
@@ -48,7 +49,7 @@ func serve(t *testing.T, handler http.Handler, inFlight int) (*peer.Client, *htt
 	t.Helper()
 	s := httptest.NewTLSServer(handler)
 	t.Cleanup(s.Close)
-	c, err := peer.NewClient(func(gitview.Caller) string { return s.Listener.Addr().String() }, inFlight, slog.New(slog.DiscardHandler))
+	c, err := peer.NewClient(func(gitview.Caller) string { return s.Listener.Addr().String() }, inFlight, clock.Real(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +156,7 @@ func TestALostCallIsSaidForWhatItIs(t *testing.T) {
 	if _, err = dropped.PublishWrite(t.Context(), gitview.Caller{}, gitview.Prepared{}); !errors.Is(err, gitview.ErrUnknown) {
 		t.Errorf("a publish cut off after it was sent: %v", err)
 	}
-	early, err := peer.NewClient(func(gitview.Caller) string { return "" }, 1, slog.New(slog.DiscardHandler))
+	early, err := peer.NewClient(func(gitview.Caller) string { return "" }, 1, clock.Real(), slog.New(slog.DiscardHandler))
 	if err != nil {
 		t.Fatal(err)
 	}

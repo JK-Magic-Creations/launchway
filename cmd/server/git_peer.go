@@ -53,7 +53,7 @@ func (g gitArgs) newPeer(log *slog.Logger) (*gitpeer.Client, error) {
 		return nil, nil
 	}
 	address := g.roleAddress
-	return gitpeer.NewClient(func(gitview.Caller) string { return address }, peerCalls, log)
+	return gitpeer.NewClient(func(gitview.Caller) string { return address }, peerCalls, clock.Real(), log)
 }
 
 // peerIdentity is the identity of this server among the cell's peers.

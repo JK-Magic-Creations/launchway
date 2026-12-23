@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	git "github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/peer"
@@ -163,15 +164,16 @@ func TestAClientThatCannotCallSaysWhy(t *testing.T) {
 	quiet := slog.New(slog.DiscardHandler)
 	address := func(gitview.Caller) string { return "" }
 	for _, make := range []func() (*peer.Client, error){
-		func() (*peer.Client, error) { return peer.NewClient(nil, 1, quiet) },
-		func() (*peer.Client, error) { return peer.NewClient(address, 0, quiet) },
-		func() (*peer.Client, error) { return peer.NewClient(address, 1, nil) },
+		func() (*peer.Client, error) { return peer.NewClient(nil, 1, clock.Real(), quiet) },
+		func() (*peer.Client, error) { return peer.NewClient(address, 0, clock.Real(), quiet) },
+		func() (*peer.Client, error) { return peer.NewClient(address, 1, nil, quiet) },
+		func() (*peer.Client, error) { return peer.NewClient(address, 1, clock.Real(), nil) },
 	} {
 		if _, err := make(); err == nil {
 			t.Error("a client with something missing was made")
 		}
 	}
-	early, err := peer.NewClient(address, 1, quiet)
+	early, err := peer.NewClient(address, 1, clock.Real(), quiet)
 	if err != nil {
 		t.Fatal(err)
 	}
