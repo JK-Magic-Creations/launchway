@@ -46,7 +46,7 @@ func (w *world) junkFinishes(s *server, connection uuid.UUID, browsers []*browse
 	}
 }
 
-// Start and finish need no credential. One address that sends junk finishes holds one of a connection's places and no more.
+// Start and finish need no credential. One address that sends junk finishes holds two of a connection's places and no more.
 func TestJunkFromOneAddressLeavesAnotherPersonsSignInWorking(t *testing.T) {
 	w, s := newProviderWorld(t)
 	_, _, c, _, _ := w.linked(s)
@@ -57,7 +57,7 @@ func TestJunkFromOneAddressLeavesAnotherPersonsSignInWorking(t *testing.T) {
 	for range 8 {
 		attacker = append(attacker, newBrowser("198.51.100.9"))
 	}
-	done := w.junkFinishes(s, c, attacker, 1) // the places one address may hold
+	done := w.junkFinishes(s, c, attacker, 2) // the places one address may hold
 	defer done()
 	must(t, s.finish(honest, in), 200)
 }

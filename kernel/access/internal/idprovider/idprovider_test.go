@@ -408,12 +408,12 @@ func TestNoErrorCarriesWhatTheProviderSaid(t *testing.T) {
 	}
 }
 
-// One client address holds one of a connection's places, so the others are left for everyone else.
-func TestOneAddressHoldsOneOfAConnectionsPlaces(t *testing.T) {
+// One client address holds two of a connection's places, so the others are left for everyone else.
+func TestOneAddressHoldsTwoOfAConnectionsPlaces(t *testing.T) {
 	r := newRig(t, inside())
 	mine := r.party
 	mine.From = "192.0.2.1"
-	if n := r.fill(mine); n != 1 {
+	if n := r.fill(mine); n != 2 {
 		t.Errorf("one address has %d places", n)
 	}
 	theirs := r.party
@@ -423,7 +423,7 @@ func TestOneAddressHoldsOneOfAConnectionsPlaces(t *testing.T) {
 	}
 	elsewhere := mine
 	elsewhere.Connection = uuid.New()
-	if n := r.fill(elsewhere); n != 1 {
+	if n := r.fill(elsewhere); n != 2 {
 		t.Errorf("the address at another connection has %d places", n)
 	}
 }

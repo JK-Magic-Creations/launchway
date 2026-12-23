@@ -16,9 +16,10 @@ const (
 	places             = 64
 	placesOrganization = 8
 	placesConnection   = 4
-	// Of a connection's places, the steps of one client address hold one (Party.From): starting and ending a sign-in need no
-	// credential, so without this one address would hold them all.
-	//
+	// placesAddress is how many of a connection's places the steps of one client address hold (Party.From): starting and ending a
+	// sign-in need no credential, so without this one address would hold them all. It is two and not one, so one exchange that hangs
+	// does not stop the others behind the same address (an office behind one router).
+	placesAddress = 2
 	// placeWait is how long a step waits for a place before it is told that there is none.
 	placeWait = 2 * time.Second
 	// A step that waits holds its request meanwhile, and a sign-in's request holds one of the server's few places for requests with no
@@ -93,14 +94,14 @@ func (c *Client) enter(p Party) (entered bool, left <-chan struct{}) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	mine := seat{connection: p.Connection, from: p.From}
-	if c.total >= places || c.waiting[p.Organization] >= placesOrganization || c.waiting[p.Connection] >= placesConnection || c.seated[mine] {
+	if c.total >= places || c.waiting[p.Organization] >= placesOrganization || c.waiting[p.Connection] >= placesConnection || c.seated[mine] >= placesAddress {
 		return false, c.left
 	}
 	c.total++
 	c.waiting[p.Organization]++
 	c.waiting[p.Connection]++
 	if p.From != "" {
-		c.seated[mine] = true
+		c.seated[mine]++
 	}
 	return true, nil
 }
@@ -114,7 +115,11 @@ func (c *Client) leave(p Party) {
 			delete(c.waiting, id)
 		}
 	}
-	delete(c.seated, seat{connection: p.Connection, from: p.From})
+	if mine := (seat{connection: p.Connection, from: p.From}); c.seated[mine] > 1 {
+		c.seated[mine]--
+	} else {
+		delete(c.seated, mine)
+	}
 	close(c.left)
 	c.left = make(chan struct{})
 }

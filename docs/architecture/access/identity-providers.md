@@ -41,7 +41,7 @@ Terms used exactly. A **connection** is one provider an Organization connected: 
 | IAM-67 | A refused return counts against the address it came from; a provider that is down does not, and passkeys work without it | Code (`finishTrip`) | `TestRefusedReturnsSlowTheirAddress`, `TestAProviderThatIsDownStopsNoPasskey` |
 | IAM-68 | A provider's word adds or removes no passkey or SSH key, adds no deploy key, links no account, issues no join code of a Station or a server role, and confirms no replica: they ask for the proof of a passkey. One exception: a person with no passkey adds their first, or links an account, while they belong to this one Organization and the connection is on. Unlinking an account only takes a way in away, so any proof will do | Code (`provedByPasskey`, `mayAddWayIn`); column `person_sessions.proved_by` | `TestAProvidersWordMakesNoLastingCredential`, `TestAProvidersWordLetsNoMachineJoin`, `TestAFirstPasskeyNeedsOneOrganization`, `TestAFirstPasskeyNeedsTheConnectionOn` |
 | IAM-69 | An API token made on a provider's word, for the member or for a service account, names the connection and ends with the maker's link to it, and with turning off or removing the connection | Code (`holdLink`, `endLinkTokens`, `closeConnection`); column `tokens.connection_id` | `TestNothingMadeThroughAProviderOutlivesItsConnection`, `TestATokenAndTheEndOfItsLinkDoNotPassEachOther` |
-| IAM-70 | An Organization can fill only its own places for talking to providers, whatever issuers it types, one client address holds one of a connection's places, and an Organization learns nothing of the installation's network from a provider that cannot be reached | Code (`idprovider.enter`, `noAnswer`) | `TestAnOrganizationFillsOnlyItsOwnPlaces`, `TestOneAddressHoldsOneOfAConnectionsPlaces`, `TestJunkFromOneAddressLeavesAnotherPersonsSignInWorking`, `TestFewStepsWaitForAPlace`, `TestAFullConnectionLeavesOtherOrganizationsTheirSignIn`, `TestAnInsideAddressNeedsTheOperator` |
+| IAM-70 | An Organization can fill only its own places for talking to providers, whatever issuers it types, one client address holds two of a connection's places, and an Organization learns nothing of the installation's network from a provider that cannot be reached | Code (`idprovider.enter`, `noAnswer`) | `TestAnOrganizationFillsOnlyItsOwnPlaces`, `TestOneAddressHoldsTwoOfAConnectionsPlaces`, `TestJunkFromOneAddressLeavesAnotherPersonsSignInWorking`, `TestFewStepsWaitForAPlace`, `TestAFullConnectionLeavesOtherOrganizationsTheirSignIn`, `TestAnInsideAddressNeedsTheOperator` |
 | IAM-71 | A connection is turned on only when the ledger of migrations holds the last removing migration of this feature. The operator runs those once every server of the older release has stopped; such a server takes a provider's word for a passkey, and a token made there would not end with the connection | Code (`TurnOnIdentityConnection`, `olderBuildsGone`) | `TestNoConnectionIsTurnedOnBeforeTheOlderBuildIsGone` |
 
 ## Mechanism
@@ -140,7 +140,7 @@ An operator cannot sign in through a provider in this slice. The design allows i
 | Connections of an Organization | 10 | `access.MaxIdentityConnections` |
 | One request to a provider, and one step of a trip | 5 seconds, 8 seconds | `idprovider` |
 | A document of a provider | 256 KiB, 32 keys | `idprovider` |
-| Steps that talk to providers at once, on a server | 64; 8 for one Organization, 4 for one connection, 1 of those 4 for one client address | `idprovider` |
+| Steps that talk to providers at once, on a server | 64; 8 for one Organization, 4 for one connection, 2 of those 4 for one client address | `idprovider` |
 | Wait for a place | 2 seconds | `idprovider` |
 | Steps that wait for a place at once, on a server | 2; 1 for one connection; whoever comes after them is told at once that there is none | `idprovider` |
 | An ended trip is kept | about an hour, then a job of the Organization removes it | `access.SweepTrips` |
@@ -160,8 +160,8 @@ An operator cannot sign in through a provider in this slice. The design allows i
 ## Known limits
 
 - A provider with a certificate of a private authority cannot be connected.
-- People behind one client address (an office behind one router, an IPv6 /64) are served one at a time by each connection on each server. With a slow provider and many at once, some are told to try again.
-- Places bound one address and not many: four addresses that send junk returns at once can still fill a connection's places on a server.
+- People behind one client address (an office behind one router, an IPv6 /64) are served two at a time by each connection on each server. With a slow provider and many at once, some are told to try again.
+- Places bound one address and not many: two addresses that send junk returns at once can still fill a connection's places on a server.
 - A step that asks a provider with no credential holds one of the server's few places for such requests, which the program's default sets at 6, while an Organization has 8 places with providers. Two slow connections can therefore take all 6, and sign-ins of every Organization are then told to try again.
 - The return page sends a return once. A person told there is no place starts again from the sign-in page, although their trip is still good.
 - A recovery cannot reach the tokens made on a provider's word in another Organization. The link there signs nobody in, and its tokens live until they expire, are revoked, or the connection there is turned off.
