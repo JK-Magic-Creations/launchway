@@ -397,11 +397,11 @@ var errTaken = fmt.Errorf("data: the transaction was given up on and its connect
 // goroutine, comes between two of them and never beside one.
 type result struct {
 	h    *handle
-	drop func() // ends it in the driver
+	drop func() error // ends it in the driver, and says how it ended there
 
 	mu    sync.Mutex
 	over  bool
-	taken bool
+	taken error // what its caller is told once its connection was taken from it, nil until then
 	// closeErr is the error of closing the connection, when this was the last statement of an abandoned transaction.
 	closeErr error
 }
@@ -421,8 +421,10 @@ func (r *result) take() {
 	if r.over {
 		return
 	}
-	r.taken = true
-	r.drop()
+	r.taken = errTaken
+	if err := r.drop(); err != nil {
+		r.taken = fmt.Errorf("%w (%s)", errTaken, err.Error()) // as text: a row that was ended here may say there was none
+	}
 	r.finish()
 }
 
@@ -475,7 +477,7 @@ func (h *handle) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, 
 	if err != nil {
 		return nil, errors.Join(err, h.end(nil))
 	}
-	out := &rows{inner: r, result: result{h: h, drop: r.Close}}
+	out := &rows{inner: r, result: result{h: h, drop: func() error { r.Close(); return r.Err() }}}
 	h.hold(&out.result)
 	return out, nil
 }
@@ -489,7 +491,7 @@ func (h *handle) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row 
 	}
 	r := h.tx.QueryRow(ctx, sql, args...)
 	// A row is ended by its scan alone: one into nothing reads no value.
-	out := &scanRow{inner: r, result: result{h: h, drop: func() { _ = r.Scan() }}}
+	out := &scanRow{inner: r, result: result{h: h, drop: func() error { return r.Scan() }}}
 	h.hold(&out.result)
 	return out
 }
@@ -503,8 +505,8 @@ type scanRow struct {
 func (r *scanRow) Scan(dest ...any) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.taken {
-		return errTaken
+	if r.taken != nil {
+		return r.taken
 	}
 	err := r.inner.Scan(dest...)
 	r.finish()
@@ -542,8 +544,8 @@ func (r *rows) Next() bool {
 func (r *rows) Err() error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.taken {
-		return errors.Join(errTaken, r.inner.Err(), r.closeErr)
+	if r.taken != nil {
+		return errors.Join(r.taken, r.closeErr)
 	}
 	return errors.Join(r.inner.Err(), r.closeErr)
 }
@@ -551,8 +553,8 @@ func (r *rows) Err() error {
 func (r *rows) Scan(dest ...any) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.taken {
-		return errTaken
+	if r.taken != nil {
+		return r.taken
 	}
 	return r.inner.Scan(dest...)
 }
@@ -560,8 +562,8 @@ func (r *rows) Scan(dest ...any) error {
 func (r *rows) Values() ([]any, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.taken {
-		return nil, errTaken
+	if r.taken != nil {
+		return nil, r.taken
 	}
 	return r.inner.Values()
 }

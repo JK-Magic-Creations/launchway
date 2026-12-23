@@ -137,19 +137,29 @@ func TestRowsNobodyEndsDoNotHoldTheirConnection(t *testing.T) {
 		t.Run(by, func(t *testing.T) {
 			w := newForcedWorld(t, grace)
 			var row pgx.Row
-			var rows pgx.Rows
+			var readLate func() // reads on in the rows, and only then closes them
 			if err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
 				row = tx.QueryRow(ctx, "select 1")
 				return nil
 			}); !errors.Is(err, data.ErrStatementRunning) {
 				t.Fatalf("a row that is not scanned: %v", err)
 			}
-			if err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) (err error) {
-				rows, err = tx.Query(ctx, "select generate_series(1, 3)")
-				if err == nil && !rows.Next() {
+			if err := w.pool.InTx(t.Context(), data.TxOptions{Unbound: true}, func(ctx context.Context, tx data.DBTX) error {
+				rows, err := tx.Query(ctx, "select generate_series(1, 3)")
+				if err != nil {
+					return err
+				}
+				if !rows.Next() {
 					t.Error("there is no first row")
 				}
-				return err
+				readLate = func() {
+					defer rows.Close()
+					var n int
+					if rows.Next() || !errors.Is(rows.Err(), pgx.ErrTxClosed) || !errors.Is(rows.Scan(&n), pgx.ErrTxClosed) {
+						t.Errorf("rows that are read too late: %v", rows.Err())
+					}
+				}
+				return nil
 			}); !errors.Is(err, data.ErrStatementRunning) {
 				t.Fatalf("rows that are not closed: %v", err)
 			}
@@ -168,10 +178,7 @@ func TestRowsNobodyEndsDoNotHoldTheirConnection(t *testing.T) {
 			if err := row.Scan(&n); !errors.Is(err, pgx.ErrTxClosed) {
 				t.Errorf("a row that is scanned too late: %d, %v", n, err)
 			}
-			if rows.Next() || !errors.Is(rows.Err(), pgx.ErrTxClosed) || !errors.Is(rows.Scan(&n), pgx.ErrTxClosed) {
-				t.Errorf("rows that are read too late: %v", rows.Err())
-			}
-			rows.Close()
+			readLate()
 		})
 	}
 }
