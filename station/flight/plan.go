@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
@@ -37,13 +40,20 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 	}
 	res, cause := h.read(ctx, work)
 	res.Fence = w.Fence
-	if h.Log != nil && (res.Code == planDenied || res.Code == planUnreachable || res.Code == planGitFailed) && ctx.Err() == nil {
+	if h.Log != nil && (res.Code == planDenied || res.Code == planUnreachable || res.Code == planGitFailed || res.Code == planNoRepository) && ctx.Err() == nil {
 		h.Log.Warn("the Station could not read the repository", append([]any{"item", w.Item, "reason", res.Code}, ownRefusal(cause)...)...)
 	}
 	if res.Code == planGitFailed && ctx.Err() != nil {
 		return agent.Result{Started: true}, ctx.Err() // the lease is lost or the Station is stopping: the item is not reported on
 	}
-	if err = report(ctx, c, w, "plan-result", res); err != nil {
+	err = report(ctx, c, w, "plan-result", res)
+	var rejected *client.Error
+	if res.Code == planNoRepository && errors.As(err, &rejected) && rejected.Status == http.StatusUnprocessableEntity {
+		// A server from before this code takes the failure under the one it knows.
+		res.Code = planGitFailed
+		err = report(ctx, c, w, "plan-result", res)
+	}
+	if err != nil {
 		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the plan: %w", err)
 	}
 	return agent.Result{Outcome: res.Outcome, Code: res.Code, Reported: true}, nil
@@ -92,6 +102,8 @@ func planCodeOf(err error) string {
 		return planDenied
 	case git.Unreachable(err):
 		return planUnreachable
+	case git.NoRepository(err):
+		return planNoRepository
 	}
 	return planGitFailed
 }

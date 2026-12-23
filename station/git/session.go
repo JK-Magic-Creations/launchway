@@ -735,6 +735,11 @@ func Refused(err error) bool {
 	return anyOf(err, "authentication failed", "returned error: 401", "returned error: 403", "could not read username", "could not read password")
 }
 
+// NoRepository reports whether the server said there is no repository at the address (HTTP 404).
+func NoRepository(err error) bool {
+	return !Refused(err) && anyOf(err, "' not found", "returned error: 404")
+}
+
 // Unreachable reports whether a command failed because the server could not be reached: its name, its address or its certificate.
 func Unreachable(err error) bool {
 	return !Refused(err) && anyOf(err, "could not resolve host", "failed to connect", "couldn't connect", "connection refused", "connection timed out",

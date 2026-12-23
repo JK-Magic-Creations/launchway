@@ -66,6 +66,7 @@ const (
 	CodeFileTooLarge  = "file_too_large"
 	CodeAccessRefused = "credential_refused"
 	CodeGitFailed     = "git_failed"
+	CodeNoRepository  = "no_repository"
 	CodeUnreachable   = "unreachable"
 )
 
@@ -137,9 +138,9 @@ func (r PlanResult) check() error {
 		}
 	case stations.OutcomeFailed:
 		switch r.Code {
-		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeAccessRefused, CodeGitFailed, CodeUnreachable:
+		case CodeNoRef, CodeNoFile, CodeFileTooLarge, CodeAccessRefused, CodeGitFailed, CodeNoRepository, CodeUnreachable:
 		default:
-			return refuse(ErrInvalid, "the code of a definition that could not be read is no_ref, no_file, file_too_large, credential_refused, git_failed or unreachable")
+			return refuse(ErrInvalid, "the code of a definition that could not be read is no_ref, no_file, file_too_large, credential_refused, git_failed, no_repository or unreachable")
 		}
 		if r.Commit != "" || r.Definition != "" {
 			return refuse(ErrInvalid, "a definition that could not be read has no commit and no text")
@@ -366,6 +367,7 @@ func unreadable(code string) definition.Problem {
 		CodeFileTooLarge:  "The definition file is larger than the limit.",
 		CodeAccessRefused: "The Station could not read the repository: the Git server refused the credential, or the Station had none it may send there.",
 		CodeGitFailed:     "The Station could not read the repository: Git failed.",
+		CodeNoRepository:  "The Station could not read the repository: there is no repository at the pipeline's address (the Git server answered that it was not found).",
 		CodeUnreachable:   "The Station could not read the repository: the Git server could not be reached.",
 	}
 	return definition.Problem{Severity: definition.SeverityError, Code: definition.Code(code), Message: words[code]}
