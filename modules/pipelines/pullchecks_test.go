@@ -249,6 +249,7 @@ func TestTheEndOfAFlightForAPullRequestIsTold(t *testing.T) {
 	w.wasTold(t, "the repeat", "p pending")
 	w.take(t)
 	w.pullPlanned(t, pullOf(t, repo, 2, nil), source)
+	w.take(t)
 	w.told.all = nil
 	w.told.fail = errors.New("no")
 	w.queued.jobs = nil

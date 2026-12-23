@@ -107,7 +107,7 @@ func TestARunOfAPullRequestHoldsItsMergeBack(t *testing.T) {
 	steps.failTest.Store(true)
 	walkStation(t, w, cl, steps, 2)
 	w.session.stepUp(t, w.r)
-	rule := wholeRule(`{"pattern":"refs/heads/main","allow_direct":true,"required_checks":["payments/test"]}`)
+	rule := wholeRule(`{"pattern":"refs/heads/mai*","allow_direct":true,"required_checks":["payments/test"]}`)
 	if status, body := w.r.browse(w.session.cookies, http.MethodPost, "/v1/organizations/acme/git/repositories/payments/ref-rules", rule, "Idempotency-Key", uuid.NewString()); status != http.StatusCreated {
 		t.Fatalf("the rule: %d %s", status, body)
 	}
