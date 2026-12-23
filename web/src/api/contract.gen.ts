@@ -1359,6 +1359,8 @@ export interface Schemas {
     readonly action: "add" | "update" | "delete" | "rename";
     /** The id of the version of the file that was read, as the read of a file gives it. */
     readonly blob?: string;
+    /** The whole new content of a file that is not text, in base64, in place of text. The files of one commit come to 5 MiB at most; a Git client carries more. */
+    readonly content_base64?: string;
     /** The path a renamed file has now. */
     readonly from?: string;
     /** The path of the file in the repository; for a rename, the new one. */
@@ -1480,6 +1482,13 @@ export interface Schemas {
     /** Where to push: an https address with a public host and no user part. An ssh address is refused, because a Station pushes over https only. */
     readonly url: string;
   };
+  /** A branch to make. */
+  readonly GitNewBranch: {
+    /** The name of the branch, without refs/heads/. */
+    readonly name: string;
+    /** The branch, tag or whole commit id to start at; the default branch when left out. */
+    readonly from?: string;
+  };
   /** A commit of files to make. */
   readonly GitNewCommit: {
     /** The first line of the message. */
@@ -1524,6 +1533,15 @@ export interface Schemas {
   readonly GitNewServer: {
     /** The name of the Git server, unique in the Organization in any case. */
     readonly name: string;
+  };
+  /** A tag to make. */
+  readonly GitNewTag: {
+    /** The name of the tag, without refs/tags/. */
+    readonly name: string;
+    /** The branch, tag or whole commit id to start at; the default branch when left out. */
+    readonly from?: string;
+    /** The message of an annotated tag; a tag without one is a plain name for the commit. */
+    readonly message?: string;
   };
   /** The change to one file, as a patch. */
   readonly GitPatch: {
@@ -1773,6 +1791,15 @@ export interface Schemas {
     readonly tag_message?: string;
     readonly tip: Schemas["GitCommitSummary"];
   };
+  /** A branch or a tag as it was made, or what a removed one was at. */
+  readonly GitRefMade: {
+    /** The short name of the branch or the tag. */
+    readonly name: string;
+    /** Where it is now; absent once it is removed. */
+    readonly commit?: string;
+    /** What a removed branch or tag was at. */
+    readonly was?: string;
+  };
   /** A page of refs. */
   readonly GitRefPage: {
     /** The refs of the page. */
@@ -1858,6 +1885,13 @@ export interface Schemas {
     /** An old name of the repository, in any case. */
     readonly name: string;
   };
+  /** A branch and the name it is given. */
+  readonly GitRenameBranch: {
+    /** The branch now, without refs/heads/. */
+    readonly name: string;
+    /** The name it is given. */
+    readonly new_name: string;
+  };
   /** A live repository of the Organization. */
   readonly GitRepository: {
     /** The current name of the repository. */
@@ -1876,6 +1910,8 @@ export interface Schemas {
     readonly git_server: string;
     /** The id of the repository; it never changes. */
     readonly id: string;
+    /** The largest file an upload takes, in bytes. A larger one is pushed with a Git client. */
+    readonly max_upload_bytes?: number;
     /** Whether the Git server has made the repository. It is made just after it is asked for, so a new one is preparing for a moment, when a clone, a push or a read of its files answers 503; read the repository again until it is ready. A failed one says why in storage_detail and is asked for again with gitPrepareRepository. */
     readonly storage?: "ready" | "preparing" | "failed";
     /** In words, why the repository is not ready. Left out when it is. */
@@ -6421,6 +6457,24 @@ export interface Operations {
     readonly body: Schemas["GitRepositoryChange"];
     readonly result: Schemas["GitRepository"];
   };
+  /** Download the files of a ref as one archive */
+  readonly gitDownloadArchive: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** A branch, a tag or a commit id. The default branch when left out. */
+      readonly ref?: string;
+      /** zip when left out. */
+      readonly format?: "zip" | "tar.gz";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Uint8Array;
+  };
   /** Blame a file */
   readonly gitGetBlame: {
     readonly path: {
@@ -6460,6 +6514,57 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["GitBlob"];
+  };
+  /** Make a branch */
+  readonly gitCreateBranch: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["GitNewBranch"];
+    readonly result: Schemas["GitRefMade"];
+  };
+  /** Delete a branch */
+  readonly gitDeleteBranch: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** The name, without refs/heads/ or refs/tags/. */
+      readonly name: string;
+    };
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: Schemas["GitRefMade"];
+  };
+  /** Rename a branch */
+  readonly gitRenameBranch: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["GitRenameBranch"];
+    readonly result: Schemas["GitRefMade"];
   };
   /** List the commits of a ref */
   readonly gitListCommits: {
@@ -6538,6 +6643,37 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["GitCompare"];
+  };
+  /** Upload a file to a branch */
+  readonly gitUploadFile: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** The branch the file is committed to, or that new_branch is made from. */
+      readonly branch: string;
+      /** The path of the file in the repository. */
+      readonly path: string;
+      /** The message of the commit. Upload and the file's name when left out. */
+      readonly title?: string;
+      /** A branch to make from branch and commit to. */
+      readonly new_branch?: string;
+      /** The commit that was read; without it the branch's own tip. */
+      readonly base?: string;
+      /** true replaces a file that is there. */
+      readonly replace?: "true" | "false";
+    };
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** The SHA-256 of the bytes of the body, in lower-case hexadecimal: the server refuses a body that is not these bytes. */
+      readonly "X-Content-SHA256": string;
+    };
+    readonly body: Uint8Array;
+    readonly result: Schemas["GitCommitMade"];
   };
   /** List the push mirrors of a repository */
   readonly gitListMirrors: {
@@ -7042,6 +7178,41 @@ export interface Operations {
     };
     readonly body: Schemas["GitReleaseOldName"];
     readonly result: Schemas["GitRepository"];
+  };
+  /** Make a tag */
+  readonly gitCreateTag: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: Schemas["GitNewTag"];
+    readonly result: Schemas["GitRefMade"];
+  };
+  /** Delete a tag */
+  readonly gitDeleteTag: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The name of the repository, in any case, or a name it had before a rename. */
+      readonly repository: string;
+    };
+    readonly query: {
+      /** The name, without refs/heads/ or refs/tags/. */
+      readonly name: string;
+    };
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+    };
+    readonly body: undefined;
+    readonly result: Schemas["GitRefMade"];
   };
   /** List a directory of a repository */
   readonly gitListTree: {
@@ -10672,6 +10843,14 @@ export const operations = {
     idempotency: "optional",
     timeoutMs: 15000,
   },
+  gitDownloadArchive: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/archive",
+    answer: "bytes",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 120000,
+  },
   gitGetBlame: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/blame",
@@ -10683,6 +10862,31 @@ export const operations = {
   gitGetBlob: {
     method: "GET",
     path: "/v1/organizations/{organization}/git/repositories/{repository}/blob",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitCreateBranch: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/branches",
+    answer: "json",
+    status: 200,
+    also: [201],
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitDeleteBranch: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/branches",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitRenameBranch: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/branches/rename",
     answer: "json",
     status: 200,
     idempotency: "none",
@@ -10720,6 +10924,15 @@ export const operations = {
     status: 200,
     idempotency: "none",
     timeoutMs: 15000,
+  },
+  gitUploadFile: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/files",
+    answer: "json",
+    status: 200,
+    also: [201],
+    idempotency: "none",
+    timeoutMs: 120000,
   },
   gitListMirrors: {
     method: "GET",
@@ -10927,6 +11140,23 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  gitCreateTag: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/tags",
+    answer: "json",
+    status: 200,
+    also: [201],
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  gitDeleteTag: {
+    method: "DELETE",
+    path: "/v1/organizations/{organization}/git/repositories/{repository}/tags",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
     timeoutMs: 15000,
   },
   gitListTree: {

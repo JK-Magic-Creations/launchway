@@ -53,7 +53,7 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 	// A handler may note where a request came from, such as one of a ceremony that fails.
 	ctx = withAddress(ctx, rq.addr)
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked, p.anonymousSlot,
+		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.roomForUpload, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked, p.anonymousSlot,
 	}
 	if rq.route.stream != nil {
 		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}

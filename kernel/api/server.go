@@ -164,7 +164,9 @@ type Server struct {
 	// life ends with the server: Shutdown, or the end of Config.Context.
 	life context.Context
 	// flight counts the requests being served.
-	flight *flight
+	// uploads bounds the bytes of the uploads held at once.
+	uploads *byteRoom
+	flight  *flight
 	// anonymous counts the requests that need no credential; accepted remembers the credentials lately accepted.
 	anonymous *flight
 	// bodies holds the bodies being read of requests that need no credential, apart from anonymous and much higher: a body that
@@ -229,7 +231,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	life, stop := context.WithCancel(ctx)
-	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), anonymous: newFlight(cfg.MaxAnonymousInFlight, max(1, cfg.MaxAnonymousInFlight-cfg.MaxAnonymousInFlight/3)), answerCol: answerCol, version: versionOf(doc), bodies: newBodyPool(anonymousBodies, anonymousBodiesPerAddress, anonymousBodiesPerSite)}
+	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), uploads: newByteRoom(), anonymous: newFlight(cfg.MaxAnonymousInFlight, max(1, cfg.MaxAnonymousInFlight-cfg.MaxAnonymousInFlight/3)), answerCol: answerCol, version: versionOf(doc), bodies: newBodyPool(anonymousBodies, anonymousBodiesPerAddress, anonymousBodiesPerSite)}
 	if c, ok := cfg.Authenticator.(interface{ CredentialCookies() []string }); ok {
 		s.credentialCookies = c.CredentialCookies()
 	}

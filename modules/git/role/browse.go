@@ -47,6 +47,11 @@ type reader struct {
 // read takes the lease on the repository and the two slots a read needs, and runs fn with the reader. The slots are held until fn
 // returns.
 func (s *Server) read(ctx context.Context, c gitview.Caller, fn func(ctx context.Context, r reader) error) error {
+	return s.readWithin(ctx, c, s.limits.Browse.Total, fn)
+}
+
+// readWithin is read for one that may take up to total.
+func (s *Server) readWithin(ctx context.Context, c gitview.Caller, total time.Duration, fn func(ctx context.Context, r reader) error) error {
 	if !s.requests.begin(s.stopped, 0) {
 		return gitview.ErrBusy
 	}
@@ -68,7 +73,7 @@ func (s *Server) read(ctx context.Context, c gitview.Caller, fn func(ctx context
 		return err
 	}
 	lim := s.limits.Browse
-	ctx, cancel := context.WithTimeout(ctx, lim.Total)
+	ctx, cancel := context.WithTimeout(ctx, total)
 	defer cancel()
 	leave, err := s.reads.admit()
 	if err != nil {

@@ -174,6 +174,10 @@ An import into a repository that already holds exactly the refs given only prove
 
 Built: the disk operation, the module's three steps, and the proof record. Not built: the reader that takes packs and refs from the earlier system and drives these steps, a ledger of refs against which a later start compares the disk, and an import onto a Git server the customer runs.
 
+**Many repositories from a connected host (planned, not built).** An operation gives the fetch of each repository to a Station, which reaches private hosts and keeps the server from fetching addresses that strangers choose.
+The Station pushes through the ordinary Git door, and each repository's refs are compared by name and id with the source's. The same mechanism serves pull mirrors.
+The disk import above stays only if this uses it; otherwise it is removed with it.
+
 ### Push mirrors
 
 A push mirror copies a repository to a place outside the platform, as the production system copies its repositories to another Git host. A mirror holds the address to push to (https or ssh, never a password or token), a reference to the credential (a store, a key and a field), the pool of Stations that pushes, and the ref prefixes to copy (branches, tags and notes unless the person gives others). A repository has at most 16 mirrors unless the installation sets less or more.

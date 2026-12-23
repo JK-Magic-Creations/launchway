@@ -3,6 +3,7 @@ package peer_test
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +30,13 @@ func (f failing) Raw(context.Context, gitview.Caller, string, string) ([]byte, e
 
 func (f failing) PublishWrite(context.Context, gitview.Caller, gitview.Prepared) (gitview.Published, error) {
 	return gitview.Published{}, f.err
+}
+
+func (f failing) Archive(context.Context, gitview.Caller, gitview.ArchiveQuery) (io.ReadCloser, int64, error) {
+	if f.err != nil {
+		return nil, 0, f.err
+	}
+	return io.NopCloser(strings.NewReader("PK\x00snapshot")), 11, nil
 }
 
 // serve starts handler behind TLS and returns a client of it that waits on at most inFlight calls. Who may connect is kernel/cellpeer's
@@ -228,7 +236,32 @@ func TestACommitOfMarkupCrossesAndOneTooLargeIsSaidToBe(t *testing.T) {
 	if err := commit(strings.Repeat("<&>", 1<<20)); err != nil {
 		t.Errorf("3 MiB of markup: %v", err)
 	}
-	if err := commit(strings.Repeat("\x01", gitview.MaxWriteText)); !errors.Is(err, gitview.ErrTooLarge) || errors.Is(err, gitview.ErrUnreachable) {
+	if err := commit(strings.Repeat("\x01", 2*gitview.MaxWriteText)); !errors.Is(err, gitview.ErrTooLarge) || errors.Is(err, gitview.ErrUnreachable) {
 		t.Errorf("a commit larger than a call takes: %v", err)
+	}
+}
+
+// A snapshot crosses as its bytes with their length, its failure as the failure of any read, and its place is given back when it is
+// closed.
+func TestASnapshotCrossesAsItsBytesAndItsPlaceIsGivenBack(t *testing.T) {
+	c, _ := behind(t, failing{})
+	who := gitview.Caller{Key: "someone"}
+	q := gitview.ArchiveQuery{Rev: "main", Format: "zip", Folder: "a"}
+	for range 5 { // one Organization holds two places of the four
+		rc, size, err := c.Archive(t.Context(), who, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(rc)
+		if err != nil || size != 11 || string(got) != "PK\x00snapshot" {
+			t.Fatalf("%d %q %v", size, got, err)
+		}
+		if err = rc.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, _ = behind(t, failing{err: gitview.ErrTooLarge})
+	if _, _, err := c.Archive(t.Context(), who, q); !errors.Is(err, gitview.ErrTooLarge) {
+		t.Errorf("a snapshot that is too large: %v", err)
 	}
 }

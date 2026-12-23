@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -120,4 +121,58 @@ func credentialFingerprint(r *http.Request, cookies []string) (fingerprint strin
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8]), sent
+}
+
+// The most bytes of uploads (a member's operations of raw bytes, which the server holds whole while it answers) held at once, for
+// the server and for one Organization.
+const (
+	maxUploadBytes                = 128 << 20
+	maxUploadBytesPerOrganization = 48 << 20
+)
+
+// byteRoom counts the bytes of the uploads in progress, for the server and for each Organization.
+type byteRoom struct {
+	mu    sync.Mutex
+	total int64
+	byOrg map[string]int64
+}
+
+func newByteRoom() *byteRoom { return &byteRoom{byOrg: map[string]int64{}} }
+
+// enter takes n bytes for the Organization, or says there is no room for them. What it returns gives them back, once.
+func (r *byteRoom) enter(org string, n int64) (release func(), ok bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.total+n > maxUploadBytes || r.byOrg[org]+n > maxUploadBytesPerOrganization {
+		return func() {}, false
+	}
+	r.total += n
+	r.byOrg[org] += n
+	return sync.OnceFunc(func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.total -= n
+		if r.byOrg[org] -= n; r.byOrg[org] <= 0 {
+			delete(r.byOrg, org)
+		}
+	}), true
+}
+
+// roomForUpload takes the room of a member's upload before its body is read, by the length it declares or, without one, the most
+// its class allows. A Station's and a role server's bytes are bounded by the work they hold, not here.
+func (p *pipe) roomForUpload(context.Context) *Error {
+	op := p.rt.op
+	if op.Body == nil || !op.Body.Raw || op.Credential == CredentialStation || op.Credential == CredentialRole || p.org.IsZero() {
+		return nil
+	}
+	n := p.r.ContentLength
+	if n < 0 {
+		n = p.rt.class.MaxBodyBytes
+	}
+	release, ok := p.s.uploads.enter(p.org.ID().String(), n)
+	if !ok {
+		return NewError("unavailable", "Too many uploads are in progress. Try again in a moment.").WithRetryAfter(5)
+	}
+	p.rq.flight.add(release)
+	return nil
 }

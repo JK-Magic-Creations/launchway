@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,7 +75,11 @@ type FileChangeBody struct {
 	Path   string  `json:"path"`
 	From   string  `json:"from,omitempty"`
 	Text   *string `json:"text,omitempty"`
-	Blob   string  `json:"blob,omitempty"`
+	// Content is the whole new content of a file that is not text, in base64.
+	Content *string `json:"content_base64,omitempty"`
+	// Binary is the content of a file uploaded as it is.
+	Binary []byte `json:"-"`
+	Blob   string `json:"blob,omitempty"`
 }
 
 // CommitPullBody is the pull request asked for with a commit.
@@ -146,6 +151,15 @@ type wanted struct {
 	pull   *pulls.New
 }
 
+// binaryContent decodes the content of a file that is not text.
+func binaryContent(encoded string) ([]byte, error) {
+	out, err := base64.StdEncoding.Strict().DecodeString(encoded)
+	if err != nil {
+		return nil, api.NewError("unprocessable", "The content of a file is not base64.")
+	}
+	return out, nil
+}
+
 // commitWanted checks what the request asks for, as far as it can be told before the commit is made.
 func (h *Hosting) commitWanted(ctx context.Context, call *api.OrgCall, b Browser, c gitview.Caller, in CommitFilesBody) (wanted, error) {
 	branch := in.Branch
@@ -168,7 +182,12 @@ func (h *Hosting) commitWanted(ctx context.Context, call *api.OrgCall, b Browser
 	}
 	changes := make([]gitview.Change, len(in.Changes))
 	for i, ch := range in.Changes {
-		changes[i] = gitview.Change{Action: ch.Action, Path: ch.Path, From: ch.From, Text: ch.Text, Blob: ch.Blob}
+		changes[i] = gitview.Change{Action: ch.Action, Path: ch.Path, From: ch.From, Text: ch.Text, Blob: ch.Blob, Binary: ch.Binary}
+		if ch.Content != nil {
+			if changes[i].Binary, err = binaryContent(*ch.Content); err != nil {
+				return wanted{}, err
+			}
+		}
 	}
 	who, behalf := h.signature(call.Unit.Actor())
 	if behalf != nil {
@@ -287,6 +306,8 @@ type madeCommit struct {
 	// held is what the caller holds of what a push asks after, and heldUnknown says that it could not be read.
 	held        []string
 	heldUnknown bool
+	// ref says the request moves a branch or a tag and is not a commit of files, so it is answered as one.
+	ref bool
 	// refused is why the commit was not made, or not made by this request. The intent is let go before it is answered.
 	refused error
 }
@@ -296,8 +317,36 @@ func (m *madeCommit) body() CommitMadeBody {
 	return CommitMadeBody{Commit: p.Commit, Parent: p.Parent, Branch: m.branch, BaseMoved: p.BaseMoved, Repeated: p.Repeated}
 }
 
-func (m *madeCommit) move() api.RefChange {
-	return api.RefChange{Ref: branchRefPrefix + m.branch, Old: m.prepared.Old, New: m.prepared.Commit}
+// moves are the refs the request moves: one, and for a rename the branch that goes too.
+func (m *madeCommit) moves() []api.RefChange {
+	p := m.prepared
+	out := []api.RefChange{{Ref: p.Ref, Old: p.Old, New: p.Commit}}
+	if p.Gone != "" {
+		out = append(out, api.RefChange{Ref: p.Gone, Old: p.Commit, New: strings.Repeat("0", len(p.Commit))})
+	}
+	return out
+}
+
+// intentName is how an intent names the refs it is for: a branch by its short name, a tag by its full name, and after a space the
+// branch a rename removes. A ref name holds no space.
+func intentName(ref, gone string) string {
+	name := strings.TrimPrefix(ref, branchRefPrefix)
+	if gone != "" {
+		name += " " + strings.TrimPrefix(gone, branchRefPrefix)
+	}
+	return name
+}
+
+// intentRefs are the full names of intentName's.
+func intentRefs(name string) (ref, gone string) {
+	ref, gone, _ = strings.Cut(name, " ")
+	if !strings.HasPrefix(ref, "refs/tags/") {
+		ref = branchRefPrefix + ref
+	}
+	if gone != "" {
+		gone = branchRefPrefix + gone
+	}
+	return ref, gone
 }
 
 // decide is the rest of the first unit: the rules of the refs judge the move as they do a push, and the intent and its job are written.
@@ -306,7 +355,8 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	if err := m.stillThere(ctx, u); err != nil {
 		return CommitMadeBody{}, err
 	}
-	plan, err := m.h.judgePush(ctx, u, m.repo.ID, []api.RefChange{m.move()})
+	moves := m.moves()
+	plan, err := m.h.judgePush(ctx, u, m.repo.ID, moves)
 	var refused *api.RefusedPush
 	if errors.As(err, &refused) {
 		return CommitMadeBody{}, refused // the door answers it, with its entry
@@ -314,7 +364,11 @@ func (m *madeCommit) decide(ctx context.Context, call *api.OrgCall) (CommitMadeB
 	if err != nil {
 		return CommitMadeBody{}, err
 	}
-	if err = m.intend(ctx, u, plan.Bypassed[branchRefPrefix+m.branch]); err != nil {
+	var bypassed []api.RefBypass
+	for _, move := range moves {
+		bypassed = append(bypassed, plan.Bypassed[move.Ref]...)
+	}
+	if err = m.intend(ctx, u, bypassed); err != nil {
 		return CommitMadeBody{}, err
 	}
 	if m.floor, err = pushFloor(ctx, u); err != nil {
@@ -439,7 +493,7 @@ func (m *madeCommit) madeBeside(ctx context.Context, refused error) bool {
 	if !errors.Is(refused, gitview.ErrConflict) {
 		return false
 	}
-	held, err := m.b.Holds(ctx, m.c, m.branch, m.prepared.Commit)
+	held, err := m.b.Holds(ctx, m.c, m.prepared.Ref, m.prepared.Commit)
 	m.beside = err == nil && held
 	m.prepared.Repeated = m.beside
 	return m.beside
@@ -474,6 +528,15 @@ func (m *madeCommit) record(ctx context.Context, call *api.OrgCall) (any, error)
 	}
 	if err = m.settle(ctx, u); err != nil {
 		return nil, err
+	}
+	if m.ref {
+		// A ref that was made is a 201; one removed or renamed, which made nothing new, a 200.
+		call.SetStatus(201)
+		if m.prepared.Gone != "" || strings.Trim(m.prepared.Commit, "0") == "" {
+			call.SetStatus(200)
+		}
+		call.SetETag("")
+		return refBody(m.prepared), nil
 	}
 	out := m.body()
 	if m.pull != nil {
@@ -681,9 +744,14 @@ func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCo
 		facts["by_kind"], facts["by"], facts["pull_not_opened"] = in.ActorKind, in.Actor, in.IsPullAsked
 	}
 	by := pusher{kind: in.ActorKind, id: in.Actor, push: in.ID, facts: facts}
-	return h.recordPush(ctx, u, in.RepositoryID, map[string]api.RefUpdate{branchRefPrefix + in.Branch: {
+	ref, gone := intentRefs(in.Branch)
+	updates := map[string]api.RefUpdate{ref: {
 		Old: in.OldCommit, New: in.NewCommit, Changed: done.Changed, ChangedKnown: done.ChangedKnown, Held: done.held, HeldUnknown: done.heldUnknown, Bypassed: bypassed,
-	}}, by)
+	}}
+	if gone != "" {
+		updates[gone] = api.RefUpdate{Old: in.NewCommit, New: strings.Repeat("0", len(in.NewCommit)), Held: done.held, HeldUnknown: done.heldUnknown}
+	}
+	return h.recordPush(ctx, u, in.RepositoryID, updates, by)
 }
 
 // commitTask names a commit whose record is to be looked after. FirstAt is when the first job of the tries was queued.
@@ -732,7 +800,8 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 	if err == nil {
 		budget, cancel := context.WithTimeout(ctx, branchReadBudget)
 		defer cancel()
-		held, err = b.Holds(budget, gitview.Caller{Key: "commit-settle/" + org.String(), Organization: org, Repository: repository}, t.Branch, t.Commit)
+		ref, _ := intentRefs(t.Branch)
+		held, err = b.Holds(budget, gitview.Caller{Key: "commit-settle/" + org.String(), Organization: org, Repository: repository}, ref, t.Commit)
 	}
 	if cerr := ctx.Err(); cerr != nil {
 		return nil, cerr
@@ -793,7 +862,37 @@ func (h *Hosting) settleCommitLater(repository, id uuid.UUID, t commitTask) jobs
 			return err
 		}
 		facts := map[string]any{"old": intent.OldCommit, "new": intent.NewCommit, "by_kind": intent.ActorKind, "by": intent.Actor}
-		putRefName(facts, branchRefPrefix+intent.Branch)
+		ref, _ := intentRefs(intent.Branch)
+		putRefName(facts, ref)
 		return u.Record(ctx, entry.Entry{Kind: KindCommitUnsettled, Target: target(repository), Facts: facts})
 	}
+}
+
+// uploadFile commits one file given as it is (gitUploadFile): the same commit as one of gitCommitFiles with one change. A file that
+// is there is a conflict unless replace is asked, and then it is replaced as it is now.
+func (h *Hosting) uploadFile(ctx context.Context, call *api.OrgCall, in api.Bytes) (CommitMadeBody, error) {
+	branch, _ := call.Query("branch")
+	path, _ := call.Query("path")
+	replace, _ := call.Query("replace")
+	title := queryOr(call, "title", "Upload "+downloadName(path))
+	change := FileChangeBody{Action: gitview.ActionAdd, Path: path, Binary: in.Data}
+	if in.Data == nil {
+		change.Binary = []byte{}
+	}
+	made := CommitFilesBody{Branch: branch, NewBranch: queryOr(call, "new_branch", ""), Base: queryOr(call, "base", ""), Title: title}
+	if replace == "true" {
+		b, c, _, err := h.target(ctx, call)
+		if err != nil {
+			return CommitMadeBody{}, err
+		}
+		old, err := b.Blob(ctx, c, "refs/heads/"+branch, path)
+		switch {
+		case err == nil:
+			change.Action, change.Blob = gitview.ActionUpdate, old.ID
+		case !errors.Is(err, gitview.ErrNoPath):
+			return CommitMadeBody{}, browseProblem(err)
+		}
+	}
+	made.Changes = []FileChangeBody{change}
+	return h.commitFiles(ctx, call, made)
 }

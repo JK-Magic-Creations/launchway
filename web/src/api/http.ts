@@ -197,7 +197,11 @@ function request(spec: Spec, input: RawInput, signal: AbortSignal | undefined): 
     cache: "no-store",
     signal: signal === undefined ? limit : AbortSignal.any([signal, limit]),
   };
-  if (input.body !== undefined) {
+  if (input.body instanceof Uint8Array) {
+    // An operation that takes a file: its bytes as they are, their digest in a header the caller sets.
+    headers.set("Content-Type", "application/octet-stream");
+    init.body = input.body as Uint8Array<ArrayBuffer>;
+  } else if (input.body !== undefined) {
     headers.set("Content-Type", "application/json");
     init.body = JSON.stringify(input.body);
   }

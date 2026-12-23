@@ -27,6 +27,7 @@ const (
 	opCommits = "commits"
 	opCommit  = "commit"
 	opRaw     = "raw"
+	opArchive = "archive"
 	opTree    = "tree"
 	opBlob    = "blob"
 	opCompare = "compare"
@@ -47,11 +48,15 @@ func encode(v any) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-// The bounds of a message: a commit of files is at most 5 MiB of text (gitview.MaxWriteText), and an answer is a file, a page or a pack.
+// The bounds of a message: a commit of files is at most gitview.MaxUpload of bytes and its pack little more, which base64 makes a
+// third longer, and an answer is a file, a page or a pack.
 const (
-	maxRequest = 16 << 20
+	maxRequest = 32 << 20
 	maxAnswer  = 64 << 20
 )
+
+// archiveType is the type of the answer that is the bytes of a snapshot.
+const archiveType = "application/octet-stream"
 
 // request is what every call sends: who reads and for which repository, and the operation's own arguments.
 type request[A any] struct {

@@ -190,6 +190,9 @@ imagePullSecrets:
 {{- end }}
 - {{ printf "-git-binary=%s" $v.git.binary | quote }}
 - {{ printf "-git-address-prefix=%s" $v.git.pathPrefix | quote }}
+{{- with $v.git.maxArchiveMiB }}
+- {{ printf "-git-max-archive-mib=%d" (int64 .) | quote }}
+{{- end }}
 {{- with $v.git.maxRepositoryMiB }}
 - {{ printf "-git-max-repository-mib=%d" (int64 .) | quote }}
 {{- end }}

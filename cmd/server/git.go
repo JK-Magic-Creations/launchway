@@ -49,6 +49,8 @@ type gitArgs struct {
 	trustClock string
 	// maxRepositoryMiB is the size a repository may reach on disk; 0 is no limit.
 	maxRepositoryMiB uint
+	// maxArchiveMiB is the most the files of a downloaded snapshot may come to; 0 is the default.
+	maxArchiveMiB uint
 	// prefixes are the extra address prefixes of the transport, as given to -git-address-prefix, each one word after a slash.
 	prefixes prefixList
 	// trusted are the proxies in front of the transport, the ones whose X-Forwarded-For and X-Forwarded-Proto are believed; serve sets it
@@ -139,6 +141,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.trustClock, "git-removed-trust-clock", "", "YYYY-MM-DD (UTC, today): the clock is right, so removed repositories are erased by it even when it is more than a day ahead of the last time the storage trusted it, or the mark is lost; on any other day it is ignored")
 	fs.StringVar(&g.holder, "git-holder", "", "who keeps the Git storage root, the name its storage-root record is kept under (default platform); servers that share one volume share the name, and a server with a root of its own gives it another")
 	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
+	fs.UintVar(&g.maxArchiveMiB, "git-max-archive-mib", 0, "the most the files of a zip or tar.gz of a ref may come to, in MiB before compression; 0 is 512")
 	fs.UintVar(&g.maxRepositoryMiB, "git-max-repository-mib", 0, "the size in MiB a repository may reach on disk: a push to one that is there, or that would pass it, is refused; 0 is no limit")
 	g.ssh.register(fs)
 	g.bundles.register(fs)
@@ -272,6 +275,12 @@ func startVerification(life context.Context, log *slog.Logger, g gitArgs, storag
 	})
 }
 
+// limits are the bounds the flags set.
+func (g gitArgs) limits() role.Limits {
+	return role.Limits{MaxRepositoryBytes: int64(min(g.maxRepositoryMiB, 1<<40)) << 20,
+		Browse: role.BrowseLimits{MaxArchive: int64(min(g.maxArchiveMiB, 1<<20)) << 20}}
+}
+
 // startGit serves the Git transport on the listener named by g, until the stop it returns is called. Off, it does nothing and
 // returns a stop that does nothing. wrap puts the role behind the kernel's transport door before the listener serves anything.
 func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs, runner role.Runner,
@@ -295,7 +304,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	// The storage root is held by this process until the transport has stopped; a second process on the volume is refused at open.
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
 		Context: life, AuditContext: audit, Clock: clk, Logger: log, Network: network, Observer: gitObserver{log: log},
-		Limits: role.Limits{MaxRepositoryBytes: int64(min(g.maxRepositoryMiB, 1<<40)) << 20}})
+		Limits: g.limits()})
 	if err != nil {
 		endLife()
 		endAudit()

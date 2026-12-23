@@ -21,6 +21,8 @@ type Browser interface {
 	Commits(ctx context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error)
 	Commit(ctx context.Context, c gitview.Caller, rev, path string) (gitview.Commit, error)
 	Raw(ctx context.Context, c gitview.Caller, rev, path string) ([]byte, error)
+	// Archive gives the files of a ref as one archive, and its length.
+	Archive(ctx context.Context, c gitview.Caller, q gitview.ArchiveQuery) (io.ReadCloser, int64, error)
 	Tree(ctx context.Context, c gitview.Caller, q gitview.TreeQuery) (gitview.Tree, error)
 	Blob(ctx context.Context, c gitview.Caller, rev, path string) (gitview.Blob, error)
 	Compare(ctx context.Context, c gitview.Caller, q gitview.CompareQuery) (gitview.Compare, error)
@@ -234,6 +236,24 @@ func (h *Hosting) getRaw(ctx context.Context, call *api.OrgCall, _ api.None) (ap
 		size := int64(len(data))
 		info := api.FileInfo{Media: "application/octet-stream", Name: downloadName(path), Total: size, Length: size}
 		return io.NopCloser(bytes.NewReader(data)), info, nil
+	}}, nil
+}
+
+// getArchive gives the files of a ref as one zip or tar.gz, saved under the repository's and the ref's names.
+func (h *Hosting) getArchive(ctx context.Context, call *api.OrgCall, _ api.None) (api.File, error) {
+	b, c, r, err := h.target(ctx, call)
+	if err != nil {
+		return api.File{}, err
+	}
+	rev := queryOr(call, "ref", r.DefaultBranch)
+	q := gitview.ArchiveQuery{Rev: rev, Format: queryOr(call, "format", "zip"), Folder: downloadName(r.Name + "-" + strings.ReplaceAll(rev, "/", "-"))}
+	return api.File{Open: func(ctx context.Context, _ api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
+		rc, size, err := b.Archive(ctx, c, q)
+		if err != nil {
+			return nil, api.FileInfo{}, browseProblem(err)
+		}
+		info := api.FileInfo{Media: "application/octet-stream", Name: downloadName(q.Folder + "." + q.Format), Total: size, Length: size}
+		return rc, info, nil
 	}}, nil
 }
 

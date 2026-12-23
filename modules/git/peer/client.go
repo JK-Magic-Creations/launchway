@@ -23,6 +23,8 @@ import (
 const (
 	// ReadTime is the time of a read.
 	ReadTime = 30 * time.Second
+	// ArchiveTime is the time of making a snapshot and sending it.
+	ArchiveTime = 30 * time.Minute
 	// WriteTime is the time of making or publishing a commit.
 	WriteTime = time.Minute
 )
@@ -180,6 +182,64 @@ func (c *Client) Commit(ctx context.Context, who gitview.Caller, rev, path strin
 // Raw is git.Browser.
 func (c *Client) Raw(ctx context.Context, who gitview.Caller, rev, path string) ([]byte, error) {
 	return call[revPath, []byte](ctx, c, opRaw, who, revPath{rev, path}, ReadTime, false)
+}
+
+// Archive is git.Browser. The bytes are read from the other server as the caller reads them, so the place of the call is kept until
+// the answer is closed; a failure comes as an answer of JSON, as every call's does.
+func (c *Client) Archive(ctx context.Context, who gitview.Caller, q gitview.ArchiveQuery) (io.ReadCloser, int64, error) {
+	peers := c.peers.Load()
+	if peers == nil {
+		return nil, 0, gitview.ErrNotReady
+	}
+	leave, ok := c.enter(who.Organization)
+	if !ok {
+		return nil, 0, gitview.ErrBusy
+	}
+	within, cancel := context.WithTimeout(ctx, ArchiveTime)
+	end := func() {
+		cancel()
+		leave()
+	}
+	resp, err := c.askArchive(within, peers, who, q)
+	if err != nil {
+		end()
+		return nil, 0, c.lost(ctx, opArchive, false, err)
+	}
+	if resp.StatusCode == http.StatusOK && resp.Header.Get("Content-Type") == archiveType && resp.ContentLength >= 0 {
+		return &held{ReadCloser: resp.Body, end: end}, resp.ContentLength, nil
+	}
+	defer end()
+	defer c.done(ctx, opArchive, resp.Body)
+	var out answer[struct{}]
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, maxRequest)).Decode(&out) != nil || out.Error == nil {
+		return nil, 0, c.lost(ctx, opArchive, false, fmt.Errorf("the Git server answered %s", resp.Status))
+	}
+	return nil, 0, out.Error.decode()
+}
+
+func (c *Client) askArchive(ctx context.Context, peers *connected, who gitview.Caller, q gitview.ArchiveQuery) (*http.Response, error) {
+	body, err := encode(request[gitview.ArchiveQuery]{Caller: who, Args: q})
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+c.holder(who)+pathPrefix+opArchive, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return peers.http.Do(req)
+}
+
+// held is an answer whose place is given back when it is closed.
+type held struct {
+	io.ReadCloser
+	end  func()
+	once sync.Once
+}
+
+func (h *held) Close() error {
+	defer h.once.Do(h.end)
+	return h.ReadCloser.Close()
 }
 
 // Tree is git.Browser.

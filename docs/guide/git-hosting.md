@@ -70,6 +70,25 @@ flowchart LR
 
    You should see the commit and the number of the pull request. The commit names you by an id and an address that takes no mail. That name stays in the history of the repository for good, also after you leave.
 
+   **Branches, tags and files without a clone.** Each of these is a push: the same permission, rules, record and pipelines apply.
+
+   ```sh
+   echo '{"name": "release-2", "from": "main"}' > branch.json
+   launchway git create-branch payments --body branch.json
+   echo '{"name": "v2.0.0", "from": "release-2", "message": "Second release"}' > tag.json
+   launchway git create-tag payments --body tag.json
+   launchway git upload-file payments --branch main --path docs/runbook.pdf --in runbook.pdf
+   launchway git download-archive payments --ref v2.0.0 --format zip --out payments.zip
+   ```
+
+   `rename-branch`, `delete-branch` and `delete-tag` complete the set; a deletion answers the commit the name was at, so that it can be made again. The default branch is not deleted or renamed.
+
+   An uploaded file is at most 16 MiB, and one upload is one commit. A file that is there already is replaced only with `--replace true`. A larger file is pushed with a Git client; large file storage is not built yet.
+
+   An archive holds at most 512 MiB of files before compression, unless the administrator sets another bound; clone a larger repository.
+
+   An agent over the MCP server makes branches and tags with the same operations. It has no tool that sends or saves raw bytes: it commits a file with the commit operation (`content_base64` for a file that is not text), which takes about 700 KiB in one call, and it reads files one at a time instead of downloading an archive.
+
 3. **Open a pull request from the terminal** with push options:
 
    ```sh

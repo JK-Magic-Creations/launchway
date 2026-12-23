@@ -88,6 +88,9 @@ func (s *Server) PrepareWrite(ctx context.Context, c gitview.Caller, w gitview.W
 }
 
 func (w *writer) prepare(ctx context.Context) (gitview.Prepared, error) {
+	if w.w.Ref != nil {
+		return w.prepareRef(ctx)
+	}
 	if err := w.hash(ctx); err != nil {
 		return gitview.Prepared{}, err
 	}
@@ -197,10 +200,11 @@ func (w *writer) hash(ctx context.Context) error {
 	var in strings.Builder
 	var of []int
 	for i, c := range w.w.Changes {
-		if c.Text == nil {
+		content, ok := c.Content()
+		if !ok {
 			continue
 		}
-		p, err := w.area.put(i, *c.Text)
+		p, err := w.area.put(i, content)
 		if err != nil {
 			return err
 		}
@@ -356,6 +360,11 @@ func (w *writer) pack(ctx context.Context, commit string) ([]byte, error) {
 	if w.parent != "" {
 		in += "^" + w.parent + "\n"
 	}
+	return w.packOf(ctx, in)
+}
+
+// packOf is the pack of the objects the revisions of in name, and an empty pack for none.
+func (w *writer) packOf(ctx context.Context, in string) ([]byte, error) {
 	out, cut, err := w.execute(ctx, maxWritePack, in, gitCommand{args: []string{"pack-objects", "--stdout", "--revs", "-q"}, work: w.area})
 	if err == nil && cut {
 		err = gitview.ErrTooLarge
@@ -478,6 +487,15 @@ func (s *Server) PublishWrite(ctx context.Context, c gitview.Caller, p gitview.P
 	return s.publish(ctx, k, l, p)
 }
 
+// publishedRefs are the moves of what was prepared: one, and for a rename the deletion of the old name too.
+func publishedRefs(p gitview.Prepared) []RefUpdate {
+	out := []RefUpdate{{Ref: p.Ref, Old: p.Old, New: p.Commit}}
+	if p.Gone != "" {
+		out = append(out, RefUpdate{Ref: p.Gone, Old: p.Commit, New: strings.Repeat("0", len(p.Commit))})
+	}
+	return out
+}
+
 // leaseError is why a repository could not be held, in the words of a read.
 func leaseError(err error) error {
 	switch {
@@ -492,10 +510,11 @@ func leaseError(err error) error {
 func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepared) (gitview.Published, error) {
 	update := RefUpdate{Ref: p.Ref, Old: p.Old, New: p.Commit}
 	format := l.state.format.object
-	if !validRefName(p.Ref) || !validObjectID(p.Old, format) || !validObjectID(p.Commit, format) {
+	if !validRefName(p.Ref) || p.Gone != "" && !validRefName(p.Gone) || !validObjectID(p.Old, format) || !validObjectID(p.Commit, format) {
 		return gitview.Published{}, gitview.Invalid("that is not a commit made for this repository")
 	}
-	push := Push{Organization: k.req.org, Repository: k.req.repo, Caller: k.caller, Updates: []RefUpdate{update}}
+	updates := publishedRefs(p)
+	push := Push{Organization: k.req.org, Repository: k.req.repo, Caller: k.caller, Updates: updates}
 	err := s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, k, push) })
 	var refusal *Refusal
 	if errors.As(err, &refusal) {
@@ -519,6 +538,10 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	life, end := context.WithTimeout(withRequestValues(s.life, ctx), publishTime)
 	defer end()
 	req := pushRequest{format: format, updates: push.Updates, reportStatus: true, capabilities: []string{"report-status", "object-format=" + string(format)}}
+	if len(updates) > 1 {
+		req.atomic = true
+		req.capabilities = append(req.capabilities, "atomic")
+	}
 	rep := newReport(false)
 	var stderr bytes.Buffer
 	in := io.MultiReader(bytes.NewReader(req.encode()), bytes.NewReader(p.Pack))
@@ -527,7 +550,7 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	k.push = res.State
 	s.lasts.forgetRepo(k.req.org.String() + "/" + k.req.repo.String())
 	switch {
-	case slices.Contains(res.Updates, update):
+	case !slices.ContainsFunc(updates, func(u RefUpdate) bool { return !slices.Contains(res.Updates, u) }):
 		k.outcome = OutcomeOK
 		changed := s.changedPaths(life, l.path, res.Updates)[p.Ref]
 		return gitview.Published{Changed: changed.Paths, ChangedKnown: changed.Known}, nil
@@ -593,17 +616,25 @@ func saysAbsent(err error) bool {
 // Holds says whether a branch holds a commit: it is at it, or at one that follows it. Where the branch is, is asked first and answers for its tip
 // without the object: a commit whose file was lost was made all the same.
 func (s *Server) Holds(ctx context.Context, c gitview.Caller, branch, commit string) (bool, error) {
-	if err := errors.Join(gitview.CheckRev(headBranch+branch), gitview.CheckCommitID(commit)); err != nil {
+	full := branch
+	if !strings.HasPrefix(full, "refs/") {
+		full = headBranch + full
+	}
+	if err := errors.Join(gitview.CheckRev(full), gitview.CheckCommitID(commit)); err != nil {
 		return false, err
 	}
 	held := false
 	err := s.read(ctx, c, func(ctx context.Context, r reader) error {
-		at, err := r.run(ctx, "", readTip(headBranch+branch)...)
+		at, err := r.run(ctx, "", readTip(full)...)
 		if err != nil {
 			return err
 		}
-		tip := tipIn(string(at), headBranch+branch)
-		if held = tip == commit; held || tip == "" {
+		tip := tipIn(string(at), full)
+		if isZeroID(commit) { // the commit of a deletion: held is that the ref is gone
+			held = tip == ""
+			return nil
+		}
+		if held = tip == commit; held || tip == "" || strings.HasPrefix(full, tagRefs) {
 			return nil
 		}
 		_, err = r.run(ctx, "", "rev-parse", "--verify", "--quiet", "--end-of-options", commit+"^{commit}")
@@ -613,8 +644,8 @@ func (s *Server) Holds(ctx context.Context, c gitview.Caller, branch, commit str
 		if err != nil {
 			return err
 		}
-		out, err := r.run(ctx, "", "for-each-ref", "--format=%(refname)", "--contains="+commit, "--", headBranch+branch)
-		held = slices.Contains(strings.Fields(string(out)), headBranch+branch)
+		out, err := r.run(ctx, "", "for-each-ref", "--format=%(refname)", "--contains="+commit, "--", full)
+		held = slices.Contains(strings.Fields(string(out)), full)
 		return err
 	})
 	return held, err

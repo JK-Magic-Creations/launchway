@@ -124,6 +124,11 @@ func (f *fakeBrowser) Blob(_ context.Context, c gitview.Caller, rev, path string
 	return f.blob, f.err
 }
 
+func (f *fakeBrowser) Archive(_ context.Context, c gitview.Caller, q gitview.ArchiveQuery) (io.ReadCloser, int64, error) {
+	f.note("archive", c, func() { f.lastRev = q.Rev })
+	return io.NopCloser(strings.NewReader(string(f.raw))), int64(len(f.raw)), f.err
+}
+
 func (f *fakeBrowser) Raw(_ context.Context, c gitview.Caller, rev, path string) ([]byte, error) {
 	f.note("raw", c, func() { f.lastRev, f.lastPth = rev, path })
 	return f.raw, f.err

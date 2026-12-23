@@ -15,6 +15,8 @@ const (
 	// MaxFileText is the most text of one file, in bytes, and MaxWriteText the most of all the files of one commit.
 	MaxFileText  = 1 << 20
 	MaxWriteText = 5 << 20
+	// MaxUpload is the most of a file given as bytes, and of all of them in one commit: what one request of bytes carries.
+	MaxUpload = 16 << 20
 	// MaxWritePath is the longest path a commit writes: what Git and the file systems people check out on take without trouble.
 	MaxWritePath = 1024
 )
@@ -34,8 +36,22 @@ type Change struct {
 	Path, From string
 	// Text is the whole new text of the file. It is needed to add and to update, and nil for a rename that keeps the text.
 	Text *string
+	// Binary is the whole new content of a file that is not text, given in place of Text. It crosses to a peer as bytes, which a
+	// string that is not UTF-8 would not.
+	Binary []byte
 	// Blob is the id of the version of the file the caller read (of From, for a rename), or empty when the caller names a commit instead.
 	Blob string
+}
+
+// Content is what the change writes to its file, or false when it writes nothing new.
+func (c Change) Content() (string, bool) {
+	switch {
+	case c.Text != nil:
+		return *c.Text, true
+	case c.Binary != nil:
+		return string(c.Binary), true
+	}
+	return "", false
 }
 
 // source is the path the change reads: the one that must be there, or for an add must not be.
@@ -60,12 +76,28 @@ type Write struct {
 	Message string
 	By      Person
 	When    time.Time
+	// Ref, when set, asks for a branch or a tag to be made, moved away or removed instead of a commit of files: no other field but By
+	// and When is read.
+	Ref *RefWrite
+}
+
+// MaxTagMessage is the longest message of an annotated tag.
+const MaxTagMessage = 65536
+
+// RefWrite asks for one branch or tag to be made or removed. Name is its full name. From is the branch, tag or commit a new one
+// starts at. Message makes a tag annotated. Delete removes Name. Gone, on a branch that is renamed, is the full name of the branch
+// that goes when Name is made at where it was, in one step; From is not read then.
+type RefWrite struct {
+	Name, From, Message, Gone string
+	Delete                    bool
 }
 
 // Prepared is a commit that was made and is in no repository yet: its objects are held in memory, and Ref moves only when it is published.
 type Prepared struct {
 	// Ref is the full name of the branch, Old what it must be at (all zeros when the commit makes the branch) and Commit what it moves to.
 	Ref, Old, Commit string
+	// Gone is the branch a rename removes in the same step, which was at Commit.
+	Gone string
 	// Parent is the commit it follows, or empty for the first commit of a repository.
 	Parent string
 	// BaseMoved says the branch had moved since the caller read it, with none of the files of the commit changed.
@@ -101,6 +133,9 @@ func (*Conflict) Unwrap() error   { return ErrConflict }
 
 // Check refuses a write that is not one, before Git sees any of it, and returns it with its paths in their plain form.
 func (w Write) Check() (Write, error) {
+	if w.Ref != nil {
+		return w, w.Ref.check()
+	}
 	for _, name := range []string{w.Branch, w.NewBranch} {
 		if name == "" {
 			continue
@@ -124,10 +159,57 @@ func (w Write) Check() (Write, error) {
 	return w.checkChanges()
 }
 
+func (r RefWrite) check() error {
+	short, tag, err := shortRef(r.Name)
+	if err != nil {
+		return err
+	}
+	if r.Gone != "" {
+		return r.checkRename(short, tag)
+	}
+	switch {
+	case r.Delete && (r.From != "" || r.Message != ""):
+		return Invalid("a deletion names only what is removed")
+	case r.Delete:
+		return nil
+	case r.From == "":
+		return Invalid("say what %q starts at", short)
+	case r.Message != "" && !tag:
+		return Invalid("only a tag has a message")
+	case len(r.Message) > MaxTagMessage || strings.Contains(r.Message, "\x00"):
+		return Invalid("the message of a tag is text of at most %d bytes", MaxTagMessage)
+	}
+	return CheckRev(r.From)
+}
+
+func (r RefWrite) checkRename(short string, tag bool) error {
+	was, wasTag, err := shortRef(r.Gone)
+	switch {
+	case err != nil, tag, wasTag, was == short:
+	case !r.Delete && r.From == "" && r.Message == "":
+		return nil
+	}
+	return Invalid("a branch is renamed to another name of a branch")
+}
+
+// shortRef is the short name of a full branch or tag name, and whether it is a tag's. A name that begins with refs/ again is refused:
+// it would read as a full name where the short one is shown.
+func shortRef(full string) (short string, tag bool, err error) {
+	short, ok := strings.CutPrefix(full, "refs/heads/")
+	if !ok {
+		short, tag = strings.CutPrefix(full, "refs/tags/")
+		ok = tag
+	}
+	if !ok || strings.HasPrefix(short, "refs/") || CheckRev(full) != nil {
+		return "", false, Invalid("%q is not a branch or tag name", strings.TrimPrefix(strings.TrimPrefix(full, "refs/heads/"), "refs/tags/"))
+	}
+	return short, tag, nil
+}
+
 // checkChanges checks each change, that no two name one path, and the size of them all.
 func (w Write) checkChanges() (Write, error) {
 	changes := make([]Change, 0, len(w.Changes))
-	seen, total := map[string]bool{}, 0
+	seen, total, bytes := map[string]bool{}, 0, 0
 	for _, given := range w.Changes {
 		c, err := given.check(w.Base != "")
 		if err != nil {
@@ -142,10 +224,14 @@ func (w Write) checkChanges() (Write, error) {
 		if c.Text != nil {
 			total += len(*c.Text)
 		}
+		bytes += len(c.Binary)
 		changes = append(changes, c)
 	}
 	if total > MaxWriteText {
 		return w, Invalid("the files of one commit come to more than %d MiB; use a Git client for more", MaxWriteText>>20)
+	}
+	if bytes > MaxUpload {
+		return w, Invalid("the files of one commit come to more than %d MiB; use a Git client for more", MaxUpload>>20)
 	}
 	w.Changes = changes
 	return w, nil
@@ -187,13 +273,16 @@ func (c Change) check(hasBase bool) (Change, error) {
 }
 
 func (c Change) checkAction() error {
+	_, writes := c.Content()
 	needsText := c.Action == ActionAdd || c.Action == ActionUpdate
 	switch {
 	case !needsText && c.Action != ActionDelete && c.Action != ActionRename:
 		return Invalid("%q is not add, update, delete or rename", c.Action)
-	case needsText && c.Text == nil:
+	case c.Text != nil && c.Binary != nil:
+		return Invalid("give %q its text or its content, not both", c.Path)
+	case needsText && !writes:
 		return Invalid("%q needs its text", c.Path)
-	case c.Action == ActionDelete && c.Text != nil:
+	case c.Action == ActionDelete && writes:
 		return Invalid("%q is deleted, so it has no text", c.Path)
 	case c.Action != ActionRename && c.From != "":
 		return Invalid("only a rename says what a file was called: %q", c.Path)
@@ -203,6 +292,8 @@ func (c Change) checkAction() error {
 
 func (c Change) checkText() error {
 	switch {
+	case len(c.Binary) > MaxUpload:
+		return Invalid("%q is larger than %d MiB; push it with a Git client", c.Path, MaxUpload>>20)
 	case c.Text == nil:
 		return nil
 	case len(*c.Text) > MaxFileText:
@@ -247,3 +338,23 @@ type Published struct {
 
 // ErrUnknown is a commit that Git was given and said nothing of: the branch may have moved to it or not.
 var ErrUnknown = errors.New("gitview: Git ended before it said whether the branch moved")
+
+// ArchiveQuery asks for the files of a ref as one archive.
+type ArchiveQuery struct {
+	Rev string `json:"rev"`
+	// Format is zip or tar.gz.
+	Format string `json:"format"`
+	// Folder is the folder every path of the archive is under: a plain name.
+	Folder string `json:"folder"`
+}
+
+// Check says whether the query names a format and a folder the server makes.
+func (q ArchiveQuery) Check() error {
+	switch {
+	case q.Format != "zip" && q.Format != "tar.gz":
+		return Invalid("a snapshot is a zip or a tar.gz")
+	case q.Folder == "" || strings.Trim(q.Folder, ".") == "" || strings.ContainsAny(q.Folder, "/\\\x00\n\r"):
+		return Invalid("that is not the name of a folder")
+	}
+	return nil
+}

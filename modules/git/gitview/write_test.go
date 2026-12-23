@@ -1,6 +1,7 @@
 package gitview_test
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"slices"
@@ -24,7 +25,9 @@ func write(changes ...gitview.Change) gitview.Write {
 
 // same says whether two writes ask for one commit, each text the very one that was given.
 func same(a, b gitview.Write) bool {
-	return a.Branch == b.Branch && a.NewBranch == b.NewBranch && a.Base == b.Base && a.Message == b.Message && slices.Equal(a.Changes, b.Changes)
+	return a.Branch == b.Branch && a.NewBranch == b.NewBranch && a.Base == b.Base && a.Message == b.Message && slices.EqualFunc(a.Changes, b.Changes, func(x, y gitview.Change) bool {
+		return x.Action == y.Action && x.Path == y.Path && x.From == y.From && x.Text == y.Text && bytes.Equal(x.Binary, y.Binary) && x.Blob == y.Blob
+	})
 }
 
 // refused checks that a write is refused as invalid, with the sentence its caller is shown.

@@ -189,6 +189,18 @@ func HandlePartBytes[Out any](r *Registry, operationID string, fn func(ctx conte
 	return nil
 }
 
+// HandleOrgBytes is HandlePartBytes for an operation of an Organization that a module serves.
+func HandleOrgBytes[Out any](r *Registry, operationID string, fn func(ctx context.Context, call *OrgCall, in Bytes) (Out, error)) error {
+	run := func(ctx context.Context, oc *OrgCall, body []byte, _ bool) (any, error) {
+		return fn(ctx, oc, Bytes{Data: body, SHA256: oc.values["bytes:sha256"]})
+	}
+	if err := bind[Bytes, Out](r, operationID, "organization", run); err != nil {
+		return err
+	}
+	r.bindings[operationID].raw = true
+	return nil
+}
+
 // Later has the server run fn once the unit of the call has ended and committed, and answer with what it returns in place of what the
 // handler returned. It is for the work that must not hold the unit's transaction: bytes moving to or from the store. fn is run
 // under the class's time and the call's context; its error is the call's. It is a function of the kernel, not a method of Call, so a
