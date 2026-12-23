@@ -47,9 +47,11 @@ SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = '
 SELECT * FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'trashed' AND purging_at IS NULL FOR UPDATE;
 
 -- name: UpdateRepository :one
--- The new values of a live repository, at the version that was read; no row when the version moved.
+-- The new values of a live repository, at the version that was read; no row when the version moved. An opened default branch is restricted
+-- again when another branch becomes the default one: it was opened for the branch it was then.
 UPDATE git.repositories
 SET name = @name, name_key = @name_key, visibility = @visibility, default_branch = @default_branch, is_archived = @is_archived,
+    default_push_opened_at = CASE WHEN default_branch = @default_branch THEN default_push_opened_at END,
     default_branch_set_at = CASE WHEN default_branch = @default_branch THEN default_branch_set_at ELSE now() END,
     version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
@@ -160,8 +162,9 @@ LIMIT @page_size;
 
 -- name: InsertCommitIntent :exec
 -- A commit that was decided, before Git is asked for it.
-INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at)
-VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @bypassed, @is_pull_asked, @created_at);
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, pull_request_id, merge_method, merge_head, drop_branch)
+VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @bypassed, @is_pull_asked, @created_at,
+    sqlc.narg('pull_request_id')::uuid, sqlc.narg('merge_method')::text, sqlc.narg('merge_head')::text, sqlc.narg('drop_branch')::text);
 
 -- name: GetCommitIntent :one
 -- An intent by its id, read and not locked.
@@ -193,6 +196,12 @@ ORDER BY id LIMIT 1;
 -- name: EraseCommitIntents :execrows
 -- The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
 DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
+
+-- name: SetDefaultPush :one
+-- Who may push to the default branch of a live repository, at the version that was read; no row when the version moved.
+UPDATE git.repositories SET default_push_opened_at = @default_push_opened_at, version = version + 1, updated_at = now()
+WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
+RETURNING *;
 
 -- name: StorageWanted :exec
 -- The repository is asked to be made: preparing from now, whatever it was.

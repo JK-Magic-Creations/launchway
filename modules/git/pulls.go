@@ -171,6 +171,7 @@ type PullBody struct {
 	MergeBase    string     `json:"merge_base"`
 	MergeCommit  string     `json:"merge_commit,omitempty"`
 	MergeMethod  string     `json:"merge_method,omitempty"`
+	MergedBy     string     `json:"merged_by,omitempty"`
 	Author       string     `json:"author"`
 	AuthorKind   string     `json:"author_kind"`
 	OnBehalfOf   string     `json:"on_behalf_of,omitempty"`
@@ -197,6 +198,9 @@ func pullBodyOf(row gitdb.GitPullRequest, text string) PullBody {
 	}
 	if row.AuthorOnBehalfOf != nil {
 		out.OnBehalfOf = row.AuthorOnBehalfOf.String()
+	}
+	if row.MergedBy != nil {
+		out.MergedBy = row.MergedBy.String()
 	}
 	if row.MergedAt != nil {
 		t := row.MergedAt.UTC()
@@ -1009,6 +1013,9 @@ func (h *Hosting) listPullRevisions(ctx context.Context, call *api.OrgCall, _ ap
 	}
 	return out, nil
 }
+
+// int32Of is a count or the number of a line as the database keeps it.
+func int32Of(n int) int32 { return int32(min(max(n, 0), math.MaxInt32)) }
 
 // pageSize is how many rows to read for a page of limit items: one more, to know whether another page follows.
 func pageSize(limit int) int32 {

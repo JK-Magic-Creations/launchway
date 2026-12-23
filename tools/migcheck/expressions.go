@@ -47,9 +47,10 @@ func tenancyFunctions() []string {
 }
 
 // directoryFunctions are what only the queries of the identity part add: the id of the writing transaction and the xmin of the
-// reading snapshot, by which every server reads the feed of ended sessions without missing a row that committed late.
+// reading snapshot, by which every server reads the feed of ended sessions without missing a row that committed late, and whether the
+// database is a copy that follows another, where what was ended may still stand: a permission is never answered there.
 func directoryFunctions() []string {
-	return []string{"pg_current_xact_id", "pg_current_snapshot", "pg_snapshot_xmin"}
+	return []string{"pg_current_xact_id", "pg_current_snapshot", "pg_snapshot_xmin", "pg_is_in_recovery"}
 }
 
 // unitcheckFunctions are what only the queries of the end of a unit of work add to the system's: the one setting they read, the

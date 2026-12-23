@@ -23,10 +23,11 @@ func (h *Hosting) GiveUp(ctx context.Context, u *work.Unit, repo uuid.UUID, want
 	return h.giveUp(ctx, u, repo, wanted, cause)
 }
 
-// The two things a disk job wants.
+// The three things a disk job wants.
 const (
 	WantPresent = wantPresent
 	WantAbsent  = wantAbsent
+	WantHead    = wantHead
 )
 
 // Maintain is the handler of the job that packs a repository.
@@ -73,6 +74,18 @@ func (m recordsOnlyModule) Start(_ context.Context, kit *module.Kit) error {
 // RecordsOnly is the module started so a repository of the platform's Git server is made with no disk: for the tests of the module's
 // API, which look at the records and not at the directories.
 func RecordsOnly(m Module) module.Module { return recordsOnlyModule{m} }
+
+type entitledModule struct{ Module }
+
+func (m entitledModule) Start(_ context.Context, kit *module.Kit) error {
+	return m.start(kit, true, func(h *Hosting) {
+		h.may = func(context.Context, *work.Unit, string) (bool, error) { return true, nil }
+	})
+}
+
+// WithEveryRight is RecordsOnly for a caller who holds every permission the module asks for inside its work, which the tests' server has no
+// authorizer to ask.
+func WithEveryRight(m Module) module.Module { return entitledModule{m} }
 
 // SetStations gives the module the queue of Station items, as the server's start does.
 func (h *Hosting) SetStations(u *stations.Units) { h.stations = u }
@@ -272,7 +285,15 @@ func (h *Hosting) SignatureOf(a entry.Actor) (gitview.Person, *gitview.Person) {
 
 // SetHoldsForTest sets the answer to "does the one who commits hold this permission now".
 func (h *Hosting) SetHoldsForTest(f func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)) {
-	h.holds = f
+	h.holds, h.may = f, nil
+	if f != nil {
+		h.may = func(ctx context.Context, u *work.Unit, permission string) (bool, error) {
+			return f(ctx, u.Actor(), u.Slug(), permission)
+		}
+		h.memberHolds = func(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error) {
+			return f(ctx, entry.Actor{Kind: entry.ActorPerson, Ref: member}, u.Slug(), permission)
+		}
+	}
 }
 
 // Sealer is what the module seals and opens the descriptions of pull requests with.
@@ -296,5 +317,23 @@ func (h *Hosting) DecideTransport(ctx context.Context, u *work.Unit, name, opera
 	return h.decideTransport(ctx, u, name, operation, authorize)
 }
 
-// SetSecretsReachForTest sets which refs have runs that a granted secret can reach.
+// SetMaintainerForTest sets the answer to "is the actor of the unit a maintainer".
+func (h *Hosting) SetMaintainerForTest(f func(ctx context.Context, u *work.Unit) (bool, error)) {
+	h.maintainer = f
+}
+
+// SetQueueForTest gives the module the queue it adds its jobs to.
+func (h *Hosting) SetQueueForTest(q Queue) { h.jobs = q }
+
+// PlaceThreads is the job that looks for the lines of the comments on a pull request, for the Organization given.
+func (h *Hosting) PlaceThreads(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.placeThreadsFor(ctx, org, payload)
+}
+
+// EnqueuePlace queues that job for a pull request whose comments were last looked for in another commit.
+func (h *Hosting) EnqueuePlace(ctx context.Context, u *work.Unit, pull uuid.UUID) error {
+	return h.enqueuePlace(ctx, u, pull)
+}
+
+// SetSecretsReachForTest sets which refs the secrets of a pipeline may be used on and are given on.
 func (h *Hosting) SetSecretsReachForTest(f SecretsReach) { h.secretsReach = f }

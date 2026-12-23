@@ -3,6 +3,7 @@ package access
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -113,7 +114,7 @@ func (s *Service) InviteMember(ctx context.Context, tx tenancy.Tx, scope tenancy
 	if err != nil {
 		return MemberInvitation{}, Invitation{}, err
 	}
-	if role != RoleOwner && role != RoleViewer {
+	if !slices.Contains(MemberRoles(), role) {
 		return MemberInvitation{}, Invitation{}, ErrRole
 	}
 	org := scope.Organization().ID()

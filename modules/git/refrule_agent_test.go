@@ -19,6 +19,7 @@ import (
 // that acts through the tools endpoint with the token of a person or a service account that is named.
 func TestAnAgentIsNobodyARuleNames(t *testing.T) {
 	w := newJudgeWorld(t)
+	w.secretsAt() // no run is given any
 	named := uuid.New()
 	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/frozen", AllowDelete: true, AllowForce: true, AllowCreate: true, Bypass: []uuid.UUID{named}, BypassReason: "the release manager"})
 	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/tags/v*", AllowDelete: true, AllowForce: true, AllowDirect: true, Creators: []uuid.UUID{named}})
@@ -61,14 +62,12 @@ func TestAnAgentIsNobodyARuleNames(t *testing.T) {
 // anything.
 func TestAnAgentWritesNothingWhereSecretsAreGivenUnlessARuleSaysSo(t *testing.T) {
 	w := newJudgeWorld(t)
-	var asked []string
 	var failed error
-	w.h.SetSecretsReachForTest(func(_ context.Context, _ *work.Unit, repository uuid.UUID, defaultBranch string, refs []string) (map[string]bool, error) {
+	w.h.SetSecretsReachForTest(func(_ context.Context, _ *work.Unit, repository uuid.UUID, defaultBranch string, _ []string) (map[string]string, map[string]bool, error) {
 		if repository != w.repo || defaultBranch != "trunk" {
 			t.Errorf("asked of %s with the default branch %s", repository, defaultBranch)
 		}
-		asked = refs
-		return map[string]bool{"refs/heads/trunk": true, "refs/tags/v1": true}, failed
+		return nil, map[string]bool{"refs/heads/trunk": true, "refs/tags/v1": true}, failed
 	})
 	judge := func(kind entry.ActorKind, via string, change ...api.RefChange) error {
 		t.Helper()
@@ -93,9 +92,8 @@ func TestAnAgentWritesNothingWhereSecretsAreGivenUnlessARuleSaysSo(t *testing.T)
 			t.Errorf("%s by %s, to a branch whose runs get none: %v", kind, via, err)
 		}
 	}
-	asked = nil
-	if err := judge(entry.ActorPerson, entry.ViaToken, update("refs/heads/trunk")); err != nil || asked != nil {
-		t.Errorf("a person's token: %v, asked of %v", err, asked)
+	if err := judge(entry.ActorPerson, entry.ViaToken, update("refs/heads/trunk")); err != nil {
+		t.Errorf("a person's token: %v", err)
 	}
 	failed = errors.New("no answer")
 	if err := judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/topic")); !errors.Is(err, failed) {
@@ -106,7 +104,6 @@ func TestAnAgentWritesNothingWhereSecretsAreGivenUnlessARuleSaysSo(t *testing.T)
 	if said := refused(t, judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/trunk"))); !strings.Contains(said, "no rule of this repository") {
 		t.Errorf("a rule of the Organization that lets everyone push: %s", said)
 	}
-	failed = errors.New("no answer")
 	w.rule(t, false, git.RefRuleSettings{Pattern: "refs/heads/tr*", AllowDelete: true, AllowForce: true, AllowDirect: true, AllowCreate: true})
 	if err := judge(entry.ActorPerson, entry.ViaMCP, update("refs/heads/trunk")); err != nil {
 		t.Errorf("a ref a person made a rule for: %v", err)

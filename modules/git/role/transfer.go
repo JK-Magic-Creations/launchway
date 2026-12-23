@@ -40,7 +40,7 @@ func (s *Server) transfer(parent context.Context, w *respWriter, r *http.Request
 func (s *Server) stage(parent context.Context, c *call, l *lease) (context.Context, deadlines, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, c.still)
+	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, s.standing(c))
 	stopGuard := guard(ctx, cancel, l.gone(), c.rc, s.clock, s.log)
 	c.stop = func() {
 		stopGuard()
@@ -382,6 +382,9 @@ func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string,
 		if !s.recheck(out.w, c, l) {
 			return "", false, nil
 		}
+		if len(updates) > 0 && !s.judgeAtStart(ctx, out.w, c, updates) {
+			return "", false, nil
+		}
 		proc := s.packProcess(c, l, protocol, limit, updates, stdin, out, &stderr)
 		// Checking the lease and reading HEAD can take time. Do not extend a decision past either filesystem read.
 		if s.startExpired(c) {
@@ -396,6 +399,33 @@ func (s *Server) runGit(ctx context.Context, c *call, l *lease, protocol string,
 		err := s.storage.git.runner.Run(ctx, proc)
 		return stderr.String(), true, err
 	}
+}
+
+// judgeAtStart judges a push once more just before Git is given it, and answers when it is refused: its pack took as long to come as its
+// sender let it.
+func (s *Server) judgeAtStart(ctx context.Context, w http.ResponseWriter, c *call, updates []RefUpdate) bool {
+	err := s.lastJudgement(ctx, c, updates)
+	refusal, refused := errors.AsType[*Refusal](err)
+	switch {
+	case refused:
+		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, refusal.Message)
+	case err == nil:
+		return true
+	case s.startEnded(ctx, w, c):
+	default:
+		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, msgNotJudged)
+	}
+	return false
+}
+
+// lastJudgement asks every judgement of the push again, for the plan Git is run with.
+func (s *Server) lastJudgement(ctx context.Context, c *call, updates []RefUpdate) error {
+	if s.gate == nil && c.judge == nil {
+		return nil
+	}
+	push := Push{Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Updates: updates}
+	return s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, c, push) })
 }
 
 func (s *Server) packProcess(c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out io.Writer, stderr *bytes.Buffer) Process {
@@ -530,13 +560,13 @@ func (s *Server) allowPush(ctx context.Context, w http.ResponseWriter, r *http.R
 	case errors.Is(context.Cause(ctx), errDeleted):
 		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
 	case errors.Is(context.Cause(ctx), ErrAccessEnded):
-		s.refuse(w, c, OutcomeDenied, http.StatusForbidden, endedMessage(context.Cause(ctx)))
+		s.refuse(w, c, OutcomeDenied, http.StatusForbidden, msgAccessEnded)
 	case errors.Is(context.Cause(ctx), errIdle):
 		s.refuse(w, c, OutcomeTimeout, http.StatusGatewayTimeout, s.idleMessage())
 	case s.endedEarly(w, r, c):
 	default:
 		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
-		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, "The rules for this repository could not be checked just now, so the push was refused. Try again in a minute.")
+		s.refuse(w, c, OutcomeError, http.StatusServiceUnavailable, msgNotJudged)
 	}
 	return false
 }
@@ -566,13 +596,17 @@ func stopMessage(c *call, msg string) string {
 
 // stageProblem classifies cancellation raised by a stage itself rather than by the process or body it was running.
 func (s *Server) stageProblem(ctx context.Context) (int, Outcome, string, bool) {
-	switch cause := context.Cause(ctx); {
+	cause := context.Cause(ctx)
+	if refusal, ok := errors.AsType[*Refusal](cause); ok {
+		return http.StatusForbidden, OutcomeRefused, refusal.Message, true
+	}
+	switch {
 	case errors.Is(cause, errServerStopped):
 		return http.StatusServiceUnavailable, OutcomeError, "This Git server is stopping. Try again in a minute.", true
 	case errors.Is(cause, errDeleted):
 		return http.StatusNotFound, OutcomeNotFound, msgNotFound, true
 	case errors.Is(cause, ErrAccessEnded):
-		return http.StatusForbidden, OutcomeDenied, endedMessage(cause), true
+		return http.StatusForbidden, OutcomeDenied, msgAccessEnded, true
 	case errors.Is(cause, errIdle):
 		return http.StatusGatewayTimeout, OutcomeTimeout, s.idleMessage(), true
 	}
@@ -695,13 +729,4 @@ func refShown(err error) string {
 		name = append(name[:120], '.', '.', '.')
 	}
 	return "which is " + strconv.Quote(string(name)) + ","
-}
-
-// endedMessage is what a transfer that was stopped is told: the reason that came with the end, or that the caller's access has ended.
-func endedMessage(cause error) string {
-	var why *Refusal
-	if errors.As(cause, &why) {
-		return why.Message
-	}
-	return msgAccessEnded
 }

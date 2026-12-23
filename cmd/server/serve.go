@@ -298,6 +298,8 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		return hostCode(ctx, args[0], args[1:], out, errOut, w), true
 	case "owner-token":
 		return ownerToken(ctx, args[1:], out, errOut, w), true
+	case "branch-rights-report":
+		return branchRightsReport(ctx, args[1:], out, errOut, w), true
 	case "create-organization":
 		return createOrganization(ctx, args[1:], out, errOut, w), true
 	}
@@ -768,6 +770,15 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 				hosting.Peer = g.peer
 			}
 			mods[i] = hosting
+		}
+		if runs, ok := mods[i].(pipelines.Module); ok {
+			switch {
+			case g.disk != nil:
+				runs.Covered = coveredRefs(g.disk.Browser)
+			case g.peer != nil:
+				runs.Covered = coveredRefs(func() (git.Browser, bool) { return g.peer, true })
+			}
+			mods[i] = runs
 		}
 	}
 	set, err := module.Load(mods...)

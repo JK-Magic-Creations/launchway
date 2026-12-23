@@ -91,6 +91,7 @@ func calls2() []call.Call[pipelinesdb.Queries] {
 		{Name: "ListFlightTestFailures", Run: runListFlightTestFailures},
 		{Name: "ListFlights", Run: runListFlights},
 		{Name: "ListGrants", Run: runListGrants},
+		{Name: "ListGuardedRefPipelines", Run: runListGuardedRefPipelines},
 		{Name: "ListLive", Run: runListLive},
 		{Name: "ListTestFailures", Run: runListTestFailures},
 		{Name: "ListTestReports", Run: runListTestReports},
@@ -839,6 +840,17 @@ func runListGrants(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, 
 	r0, err := qr.ListGrants(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectpipelinesdbPipelinesSecretGrant)
+	return out
+}
+
+func runListGuardedRefPipelines(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makepipelinesdbListGuardedRefPipelinesParams(v)
+	call.Tune(tune, "ListGuardedRefPipelines", &a1)
+	collectpipelinesdbListGuardedRefPipelinesParams(&out.Given, a1)
+	r0, err := qr.ListGuardedRefPipelines(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectpipelinesdbListGuardedRefPipelinesRow)
 	return out
 }
 
@@ -2499,6 +2511,25 @@ func makepipelinesdbListGrantsParams(v call.Values) pipelinesdb.ListGrantsParams
 func collectpipelinesdbListGrantsParams(dst *[]string, v pipelinesdb.ListGrantsParams) {
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.After)
+}
+
+func makepipelinesdbListGuardedRefPipelinesParams(v call.Values) pipelinesdb.ListGuardedRefPipelinesParams {
+	var out pipelinesdb.ListGuardedRefPipelinesParams
+	out.OrgID = v.OrgID()
+	out.After = v.ID()
+	out.PageSize = int32(100)
+	return out
+}
+
+func collectpipelinesdbListGuardedRefPipelinesParams(dst *[]string, v pipelinesdb.ListGuardedRefPipelinesParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.After)
+}
+
+func collectpipelinesdbListGuardedRefPipelinesRow(dst *[]string, v pipelinesdb.ListGuardedRefPipelinesRow) {
+	call.ID(dst, v.ID)
+	call.IDPtr(dst, v.RepositoryID)
+	call.Texts(dst, v.SecretRefs)
 }
 
 func makepipelinesdbListLiveParams(v call.Values) pipelinesdb.ListLiveParams {

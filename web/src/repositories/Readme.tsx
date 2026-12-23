@@ -4,10 +4,10 @@ import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import type { Place } from "./links.ts";
 import { Markdown } from "./Markdown.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
+import { Failed } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 function Content({ blob, place }: { readonly blob: Schemas["GitBlob"]; readonly place: Place }) {

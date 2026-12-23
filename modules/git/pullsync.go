@@ -320,10 +320,28 @@ func (h *Hosting) writeRead(ctx context.Context, u *work.Unit, repository uuid.U
 	if err != nil {
 		return err
 	}
+	if err = h.placeAfter(ctx, u, results); err != nil {
+		return err
+	}
 	if err = giveBack(ctx, u, repository, claimed, back); err != nil {
 		return err
 	}
 	return h.enqueueNextSettle(ctx, u, repository)
+}
+
+// placeAfter queues the look for the comments of each pull request a revision of which was read.
+func (h *Hosting) placeAfter(ctx context.Context, u *work.Unit, results []readResult) error {
+	last := ""
+	for _, r := range results { // in the order of the pull requests
+		if r.outcome != outcomeSettled || r.item.PullRequest == last {
+			continue
+		}
+		last = r.item.PullRequest
+		if err := h.enqueuePlace(ctx, u, parseOrNil(last)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // givenBack are the revisions of a run that are not settled, by what happens to each.

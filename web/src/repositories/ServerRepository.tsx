@@ -13,12 +13,12 @@ import { Pill } from "../kit/Pill.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { repositoriesAddress, viewAddress, viewOf } from "./addresses.ts";
 import { orEmpty, serverCode } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { NewMenu } from "./NewMenu.tsx";
 import { ServerBranches } from "./ServerBranches.tsx";
 import { ServerCode } from "./ServerCode.tsx";
 import { ServerCommits } from "./ServerCommits.tsx";
 import { notMade, Storage } from "./Storage.tsx";
+import { Failed } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 const visibilityWords = { private: "Private", internal: "Internal", public: "Public" } as const;

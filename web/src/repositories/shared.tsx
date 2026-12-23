@@ -1,17 +1,109 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import type { ApiError } from "../api/http.ts";
 import { Button } from "../kit/Button.tsx";
+import { Card } from "../kit/Card.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
+import { ErrorState } from "../kit/ErrorState.tsx";
 import { FilterTabs } from "../kit/FilterTabs.tsx";
+import { Link } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
 import type { CodeSource } from "./source.ts";
 import { useDebounced, useRefs } from "./useRefs.ts";
+
+// What several pages of repositories show, in one file: a page that shows them loads one, not three (WD-71).
+
+/** Failed says in plain words why a read of a repository did not come: a thing that is not there, a role that may not read, or the
+ * server's own words for anything else. what names the thing, as in "This file". */
+export function Failed({
+  error,
+  what,
+  action,
+}: {
+  readonly error: ApiError;
+  readonly what: string;
+  readonly action?: ReactNode;
+}) {
+  const wording =
+    error.kind === "not_found"
+      ? {
+          title: `${what} was not found`,
+          advice: "It is not there, or the name or the ref is wrong, or it is not one you may read.",
+        }
+      : error.kind === "forbidden"
+        ? {
+            title: "Your role does not let you read this",
+            advice: "Reading code needs the git.read permission. Ask an Owner to give you a role that has it.",
+          }
+        : undefined;
+  return (
+    <ErrorState
+      error={error}
+      {...(action === undefined ? {} : { action })}
+      {...(wording === undefined ? {} : { wording })}
+    />
+  );
+}
+
+/** CopyText is a button that copies a text to the clipboard and says whether it did. */
+export function CopyText({ label, text }: { readonly label: string; readonly text: string }) {
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  const copy = () => {
+    // A browser that gives the page no clipboard, as on an address that is not secure, is a copy that failed.
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(text))
+      .then(
+        () => setCopied("yes"),
+        () => setCopied("no"),
+      );
+  };
+  return (
+    <>
+      <Button kind="quiet" label={label} onClick={copy}>
+        Copy
+      </Button>
+      <span role="status" className="muted">
+        {copied === "yes" ? "Copied." : copied === "no" ? "Not copied: select the text and copy it." : ""}
+      </span>
+    </>
+  );
+}
+
+function Address({ label, text }: { readonly label: string; readonly text: string }) {
+  return (
+    <div className="clone-line">
+      <p className="clone-label">{label}</p>
+      <code className="clone-address">{text}</code>
+      <CopyText label={`Copy the ${label} address`} text={text} />
+    </div>
+  );
+}
+
+/** The addresses a repository is cloned from, as the server gives them: one it was not told of is not there. */
+export type CloneAddresses = { readonly https: string | undefined; readonly ssh: string | undefined };
+
+/** CloneCard gives the addresses to clone from, each with a button that copies it. */
+export function CloneCard({ https, ssh }: CloneAddresses) {
+  return (
+    <Card title="Clone this repository">
+      {https === undefined ? null : <Address label="HTTPS" text={https} />}
+      {ssh === undefined ? null : <Address label="SSH" text={ssh} />}
+      {https === undefined ? null : (
+        <p className="hint">
+          Over HTTPS, the password is an <Link to="/account/tokens">access token</Link>.
+        </p>
+      )}
+      {https === undefined && ssh === undefined ? (
+        <p>This installation has not been told the address of its Git. Ask its operator to set it.</p>
+      ) : null}
+    </Card>
+  );
+}
 
 type Kind = "branch" | "tag";
 
@@ -136,4 +228,13 @@ export function RefPicker({
       ) : null}
     </div>
   );
+}
+
+/** isBranch says whether a ref names a branch: nothing can be committed to a tag or a commit. No ref is the default branch. */
+export async function isBranch(source: CodeSource, ref: string | undefined, signal: AbortSignal): Promise<boolean> {
+  if (ref === undefined) {
+    return true;
+  }
+  const found = await source.refs({ kind: "branch", q: ref, limit: 100 }, undefined, signal);
+  return found.items.some((r) => r.name === ref);
 }

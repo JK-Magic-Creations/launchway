@@ -14,9 +14,8 @@ import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { commitIdPattern, hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
-import { RefPicker } from "./RefPicker.tsx";
+import { Failed, RefPicker } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 const Changes = lazy(() => part(import("./Changes.tsx")).then((m) => ({ default: m.Changes })));
