@@ -170,6 +170,13 @@ server:
   #   a public proxy in front of a passthrough listener and the edge proxy is the only one that adds:  [[<edge proxy>, <gateway>]]
   # Naming the public proxy in the second case lets anybody on its platform name their own address.
   trustedProxies: []
+  # Headers the public proxy, the last entry of trustedProxies, writes. client: the one with the address of who connected to it.
+  # relayed: one it puts on requests made by programs that run on its own platform. A request through it where client differs from
+  # the address read, or that carries relayed, is counted under one shared address, so that such a program cannot choose its own.
+  # For Cloudflare: client CF-Connecting-IP, relayed CF-Worker. Both empty reads neither.
+  proxyHeaders:
+    client: ""
+    relayed: ""
   # The hosts inside your network that an Organization's OpenID Connect provider may be on, each with the network its address is in and
   # its port: {host: id.example.internal, cidr: 192.0.2.7/32, port: 443}. Every Organization may connect it, unless organizations lists
   # the ids of those that may. The server refuses any other inside address, and the traffic rules let it reach these. Not needed for a provider on a public address: see networkPolicy.egress.identityProviders.

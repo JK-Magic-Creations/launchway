@@ -21,6 +21,9 @@ func (h *Hosting) judgePush(ctx context.Context, u *work.Unit, repo uuid.UUID, c
 	if err := refuseArchived(ctx, u, repo); err != nil {
 		return api.RefPlan{}, err
 	}
+	if err := agentNames(u, repo, changes); err != nil {
+		return api.RefPlan{}, err
+	}
 	return h.judgeRules(ctx, u, repo, changes)
 }
 
@@ -97,6 +100,24 @@ func refuseArchived(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
 
 // kindSecretRef is what a refusal says was forbidden when an agent would write where secrets are given.
 const kindSecretRef = "secret_ref"
+
+// kindAgentName is what a refusal says was forbidden when an agent would write a ref that is no branch, tag or note.
+const kindAgentName = "agent_ref_name"
+
+// agentNames refuses an agent that writes a ref that is no branch, tag or note: other names are what moving a repository brings, and
+// nothing an agent makes.
+func agentNames(u *work.Unit, repo uuid.UUID, changes []api.RefChange) error {
+	if !u.Actor().DrivenByAgent() {
+		return nil
+	}
+	for _, c := range changes {
+		if !strings.HasPrefix(c.Ref, "refs/heads/") && !strings.HasPrefix(c.Ref, "refs/tags/") && !strings.HasPrefix(c.Ref, "refs/notes/") {
+			return &api.RefusedPush{Message: "The push was refused and nothing was changed: an agent writes branches, tags and notes only, and " + sanitize(c.Ref) + " is none of them.",
+				Record: refusalEntry(repo, &refusedRef{ref: c.Ref, use: refrule.Use{Scope: refrule.ScopeDefault, Kind: kindAgentName}}, 1)}
+		}
+	}
+	return nil
+}
 
 // canReachSecrets says whether a change writes a ref whose runs could be given a secret: nothing is written by a deletion, and nothing
 // runs for a note.

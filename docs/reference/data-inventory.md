@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-138 tables and 1384 columns.
+139 tables and 1391 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 17 |
+| secret | 18 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1334 |
+| operational | 1340 |
 | public | 6 |
 
 ## Tables
@@ -116,6 +116,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organization_limits` | operational | a number for each named limit of an Organization |
 | `kernel.organization_profiles` | customer-content | what an Organization says about itself, sealed under its own key |
 | `kernel.organizations` | operational | the Organizations of the installation: the address, the state and the cell of each |
+| `kernel.peer_keys` | secret | the wrapped keys by which the servers of one cell know one another |
 | `kernel.people` | personal | the people who sign in to the Organizations of the installation |
 | `kernel.person_ceremonies` | secret | the passkey ceremonies of people under way, each a challenge used once |
 | `kernel.person_codes` | secret | the one-time codes the host issues to recover a person who lost every passkey |
@@ -431,7 +432,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repository_storage` | `id` | operational | clear | - | - | the id of the repository |
 | `git.repository_storage` | `state` | operational | clear | - | - | preparing or failed |
 | `git.repository_storage` | `reason` | operational | clear | - | - | why the making failed, in one of a few fixed sentences |
-| `git.repository_storage` | `since` | operational | clear | - | - | when the making was last asked for, or failed |
+| `git.repository_storage` | `changed_at` | operational | clear | - | - | when the making was last asked for, or failed |
 | `git.servers` | `org_id` | operational | clear | - | - | - |
 | `git.servers` | `id` | operational | clear | - | - | - |
 | `git.servers` | `name` | operational | clear | - | - | a name an administrator gives, letters, digits, dot, dash and underscore |
@@ -1046,6 +1047,13 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.organizations` | `created_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `updated_at` | operational | clear | - | - | - |
 | `kernel.organizations` | `erasers` | operational | clear | - | - | the names of the participants of a deletion, written with its start |
+| `kernel.peer_keys` | `id` | operational | clear | - | - | - |
+| `kernel.peer_keys` | `version` | operational | clear | - | - | - |
+| `kernel.peer_keys` | `state` | operational | clear | - | - | - |
+| `kernel.peer_keys` | `kek_ref` | operational | clear | - | - | the name of a key-encryption key at the key service, which holds the key itself |
+| `kernel.peer_keys` | `key_wrapped` | secret | wrapped | - | - | - |
+| `kernel.peer_keys` | `created_at` | operational | clear | - | - | - |
+| `kernel.peer_keys` | `retired_at` | operational | clear | - | - | - |
 | `kernel.people` | `id` | operational | clear | - | - | a pseudonymous reference to a person: a random id the identity part gives the person, never a name or an address, and never shown to an Organization: a key, so the classification keeps it operational, and no column joins it to a name or an address |
 | `kernel.people` | `state` | operational | clear | - | - | - |
 | `kernel.people` | `handle_sealed` | personal | sealed | the user handle a passkey carries for its person, to match a sign-in to the person | `row-lifetime` | - |

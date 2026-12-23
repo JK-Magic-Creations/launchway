@@ -145,6 +145,12 @@ imagePullSecrets:
 {{- range $v.server.trustedProxies }}
 - {{ printf "-trusted-proxies=%s" (join "," .) | quote }}
 {{- end }}
+{{- with $v.server.proxyHeaders.client }}
+- {{ printf "-proxy-client-header=%s" . | quote }}
+{{- end }}
+{{- with $v.server.proxyHeaders.relayed }}
+- {{ printf "-proxy-relayed-header=%s" . | quote }}
+{{- end }}
 {{- if $v.server.databaseMaxConnections }}
 - {{ printf "-database-max-connections=%d" (int $v.server.databaseMaxConnections) | quote }}
 {{- end }}

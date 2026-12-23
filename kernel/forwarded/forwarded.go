@@ -30,6 +30,7 @@ var ErrHostBits = errors.New("the network has host bits set, which would widen i
 // Network is the proxies in front of a server, in order. The zero value has none.
 type Network struct {
 	proxies [][]netip.Prefix
+	marks   Marks
 }
 
 // New returns a Network of the given proxies, each the networks it connects from, the one nearest the server first. The lists are
@@ -134,27 +135,53 @@ func (n Network) has(i int, a netip.Addr) bool {
 
 // Client is the address of the client the request came from: the peer's, unless the peer is the first trusted proxy, in which
 // case it is the address in X-Forwarded-For that is left, from the right, after one entry for each further named proxy. It is the
-// zero Addr when the peer cannot be read.
+// zero Addr when the peer cannot be read. A request that came through a further proxy, whose marks show it was relayed by a program,
+// is Shared()'s.
 func (n Network) Client(r *http.Request) netip.Addr {
+	client, further := n.read(r)
+	if further && n.relayed(r, client) {
+		return Shared()
+	}
+	return client
+}
+
+// relayed says the marks show that the client read is not the one that connected to the public proxy.
+func (n Network) relayed(r *http.Request, client netip.Addr) bool {
+	if n.marks.Relayed != "" && len(r.Header.Values(n.marks.Relayed)) > 0 {
+		return true
+	}
+	if n.marks.Client == "" {
+		return false
+	}
+	values := r.Header.Values(n.marks.Client)
+	if len(values) == 0 {
+		return false
+	}
+	said, err := netip.ParseAddr(strings.TrimSpace(values[0]))
+	return err != nil || len(values) > 1 || said.Unmap() != client
+}
+
+// read is the client by X-Forwarded-For, and whether the request is read as having come through a further proxy that is named.
+func (n Network) read(r *http.Request) (netip.Addr, bool) {
 	peer := Peer(r)
 	if !peer.IsValid() || !n.has(0, peer) {
-		return peer
+		return peer, false
 	}
 	hops := Hops(r)
 	next := 1
 	for i := len(hops) - 1; i >= 0; i-- {
 		hop, err := netip.ParseAddr(hops[i])
 		if err != nil {
-			return peer // a hop that is not an address ends what can be believed
+			return peer, next > 1 // a hop that is not an address ends what can be believed
 		}
 		hop = hop.Unmap()
 		if i > 0 && n.has(next, hop) {
 			next++
 			continue
 		}
-		return hop
+		return hop, next > 1
 	}
-	return peer
+	return peer, next > 1
 }
 
 // Hops are the entries of X-Forwarded-For, in the order written, from all its lines.
@@ -266,3 +293,22 @@ const (
 	UnnamedWarning = "a request came with X-Forwarded-For and no proxy is named: every caller through that proxy counts as one address. Name the proxies (-trusted-proxies)"
 	ShortWarning   = "a request did not come through a further proxy that is named: its entry is not in X-Forwarded-For where expected. If requests from the public address do this, a proxy is named that adds nothing there, and someone on that proxy's platform can name their own address: see the operator's page (-trusted-proxies)"
 )
+
+// Marks are the headers the furthest proxy, a public one, writes about who connected to it. Both are empty when none is named.
+type Marks struct {
+	// Client is the header it writes the visitor's address in; Relayed is one it puts on the requests of programs that run on its own
+	// platform.
+	Client, Relayed string
+}
+
+// With is the Network that also reads the marks.
+func (n Network) With(m Marks) Network {
+	n.marks = m
+	return n
+}
+
+// Shared is the one address every request relayed by a program on the public proxy's platform is counted under. Such a program can
+// write what it likes in X-Forwarded-For, so what is read there is nobody's address. It is in the discard prefix (RFC 6666).
+func Shared() netip.Addr {
+	return netip.AddrFrom16([16]byte{0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01})
+}

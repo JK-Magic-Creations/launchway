@@ -224,7 +224,7 @@ func (s *Server) runJob(life context.Context, job *pushJob) {
 			return
 		}
 		s.refuse(w, c, OutcomeUnknown, http.StatusInternalServerError,
-			"Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again.")
+			msgPushUnknown)
 	}
 }
 
@@ -551,6 +551,19 @@ func (s *Server) refuseBody(ctx context.Context, w http.ResponseWriter, r *http.
 	s.refuse(w, c, outcome, status, msg)
 }
 
+const msgPushUnknown = "Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again."
+
+// stopMessage is what a transfer that was ended under it is told, with the sentence about git ls-remote when what it pushed may or
+// may not have been applied.
+func stopMessage(c *call, msg string) string {
+	if c.push == PushUnknown {
+		// A refusal that says nothing was changed cannot say it here.
+		msg = strings.Replace(msg, ", so nothing was changed", "", 1)
+		return msg + " It is not known whether any ref moved: check with git ls-remote."
+	}
+	return msg
+}
+
 // stageProblem classifies cancellation raised by a stage itself rather than by the process or body it was running.
 func (s *Server) stageProblem(ctx context.Context) (int, Outcome, string, bool) {
 	switch cause := context.Cause(ctx); {
@@ -647,7 +660,7 @@ func (s *Server) failed(ctx context.Context, w *respWriter, r *http.Request, c *
 // classify says how a transfer that failed ended, from what was seen while it ran.
 func (s *Server) classify(ctx context.Context, r *http.Request, c *call, track *trackReader, runErr error, limit int64) (int, Outcome, string) {
 	if status, outcome, msg, ok := s.stageProblem(ctx); ok {
-		return status, outcome, msg
+		return status, outcome, stopMessage(c, msg)
 	}
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded) && c.req.advertise:
@@ -664,7 +677,7 @@ func (s *Server) classify(ctx context.Context, r *http.Request, c *call, track *
 	case track != nil && isTooLarge(track.err):
 		return http.StatusRequestEntityTooLarge, OutcomeTooLarge, tooLargeMessage(c.req, limit)
 	case c.push == PushUnknown:
-		return http.StatusInternalServerError, OutcomeUnknown, "Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again."
+		return http.StatusInternalServerError, OutcomeUnknown, msgPushUnknown
 	case !c.req.advertise:
 		return http.StatusBadRequest, OutcomeBadRequest, "Git could not process the request. Try again with a current Git client; if it keeps failing the repository may be damaged, and the server's log has the details."
 	}

@@ -81,6 +81,8 @@ type Config struct {
 	// TrustedProxies are the proxies in front of the server, in order, the one that connects to it first, each as the networks it
 	// connects from (kernel/forwarded). X-Forwarded-For is read only from a request that arrives from the first.
 	TrustedProxies [][]netip.Prefix
+	// ProxyMarks are the headers the furthest of them writes about who connected to it (forwarded.Marks).
+	ProxyMarks forwarded.Marks
 	// MaxInFlight caps the requests being served at once (streams have caps of their own), and MaxInFlightPerOrganization the
 	// requests of one Organization. A request past a cap is answered at once with 503 and Retry-After; none waits. The defaults
 	// are 4096 and 256. The routes that need no authentication (health, readiness, the contract) are not counted.
@@ -231,6 +233,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	life, stop := context.WithCancel(ctx)
+	network = network.With(cfg.ProxyMarks)
 	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), uploads: newByteRoom(), anonymous: newFlight(cfg.MaxAnonymousInFlight, max(1, cfg.MaxAnonymousInFlight-cfg.MaxAnonymousInFlight/3)), answerCol: answerCol, version: versionOf(doc), bodies: newBodyPool(anonymousBodies, anonymousBodiesPerAddress, anonymousBodiesPerSite)}
 	if c, ok := cfg.Authenticator.(interface{ CredentialCookies() []string }); ok {
 		s.credentialCookies = c.CredentialCookies()

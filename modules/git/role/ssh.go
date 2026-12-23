@@ -287,7 +287,7 @@ func (s *Server) sshStageEnded(ctx context.Context, c *call, say func(string, ..
 	}
 	if _, outcome, msg, ok := s.stageProblem(ctx); ok {
 		c.outcome = outcome
-		say("%s", msg)
+		say("%s", stopMessage(c, msg))
 		return true
 	}
 	if !s.clock.Now().Before(c.abs) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -635,7 +635,7 @@ func (s *Server) sshFailed(ctx context.Context, c *call, say func(string, ...any
 		say("%s", s.idleMessage())
 	case c.push == PushUnknown:
 		c.outcome = OutcomeUnknown
-		say("Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again.")
+		say(msgPushUnknown)
 	default:
 		c.outcome = OutcomeBadRequest
 		s.log.Warn("git failed on a command over a secure shell", "organization", c.req.org, "repository", c.req.repo, "service", c.req.service, "error", err, "stderr", stderr)
