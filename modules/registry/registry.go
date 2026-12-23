@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/registry/registrydb"
@@ -163,7 +164,7 @@ func kinds() []entry.Spec {
 
 // Start binds the module's door, its operations and its jobs.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), jobs: kit.Jobs(), log: kit.Logger()}
+	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), graph: kit.Graph(), jobs: kit.Jobs(), log: kit.Logger()}
 	return errors.Join(
 		kit.Protocol(h.decl()),
 		kit.Job(JobCollect, h.collect, jobs.KindOptions{}),
@@ -174,6 +175,7 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 
 // registry is the module as it runs: the parts of the kernel it stands on. It keeps nothing between requests.
 type registry struct {
+	graph    *graph.Units
 	blobs    *module.Blobs
 	sealer   sealed
 	settings *module.Settings

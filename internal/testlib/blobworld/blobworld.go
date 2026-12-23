@@ -47,7 +47,11 @@ func New(t testing.TB, mod module.Module, authorizer api.UnitAuthorizer, now tim
 		t.Fatal(err)
 	}
 	w := &World{Keys: crypttest.New(t), Clock: clock.NewFake(now), Recorder: recordtest.Memory()}
-	places, err := projects.New(projects.Config{Recorder: w.Recorder, Clock: w.Clock, Kinds: set.ResourceKinds()})
+	software, err := moduletest.GraphFor(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	places, err := projects.New(projects.Config{Recorder: w.Recorder, Clock: w.Clock, Kinds: set.ResourceKinds(), Graph: software})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,10 +73,6 @@ func New(t testing.TB, mod module.Module, authorizer api.UnitAuthorizer, now tim
 	}
 	w.Units = wall.Checker(t, w.Cell, bookkeeping...)
 	late := &jobs.Late{}
-	software, err := moduletest.GraphFor(set)
-	if err != nil {
-		t.Fatal(err)
-	}
 	w.Started, err = set.Start(t.Context(), module.Deps{Graph: software, Jobs: jobs.RegistryOf(reg), Queue: late.Units(), Clock: w.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)),
 		Projects: places.Units(), Blobs: module.NewBlobs(w.Blobs.Units(), w.Blobs.UploadUnits(), nil), Crypt: w.Keys,
 		Authorizer: authorizer, Organizations: api.CellOrganizations(w.Cell)})

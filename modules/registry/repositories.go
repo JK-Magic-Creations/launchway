@@ -69,6 +69,10 @@ func (h *registry) ensure(ctx context.Context, u *work.Unit, name string) (uuid.
 	case made == 0:
 		return find(ctx, u, name)
 	}
+	// The node is written before the repository is placed: the Project that holds it is an edge to the node.
+	if _, err = h.graph.WriteIn(ctx, u, module.GraphBatch{Nodes: []module.GraphNode{{Ref: repositoryNode(id), How: module.GraphObserved}}}); err != nil {
+		return uuid.Nil, err
+	}
 	if _, err = h.places.PlaceIn(ctx, u, ResourceRepository, id, projects.DefaultID(u.Organization()), projects.VisibilityPrivate); err != nil {
 		return uuid.Nil, err
 	}
@@ -115,4 +119,9 @@ func lock(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
 		return errNameUnknown()
 	}
 	return err
+}
+
+// repositoryNode names the node of a repository in the software graph.
+func repositoryNode(id uuid.UUID) module.GraphRef {
+	return module.GraphRef{Kind: projects.FullKind(Name, ResourceRepository), Key: id.String()}
 }

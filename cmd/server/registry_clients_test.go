@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"io"
+	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
@@ -18,11 +20,12 @@ import (
 )
 
 // What people and pipelines use against the registry: docker, podman, crane and helm, each as it is, against two servers on one
-// database and one store. What is pushed to one is pulled from the other.
+// database and one store. What is pushed to one is pulled from the other. Each server stands behind a proxy that ends TLS, as it does
+// where it is installed: a password in Basic form is refused over plain HTTP.
 func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 	docker, podman := testlib.NeedTool(t, "docker"), testlib.NeedTool(t, "podman")
 	crane, helm := testlib.NeedTool(t, "crane"), testlib.NeedTool(t, "helm")
-	w := newGitTokenWorld(t)
+	w := newGitTokenWorldWith(t, publicGitURL, "-trusted-proxies", "127.0.0.0/8")
 	var secondLogs lockedBuffer
 	second := w.ordinaryServer(t, wiring{}, &secondLogs)
 	t.Cleanup(func() {
@@ -30,7 +33,7 @@ func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 			t.Logf("the second server's log:\n%s", secondLogs.String())
 		}
 	})
-	one, two := hostOf(t, w.base), hostOf(t, second.base)
+	one, two := behindTLS(t, w.base), behindTLS(t, second.base)
 	token := w.mint(t, w.acme, access.RoleOwner).Text
 	home := t.TempDir()
 	dockerConfig, authFile := filepath.Join(home, "docker"), filepath.Join(home, "auth.json")
@@ -60,20 +63,34 @@ func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 		return name + ".tar"
 	}
 
+	// A docker daemon takes a certificate it cannot check only for the addresses its own configuration names. One that does not
+	// name the loopback is left out, and says so here: podman, crane and helm are asked whatever it says.
+	dockerTrusts := strings.Contains(run("", docker, "info", "--format", "{{json .RegistryConfig}}"), "127.0.0.0/8")
+	if !dockerTrusts {
+		t.Log("this machine's docker daemon does not take the test's certificate from 127.0.0.0/8: docker itself is not asked")
+	}
 	for _, host := range []string{one, two} {
-		run(token, docker, "login", "--username", "token", "--password-stdin", host)
+		if dockerTrusts {
+			run(token, docker, "login", "--username", "token", "--password-stdin", host)
+		}
 		run(token, podman, "login", "--tls-verify=false", "--username", "token", "--password-stdin", host)
 		run(token, crane, "auth", "login", "--username", "token", "--password-stdin", host)
-		run(token, helm, "registry", "login", "--plain-http", "--username", "token", "--password-stdin", host)
+		run(token, helm, "registry", "login", "--insecure", "--username", "token", "--password-stdin", host)
 	}
 
 	// docker pushes to the first server and pulls from the second.
 	docked, fetched := one+"/acme/docked:v1", two+"/acme/docked:v1"
-	t.Cleanup(func() { _ = exec.Command(docker, "rmi", "--force", docked, fetched).Run() })
-	run("", docker, "import", archive("docked"), docked)
-	run("", docker, "push", docked)
-	run("", docker, "rmi", "--force", docked)
-	run("", docker, "pull", fetched)
+	if dockerTrusts {
+		t.Cleanup(func() { _ = exec.Command(docker, "rmi", "--force", docked, fetched).Run() })
+		run("", docker, "import", archive("docked"), docked)
+		run("", docker, "push", docked)
+		run("", docker, "rmi", "--force", docked)
+		run("", docker, "pull", fetched)
+	} else {
+		run("", podman, "import", archive("docked"), docked)
+		run("", podman, "push", "--tls-verify=false", docked)
+		run("", podman, "rmi", "--force", docked)
+	}
 
 	// podman the other way round.
 	podded, back := two+"/acme/podded:v1", one+"/acme/podded:v1"
@@ -98,21 +115,31 @@ func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 	// A Helm chart, pushed to one and pulled from the other.
 	run("", helm, "create", "sample")
 	run("", helm, "package", "sample", "--version", "1.2.3")
-	run("", helm, "push", "sample-1.2.3.tgz", "oci://"+one+"/acme/charts", "--plain-http")
-	run("", helm, "pull", "oci://"+two+"/acme/charts/sample", "--version", "1.2.3", "--plain-http", "--destination", "pulled")
+	run("", helm, "push", "sample-1.2.3.tgz", "oci://"+one+"/acme/charts", "--insecure-skip-tls-verify")
+	if err := os.Mkdir(filepath.Join(home, "pulled"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run("", helm, "pull", "oci://"+two+"/acme/charts/sample", "--version", "1.2.3", "--insecure-skip-tls-verify", "--destination", "pulled")
 	sent, got := readFile(t, filepath.Join(home, "sample-1.2.3.tgz")), readFile(t, filepath.Join(home, "pulled", "sample-1.2.3.tgz"))
 	if sent != got {
 		t.Error("the chart pulled is not the chart pushed")
 	}
 }
 
-func hostOf(t *testing.T, base string) string {
+// behindTLS puts a proxy that ends TLS in front of the server at base and answers its host and port.
+func behindTLS(t *testing.T, base string) string {
 	t.Helper()
-	u, err := url.Parse(base)
+	to, err := url.Parse(base)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return u.Host
+	front := httptest.NewTLSServer(&httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
+		p.SetURL(to)
+		p.Out.Host = p.In.Host
+		p.Out.Header.Set("X-Forwarded-Proto", "https")
+	}})
+	t.Cleanup(front.Close)
+	return front.Listener.Addr().String()
 }
 
 func readFile(t *testing.T, path string) string {

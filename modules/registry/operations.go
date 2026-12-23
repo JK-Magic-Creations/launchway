@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -284,6 +285,9 @@ func (h *registry) remove(ctx context.Context, u *work.Unit, id uuid.UUID, name 
 		return err
 	}
 	if err = h.places.RemoveIn(ctx, u, ResourceRepository, id); err != nil {
+		return err
+	}
+	if _, err = h.graph.WriteIn(ctx, u, module.GraphBatch{Removes: []module.GraphRef{repositoryNode(id)}}); err != nil {
 		return err
 	}
 	if err = h.purgeLater(ctx, u); err != nil {
