@@ -80,9 +80,10 @@ func TestAMergeToTestThatCannotBeMadeSaysNothing(t *testing.T) {
 	if got, err := w.tested(t, 0); err != nil || len(got) != 0 || fb.times("publish") != 0 {
 		t.Errorf("a change with conflicts: %d signals, %v", len(got), err)
 	}
-	fb.mergeErr = gitview.ErrBusy
-	if _, err := w.tested(t, 0); !errors.Is(err, gitview.ErrBusy) {
-		t.Errorf("a repository that is busy: %v, want the job tried again", err)
+	broken := errors.New("broken")
+	fb.mergeErr = broken
+	if _, err := w.tested(t, 0); !errors.Is(err, broken) {
+		t.Errorf("a repository that does not answer: %v, want the job tried again", err)
 	}
 	fb.mergeErr, fb.merged = nil, gitview.Prepared{Ref: "refs/launchway/pull/1/merge", Commit: hex("8"), Parent: hex("2"), Kept: true}
 	w.deliver(t, w.recordedEvents(t, "refs/heads/topic", hex("3"), hex("5"))...)

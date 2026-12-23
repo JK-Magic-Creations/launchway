@@ -274,6 +274,13 @@ type signed struct {
 
 // prepared runs build in a place for a new commit, in the bounds of every commit the server makes.
 func (s *Server) prepared(ctx context.Context, c gitview.Caller, w gitview.Write, build func(ctx context.Context, w *writer) (gitview.Prepared, error)) (gitview.Prepared, error) {
+	if c.Unattended {
+		share, serr := s.unattended.acquire(ctx, c.Organization.String(), 0, nil)
+		if serr != nil {
+			return gitview.Prepared{}, slotError(serr)
+		}
+		defer share()
+	}
 	leave, err := s.writes.acquire(ctx, c.Organization.String(), 0, nil)
 	if err != nil {
 		return gitview.Prepared{}, slotError(err)

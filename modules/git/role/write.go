@@ -41,6 +41,12 @@ func newWriteLimiter(clk clock.Clock) *limiter {
 	return newLimiter(Limits{MaxConcurrent: WritesAtOnce, MaxPerCaller: writesPerOrg, MaxPending: WritesAtOnce}, clk)
 }
 
+// newUnattendedLimiter bounds the commits nobody waits for (gitview.Caller.Unattended) to one place fewer than all, for one Organization and
+// for the server: a person's merge or web commit finds a place whatever the jobs of the server do.
+func newUnattendedLimiter(clk clock.Clock) *limiter {
+	return newLimiter(Limits{MaxConcurrent: WritesAtOnce - 1, MaxPerCaller: writesPerOrg - 1, MaxPending: WritesAtOnce - 1}, clk)
+}
+
 // writer puts one commit together.
 type writer struct {
 	reader

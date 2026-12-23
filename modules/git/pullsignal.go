@@ -31,6 +31,8 @@ const (
 	KindPullTest = "git.pull_test"
 	// KindPullTestMerged is the entry of such a merge.
 	KindPullTestMerged entry.Kind = "git.pull_test_merged"
+	// KindPullTestEnded is the entry of a merge that could not be made for retipGiveUpAfter and is not tried again.
+	KindPullTestEnded entry.Kind = "git.pull_test_ended"
 	// KindPullTestAsked is the entry of somebody who asked for one more.
 	KindPullTestAsked entry.Kind = "git.pull_test_asked"
 	// SignalPullTestMerge is the signal of such a merge (PullTestSignal is its payload).
@@ -62,6 +64,8 @@ type PullTestSignal struct {
 func pullTestKinds() []entry.Spec {
 	return []entry.Spec{{Kind: KindPullTestMerged, Explain: "The change of a pull request was merged with its target to be tested, and kept beside the branches, which did not move: the commit of the change, the one of the target, and the merge.", Fields: []entry.Field{
 		{Name: "number", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "base", Type: entry.FieldString, Max: 64}, {Name: "commit", Type: entry.FieldString, Max: 64},
+	}}, {Kind: KindPullTestEnded, Explain: "The change of a pull request could not be merged with its target to be tested for a day, as the server was busy or did not answer, and is not tried again: the next push, or asking for a test, makes it.", Fields: []entry.Field{
+		{Name: "number", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64}, {Name: "retries", Type: entry.FieldInt},
 	}}, {Kind: KindPullTestAsked, Explain: "Somebody asked that the change of a pull request is merged with its target as it is now and tested again.", Fields: []entry.Field{
 		{Name: "number", Type: entry.FieldInt}, {Name: "head", Type: entry.FieldString, Max: 64},
 	}}}
@@ -88,6 +92,8 @@ type pullTest struct {
 	// At is when the change was recorded: the merge is dated so, and made twice it is the same commit.
 	At time.Time `json:"at"`
 	By changer   `json:"by"`
+	// Retries is how many times the merge could not be made then and was queued again.
+	Retries int32 `json:"retries,omitempty"`
 }
 
 // changerNow is the actor of an open unit as the one whose change is tested.
@@ -137,15 +143,47 @@ func (h *Hosting) testPulls(ctx context.Context, u *work.Unit, repository uuid.U
 		} else {
 			task.By = h.changerOf(ctx, u, row)
 		}
-		if _, err = h.jobs.EnqueueFor(ctx, u, KindPullTest, task, jobs.DedupKey(fmt.Sprintf("pull-test/%s/%d", row.ID, row.TestCount))); err != nil {
+		if err = h.queuePullTest(ctx, u, task); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
+// queuePullTest queues the job of one merge to test, one waiting job for each.
+func (h *Hosting) queuePullTest(ctx context.Context, u *work.Unit, t pullTest, opts ...jobs.Option) error {
+	opts = append(opts, jobs.DedupKey(fmt.Sprintf("pull-test/%s/%d", t.PullRequest, t.Test)))
+	_, err := h.jobs.EnqueueFor(ctx, u, KindPullTest, t, opts...)
+	return err
+}
+
+// testLater is the unit that ends a test whose merge could not be made now: it queues the next try, at no cost of an attempt and after a wait
+// that grows, while the pull request is live and at the change. After retipGiveUpAfter from the change it says so in the entries instead.
+func (h *Hosting) testLater(t pullTest) jobs.Record {
+	return func(ctx context.Context, u *work.Unit) error {
+		now, err := gitdb.New(u.Tx()).PullUnderTest(ctx, gitdb.PullUnderTestParams{OrgID: u.Organization(), ID: t.PullRequest})
+		if tenancy.IsNoRows(err) || err == nil && (now.Head != t.Head || now.TestCount != t.Test) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if u.Now().Sub(t.At) >= retipGiveUpAfter {
+			return u.Record(ctx, entry.Entry{Kind: KindPullTestEnded, Target: pullTarget(t.PullRequest), Facts: map[string]any{"number": int64(t.Number), "head": t.Head, "retries": int64(t.Retries)}})
+		}
+		t.Retries++
+		return h.queuePullTest(ctx, u, t, jobs.Delay(jobs.RetryDelay(int(t.Retries), retipBackoff, retipBackoffMax)))
+	}
+}
+
+// cannotMergeNow says that the same merge may be made later: the server is making as many commits as it will, its storage is not there yet, or
+// the server that has it does not answer. None of these is the pull request's fault, so none costs its job an attempt.
+func cannotMergeNow(err error) bool {
+	return errors.Is(err, gitview.ErrBusy) || errors.Is(err, gitview.ErrNotReady)
+}
+
 // testPull is the job: it makes and keeps the merge with no transaction open, and says so in one short unit. A change that cannot be merged, or
-// that is no longer what the source is at, ends it with nothing said; a repository that does not answer has it tried again.
+// that is no longer what the source is at, ends it with nothing said; a server that cannot make it now has it put off (testLater).
 func (h *Hosting) testPull(ctx context.Context, ref work.Ref, raw []byte) (jobs.Record, error) {
 	return h.testPullFor(ctx, ref.Organization(), raw)
 }
@@ -156,20 +194,29 @@ func (h *Hosting) testPullFor(ctx context.Context, org uuid.UUID, raw []byte) (j
 		return nil, fmt.Errorf("git: the payload of the test of a pull request: %w", err)
 	}
 	b, err := h.browser()
+	if cannotMergeNow(err) {
+		return h.testLater(t), nil
+	}
 	if err != nil {
 		return nil, err
 	}
-	c := gitview.Caller{Key: "pull-test/" + org.String(), Organization: org, Repository: t.Repository}
+	c := gitview.Caller{Key: "pull-test/" + org.String(), Organization: org, Repository: t.Repository, Unattended: true}
 	by, _ := h.signature(entry.Actor{Kind: entry.ActorKind(t.By.Kind), Ref: t.By.ID})
 	made, err := b.PrepareMerge(ctx, c, gitview.Merge{Source: t.Source, Target: t.Target, Head: t.Head, Method: gitview.MergeCommit, By: by, When: t.At,
 		Message: fmt.Sprintf("Test of pull request #%d: %s merged with %s\n", t.Number, t.Source, t.Target), Keep: fmt.Sprintf("%spull/%d/merge", gitview.ServerRefs, t.Number)})
 	if errors.Is(err, gitview.ErrNoMerge) {
 		return nil, nil
 	}
+	if cannotMergeNow(err) {
+		return h.testLater(t), nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	kept, err := b.PublishWrite(ctx, c, made)
+	if cannotMergeNow(err) {
+		return h.testLater(t), nil
+	}
 	if err != nil {
 		return nil, err
 	}

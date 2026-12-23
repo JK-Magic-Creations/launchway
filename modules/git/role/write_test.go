@@ -535,6 +535,45 @@ func TestCommitsPastTheBoundAreToldAtOnceToTryAgain(t *testing.T) {
 	busy("past the server's bound", others[WritesAtOnce-1])
 }
 
+// Work nobody waits for leaves a place free for the people: of an Organization's share and of the server's bound it takes all but one.
+func TestCommitsNobodyWaitsForLeaveAPlaceForPeople(t *testing.T) {
+	hs := newHistory(t, func(c *Config) { c.Limits.Browse.QueueWait = time.Minute })
+	_, _, third := hs.standard()
+	others := make([]gitview.Caller, WritesAtOnce)
+	for i := range others {
+		others[i] = gitview.Caller{Key: uuid.NewString(), Organization: uuid.New(), Repository: uuid.New(), Unattended: true}
+		hs.h.repository(others[i].Organization, others[i].Repository, "main", policy{})
+	}
+	entered := hs.hang()
+	ctx, stop := context.WithCancel(t.Context())
+	var running sync.WaitGroup
+	defer func() { stop(); running.Wait() }()
+	begin := func(c gitview.Caller) {
+		running.Go(func() {
+			if _, err := hs.h.srv.PrepareWrite(ctx, c, written("", add("x", "x"))); !errors.Is(err, context.Canceled) {
+				t.Errorf("a commit that was stopped: %v", err)
+			}
+		})
+		<-entered
+	}
+	busy := func(what string, c gitview.Caller) {
+		if _, err := hs.h.srv.PrepareWrite(t.Context(), c, written(third, add("x", "x"))); !errors.Is(err, gitview.ErrBusy) {
+			t.Errorf("%s: %v, want ErrBusy", what, err)
+		}
+	}
+	unattended := hs.caller
+	unattended.Key, unattended.Unattended = "a job", true
+	for range writesPerOrg - 1 {
+		begin(unattended)
+	}
+	busy("another job of the Organization", unattended)
+	for _, c := range others[:WritesAtOnce-1-(writesPerOrg-1)] {
+		begin(c)
+	}
+	busy("a job past the server's bound for jobs", others[WritesAtOnce-1])
+	begin(hs.caller) // the person has the place the jobs left
+}
+
 func TestTheSweepRemovesTheCommitACrashLeftUnfinished(t *testing.T) {
 	hs := newHistory(t)
 	if _, err := hs.h.storage.newWorkArea(written("")); err != nil {
