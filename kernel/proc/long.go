@@ -62,6 +62,9 @@ func runLong(ctx context.Context, c Command, b bounds) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
+	if c.NewSession {
+		attr.ownSession()
+	}
 	c.Timeout = cutLongTimeout(c.Timeout)
 	return startGroup(ctx, c, path, attr, b)
 }

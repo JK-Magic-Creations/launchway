@@ -43,6 +43,8 @@ var (
 	ErrCgroup = errors.New("proc: only RunLong starts a command in a cgroup")
 	// ErrFiles is a Command with Files given to Run, which passes no descriptor beyond the three standard ones.
 	ErrFiles = errors.New("proc: only RunLong passes files to a command")
+	// ErrSession is a Command with NewSession given to Run.
+	ErrSession = errors.New("proc: only RunLong starts a command in a session of its own")
 )
 
 // MaxTimeout is the longest any command may run; a longer timeout is cut to it, by Run and by Shell.
@@ -84,6 +86,9 @@ type Command struct {
 	// Files, for RunLong only, are open files the process gets as its descriptors 3, 4 and on, in order (a program
 	// that reads its input from a descriptor it is told, such as a sandbox's filter). Run refuses them.
 	Files []*os.File
+	// NewSession, for RunLong only, starts the command in a session of its own instead of a group alone: it and what it starts
+	// have no terminal, so a program that would ask there (ssh, for a passphrase) fails instead of being stopped by the system.
+	NewSession bool
 }
 
 // Result is what a finished process printed.
@@ -149,6 +154,9 @@ func Run(ctx context.Context, c Command) (Result, error) {
 	}
 	if len(c.Files) > 0 {
 		return Result{}, ErrFiles
+	}
+	if c.NewSession {
+		return Result{}, ErrSession
 	}
 	path, err := exec.LookPath(c.Program)
 	if err != nil {

@@ -31,9 +31,8 @@ func inheritedNames() []inherited {
 		{"https_proxy", "the same proxy, as curl spells it"},
 		{"http_proxy", "the same proxy, as curl spells it"},
 		{"no_proxy", "the same list, as curl spells it"},
-		{"SystemRoot", "Windows: programs do not start without it"},
-		{"USERPROFILE", "Windows: the person's folder, as HOME is elsewhere"},
-		{"APPDATA", "Windows: where credential helpers keep their settings"},
+		{"DBUS_SESSION_BUS_ADDRESS", "a credential helper that keeps secrets in the desktop's keyring asks for them there"},
+		{"XDG_RUNTIME_DIR", "the same helpers, and the sockets of the person's session"},
 	}
 }
 
@@ -63,13 +62,19 @@ func withoutSecrets(said, token string, env []string) string {
 	return said
 }
 
+// errLinuxOnly is the answer on a system where Git and what it starts cannot be ended together.
+var errLinuxOnly = errors.New("launchway git import runs on Linux only for now")
+
 // ownGit runs the person's Git through kernel/proc, which finds it on the search path. A clone of a large repository outlives the
 // limits of a request, so it is run as a long command, here in the command line's own program. It and everything it started are
-// ended when the context is, as on an interrupt.
+// ended when the context is, as on an interrupt. It has no terminal: an ssh that would ask on one fails at once.
 type ownGit struct{}
 
 func (ownGit) Run(ctx context.Context, c Command) error {
-	res, err := proc.RunLong(ctx, proc.Command{Program: "git", Args: c.Args, Env: c.Env, Timeout: c.Timeout})
+	res, err := proc.RunLong(ctx, proc.Command{Program: "git", Args: c.Args, Env: c.Env, Timeout: c.Timeout, NewSession: true})
+	if errors.Is(err, proc.ErrNoGroup) {
+		return errLinuxOnly
+	}
 	_, oerr := c.Stdout.Write(res.Stdout)
 	_, serr := c.Stderr.Write(res.Stderr)
 	return errors.Join(err, oerr, serr)

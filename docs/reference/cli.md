@@ -35,6 +35,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `auth status` | Lists the profiles and marks the current one; prints no token. | `kernel/api/faces/cli/auth.go` |
 | `auth switch NAME` | Makes a profile the current one. | `kernel/api/faces/cli/auth.go` |
 | `auth logout` | Forgets the current profile, or the one `--profile` names. | `kernel/api/faces/cli/auth.go` |
+| `git import <source-url> <name>` | Brings a repository from another host to the Organization, from this machine with your Git (Linux only for now); see [Git hosting](../guide/git-hosting.md). | `kernel/api/faces/cli/gitimport/import.go` |
 | `version` | Prints the build's version. | `kernel/api/faces/cli/run.go` |
 
 ## Exit codes

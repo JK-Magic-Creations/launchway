@@ -51,10 +51,12 @@ const (
 
 const usage = `launchway git import <source-url> <name> brings a repository from another host to this Organization.
 
-It runs on your machine with your Git: the source is read with the credentials your Git already has (a credential helper or an SSH
-key), never with one in the address. It makes a mirror clone in a temporary folder, makes the repository <name>, pushes every ref
-and compares the refs on both sides. Refs under refs/launchway/, which only a Launchway server writes, and large files stored with
-Git LFS are not carried, and it says so. Run it again to finish an import that stopped: it never overwrites a ref.
+It runs on your machine (Linux only for now) with your Git: the source is read with the credentials your Git already has (a credential helper or an SSH
+key), never with one in the address. Git has no terminal here, so for SSH connect to the host once with ssh first, and load a key
+that has a passphrase into your agent. It makes a mirror clone in your cache folder, makes the repository <name>, pushes the
+default branch (in parts when one push would be too large) and then the other refs, and compares the refs on both sides. Refs under refs/launchway/, which only a Launchway server writes, and large files stored with
+Git LFS are not carried, and it says so. Run it again to finish an import that stopped: it never overwrites a ref, and only moves
+one forward.
 `
 
 // Local is the command for the command line: env looks a name up in the person's environment.
@@ -87,9 +89,9 @@ func importFrom(ctx context.Context, s session, runner Runner, env func(string) 
 		s.Log().Error(err.Error())
 		return cli.ExitUsage
 	}
-	dir, err := os.MkdirTemp("", "launchway-import-*")
+	dir, err := workFolder(env)
 	if err != nil {
-		s.Log().Error("no temporary folder could be made", slog.Any("error", err))
+		s.Log().Error("no folder for the copy of the source could be made, and nothing was made", slog.Any("error", err))
 		return cli.ExitFailure
 	}
 	defer func() {
@@ -99,6 +101,40 @@ func importFrom(ctx context.Context, s session, runner Runner, env func(string) 
 	}()
 	run := &importer{runner: runner, env: personal(env), s: s, source: args[0], name: args[1], mirror: filepath.Join(dir, "mirror")}
 	return run.run(ctx)
+}
+
+// leastRoom is the free room the copy of a source is not started below.
+const leastRoom = 1 << 30
+
+var errNoRoom = errors.New("less than 1 GiB is free where the copy of the source would be: free some room, or set XDG_CACHE_HOME to a folder that has it")
+
+// workFolder makes the folder the source is copied into: in the person's cache folder, which unlike the system's temporary folder is
+// not in memory.
+func workFolder(env func(string) (string, bool)) (string, error) {
+	cache, _ := env("XDG_CACHE_HOME")
+	if !filepath.IsAbs(cache) {
+		home, _ := env("HOME")
+		if !filepath.IsAbs(home) {
+			return "", errors.New("neither XDG_CACHE_HOME nor HOME names a folder")
+		}
+		cache = filepath.Join(home, ".cache")
+	}
+	cache = filepath.Join(cache, "launchway")
+	if err := os.MkdirAll(cache, 0o700); err != nil {
+		return "", err
+	}
+	if err := enoughRoom(freeRoom(cache)); err != nil {
+		return "", err
+	}
+	return os.MkdirTemp(cache, "import-*")
+}
+
+// enoughRoom refuses a folder that is known to have less free than leastRoom.
+func enoughRoom(free uint64, known bool) error {
+	if known && free < leastRoom {
+		return errNoRoom
+	}
+	return nil
 }
 
 var (
@@ -118,6 +154,10 @@ func checkSource(source string) error {
 	if err != nil {
 		return errSourceAddress
 	}
+	// A token is often given as a parameter, and an address of a repository needs none.
+	if u.RawQuery != "" || u.ForceQuery {
+		return errSourceSecret
+	}
 	if u.User != nil {
 		if _, secret := u.User.Password(); secret || u.Scheme == "http" || u.Scheme == "https" {
 			return errSourceSecret
@@ -136,6 +176,7 @@ type importer struct {
 type repository struct {
 	DefaultBranch string `json:"default_branch"`
 	CloneHTTPS    string `json:"clone_https"`
+	CloneSSH      string `json:"clone_ssh"`
 	Storage       string `json:"storage"`
 }
 
@@ -143,7 +184,7 @@ func (i *importer) run(ctx context.Context) int {
 	log := i.s.Log()
 	log.Info("reading the source")
 	if _, err := i.git(ctx, i.env, "clone", "--mirror", "--quiet", "--", i.source, i.mirror); err != nil {
-		log.Error("the source cannot be read, and nothing was made", slog.Any("error", err))
+		log.Error("the source cannot be read, and nothing was made"+sshHint(i.source, err), slog.Any("error", err))
 		return cli.ExitFailure
 	}
 	all, err := i.localRefs(ctx)
@@ -161,11 +202,11 @@ func (i *importer) run(ctx context.Context) int {
 		log.Warn("the source stores large files with Git LFS: they are NOT carried over; the new repository holds only their pointers, so keep the source")
 	}
 	head := i.head(ctx, carried)
-	repo, code := i.destination(ctx, head, carried)
+	repo, there, code := i.destination(ctx, head, carried)
 	if code != cli.ExitOK {
 		return code
 	}
-	return i.carry(ctx, repo, head, carried, left, large)
+	return i.carry(ctx, repo, head, there, carried, left, large)
 }
 
 // incomplete says what was left behind when a step fails after the repository was made or taken.
@@ -176,12 +217,12 @@ func (i *importer) incomplete(what string, err error) int {
 
 // destination makes the repository, or takes one of the name that holds nothing the source does not, and waits until it can be
 // written.
-func (i *importer) destination(ctx context.Context, head string, carried map[string]string) (repository, int) {
+func (i *importer) destination(ctx context.Context, head string, carried map[string]string) (repository, map[string]string, int) {
 	got, err := i.read(ctx)
 	switch {
 	case err != nil:
 		i.s.Log().Error("the server could not be asked, and nothing was made", slog.Any("error", err))
-		return repository{}, cli.ExitFailure
+		return repository{}, nil, cli.ExitFailure
 	case got.Status == http.StatusNotFound:
 		body := map[string]string{"name": i.name}
 		if head != "" {
@@ -189,19 +230,19 @@ func (i *importer) destination(ctx context.Context, head string, carried map[str
 		}
 		raw, merr := json.Marshal(body)
 		if merr != nil {
-			return repository{}, i.incomplete("The request could not be written", merr)
+			return repository{}, nil, i.incomplete("The request could not be written", merr)
 		}
 		made, cerr := i.s.Call(ctx, "create-repository", faces.Input{Body: raw})
 		if cerr != nil {
 			i.s.Log().Error("whether the repository was made is not known: look with launchway git get-repository "+i.name, slog.Any("error", cerr))
-			return repository{}, cli.ExitFailure
+			return repository{}, nil, cli.ExitFailure
 		}
 		if made.Status != http.StatusCreated {
-			return repository{}, i.s.Refused(made)
+			return repository{}, nil, i.s.Refused(made)
 		}
 		return i.ready(ctx, carried)
 	case got.Status != http.StatusOK:
-		return repository{}, i.s.Refused(got)
+		return repository{}, nil, i.s.Refused(got)
 	}
 	i.s.Log().Info("there is a repository of that name: it is filled only if it holds nothing but what the source holds")
 	return i.ready(ctx, carried)
@@ -211,8 +252,9 @@ func (i *importer) read(ctx context.Context) (cli.Answer, error) {
 	return i.s.Call(ctx, "get-repository", faces.Input{Args: []string{i.name}})
 }
 
-// ready waits for the repository to be on disk and refuses one that holds a ref the source does not have as it is.
-func (i *importer) ready(ctx context.Context, carried map[string]string) (repository, int) {
+// ready waits for the repository to be on disk and returns the refs it holds. It refuses one that holds a ref the source does not
+// have, or has on another history.
+func (i *importer) ready(ctx context.Context, carried map[string]string) (repository, map[string]string, int) {
 	var repo repository
 	var last cli.Answer
 	var lastErr error
@@ -227,28 +269,42 @@ func (i *importer) ready(ctx context.Context, carried map[string]string) (reposi
 		}
 	})
 	if repo.Storage != "ready" {
-		return repo, i.incomplete("The repository is not ready to be written (storage "+repo.Storage+")", errors.Join(lastErr, ended))
+		return repo, nil, i.incomplete("The repository is not ready to be written (storage "+repo.Storage+")", errors.Join(lastErr, ended))
 	}
 	there, err := i.remoteRefs(ctx, i.address(repo))
 	if err != nil {
-		return repo, i.incomplete("The refs of the repository cannot be read", err)
+		return repo, nil, i.incomplete("The refs of the repository cannot be read", err)
 	}
 	for _, name := range slices.Sorted(maps.Keys(there)) {
-		if carried[name] != there[name] {
-			i.s.Log().Error("the repository already holds a ref the source does not have as it is, so nothing was written", slog.String("ref", name))
-			return repo, cli.ExitRefused
+		if carried[name] != there[name] && !i.movedOn(ctx, name, there[name], carried[name]) {
+			i.s.Log().Error("the repository already holds a ref the source does not have, or has on another history, so nothing was written", slog.String("ref", name))
+			return repo, nil, cli.ExitRefused
 		}
 	}
-	return repo, cli.ExitOK
+	return repo, there, cli.ExitOK
+}
+
+// movedOn says the source's commit of a ref follows the one here, so a push moves it forward: an import that is run again after the
+// source moved. A tag does not move.
+func (i *importer) movedOn(ctx context.Context, name, here, source string) bool {
+	if source == "" || strings.HasPrefix(name, "refs/tags/") {
+		return false
+	}
+	// Git ends with an error when it is no ancestor, and when the source does not hold the commit at all.
+	_, err := i.git(ctx, i.env, "-C", i.mirror, "merge-base", "--is-ancestor", here, source)
+	return err == nil
 }
 
 // carry pushes the refs, compares both sides and sets the default branch.
-func (i *importer) carry(ctx context.Context, repo repository, head string, carried map[string]string, left []string, large bool) int {
+func (i *importer) carry(ctx context.Context, repo repository, head string, before, carried map[string]string, left []string, large bool) int {
 	address := i.address(repo)
 	i.s.Log().Info("writing", slog.Int("refs", len(carried)))
-	// No ref is forced: what is there is never overwritten. A push that fails in part has still written the rest, so the two sides are
-	// compared either way and what is missing is named.
-	_, pushErr := i.git(ctx, i.signedIn(address), "-C", i.mirror, "push", "--quiet", "--", address, "refs/*:refs/*", "^"+serverRefs+"*")
+	// A push that fails in part has still written the rest, so the two sides are compared either way and what is missing is named.
+	pushErr := i.push(ctx, address, head, before, carried)
+	var refused *tooLargeError
+	if errors.As(pushErr, &refused) {
+		return i.tooLarge(repo, refused)
+	}
 	there, err := i.remoteRefs(ctx, address)
 	if err != nil {
 		return i.incomplete("The refs could not be compared", errors.Join(pushErr, err))
@@ -270,16 +326,26 @@ func (i *importer) carry(ctx context.Context, repo repository, head string, carr
 	if pushErr != nil {
 		return i.incomplete("The push did not finish", pushErr)
 	}
-	if head != "" && repo.DefaultBranch != head {
+	// A repository that held refs and whose default branch is one of them keeps it: somebody may have chosen it here.
+	kept := len(before) > 0 && there["refs/heads/"+repo.DefaultBranch] != "" && head != repo.DefaultBranch
+	if head != "" && repo.DefaultBranch != head && !kept {
 		if err := i.setDefault(ctx, head); err != nil {
 			return i.incomplete("The default branch could not be set to "+head, err)
 		}
 	}
+	return i.s.Say(i.report(repo, head, kept, len(carried), left, large))
+}
+
+// report is what an import that finished says.
+func (i *importer) report(repo repository, head string, kept bool, refs int, left []string, large bool) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s is imported: %d refs, the same names and ids on both sides.\n", i.name, len(carried))
-	if head != "" {
+	fmt.Fprintf(&b, "%s is imported: %d refs, the same names and ids on both sides.\n", i.name, refs)
+	switch {
+	case head != "" && kept:
+		fmt.Fprintf(&b, "Default branch: %s, left as it is here (the source's is %s)\n", repo.DefaultBranch, head)
+	case head != "":
 		fmt.Fprintf(&b, "Default branch: %s\n", head)
-	} else {
+	default:
 		b.WriteString("The source names no default branch among its branches: it was left as it is.\n")
 	}
 	if len(left) > 0 {
@@ -288,7 +354,7 @@ func (i *importer) carry(ctx context.Context, repo repository, head string, carr
 	if large {
 		b.WriteString("Not carried: the large files stored with Git LFS. Keep the source.\n")
 	}
-	return i.s.Say(b.String())
+	return b.String()
 }
 
 var errDiffers = errors.New("the two sides are not the same")

@@ -1,6 +1,7 @@
 package gitimport
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -8,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -31,6 +34,8 @@ type fakeSession struct {
 	bare    string
 	made    bool
 	storage string
+	// branch is the repository's default branch there, main when empty.
+	branch  string
 	answers map[string]cli.Answer
 	fails   map[string]error
 	said    strings.Builder
@@ -42,7 +47,11 @@ func (f *fakeSession) repository() cli.Answer {
 	if storage == "" {
 		storage = "ready"
 	}
-	body := `{"default_branch":"main","storage":"` + storage + `","clone_https":"` + f.bare + `"}`
+	branch := f.branch
+	if branch == "" {
+		branch = "main"
+	}
+	body := `{"default_branch":"` + branch + `","storage":"` + storage + `","clone_https":"` + f.bare + `","clone_ssh":"git@launchway.example.invalid:acme/x.git"}`
 	return cli.Answer{Status: http.StatusOK, Header: http.Header{"Etag": {`"1"`}}, Body: []byte(body)}
 }
 
@@ -143,11 +152,15 @@ func TestARepositoryIsBroughtOverAndWhatIsLeftIsNamed(t *testing.T) {
 	if got := gitIn(t, s.bare, "for-each-ref", "--format=%(refname)"); got != "refs/heads/trunk\nrefs/pull/1/head\nrefs/tags/v1" {
 		t.Errorf("there: %q", got)
 	}
-	// Run again, it finds the same; once the source has moved on, it writes over nothing.
+	// Run again, it finds the same, and moves on with the source; a history that was rewritten writes over nothing.
 	if code := bring(t, s, from, "payments"); code != cli.ExitOK {
 		t.Errorf("again: %d %s", code, s.logged.String())
 	}
 	gitIn(t, from, "commit", "-q", "--allow-empty", "-m", "moved on")
+	if code := bring(t, s, from, "payments"); code != cli.ExitOK || gitIn(t, s.bare, "rev-parse", "trunk") != gitIn(t, from, "rev-parse", "trunk") {
+		t.Errorf("once the source moved on: %d %s", code, s.logged.String())
+	}
+	gitIn(t, from, "commit", "-q", "--amend", "--allow-empty", "-m", "rewritten")
 	if code := bring(t, s, from, "payments"); code != cli.ExitRefused {
 		t.Errorf("over a repository that differs: %d %s", code, s.logged.String())
 	}
@@ -205,8 +218,152 @@ func TestWhatCannotBeDoneSaysSo(t *testing.T) {
 	}
 }
 
+// limitedGit refuses a push that brings more commits than most, as a proxy refuses a large request, and stops the run after some
+// pushes when stopAfter is set.
+type limitedGit struct {
+	t                  *testing.T
+	bare               string
+	most, stopAfter    int
+	pushes, refusedFor int
+}
+
+func (g *limitedGit) Run(ctx context.Context, c Command) error {
+	at := slices.Index(c.Args, "push")
+	if at < 0 {
+		return localGit{}.Run(ctx, c)
+	}
+	mirror, refs := c.Args[at-1], c.Args[slices.Index(c.Args, "--")+2:]
+	count := []string{"rev-list", "--count"}
+	for _, ref := range refs {
+		src, _, _ := strings.Cut(ref, ":")
+		count = append(count, src)
+	}
+	count = append(count, "--not")
+	count = append(count, strings.Fields(said(ctx, g, "-C", g.bare, "for-each-ref", "--format=%(objectname)"))...)
+	n, err := strconv.Atoi(said(ctx, g, append([]string{"-C", mirror}, count...)...))
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	if n > g.most {
+		g.refusedFor++
+		return errors.New("the call failed: HTTP 413")
+	}
+	if g.stopAfter > 0 && g.pushes == g.stopAfter {
+		return errors.New("the line was lost")
+	}
+	g.pushes++
+	return localGit{}.Run(ctx, c)
+}
+
+// said is what a command of Git printed.
+func said(ctx context.Context, g *limitedGit, args ...string) string {
+	var out bytes.Buffer
+	if err := (localGit{}).Run(ctx, Command{Args: args, Env: testlib.Env(g.bare), Stdout: &out, Stderr: io.Discard}); err != nil {
+		g.t.Error(args, err)
+	}
+	return strings.TrimSpace(out.String())
+}
+
+// long is a source with a default branch of twenty commits, a branch of its own that forks from it and a tag.
+func long(t *testing.T) string {
+	t.Helper()
+	dir := source(t)
+	for i := range 18 {
+		gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "commit "+strconv.Itoa(i))
+	}
+	gitIn(t, dir, "checkout", "-q", "-b", "topic", "trunk~9")
+	for i := range 9 {
+		gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "topic "+strconv.Itoa(i))
+	}
+	gitIn(t, dir, "tag", "-a", "-m", "at the end", "v2")
+	gitIn(t, dir, "checkout", "-q", "trunk")
+	return dir
+}
+
+func TestALargeRepositoryIsWrittenInPartsAndARunThatStoppedGoesOn(t *testing.T) {
+	s, from := newSession(t), long(t)
+	g := &limitedGit{t: t, bare: s.bare, most: 4, stopAfter: 2}
+	run := func() int { return importFrom(t.Context(), s, g, environment(t), []string{from, "payments"}) }
+	if code := run(); code != cli.ExitFailure || !strings.Contains(s.logged.String(), "incomplete") {
+		t.Fatalf("a run that stops: %d %s", code, s.logged.String())
+	}
+	if got := gitIn(t, s.bare, "rev-list", "--count", "trunk"); got == "20" || got == "0" {
+		t.Errorf("after two parts trunk has %s commits", got)
+	}
+	g.stopAfter = 0
+	if code := run(); code != cli.ExitOK {
+		t.Fatalf("the run again: %d %s", code, s.logged.String())
+	}
+	want := gitIn(t, from, "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads", "refs/pull", "refs/tags")
+	if got := gitIn(t, s.bare, "for-each-ref", "--format=%(objectname) %(refname)"); got != want {
+		t.Errorf("there:\n%s\nwant:\n%s", got, want)
+	}
+	if g.refusedFor == 0 {
+		t.Error("no push was refused for its size")
+	}
+}
+
+// What no smaller push can carry is said with the limit and the way round it.
+func TestACommitThatIsTooLargeByItselfSaysTheWayRound(t *testing.T) {
+	for name, most := range map[string]int{"the default branch": 0, "a tag alone": 4} {
+		s, from := newSession(t), long(t)
+		if name == "a tag alone" {
+			gitIn(t, from, "checkout", "-q", "--orphan", "apart")
+			for i := range 6 {
+				gitIn(t, from, "commit", "-q", "--allow-empty", "-m", "apart "+strconv.Itoa(i))
+			}
+			gitIn(t, from, "tag", "far")
+			gitIn(t, from, "checkout", "-q", "trunk")
+			gitIn(t, from, "branch", "-q", "-D", "apart")
+		}
+		g := &limitedGit{t: t, bare: s.bare, most: most}
+		code := importFrom(t.Context(), s, g, environment(t), []string{from, "payments"})
+		if code != cli.ExitFailure || !strings.Contains(s.logged.String(), "100 MB") || !strings.Contains(s.logged.String(), "git@launchway.example.invalid:acme/x.git") {
+			t.Errorf("%s: %d %s", name, code, s.logged.String())
+		}
+	}
+}
+
+func TestADefaultBranchThatWasChosenHereIsKept(t *testing.T) {
+	s, from := newSession(t), long(t)
+	if code := bring(t, s, from, "payments"); code != cli.ExitOK {
+		t.Fatalf("%d %s", code, s.logged.String())
+	}
+	s.branch, s.fails = "topic", map[string]error{"update-repository": errors.New("it was changed")}
+	s.said.Reset()
+	if code := bring(t, s, from, "payments"); code != cli.ExitOK || !strings.Contains(s.said.String(), "topic, left as it is") {
+		t.Errorf("%d %s %s", code, s.said.String(), s.logged.String())
+	}
+}
+
+func TestTheCopyNeedsRoomAndACacheFolder(t *testing.T) {
+	if err := enoughRoom(leastRoom-1, true); !errors.Is(err, errNoRoom) {
+		t.Error(err)
+	}
+	if err := errors.Join(enoughRoom(leastRoom, true), enoughRoom(0, false)); err != nil {
+		t.Error(err)
+	}
+	cache := t.TempDir()
+	dir, err := workFolder(func(name string) (string, bool) { return cache, name == "XDG_CACHE_HOME" })
+	if err != nil || filepath.Dir(dir) != filepath.Join(cache, "launchway") {
+		t.Errorf("%s %v", dir, err)
+	}
+	if _, err := workFolder(func(string) (string, bool) { return "", false }); err == nil {
+		t.Error("a folder with no home")
+	}
+}
+
+func TestASourceSSHCannotSignInToSaysWhatToDo(t *testing.T) {
+	failed := errors.New("exit status 128: Host key verification failed")
+	for source, hinted := range map[string]bool{"git@example.invalid:a/b.git": true, "ssh://git@example.invalid/a": true, "https://example.invalid/a.git": false} {
+		if got := sshHint(source, failed); strings.Contains(got, "ssh-add") != hinted {
+			t.Errorf("%s: %q", source, got)
+		}
+	}
+}
+
 func TestAnAddressThatReadsAsAnOptionOrCarriesASecretIsRefused(t *testing.T) {
-	for _, bad := range []string{"", "-x", "a\nb", "https://u:p@example.invalid/a", "ssh://u:p@example.invalid/a", "://x"} {
+	for _, bad := range []string{"", "-x", "a\nb", "https://u:p@example.invalid/a", "ssh://u:p@example.invalid/a", "://x", "https://example.invalid/a.git?private_token=x"} {
 		if err := checkSource(bad); err == nil {
 			t.Errorf("%q was taken", bad)
 		}

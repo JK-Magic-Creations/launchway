@@ -359,4 +359,8 @@ func TestRunLongPassesItsFilesFromDescriptorThree(t *testing.T) {
 	if err != nil || string(res.Stdout) != "three\nfour\n" {
 		t.Fatalf("got %q %v", res.Stdout, err)
 	}
+	c.Files, c.NewSession = nil, true
+	if _, err := Run(t.Context(), c); !errors.Is(err, ErrSession) {
+		t.Errorf("Run with a session of its own: %v", err)
+	}
 }

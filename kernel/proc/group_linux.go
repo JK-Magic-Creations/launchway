@@ -17,6 +17,9 @@ func groupAttr() (*groupAttrs, error) {
 	return &groupAttrs{sys: &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}}, nil
 }
 
+// ownSession starts the process as the leader of a session of its own, which makes it the leader of a group of its own too.
+func (a *groupAttrs) ownSession() { a.sys.Setpgid, a.sys.Setsid = false, true }
+
 // signal sends a signal to every process of the group led by pid; a group that is gone already is not an error.
 func (*groupAttrs) signal(pid int, signal syscall.Signal) error {
 	if err := syscall.Kill(-pid, signal); err != nil && !errors.Is(err, syscall.ESRCH) {

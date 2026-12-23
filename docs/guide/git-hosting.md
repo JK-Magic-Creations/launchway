@@ -47,7 +47,11 @@ flowchart LR
    launchway git import git@old-host.example:team/payments.git payments
    ```
 
-   You should see the number of refs, that both sides have the same names and ids, and the default branch. It reads the source with your own Git, so your SSH key or credential helper signs you in there; do not put a token in the address. Every ref is written, the old host's pull request refs too, except those under `refs/launchway/`, which only a Launchway server writes: it lists those. An agent's token writes branches, tags and notes only, and the import then names the refs that are missing. It says when the source stores large files with Git LFS, which are not carried yet, so keep the source then. Issues, pull requests and settings of the old host are not part of the repository and are not carried. If it stops, run it again.
+   You should see the number of refs, that both sides have the same names and ids, and the default branch. It reads the source with your own Git, so your SSH key or credential helper signs you in there; do not put a token in the address. Every ref is written, the old host's pull request refs too, except those under `refs/launchway/`, which only a Launchway server writes: it lists those. An agent's token writes branches, tags and notes only, and the import then names the refs that are missing. It says when the source stores large files with Git LFS, which are not carried yet, so keep the source then. Issues, pull requests and settings of the old host are not part of the repository and are not carried. If it stops, run it again: it goes on from what is written, moves branches forward when the source has moved, and keeps a default branch you chose here.
+
+   The command runs on Linux only for now. Git has no terminal in it, so for an SSH source connect to the host once with `ssh` first to accept its key, and load a key that has a passphrase into your agent (`ssh-add`). The copy goes into your cache folder (`XDG_CACHE_HOME`, or `~/.cache`), which needs at least 1 GiB free and more than the repository's size.
+
+   One push may be 2 GiB on the server unless its administrator set another limit, and 100 MB through a proxy such as Cloudflare. The command writes the default branch in parts when it must, older commits first, and the other refs in groups. When one commit with what it brings is more than a push may be, push that branch to the repository's SSH address yourself, which passes no such proxy, and run the command again.
 
 2. **Clone and push.** The clone address is the Organization and the repository:
 

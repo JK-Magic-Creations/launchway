@@ -48,6 +48,18 @@ func TestAnUnlistedNameOfTheEnvironmentDoesNotReachGit(t *testing.T) {
 	}
 }
 
+// Git runs in a session of its own, so an ssh that would ask on the person's terminal finds none and fails at once.
+func TestGitHasNoTerminal(t *testing.T) {
+	fakeGit(t, "read -r pid name state parent group session rest < /proc/$$/stat\necho \"$pid $session\"\n")
+	var out, said bytes.Buffer
+	if err := (ownGit{}).Run(t.Context(), Command{Args: []string{"version"}, Env: []string{}, Stdout: &out, Stderr: &said, Timeout: time.Minute}); err != nil {
+		t.Fatal(err, said.String())
+	}
+	if f := strings.Fields(out.String()); len(f) != 2 || f[0] != f[1] {
+		t.Errorf("Git does not lead a session of its own: %q", out.String())
+	}
+}
+
 // An interrupt ends Git and what Git started.
 func TestAnInterruptEndsGitAndItsChildren(t *testing.T) {
 	dir := t.TempDir()

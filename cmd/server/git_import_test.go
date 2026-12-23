@@ -125,6 +125,10 @@ func TestAnImportWritesOverNothingAndRefusesWhatItShould(t *testing.T) {
 	}
 	w.must(t, source, "", "checkout", "-q", "topic")
 	w.must(t, source, "", "commit", "-q", "--allow-empty", "-m", "moved on")
+	if code, out := run("git", "import", source, "payments", "--allow-http"); code != 0 {
+		t.Errorf("once the source moved on: %d %s", code, out)
+	}
+	w.must(t, source, "", "commit", "-q", "--amend", "--allow-empty", "-m", "rewritten")
 	if code, out := run("git", "import", source, "payments", "--allow-http"); code != cli.ExitRefused || !strings.Contains(out, "refs/heads/topic") {
 		t.Errorf("over a repository that differs: %d %s", code, out)
 	}
