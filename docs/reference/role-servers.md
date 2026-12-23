@@ -24,7 +24,7 @@ The same twelve operations are offered twice.
 
 A caller who lacks the permission in an Organization gets `not_found`, the answer for an Organization that does not exist. A server, a code or a replica of another owner is `not_found` as well, whatever the caller may do: a server of an Organization is not found under the installation, one of the platform is not found inside an Organization, and one Organization never finds another's. An operation under the installation answers `forbidden` to a caller who is not an operator.
 
-Today the routes accept a person's or an operator's signed-in session. Bearer tokens on these routes arrive with the token slices; a token carries no passkey assertion, so the steps below that need one are refused to a token until that is decided.
+A person's or an operator's signed-in session may call every route. Inside an Organization the routes that ask for no recent passkey also accept an API token, so the command line (`launchway access ...`) has them; the reads are tools of an agent too. A token carries no passkey assertion, so the steps below that need one (join codes, confirming a replica, revoking a server) are refused to a token. The routes under the installation take an operator's session only.
 
 ## Operations
 
