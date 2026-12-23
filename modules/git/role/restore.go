@@ -106,15 +106,16 @@ func (s *Storage) CheckRestored() error {
 	return nil
 }
 
-// GiveUpRestore ends an unfinished restore as it stands, on the operator's word, so the disk can be adopted and served. It returns the
-// repositories that are on the disk and were not written down as restored: each is served as it is, empty or not.
-func (s *Storage) GiveUpRestore() ([][2]uuid.UUID, error) {
+// GiveUpRestore ends an unfinished restore as it stands, on the operator's word, so the disk can be adopted and served. It first hands
+// report the repositories that are on the disk and were not written down as restored, each of which is served as it is, empty or not;
+// the restore is given up only when report has said them, since they cannot be listed afterwards.
+func (s *Storage) GiveUpRestore(report func(unrecorded [][2]uuid.UUID) error) error {
 	lines, err := s.restoreRecord()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, ErrNoRestore
+		return ErrNoRestore
 	}
 	if err != nil {
-		return nil, err
+		return err
 	}
 	restored := map[string]bool{}
 	for line := range lines {
@@ -125,10 +126,13 @@ func (s *Storage) GiveUpRestore() ([][2]uuid.UUID, error) {
 	}
 	held, err := s.Repositories()
 	if err != nil {
-		return nil, err
+		return err
 	}
 	held = slices.DeleteFunc(held, func(id [2]uuid.UUID) bool { return restored[id[0].String()+" "+id[1].String()] })
-	return held, s.endRestore()
+	if err = report(held); err != nil {
+		return err
+	}
+	return s.endRestore()
 }
 
 // endRestore takes the file of the restore away.

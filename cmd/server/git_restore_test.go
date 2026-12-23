@@ -367,3 +367,23 @@ func TestGitRestoreMakesAgainARecordedRepositoryThatIsEmpty(t *testing.T) {
 	}
 	restoredRefs(t, root, e[0])
 }
+
+// brokenOutput is an output that cannot be written to.
+type brokenOutput struct{}
+
+func (brokenOutput) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+// The list of what was not restored cannot be had again once the restore is given up, so a run that cannot say it does not give up.
+func TestGivingUpARestoreSaysWhatWasNotRestoredBeforeItEndsIt(t *testing.T) {
+	_, root, e := stoppedRestore(t)
+	forgetRestored(t, root, e[0])
+	args := []string{"-git-root", root, "-give-up", "-git-binary", testlib.NeedTool(t, "git")}
+	var errOut bytes.Buffer
+	if code := gitRestore(t.Context(), args, brokenOutput{}, &errOut); code == 0 {
+		t.Fatal("exit 0 with nothing said")
+	}
+	var out bytes.Buffer
+	if code := gitRestore(t.Context(), args, &out, &errOut); code != 0 || !strings.Contains(out.String(), e[0].Repository.String()) {
+		t.Errorf("a run again: exit %d, %q %q", code, out.String(), errOut.String())
+	}
+}

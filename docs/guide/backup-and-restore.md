@@ -194,7 +194,7 @@ server git-restore -git-root /var/lib/launchway/git/root -git-bundle-dir /restor
      server git-restore -git-root /var/lib/launchway/git/root -give-up
      ```
 
-     It names every repository that is on the disk and was not restored. Each is served as it is, which may be empty, so move away the directory of any you do not want served, as above. A repository the database lists that is not on the disk then keeps the server from serving until you purge it (step 5). After giving up, the disk takes no further restore: to try again, start with an empty volume.
+     It first names every repository that is on the disk and was not restored, and gives the restore up only once it has said them. Each is served as it is, which may be empty, so move away the directory of any you do not want served, as above. A repository the database lists that is not on the disk then keeps the server from serving until you purge it (step 5). After giving up, the disk takes no further restore: to try again, start with an empty volume.
 
 4. Tell the database that this disk is its own. A restored disk carries no mark of the installation and the server refuses to start on it until you do:
 

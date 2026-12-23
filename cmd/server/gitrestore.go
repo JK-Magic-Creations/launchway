@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
@@ -94,16 +96,22 @@ func giveUpRestore(ctx context.Context, a gitRestoreArgs, out, errOut io.Writer)
 	if err != nil {
 		return fail(errOut, "server: git-restore", err)
 	}
-	unrecorded, err := storage.GiveUpRestore()
+	n := 0
+	err = storage.GiveUpRestore(func(unrecorded [][2]uuid.UUID) error {
+		n = len(unrecorded)
+		for _, id := range unrecorded {
+			if _, werr := fmt.Fprintf(out, "repository %s of Organization %s was not recorded as restored and is served as it is\n", id[1], id[0]); werr != nil {
+				return werr
+			}
+		}
+		// Written even when nothing is named, so an output that cannot be written to is known before the restore is given up.
+		_, werr := fmt.Fprintf(out, "%d repositories were not recorded as restored; giving up the restore\n", n)
+		return werr
+	})
 	if err = errors.Join(err, storage.Close()); err != nil {
 		return fail(errOut, "server: git-restore", err)
 	}
-	for _, id := range unrecorded {
-		if _, err = fmt.Fprintf(out, "repository %s of Organization %s was not recorded as restored and is served as it is\n", id[1], id[0]); err != nil {
-			return fail(errOut, "server: git-restore", err)
-		}
-	}
-	if _, err = fmt.Fprintf(out, "gave up the restore; %d repositories were not recorded as restored\n", len(unrecorded)); err != nil {
+	if _, err = fmt.Fprintln(out, "gave up the restore"); err != nil {
 		return fail(errOut, "server: git-restore", err)
 	}
 	return 0
