@@ -51,7 +51,7 @@ async function open(address: string, routes: Readonly<Record<string, Reply | rea
       created_at: "2026-01-01T00:00:00Z",
       updated_at: "2026-01-02T00:00:00Z",
     }),
-    [`GET ${base}/refs?kind=branch&limit=1`]: ok({ items: [{ name: "main" }] }),
+    [`GET ${base}/refs?kind=branch&limit=100`]: ok({ items: [{ name: "main", is_default: true }] }),
     ...routes,
   });
   await memberSession.read();

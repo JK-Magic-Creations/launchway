@@ -3,13 +3,15 @@ import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { TextAreaField } from "../kit/TextAreaField.tsx";
 import { TextField } from "../kit/TextField.tsx";
-import type { Key, StepText } from "./outline.ts";
+import type { Key, Station, StepText } from "./outline.ts";
+import { RunsOn } from "./RunsOn.tsx";
 import { DraftField } from "./StepFields.tsx";
 import "./editor.surface.css";
 
 /** What the panel and the chips do to the chosen step. Each gives nothing when the file was changed, else why it was not. */
 export type StepEdits = {
   readonly set: (key: Key, value: string | readonly string[]) => void;
+  readonly station: (next: Station) => void;
   readonly rename: (next: string) => string | null;
   readonly waitFor: (names: string) => string | null;
   readonly move: (delta: -1 | 1) => void;
@@ -69,6 +71,11 @@ function More({ step, edits }: { readonly step: StepText; readonly edits: StepEd
           hint="For example: flight.branch == 'main'"
         />
       )}
+      {step.fixed.has("station") ? (
+        <Fixed label="Where it runs" />
+      ) : (
+        <RunsOn station={step.station} onChange={edits.station} />
+      )}
       {step.fixed.has("timeout") ? (
         <Fixed label="The time limit" />
       ) : (
@@ -98,9 +105,43 @@ function More({ step, edits }: { readonly step: StepText; readonly edits: StepEd
 
 function imageHint(applied: string, images: readonly string[]): string {
   if (applied !== "") {
-    return `Empty, so it runs in ${applied}, from the defaults.`;
+    return `Empty, so it runs in ${applied}.`;
   }
   return images.length === 0 ? "A registry address with a tag." : `Used in this file: ${images.join(", ")}`;
+}
+
+/** Where the step runs: the container it names, or the image it runs in. */
+function StepPlace({
+  step,
+  images,
+  fallbackPlace,
+  edits,
+}: {
+  readonly step: StepText;
+  readonly images: readonly string[];
+  readonly fallbackPlace: string;
+  readonly edits: StepEdits;
+}) {
+  if (step.container !== "") {
+    return (
+      <p className="panel-note">
+        It runs in the container {step.container}, which the file describes under containers.
+      </p>
+    );
+  }
+  if (step.fixed.has("image")) {
+    return <Fixed label="The image" />;
+  }
+  return (
+    <TextField
+      label="In which image?"
+      value={step.image}
+      onChange={(v) => edits.set("image", v)}
+      maxLength={300}
+      hint={imageHint(step.image === "" ? fallbackPlace : "", images)}
+      {...(fallbackPlace === "" ? {} : { placeholder: fallbackPlace })}
+    />
+  );
 }
 
 /** StepPanel opens beside the runway for the step chosen: its name, what it runs and the image it runs in, and More options for the
@@ -109,7 +150,7 @@ export function StepPanel({
   step,
   list,
   images,
-  fallbackImage,
+  fallbackPlace,
   problems,
   edits,
 }: {
@@ -118,8 +159,8 @@ export function StepPanel({
   readonly list: boolean;
   /** The images the file already uses. */
   readonly images: readonly string[];
-  /** The file's default image, which a step with none runs in, or "". */
-  readonly fallbackImage: string;
+  /** What a step that names no image runs in, in words, or "". */
+  readonly fallbackPlace: string;
   /** What the server says is wrong with this step. */
   readonly problems: readonly string[];
   readonly edits: StepEdits;
@@ -154,18 +195,7 @@ export function StepPanel({
               hint="Shell commands, for example: make test"
             />
           )}
-          {step.fixed.has("image") ? (
-            <Fixed label="The image" />
-          ) : (
-            <TextField
-              label="In which image?"
-              value={step.image}
-              onChange={(v) => edits.set("image", v)}
-              maxLength={300}
-              hint={imageHint(step.image === "" ? fallbackImage : "", images)}
-              {...(fallbackImage === "" ? {} : { placeholder: `${fallbackImage}, from the defaults` })}
-            />
-          )}
+          <StepPlace step={step} images={images} fallbackPlace={fallbackPlace} edits={edits} />
           {more ? <More step={step} edits={edits} /> : null}
           <p className="panel-links">
             <Button kind="quiet" onClick={() => setMore(!more)} expanded={more}>

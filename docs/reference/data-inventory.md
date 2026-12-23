@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-142 tables and 1420 columns.
+150 tables and 1553 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 18 |
+| secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1369 |
+| operational | 1497 |
 | public | 6 |
 
 ## Tables
@@ -44,9 +44,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
 | `git.commit_intents` | operational | the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes |
+| `git.pull_comments` | secret | the comments of the threads of a pull request |
 | `git.pull_counters` | operational | the next pull request number of each repository |
 | `git.pull_requests` | secret | the pull requests of a repository: a proposed change from one branch to another, and where it stands |
+| `git.pull_reviewers` | operational | who was asked to review a pull request and has not done so since |
+| `git.pull_reviews` | secret | the reviews of a pull request: what a reviewer said of one commit of it |
 | `git.pull_revisions` | operational | the head and base of a pull request at each push, kept when a branch is force pushed |
+| `git.pull_threads` | secret | the threads of comments of a pull request: what each is about, and whether it is resolved |
+| `git.pull_viewed` | operational | which files of a pull request a person marked as viewed, and which change to each |
 | `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
 | `git.push_mirror_states` | operational | the state of the copying of each push mirror |
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
@@ -157,6 +162,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
 | `pipelines.artifacts` | operational | the named sets of files a step attempt kept, each one stored object with the list of its files |
+| `pipelines.definition_files` | operational | the definition files Stations read, each text kept once for a pipeline |
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
@@ -167,6 +173,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
+| `pipelines.test_failures` | secret | the tests of the step attempts that did not simply pass |
+| `pipelines.test_reports` | operational | how the tests of a step attempt ended, by the result files the step wrote |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
 | `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column |
 | `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
@@ -323,6 +331,24 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.commit_intents` | `is_pull_asked` | operational | clear | - | - | a pull request was asked for with the commit |
 | `git.commit_intents` | `created_at` | operational | clear | - | - | - |
 | `git.commit_intents` | `recorded_at` | operational | clear | - | - | when the commit was recorded, empty until then |
+| `git.commit_intents` | `pull_request_id` | operational | clear | - | - | the pull request the commit merges, empty for a commit of files |
+| `git.commit_intents` | `merge_method` | operational | clear | - | - | merge, squash or rebase |
+| `git.commit_intents` | `merge_head` | operational | clear | - | - | the commit of the source that is merged |
+| `git.commit_intents` | `drop_branch` | operational | clear | - | - | the source branch when the same move removes it, empty when it stays |
+| `git.pull_comments` | `org_id` | operational | clear | - | - | - |
+| `git.pull_comments` | `id` | operational | clear | - | - | - |
+| `git.pull_comments` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_comments` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_comments` | `thread_id` | operational | clear | - | - | - |
+| `git.pull_comments` | `review_id` | operational | clear | - | - | the review it was sent with, if any |
+| `git.pull_comments` | `seq` | operational | clear | - | - | the number of the comment in its thread |
+| `git.pull_comments` | `body_sealed` | secret | sealed | what the commenter wrote | `row-lifetime` | Markdown, removed when the comment is deleted |
+| `git.pull_comments` | `actor_kind` | operational | clear | - | - | the kind of actor that wrote it, so a comment of an agent is marked (GIT-30) |
+| `git.pull_comments` | `actor` | operational | clear | - | - | the id of the principal that wrote it, never a name |
+| `git.pull_comments` | `on_behalf_of` | operational | clear | - | - | the id of the person an agent acted for |
+| `git.pull_comments` | `created_at` | operational | clear | - | - | - |
+| `git.pull_comments` | `edited_at` | operational | clear | - | - | - |
+| `git.pull_comments` | `deleted_at` | operational | clear | - | - | - |
 | `git.pull_counters` | `org_id` | operational | clear | - | - | - |
 | `git.pull_counters` | `id` | operational | clear | - | - | - |
 | `git.pull_counters` | `repository_id` | operational | clear | - | - | - |
@@ -356,6 +382,29 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_requests` | `updated_at` | operational | clear | - | - | - |
 | `git.pull_requests` | `merged_at` | operational | clear | - | - | - |
 | `git.pull_requests` | `closed_at` | operational | clear | - | - | - |
+| `git.pull_reviewers` | `org_id` | operational | clear | - | - | - |
+| `git.pull_reviewers` | `id` | operational | clear | - | - | - |
+| `git.pull_reviewers` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_reviewers` | `reviewer` | operational | clear | - | - | the member id of the one who was asked, never a name |
+| `git.pull_reviewers` | `asked_by` | operational | clear | - | - | the id of the principal that asked, never a name |
+| `git.pull_reviewers` | `asked_at` | operational | clear | - | - | - |
+| `git.pull_reviews` | `org_id` | operational | clear | - | - | - |
+| `git.pull_reviews` | `id` | operational | clear | - | - | - |
+| `git.pull_reviews` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_reviews` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_reviews` | `seq` | operational | clear | - | - | the number of the review in its pull request, which orders what a reviewer said |
+| `git.pull_reviews` | `revision` | operational | clear | - | - | the revision that was reviewed |
+| `git.pull_reviews` | `head` | operational | clear | - | - | the commit that was reviewed, an approval is bound to it |
+| `git.pull_reviews` | `target_branch` | operational | clear | - | - | the branch the change was to go to when it was reviewed, whose rules the reviewer had before them |
+| `git.pull_reviews` | `verdict` | operational | clear | - | - | - |
+| `git.pull_reviews` | `body_sealed` | secret | sealed | what the reviewer wrote | `row-lifetime` | Markdown, sealed under the Organization key with the row id as the row |
+| `git.pull_reviews` | `actor_kind` | operational | clear | - | - | the kind of actor that gave it, so a review of an agent is marked (GIT-30) |
+| `git.pull_reviews` | `actor` | operational | clear | - | - | the id of the principal that gave it, never a name |
+| `git.pull_reviews` | `on_behalf_of` | operational | clear | - | - | the id of the person an agent acted for |
+| `git.pull_reviews` | `created_at` | operational | clear | - | - | - |
+| `git.pull_reviews` | `dismissed_at` | operational | clear | - | - | when it was dismissed, a dismissed review counts for nothing |
+| `git.pull_reviews` | `dismissed_by` | operational | clear | - | - | the id of the principal that dismissed it, never a name |
+| `git.pull_reviews` | `dismissed_reason_sealed` | secret | sealed | why the review was dismissed | `row-lifetime` | a person wrote it |
 | `git.pull_revisions` | `org_id` | operational | clear | - | - | - |
 | `git.pull_revisions` | `id` | operational | clear | - | - | - |
 | `git.pull_revisions` | `repository_id` | operational | clear | - | - | - |
@@ -377,6 +426,34 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
 | `git.pull_revisions` | `created_at` | operational | clear | - | - | - |
+| `git.pull_threads` | `org_id` | operational | clear | - | - | - |
+| `git.pull_threads` | `id` | operational | clear | - | - | - |
+| `git.pull_threads` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_threads` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_threads` | `seq` | operational | clear | - | - | the number of the thread in its pull request |
+| `git.pull_threads` | `revision` | operational | clear | - | - | the revision the thread was started at |
+| `git.pull_threads` | `at_commit` | operational | clear | - | - | the commit whose file the lines are numbered in |
+| `git.pull_threads` | `path` | operational | clear | - | - | the path of a file, as in the Git tree, empty for a thread about the whole pull request |
+| `git.pull_threads` | `side` | operational | clear | - | - | the file as the source branch has it or as it was at the merge base |
+| `git.pull_threads` | `start_line` | operational | clear | - | - | zero for the whole file |
+| `git.pull_threads` | `line` | operational | clear | - | - | zero for the whole file |
+| `git.pull_threads` | `lines_sealed` | secret | sealed | the lines the thread is about, shown when the code has moved on | `row-lifetime` | code of a repository |
+| `git.pull_threads` | `seen_commit` | operational | clear | - | - | the commit the thread was last found in |
+| `git.pull_threads` | `seen_start_line` | operational | clear | - | - | - |
+| `git.pull_threads` | `seen_line` | operational | clear | - | - | - |
+| `git.pull_threads` | `is_outdated` | operational | clear | - | - | the lines were changed or are gone |
+| `git.pull_threads` | `comment_count` | operational | clear | - | - | how many comments it was given, which numbers the next |
+| `git.pull_threads` | `resolved_at` | operational | clear | - | - | - |
+| `git.pull_threads` | `resolved_by` | operational | clear | - | - | the id of the principal that resolved it, never a name |
+| `git.pull_threads` | `created_at` | operational | clear | - | - | - |
+| `git.pull_viewed` | `org_id` | operational | clear | - | - | - |
+| `git.pull_viewed` | `id` | operational | clear | - | - | - |
+| `git.pull_viewed` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_viewed` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_viewed` | `person` | operational | clear | - | - | the id of the person whose mark it is, never a name |
+| `git.pull_viewed` | `path` | operational | clear | - | - | the path of a file, as in the Git tree |
+| `git.pull_viewed` | `change` | operational | clear | - | - | the id of the change to the file that was viewed, the same as long as its two versions are |
+| `git.pull_viewed` | `viewed_at` | operational | clear | - | - | - |
 | `git.push_counters` | `org_id` | operational | clear | - | - | - |
 | `git.push_counters` | `id` | operational | clear | - | - | - |
 | `git.push_counters` | `last_order` | operational | clear | - | - | the number the last push was given |
@@ -417,6 +494,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.ref_rules` | `is_default` | operational | clear | - | - | made with the repository for its default branch, not by a person |
 | `git.ref_rules` | `created_at` | operational | clear | - | - | - |
 | `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted |
+| `git.ref_rules` | `approval_asks` | operational | clear | - | - | fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing |
+| `git.ref_rules` | `required_approvals` | operational | clear | - | - | how many approvals that count a pull request into a branch of the rule needs, empty for none |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
@@ -431,6 +510,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repositories` | `created_at` | operational | clear | - | - | - |
 | `git.repositories` | `updated_at` | operational | clear | - | - | - |
 | `git.repositories` | `purging_at` | operational | clear | - | - | when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last |
+| `git.repositories` | `default_branch_set_at` | operational | clear | - | - | when the default branch was last made another one, empty when it has not been |
+| `git.repositories` | `default_push_opened_at` | operational | clear | - | - | when an Owner let everyone who may push move the default branch, not set while only maintainers and Owners may |
 | `git.repository_storage` | `org_id` | operational | clear | - | - | - |
 | `git.repository_storage` | `id` | operational | clear | - | - | the id of the repository |
 | `git.repository_storage` | `state` | operational | clear | - | - | preparing or failed |
@@ -1328,7 +1409,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_join_codes` | `id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `pool_id` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `verifier_sealed` | secret | sealed | checking the secret of a join code | `row-lifetime` | the SHA-256 of the secret, sealed under the Organization key with the row id as the row |
-| `kernel.station_join_codes` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization |
+| `kernel.station_join_codes` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, underscores, dashes and equals signs, chosen by the Organization |
 | `kernel.station_join_codes` | `uses_left` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `expires_at` | operational | clear | - | - | - |
 | `kernel.station_join_codes` | `voided_at` | operational | clear | - | - | - |
@@ -1347,6 +1428,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | `name` | operational | clear | - | - | an address of lower-case letters, digits and dashes, like an Organization slug |
 | `kernel.station_pools` | `created_at` | operational | clear | - | - | - |
 | `kernel.station_pools` | `created_by` | operational | clear | - | - | the member who made the pool, a random id, unset when that was not recorded |
+| `kernel.station_pools` | `serves` | operational | clear | - | - | the ids of the resources whose work the pool takes, none meaning the ones that chose it as their own |
+| `kernel.station_pools` | `serves_sources` | operational | clear | - | - | beside each id of serves, the address, repository link, file and default branch the pipeline had when it was listed |
+| `kernel.station_pools` | `limited_at` | operational | clear | - | - | since when the pool takes only the work of what it lists, none while it takes that of the pipelines that chose it |
+| `kernel.station_pools` | `serves_events` | operational | clear | - | - | codes of what may have started the work the pool takes, none meaning any |
 | `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |
 | `kernel.station_seen` | `seen_at` | operational | clear | - | - | - |
@@ -1356,7 +1441,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.stations` | `join_code_id` | operational | clear | - | - | the join code the Station joined with |
 | `kernel.stations` | `public_key` | operational | clear | - | - | a public key: it proves a signature and lets nobody in |
 | `kernel.stations` | `key_version` | operational | clear | - | - | - |
-| `kernel.stations` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, dashes and equals signs, chosen by the Organization |
+| `kernel.stations` | `labels` | operational | clear | - | - | capability labels of lower-case letters, digits, dots, underscores, dashes and equals signs, chosen by the Organization |
 | `kernel.stations` | `joined_at` | operational | clear | - | - | - |
 | `kernel.stations` | `rotated_at` | operational | clear | - | - | - |
 | `kernel.stations` | `revoked_at` | operational | clear | - | - | - |
@@ -1418,6 +1503,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.artifacts` | `bytes` | operational | clear | - | - | how many bytes the stored object holds, as the blob part counted them |
 | `pipelines.artifacts` | `manifest` | operational | clear | - | - | the paths, sizes, SHA-256 and modes of the files, as the Station listed them |
 | `pipelines.artifacts` | `created_at` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `org_id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `sha256` | operational | clear | - | - | the SHA-256 of the text |
+| `pipelines.definition_files` | `body` | operational | clear | - | - | the text as it is in the repository: its steps and the names of its secrets, which hold their values elsewhere |
+| `pipelines.definition_files` | `created_at` | operational | clear | - | - | when a Station read this text first |
 | `pipelines.definitions` | `org_id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `sha256` | operational | clear | - | - | the SHA-256 of the canonical JSON of the definition |
@@ -1469,6 +1560,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `allowed_failures` | operational | clear | - | - | how many steps failed in a Flight that went on without them, counted when it ended |
 | `pipelines.flights` | `asked_at` | operational | clear | - | - | when what the Flight runs was first asked for: the push, or for a repeat the first of its family, empty for a Flight started by hand |
 | `pipelines.flights` | `repeated_in_person_at` | operational | clear | - | - | when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none |
+| `pipelines.flights` | `failed_reads` | operational | clear | - | - | how many times a Station could not read the definition of the Flight because the Git server did not answer |
+| `pipelines.flights` | `clean_up_ends_at` | operational | clear | - | - | until when the steps of a canceled Flight that run always may run, none for one that was not canceled |
+| `pipelines.flights` | `read_source` | operational | clear | - | - | where the definition was read from: address, repository link, file and default branch |
+| `pipelines.flights` | `read_repository` | operational | clear | - | - | the hosted repository whose own address the definition was read from |
+| `pipelines.flights` | `file_id` | operational | clear | - | - | the text of the definition file the Station read for the Flight, none before that and in the rows of an earlier build |
+| `pipelines.flights` | `file_read_at` | operational | clear | - | - | when the Station had read it. A Flight that repeats another has the time of that one |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |
@@ -1509,6 +1606,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `repository_id` | operational | clear | - | - | the id of the hosted repository whose pushes start the pipeline, none for a pipeline that only people start |
 | `pipelines.pipelines` | `secret_refs` | operational | clear | - | - | patterns on full ref names that a secret of the pipeline may be used on besides the default branch, none for the default branch only |
 | `pipelines.pipelines` | `purging_at` | operational | clear | - | - | when the removal for good of the pipeline began, empty until then |
+| `pipelines.pipelines` | `secret_refs_since` | operational | clear | - | - | for each pattern of secret_refs that was named after the pipeline was made, when it was |
+| `pipelines.pipelines` | `source_set_at` | operational | clear | - | - | when the address, the linked repository or the file of the pipeline last changed, empty when none has |
+| `pipelines.pipelines` | `linked_push_order` | operational | clear | - | - | the number of the last push of the Organization when the pipeline was linked to its hosted repository: only a push with a larger one starts it |
 | `pipelines.push_skips` | `org_id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `pipeline_id` | operational | clear | - | - | - |
@@ -1553,6 +1653,47 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `failure_allowed_at` | operational | clear | - | - | when the attempt failed for good with leave of the definition, so that the Flight goes on without it |
 | `pipelines.step_attempts` | `after_failure` | operational | clear | - | - | what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight) |
 | `pipelines.step_attempts` | `may_run_until_at` | operational | clear | - | - | until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again |
+| `pipelines.step_attempts` | `pool_id` | operational | clear | - | - | the pool of Stations the attempt was queued for |
+| `pipelines.test_failures` | `org_id` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `id` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `attempt_id` | operational | clear | - | - | the attempt the test ran in |
+| `pipelines.test_failures` | `step` | operational | clear | - | - | the name of the step, as the attempt names it |
+| `pipelines.test_failures` | `revision` | operational | clear | - | - | the commit the test ran at |
+| `pipelines.test_failures` | `test_key` | operational | clear | - | - | the same for the same test in every run: a digest of its suite, name, file and variant |
+| `pipelines.test_failures` | `suite` | operational | clear | - | - | the suite, class or package of the test, as its report names it |
+| `pipelines.test_failures` | `name` | operational | clear | - | - | the name of the test, as its report names it |
+| `pipelines.test_failures` | `file` | operational | clear | - | - | the file of the test, empty when its report names none |
+| `pipelines.test_failures` | `variant` | operational | clear | - | - | what the test ran as when it runs several ways, such as a browser |
+| `pipelines.test_failures` | `status` | operational | clear | - | - | failed, errored, or passed for one that passed only when it was tried again |
+| `pipelines.test_failures` | `duration_ms` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `message_sealed` | secret | sealed | showing why the test failed | `row-lifetime` | the output of the code under test, so it is held as the strictest class a module may seal into, sealed under the Organization key with the row id as the row |
+| `pipelines.test_failures` | `is_flaky` | operational | clear | - | - | the test also passed at the same commit |
+| `pipelines.test_failures` | `created_at` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `org_id` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `id` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `attempt_id` | operational | clear | - | - | the attempt that shows the report |
+| `pipelines.test_reports` | `ran_attempt_id` | operational | clear | - | - | the attempt the tests ran in: another one when the step was taken over by a repeat |
+| `pipelines.test_reports` | `step` | operational | clear | - | - | the name of the step, as the attempt names it |
+| `pipelines.test_reports` | `attempt` | operational | clear | - | - | the number of the attempt |
+| `pipelines.test_reports` | `revision` | operational | clear | - | - | the commit the tests ran at |
+| `pipelines.test_reports` | `object_id` | operational | clear | - | - | the stored object that holds the list of all tests, none when it was not kept |
+| `pipelines.test_reports` | `bytes` | operational | clear | - | - | how many bytes the stored list holds |
+| `pipelines.test_reports` | `files` | operational | clear | - | - | how many result files were read |
+| `pipelines.test_reports` | `total` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `passed` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `failed` | operational | clear | - | - | tests with an assertion that did not hold |
+| `pipelines.test_reports` | `errored` | operational | clear | - | - | tests that could not run to their end |
+| `pipelines.test_reports` | `skipped` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `flaky` | operational | clear | - | - | tests that passed only when their tool tried them again, counted among the passed |
+| `pipelines.test_reports` | `listed` | operational | clear | - | - | how many tests the stored list holds |
+| `pipelines.test_reports` | `duration_ms` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `is_complete` | operational | clear | - | - | every file was read whole and every test that did not succeed has a row, so that a test without one succeeded or was skipped |
+| `pipelines.test_reports` | `problems` | operational | clear | - | - | the files that could not be read, or not whole, and why |
+| `pipelines.test_reports` | `created_at` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

@@ -45,6 +45,8 @@ const (
 	KindSecretGranted  entry.Kind = "pipelines.secret_granted"
 	KindSecretRevoked  entry.Kind = "pipelines.secret_revoked"
 	KindSecretWithheld entry.Kind = "pipelines.secret_withheld"
+	// KindReadFrom says where a Station was given the definition of a Flight to read from.
+	KindReadFrom entry.Kind = "pipelines.definition_source"
 )
 
 var (
@@ -375,6 +377,8 @@ func grantKinds() []entry.Spec {
 	return []entry.Spec{
 		{Kind: KindSecretGranted, Explain: "The use of a secret reference was granted to a repository or a pipeline; the entry names the reference, never a value.", Fields: fields},
 		{Kind: KindSecretRevoked, Explain: "A grant of the use of a secret reference was taken away; the entry names the reference, never a value.", Fields: fields},
+		{Kind: KindReadFrom, Explain: "A Station was given where to read the definition of a Flight from: the address, the file and the default branch, which a pool that takes only what it lists goes by.",
+			Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "address", Type: entry.FieldString, Max: 256}, {Name: "file", Type: entry.FieldString, Max: 256}, {Name: "branch", Type: entry.FieldString, Max: 256}}},
 		{Kind: KindSecretWithheld, Explain: "A step was read and given none of the secrets it names, or only some: the reason and the first reference that was withheld.",
 			Fields: []entry.Field{{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "reason", Type: entry.FieldString, Max: 32},
 				{Name: "withheld", Type: entry.FieldInt}, {Name: "first", Type: entry.FieldString, Max: 256}}},

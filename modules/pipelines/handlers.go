@@ -20,6 +20,8 @@ type handlers struct {
 	*Records
 	*Flights
 	check checker
+	// covered reads what patterns cover in a repository; nil where the server has no Git part.
+	covered CoveredFunc
 }
 
 // PipelineBody is a pipeline as the API shows it. The credential is a reference, present only when one is set.
@@ -42,6 +44,8 @@ type PipelineBody struct {
 	// Can says what the caller may do with the pipeline, so a page can hide or explain an action before it is refused. It is absent
 	// from the answers of the trash, which is not the caller's to run.
 	Can *CanBody `json:"can,omitempty"`
+	// SecretRefsCover is what the refs that were just named for the secrets cover: in the answer of pipelinesSetSecretRefs alone.
+	SecretRefsCover *SecretRefsCover `json:"secret_refs_cover,omitempty"`
 }
 
 // CanBody is what the caller may do with a pipeline, decided as the operation that does it is.
@@ -432,61 +436,63 @@ func (h *handlers) listTrash(ctx context.Context, call *api.OrgCall, _ api.None)
 // SecretRefsBody is the body of pipelinesSetSecretRefs: the patterns on full ref names the pipeline's secrets may be used on besides the
 // default branch of its repository; an empty list means the default branch only.
 type SecretRefsBody struct {
-	// RepositoryURL is the address the one who decides saw (changeSensitive).
+	// RepositoryURL is the address the one who decides saw (asSeen).
 	RepositoryURL string   `json:"repository_url"`
 	Refs          []string `json:"refs"`
 }
 
 // CredentialBody is the body of pipelinesSetCredential: the reference to the credential that clones the repository; an empty object clears it.
 type CredentialBody struct {
-	// RepositoryURL is the address the one who decides saw (changeSensitive).
+	// RepositoryURL is the address the one who decides saw (asSeen).
 	RepositoryURL string         `json:"repository_url"`
 	Credential    keys.SecretRef `json:"credential"`
 }
 
-// setSecretRefs is the change of the refs the pipeline's secrets may be used on: a decision of its own, with a passkey of the last five
-// minutes, since it widens who is given secrets.
-func (h *handlers) setSecretRefs(ctx context.Context, call *api.OrgCall, in SecretRefsBody) (PipelineBody, error) {
-	return h.changeSensitive(ctx, call, in.RepositoryURL, Change{SecretRefs: &in.Refs})
-}
-
 // setCredential is the change of the credential reference that clones the repository, a decision like setSecretRefs.
 func (h *handlers) setCredential(ctx context.Context, call *api.OrgCall, in CredentialBody) (PipelineBody, error) {
-	return h.changeSensitive(ctx, call, in.RepositoryURL, Change{Credential: &in.Credential})
-}
-
-// stepUpWithin is how old the passkey of a decision about secrets may be, as the contract says of these operations.
-const stepUpWithin = 5 * time.Minute
-
-// besides asks for the passkey of whoever makes or changes a pipeline that comes to a secret by it, as the operations made for that ask. It
-// says how to go on without one, since a token never has one.
-func besides(call *api.OrgCall) Proof {
-	return func() error {
-		if api.FreshPasskey(call.Call, stepUpWithin) == nil {
-			return nil
-		}
-		return api.NewError("step_up_required", "This brings the pipeline to a secret, by a credential it names or by the grants of a repository, so it needs a passkey of the last five minutes; a token and a sign-in through an identity provider are not enough. If you have no passkey yet, add one first. Or leave the credential, or the link to the repository, out: a person adds it afterwards.")
-	}
-}
-
-// changeSensitive makes a change that gives a pipeline a secret, for the version and the address the one who decides saw: whoever may change
-// where the pipeline reads from, an agent among them, does not so choose where a secret goes that a person gives afterwards.
-func (h *handlers) changeSensitive(ctx context.Context, call *api.OrgCall, seen string, c Change) (PipelineBody, error) {
-	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	p, err := h.asSeen(ctx, call, in.RepositoryURL)
 	if err != nil {
-		return PipelineBody{}, problem(err)
-	}
-	if err = call.CheckIfMatch(etagOf(p)); err != nil {
 		return PipelineBody{}, err
 	}
-	if seen != p.RepositoryURL {
-		return PipelineBody{}, api.NewError("conflict", "The pipeline reads from another address than the one you were shown. Nothing was changed. Look at the pipeline again, and decide for the address it reads from now.")
-	}
-	c.Proof = func() error { return api.FreshPasskey(call.Call, stepUpWithin) }
-	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, c)
+	p, err = h.Update(ctx, call.Unit, p.ID, p.Version, Change{Credential: &in.Credential, Proof: fresh(call)})
 	if err != nil {
 		return PipelineBody{}, problem(err)
 	}
 	call.SetETag(etagOf(p))
 	return pipelineBody(call, p), nil
+}
+
+// stepUpWithin is how old the passkey of a decision about secrets may be, as the contract says of these operations.
+const stepUpWithin = 5 * time.Minute
+
+// fresh asks for the passkey of whoever decides about the secrets of a pipeline.
+func fresh(call *api.OrgCall) Proof {
+	return func() error { return api.FreshPasskey(call.Call, stepUpWithin) }
+}
+
+// besides asks for the passkey of whoever makes or changes a pipeline that comes to a secret by it, as the operations made for that ask. It
+// says how to go on without one, since a token never has one.
+func besides(call *api.OrgCall) Proof {
+	return func() error {
+		if fresh(call)() == nil {
+			return nil
+		}
+		return api.NewError("step_up_required", "This brings the pipeline to a secret, by a credential it names, by another file the credential would read or by the grants of a repository, so it needs a passkey of the last five minutes; a token and a sign-in through an identity provider are not enough. If you have no passkey yet, add one first. Or leave the credential, or the link to the repository, out: a person adds it afterwards.")
+	}
+}
+
+// asSeen is the pipeline of the route, if it is at the version and reads from the address the one who gives it a secret saw: whoever may
+// change where the pipeline reads from, an agent among them, does not so choose where a secret goes that a person gives afterwards.
+func (h *handlers) asSeen(ctx context.Context, call *api.OrgCall, seen string) (Pipeline, error) {
+	p, err := h.Find(ctx, call.Unit, call.Path("pipeline"))
+	if err != nil {
+		return Pipeline{}, problem(err)
+	}
+	if err = call.CheckIfMatch(etagOf(p)); err != nil {
+		return Pipeline{}, err
+	}
+	if seen != p.RepositoryURL {
+		return Pipeline{}, api.NewError("conflict", "The pipeline reads from another address than the one you were shown. Nothing was changed. Look at the pipeline again, and decide for the address it reads from now.")
+	}
+	return p, nil
 }

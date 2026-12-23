@@ -184,6 +184,42 @@ func tunePullParams(params any) bool {
 	case *gitdb.SetPullRequestTipsParams:
 		p.Head, p.Base = "e"+sha[1:], "e"+sha[1:]
 	default:
+		return tuneReviewParams(params)
+	}
+	return true
+}
+
+// tuneReviewParams tunes the arguments of the queries of reviews, and says whether it did.
+func tuneReviewParams(params any) bool {
+	switch p := params.(type) {
+	case *gitdb.InsertPullReviewParams:
+		p.RepositoryID, p.PullRequestID, p.Revision, p.Head = anchorRepo(p.OrgID), anchorPull(p.OrgID), 1, sha
+		p.Verdict, p.ActorKind, p.BodySealed = "approve", "person", crypttest.Envelope()
+	case *gitdb.DismissPullReviewParams:
+		p.DismissedReasonSealed = crypttest.Envelope()
+	case *gitdb.AskPullReviewerParams:
+		p.PullRequestID = anchorPull(p.OrgID)
+	case *gitdb.InsertPullThreadParams:
+		p.RepositoryID, p.PullRequestID, p.Revision, p.AtCommit, p.LinesSealed = anchorRepo(p.OrgID), anchorPull(p.OrgID), 1, sha, crypttest.Envelope()
+		p.Path, p.Side, p.StartLine, p.Line = "b.txt", "new", 1, 2
+	case *gitdb.InsertPullCommentParams:
+		p.RepositoryID, p.PullRequestID, p.ThreadID, p.Seq = anchorRepo(p.OrgID), anchorPull(p.OrgID), anchorThread(p.OrgID), 9000
+		p.BodySealed, p.ActorKind = crypttest.Envelope(), "person"
+	case *gitdb.MarkPullViewedParams:
+		p.RepositoryID, p.PullRequestID, p.Path, p.Change, p.Most = anchorRepo(p.OrgID), anchorPull(p.OrgID), "b.txt", strings.Repeat("d", 64), 100
+	case *gitdb.CountPullCommentParams:
+		p.Cap = 100
+	case *gitdb.EditPullCommentParams:
+		p.BodySealed = crypttest.Envelope()
+	case *gitdb.PullThreadsToPlaceParams:
+		p.Head, p.MergeBase = sha, sha
+	case *gitdb.PlacePullThreadParams:
+		p.Was, p.SeenCommit, p.SeenStartLine, p.SeenLine = orgSha(p.OrgID, "head"), sha, 1, 1
+	case *gitdb.PullHeadPusherParams:
+		p.Head = orgSha(p.OrgID, "head")
+	case *gitdb.PullHeadBringersParams:
+		p.Head, p.Cap = orgSha(p.OrgID, "head"), 100
+	default:
 		return false
 	}
 	return true
@@ -654,7 +690,10 @@ func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, tag st
 	}
 	if err = q.InsertPullRevision(ctx, gitdb.InsertPullRevisionParams{
 		OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: id, Seq: 1, Head: head, Base: base, ActorKind: "person", Actor: uuid.New(), Now: time.Now(),
-	}); err != nil || !anchor {
+	}); err != nil {
+		return err
+	}
+	if err = seedReview(ctx, q, org, repo, id, head); err != nil || !anchor {
 		return err
 	}
 	if err = q.InsertPendingPullRevisions(ctx, gitdb.InsertPendingPullRevisionsParams{
@@ -672,6 +711,44 @@ func seedPull(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, tag st
 	}
 	return nil
 }
+
+// seedReview gives a pull request a review and a member who is asked for one.
+func seedReview(ctx context.Context, q *gitdb.Queries, org, repo, pull uuid.UUID, head string) error {
+	id := uuid.New()
+	if pull == anchorPull(org) {
+		id = anchorOf(org, "pull-review")
+	}
+	if _, err := q.InsertPullReview(ctx, gitdb.InsertPullReviewParams{OrgID: org, ID: id, RepositoryID: repo, PullRequestID: pull, Revision: 1, Head: head, TargetBranch: "main",
+		Verdict: "approve", BodySealed: crypttest.Envelope(), ActorKind: "person", Actor: uuid.New(), Now: time.Now()}); err != nil {
+		return err
+	}
+	if err := seedThread(ctx, q, org, repo, pull, head); err != nil {
+		return err
+	}
+	_, err := q.AskPullReviewer(ctx, gitdb.AskPullReviewerParams{OrgID: org, ID: uuid.New(), PullRequestID: pull, Reviewer: anchorOf(org, "pull-reviewer"), AskedBy: uuid.New(), Now: time.Now()})
+	return err
+}
+
+// seedThread gives a pull request a thread on a file with a comment.
+func seedThread(ctx context.Context, q *gitdb.Queries, org, repo, pull uuid.UUID, head string) error {
+	id := uuid.New()
+	if pull == anchorPull(org) {
+		id = anchorThread(org)
+	}
+	if _, err := q.InsertPullThread(ctx, gitdb.InsertPullThreadParams{OrgID: org, ID: id, RepositoryID: repo, PullRequestID: pull, Revision: 1, AtCommit: head,
+		Path: "a.txt", Side: "new", StartLine: 1, Line: 1, LinesSealed: crypttest.Envelope(), Now: time.Now()}); err != nil {
+		return err
+	}
+	if _, err := q.MarkPullViewed(ctx, gitdb.MarkPullViewedParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: pull, Person: uuid.New(),
+		Path: "a.txt", Change: strings.Repeat("b", 64), Now: time.Now(), Most: 10}); err != nil {
+		return err
+	}
+	_, err := q.InsertPullComment(ctx, gitdb.InsertPullCommentParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, PullRequestID: pull, ThreadID: id, Seq: 1,
+		BodySealed: crypttest.Envelope(), ActorKind: "person", Actor: uuid.New(), Now: time.Now()})
+	return err
+}
+
+func anchorThread(org uuid.UUID) uuid.UUID { return anchorOf(org, "pull-thread") }
 
 // orgSha is a commit id that is the Organization's own, different for each Organization and each purpose.
 func orgSha(org uuid.UUID, purpose string) string {

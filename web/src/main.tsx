@@ -10,6 +10,9 @@ import "./kit/kit.css";
 import "./kit/layout.css";
 import "./app/shell.css";
 import "./repositories/repositories.css";
+// Small sheets of the repository pages: with the first styles, a page that shows code or a description loads none of its own.
+import "./repositories/highlight.css";
+import "./repositories/markdown.css";
 import { Crash } from "./pages/Crash.tsx";
 
 // First of all: what an identity provider put in the address is out of it before anything is drawn or asked.

@@ -358,6 +358,12 @@ func TestTheModuleErasesWhatItKeepsOfADeletedOrganization(t *testing.T) {
 	for _, name := range []string{"gone-one", "gone-two"} {
 		w.mustCreate(t, w.a, pipe(name))
 	}
+	// Rows in every table: one that the deletion cannot go through stops it for good.
+	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+		return errors.Join(seedOrganization(ctx, pipelinesdb.New(u.Tx()), u.Organization(), "every-table"), recordStart(ctx, u, uuid.New(), uuid.New()))
+	}); err != nil {
+		t.Fatal(err)
+	}
 	wall.DeleteOrganization(t, w.cell, w.a, 40)
 	var kept int
 	if err := w.do(t, w.b, true, func(ctx context.Context, u *work.Unit) error {

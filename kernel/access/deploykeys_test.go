@@ -305,6 +305,38 @@ func TestADeployKeyGoesWithItsOrganization(t *testing.T) {
 	}
 }
 
+// The holders of a right to branches are read a page at a time to the last: every key that may write, whatever its number.
+func TestEveryKeyThatMayWriteIsAmongTheHoldersOfBranches(t *testing.T) {
+	k := newKeyWorld(t)
+	want := map[uuid.UUID]bool{}
+	for i := range 5 {
+		added, _ := k.mustAdd(map[string]any{"repositories": []uuid.UUID{uuid.New()}, "access": []string{"write", "read"}[i/4]})
+		if i < 4 {
+			want[added.ID] = true
+		}
+	}
+	for _, page := range []int32{1, 2, 4, 100} {
+		var got []access.BranchHolder
+		if err := wall.InOrg(t.Context(), k.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			got, err = access.BranchHoldersBy(ctx, tx, k.scope.Organization().ID(), k.w.clk.Now(), page)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, h := range got {
+			if h.Kind == "deploy_key" && want[h.ID] {
+				n++
+			} else if h.Kind == "deploy_key" {
+				t.Errorf("pages of %d: %s may not write", page, h.ID)
+			}
+		}
+		if n != len(want) {
+			t.Errorf("pages of %d: %d keys, want %d", page, n, len(want))
+		}
+	}
+}
+
 // The use of a deploy key is noted at most once an hour, through the same call a person's key is.
 func TestADeployKeyUseIsNotedOnceAnHour(t *testing.T) {
 	k := newKeyWorld(t)

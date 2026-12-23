@@ -85,6 +85,9 @@ func (w *gitTokenWorld) newRepository(ctx context.Context, token, name string) (
 func TestNoNewRepositoryWaitsForTheDiskWhenAnOrdinaryServerSharesTheQueue(t *testing.T) {
 	const repositories, makers = 200, 4
 	w := newGitTokenWorld(t)
+	if err := w.p.cell.SetModuleSetting(t.Context(), w.acme.Organization(), gitmodule.Name, gitmodule.SettingCreatesPerMinute, "1000"); err != nil {
+		t.Fatal(err)
+	}
 	w.ordinaryServer(t, wiring{}, io.Discard)
 	var mu sync.Mutex
 	var waits []time.Duration

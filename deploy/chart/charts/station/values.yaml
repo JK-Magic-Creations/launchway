@@ -87,12 +87,19 @@ executor:
     # stepDiskMiB is not set here: the Station's own 20480 applies, and the chart passes --step-disk-mib only when you set it, so
     # that a chart upgraded without its image still starts. An image older than the flag refuses it.
     # stepDiskMiB: 20480
+    # The most a step may ask for in the pipeline's file, each passed only when you set it: the memory and the CPUs of a step (without
+    # them a step gets no more than stepMemoryMiB and stepCPUs), and the memory of all the services beside one step together (the
+    # Station's own 2048 applies; 0 runs no step that has services).
+    # stepMemoryMaxMiB: 8192
+    # stepCPUsMax: 4
+    # servicesMemoryMiB: 2048
     # Namespaces that may never be the step namespace: put the platform's own here when this chart is installed alone (installed with
     # the launchway chart its release namespace is refused automatically), and every namespace that holds secrets.
     forbiddenNamespaces: []
     # Rules for that namespace, rendered into it (needs global.networkPolicy.enabled). What the chart guarantees: every pod there is
     # denied everything inbound; outbound is DNS to the cluster's DNS and what egress names, and nothing else; every rule it renders
-    # has the link-local addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254/128: the cloud's metadata service) taken out of its
+    # has the link-local addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254/128, fd00:ec2::23/128 and
+    # fd20:ce::254/128: the cloud's metadata services) taken out of its
     # except; a rule with a prefix shorter than /8 (IPv6: /16) is refused unless it carries an except. What it cannot guarantee: a
     # wide rule such as 0.0.0.0/0 also reaches the nodes, the API server, the pods, the services and the database unless YOU list their
     # networks in its except. The chart does not know them. Name the places a step needs where you can (a registry, a Git host).
@@ -100,6 +107,11 @@ executor:
     stepNetwork:
       enabled: true
       egress: []
+
+# How much of the test reports of one attempt of a step is read, each passed only when you set it: files (--reports-files, 5000), the MiB of
+# one file (--reports-file-mib, 20) and of all of them (--reports-total-mib, 100). Reading one file takes up to 48 MiB of memory and 4 for each
+# MiB of fileMiB, for one step at a time, out of the memory below: raise that with it.
+reports: {}
 
 resources:
   requests: {cpu: 100m, memory: 128Mi}

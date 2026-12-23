@@ -59,6 +59,19 @@ func (l *LateAuthorizer) AuthorizeIn(ctx context.Context, u *work.Unit, req api.
 	return a.AuthorizeIn(ctx, u, req)
 }
 
+// MemberHolds is its answer about a member, and an error before one was set or when it does not say.
+func (l *LateAuthorizer) MemberHolds(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error) {
+	a, err := l.given()
+	if err != nil {
+		return false, err
+	}
+	m, ok := a.(api.MemberAuthorizer)
+	if !ok {
+		return false, fmt.Errorf("%w: the server's authorizer does not say what a member holds", ErrAuthorize)
+	}
+	return m.MemberHolds(ctx, u, member, permission)
+}
+
 func (l *LateAuthorizer) given() (api.UnitAuthorizer, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -81,6 +94,17 @@ func (k *Kit) Authorize(ctx context.Context, u *work.Unit, permission string) (b
 		return false, err
 	}
 	return held(k.authz.AuthorizeIn(ctx, u, k.question(a, org, permission)))
+}
+
+// MemberHolds asks whether an active member of the unit's Organization holds a permission by their role, whoever the actor of the unit is: what
+// rests on another's consent (an approval, say) asks it when the consent is used, so it falls with the member's role. The answer is no for an id
+// that is no member. It is answered in the unit's own transaction.
+func (k *Kit) MemberHolds(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error) {
+	m, ok := k.authz.(api.MemberAuthorizer)
+	if !ok {
+		return false, fmt.Errorf("%w: the server gave module %s no way to ask what a member holds", ErrAuthorize, k.name)
+	}
+	return m.MemberHolds(ctx, u, member, permission)
 }
 
 // AuthorizeFor is Authorize for work whose unit is over: it asks for the actor and the Organization (by its slug) that the unit had, which the

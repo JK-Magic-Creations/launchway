@@ -2,8 +2,10 @@ package pipelines
 
 import (
 	"context"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 // DecidePush is decidePush, for the tests of the matching that stand outside the package.
@@ -14,6 +16,11 @@ func GrantCovers(g Grant, ref SecretRef) bool { return g.covers(ref) }
 
 // SecretRef is a secret reference, as the kernel names it.
 type SecretRef = keys.SecretRef
+
+// TimesOfRefs is timesOfRefs, for a pipeline that names the refs of had and stores the times of since.
+func TimesOfRefs(had []string, since []byte, refs []string, now time.Time) ([]byte, error) {
+	return timesOfRefs(pipelinesdb.PipelinesPipeline{SecretRefs: had, SecretRefsSince: since}, refs, now)
+}
 
 // ByteStore and ObjectRead are the module's view of the bytes of its steps, for the tests that stand a store of their own in place of the
 // kernel's.
@@ -33,6 +40,15 @@ func ModuleWithCheck(check func(ctx context.Context, definition, path, pipeline 
 // UseByteStore gives the work on Flights a store of its own for the bytes of its steps.
 func (f *Flights) UseByteStore(s ByteStore) *Flights {
 	f.blobs = s
+	return f
+}
+
+// MessageSealer is what seals and opens the messages of tests.
+type MessageSealer = messageSealer
+
+// UseSealer gives the work on Flights what seals the messages of tests, as the kit does.
+func (f *Flights) UseSealer(s MessageSealer) *Flights {
+	f.sealer = s
 	return f
 }
 

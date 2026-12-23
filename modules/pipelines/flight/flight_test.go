@@ -163,29 +163,47 @@ func TestEveryWaitReasonHasASentence(t *testing.T) {
 	}
 }
 
-// A pending step is open when every step it needs succeeded or failed with leave, blocked as soon as one needed step ended without succeeding (failed,
-// skipped or canceled), and waiting otherwise: a step that needs nothing is open.
-func TestAPendingStepIsGatedByTheStepsItNeeds(t *testing.T) {
-	r := func(s flight.StepStatus) flight.StepResult { return flight.StepResult{Status: s} }
-	ok, bad, allowed := r(flight.StepSucceeded), r(flight.StepFailed), flight.StepResult{Status: flight.StepFailed, AllowedFailure: true}
+// A step that waits for success is open when every step it needs passed, blocked as soon as one ended without passing, and waits otherwise. One
+// that runs after a failure, or always, waits for the end of everything before it, however far, and then runs, or is idle when nothing failed.
+func TestAPendingStepIsGatedByWhatIsBeforeIt(t *testing.T) {
+	at := func(s flight.StepStatus, needs ...flight.Standing) flight.Standing {
+		return flight.StandingOf("", flight.StepResult{Status: s}, needs)
+	}
+	after := func(word string, s flight.StepStatus, needs ...flight.Standing) flight.Standing {
+		return flight.StandingOf(word, flight.StepResult{Status: s}, needs)
+	}
+	allowed := flight.StandingOf("", flight.StepResult{Status: flight.StepFailed, AllowedFailure: true}, nil)
+	ok, bad, skipped, stopped, runs := at(flight.StepSucceeded), at(flight.StepFailed), at(flight.StepSkipped), at(flight.StepCanceled), at(flight.StepRunning)
+	behind := at(flight.StepSkipped, bad, runs) // skipped for the failure while the other still runs
+	type gates [3]flight.Gate                   // of a step that waits for success, one that runs after a failure and one that runs always
+	all := func(g flight.Gate) gates { return gates{g, g, g} }
+	blocked := func(rest flight.Gate) gates { return gates{flight.GateBlocked, rest, flight.GateOpen} }
 	for _, c := range []struct {
 		name  string
-		needs []flight.StepResult
-		want  flight.Gate
+		needs []flight.Standing
+		want  gates
 	}{
-		{"nothing needed", nil, flight.GateOpen},
-		{"every need succeeded", []flight.StepResult{ok, ok}, flight.GateOpen},
-		{"a need still pending", []flight.StepResult{ok, r(flight.StepPending)}, flight.GateWait},
-		{"a need queued, claimed or running", []flight.StepResult{r(flight.StepQueued), r(flight.StepClaimed), r(flight.StepRunning)}, flight.GateWait},
-		{"a need failed", []flight.StepResult{ok, bad}, flight.GateBlocked},
-		{"a need failed and is allowed to", []flight.StepResult{ok, allowed}, flight.GateOpen},
-		{"an allowed failure beside a need that runs", []flight.StepResult{allowed, r(flight.StepRunning)}, flight.GateWait},
-		{"a need skipped", []flight.StepResult{r(flight.StepSkipped)}, flight.GateBlocked},
-		{"a need canceled", []flight.StepResult{r(flight.StepCanceled)}, flight.GateBlocked},
-		{"a need failed while another still runs", []flight.StepResult{r(flight.StepRunning), bad}, flight.GateBlocked},
+		{"nothing needed", nil, gates{flight.GateOpen, flight.GateIdle, flight.GateOpen}},
+		{"every need succeeded", []flight.Standing{ok, ok}, gates{flight.GateOpen, flight.GateIdle, flight.GateOpen}},
+		{"a need still pending", []flight.Standing{ok, at(flight.StepPending)}, all(flight.GateWait)},
+		{"needs queued, claimed and running", []flight.Standing{at(flight.StepQueued), at(flight.StepClaimed), runs}, all(flight.GateWait)},
+		{"a need failed", []flight.Standing{ok, bad}, blocked(flight.GateOpen)},
+		{"a need failed and is allowed to", []flight.Standing{ok, allowed}, all(flight.GateOpen)},
+		{"a need skipped", []flight.Standing{skipped}, blocked(flight.GateIdle)},
+		{"a need canceled", []flight.Standing{stopped}, blocked(flight.GateIdle)},
+		{"a need skipped for a failure before it", []flight.Standing{at(flight.StepSkipped, bad)}, blocked(flight.GateOpen)},
+		{"a need failed while another still runs", []flight.Standing{runs, bad}, gates{flight.GateBlocked, flight.GateWait, flight.GateWait}},
+		{"a need skipped while something before it runs", []flight.Standing{behind}, gates{flight.GateBlocked, flight.GateWait, flight.GateWait}},
+		{"a clean-up after a success", []flight.Standing{after("always", flight.StepSucceeded, ok)}, gates{flight.GateOpen, flight.GateIdle, flight.GateOpen}},
+		{"a clean-up after a failure", []flight.Standing{after("always", flight.StepSucceeded, bad)}, blocked(flight.GateOpen)},
+		{"a clean-up that failed", []flight.Standing{after("always", flight.StepFailed, ok)}, blocked(flight.GateOpen)},
+		{"a step for a failure that did not come", []flight.Standing{after("failed", flight.StepSkipped, ok)}, gates{flight.GateOpen, flight.GateIdle, flight.GateOpen}},
+		{"a step for a failure that came", []flight.Standing{after("failed", flight.StepSucceeded, bad)}, blocked(flight.GateOpen)},
 	} {
-		if got := flight.GateOf(c.needs); got != c.want {
-			t.Errorf("%s: gate %d, want %d", c.name, got, c.want)
+		for i, word := range []string{"", flight.AfterFailed, flight.AfterAlways} {
+			if got := flight.GateOf(word, c.needs); got != c.want[i] {
+				t.Errorf("%s, a step that runs after %q: gate %d, want %d", c.name, word, got, c.want[i])
+			}
 		}
 	}
 }

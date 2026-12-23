@@ -7,10 +7,10 @@ import { Loading } from "../kit/Loading.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "./addresses.ts";
-import { Failed } from "./Failed.tsx";
 import { Runs } from "./Highlighted.tsx";
 import { highlight, languageOf, type Run } from "./highlight.ts";
 import { Name } from "./Name.tsx";
+import { Failed } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 type Answer = Schemas["GitBlame"];

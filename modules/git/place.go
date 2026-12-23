@@ -28,7 +28,7 @@ const (
 	PermissionRead = "git.read"
 	// permissionPlace is what making something in a Project one names takes.
 	permissionPlace = "project.place"
-	placePage       = 100
+	projectPage     = 100
 )
 
 // ErrNotAllowed means that the caller may not make a repository in the Project they named.
@@ -151,7 +151,7 @@ func (h *Hosting) unplace(ctx context.Context, u *work.Unit, id uuid.UUID) error
 	return err
 }
 
-type placeTask struct {
+type projectTask struct {
 	// Gone says the repositories have their places and the pass now looks for places of repositories that are gone.
 	Gone  bool      `json:"gone,omitempty"`
 	After uuid.UUID `json:"after"`
@@ -164,7 +164,7 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	if h.register.places == nil {
 		return nil
 	}
-	var t placeTask
+	var t projectTask
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &t); err != nil {
 			return fmt.Errorf("git: the payload of a step of placing: %w", err)
@@ -179,7 +179,7 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 			return err
 		}
 	}
-	rows, err := q.RepositoriesToPlace(ctx, gitdb.RepositoriesToPlaceParams{OrgID: u.Organization(), After: t.After, RowLimit: placePage})
+	rows, err := q.RepositoriesToPlace(ctx, gitdb.RepositoriesToPlaceParams{OrgID: u.Organization(), After: t.After, RowLimit: projectPage})
 	if err != nil {
 		return err
 	}
@@ -187,13 +187,13 @@ func (h *Hosting) placeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 	if err != nil {
 		return err
 	}
-	if len(rows) < placePage {
+	if len(rows) < projectPage {
 		return h.lookForGone(ctx, u, uuid.Nil)
 	}
 	if h.jobs == nil {
 		return errors.New("git: there are more repositories than one page and the module was given no job queue")
 	}
-	_, err = h.jobs.EnqueueFor(ctx, u, KindPlace, placeTask{After: ids[len(ids)-1]})
+	_, err = h.jobs.EnqueueFor(ctx, u, KindPlace, projectTask{After: ids[len(ids)-1]})
 	return err
 }
 
@@ -235,14 +235,14 @@ func (h *Hosting) lookForGone(ctx context.Context, u *work.Unit, after uuid.UUID
 	if h.jobs == nil {
 		return h.unplaceGone(ctx, u, after)
 	}
-	_, err := h.jobs.EnqueueFor(ctx, u, KindPlace, placeTask{Gone: true, After: after})
+	_, err := h.jobs.EnqueueFor(ctx, u, KindPlace, projectTask{Gone: true, After: after})
 	return err
 }
 
 // unplaceGone takes out of the register and the graph, a page at a time, the repositories that are held there and are no more:
 // a build from before places, running beside this one during a rollout, removes a repository and not its place.
 func (h *Hosting) unplaceGone(ctx context.Context, u *work.Unit, after uuid.UUID) error {
-	held, next, more, err := h.register.places.PlacedIn(ctx, u, resourceRepository, after, placePage)
+	held, next, more, err := h.register.places.PlacedIn(ctx, u, resourceRepository, after, projectPage)
 	if err != nil {
 		return err
 	}

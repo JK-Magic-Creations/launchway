@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/moduletest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -693,11 +694,11 @@ func TestAServerWithBytesAndNoQueueDoesNotStartTheModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps := moduletest.Deps()
-	deps.Blobs = module.NewBlobs(nil, nil)
+	deps.Blobs, deps.Crypt = module.NewBlobs(nil, nil), crypttest.New(t)
 	if err = moduletest.Register(set, &deps); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = set.Start(t.Context(), deps); err == nil {
+	if _, err = set.Start(t.Context(), deps); !errors.Is(err, pipelines.ErrNoJobs) {
 		t.Fatalf("a module started with bytes and no queue: %v", err)
 	}
 }

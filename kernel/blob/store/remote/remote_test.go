@@ -96,11 +96,11 @@ func TestAnAbortedOrUnknownUploadAndTheSignedInstruction(t *testing.T) {
 		t.Error("a bad key was accepted")
 	}
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	p, err := s.Presign(store.PresignRequest{Op: store.GetObject, Key: "o/k", Expires: time.Minute, At: at})
+	p, err := s.Presign(t.Context(), store.PresignRequest{Op: store.GetObject, Key: "o/k", Expires: time.Minute, At: at})
 	if err != nil || p.Method != "GET" || !p.ExpiresAt.Equal(remote.Expires(at, time.Minute)) {
 		t.Errorf("Presign %+v, %v", p, err)
 	}
-	if _, err = s.Presign(store.PresignRequest{Op: store.PutObject, Key: "o/k"}); err == nil {
+	if _, err = s.Presign(t.Context(), store.PresignRequest{Op: store.PutObject, Key: "o/k"}); err == nil {
 		t.Error("a URL without an expiry was made")
 	}
 	f.LandObject("o/x", 3)

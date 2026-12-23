@@ -6,8 +6,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // scripted is a runner whose answer to each command comes from a function: the function writes to the command's writers and returns the
@@ -378,9 +380,13 @@ func TestAShallowCheckoutFetchesAnOlderCommit(t *testing.T) {
 	c := newClient(t, execRunner{}, nil)
 	dir := filepath.Join(t.TempDir(), "ws")
 	var note bytes.Buffer
-	sha, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, dir, Checkout{Note: &note})
+	var made time.Time
+	sha, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: first}, dir, Checkout{Note: &note, CommittedAt: &made})
 	if err != nil || sha != first {
 		t.Fatalf("an older commit is checked out shallow: %s, %v", sha, err)
+	}
+	if want := strings.TrimSpace(gitIn(t, origin, "show", "--no-patch", "--format=%ct", first)); strconv.FormatInt(made.Unix(), 10) != want {
+		t.Fatalf("the commit was made at %s, want %s", made, want)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git", "shallow")); err != nil {
 		t.Fatalf("the checkout is shallow: %v", err)
@@ -522,6 +528,31 @@ func commitIn2(t *testing.T, origin, msg string) {
 	gitIn(t, work, "clone", "--quiet", origin, work)
 	commitIn(t, work, map[string]string{"a.txt": msg + "\n"}, msg)
 	gitIn(t, work, "push", "--quiet", origin, "HEAD:refs/heads/main")
+}
+
+// A repository that was imported from elsewhere may have a commit with a date Git writes in a way nothing else reads. It is checked out, and its time is not told.
+func TestACommitWhoseDateCannotBeReadIsCheckedOut(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	tree := strings.TrimSpace(gitIn(t, origin, "rev-parse", "main^{tree}"))
+	for name, date := range map[string]string{"a year of five digits": "253402300800 +0000", "a zone of no place": "1000000000 +5900"} {
+		t.Run(name, func(t *testing.T) {
+			raw := filepath.Join(t.TempDir(), "commit")
+			if err := os.WriteFile(raw, []byte("tree "+tree+"\nauthor A <a@example.invalid> "+date+"\ncommitter A <a@example.invalid> "+date+"\n\nold\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			sha := strings.TrimSpace(gitIn(t, origin, "hash-object", "-t", "commit", "-w", "--literally", raw))
+			gitIn(t, origin, "update-ref", "refs/heads/old", sha)
+			dir := filepath.Join(t.TempDir(), "ws")
+			var made time.Time
+			got, err := newClient(t, execRunner{}, nil).Clone(context.Background(), Source{URL: fileURL(origin), Ref: "old"}, dir, Checkout{CommittedAt: &made})
+			if err != nil || got != sha || mustRead(t, filepath.Join(dir, "a.txt")) != "one\n" {
+				t.Fatalf("the checkout: %s, %v", got, err)
+			}
+			if !made.IsZero() {
+				t.Errorf("the commit is said to be made at %s", made)
+			}
+		})
+	}
 }
 
 func TestAMissingRefIsNamed(t *testing.T) {

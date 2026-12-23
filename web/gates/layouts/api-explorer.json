@@ -16,7 +16,7 @@
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [248, 60, 1192, 23540],
+        "box": [248, 60, 1192, 25216],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [284, 84, 1120, 23452],
+        "box": [284, 84, 1120, 25128],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -38,7 +38,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 23292],
+        "box": [284, 240, 1120, 24968],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -49,7 +49,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 308, 1120, 23224],
+        "box": [284, 308, 1120, 24900],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -76,7 +76,7 @@
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [0, 60, 392, 45648],
+        "box": [0, 60, 392, 49340],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -87,7 +87,7 @@
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [16, 76, 360, 45616],
+        "box": [16, 76, 360, 49308],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -98,7 +98,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 260, 360, 45432],
+        "box": [16, 260, 360, 49124],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -109,7 +109,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 328, 360, 45364],
+        "box": [16, 328, 360, 49056],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -136,7 +136,7 @@
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [248, 60, 1192, 23540],
+        "box": [248, 60, 1192, 25216],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -147,7 +147,7 @@
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [284, 84, 1120, 23452],
+        "box": [284, 84, 1120, 25128],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -158,7 +158,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 23292],
+        "box": [284, 240, 1120, 24968],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -169,7 +169,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [284, 308, 1120, 23224],
+        "box": [284, 308, 1120, 24900],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
@@ -196,7 +196,7 @@
       {
         "id": "main:API explorer",
         "kind": "main",
-        "box": [0, 60, 392, 45648],
+        "box": [0, 60, 392, 49340],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -207,7 +207,7 @@
       {
         "id": "page:API explorer",
         "kind": "page",
-        "box": [16, 76, 360, 45616],
+        "box": [16, 76, 360, 49308],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -218,7 +218,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 260, 360, 45432],
+        "box": [16, 260, 360, 49124],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -229,7 +229,7 @@
       {
         "id": "focal:focal",
         "kind": "focal",
-        "box": [16, 328, 360, 45364],
+        "box": [16, 328, 360, 49056],
         "cols": "1-12",
         "weight": "focal",
         "level": 2,
