@@ -58,11 +58,11 @@ func (w *flightWorld) keepRow(t *testing.T, id uuid.UUID, has chan<- struct{}, f
 // lockOlder locks the Flights that a Flight would replace, and gives them in the order in which they came.
 func (w *flightWorld) lockOlder(t *testing.T, id uuid.UUID) (got []uuid.UUID, err error) {
 	err = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		rows, err := pipelinesdb.New(u.Tx()).LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), ID: id, Most: 10})
+		rows, lerr := pipelinesdb.New(u.Tx()).LockOlderPushes(ctx, pipelinesdb.LockOlderPushesParams{OrgID: u.Organization(), ID: id, Most: 10})
 		for _, r := range rows {
 			got = append(got, r.ID)
 		}
-		return errors.Join(err, errUndone)
+		return errors.Join(lerr, errUndone)
 	})
 	return got, err
 }
