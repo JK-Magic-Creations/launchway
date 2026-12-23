@@ -32,6 +32,9 @@ const DeliveryName = "delivery"
 // what its id and its tier mean.
 const LookupEnvironment = "delivery.environment"
 
+// LookupProduction is the lookup of the delivery module that says whether the Organization has a production-like environment.
+const LookupProduction = "delivery.production"
+
 // Permissions of the module's operations.
 const (
 	// PermissionRead lets a member see toggles, their states and what they evaluate to.
@@ -99,7 +102,7 @@ func kinds() []entry.Spec {
 			{Name: "type", Type: entry.FieldString, Max: 16}, {Name: "toggle_kind", Type: entry.FieldString, Max: 16}}},
 		{Kind: KindToggleChanged, Explain: "A toggle's description was changed.", Fields: []entry.Field{key, project}},
 		{Kind: KindToggleArchived, Explain: "A toggle was archived: it is no longer served. It says whether it was a protected change.", Fields: []entry.Field{key, project, protected}},
-		{Kind: KindToggleRemoved, Explain: "An archived toggle was removed for good with its states, as a protected change.", Fields: []entry.Field{key, project, protected}},
+		{Kind: KindToggleRemoved, Explain: "An archived toggle was removed for good with its states. It says whether it was a protected change.", Fields: []entry.Field{key, project, protected}},
 		{Kind: KindStateChanged, Explain: "A toggle's state in an environment was changed: whether it is on, how many rules and prerequisites it has, whether the change was made by the protected route, and the version it has now.", Fields: []entry.Field{key, project,
 			{Name: "environment", Type: entry.FieldString, Max: 64}, {Name: "environment_id", Type: entry.FieldString, Max: 36}, {Name: "on", Type: entry.FieldBool},
 			{Name: "rules", Type: entry.FieldInt}, {Name: "prerequisites", Type: entry.FieldInt},

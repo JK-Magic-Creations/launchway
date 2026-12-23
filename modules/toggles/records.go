@@ -290,7 +290,7 @@ func (r *Records) Create(ctx context.Context, u *work.Unit, project uuid.UUID, i
 		return Toggle{}, err
 	}
 	// Asked after the row is made: a removal of the same key that the insert waited for is seen, and a refusal undoes the row.
-	protected, err := making(ctx, u, t, step)
+	protected, err := r.making(ctx, u, t, step)
 	if err != nil {
 		return Toggle{}, err
 	}
@@ -424,7 +424,7 @@ func (r *Records) Describe(ctx context.Context, u *work.Unit, project uuid.UUID,
 // Archiving an archived toggle is not an error and writes nothing. A toggle that is on in a production-like environment, or that a live
 // toggle names as a prerequisite in one, is not archived: archiving would change what production serves with no decision, so the
 // person turns it off by the protected route first (a kill switch is turned off by the ordinary one). Archiving a toggle that is not a
-// kill switch is a protected change (protect.go).
+// kill switch is a protected change where there is a production-like environment (protect.go).
 func (r *Records) Archive(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error, step ProtectedStep) (Toggle, error) {
 	if err := r.writable(ctx, u, project); err != nil {
 		return Toggle{}, err
@@ -439,8 +439,8 @@ func (r *Records) Archive(ctx context.Context, u *work.Unit, project uuid.UUID, 
 	if err = r.archivable(ctx, u, cur); err != nil {
 		return Toggle{}, err
 	}
-	protected := altersArchiving(cur)
-	if err = protectedStep(protected, step); err != nil {
+	protected, err := r.protect(ctx, u, altersArchiving(cur), step)
+	if err != nil {
 		return Toggle{}, err
 	}
 	return write(ctx, u, cur, cur.Description, true, KindToggleArchived, map[string]any{"protected": protected})
@@ -464,8 +464,8 @@ func write(ctx context.Context, u *work.Unit, cur Toggle, description string, ar
 	return t, u.Record(ctx, entry.Entry{Kind: kind, Target: target(t.ID), Facts: facts})
 }
 
-// Remove takes an archived toggle away for good, with its states, and records it. It is always a protected change (protect.go), and
-// it keeps that the key was removed, so that making it again is one too.
+// Remove takes an archived toggle away for good, with its states, and records it. It is a protected change where there is a
+// production-like environment (protect.go), and it keeps that the key was removed, so that making it again is one too.
 func (r *Records) Remove(ctx context.Context, u *work.Unit, project uuid.UUID, key string, check func(Toggle) error, step ProtectedStep) error {
 	if err := r.writable(ctx, u, project); err != nil {
 		return err
@@ -477,7 +477,8 @@ func (r *Records) Remove(ctx context.Context, u *work.Unit, project uuid.UUID, k
 	if !cur.Archived {
 		return ErrNotArchived
 	}
-	if err = step(); err != nil {
+	protected, err := r.protect(ctx, u, true, step)
+	if err != nil {
 		return err
 	}
 	q := togglesdb.New(u.Tx())
@@ -494,5 +495,5 @@ func (r *Records) Remove(ctx context.Context, u *work.Unit, project uuid.UUID, k
 	if _, err = q.DeleteToggle(ctx, togglesdb.DeleteToggleParams{OrgID: u.Organization(), ID: cur.ID}); err != nil {
 		return err
 	}
-	return u.Record(ctx, entry.Entry{Kind: KindToggleRemoved, Target: target(cur.ID), Facts: map[string]any{"key": cur.Key, "project": cur.Project.String(), "protected": true}})
+	return u.Record(ctx, entry.Entry{Kind: KindToggleRemoved, Target: target(cur.ID), Facts: map[string]any{"key": cur.Key, "project": cur.Project.String(), "protected": protected}})
 }

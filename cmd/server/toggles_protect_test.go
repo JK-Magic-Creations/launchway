@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,7 +16,7 @@ import (
 )
 
 // The toggles of acme on the real server with the real rights: a maintainer and a developer in browsers of their own, the token of
-// each, a token of the maintainer's that holds a delegation of everything, and a production environment.
+// each, a token of the maintainer's that holds a delegation of everything, and, unless the world is bare, a production environment.
 type protectWorld struct {
 	*gitTokenWorld
 	maintainer, developer *teammate
@@ -25,6 +26,24 @@ type protectWorld struct {
 }
 
 func startProtect(t *testing.T) *protectWorld {
+	t.Helper()
+	w := startBare(t)
+	w.environment(t, "production", "production")
+	return w
+}
+
+// environment has the Owner make an environment of the tier.
+func (w *protectWorld) environment(t *testing.T, name, tier string) {
+	t.Helper()
+	w.session.stepUp(t, w.r)
+	status, body := w.r.browse(w.session.cookies, "POST", "/v1/organizations/acme/delivery/environments", map[string]any{"name": name, "tier": tier}, "Idempotency-Key", uuid.NewString())
+	if status != http.StatusCreated {
+		t.Fatalf("the environment %s: %d %s", name, status, body)
+	}
+}
+
+// startBare is the world with no environment.
+func startBare(t *testing.T) *protectWorld {
 	t.Helper()
 	w := &protectWorld{gitTokenWorld: newGitTokenWorld(t)}
 	w.maintainer = w.joins(t, "Morgan Example", access.RoleMaintainer)
@@ -43,11 +62,6 @@ func startProtect(t *testing.T) *protectWorld {
 	}
 	w.delegated = made.Token
 
-	w.session.stepUp(t, w.r)
-	status, body = w.r.browse(w.session.cookies, "POST", "/v1/organizations/acme/delivery/environments", map[string]any{"name": "production", "tier": "production"}, "Idempotency-Key", uuid.NewString())
-	if status != http.StatusCreated {
-		t.Fatalf("the production environment: %d %s", status, body)
-	}
 	_, projects, _ := w.sendAs(t, w.maintainer.signs, "GET", "/projects", "", "")
 	items, ok := projects["items"].([]any)
 	if !ok || len(items) == 0 {
@@ -206,10 +220,7 @@ func TestAKeyCannotBeSwappedWithoutTheProtectedStep(t *testing.T) {
 // an environment that is not production-like, and the archiving of a kill switch, which answers its safe value archived as at rest.
 func TestAnOrdinaryToggleChangeStaysOpenToATokenAndATool(t *testing.T) {
 	w := startProtect(t)
-	w.session.stepUp(t, w.r)
-	if status, body := w.r.browse(w.session.cookies, "POST", "/v1/organizations/acme/delivery/environments", map[string]any{"name": "dev", "tier": "dev"}, "Idempotency-Key", uuid.NewString()); status != 201 {
-		t.Fatalf("the environment dev: %d %s", status, body)
-	}
+	w.environment(t, "dev", "dev")
 	dev := withToken(w.developer.token)
 	_, tag := w.ask(t, 201, "a release toggle", dev, "POST", w.base, `{"key":"checkout","type":"boolean"}`, "")
 	w.ask(t, 200, "its description", dev, "PATCH", w.base+"/checkout", `{"description":"The checkout."}`, tag)
@@ -227,4 +238,102 @@ func TestAnOrdinaryToggleChangeStaysOpenToATokenAndATool(t *testing.T) {
 	}
 	w.protectedEntries(t, "toggles.toggle_created", "checkout", "false")
 	w.protectedEntries(t, "toggles.toggle_archived", "stop-mail", "false")
+}
+
+// removed takes the toggle away as the caller and holds the answer to 204, which has no body.
+func (w *protectWorld) removed(t *testing.T, as func(*http.Request), key, etag string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, w.gitTokenWorld.base+"/v1/organizations/acme"+w.base+"/"+key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	as(req)
+	req.Header.Set("If-Match", etag)
+	res, err := w.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, rerr := io.ReadAll(res.Body)
+	if cerr := res.Body.Close(); rerr != nil || cerr != nil || res.StatusCode != http.StatusNoContent {
+		t.Errorf("remove %s: %d %s %v %v", key, res.StatusCode, body, rerr, cerr)
+	}
+}
+
+// With no production-like environment there is nothing to protect: a developer's token and tool archive and make a removed key again,
+// and a developer in a browser removes, as before, whatever environments there are of other tiers and whether an archived one was
+// production. Removing takes a signed-in person, as it did.
+func TestWithNoProductionEveryChangeOfAToggleStaysOpen(t *testing.T) {
+	w := startBare(t)
+	w.environment(t, "dev", "dev")
+	w.environment(t, "staging", "staging")
+	w.environment(t, "old-prod", "production")
+	_, old := w.ask(t, 200, "read the old production", w.session.signs, "GET", "/delivery/environments/old-prod", "", "")
+	w.session.stepUp(t, w.r)
+	w.ask(t, 200, "archive it", w.session.signs, "POST", "/delivery/environments/old-prod/archive", "{}", old)
+
+	dev := withToken(w.developer.token)
+	_, tag := w.ask(t, 201, "a release toggle", dev, "POST", w.base, `{"key":"checkout","type":"boolean"}`, "")
+	_, tag = w.ask(t, 200, "a token archives it", dev, "POST", w.base+"/checkout/archive", "{}", tag)
+	w.removed(t, w.developer.signs, "checkout", tag)
+	w.ask(t, 201, "a token makes the removed key again, serving true", dev, "POST", w.base, `{"key":"checkout","type":"boolean","kind":"kill","safe_value":true}`, "")
+
+	_, tag = w.ask(t, 201, "another", dev, "POST", w.base, `{"key":"search","type":"boolean"}`, "")
+	if done, said := w.tool(t, w.developer.token, "toggles_archive_toggle", w.archiveArgs("search", tag)); !done {
+		t.Errorf("a tool archives: %s", said)
+	}
+	_, tag = w.read(t, "search")
+	w.removed(t, w.developer.signs, "search", tag)
+	if done, said := w.tool(t, w.developer.token, "toggles_create_toggle", w.createArgs(`{"key":"search","type":"boolean","kind":"kill","safe_value":true}`)); !done {
+		t.Errorf("a tool makes it again: %s", said)
+	}
+	w.protectedEntries(t, "toggles.toggle_archived", "checkout", "false")
+	w.protectedEntries(t, "toggles.toggle_removed", "checkout", "false")
+	w.protectedEntries(t, "toggles.toggle_created", "search", "false", "false")
+
+	// A production-like environment made afterwards, of the Organization's own tier too, protects what is done from then on.
+	w.session.stepUp(t, w.r)
+	if status, body := w.r.browse(w.session.cookies, "POST", "/v1/organizations/acme/delivery/tiers", map[string]any{"key": "live-eu", "label": "Live EU", "production_like": true}, "Idempotency-Key", uuid.NewString()); status != http.StatusCreated {
+		t.Fatalf("the tier: %d %s", status, body)
+	}
+	w.environment(t, "eu", "live-eu")
+	const body = `{"key":"late","type":"boolean","kind":"kill","safe_value":true}`
+	w.refusedToAll(t, "making a kill switch that serves true once there is production", "POST", w.base, body, "", "toggles_create_toggle", w.createArgs(body))
+}
+
+// The command line does these like any other change while there is no production; with one, what it prints says who can make the
+// change and where. Removing has no command.
+func TestTheCommandLineSaysWhoMakesAProtectedToggleChange(t *testing.T) {
+	w := startBare(t)
+	c := runCLI{t: t, config: t.TempDir(), cache: t.TempDir()}
+	if code, _, errOut := c.run(w.maintainer.token+"\n", "auth", "login", "--server", w.gitTokenWorld.base, "--org", "acme", "--token-stdin"); code != 0 {
+		t.Fatalf("login: %d %s", code, errOut)
+	}
+	cli := func(want int, args ...string) string {
+		t.Helper()
+		code, _, errOut := c.run("{}", append([]string{"toggles"}, args...)...)
+		if code != want {
+			t.Errorf("%v: %d %s, want %d", args, code, errOut, want)
+		}
+		return errOut
+	}
+	create := func(key string) {
+		t.Helper()
+		cli(0, "create-toggle", w.project, "--key", key, "--type", "boolean")
+	}
+	archive := func(want int, key string) string {
+		t.Helper()
+		return cli(want, "archive-toggle", w.project, key, "--if-match", "*", "--yes", "--body", "-")
+	}
+	create("one")
+	create("two")
+	archive(0, "one")
+
+	w.environment(t, "production", "production")
+	said := archive(1, "two")
+	for _, part := range []string{"code=sign_in_required", "maintainer or an owner", "toggles.protect", "browser", "passkey", "no token, command or tool"} {
+		if !strings.Contains(said, part) {
+			t.Errorf("the refusal does not say %q: %s", part, said)
+		}
+	}
+	create("three") // An ordinary toggle is made as before.
 }

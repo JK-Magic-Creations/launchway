@@ -79,7 +79,7 @@ var contractRoles = roles{byCaller: map[uuid.UUID][]string{
 	viewer:    {"toggles.read"},
 }}
 
-// deliveryStub stands for the delivery module in the tests of this module, which only needs its lookup of an environment: a module never
+// deliveryStub stands for the delivery module in the tests of this module, which only needs its lookups of environments: a module never
 // imports another, and the two are tested together where the server composes them (cmd/server). It knows dev, staging and production
 // (production-like) and old, which is archived; names are read in any case, and each has the id that stubEnvironment gives it.
 type deliveryStub struct {
@@ -116,7 +116,8 @@ func (deliveryStub) Manifest() module.Manifest {
 	return module.Manifest{
 		Name: toggles.DeliveryName, Explain: "Stands for the delivery module in the tests of the toggles module.",
 		Contract: []byte("tags:\n  - name: deliverystub\n    description: Stands for the delivery module in the tests of the toggles module.\n"),
-		Lookups:  []module.LookupKind{{Kind: toggles.LookupEnvironment, Explain: "Whether a name is an environment."}},
+		Lookups: []module.LookupKind{{Kind: toggles.LookupEnvironment, Explain: "Whether a name is an environment."},
+			{Kind: toggles.LookupProduction, Explain: "Whether the Organization has a production-like environment."}},
 	}
 }
 
@@ -131,6 +132,9 @@ func (d deliveryStub) Start(_ context.Context, kit *module.Kit) error {
 				}
 			}
 			return module.Found{}, false, nil
+		}),
+		kit.Lookup(toggles.LookupProduction, func(context.Context, *work.Unit, uuid.UUID) (module.Found, bool, error) {
+			return module.Found{Name: "production"}, true, nil // production is one of the stub's environments
 		}),
 		kit.LookupByKey(toggles.LookupEnvironment, func(_ context.Context, _ *work.Unit, name string) (module.Found, bool, error) {
 			f, ok := stubFound(strings.ToLower(name))

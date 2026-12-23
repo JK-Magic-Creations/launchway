@@ -19,12 +19,13 @@ import (
 
 // The callers of the toggles tests, by the id the bearer names: a person who made a passkey assertion just now, an application that carries none,
 // and an agent, which has a recent assertion in this test so that the refusal is the one of agents and not the one of the passkey;
-// and a person whose last assertion is an hour old.
+// a person whose last assertion is an hour old; and a person who has just stepped up through an identity provider.
 const (
 	togglesPerson = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01"
 	togglesApp    = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02"
 	togglesAgent  = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b03"
 	togglesStale  = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b04"
+	togglesByIDP  = "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b05"
 )
 
 // togglesCallers authenticates the callers above; the assertion of the person is stamped with the server's clock.
@@ -39,6 +40,8 @@ func (c togglesCallers) Authenticate(_ context.Context, r *http.Request) (api.Pr
 	switch text {
 	case togglesStale:
 		return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaSession, AuthTime: c.clock.Now().Add(-time.Hour)}, nil
+	case togglesByIDP:
+		return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaSession, AuthTime: c.clock.Now(), Provider: uuid.MustParse(togglesByIDP)}, nil
 	case togglesPerson:
 		return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaSession, AuthTime: c.clock.Now()}, nil
 	case togglesAgent:
@@ -320,6 +323,7 @@ func TestRealTogglesAnEnvironmentNameWithAnAccentIsRefusedByTheContract(t *testi
 // A person who holds toggles.protect makes a protected change only with a passkey of the last five minutes.
 func TestRealTogglesAProtectedMakeArchiveOrRemoveAsksForAFreshPasskey(t *testing.T) {
 	w := startToggles(t)
+	w.environment(t, `{"name":"production","tier":"production"}`)
 	const kill = `{"key":"new-kill","type":"boolean","kind":"kill","safe_value":true}`
 	stale := func(what, method, path, body string, headers ...string) {
 		t.Helper()
@@ -334,4 +338,20 @@ func TestRealTogglesAProtectedMakeArchiveOrRemoveAsksForAFreshPasskey(t *testing
 	archived := w.call(t, 200, "with a fresh passkey", "POST", w.base+"/toggles/checkout/archive", togglesPerson, "{}", "If-Match", str(plain, "etag"))
 	w.call(t, 200, "a kill switch is archived with none", "POST", w.base+"/toggles/new-kill/archive", togglesStale, "{}", "If-Match", str(made, "etag"))
 	stale("remove it", "DELETE", w.base+"/toggles/checkout", "", "If-Match", str(archived, "etag"))
+}
+
+// A step-up through an identity provider makes a protected change of a toggle as it makes one of a state by the protected route.
+func TestRealTogglesAStepUpThroughAnIdentityProviderIsAcceptedAsTheProtectedRouteAcceptsIt(t *testing.T) {
+	w := startToggles(t)
+	w.environment(t, `{"name":"production","tier":"production"}`)
+	made := w.call(t, 201, "make a kill switch that serves true", "POST", w.base+"/toggles", togglesByIDP, `{"key":"new-kill","type":"boolean","kind":"kill","safe_value":true}`)
+	plain := w.call(t, 201, "make a toggle", "POST", w.base+"/toggles", togglesByIDP, `{"key":"checkout","type":"boolean"}`)
+	path := w.base + "/toggles/new-kill/environments/production"
+	state := w.call(t, 200, "read the state", "GET", path, togglesByIDP, "")
+	w.call(t, 200, "the protected route accepts it", "PUT", path+"/protected", togglesByIDP, `{"on":true,"off_value":true,"fallthrough":{"value":false}}`, "If-Match", str(state, "etag"))
+	archived := w.call(t, 200, "and so does an archiving", "POST", w.base+"/toggles/checkout/archive", togglesByIDP, "{}", "If-Match", str(plain, "etag"))
+	w.call(t, 204, "and a removal", "DELETE", w.base+"/toggles/checkout", togglesByIDP, "", "If-Match", str(archived, "etag"))
+	if str(made, "key") != "new-kill" {
+		t.Errorf("made: %v", made)
+	}
 }
