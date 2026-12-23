@@ -28,7 +28,7 @@ const (
 	PermissionRead = "git.read"
 	// permissionPlace is what making something in a Project one names takes.
 	permissionPlace = "project.place"
-	projectPage       = 100
+	projectPage     = 100
 )
 
 // ErrNotAllowed means that the caller may not make a repository in the Project they named.

@@ -179,10 +179,7 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 		return Repository{}, err
 	}
 	// Before the entries of the creation, so that the last of them is still the repository's.
-	if err = h.place(ctx, u, id, in.Name, in.Project); err != nil {
-		return Repository{}, err
-	}
-	if err = h.keep(ctx, u, id, in.Visibility, false); err != nil {
+	if err = h.placeMade(ctx, u, id, in); err != nil {
 		return Repository{}, err
 	}
 	// The default branch is protected from the start (no deletion, no forced update); an administrator can change or remove the rule. Its
@@ -196,6 +193,14 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 		return Repository{}, err
 	}
 	return fromRow(row), nil
+}
+
+// placeMade gives a repository just made its place in a Project and its node of the graph.
+func (h *Hosting) placeMade(ctx context.Context, u *work.Unit, id uuid.UUID, in NewRepository) error {
+	if err := h.place(ctx, u, id, in.Name, in.Project); err != nil {
+		return err
+	}
+	return h.keep(ctx, u, id, in.Visibility, false)
 }
 
 // madePrivate refuses a new repository that is not private.

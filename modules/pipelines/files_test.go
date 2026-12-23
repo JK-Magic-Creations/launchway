@@ -144,8 +144,8 @@ func TestAFileThatIsNoPipelineFileIsNotKept(t *testing.T) {
 		if f.Status != flight.Failed || f.FileID != uuid.Nil || !errors.Is(err, pipelines.ErrNoFile) || got.Text != "" {
 			t.Errorf("%s: the Flight %s with the file %v, shown %q, %v", what, f.Status, f.FileID, got.Text, err)
 		}
-		if said := fmt.Sprint(f.Problems, err); strings.Contains(said, "db.example.com") {
-			t.Errorf("%s: a value of the file is told: %s", what, said)
+		if strings.Contains(fmt.Sprint(f.Problems), "db.example.com") || refusedWith(err, pipelines.ErrNoFile, "db.example.com") {
+			t.Errorf("%s: a value of the file is told: %v, %v", what, f.Problems, err)
 		}
 	}
 	for what, text := range map[string]string{
