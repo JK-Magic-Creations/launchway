@@ -26,7 +26,9 @@ func TestPackagesAreTypeCheckedOneAtATime(t *testing.T) {
 		ParseFile: func(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {
 			now := running.Add(1)
 			defer running.Add(-1)
-			for old := most.Load(); now > old && !most.CompareAndSwap(old, now); old = most.Load() {
+			for swapped := false; !swapped; {
+				old := most.Load()
+				swapped = now <= old || most.CompareAndSwap(old, now)
 			}
 			time.Sleep(5 * time.Millisecond)
 			return parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
