@@ -44,14 +44,14 @@ func delegationSpecs() []entry.Spec {
 			{Name: "irreversible", Type: entry.FieldBool}, {Name: "anywhere", Type: entry.FieldBool},
 			{Name: "networks", Type: entry.FieldInt}, {Name: "secrets", Type: entry.FieldInt},
 		}},
-		{Kind: KindDelegationSecret, Explain: "A secret a delegation may decide about, by its store and key; a long key goes on in key_rest.", Fields: []entry.Field{
-			id("delegation"), {Name: "store", Type: entry.FieldString, Max: entry.MaxStringMax}, {Name: "key", Type: entry.FieldString, Max: entry.MaxStringMax},
+		{Kind: KindDelegationSecret, Explain: "A secret a delegation may decide about, by its store and key, with the kind of the store for a vault entry; a long key goes on in key_rest.", Fields: []entry.Field{
+			id("delegation"), {Name: "store_kind", Type: entry.FieldString, Max: 16}, {Name: "store", Type: entry.FieldString, Max: entry.MaxStringMax}, {Name: "key", Type: entry.FieldString, Max: entry.MaxStringMax},
 			{Name: "key_rest", Type: entry.FieldString, Max: entry.MaxStringMax},
 		}},
 		{Kind: KindDelegationNetwork, Explain: "A network the token of a delegation may be used from.", Fields: []entry.Field{
 			id("delegation"), {Name: "network", Type: entry.FieldString},
 		}},
-		{Kind: KindDelegationEnded, Explain: "Delegations ended: by their maker or an Owner, or because the maker was removed, recovered or given a lesser role.", Fields: []entry.Field{{Name: "ended", Type: entry.FieldInt}}},
+		{Kind: KindDelegationEnded, Explain: "A delegation ended: by its maker or an Owner, by another made for its token, or because the maker was removed, recovered or given a lesser role.", Fields: []entry.Field{id("delegation"), id("maker")}},
 	}
 }
 
@@ -121,6 +121,12 @@ func namesOf(in NewDelegation) error {
 		if n.Store == "" || n.Key == "" {
 			return badDelegation("A secret is named by a store and a key.")
 		}
+		if strings.Contains(n.Store+n.Key, "*") {
+			return badDelegation("A named secret is one secret: no star.")
+		}
+		if n.Kind != "" && n.Kind != "vault" && n.Kind != "kubernetes" {
+			return badDelegation("The kind of a store is vault or kubernetes.")
+		}
 	}
 	return nil
 }
@@ -139,6 +145,9 @@ func namedEntries(delegation uuid.UUID, secrets []api.SecretName, networks []net
 			key, rest = key[:cut], key[cut:]
 		}
 		facts := map[string]any{"delegation": delegation, "store": n.Store, "key": key}
+		if n.Kind != "" {
+			facts["store_kind"] = n.Kind
+		}
 		if rest != "" {
 			facts["key_rest"] = rest
 		}
@@ -157,19 +166,34 @@ func (s *Service) endDelegationsOf(ctx context.Context, tx tenancy.Tx, org, memb
 	if m := makerFrom(ctx); m != nil {
 		by = *m
 	}
-	ids, err := tokendb.New(tx).EndDelegations(ctx, tokendb.EndDelegationsParams{OrgID: org, MakerID: &member, Now: s.clock.Now().UTC(), EndedBy: by})
-	if err != nil || len(ids) == 0 {
-		return nil, err
-	}
-	codes, err := s.voidCodesOfDelegations(ctx, tx, org, ids)
+	ended, err := tokendb.New(tx).EndDelegations(ctx, tokendb.EndDelegationsParams{OrgID: org, MakerID: &member, Now: s.clock.Now().UTC(), EndedBy: by})
 	if err != nil {
 		return nil, err
 	}
-	return append([]entry.Entry{delegationsEnded(member, len(ids))}, codes...), nil
+	rows := make([]endedDelegation, 0, len(ended))
+	for _, r := range ended {
+		rows = append(rows, endedDelegation(r))
+	}
+	return s.endedEntries(ctx, tx, org, rows)
 }
 
-func delegationsEnded(member uuid.UUID, n int) entry.Entry {
-	return entry.Entry{Kind: KindDelegationEnded, Target: entry.Ref{Kind: "member", ID: member}, Facts: map[string]any{"ended": int64(n)}}
+// endedDelegation is a delegation that was just ended.
+type endedDelegation struct{ ID, MakerID uuid.UUID }
+
+// endedEntries are what the ledger keeps of delegations that ended: one entry each, with its id and its maker, and one for each join
+// code of theirs that is voided.
+func (s *Service) endedEntries(ctx context.Context, tx tenancy.Tx, org uuid.UUID, ended []endedDelegation) ([]entry.Entry, error) {
+	if len(ended) == 0 {
+		return nil, nil
+	}
+	ids := make([]uuid.UUID, 0, len(ended))
+	out := make([]entry.Entry, 0, len(ended))
+	for _, d := range ended {
+		ids = append(ids, d.ID)
+		out = append(out, entry.Entry{Kind: KindDelegationEnded, Target: entry.Ref{Kind: "delegation", ID: d.ID}, Facts: map[string]any{"delegation": d.ID, "maker": d.MakerID}})
+	}
+	codes, err := s.voidCodesOfDelegations(ctx, tx, org, ids)
+	return append(out, codes...), err
 }
 
 // voidCodesOfDelegations voids the join codes that were made by the delegations and could still be used.
@@ -308,11 +332,15 @@ func (s *Service) writeDelegation(ctx context.Context, call *api.PartCall, in Ne
 	if err != nil {
 		return none, err
 	}
-	voided, err := s.voidCodesOfDelegations(ctx, call.Tx, org, replaced)
+	rows := make([]endedDelegation, 0, len(replaced))
+	for _, r := range replaced {
+		rows = append(rows, endedDelegation(r))
+	}
+	ended, err := s.endedEntries(ctx, call.Tx, org, rows)
 	if err != nil {
 		return none, err
 	}
-	if err = s.recordAll(ctx, call.Tx, call.Scope, voided); err != nil {
+	if err = s.recordAll(ctx, call.Tx, call.Scope, ended); err != nil {
 		return none, err
 	}
 	err = q.InsertDelegation(ctx, tokendb.InsertDelegationParams{OrgID: org, ID: out.ID, TokenID: token, MakerID: call.Principal.ID,
@@ -360,19 +388,22 @@ func (s *Service) endDelegations(ctx context.Context, call *api.PartCall, only *
 		}
 	}
 	org := call.Scope.Organization().ID()
-	ids, err := tokendb.New(call.Tx).EndDelegations(ctx, tokendb.EndDelegationsParams{OrgID: org, MakerID: maker, Now: s.clock.Now().UTC(), EndedBy: call.Principal.ID, OnlyID: only})
+	ended, err := tokendb.New(call.Tx).EndDelegations(ctx, tokendb.EndDelegationsParams{OrgID: org, MakerID: maker, Now: s.clock.Now().UTC(), EndedBy: call.Principal.ID, OnlyID: only})
 	if err != nil {
 		return none, err
 	}
-	if len(ids) == 0 && only != nil {
+	if len(ended) == 0 && only != nil {
 		return none, api.NewError("not_found", "There is no such object.")
 	}
-	codes, err := s.voidCodesOfDelegations(ctx, call.Tx, org, ids)
+	rows := make([]endedDelegation, 0, len(ended))
+	for _, r := range ended {
+		rows = append(rows, endedDelegation(r))
+	}
+	entries, err := s.endedEntries(ctx, call.Tx, org, rows)
 	if err != nil {
 		return none, err
 	}
-	err = s.recordAll(ctx, call.Tx, call.Scope, append([]entry.Entry{delegationsEnded(call.Principal.ID, len(ids))}, codes...))
-	return EndedDelegations{Ended: int64(len(ids))}, err
+	return EndedDelegations{Ended: int64(len(ended))}, s.recordAll(ctx, call.Tx, call.Scope, entries)
 }
 
 func (s *Service) endDelegation(ctx context.Context, call *api.PartCall, _ Empty) (EndedDelegations, error) {

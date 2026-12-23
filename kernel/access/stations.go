@@ -505,6 +505,14 @@ func (s *Service) Join(ctx context.Context, address, code, publicKey, proof stri
 	return out, nil
 }
 
+// codeUsable says whether a code that was read may join a Station now.
+func codeUsable(ctx context.Context, tx tenancy.Tx, org uuid.UUID, row stationdb.ReadJoinCodeRow, given, kept []byte, now time.Time) (bool, error) {
+	if !sameVerifier(given, kept) || row.VoidedAt != nil || row.UsesLeft < 1 || !now.Before(row.ExpiresAt) {
+		return false, nil
+	}
+	return codeStands(ctx, tx, org, row.DelegationID, now)
+}
+
 // joinIn checks the code and makes the Station in the Organization's transaction.
 func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, id uuid.UUID, secret []byte, key ed25519.PublicKey) (Joined, []entry.Entry, error, error) {
 	org := scope.Organization().ID()
@@ -522,7 +530,11 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return Joined{}, nil, nil, err
 	}
 	now := s.clock.Now()
-	if !sameVerifier(verifier(purposeStationJoin, secret), plain) || row.VoidedAt != nil || row.UsesLeft < 1 || !now.Before(row.ExpiresAt) {
+	usable, err := codeUsable(ctx, tx, org, row, verifier(purposeStationJoin, secret), plain, now)
+	if err != nil {
+		return Joined{}, nil, nil, err
+	}
+	if !usable {
 		return Joined{}, nil, errRefused, nil
 	}
 	if n, uerr := q.UseJoinCode(ctx, stationdb.UseJoinCodeParams{OrgID: org, ID: id, Now: now}); uerr != nil || n != 1 {

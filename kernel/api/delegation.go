@@ -14,6 +14,9 @@ import (
 
 // SecretName is a secret by its store and key: names, never a value.
 type SecretName struct {
+	// Kind is the kind of store of a vault entry (vault or kubernetes), whose stores of two kinds may share a name; empty for a secret
+	// a grant or a pipeline's credential names, which is a store of a Station.
+	Kind  string `json:"kind,omitempty"`
 	Store string `json:"store"`
 	Key   string `json:"key"`
 }
@@ -42,12 +45,12 @@ type Delegator interface {
 
 // FreshPasskeyFor is FreshPasskey for a decision about the secret of a store and a key. A delegation stands in only for a secret it
 // names.
-func (c *Call) FreshPasskeyFor(within time.Duration, store, key string) error {
+func (c *Call) FreshPasskeyFor(within time.Duration, kind, store, key string) error {
 	d := c.delegation
 	if d == nil || !d.Bound {
 		return FreshPasskey(c, within)
 	}
-	if slices.Contains(d.Secrets, SecretName{Store: store, Key: key}) {
+	if slices.Contains(d.Secrets, SecretName{Kind: kind, Store: store, Key: key}) {
 		return nil
 	}
 	return unnamedSecret()

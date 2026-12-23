@@ -521,7 +521,7 @@ func (q *Queries) PurgeClaimAssertions(ctx context.Context, arg PurgeClaimAssert
 }
 
 const readJoinCode = `-- name: ReadJoinCode :one
-SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at, created_by FROM kernel.station_join_codes
+SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at, created_by, delegation_id FROM kernel.station_join_codes
 WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
@@ -539,6 +539,7 @@ type ReadJoinCodeRow struct {
 	ExpiresAt      time.Time
 	VoidedAt       *time.Time
 	CreatedBy      *uuid.UUID
+	DelegationID   *uuid.UUID
 }
 
 // A join code of the Organization, locked for the rest of the transaction so two Stations joining with its last use are taken
@@ -555,6 +556,7 @@ func (q *Queries) ReadJoinCode(ctx context.Context, arg ReadJoinCodeParams) (Rea
 		&i.ExpiresAt,
 		&i.VoidedAt,
 		&i.CreatedBy,
+		&i.DelegationID,
 	)
 	return i, err
 }

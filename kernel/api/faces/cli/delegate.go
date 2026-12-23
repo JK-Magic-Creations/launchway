@@ -18,7 +18,7 @@ func (r *runner) delegate(rest []string) int {
 		fs.Func(name, usage, func(v string) error { q.Add(key, v); return nil })
 	}
 	list("area", "area", "an area: secrets or stations")
-	list("secret", "secret", "a secret the delegation may decide about, as STORE:KEY")
+	list("secret", "secret", "a secret the delegation may decide about, as STORE:KEY, or for a vault entry vault/STORE:KEY or kubernetes/STORE:KEY")
 	list("network", "network", "a network the token is used from, as an address and length")
 	var token string
 	var days int
@@ -69,8 +69,18 @@ func (r *runner) delegate(rest []string) int {
 // secretsAsked says what is wrong with the secrets named, or nothing.
 func secretsAsked(q url.Values, everything bool) string {
 	for _, s := range q["secret"] {
-		if store, key, ok := strings.Cut(s, ":"); !ok || store == "" || key == "" {
+		store, key, ok := strings.Cut(s, ":")
+		if kind, name, kinded := strings.Cut(store, "/"); kinded {
+			if kind != "vault" && kind != "kubernetes" {
+				return "a secret is written STORE:KEY, or for a vault entry vault/STORE:KEY or kubernetes/STORE:KEY"
+			}
+			store = name
+		}
+		if !ok || store == "" || key == "" {
 			return "a secret is written STORE:KEY"
+		}
+		if strings.Contains(s, "*") {
+			return "a named secret is one secret: no star"
 		}
 	}
 	if (everything || slices.Contains(q["area"], "secrets")) && !q.Has("secret") {

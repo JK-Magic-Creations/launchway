@@ -19,6 +19,23 @@ const areaNames: Readonly<Record<Area, string>> = {
   stations: "Stations: join codes and revoking",
 };
 
+/** secretNamed reads STORE:KEY, or vault/STORE:KEY and kubernetes/STORE:KEY for a vault entry; nothing for anything else, a star
+ * included, since a named secret is one secret. */
+function secretNamed(written: string) {
+  const at = written.indexOf(":");
+  if (at < 0 || written.includes("*")) {
+    return [];
+  }
+  const [before, key] = [written.slice(0, at), written.slice(at + 1)];
+  const slash = before.indexOf("/");
+  const kind = slash < 0 ? undefined : before.slice(0, slash);
+  const store = before.slice(slash + 1);
+  if (store === "" || key === "" || (kind !== undefined && kind !== "vault" && kind !== "kubernetes")) {
+    return [];
+  }
+  return [kind === undefined ? { store, key } : { kind: kind as "vault" | "kubernetes", store, key }];
+}
+
 /** asked reads what the command put into the address. Nothing of it is trusted: the server judges all of it again. A secret that
  * cannot be read makes the link no link: to leave it out would widen what is asked. */
 export function asked(search: string): {
@@ -30,10 +47,7 @@ export function asked(search: string): {
   const on = (name: string) => q.get(name) === "1";
   const areas = q.getAll("area").filter((a): a is Area => a === "secrets" || a === "stations");
   const named = q.getAll("secret");
-  const secrets = named.flatMap((s) => {
-    const at = s.indexOf(":");
-    return at > 0 && at < s.length - 1 ? [{ store: s.slice(0, at), key: s.slice(at + 1) }] : [];
-  });
+  const secrets = named.flatMap(secretNamed);
   return {
     organization: q.get("organization") ?? "",
     broken: secrets.length !== named.length || areas.length !== q.getAll("area").length,
@@ -121,7 +135,7 @@ function Said({ body, token }: { readonly body: Asked; readonly token: Token }) 
       <dd>
         {body.secrets === undefined
           ? "none is named, so it decides about no secret"
-          : `only these stores and keys, for every pipeline of the Organization: ${body.secrets.map((s) => `${s.store}:${s.key}`).join(", ")}`}
+          : `only these stores and keys, for every pipeline of the Organization: ${body.secrets.map((s) => `${s.kind === undefined ? "" : `${s.kind} `}${s.store}:${s.key}`).join(", ")}`}
       </dd>
       <dt>What cannot be undone</dt>
       <dd>{body.irreversible === true ? "also allowed" : "not allowed"}</dd>

@@ -87,6 +87,28 @@ func liveDelegation(ctx context.Context, tx tenancy.Tx, org, token uuid.UUID, no
 	return row, err == nil && recovered == nil, err
 }
 
+// codeStands says whether a join code still stands on the delegation it was made by (none for a code a person made): the delegation
+// is live, its token is, and its maker has not been recovered since. It is asked when a Station joins, so a code ends with its token
+// and with a recovery in another Organization, which nothing here hears of when it happens.
+func codeStands(ctx context.Context, tx tenancy.Tx, org uuid.UUID, delegation *uuid.UUID, now time.Time) (bool, error) {
+	if delegation == nil {
+		return true, nil
+	}
+	q := tokendb.New(tx)
+	row, err := q.GetDelegation(ctx, tokendb.GetDelegationParams{OrgID: org, ID: *delegation})
+	if tenancy.IsNoRows(err) {
+		return false, nil
+	}
+	if err != nil || row.EndedAt != nil || !now.Before(row.ExpiresAt) {
+		return false, err
+	}
+	if live, lerr := tokenLives(ctx, q, org, row.TokenID, now); lerr != nil || !live {
+		return false, lerr
+	}
+	recovered, err := recoveredSince(ctx, tx, org, row.MakerID, row.CreatedAt)
+	return err == nil && recovered == nil, err
+}
+
 // Delegation is the API's Delegator.
 func (s *Service) Delegation(ctx context.Context, req api.AuthzRequest) (*api.Delegation, error) {
 	if !delegable(req) || s.cache.tokenEnded(req.Principal.TokenRef) {

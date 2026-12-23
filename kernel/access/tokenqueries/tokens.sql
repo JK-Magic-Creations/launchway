@@ -173,6 +173,10 @@ WHERE d.org_id = @org_id AND d.token_id = @token_id AND d.ended_at IS NULL AND d
 SELECT d.id, d.maker_id, d.is_everything, d.areas, d.secrets, d.allow_mcp, d.allow_irreversible, d.networks, d.created_at, d.expires_at FROM kernel.delegations d
 WHERE d.org_id = @org_id AND d.token_id = @token_id AND d.ended_at IS NULL AND d.expires_at > @now::timestamptz FOR SHARE;
 
+-- name: GetDelegation :one
+-- A delegation by its id, ended or not: what a join code made by it stands on.
+SELECT token_id, maker_id, created_at, expires_at, ended_at FROM kernel.delegations WHERE org_id = @org_id AND id = @id;
+
 -- name: InsertDelegation :exec
 INSERT INTO kernel.delegations (org_id, id, token_id, maker_id, is_everything, areas, secrets, allow_mcp, allow_irreversible, networks, created_at, expires_at)
 VALUES (@org_id, @id, @token_id, @maker_id, @is_everything, @areas, @secrets, @allow_mcp, @allow_irreversible, @networks, @now::timestamptz, @expires_at);
@@ -180,14 +184,14 @@ VALUES (@org_id, @id, @token_id, @maker_id, @is_everything, @areas, @secrets, @a
 -- name: EndLiveDelegation :many
 -- Ends the live delegation of a token, before another is made for it, and names it.
 UPDATE kernel.delegations SET ended_at = @now::timestamptz, ended_by = @ended_by::uuid
-WHERE org_id = @org_id AND token_id = @token_id AND ended_at IS NULL RETURNING id;
+WHERE org_id = @org_id AND token_id = @token_id AND ended_at IS NULL RETURNING id, maker_id;
 
 -- name: EndDelegations :many
 -- Ends the live delegations of a maker (every maker's when none is named), or the one of them named (only_id), and names them.
 UPDATE kernel.delegations SET ended_at = @now::timestamptz, ended_by = @ended_by::uuid
 WHERE org_id = @org_id AND ended_at IS NULL AND (sqlc.narg('maker_id')::uuid IS NULL OR maker_id = sqlc.narg('maker_id')::uuid)
   AND (sqlc.narg('only_id')::uuid IS NULL OR id = sqlc.narg('only_id')::uuid)
-RETURNING id;
+RETURNING id, maker_id;
 
 -- name: ListDelegations :many
 -- The delegations a member made (every member's when none is named), newest ids last, after an id: at most row_limit, each with how

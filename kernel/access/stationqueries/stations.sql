@@ -36,7 +36,7 @@ VALUES (@org_id, @id, @pool_id, @verifier_sealed, @labels, @uses_left, @expires_
 -- name: ReadJoinCode :one
 -- A join code of the Organization, locked for the rest of the transaction so two Stations joining with its last use are taken
 -- one after the other.
-SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at, created_by FROM kernel.station_join_codes
+SELECT id, pool_id, verifier_sealed, labels, uses_left, expires_at, voided_at, created_by, delegation_id FROM kernel.station_join_codes
 WHERE org_id = @org_id AND id = @id FOR UPDATE;
 
 -- name: UseJoinCode :execrows

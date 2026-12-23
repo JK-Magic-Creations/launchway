@@ -3,7 +3,12 @@ package access_test
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
@@ -68,5 +73,29 @@ func TestANewOwnerBetweenTwoLocksOfTheOwnersMakesNoDeadlock(t *testing.T) {
 		if r := other(); r.status != http.StatusOK {
 			t.Errorf("the second change: %s", r.body)
 		}
+	}
+}
+
+// A lock of the Owners that did not take the turn first would bring the deadlock back: lockOwners is the one place that makes it.
+func TestEveryLockOfTheOwnersTakesTheTurn(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no source: %v", err)
+	}
+	var found []string
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		source, rerr := fs.ReadFile(os.DirFS("."), name)
+		if rerr != nil {
+			t.Fatal(rerr)
+		}
+		for range strings.Count(string(source), ".LockOwners(") {
+			found = append(found, name)
+		}
+	}
+	if !slices.Equal(found, []string{"hold.go"}) {
+		t.Errorf("LockOwners is called in %v: only lockOwners, in hold.go, may", found)
 	}
 }

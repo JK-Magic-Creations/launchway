@@ -36,8 +36,19 @@ describe("asked", () => {
     expect(got.body.anywhere).toBe(true);
   });
 
+  it("reads the kind of a vault entry's store", () => {
+    expect(asked("?secret=vault/prod:db").body.secrets).toEqual([{ kind: "vault", store: "prod", key: "db" }]);
+  });
+
   it("calls a link with a secret or an area it cannot read no link, rather than leaving it out", () => {
-    for (const bad of ["secret=local", "secret=:key", "secret=local:", "area=everything"]) {
+    for (const bad of [
+      "secret=local",
+      "secret=:key",
+      "secret=local:",
+      "secret=local:app/*",
+      "secret=other/local:a",
+      "area=everything",
+    ]) {
       expect(asked(`?secret=local:a&${bad}`).broken).toBe(true);
     }
   });

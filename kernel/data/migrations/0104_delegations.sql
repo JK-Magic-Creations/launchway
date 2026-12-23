@@ -20,6 +20,8 @@ CREATE TABLE kernel.delegations (
     CONSTRAINT delegations_scope_check CHECK (is_everything = (areas = '{}')),
     CONSTRAINT delegations_areas_check CHECK (areas <@ ARRAY['secrets', 'stations']::text[]),
     CONSTRAINT delegations_secrets_named_check CHECK (NOT (is_everything OR 'secrets' = ANY (areas)) OR secrets <> '[]'),
+    -- A named secret is one secret.
+    CONSTRAINT delegations_secrets_star_check CHECK (secrets::text NOT LIKE '%*%'),
     CONSTRAINT delegations_secrets_check CHECK (jsonb_typeof(secrets) = 'array' AND jsonb_array_length(secrets) <= 100),
     CONSTRAINT delegations_networks_check CHECK (jsonb_typeof(networks) = 'array' AND jsonb_array_length(networks) <= 32),
     CONSTRAINT delegations_expires_at_check CHECK (expires_at > created_at AND expires_at <= created_at + interval '90 days'),

@@ -5,6 +5,8 @@ package stations_test
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 )
@@ -19,7 +21,10 @@ func runEndDelegations(ctx context.Context, qr *tokendb.Queries, v call.Values, 
 	call.ID(&out.Given, a1.EndedBy)
 	ended, err := qr.EndDelegations(ctx, a1)
 	out.Err = err
-	call.Each(&out.Returned, ended, call.ID)
+	for _, e := range ended {
+		call.ID(&out.Returned, e.ID)
+		call.ID(&out.Returned, e.MakerID)
+	}
 	return out
 }
 
@@ -32,7 +37,10 @@ func runEndLiveDelegation(ctx context.Context, qr *tokendb.Queries, v call.Value
 	call.ID(&out.Given, a1.EndedBy)
 	ended, err := qr.EndLiveDelegation(ctx, a1)
 	out.Err = err
-	call.Each(&out.Returned, ended, call.ID)
+	for _, e := range ended {
+		call.ID(&out.Returned, e.ID)
+		call.ID(&out.Returned, e.MakerID)
+	}
 	return out
 }
 
@@ -112,5 +120,19 @@ func runListDelegations(ctx context.Context, qr *tokendb.Queries, v call.Values,
 		call.Bytes(dst, r.Secrets)
 		call.Bytes(dst, r.Networks)
 	})
+	return out
+}
+
+func runGetDelegation(ctx context.Context, qr *tokendb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := tokendb.GetDelegationParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "GetDelegation", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.GetDelegation(ctx, a1)
+	out.Err = err
+	for _, id := range []uuid.UUID{r0.TokenID, r0.MakerID} {
+		call.ID(&out.Returned, id)
+	}
 	return out
 }

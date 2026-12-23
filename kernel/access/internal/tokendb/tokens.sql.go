@@ -156,7 +156,7 @@ const endDelegations = `-- name: EndDelegations :many
 UPDATE kernel.delegations SET ended_at = $1::timestamptz, ended_by = $2::uuid
 WHERE org_id = $3 AND ended_at IS NULL AND ($4::uuid IS NULL OR maker_id = $4::uuid)
   AND ($5::uuid IS NULL OR id = $5::uuid)
-RETURNING id
+RETURNING id, maker_id
 `
 
 type EndDelegationsParams struct {
@@ -167,8 +167,13 @@ type EndDelegationsParams struct {
 	OnlyID  *uuid.UUID
 }
 
+type EndDelegationsRow struct {
+	ID      uuid.UUID
+	MakerID uuid.UUID
+}
+
 // Ends the live delegations of a maker (every maker's when none is named), or the one of them named (only_id), and names them.
-func (q *Queries) EndDelegations(ctx context.Context, arg EndDelegationsParams) ([]uuid.UUID, error) {
+func (q *Queries) EndDelegations(ctx context.Context, arg EndDelegationsParams) ([]EndDelegationsRow, error) {
 	rows, err := q.db.Query(ctx, endDelegations,
 		arg.Now,
 		arg.EndedBy,
@@ -180,13 +185,13 @@ func (q *Queries) EndDelegations(ctx context.Context, arg EndDelegationsParams) 
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []EndDelegationsRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i EndDelegationsRow
+		if err := rows.Scan(&i.ID, &i.MakerID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -243,7 +248,7 @@ func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) 
 
 const endLiveDelegation = `-- name: EndLiveDelegation :many
 UPDATE kernel.delegations SET ended_at = $1::timestamptz, ended_by = $2::uuid
-WHERE org_id = $3 AND token_id = $4 AND ended_at IS NULL RETURNING id
+WHERE org_id = $3 AND token_id = $4 AND ended_at IS NULL RETURNING id, maker_id
 `
 
 type EndLiveDelegationParams struct {
@@ -253,8 +258,13 @@ type EndLiveDelegationParams struct {
 	TokenID uuid.UUID
 }
 
+type EndLiveDelegationRow struct {
+	ID      uuid.UUID
+	MakerID uuid.UUID
+}
+
 // Ends the live delegation of a token, before another is made for it, and names it.
-func (q *Queries) EndLiveDelegation(ctx context.Context, arg EndLiveDelegationParams) ([]uuid.UUID, error) {
+func (q *Queries) EndLiveDelegation(ctx context.Context, arg EndLiveDelegationParams) ([]EndLiveDelegationRow, error) {
 	rows, err := q.db.Query(ctx, endLiveDelegation,
 		arg.Now,
 		arg.EndedBy,
@@ -265,13 +275,13 @@ func (q *Queries) EndLiveDelegation(ctx context.Context, arg EndLiveDelegationPa
 		return nil, err
 	}
 	defer rows.Close()
-	items := []uuid.UUID{}
+	items := []EndLiveDelegationRow{}
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i EndLiveDelegationRow
+		if err := rows.Scan(&i.ID, &i.MakerID); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -395,6 +405,37 @@ func (q *Queries) GetAuthUse(ctx context.Context, arg GetAuthUseParams) (GetAuth
 		&i.UsesHour,
 		&i.HourAt,
 		&i.LastAddrSealed,
+	)
+	return i, err
+}
+
+const getDelegation = `-- name: GetDelegation :one
+SELECT token_id, maker_id, created_at, expires_at, ended_at FROM kernel.delegations WHERE org_id = $1 AND id = $2
+`
+
+type GetDelegationParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type GetDelegationRow struct {
+	TokenID   uuid.UUID
+	MakerID   uuid.UUID
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	EndedAt   *time.Time
+}
+
+// A delegation by its id, ended or not: what a join code made by it stands on.
+func (q *Queries) GetDelegation(ctx context.Context, arg GetDelegationParams) (GetDelegationRow, error) {
+	row := q.db.QueryRow(ctx, getDelegation, arg.OrgID, arg.ID)
+	var i GetDelegationRow
+	err := row.Scan(
+		&i.TokenID,
+		&i.MakerID,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.EndedAt,
 	)
 	return i, err
 }

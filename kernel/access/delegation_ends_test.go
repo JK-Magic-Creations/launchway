@@ -88,9 +88,7 @@ func TestARecoveryElsewhereEndsDelegations(t *testing.T) {
 		t.Fatal(err)
 	}
 	made(t, w.delegate(t, map[string]any{"token_id": w.agentID, "areas": []string{"stations"}, "anywhere": true}), 201)
-	if got := w.join(w.agent); got != 201 {
-		t.Fatalf("the delegated token was refused: %d", got)
-	}
+	joinCode := w.code(t)
 	code, err := w.s.svc.IssuePersonRecoveryCode(t.Context(), beta.Organization().ID(), there, access.RecoveryLostPasskeys, "")
 	if err != nil {
 		t.Fatal(err)
@@ -108,6 +106,9 @@ func TestARecoveryElsewhereEndsDelegations(t *testing.T) {
 	made(t, w.s.do(b, "POST", "/v1/access/member/recovery/finish", map[string]any{"credential": registration}), 204)
 	if got := w.join(w.agent); got == 201 {
 		t.Fatal("decided by a delegation made before the recovery")
+	}
+	if err = w.s.join(t, newStationKey(t), joinCode); err == nil {
+		t.Error("a Station joined with a code made before the recovery")
 	}
 }
 
@@ -153,11 +154,66 @@ func TestAJoinCodeMadeByADelegationIsShortAndEndsWithIt(t *testing.T) {
 	}
 	w.names(t, string(access.KindDelegationSecret), "app/deploy")
 	w.names(t, string(access.KindDelegationNetwork), "192.0.2.0/24")
+	w.ended(t, field(t, d, "id"), me.Member, 0)
 	voided := len(w.w.ledgerOf(w.scope, access.KindStationCodeVoided))
 	made(t, w.s.do(w.owner, "POST", orgPath+"/delegations/"+field(t, d, "id")+"/end", map[string]any{}), 200)
 	if n := len(w.w.ledgerOf(w.scope, access.KindStationCodeVoided)); n != voided+1 {
 		t.Errorf("%d codes voided by the end, want 1", n-voided)
 	}
+	w.ended(t, field(t, d, "id"), me.Member, 1)
+}
+
+// ended fails unless the ledger has that many entries of the delegation's end, each with its maker.
+func (w *delegationWorld) ended(t *testing.T, delegation string, maker uuid.UUID, want int) {
+	t.Helper()
+	var n int
+	for _, r := range w.w.ledgerOf(w.scope, access.KindDelegationEnded) {
+		if r.Target.ID == uuid.MustParse(delegation) && strings.Contains(string(r.Facts), maker.String()) {
+			n++
+		}
+	}
+	if n != want {
+		t.Errorf("%d entries of the end of %s, want %d", n, delegation, want)
+	}
+}
+
+// Another delegation for the same token ends the one before, and the ledger says so.
+func TestAReplacedDelegationIsRecordedAsEnded(t *testing.T) {
+	w := newDelegationWorld(t)
+	_, me := w.s.memberMe(w.owner)
+	body := map[string]any{"token_id": w.agentID, "areas": []string{"stations"}, "anywhere": true}
+	first := made(t, w.delegate(t, body), 201)
+	made(t, w.delegate(t, body), 201)
+	w.ended(t, field(t, first, "id"), me.Member, 1)
+}
+
+func TestANamedSecretIsOneSecret(t *testing.T) {
+	w := newDelegationWorld(t)
+	for _, secret := range []map[string]any{{"store": "local", "key": "app/*"}, {"store": "*", "key": "a"}} {
+		body := map[string]any{"token_id": w.agentID, "areas": []string{"secrets"}, "secrets": []map[string]any{secret}, "anywhere": true}
+		if got := w.delegate(t, body); got.status != 422 {
+			t.Errorf("%v: %d %s", secret, got.status, got.body)
+		}
+	}
+}
+
+// A code made by a delegation joins no Station once the token it was made with is revoked.
+func TestARevokedTokensJoinCodeJoinsNothing(t *testing.T) {
+	w := newDelegationWorld(t)
+	made(t, w.delegate(t, map[string]any{"token_id": w.agentID, "areas": []string{"stations"}, "anywhere": true}), 201)
+	code := w.code(t)
+	revoke := orgPath + "/service-accounts/" + w.agentAccount.String() + "/tokens/" + w.agentID.String() + "/revoke"
+	made(t, w.s.do(w.owner, "POST", revoke, map[string]any{}), 204)
+	if err := w.s.join(t, newStationKey(t), code); err == nil {
+		t.Error("a Station joined with a code of a revoked token")
+	}
+}
+
+// code is a join code made with the delegated token.
+func (w *delegationWorld) code(t *testing.T) string {
+	t.Helper()
+	path := orgPath + "/station-pools/" + w.pool.String() + "/join-codes"
+	return field(t, made(t, w.s.do(newBrowser("192.0.2.200"), "POST", path, map[string]any{"uses": 1}, bearerOf(w.agent)...), 201), "code")
 }
 
 // Revoking a Station cannot be undone, and needs the word for that.

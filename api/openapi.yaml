@@ -23742,6 +23742,12 @@ components:
           type: string
           maxLength: 500
           minLength: 1
+        kind:
+          description: The kind of store, for a vault entry (stores of two kinds may share a name); left out for a secret of a grant or a pipeline's credential.
+          type: string
+          enum:
+            - vault
+            - kubernetes
         store:
           description: The store the secret is in.
           type: string

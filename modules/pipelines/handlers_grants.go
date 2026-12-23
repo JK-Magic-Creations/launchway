@@ -74,7 +74,7 @@ func (h *handlers) createSecretGrant(ctx context.Context, call *api.OrgCall, in 
 	if err != nil {
 		return GrantBody{}, grantProblem(refuse(ErrInvalid, "the target is the id of a repository or a pipeline"))
 	}
-	if err = call.FreshPasskeyFor(stepUpWithin, in.Store, in.Key); err != nil {
+	if err = call.FreshPasskeyFor(stepUpWithin, "", in.Store, in.Key); err != nil {
 		return GrantBody{}, err
 	}
 	g, err := h.CreateGrant(ctx, call.Unit, NewGrant{Store: in.Store, Key: in.Key, Field: in.Field, Use: in.Use, AnyPipeline: in.AnyPipeline, DefinitionPaths: in.DefinitionPaths, TargetKind: in.Target.Kind, TargetID: target,

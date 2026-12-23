@@ -302,6 +302,8 @@ export interface Schemas {
   readonly DelegatedSecret: {
     /** The key of the secret in the store. */
     readonly key: string;
+    /** The kind of store, for a vault entry (stores of two kinds may share a name); left out for a secret of a grant or a pipeline's credential. */
+    readonly kind?: "vault" | "kubernetes";
     /** The store the secret is in. */
     readonly store: string;
   };
