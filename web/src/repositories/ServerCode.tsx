@@ -11,12 +11,9 @@ import { Split, Stack, Toolbar } from "../kit/layout.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
-import { isBranch } from "./branches.ts";
-import { type CloneAddresses, CloneCard, CopyText } from "./Clone.tsx";
 import { hasHidden, orEmpty, shellWord, sizeWords } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
-import { RefPicker } from "./RefPicker.tsx";
+import { type CloneAddresses, CloneCard, CopyText, Failed, isBranch, RefPicker } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 // How a file and a read-me are shown is loaded when the first of them is opened.

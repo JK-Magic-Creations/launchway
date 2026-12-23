@@ -13,7 +13,7 @@ import { Page, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { Name } from "../repositories/Name.tsx";
-import { RefPicker } from "../repositories/RefPicker.tsx";
+import { RefPicker } from "../repositories/shared.tsx";
 import type { CodeSource } from "../repositories/source.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import type { Committed } from "./CommitForm.tsx";

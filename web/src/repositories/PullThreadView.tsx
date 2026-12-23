@@ -1,6 +1,6 @@
-import { part } from "../app/lazyPart.tsx";
 import { lazy, Suspense, useState } from "react";
 import { Failure } from "../access/Failure.tsx";
+import { part } from "../app/lazyPart.tsx";
 import { useAction } from "../app/useAction.ts";
 import { Button } from "../kit/Button.tsx";
 import { FocusHere } from "../kit/FocusHere.tsx";

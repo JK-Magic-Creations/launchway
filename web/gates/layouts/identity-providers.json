@@ -16,7 +16,7 @@
       {
         "id": "main:Identity providers",
         "kind": "main",
-        "box": [248, 60, 1192, 1584],
+        "box": [248, 60, 1192, 1564],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:Identity providers",
         "kind": "page",
-        "box": [284, 84, 1120, 1496],
+        "box": [284, 84, 1120, 1476],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -38,7 +38,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 1376],
+        "box": [284, 208, 1120, 1352],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -87,7 +87,7 @@
       {
         "id": "main:Identity providers",
         "kind": "main",
-        "box": [0, 60, 392, 2112],
+        "box": [0, 60, 392, 2088],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -98,7 +98,7 @@
       {
         "id": "page:Identity providers",
         "kind": "page",
-        "box": [16, 76, 360, 2080],
+        "box": [16, 76, 360, 2056],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -109,7 +109,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 224, 360, 1932],
+        "box": [16, 224, 360, 1908],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -158,7 +158,7 @@
       {
         "id": "main:Identity providers",
         "kind": "main",
-        "box": [248, 60, 1192, 1584],
+        "box": [248, 60, 1192, 1564],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -169,7 +169,7 @@
       {
         "id": "page:Identity providers",
         "kind": "page",
-        "box": [284, 84, 1120, 1496],
+        "box": [284, 84, 1120, 1476],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -180,7 +180,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 208, 1120, 1376],
+        "box": [284, 208, 1120, 1352],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -229,7 +229,7 @@
       {
         "id": "main:Identity providers",
         "kind": "main",
-        "box": [0, 60, 392, 2112],
+        "box": [0, 60, 392, 2088],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -240,7 +240,7 @@
       {
         "id": "page:Identity providers",
         "kind": "page",
-        "box": [16, 76, 360, 2080],
+        "box": [16, 76, 360, 2056],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -251,7 +251,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 224, 360, 1932],
+        "box": [16, 224, 360, 1908],
         "cols": "1-12",
         "weight": "",
         "level": 0,

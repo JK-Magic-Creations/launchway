@@ -4,9 +4,9 @@ import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Stack } from "../kit/layout.tsx";
-import { Failed } from "./Failed.tsx";
 import type { Pulls } from "./pulls.ts";
 import { notCountedWords, personWords, ruleSentences, standingSentence, verdictWords } from "./reviewWords.ts";
+import { Failed } from "./shared.tsx";
 
 /** StandingCard is what the reviews come to, and what the rule asks of them. */
 export function StandingCard({ pulls, number }: { readonly pulls: Pulls; readonly number: string }) {

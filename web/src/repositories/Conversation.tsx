@@ -1,17 +1,17 @@
-import { part } from "../app/lazyPart.tsx";
 import { lazy, Suspense, useCallback } from "react";
+import { part } from "../app/lazyPart.tsx";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Stack } from "../kit/layout.tsx";
 import { Time } from "../kit/Time.tsx";
 import { hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { HiddenNote } from "./Name.tsx";
 import { NewComment } from "./PullNewComment.tsx";
 import { type ThreadContext, ThreadView } from "./PullThreadView.tsx";
 import type { PullReview, Pulls, PullThread } from "./pulls.ts";
 import { dismissedWords, personWords, verdictWords } from "./reviewWords.ts";
+import { Failed } from "./shared.tsx";
 
 const Markdown = lazy(() => part(import("./Markdown.tsx")).then((m) => ({ default: m.Markdown })));
 

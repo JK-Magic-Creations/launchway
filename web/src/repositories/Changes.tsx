@@ -10,8 +10,8 @@ import { Pill } from "../kit/Pill.tsx";
 import { viewAddress } from "./addresses.ts";
 import { hasHidden } from "./code.ts";
 import { type DiffMode, DiffTable, type LineNotes } from "./DiffTable.tsx";
-import { Failed } from "./Failed.tsx";
 import { HiddenNote, LineCounts, Name } from "./Name.tsx";
+import { Failed } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 import "./diff.css";
 

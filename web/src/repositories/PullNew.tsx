@@ -14,7 +14,7 @@ import { TextAreaField } from "../kit/TextAreaField.tsx";
 import { TextField } from "../kit/TextField.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
 import type { Pulls } from "./pulls.ts";
-import { RefPicker } from "./RefPicker.tsx";
+import { RefPicker } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 import { useKey } from "./useKey.ts";
 

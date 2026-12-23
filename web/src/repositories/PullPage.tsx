@@ -15,7 +15,6 @@ import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { Conversation } from "./Conversation.tsx";
 import { hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { MergeRecord } from "./MergeRecord.tsx";
 import { HiddenNote, LineCounts, Name } from "./Name.tsx";
 import { PullFiles, Totals } from "./PullFiles.tsx";
@@ -27,6 +26,7 @@ import { PullRuns } from "./PullRuns.tsx";
 import { StandingCard } from "./PullStandingCard.tsx";
 import type { ThreadContext } from "./PullThreadView.tsx";
 import { openedBy, type PullChanges, type Pulls, pullState, type VersionedPull } from "./pulls.ts";
+import { Failed } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 type Part = "overview" | "commits" | "files" | "runs";

@@ -2,10 +2,10 @@ import { useCallback } from "react";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
 import { Loading } from "../kit/Loading.tsx";
-import { Failed } from "./Failed.tsx";
 import { MergeBox } from "./MergeBox.tsx";
 import type { MergeMade, MergeRequest } from "./merge.ts";
 import type { Pulls } from "./pulls.ts";
+import { Failed } from "./shared.tsx";
 
 /** What is said once it is merged, with why the branch is still there when it was to go. */
 const said = (made: MergeMade): string =>

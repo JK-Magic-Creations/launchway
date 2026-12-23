@@ -1,6 +1,6 @@
-import { part } from "../app/lazyPart.tsx";
 import { lazy, Suspense, useCallback, useState } from "react";
 import { Failure } from "../access/Failure.tsx";
+import { part } from "../app/lazyPart.tsx";
 import { useAction } from "../app/useAction.ts";
 import { useRead } from "../app/useRead.ts";
 import { Card } from "../kit/Card.tsx";
@@ -8,11 +8,11 @@ import { FocusHere } from "../kit/FocusHere.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Stack } from "../kit/layout.tsx";
 import type { Reviewing } from "./Changes.tsx";
-import { Failed } from "./Failed.tsx";
 import { NewComment, type Spot } from "./PullNewComment.tsx";
 import { Owners } from "./PullOwners.tsx";
 import { type ThreadContext, ThreadView } from "./PullThreadView.tsx";
 import type { PullChanges, PullThread } from "./pulls.ts";
+import { Failed } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 // The view of a change is loaded when the files are first looked at.

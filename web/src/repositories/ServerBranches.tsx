@@ -13,9 +13,9 @@ import { type Column, Table } from "../kit/Table.tsx";
 import { Time } from "../kit/Time.tsx";
 import { viewAddress } from "./addresses.ts";
 import { branchOf, hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import type { BranchCore } from "./model.ts";
 import { HiddenNote, Name } from "./Name.tsx";
+import { Failed } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 import { useDebounced, useRefs } from "./useRefs.ts";
 
