@@ -16,7 +16,7 @@ Each part of the platform has one Concepts page: what the part is for, its model
 The Status column says **Built** (on the main branch and covered by the checks), **Building** (partly built or being written) or **Planned** (specified, not built). The same word is shown at the top of each page.
 
 <!-- status:counts -->
-Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned. Updated 2026-12-21.
+Of 34 parts of the platform, 16 are built, 15 are being built and 3 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -55,6 +55,7 @@ Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned.
 | [Git hosting](next/git-hosting.md) | Building | Built-in repositories with clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors to outside hosts, rules that protect branches and tags at every push, reading branches, commits and files through the API, and pull requests that can be opened, read, listed, edited, closed and reopened, with their revisions, files and diffs; reviews and merging are not built. |
 | [Device management](next/devices.md) | Building | Phones, tablets, laptops and desktops will be enrolled as assets, configured by profiles and checked for compliance; the device records and the role-server records are built, the rest is planned. |
 | [Vault and secrets](next/vault.md) | Building | A Station resolves a secret reference at the moment of use from its own files, a secret manager or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; the vault module keeps entries; naming an entry in a pipeline, bindings and the platform store are planned. |
+| [Registry and packages](next/registry.md) | Building | A first slice of the container registry is built: push and pull of images and Helm charts with standard clients, inside one Organization, signed in with an access token, with rights held in the whole Organization. Not built: the other package formats, the bearer token flow, referrers, anonymous pull, retention, scanning and taking in outside images. |
 | [Delivery](next/delivery.md) | Building | Tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go are built; Launches, Clearances, promotion and rollback are not. |
 | [Feature toggles](../architecture/toggles/index.md) | Building | The evaluator is built; the toggles module keeps boolean toggles of a Project and their state in each environment by its id, and answers an evaluation through it; the state of a toggle is kept in the clear, not sealed (an exception, noted on the page); segments, other value types, SDKs and a web page are not built. |
 | [Install and operations](next/operations.md) | Building | A Helm chart installs the server, the Git role and a Station that runs steps on the Kubernetes executor, from images built in the repository, and checks the server's public Git address; a nightly backup of the database, the blob store and the Git repositories is proven by a weekly restore drill; upgrades and support bundles are planned. |
@@ -66,7 +67,6 @@ Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned.
 |---|---|---|
 | [Shared library and extensions](next/library.md) | Planned | Steps and templates published by Git tag and pinned exactly; three ways to extend the platform. |
 | [Machines and images](next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
-| [Registry and packages](next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval; the registry's design and invariants are written and nothing of it is built. |
 | [Work tracking and dashboards](next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |
 <!-- /status:areas -->
 

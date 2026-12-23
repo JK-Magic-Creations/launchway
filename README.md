@@ -35,7 +35,7 @@ Only a Station touches your systems, and it opens every connection itself.
 Launchway is built in the open, foundation first. A part is **Built** when it is on the main branch and covered by the checks, **Building** when it is partly built, and **Planned** when it is specified and not built. A page never describes a planned part as working.
 
 <!-- status:counts -->
-Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned. Updated 2026-12-21.
+Of 34 parts of the platform, 16 are built, 15 are being built and 3 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -69,7 +69,7 @@ Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned.
 | [Machines and images](docs/concepts/next/machines.md) | Planned | Delivery to virtual machines and servers in fleets, and images of every kind built once and rolled out by digest. |
 | [Device management](docs/concepts/next/devices.md) | Building | Phones, tablets, laptops and desktops will be enrolled as assets, configured by profiles and checked for compliance; the device records and the role-server records are built, the rest is planned. |
 | [Vault and secrets](docs/concepts/next/vault.md) | Building | A Station resolves a secret reference at the moment of use from its own files, a secret manager or Kubernetes Secrets and hides the value, in several encodings, from everything it writes; the vault module keeps entries; naming an entry in a pipeline, bindings and the platform store are planned. |
-| [Registry and packages](docs/concepts/next/registry.md) | Planned | The platform will serve its own container registry, Helm charts and packages, and take in outside images only after a scan and an approval; the registry's design and invariants are written and nothing of it is built. |
+| [Registry and packages](docs/concepts/next/registry.md) | Building | A first slice of the container registry is built: push and pull of images and Helm charts with standard clients, inside one Organization, signed in with an access token, with rights held in the whole Organization. Not built: the other package formats, the bearer token flow, referrers, anonymous pull, retention, scanning and taking in outside images. |
 | [Delivery](docs/concepts/next/delivery.md) | Building | Tiers, environments in promotion order with their protection, windows and freezes, and the check of whether a launch may go are built; Launches, Clearances, promotion and rollback are not. |
 | [Feature toggles](docs/architecture/toggles/index.md) | Building | The evaluator is built; the toggles module keeps boolean toggles of a Project and their state in each environment by its id, and answers an evaluation through it; the state of a toggle is kept in the clear, not sealed (an exception, noted on the page); segments, other value types, SDKs and a web page are not built. |
 | [Work tracking and dashboards](docs/concepts/next/work-tracking.md) | Planned | Work items, boards and milestones will be records linked to commits, Flights and Launches, shown on cards of the home page. |

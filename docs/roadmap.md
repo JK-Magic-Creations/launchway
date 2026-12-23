@@ -12,7 +12,7 @@ question: What exists, and what is scheduled for the next four weeks?
 The status of a part is one of **Built** (on the main branch, covered by the checks), **Building** (partly on the main branch or being written) and **Planned** (not built, or built only in part as stated).
 
 <!-- status:counts -->
-Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned. Updated 2026-12-21.
+Of 34 parts of the platform, 16 are built, 15 are being built and 3 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:window -->
@@ -100,6 +100,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Git hosting](concepts/next/git-hosting.md) | Building | Repository records, visibility, trash and restore, clone, fetch and push over HTTPS and SSH, deploy keys, push mirrors and reads of refs, commits, files, comparisons and blame. |
 | [Device management](concepts/next/devices.md) | Building | Device records and role-server records; enrollment, profiles and compliance planned. |
 | [Vault and secrets](concepts/next/vault.md) | Building | Station-side secret resolution from store files, a secret manager and Kubernetes Secrets under a ceiling, a masker for multi-line, base64, hex and percent forms, grants of references to pipelines, and vault entries; bindings and the platform store planned. |
+| [Registry and packages](concepts/next/registry.md) | Building | A first slice of the container registry is built: push and pull of images and Helm charts with standard clients, inside one Organization, signed in with an access token, with rights held in the whole Organization. Not built: the other package formats, the bearer token flow, referrers, anonymous pull, retention, scanning and taking in outside images. |
 | [Delivery](concepts/next/delivery.md) | Building | Tiers, environments with protection settings, windows, freezes and the admission check, through the API and the command line. |
 | [Feature toggles](architecture/toggles/index.md) | Building | Toggles of a Project, their state per environment (kept in the clear, not sealed) checked by the evaluator, production-like changes as decisions, and an evaluate operation. |
 | [Install and operations](concepts/next/operations.md) | Building | A Helm chart with network policies, a migrate job, readiness with draining, a Station image and chart on the Kubernetes executor, and backup of the database, blob store and Git repositories with a restore drill; upgrade and offline bundles planned. |

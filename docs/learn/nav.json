@@ -431,6 +431,10 @@
           "title": "Using Git hosting"
         },
         {
+          "slug": "guide/registry",
+          "title": "Using the registry"
+        },
+        {
           "slug": "guide/run-a-station",
           "title": "Run a Station"
         },

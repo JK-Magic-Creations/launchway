@@ -1,7 +1,7 @@
 ---
 title: "Registry and packages"
 level: concepts
-status: next
+status: in-development
 question: "What will the platform store and serve as images, charts and packages, and what will it never fetch from outside while a Flight runs?"
 ---
 
@@ -10,7 +10,7 @@ question: "What will the platform store and serve as images, charts and packages
 **In short.** The platform will serve its own container registry, with Helm charts as registry artifacts, and package registries for common languages. Images and packages from outside are taken in, scanned and approved before use. A connector pushes to an outside registry when the customer keeps one. The container registry is designed on [Container registry](../../architecture/registry/index.md); the package formats come after it.
 
 ::: warning Planned
-Nothing serves images or packages yet. The container registry's design, its invariants and the kernel seams it still needs are on [Container registry](../../architecture/registry/index.md); this page states what it will mean for a person.
+Only a first slice works: images and Helm charts are pushed and pulled with standard clients ([Using the registry](../../guide/registry.md)). The rest of this page is planned. The container registry's design, its invariants and the kernel seams it still needs are on [Container registry](../../architecture/registry/index.md); this page states what it will mean for a person.
 :::
 
 **Up:** [Product model](../product-model.md)  
