@@ -16,7 +16,7 @@
       {
         "id": "main:Stations",
         "kind": "main",
-        "box": [248, 60, 1192, 1564],
+        "box": [248, 60, 1192, 1748],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -27,7 +27,7 @@
       {
         "id": "page:Stations",
         "kind": "page",
-        "box": [284, 84, 1120, 1476],
+        "box": [284, 84, 1120, 1660],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -38,7 +38,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 1320],
+        "box": [284, 240, 1120, 1504],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -69,9 +69,20 @@
         "contrast": 17.6
       },
       {
+        "id": "card:What main serves",
+        "kind": "card",
+        "box": [284, 732, 1120, 164],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
         "id": "card:Connect a Station to main",
         "kind": "card",
-        "box": [284, 732, 1120, 552],
+        "box": [284, 916, 1120, 552],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -82,7 +93,7 @@
       {
         "id": "card:Make a pool",
         "kind": "card",
-        "box": [284, 1304, 1120, 260],
+        "box": [284, 1484, 1120, 260],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -109,7 +120,7 @@
       {
         "id": "main:Stations",
         "kind": "main",
-        "box": [0, 60, 392, 1856],
+        "box": [0, 60, 392, 2084],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -120,7 +131,7 @@
       {
         "id": "page:Stations",
         "kind": "page",
-        "box": [16, 76, 360, 1824],
+        "box": [16, 76, 360, 2052],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -131,7 +142,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 260, 360, 1640],
+        "box": [16, 260, 360, 1868],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -162,9 +173,20 @@
         "contrast": 17.6
       },
       {
+        "id": "card:What main serves",
+        "kind": "card",
+        "box": [16, 960, 360, 212],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 17.6
+      },
+      {
         "id": "card:Connect a Station to main",
         "kind": "card",
-        "box": [16, 960, 360, 664],
+        "box": [16, 1184, 360, 664],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -175,7 +197,7 @@
       {
         "id": "card:Make a pool",
         "kind": "card",
-        "box": [16, 1640, 360, 260],
+        "box": [16, 1868, 360, 260],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -202,7 +224,7 @@
       {
         "id": "main:Stations",
         "kind": "main",
-        "box": [248, 60, 1192, 1564],
+        "box": [248, 60, 1192, 1748],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -213,7 +235,7 @@
       {
         "id": "page:Stations",
         "kind": "page",
-        "box": [284, 84, 1120, 1476],
+        "box": [284, 84, 1120, 1660],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -224,7 +246,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [284, 240, 1120, 1320],
+        "box": [284, 240, 1120, 1504],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -255,9 +277,20 @@
         "contrast": 14.7
       },
       {
+        "id": "card:What main serves",
+        "kind": "card",
+        "box": [284, 732, 1120, 164],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
         "id": "card:Connect a Station to main",
         "kind": "card",
-        "box": [284, 732, 1120, 552],
+        "box": [284, 916, 1120, 552],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -268,7 +301,7 @@
       {
         "id": "card:Make a pool",
         "kind": "card",
-        "box": [284, 1304, 1120, 260],
+        "box": [284, 1484, 1120, 260],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -295,7 +328,7 @@
       {
         "id": "main:Stations",
         "kind": "main",
-        "box": [0, 60, 392, 1856],
+        "box": [0, 60, 392, 2084],
         "cols": "",
         "weight": "",
         "level": 1,
@@ -306,7 +339,7 @@
       {
         "id": "page:Stations",
         "kind": "page",
-        "box": [16, 76, 360, 1824],
+        "box": [16, 76, 360, 2052],
         "cols": "1-12",
         "weight": "",
         "level": 1,
@@ -317,7 +350,7 @@
       {
         "id": "stack",
         "kind": "stack",
-        "box": [16, 260, 360, 1640],
+        "box": [16, 260, 360, 1868],
         "cols": "1-12",
         "weight": "",
         "level": 0,
@@ -348,9 +381,20 @@
         "contrast": 14.7
       },
       {
+        "id": "card:What main serves",
+        "kind": "card",
+        "box": [16, 960, 360, 212],
+        "cols": "1-12",
+        "weight": "supporting",
+        "level": 2,
+        "size": "19px",
+        "ink": "ink on sheet",
+        "contrast": 14.7
+      },
+      {
         "id": "card:Connect a Station to main",
         "kind": "card",
-        "box": [16, 960, 360, 664],
+        "box": [16, 1184, 360, 664],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
@@ -361,7 +405,7 @@
       {
         "id": "card:Make a pool",
         "kind": "card",
-        "box": [16, 1640, 360, 260],
+        "box": [16, 1868, 360, 260],
         "cols": "1-12",
         "weight": "supporting",
         "level": 2,
