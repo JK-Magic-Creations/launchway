@@ -76,6 +76,60 @@ func TestAPullRequestRunIsNotToldToGrantACredential(t *testing.T) {
 	}
 }
 
+// Git that failed is told as that, not as a matter of the credential.
+func TestAPullRequestRunWhoseGitFailedSaysThatGitFailed(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("repo")
+	w.linked(t, "p", repo)
+	w.onPull(t, pullOf(t, repo, 1, nil))
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	w.heldPlanOf(t, item, fence)
+	if _, err := w.report(t, item, pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeFailed, Code: pipelines.CodeGitFailed}); err != nil {
+		t.Fatal(err)
+	}
+	f := w.flightsOf(t, "p")[0]
+	if len(f.Problems) != 1 || !strings.HasSuffix(f.Problems[0].Message, "Git failed.") {
+		t.Errorf("the problems of the Flight: %+v", f.Problems)
+	}
+}
+
+// A repeat is told to the sums when it starts, as any Flight is, so that what is reported and what is counted anew agree while it runs. A repeat
+// of a run of a pull request is told to nobody.
+func TestARepeatIsInTheSumsFromItsStart(t *testing.T) {
+	w := newFlightWorld(t)
+	sums := w.sums(t)
+	repo := w.repository("repo")
+	p := w.linked(t, "p", repo)
+	first, h := w.pushRunning(t, repo, "refs/heads/main", pullAndPush, 1)
+	w.mustEnd(t, h, okResult(h))
+	want := func(what string, number int64, status string, runs, failed int64, failing bool) {
+		t.Helper()
+		for _, how := range []string{"as reported", "counted anew"} {
+			if how == "counted anew" {
+				w.recount(t, p.ID)
+			}
+			got := sums(p.ID)
+			if got.LastRunNumber != number || got.LastRunStatus != status || got.Runs != runs || got.Failed != failed || got.IsFailing != failing {
+				t.Errorf("%s, %s: newest run %d %q, %d runs, %d failed, failing %v; want %d %q, %d, %d, %v", what, how,
+					got.LastRunNumber, got.LastRunStatus, got.Runs, got.Failed, got.IsFailing, number, status, runs, failed, failing)
+			}
+		}
+	}
+	again := w.mustRerun(t, first.ID, pipelines.RerunSelection{})
+	want("while the repeat runs", again.Number, "", 1, 0, false)
+	h = w.take(t)
+	w.mustEnd(t, h, failResult(h, pipelines.CodeScriptExit))
+	want("after the repeat failed", again.Number, "failed", 2, 1, true)
+	pull := w.pullPlanned(t, pullOf(t, repo, 1, nil), pullAndPush)
+	h = w.take(t)
+	w.mustEnd(t, h, okResult(h))
+	w.mustRerun(t, pull.ID, pipelines.RerunSelection{})
+	want("while a pull request's repeat runs", again.Number, "failed", 2, 1, true)
+	h = w.take(t)
+	w.mustEnd(t, h, okResult(h))
+	want("after it", again.Number, "failed", 2, 1, true)
+}
+
 // sums gives the world a register of Projects and answers what it holds of a pipeline.
 func (w *flightWorld) sums(t *testing.T) func(pipeline uuid.UUID) projects.Work {
 	t.Helper()

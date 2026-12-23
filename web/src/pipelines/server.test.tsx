@@ -1008,6 +1008,35 @@ describe("the page of a run", () => {
     expect(within(list).getAllByText(/, try 2, 2 files/)).toHaveLength(1);
   });
 
+  const merge = "3".repeat(40);
+  const runFile = `GET ${org}/pipelines/payments/file?flight=7`;
+  const pipelineFileLink = async () =>
+    (await screen.findByRole("link", { name: /pipeline\.yaml at/ })).getAttribute("href");
+
+  it("links the file of a run at the run's commit, without asking for it", async () => {
+    const sent = await openRun();
+    expect(await pipelineFileLink()).toContain(sha);
+    expect(requests(sent, "/payments/file")).toHaveLength(0);
+  });
+
+  it.each([
+    ["the target's commit", "2".repeat(40)],
+    ["the change's own", "1".repeat(40)],
+  ])("links the file of a pull request run where the server says it was read: at %s", async (_, readAt) => {
+    const pulled = flight(7, {
+      ref: "refs/launchway/pull/12/merge",
+      commit: merge,
+      pull_request: { number: 12, head: "1".repeat(40), base: "2".repeat(40), into: "main", proposed: false },
+    });
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: { status: 200, body: pulled },
+      [runFile]: { status: 200, body: stationFile({ commit: readAt }) },
+    });
+    const href = await pipelineFileLink();
+    expect(href).toContain(readAt);
+    expect(href).not.toContain(merge);
+  });
+
   it("says there are no artifacts", async () => {
     await openRun(undefined, {
       [`GET ${org}/flights/${fid}/artifacts?limit=50`]: {

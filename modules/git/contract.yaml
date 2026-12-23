@@ -4321,7 +4321,7 @@ paths:
           $ref: "#/components/responses/Unprocessable"
     delete:
       operationId: gitDeletePullComment
-      x-launchway-delegation: {person: "a person until the delay with notice exists"}
+      x-launchway-delegation: {person: "no delegation does this until the delay with notice exists"}
       summary: Delete a comment
       description: "Removes the words of a comment for good; that there was one, and whose, stays in the thread. Its writer or a maintainer (git.admin) may."
       tags: [git]

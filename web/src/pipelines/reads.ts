@@ -89,6 +89,8 @@ export type PipelineSource = {
   readonly file: (repository: string, ref: string, path: string, signal: AbortSignal) => Promise<Schemas["GitBlob"]>;
   /** The file as a Station last read it, for a repository the page cannot read itself. */
   readonly readByStation: (signal: AbortSignal) => Promise<Schemas["PipelineFile"]>;
+  /** The file a run was planned from, with the commit it was read at. */
+  readonly fileOfRun: (number: number, signal: AbortSignal) => Promise<Schemas["PipelineFile"]>;
   /** Cancels a run that is open, with a reason or none. */
   readonly cancel: (
     flight: string,
@@ -165,6 +167,8 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
     file: async (repository, ref, file, signal) =>
       (await memberCall("gitGetBlob", { path: { organization, repository }, query: { ref, path: file } }, signal)).data,
     readByStation: async (signal) => (await memberCall("pipelinesGetPipelineFile", { path, query: {} }, signal)).data,
+    fileOfRun: async (number, signal) =>
+      (await memberCall("pipelinesGetPipelineFile", { path, query: { flight: String(number) } }, signal)).data,
     cancel: async (flight, reason, key, signal, force) =>
       (
         await memberCall(

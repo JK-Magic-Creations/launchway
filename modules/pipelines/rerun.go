@@ -525,6 +525,9 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err = pipelinesdb.New(u.Tx()).CopyFlightInputs(ctx, pipelinesdb.CopyFlightInputsParams{OrgID: u.Organization(), ID: fl.ID, SourceID: r.first.ID}); err != nil {
 		return Flight{}, err
 	}
+	if err = f.records.report(ctx, u, fl, ""); err != nil {
+		return Flight{}, err
+	}
 	if err = f.watch(ctx, u, JobDeadline, fl.ID, fl.DeadlineAt); err != nil {
 		return Flight{}, err
 	}

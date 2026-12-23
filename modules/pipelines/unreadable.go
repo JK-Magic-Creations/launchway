@@ -60,10 +60,11 @@ func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uu
 		f.log.WarnContext(ctx, "the repository of a pipeline could not be looked up", "pipeline", pipelineID, "error", err)
 	}
 	ref, named := namedCredential(pr)
+	refused := named && code == CodeAccessRefused
 	switch {
-	case named && forPull:
+	case refused && forPull:
 		why.Message = "The Station could not read the repository. A Flight for a pull request is never given the credential the pipeline names, so a grant of it changes nothing: it reads with a credential made for the run, of the repository the pipeline is linked to."
-	case named && err == nil && !stale && code == CodeAccessRefused && !covered(grants, UseGit, ref):
+	case refused && err == nil && !stale && !covered(grants, UseGit, ref):
 		why.Message = fmt.Sprintf("The Station could not read the repository: the pipeline names the credential %s/%s and no grant of it covers the pipeline, so none was given. Grant it: the secret %q of the store %q, use %q, to this pipeline.", ref.Store, ref.Key, ref.Key, ref.Store, UseGit)
 	}
 	if stale {

@@ -148,7 +148,7 @@ function defaultStep(rows: readonly (readonly FlightStep[])[]): string | null {
 /** The codes of a problem that is the repository's, not the file's: a Station could not read it at all. */
 const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed", "no_repository"];
 
-/** The file the run was planned from, as it was at the run's commit. */
+/** The file the run was planned from, as it was at the commit it was read at. */
 function FileAtCommit({ file, commit }: { readonly file: PipelineFile; readonly commit: string }) {
   return (
     <Link to={viewAddress(file.repository, { ref: commit, file: file.path })}>
@@ -157,18 +157,41 @@ function FileAtCommit({ file, commit }: { readonly file: PipelineFile; readonly 
   );
 }
 
+/**
+ * The commit the run's pipeline file was read at, once it is known. It is the run's own, but for a run of a pull request, whose steps run
+ * on a merge the file was not read at: the server is asked, so the page holds no rule of its own about where that was.
+ */
+function useReadAt(source: PipelineSource, flight: Flight, steps: number): string | undefined {
+  const pull = flight.pull_request !== undefined;
+  const ask = pull && (steps > 0 || flight.status !== "queued");
+  const { number } = flight;
+  const read = useRead(
+    useCallback(
+      async (signal: AbortSignal) => (ask ? (await source.fileOfRun(number, signal)).commit : undefined),
+      [source, number, ask],
+    ),
+  );
+  if (!pull) {
+    return flight.commit;
+  }
+  return read.state === "done" ? read.value : undefined;
+}
+
 function About({
   flight,
   pipeline,
   steps,
   file,
+  source,
 }: {
+  readonly source: PipelineSource;
   readonly flight: Flight;
   readonly pipeline: string;
   readonly steps: number;
   readonly file: PipelineFile | null;
 }) {
   const me = useMemberId();
+  const readAt = useReadAt(source, flight, steps);
   return (
     <Card title="This run" weight="quiet">
       <Facts
@@ -197,9 +220,9 @@ function About({
                 </code>
               ),
           },
-          ...(file === null || flight.commit === undefined
+          ...(file === null || readAt === undefined
             ? []
-            : [{ name: "Pipeline file", value: <FileAtCommit file={file} commit={flight.commit} /> }]),
+            : [{ name: "Pipeline file", value: <FileAtCommit file={file} commit={readAt} /> }]),
           { name: "Made", value: <Time at={flight.created_at} relative={true} /> },
           ...(flight.finished_at === undefined ? [] : [{ name: "Took", value: flightTook(flight) ?? "Not known" }]),
           { name: "Steps", value: String(steps) },
@@ -592,7 +615,7 @@ function Body({
           )}
         </Stack>
         <Stack gap="loose">
-          <About flight={flight} pipeline={pipeline} steps={latest.length} file={held.file} />
+          <About source={source} flight={flight} pipeline={pipeline} steps={latest.length} file={held.file} />
           <Artifacts
             key={String(flightEnded(flight.status))}
             source={source}
