@@ -22,7 +22,7 @@ func TestAPushWritesEveryNameButTheServersOwn(t *testing.T) {
 	if refs := alice.must(work, "ls-remote", "origin"); strings.Contains(refs, "refs/") {
 		t.Fatalf("a refused atomic push moved a ref:\n%s", refs)
 	}
-	theirs := []string{"refs/heads/main", "refs/tags/v1", "refs/notes/x", "refs/pull/1/head", "refs/changes/01/1/1", "refs/imported/x", "refs/foo"}
+	theirs := []string{"refs/heads/main", "refs/tags/v1", "refs/notes/x", "refs/pull/1/head", "refs/changes/01/1/1", "refs/imported/x", "refs/custom/foo"}
 	args := []string{"push", "origin"}
 	for _, ref := range theirs {
 		args = append(args, "main:"+ref)
