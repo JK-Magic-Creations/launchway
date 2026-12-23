@@ -23,10 +23,10 @@ import (
 )
 
 // A step that ended has a result nobody can make again, so the Station writes it to its disk before it sends anything, beside the step's log,
-// and removes both once the server took them
-// or said for good that it does not. None of it stays on the disk for longer than keptFor. A Station that stops or is killed in between finds them when it starts, before it tells the server
-// that nothing of its earlier run is left, and sends them under the fence the item was held under: the server takes them only while that
-// fence is the item's. What is kept holds no output and no secret: a code, a digest and the names of files; the log was masked when it was written.
+// and removes both once the server took them or said for good that it does not. What the server could not take is sent again beside the claims,
+// in the same run or by a Station that starts again, under the fence the item was held under: the server takes it only while that fence is the
+// item's. No result, and no checkout, waits for longer than keptFor. What is kept holds no output and no secret: a code, a digest and the names
+// of files; the log was masked when it was written.
 
 const (
 	keptSuffix = ".result.json"

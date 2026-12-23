@@ -265,10 +265,11 @@ func (h *StepHandler) voidKept(item uuid.UUID) error {
 	return h.forget(item, true)
 }
 
-// reportRan sends the result of a step of this run. isHeld says that the server did not take it and it stays to be sent later.
+// reportRan sends the result of a step of this run, for the send limit or as long as the lease lasts. isHeld says that the server did not take
+// it by then and it stays to be sent later, beside the claims and not for longer than keptFor.
 func (h *StepHandler) reportRan(ctx context.Context, c Caller, w agent.Work, k *keptResult) (_ agent.Result, isHeld bool, err error) {
 	out := k.Result
-	if err = report(ctx, c, w, "step-result", out); err != nil {
+	if err = report(ctx, c, limited(w, h.SendLimit), "step-result", out); err != nil {
 		if ctx.Err() == nil && !isRefused(ctx, w, w.Item, w.Fence, err) {
 			h.logger().Warn("the server did not take the result of a step: it stays on this Station's disk and is tried again", "item", w.Item.String(), "error", err)
 			isHeld = h.holdForLater(w, k)

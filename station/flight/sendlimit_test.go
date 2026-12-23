@@ -25,7 +25,7 @@ func TestAStepWhoseLogTheServerNeverTakesStillEnds(t *testing.T) {
 	w := work(t, 1)
 	w.Retry = func(ctx context.Context, what string, call func(context.Context) error) error {
 		err := call(ctx)
-		// As the agent does while the server answers that it is in trouble, until the context ends; the report has no limit and succeeds.
+		// As the agent does while the server answers that it is in trouble, until the context ends; the report succeeds.
 		for what == "the end of the log to reach the server" && err != nil && ctx.Err() == nil {
 			err = call(ctx)
 		}

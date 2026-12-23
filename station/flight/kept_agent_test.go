@@ -154,7 +154,8 @@ type oneStepServer struct {
 	idleServer
 	mu    sync.Mutex
 	items []client.Item
-	gone  func() bool
+	// gone says that the item is no longer the Station's. A server with one holds each try of a call up until the call is given up.
+	gone func() bool
 }
 
 func (s *oneStepServer) Claim(ctx context.Context, _, _ int) ([]client.Item, error) {
@@ -165,8 +166,7 @@ func (s *oneStepServer) Claim(ctx context.Context, _, _ int) ([]client.Item, err
 	if items != nil {
 		return items, nil
 	}
-	// The claim answers in a moment, as a long poll that found nothing, so that the loop is seen to live while the test moves the clock.
-	return nil, wait.For(ctx, "the claim to answer", time.Millisecond)
+	return s.idleServer.Claim(ctx, 0, 0)
 }
 
 func (s *oneStepServer) Renew(context.Context, uuid.UUID, int64) (client.Lease, error) {
@@ -176,7 +176,7 @@ func (s *oneStepServer) Renew(context.Context, uuid.UUID, int64) (client.Lease, 
 	return client.Lease{LeaseSeconds: 90}, nil
 }
 
-// onAgent runs a Station of one step until over says so, and returns the item and the Station's disk. Wait advances the clock.
+// onAgent runs a Station of one step until over says so, and returns its disk. A wait advances the clock, and one that has a limit has passed it.
 func onAgent(t *testing.T, r *rig, server *oneStepServer, clk *clock.Fake, over func(disk []string) bool) []string {
 	t.Helper()
 	item := client.Item{Item: uuid.New(), Subject: uuid.New(), Kind: "pipelines.step", Fence: 7, LeaseSeconds: 90, RenewInSeconds: 1, LeaseExpiresAt: clk.Now().Add(90 * time.Second)}
@@ -187,15 +187,20 @@ func onAgent(t *testing.T, r *rig, server *oneStepServer, clk *clock.Fake, over 
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	isOver := make(chan struct{})
-	var once sync.Once
 	a, err := agent.New(agent.Config{Server: server, Clock: clk, Slots: 1, StallAfter: 1000 * time.Hour, Jitter: func(d time.Duration) time.Duration { return d }, Wait: func(ctx context.Context, _ string, d time.Duration) error {
 		if over(disk) {
-			once.Do(func() { close(isOver) })
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		_, isLimited := ctx.Deadline()
+		if isLimited && server.gone != nil {
 			<-ctx.Done()
 			return ctx.Err()
 		}
 		clk.Advance(d)
+		if isLimited {
+			return context.DeadlineExceeded
+		}
 		return ctx.Err()
 	}})
 	if err != nil {
@@ -205,18 +210,14 @@ func onAgent(t *testing.T, r *rig, server *oneStepServer, clk *clock.Fake, over 
 	go func() { done <- a.Run(t.Context()) }()
 	within, end := context.WithTimeout(t.Context(), 30*time.Second)
 	defer end()
-	for waiting := true; waiting; {
-		select {
-		case <-isOver:
-			waiting = false
-		default:
-			if waiting = !over(disk); waiting {
-				if err := wait.For(within, "what the test waits for", 10*time.Millisecond); err != nil {
-					t.Errorf("it did not come; on the disk: %v", onDisk(t, disk))
-					waiting = false
-				}
-			}
+	isOver := false
+	looks := wait.Every(within, 10*time.Millisecond, func(context.Context) {
+		if isOver = over(disk); isOver {
+			end()
 		}
+	})
+	if !isOver {
+		t.Errorf("it did not come (%v); on the disk: %v", looks, onDisk(t, disk))
 	}
 	a.Stop()
 	if err := <-done; err != nil {
@@ -230,24 +231,35 @@ func TestAStepLostWhileItsResultIsSentLeavesNothing(t *testing.T) {
 	r := newRig(t, nil, nil)
 	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
 	isSending := func() bool { return slices.Contains(r.m.parts(), "step-result") }
-	disk := onAgent(t, r, &oneStepServer{gone: isSending}, clock.NewFake(endedAt), func(disk []string) bool {
+	clk := clock.NewFake(endedAt)
+	disk := onAgent(t, r, &oneStepServer{gone: isSending}, clk, func(disk []string) bool {
 		return isSending() && len(onDisk(t, disk)) == 0
 	})
-	if left := onDisk(t, disk); len(left) != 0 {
-		t.Errorf("left: %v", left)
+	// It goes as the step ends, and not a day later as a result that waits.
+	if left, since := onDisk(t, disk), clk.Since(endedAt); len(left) != 0 || since > time.Hour {
+		t.Errorf("left %v, %s after the step ended", left, since)
 	}
 }
 
-// A result the server does not take during the step's own run is tried again in that run, and dropped after keptFor.
+// A result the server does not take during the step's own run is tried again in that run, and dropped after keptFor, whatever the server's trouble.
 func TestAResultKeptDuringARunIsBoundedLikeAnyOther(t *testing.T) {
-	r := newRig(t, nil, nil)
-	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusForbidden, Code: "organization_suspended"}}
-	clk := clock.NewFake(endedAt)
-	disk := onAgent(t, r, &oneStepServer{}, clk, func(disk []string) bool {
-		return len(r.m.parts()) > 3 && len(onDisk(t, disk)) == 0
-	})
-	if left, since := onDisk(t, disk), clk.Since(endedAt); len(left) != 0 || since < keptFor || since > keptFor+time.Hour {
-		t.Errorf("left %v, %s after the step ended", left, since)
+	for name, answer := range map[string]error{
+		"the Organization is suspended": &client.Error{Status: http.StatusForbidden, Code: "organization_suspended"},
+		"the server is in trouble":      &client.Error{Status: http.StatusServiceUnavailable},
+		"a conflict, and a lease held":  &client.Error{Status: http.StatusConflict},
+		"nothing of the server answers": &client.Unreached{Status: http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t, nil, nil)
+			r.m.failure = map[string]error{"step-result": answer}
+			clk := clock.NewFake(endedAt)
+			disk := onAgent(t, r, &oneStepServer{}, clk, func(disk []string) bool {
+				return len(r.m.parts()) > 3 && len(onDisk(t, disk)) == 0
+			})
+			if left, since := onDisk(t, disk), clk.Since(endedAt); len(left) != 0 || since < keptFor || since > keptFor+time.Hour {
+				t.Errorf("left %v, %s after the step ended", left, since)
+			}
+		})
 	}
 }
 
@@ -288,6 +300,29 @@ func TestALogThatCannotBeSentIsWaitedForAnHour(t *testing.T) {
 	local, err := os.ReadFile(h.logPath(w.Item))
 	if got := r.lastResult(); !got.LogUnfinished || err != nil || !strings.Contains(string(local), "the server does not keep this log") {
 		t.Errorf("the result: %+v; the log on the disk: %v %s", got, err, local)
+	}
+}
+
+// An output is waited for as long as the result is kept, also past the hour the log and the artifacts are waited for: the step did not fail.
+func TestAnOutputThatCannotBeSentIsWaitedForPastTheHour(t *testing.T) {
+	r, objs, _, disk := endedRun(t, 1, 0)
+	objs.failFor = func(sent) error { return &client.Error{Status: http.StatusServiceUnavailable} }
+	h := r.startedAgain(disk, objs, io.Discard)
+	clk := clock.NewFake(endedAt.Add(logWait + time.Minute))
+	if err := h.Deliver(t.Context(), agent.Work{Clock: clk}); err != nil || !hasKept(h) {
+		t.Fatalf("after the hour: %v, kept %v", err, hasKept(h))
+	}
+	objs.failFor = func(s sent) error {
+		if strings.HasPrefix(s.name, "output-") {
+			return nil
+		}
+		return &client.Error{Status: http.StatusServiceUnavailable}
+	}
+	if err := h.Deliver(t.Context(), agent.Work{Clock: clk}); err != nil || hasKept(h) {
+		t.Fatalf("the outputs are taken: %v, kept %v", err, hasKept(h))
+	}
+	if got := r.lastResult(); got.Outcome != outcomeSucceeded || len(got.Outputs) != 2 || len(got.Artifacts) != 0 || !got.LogUnfinished {
+		t.Errorf("the result: %+v", got)
 	}
 }
 
