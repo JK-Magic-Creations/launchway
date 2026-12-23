@@ -190,6 +190,7 @@ Not built for logs and artifacts: the server does not yet read an artifact's tar
 An output is a file or a directory that a step hands to the steps that need it. The rules a person sees are in [the pipeline file](../../reference/pipeline-file.md#an-output-outputsname); this is how it works.
 
 ```mermaid
+%% alt: A Station in the office builds and hands its files to the server; a Station in a cloud claims the next step, reads those files from the server, checks them and deploys. The two Stations never speak to each other.
 sequenceDiagram
   participant A as Station in the office
   participant S as Server
