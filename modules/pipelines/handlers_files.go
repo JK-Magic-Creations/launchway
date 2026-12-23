@@ -77,7 +77,7 @@ type AskFileReadBody struct {
 // FileReadBody is a read of the file of a pipeline that was asked for.
 type FileReadBody struct {
 	ID        string     `json:"id"`
-	Ref       string     `json:"ref"`
+	Ref       string     `json:"ref,omitempty"`
 	Status    string     `json:"status"`
 	Wait      string     `json:"wait,omitempty"`
 	Code      string     `json:"code,omitempty"`

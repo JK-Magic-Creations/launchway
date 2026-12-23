@@ -85,6 +85,10 @@ type PipelinesFileRead struct {
 	Ref string
 	// class=operational; note=where the file is read from, as in read_source of a Flight
 	Source string
+	// class=operational; note=the kind of the principal that asked
+	AskedByKind string
+	// class=operational; note=the id of the principal that asked, of whose reads only some may wait at once
+	AskedBy uuid.UUID
 	// class=operational
 	Status string
 	// class=operational; note=the work a Station of the pool takes

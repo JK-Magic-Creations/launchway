@@ -56,7 +56,7 @@ func seedOrganization(ctx context.Context, q *pipelinesdb.Queries, org uuid.UUID
 		if _, err = q.KeepDefinitionFile(ctx, pipelinesdb.KeepDefinitionFileParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, Sha256: sha256Of(name), Body: []byte(name)}); err != nil {
 			return err
 		}
-		if _, err = q.InsertFileRead(ctx, pipelinesdb.InsertFileReadParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, Ref: "main", Source: "seeded", CreatedAt: time.Now()}); err != nil {
+		if _, err = q.InsertFileRead(ctx, pipelinesdb.InsertFileReadParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, Ref: "main", Source: "seeded", AskedByKind: "person", AskedBy: uuid.New(), CreatedAt: time.Now()}); err != nil {
 			return err
 		}
 		if _, err = q.InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, EventID: uuid.New()}); err != nil {
@@ -83,7 +83,7 @@ func tuned(_ string, params any) {
 	case *pipelinesdb.KeepDefinitionFileParams:
 		p.Sha256, p.Body = bytes.Repeat([]byte{7}, 32), []byte("steps: {}")
 	case *pipelinesdb.InsertFileReadParams:
-		p.Ref, p.Source = "main", "tuned"
+		p.Ref, p.Source, p.AskedByKind = "main", "tuned", "person"
 	case *pipelinesdb.InsertGrantParams:
 		p.Store, p.KeyPattern, p.Field, p.Use, p.DefinitionPaths, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "secret", []string{}, "pipeline", "person"
 	case *pipelinesdb.InsertStepAttemptParams:

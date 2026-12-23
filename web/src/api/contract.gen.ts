@@ -944,7 +944,7 @@ export interface Schemas {
   readonly Empty: Record<string, never>;
   /** A read of the file of a pipeline that was asked for without a Flight. */
   readonly FileRead: {
-    /** Why the file could not be read: no_ref, no_file (nothing at the ref has the path), file_too_large, credential_refused, git_failed or unreachable as the Station said it; no_station when none of the pool was connected for two minutes, not_taken when the Stations were busy that long, station_lost when the one that took the read stopped answering, pipeline_changed when the pipeline was pointed elsewhere before a Station took it, pool_not_allowed when its pool took its work no more by then, no_pipeline_file when what was read has no steps, so that it is not kept. */
+    /** Why the file could not be read: no_ref, no_file (nothing at the ref has the path), file_too_large, credential_refused, git_failed or unreachable as the Station said it; no_station when none of the pool was connected for two minutes, not_taken when the Stations were busy that long, station_lost when the one that took the read stopped answering, pipeline_changed when the pipeline was pointed elsewhere before a Station took it, or since, pool_not_allowed when its pool took its work no more by then, no_pipeline_file when what was read has no steps, so that it is not kept. */
     readonly code?:
       | "no_ref"
       | "no_file"
@@ -968,8 +968,8 @@ export interface Schemas {
     readonly id: string;
     /** The same in words, with what to do. */
     readonly problem?: string;
-    /** The ref the file is read at. */
-    readonly ref: string;
+    /** The ref the file is read at. Absent when the pipeline was pointed elsewhere since. */
+    readonly ref?: string;
     /** What the ref named. */
     readonly ref_kind?: "branch" | "tag" | "commit";
     /** Whether a Station still has to read the file, has read it, or could not. */

@@ -1071,7 +1071,7 @@ paths:
     post:
       operationId: pipelinesAskFileRead
       summary: Have a Station read the file of a pipeline now
-      description: "Asks a Station of the pipeline's pool to read the definition file at a ref, wherever the repository is hosted, without starting a Flight: no step runs. The Station reads it as it does for a Flight, with the pipeline's credential when a grant lets the pipeline use it for Git. The answer is the read, which waits; pipelinesGetFileRead says when it has ended, and pipelinesGetPipelineFile then gives the file with what the planner makes of it. A read of the same ref that waits, or that brought the file in the last ten seconds, is answered in place of a new one, with 200. A read nobody has done after two minutes ends as failed and says whether a Station is connected. At most 20 reads of an Organization wait at once."
+      description: "Asks a Station of the pipeline's pool to read the definition file at a ref, wherever the repository is hosted, without starting a Flight: no step runs. The Station reads it as it does for a Flight, with the pipeline's credential when a grant lets the pipeline use it for Git. The answer is the read, which waits; pipelinesGetFileRead says when it has ended, and pipelinesGetPipelineFile then gives the file with what the planner makes of it. A read of the same ref that waits, or that ended in the last ten seconds, whether it brought the file or failed, is answered in place of a new one, with 200. A read nobody has done after two minutes ends as failed and says whether a Station is connected. At most 20 reads of an Organization wait at once, and at most 10 of them asked for by the same person."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -1137,7 +1137,7 @@ paths:
     get:
       operationId: pipelinesGetFileRead
       summary: See whether a Station has read the file of a pipeline
-      description: "Returns a read asked for with pipelinesAskFileRead: whether it waits and for what, the commit when the file was read, or why it could not be. Of each pipeline the newest 50 reads are kept."
+      description: "Returns a read asked for with pipelinesAskFileRead: whether it waits and for what, the commit when the file was read, or why it could not be. A read made before the pipeline was pointed at another repository, file or default branch is answered as failed with pipeline_changed, without the ref, the commit or the words of that read. Of each pipeline the newest 50 reads are kept."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -4172,7 +4172,7 @@ components:
       type: object
       description: A read of the file of a pipeline that was asked for without a Flight.
       additionalProperties: false
-      required: [id, ref, status, created_at]
+      required: [id, status, created_at]
       properties:
         id:
           type: string
@@ -4180,7 +4180,7 @@ components:
           description: The id of the read.
         ref:
           type: string
-          description: The ref the file is read at.
+          description: The ref the file is read at. Absent when the pipeline was pointed elsewhere since.
         status:
           type: string
           description: Whether a Station still has to read the file, has read it, or could not.
@@ -4190,7 +4190,7 @@ components:
           description: What a read that waits is waiting for, in words. It says when no Station of the pipeline's pool is connected.
         code:
           type: string
-          description: "Why the file could not be read: no_ref, no_file (nothing at the ref has the path), file_too_large, credential_refused, git_failed or unreachable as the Station said it; no_station when none of the pool was connected for two minutes, not_taken when the Stations were busy that long, station_lost when the one that took the read stopped answering, pipeline_changed when the pipeline was pointed elsewhere before a Station took it, pool_not_allowed when its pool took its work no more by then, no_pipeline_file when what was read has no steps, so that it is not kept."
+          description: "Why the file could not be read: no_ref, no_file (nothing at the ref has the path), file_too_large, credential_refused, git_failed or unreachable as the Station said it; no_station when none of the pool was connected for two minutes, not_taken when the Stations were busy that long, station_lost when the one that took the read stopped answering, pipeline_changed when the pipeline was pointed elsewhere before a Station took it, or since, pool_not_allowed when its pool took its work no more by then, no_pipeline_file when what was read has no steps, so that it is not kept."
           enum: [no_ref, no_file, file_too_large, credential_refused, git_failed, unreachable, no_station, not_taken, station_lost, pipeline_changed, pool_not_allowed, no_pipeline_file]
         problem:
           type: string

@@ -477,17 +477,23 @@ WHERE pipelines.definition_files.org_id = @org_id::uuid AND pipelines.definition
 
 -- name: InsertFileRead :one
 -- A read of the file of a pipeline that was asked for. It gives no row when one of the same ref waits already, or when there is no such pipeline.
-INSERT INTO pipelines.file_reads (org_id, id, pipeline_id, ref, source, created_at)
-SELECT p.org_id, @id, p.id, @ref, @source, @created_at FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
+INSERT INTO pipelines.file_reads (org_id, id, pipeline_id, ref, source, asked_by_kind, asked_by, created_at)
+SELECT p.org_id, @id, p.id, @ref, @source, @asked_by_kind, @asked_by, @created_at FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 ON CONFLICT (org_id, pipeline_id, ref) WHERE status = 'waiting' DO NOTHING
 RETURNING *;
 
 -- name: SetFileReadItem :execrows
 UPDATE pipelines.file_reads SET item_id = @item_id WHERE org_id = @org_id AND id = @id;
 
+-- name: LockFileReads :exec
+-- The lock those who ask for reads in an Organization take for the rest of their transaction: two that ask at once do not both pass the bound on how
+-- many wait, and the second is given the read of the first when it asks for the same.
+SELECT pg_advisory_xact_lock(hashtextextended('pipelines.file-reads:' || (@org_id::uuid)::text, 0));
+
 -- name: CountWaitingFileReads :one
--- How many reads of the Organization wait, counted to a limit.
-SELECT count(*) FROM (SELECT 1 FROM pipelines.file_reads r WHERE r.org_id = @org_id AND r.status = 'waiting' LIMIT @most::int) w;
+-- How many reads of the Organization wait, counted to a limit, and how many of them the principal given asked for.
+SELECT count(*) AS waiting, count(*) FILTER (WHERE asked_by = @asked_by) AS own
+FROM (SELECT r.asked_by FROM pipelines.file_reads r WHERE r.org_id = @org_id AND r.status = 'waiting' LIMIT @most::int) w;
 
 -- name: GetFileRead :one
 SELECT * FROM pipelines.file_reads WHERE org_id = @org_id AND id = @id;

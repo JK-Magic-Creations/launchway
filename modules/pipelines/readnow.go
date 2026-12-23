@@ -24,11 +24,13 @@ import (
 const (
 	// FileReadLimit is how long a read waits for a Station and its answer before it is given up.
 	FileReadLimit = 2 * time.Minute
-	// FileReadFresh is how old a read of the same ref may be that is given again in place of a new one, so that a page asked for by many, or
-	// over and over, asks the Git server once.
+	// FileReadFresh is how old a read of the same ref may be that is given again in place of a new one, one that failed too, so that a page asked
+	// for by many, or over and over, asks the Git server once.
 	FileReadFresh = 10 * time.Second
 	// MaxWaitingFileReads is how many reads of an Organization may wait at once.
 	MaxWaitingFileReads = 20
+	// MaxOwnFileReads is how many of those one principal may have asked for, so that nobody keeps the others out.
+	MaxOwnFileReads = MaxWaitingFileReads / 2
 	// keptFileReads is how many of its newest reads a pipeline keeps.
 	keptFileReads = 50
 )
@@ -119,7 +121,7 @@ type fileReadJob struct {
 }
 
 // AskFileRead asks a Station of the pool of the live pipeline with the name given to read its file at ref, the default branch when it is empty. A read of
-// the ref that waits, or that brought the file a moment ago, is given in place of a new one.
+// the ref that waits, or that ended a moment ago, is given in place of a new one.
 func (f *Flights) AskFileRead(ctx context.Context, u *work.Unit, pipeline, ref string) (read FileRead, asked bool, err error) {
 	row, pool, err := f.live(ctx, u, pipeline)
 	if err != nil {
@@ -131,19 +133,29 @@ func (f *Flights) AskFileRead(ctx context.Context, u *work.Unit, pipeline, ref s
 	if err = f.mayRead(ctx, u, row, ref); err != nil {
 		return FileRead{}, false, err
 	}
-	from, _ := pipelineListing(row)
-	last, err := pipelinesdb.New(u.Tx()).NewestFileRead(ctx, pipelinesdb.NewestFileReadParams{OrgID: u.Organization(), PipelineID: row.ID, Ref: ref, Source: from.Source})
+	db, from := pipelinesdb.New(u.Tx()), sourceOf(row)
+	if err = db.LockFileReads(ctx, u.Organization()); err != nil {
+		return FileRead{}, false, err
+	}
+	last, err := db.NewestFileRead(ctx, pipelinesdb.NewestFileReadParams{OrgID: u.Organization(), PipelineID: row.ID, Ref: ref, Source: from})
 	if err != nil && !tenancy.IsNoRows(err) {
 		return FileRead{}, false, err
 	}
-	if err != nil || last.Status != FileReadWaiting && (last.Status != FileReadDone || !last.EndedAt.Add(FileReadFresh).After(u.Now())) {
-		if last, err = f.newFileRead(ctx, u, row.ID, pool, ref, from.Source); err != nil {
+	if err != nil || last.Status != FileReadWaiting && !last.EndedAt.Add(FileReadFresh).After(u.Now()) {
+		if last, err = f.newFileRead(ctx, u, row.ID, pool, ref, from); err != nil {
 			return FileRead{}, false, err
 		}
 		asked = true
 	}
 	read, err = f.withStations(ctx, u, fromFileRead(last), pool)
 	return read, asked, err
+}
+
+// sourceOf is where a pipeline reads its file from now. What an earlier read says is shown only while that is where it was made: whoever may see the
+// pipeline need not have been allowed to see the repository it was pointed at before.
+func sourceOf(pr pipelinesdb.PipelinesPipeline) string {
+	from, _ := pipelineListing(pr)
+	return from.Source
 }
 
 // mayRead refuses a read that no Station could be given.
@@ -164,19 +176,23 @@ func (f *Flights) mayRead(ctx context.Context, u *work.Unit, row pipelinesdb.Pip
 // newFileRead makes a read, within how many may wait, gives it to the Stations of the pool, and has it given up when none took it in time.
 func (f *Flights) newFileRead(ctx context.Context, u *work.Unit, pipeline, pool uuid.UUID, ref, source string) (made pipelinesdb.PipelinesFileRead, err error) {
 	db, org := pipelinesdb.New(u.Tx()), u.Organization()
-	waiting, err := db.CountWaitingFileReads(ctx, pipelinesdb.CountWaitingFileReadsParams{OrgID: org, Most: MaxWaitingFileReads})
+	by := u.Actor()
+	held, err := db.CountWaitingFileReads(ctx, pipelinesdb.CountWaitingFileReadsParams{OrgID: org, AskedBy: by.Ref, Most: MaxWaitingFileReads})
 	if err != nil {
 		return made, err
 	}
-	if waiting >= MaxWaitingFileReads {
+	if held.Own >= MaxOwnFileReads {
+		return made, refuse(ErrFileReadLimit, fmt.Sprintf("%d reads of files you asked for wait already, which is the most for one person: try again when one has ended", MaxOwnFileReads))
+	}
+	if held.Waiting >= MaxWaitingFileReads {
 		return made, refuse(ErrFileReadLimit, fmt.Sprintf("%d reads of files of the Organization wait already, which is the most: try again when one has ended", MaxWaitingFileReads))
 	}
 	id, err := uuid.NewV7()
 	if err != nil {
 		return made, err
 	}
-	made, err = db.InsertFileRead(ctx, pipelinesdb.InsertFileReadParams{OrgID: org, ID: id, PipelineID: pipeline, Ref: ref, Source: source, CreatedAt: u.Now()})
-	if tenancy.IsNoRows(err) { // somebody asked at the same moment, or before the pipeline was pointed here
+	made, err = db.InsertFileRead(ctx, pipelinesdb.InsertFileReadParams{OrgID: org, ID: id, PipelineID: pipeline, Ref: ref, Source: source, AskedByKind: string(by.Kind), AskedBy: by.Ref, CreatedAt: u.Now()})
+	if tenancy.IsNoRows(err) { // somebody asked before the pipeline was pointed here
 		return made, refuse(ErrFileReadLimit, "another read of the file at this ref waits: ask again when it has ended")
 	}
 	if err != nil {
@@ -213,6 +229,14 @@ func (f *Flights) GetFileRead(ctx context.Context, u *work.Unit, pipeline string
 	if err != nil {
 		return FileRead{}, err
 	}
+	now, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: pr.ID})
+	if err != nil {
+		return FileRead{}, notFound(err)
+	}
+	if sourceOf(now) != row.Source {
+		return FileRead{ID: row.ID, Pipeline: row.PipelineID, Status: FileReadFailed, Code: CodePipelineChanged, CreatedAt: row.CreatedAt, EndedAt: row.EndedAt,
+			Problem: "The pipeline was pointed at another repository, file or default branch since this read was asked for. Ask again."}, nil
+	}
 	return f.withStations(ctx, u, fromFileRead(row), pr.PoolID)
 }
 
@@ -247,7 +271,7 @@ func (f *Flights) heldFileRead(ctx context.Context, u *work.Unit, item uuid.UUID
 		return PlanWork{}, notFound(err)
 	}
 	why, code := "", CodePipelineChanged
-	if from, _ := pipelineListing(pr); from.Source != r.Source {
+	if sourceOf(pr) != r.Source {
 		why = "The pipeline was pointed at another repository, file or default branch before a Station took the read. Ask again."
 	} else if why, err = f.ownPoolRefusal(ctx, u, pr, EventManual, nil); err != nil {
 		return PlanWork{}, err

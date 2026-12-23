@@ -157,20 +157,27 @@ func (q *Queries) CountOpenFlights(ctx context.Context, arg CountOpenFlightsPara
 }
 
 const countWaitingFileReads = `-- name: CountWaitingFileReads :one
-SELECT count(*) FROM (SELECT 1 FROM pipelines.file_reads r WHERE r.org_id = $1 AND r.status = 'waiting' LIMIT $2::int) w
+SELECT count(*) AS waiting, count(*) FILTER (WHERE asked_by = $1) AS own
+FROM (SELECT r.asked_by FROM pipelines.file_reads r WHERE r.org_id = $2 AND r.status = 'waiting' LIMIT $3::int) w
 `
 
 type CountWaitingFileReadsParams struct {
-	OrgID uuid.UUID
-	Most  int32
+	AskedBy uuid.UUID
+	OrgID   uuid.UUID
+	Most    int32
 }
 
-// How many reads of the Organization wait, counted to a limit.
-func (q *Queries) CountWaitingFileReads(ctx context.Context, arg CountWaitingFileReadsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countWaitingFileReads, arg.OrgID, arg.Most)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
+type CountWaitingFileReadsRow struct {
+	Waiting int64
+	Own     int64
+}
+
+// How many reads of the Organization wait, counted to a limit, and how many of them the principal given asked for.
+func (q *Queries) CountWaitingFileReads(ctx context.Context, arg CountWaitingFileReadsParams) (CountWaitingFileReadsRow, error) {
+	row := q.db.QueryRow(ctx, countWaitingFileReads, arg.AskedBy, arg.OrgID, arg.Most)
+	var i CountWaitingFileReadsRow
+	err := row.Scan(&i.Waiting, &i.Own)
+	return i, err
 }
 
 const countWaitingPushes = `-- name: CountWaitingPushes :one
@@ -778,7 +785,7 @@ func (q *Queries) GetDefinitionFile(ctx context.Context, arg GetDefinitionFilePa
 }
 
 const getFileRead = `-- name: GetFileRead :one
-SELECT org_id, id, pipeline_id, ref, source, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads WHERE org_id = $1 AND id = $2
+SELECT org_id, id, pipeline_id, ref, source, asked_by_kind, asked_by, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads WHERE org_id = $1 AND id = $2
 `
 
 type GetFileReadParams struct {
@@ -795,6 +802,8 @@ func (q *Queries) GetFileRead(ctx context.Context, arg GetFileReadParams) (Pipel
 		&i.PipelineID,
 		&i.Ref,
 		&i.Source,
+		&i.AskedByKind,
+		&i.AskedBy,
 		&i.Status,
 		&i.ItemID,
 		&i.Code,
@@ -1065,19 +1074,21 @@ func (q *Queries) HasOpenOlderPush(ctx context.Context, arg HasOpenOlderPushPara
 }
 
 const insertFileRead = `-- name: InsertFileRead :one
-INSERT INTO pipelines.file_reads (org_id, id, pipeline_id, ref, source, created_at)
-SELECT p.org_id, $1, p.id, $2, $3, $4 FROM pipelines.pipelines p WHERE p.org_id = $5 AND p.id = $6
+INSERT INTO pipelines.file_reads (org_id, id, pipeline_id, ref, source, asked_by_kind, asked_by, created_at)
+SELECT p.org_id, $1, p.id, $2, $3, $4, $5, $6 FROM pipelines.pipelines p WHERE p.org_id = $7 AND p.id = $8
 ON CONFLICT (org_id, pipeline_id, ref) WHERE status = 'waiting' DO NOTHING
-RETURNING org_id, id, pipeline_id, ref, source, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at
+RETURNING org_id, id, pipeline_id, ref, source, asked_by_kind, asked_by, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at
 `
 
 type InsertFileReadParams struct {
-	ID         uuid.UUID
-	Ref        string
-	Source     string
-	CreatedAt  time.Time
-	OrgID      uuid.UUID
-	PipelineID uuid.UUID
+	ID          uuid.UUID
+	Ref         string
+	Source      string
+	AskedByKind string
+	AskedBy     uuid.UUID
+	CreatedAt   time.Time
+	OrgID       uuid.UUID
+	PipelineID  uuid.UUID
 }
 
 // A read of the file of a pipeline that was asked for. It gives no row when one of the same ref waits already, or when there is no such pipeline.
@@ -1086,6 +1097,8 @@ func (q *Queries) InsertFileRead(ctx context.Context, arg InsertFileReadParams) 
 		arg.ID,
 		arg.Ref,
 		arg.Source,
+		arg.AskedByKind,
+		arg.AskedBy,
 		arg.CreatedAt,
 		arg.OrgID,
 		arg.PipelineID,
@@ -1097,6 +1110,8 @@ func (q *Queries) InsertFileRead(ctx context.Context, arg InsertFileReadParams) 
 		&i.PipelineID,
 		&i.Ref,
 		&i.Source,
+		&i.AskedByKind,
+		&i.AskedBy,
 		&i.Status,
 		&i.ItemID,
 		&i.Code,
@@ -1989,7 +2004,7 @@ func (q *Queries) LivePipelinesOfRepository(ctx context.Context, arg LivePipelin
 }
 
 const lockFileRead = `-- name: LockFileRead :one
-SELECT org_id, id, pipeline_id, ref, source, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, pipeline_id, ref, source, asked_by_kind, asked_by, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockFileReadParams struct {
@@ -2006,6 +2021,8 @@ func (q *Queries) LockFileRead(ctx context.Context, arg LockFileReadParams) (Pip
 		&i.PipelineID,
 		&i.Ref,
 		&i.Source,
+		&i.AskedByKind,
+		&i.AskedBy,
 		&i.Status,
 		&i.ItemID,
 		&i.Code,
@@ -2017,6 +2034,17 @@ func (q *Queries) LockFileRead(ctx context.Context, arg LockFileReadParams) (Pip
 		&i.EndedAt,
 	)
 	return i, err
+}
+
+const lockFileReads = `-- name: LockFileReads :exec
+SELECT pg_advisory_xact_lock(hashtextextended('pipelines.file-reads:' || ($1::uuid)::text, 0))
+`
+
+// The lock those who ask for reads in an Organization take for the rest of their transaction: two that ask at once do not both pass the bound on how
+// many wait, and the second is given the read of the first when it asks for the same.
+func (q *Queries) LockFileReads(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockFileReads, orgID)
+	return err
 }
 
 const lockFlight = `-- name: LockFlight :one
@@ -2542,7 +2570,7 @@ func (q *Queries) NewerPushes(ctx context.Context, arg NewerPushesParams) ([]Pip
 }
 
 const newestFileRead = `-- name: NewestFileRead :one
-SELECT org_id, id, pipeline_id, ref, source, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads
+SELECT org_id, id, pipeline_id, ref, source, asked_by_kind, asked_by, status, item_id, code, problem, revision, ref_kind, file_id, created_at, ended_at FROM pipelines.file_reads
 WHERE org_id = $1 AND pipeline_id = $2 AND source = $3 AND ($4::text = '' OR ref = $4::text) AND (NOT $5::bool OR status = 'read')
 ORDER BY id DESC LIMIT 1
 `
@@ -2572,6 +2600,8 @@ func (q *Queries) NewestFileRead(ctx context.Context, arg NewestFileReadParams) 
 		&i.PipelineID,
 		&i.Ref,
 		&i.Source,
+		&i.AskedByKind,
+		&i.AskedBy,
 		&i.Status,
 		&i.ItemID,
 		&i.Code,

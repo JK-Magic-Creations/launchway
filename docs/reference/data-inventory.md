@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-150 tables and 1561 columns.
+150 tables and 1563 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1505 |
+| operational | 1507 |
 | public | 6 |
 
 ## Tables
@@ -1491,6 +1491,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.file_reads` | `pipeline_id` | operational | clear | - | - | - |
 | `pipelines.file_reads` | `ref` | operational | clear | - | - | the branch, tag or commit to read the file at |
 | `pipelines.file_reads` | `source` | operational | clear | - | - | where the file is read from, as in read_source of a Flight |
+| `pipelines.file_reads` | `asked_by_kind` | operational | clear | - | - | the kind of the principal that asked |
+| `pipelines.file_reads` | `asked_by` | operational | clear | - | - | the id of the principal that asked, of whose reads only some may wait at once |
 | `pipelines.file_reads` | `status` | operational | clear | - | - | - |
 | `pipelines.file_reads` | `item_id` | operational | clear | - | - | the work a Station of the pool takes |
 | `pipelines.file_reads` | `code` | operational | clear | - | - | why the file could not be read |

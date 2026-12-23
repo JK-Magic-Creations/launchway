@@ -3,12 +3,15 @@ package pipelines_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
@@ -159,7 +162,7 @@ func TestAReadHasTheCredentialsOfAFlight(t *testing.T) {
 	}
 }
 
-// Asking again gives the read that waits, or that was done a moment ago; later it is read anew, and the newer file is shown.
+// Asking again gives the read that waits, or that ended a moment ago; later it is read anew, and the newer file is shown.
 func TestTheSameRefIsNotReadTwiceAtOnce(t *testing.T) {
 	w := newOutageWorld(t)
 	w.pipeline(t, w.a, "payments")
@@ -176,13 +179,6 @@ func TestTheSameRefIsNotReadTwiceAtOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	same("just after it was read")
-	w.mustAskRead(t, "payments", "release/1")
-	item, fence = w.fix.ClaimQueued(t, w.station)
-	if _, err := w.report(t, item, pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeFailed, Code: pipelines.CodeNoRef}); err != nil {
-		t.Fatal(err)
-	}
-	w.mustAskRead(t, "payments", "release/1") // one that failed is tried again at once
-	w.fix.ClaimQueued(t, w.station)
 	w.pass(pipelines.FileReadFresh + time.Second)
 	w.mustAskRead(t, "payments", "main")
 	item, fence = w.fix.ClaimQueued(t, w.station)
@@ -197,6 +193,23 @@ func TestTheSameRefIsNotReadTwiceAtOnce(t *testing.T) {
 	if file, err := w.fileOf(t, w.a, "payments", "main", 0); err != nil || file.Flight == nil || file.Flight.ID != f.ID {
 		t.Errorf("the file after a later Flight: %+v, %v", file, err)
 	}
+}
+
+// A read that failed a moment ago is given again as well, so that asking over and over does not ask the Git server each time.
+func TestAReadThatFailedIsGivenAgainForAMoment(t *testing.T) {
+	w := newOutageWorld(t)
+	w.pipeline(t, w.a, "payments")
+	first := w.mustAskRead(t, "payments", "release/1")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, item, pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeFailed, Code: pipelines.CodeNoRef}); err != nil {
+		t.Fatal(err)
+	}
+	if r, asked, err := w.askRead(t, w.a, "payments", "release/1"); err != nil || asked || r.ID != first.ID || r.Code != pipelines.CodeNoRef {
+		t.Errorf("just after it failed: %+v, asked %t, %v", r, asked, err)
+	}
+	w.wantNothingToClaim(t)
+	w.pass(pipelines.FileReadFresh + time.Second)
+	w.mustAskRead(t, "payments", "release/1")
 }
 
 // A read that brings no file says why, in the read and in place of the file.
@@ -253,6 +266,7 @@ func TestAReadNoStationDoesIsGivenUp(t *testing.T) {
 		t.Errorf("with no Station: %+v", r)
 	}
 	w.wantNothingToClaim(t)
+	w.pass(pipelines.FileReadFresh)
 	w.heard(t)
 	busy := w.mustAskRead(t, "payments", "")
 	if !busy.Connected {
@@ -267,6 +281,7 @@ func TestAReadNoStationDoesIsGivenUp(t *testing.T) {
 	if _, err := w.report(t, item, readResult(fence, commented)); err == nil {
 		t.Error("a report after the read was given up is taken")
 	}
+	w.pass(pipelines.FileReadFresh)
 	lost := w.mustAskRead(t, "payments", "")
 	raw := []byte(`{"v":1,"kind":"` + pipelines.KindPlanItem + `","subject":"` + lost.ID.String() + `","attempt":3,"fence":3}`)
 	for range 2 {
@@ -288,18 +303,26 @@ func TestReadsAreBounded(t *testing.T) {
 	w := newFlightWorld(t)
 	w.pipeline(t, w.a, "payments")
 	var first uuid.UUID
-	for n := range pipelines.MaxWaitingFileReads {
-		r := w.mustAskRead(t, "payments", "release/"+string(rune('a'+n)))
+	for n := range pipelines.MaxOwnFileReads {
+		r := w.mustAskRead(t, "payments", fmt.Sprintf("release/%d", n))
 		if n == 0 {
 			first = r.ID
 		}
 	}
-	if _, _, err := w.askRead(t, w.a, "payments", "release/more"); !errors.Is(err, pipelines.ErrFileReadLimit) {
+	if _, _, err := w.askRead(t, w.a, "payments", "release/more"); !refusedWith(err, pipelines.ErrFileReadLimit, "the most for one person") {
+		t.Errorf("one read more of the same person: %v", err)
+	}
+	for n := range pipelines.MaxWaitingFileReads - pipelines.MaxOwnFileReads {
+		if _, asked, err := w.askReadAs(t, uuid.New(), fmt.Sprintf("others/%d", n)); err != nil || !asked {
+			t.Fatalf("a read of somebody else: %t, %v", asked, err)
+		}
+	}
+	if _, _, err := w.askReadAs(t, uuid.New(), "release/more"); !refusedWith(err, pipelines.ErrFileReadLimit, "of the Organization") {
 		t.Errorf("one read more: %v", err)
 	}
 	w.readOver(t, first)
-	for range 50 {
-		r := w.mustAskRead(t, "payments", "release/more")
+	for n := range 50 {
+		r := w.mustAskRead(t, "payments", fmt.Sprintf("later/%d", n))
 		w.readOver(t, r.ID)
 	}
 	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
@@ -307,6 +330,82 @@ func TestReadsAreBounded(t *testing.T) {
 		return err
 	}); !errors.Is(err, pipelines.ErrNoFileRead) {
 		t.Errorf("the oldest read is kept: %v", err)
+	}
+}
+
+// askReadAs asks for the file of payments as the person given.
+func (w *flightWorld) askReadAs(t *testing.T, who uuid.UUID, ref string) (r pipelines.FileRead, asked bool, err error) {
+	t.Helper()
+	err = w.units.Do(actortest.User(t.Context(), who, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) (e error) {
+		r, asked, e = w.flights.AskFileRead(ctx, u, "payments", ref)
+		return e
+	})
+	return r, asked, err
+}
+
+// People who ask at the same moment do not pass the bound together, and those who ask for the same are given one read.
+func TestReadsAskedForAtOnceAreBounded(t *testing.T) {
+	w := newFlightWorld(t)
+	w.pipeline(t, w.a, "payments")
+	const people = pipelines.MaxWaitingFileReads + 10
+	ask := func(ref func(int) string) (asked, given, refused int) {
+		t.Helper()
+		var mu sync.Mutex
+		var all sync.WaitGroup
+		for n := range people {
+			all.Go(func() {
+				_, isNew, err := w.askReadAs(t, uuid.New(), ref(n))
+				mu.Lock()
+				defer mu.Unlock()
+				switch {
+				case errors.Is(err, pipelines.ErrFileReadLimit):
+					refused++
+				case err != nil:
+					t.Error(err)
+				case isNew:
+					asked++
+				default:
+					given++
+				}
+			})
+		}
+		all.Wait()
+		return asked, given, refused
+	}
+	if asked, given, refused := ask(func(int) string { return "main" }); asked != 1 || given != people-1 || refused != 0 {
+		t.Errorf("the same ref: %d asked, %d given that one, %d refused", asked, given, refused)
+	}
+	if asked, given, refused := ask(func(n int) string { return fmt.Sprintf("release/%d", n) }); asked != pipelines.MaxWaitingFileReads-1 || given != 0 || refused != people-asked {
+		t.Errorf("other refs: %d asked, %d given another, %d refused", asked, given, refused)
+	}
+}
+
+// What a read of the repository a pipeline was pointed away from says is not shown: not the ref, not the commit, not why it failed. Pointed back, it is.
+func TestAReadOfTheRepositoryBeforeSaysNothingOfIt(t *testing.T) {
+	w := newFlightWorld(t)
+	p := w.pipeline(t, w.a, "payments")
+	done := w.mustAskRead(t, "payments", "release/secret-name")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, item, readResult(fence, commented)); err != nil {
+		t.Fatal(err)
+	}
+	failed := w.mustAskRead(t, "payments", "release/other-name")
+	item, fence = w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, item, pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeFailed, Code: pipelines.CodeAccessRefused}); err != nil {
+		t.Fatal(err)
+	}
+	before := []pipelines.FileRead{w.fileRead(t, "payments", done.ID), w.fileRead(t, "payments", failed.ID)}
+	w.pointAt(t, "payments", "https://code.example.org/other/payments.git")
+	for _, was := range before {
+		if r := w.fileRead(t, "payments", was.ID); r.Ref != "" || r.Commit != "" || r.RefKind != "" || r.Status != pipelines.FileReadFailed || r.Code != pipelines.CodePipelineChanged || r.Problem == was.Problem {
+			t.Errorf("the read says %+v", r)
+		}
+	}
+	w.pointAt(t, "payments", p.RepositoryURL)
+	for _, was := range before {
+		if r := w.fileRead(t, "payments", was.ID); r.Ref != was.Ref || r.Commit != was.Commit || r.Code != was.Code || r.Problem != was.Problem {
+			t.Errorf("pointed back, the read says %+v, want %+v", r, was)
+		}
 	}
 }
 

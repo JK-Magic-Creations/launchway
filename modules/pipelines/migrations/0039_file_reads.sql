@@ -6,6 +6,8 @@ CREATE TABLE pipelines.file_reads (
     pipeline_id uuid NOT NULL,
     ref text NOT NULL,
     source text NOT NULL,
+    asked_by_kind text NOT NULL,
+    asked_by uuid NOT NULL,
     status text NOT NULL DEFAULT 'waiting',
     item_id uuid,
     code text,
@@ -18,6 +20,7 @@ CREATE TABLE pipelines.file_reads (
     CONSTRAINT file_reads_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT file_reads_pipeline_id_fkey FOREIGN KEY (org_id, pipeline_id) REFERENCES pipelines.pipelines (org_id, id) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT file_reads_status_check CHECK (status IN ('waiting', 'read', 'failed')),
+    CONSTRAINT file_reads_asked_by_kind_check CHECK (asked_by_kind IN ('person', 'service', 'agent', 'system', 'operator')),
     CONSTRAINT file_reads_ended_check CHECK ((status = 'waiting') = (ended_at IS NULL)),
     CONSTRAINT file_reads_ref_kind_check CHECK (ref_kind IS NULL OR ref_kind IN ('branch', 'tag', 'commit')),
     CONSTRAINT file_reads_read_check CHECK ((status = 'read') = (file_id IS NOT NULL AND revision IS NOT NULL AND ref_kind IS NOT NULL)),
@@ -39,6 +42,8 @@ COMMENT ON COLUMN pipelines.file_reads.id IS 'class=operational';
 COMMENT ON COLUMN pipelines.file_reads.pipeline_id IS 'class=operational';
 COMMENT ON COLUMN pipelines.file_reads.ref IS 'class=operational; note=the branch, tag or commit to read the file at';
 COMMENT ON COLUMN pipelines.file_reads.source IS 'class=operational; note=where the file is read from, as in read_source of a Flight';
+COMMENT ON COLUMN pipelines.file_reads.asked_by_kind IS 'class=operational; note=the kind of the principal that asked';
+COMMENT ON COLUMN pipelines.file_reads.asked_by IS 'class=operational; note=the id of the principal that asked, of whose reads only some may wait at once';
 COMMENT ON COLUMN pipelines.file_reads.status IS 'class=operational';
 COMMENT ON COLUMN pipelines.file_reads.item_id IS 'class=operational; note=the work a Station of the pool takes';
 COMMENT ON COLUMN pipelines.file_reads.code IS 'class=operational; note=why the file could not be read';

@@ -14,7 +14,7 @@ import (
 // Calls is every query of github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb.
 func Calls() call.Table[pipelinesdb.Queries] {
 	return call.Table[pipelinesdb.Queries]{
-		Names: []string{"ArtifactObjectsOfAttempts", "ArtifactsOfAttempt", "AttemptOfStep", "AttemptsOfFlightAfter", "AttemptsThatMayRun", "BeginPurge", "CancelStepAttempt", "CapItemTimes", "ClearAccessOfRepository", "CountFlightHoldings", "CountOpenFlights", "CountWaitingFileReads", "CountWaitingPushes", "CreatePipeline", "DelayDefinitionRead", "DelayStepAttempt", "DeleteAttemptsByID", "DeleteDefinitionFiles", "DeleteFlightsByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeleteItemTimes", "DeleteOldFileReads", "DeletePushSkipsByID", "EndFileRead", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitionFiles", "EraseDefinitions", "EraseFileReads", "EraseFlightCounters", "EraseFlights", "EraseGrants", "EraseItemTimes", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "FlightsWaitingForOlder", "FlightsWithAttempts", "ForgetItemTimes", "GetDefinition", "GetDefinitionFile", "GetFileRead", "GetFlight", "GetFlightArtifact", "GetFlightByNumber", "GetOutput", "GetPipelineByID", "GetSplit", "GetStepAttempt", "GetTestReport", "GrantsAround", "GrantsFor", "HasOpenOlderPush", "InsertArtifact", "InsertFileRead", "InsertFlight", "InsertGrant", "InsertNextAttempt", "InsertOutput", "InsertPushSkip", "InsertRerun", "InsertSplit", "InsertStepAttempt", "InsertTestFailure", "InsertTestReport", "InsertTriggeredFlight", "ItemTimes", "KeepAttemptLog", "KeepDefinition", "KeepDefinitionFile", "KeepItemTimes", "LastDefinitionOf", "LatestAttempts", "LatestSplitDealt", "ListFlightArtifacts", "ListFlightSteps", "ListFlightTestFailures", "ListFlights", "ListGrants", "ListGuardedRefPipelines", "ListLive", "ListNamedClonePipelines", "ListSplits", "ListTestFailures", "ListTestReports", "ListTrashed", "ListWantedFlights", "LiveByKey", "LivePipelinesOfRepository", "LockFileRead", "LockFlight", "LockLiveShared", "LockOlderPushes", "LockOverdueFlights", "LockPipeline", "LockPipelineForGrant", "LockPurging", "LockWaitingPushes", "LowestFlightFrom", "MarkFlakyTests", "MoveCleanUp", "NewerPushes", "NewestFileRead", "NewestFlightAt", "NewestFlightWithFile", "OutputObjectsOfAttempts", "OutputsForSteps", "OutputsOfAttempt", "PinStepImage", "PipelinesOfRepository", "PlanFlight", "PurgePipeline", "PushSkipsAfter", "QueueDefinitionRead", "QueueStepAttempt", "RecordReadFrom", "ReleaseGrantSlots", "ReleaseSlot", "RequestCancel", "RerunsOf", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SetFileReadItem", "SetFlightFile", "SetFlightProblems", "SetFlightWait", "SkipStepAttempt", "SplitBytes", "SplitDealt", "SplitSteps", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TakeOverArtifact", "TakeOverOutput", "TakeOverSplit", "TakeOverStep", "TakeOverTests", "TestsOfLastAttempts", "TimeOfChange", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
+		Names: []string{"ArtifactObjectsOfAttempts", "ArtifactsOfAttempt", "AttemptOfStep", "AttemptsOfFlightAfter", "AttemptsThatMayRun", "BeginPurge", "CancelStepAttempt", "CapItemTimes", "ClearAccessOfRepository", "CountFlightHoldings", "CountOpenFlights", "CountWaitingFileReads", "CountWaitingPushes", "CreatePipeline", "DelayDefinitionRead", "DelayStepAttempt", "DeleteAttemptsByID", "DeleteDefinitionFiles", "DeleteFlightsByID", "DeleteGrant", "DeleteGrantsOfTarget", "DeleteItemTimes", "DeleteOldFileReads", "DeletePushSkipsByID", "EndFileRead", "EndFlight", "EraseAttempts", "EraseBatch", "EraseCounts", "EraseDefinitionFiles", "EraseDefinitions", "EraseFileReads", "EraseFlightCounters", "EraseFlights", "EraseGrants", "EraseItemTimes", "FailStepAttempt", "FinishStepAttempt", "FlightBytes", "FlightsWaitingForOlder", "FlightsWithAttempts", "ForgetItemTimes", "GetDefinition", "GetDefinitionFile", "GetFileRead", "GetFlight", "GetFlightArtifact", "GetFlightByNumber", "GetOutput", "GetPipelineByID", "GetSplit", "GetStepAttempt", "GetTestReport", "GrantsAround", "GrantsFor", "HasOpenOlderPush", "InsertArtifact", "InsertFileRead", "InsertFlight", "InsertGrant", "InsertNextAttempt", "InsertOutput", "InsertPushSkip", "InsertRerun", "InsertSplit", "InsertStepAttempt", "InsertTestFailure", "InsertTestReport", "InsertTriggeredFlight", "ItemTimes", "KeepAttemptLog", "KeepDefinition", "KeepDefinitionFile", "KeepItemTimes", "LastDefinitionOf", "LatestAttempts", "LatestSplitDealt", "ListFlightArtifacts", "ListFlightSteps", "ListFlightTestFailures", "ListFlights", "ListGrants", "ListGuardedRefPipelines", "ListLive", "ListNamedClonePipelines", "ListSplits", "ListTestFailures", "ListTestReports", "ListTrashed", "ListWantedFlights", "LiveByKey", "LivePipelinesOfRepository", "LockFileRead", "LockFileReads", "LockFlight", "LockLiveShared", "LockOlderPushes", "LockOverdueFlights", "LockPipeline", "LockPipelineForGrant", "LockPurging", "LockWaitingPushes", "LowestFlightFrom", "MarkFlakyTests", "MoveCleanUp", "NewerPushes", "NewestFileRead", "NewestFlightAt", "NewestFlightWithFile", "OutputObjectsOfAttempts", "OutputsForSteps", "OutputsOfAttempt", "PinStepImage", "PipelinesOfRepository", "PlanFlight", "PurgePipeline", "PushSkipsAfter", "QueueDefinitionRead", "QueueStepAttempt", "RecordReadFrom", "ReleaseGrantSlots", "ReleaseSlot", "RequestCancel", "RerunsOf", "ReserveGrantSlot", "ReserveSlot", "RestorePipeline", "SetFileReadItem", "SetFlightFile", "SetFlightProblems", "SetFlightWait", "SkipStepAttempt", "SplitBytes", "SplitDealt", "SplitSteps", "StartFlight", "StartStepAttempt", "TakeFlightNumber", "TakeOverArtifact", "TakeOverOutput", "TakeOverSplit", "TakeOverStep", "TakeOverTests", "TestsOfLastAttempts", "TimeOfChange", "TrashPipeline", "TriggeredFlight", "UnlinkRepository", "UpdatePipeline"},
 		Calls: slices.Concat(calls1(), calls2(), calls3(), calls4()),
 	}
 }
@@ -127,6 +127,7 @@ func calls3() []call.Call[pipelinesdb.Queries] {
 		{Name: "LiveByKey", Run: runLiveByKey},
 		{Name: "LivePipelinesOfRepository", Run: runLivePipelinesOfRepository},
 		{Name: "LockFileRead", Run: runLockFileRead},
+		{Name: "LockFileReads", Run: runLockFileReads},
 		{Name: "LockFlight", Run: runLockFlight},
 		{Name: "LockLiveShared", Run: runLockLiveShared},
 		{Name: "LockOlderPushes", Run: runLockOlderPushes},
@@ -153,13 +154,13 @@ func calls3() []call.Call[pipelinesdb.Queries] {
 		{Name: "QueueDefinitionRead", Run: runQueueDefinitionRead},
 		{Name: "QueueStepAttempt", Run: runQueueStepAttempt},
 		{Name: "RecordReadFrom", Run: runRecordReadFrom},
-		{Name: "ReleaseGrantSlots", Run: runReleaseGrantSlots},
 	}
 }
 
-// calls4 lists queries 121 to 148 of the package, in the order of their names.
+// calls4 lists queries 121 to 149 of the package, in the order of their names.
 func calls4() []call.Call[pipelinesdb.Queries] {
 	return []call.Call[pipelinesdb.Queries]{
+		{Name: "ReleaseGrantSlots", Run: runReleaseGrantSlots},
 		{Name: "ReleaseSlot", Run: runReleaseSlot},
 		{Name: "RequestCancel", Run: runRequestCancel},
 		{Name: "RerunsOf", Run: runRerunsOf},
@@ -319,7 +320,7 @@ func runCountWaitingFileReads(ctx context.Context, qr *pipelinesdb.Queries, v ca
 	collectpipelinesdbCountWaitingFileReadsParams(&out.Given, a1)
 	r0, err := qr.CountWaitingFileReads(ctx, a1)
 	out.Err = err
-	out.Number, out.HasNumber = r0, true
+	collectpipelinesdbCountWaitingFileReadsRow(&out.Returned, r0)
 	return out
 }
 
@@ -1211,6 +1212,15 @@ func runLockFileRead(ctx context.Context, qr *pipelinesdb.Queries, v call.Values
 	return out
 }
 
+func runLockFileReads(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := v.ID()
+	call.Tune(tune, "LockFileReads", &a1)
+	call.ID(&out.Given, a1)
+	out.Err = qr.LockFileReads(ctx, a1)
+	return out
+}
+
 func runLockFlight(ctx context.Context, qr *pipelinesdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := makepipelinesdbLockFlightParams(v)
@@ -1997,13 +2007,18 @@ func collectpipelinesdbCountOpenFlightsParams(dst *[]string, v pipelinesdb.Count
 
 func makepipelinesdbCountWaitingFileReadsParams(v call.Values) pipelinesdb.CountWaitingFileReadsParams {
 	var out pipelinesdb.CountWaitingFileReadsParams
+	out.AskedBy = v.ID()
 	out.OrgID = v.OrgID()
 	out.Most = int32(100)
 	return out
 }
 
 func collectpipelinesdbCountWaitingFileReadsParams(dst *[]string, v pipelinesdb.CountWaitingFileReadsParams) {
+	call.ID(dst, v.AskedBy)
 	call.ID(dst, v.OrgID)
+}
+
+func collectpipelinesdbCountWaitingFileReadsRow(dst *[]string, v pipelinesdb.CountWaitingFileReadsRow) {
 }
 
 func makepipelinesdbCountWaitingPushesParams(v call.Values) pipelinesdb.CountWaitingPushesParams {
@@ -2529,6 +2544,8 @@ func collectpipelinesdbPipelinesFileRead(dst *[]string, v pipelinesdb.PipelinesF
 	call.ID(dst, v.PipelineID)
 	call.Text(dst, v.Ref)
 	call.Text(dst, v.Source)
+	call.Text(dst, v.AskedByKind)
+	call.ID(dst, v.AskedBy)
 	call.Text(dst, v.Status)
 	call.IDPtr(dst, v.ItemID)
 	call.TextPtr(dst, v.Code)
@@ -2756,6 +2773,8 @@ func makepipelinesdbInsertFileReadParams(v call.Values) pipelinesdb.InsertFileRe
 	out.ID = v.ID()
 	out.Ref = v.Text()
 	out.Source = v.Text()
+	out.AskedByKind = v.Text()
+	out.AskedBy = v.ID()
 	out.OrgID = v.OrgID()
 	out.PipelineID = v.ID()
 	return out
@@ -2765,6 +2784,8 @@ func collectpipelinesdbInsertFileReadParams(dst *[]string, v pipelinesdb.InsertF
 	call.ID(dst, v.ID)
 	call.Text(dst, v.Ref)
 	call.Text(dst, v.Source)
+	call.Text(dst, v.AskedByKind)
+	call.ID(dst, v.AskedBy)
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.PipelineID)
 }
