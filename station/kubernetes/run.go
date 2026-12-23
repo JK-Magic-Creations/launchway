@@ -39,8 +39,11 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if s.Timeout > 0 {
 		limit = min(s.Timeout, limit)
 	}
-	// sctx is the step's own context, which Cancel ends. The step's timeout starts only when its pod runs (rctx below): the wait for a
-	// node with room is not the step's time.
+	if aerr := e.most.Admit(s); aerr != nil {
+		return out, aerr
+	}
+	// sctx is the step's own context, which Cancel ends. The step's timeout starts only when its pod runs and its services are ready (rctx
+	// below): the wait for a node with room is not the step's time.
 	sctx, stop := context.WithCancel(ctx)
 	defer stop()
 	name, err := newPodName()
@@ -74,6 +77,10 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if werr := e.waitRunning(sctx, name, s.RoomLeft); werr != nil {
 		return e.stoppedBeforeStart(ctx, sctx, st, out, werr)
 	}
+	beside := beside{e: e, pod: name}
+	if werr := agent.AwaitServices(sctx, stderr, s.Services, beside); werr != nil {
+		return e.stoppedBeforeStart(ctx, sctx, st, out, werr)
+	}
 	rctx, cancel := context.WithTimeout(sctx, limit)
 	defer cancel()
 	if cerr := e.copyIn(rctx, name, s); cerr != nil {
@@ -82,9 +89,9 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	code, stopped, err := e.execute(ctx, rctx, name, stdout, stderr)
 	if out, err = e.settle(ctx, name, s, st, stderr, code, stopped, err); err != nil {
 		// The script had begun, so whatever went wrong since, this is not a step that could not run.
-		err = fmt.Errorf("%w: %w", agent.ErrBegun, err)
+		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
-	return out, err
+	return out, agent.SayAfter(ctx, stderr, s.Services, beside, out)
 }
 
 // settle is the outcome of a step whose script ran: what it exited with, whether the executor stopped it, and whether the kernel killed it

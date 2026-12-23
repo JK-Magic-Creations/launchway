@@ -10,9 +10,9 @@ import { Pill } from "../kit/Pill.tsx";
 import { SelectField } from "../kit/SelectField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
 import { TextField } from "../kit/TextField.tsx";
-import { Failed } from "./Failed.tsx";
 import { Name } from "./Name.tsx";
 import { Confirm, Refused } from "./settingsShared.tsx";
+import { Failed } from "./shared.tsx";
 
 type Rule = Schemas["GitRefRule"];
 type Settings = Schemas["GitRefRuleSettings"];

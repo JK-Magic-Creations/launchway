@@ -46,6 +46,9 @@ const (
 	BlobOutput = "pipelines-output"
 	// WriteLog is the name of the log a Station writes for a step item.
 	WriteLog = "log"
+	// BlobTests is the kind of the stored list of the tests of a step, and WriteTests the name a Station writes it under.
+	BlobTests  = "pipelines-tests"
+	WriteTests = "tests"
 	// artifactSlots is how many artifacts a step may keep: the most the definition's limits allow it to name.
 	artifactSlots = 10
 	// KindArtifactDropped is the entry of an artifact a Station sent that the module did not keep, and why.
@@ -65,6 +68,8 @@ const (
 	SettingArtifactMaxFlightBytes = "artifact_max_flight_bytes"
 	// SettingArtifactMaxFiles is the most files one artifact lists.
 	SettingArtifactMaxFiles = "artifact_max_files"
+	// SettingTestsMaxBytes is the most the list of the tests of one step holds.
+	SettingTestsMaxBytes = "tests_max_bytes"
 )
 
 // The bounds of one read.
@@ -138,12 +143,14 @@ func blobKinds() []blob.KindDecl {
 		{Kind: BlobLog, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: 90, UndoSeconds: 3600},
 		{Kind: BlobArtifact, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: 90, UndoSeconds: 7 * 24 * 3600},
 		{Kind: BlobOutput, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: outputDays},
+		{Kind: BlobTests, Class: blob.ClassCustomerContent, Encrypted: true, LifetimeDays: 90, UndoSeconds: 3600},
 	}
 }
 
-// stepWrites are the objects a Station may write for a step item: a log that grows in parts, and a slot for each artifact.
+// stepWrites are the objects a Station may write for a step item: a log that grows in parts, the list of its tests, and a slot for each artifact.
 func stepWrites() []module.Write {
-	out := []module.Write{{Name: WriteLog, BlobKind: BlobLog, Growing: true, MaxBytesSetting: SettingLogMaxBytes}}
+	out := []module.Write{{Name: WriteLog, BlobKind: BlobLog, Growing: true, MaxBytesSetting: SettingLogMaxBytes},
+		{Name: WriteTests, BlobKind: BlobTests, MaxBytesSetting: SettingTestsMaxBytes}}
 	for i := range artifactSlots {
 		out = append(out, module.Write{Name: artifactSlot(i), BlobKind: BlobArtifact, MaxBytesSetting: SettingArtifactMaxBytes})
 	}
@@ -170,6 +177,9 @@ func byteSettings() []module.Setting {
 	}, {
 		Name: SettingArtifactMaxFiles, Explain: "The most files one named artifact, or one output, holds. An artifact that lists more is not kept, and a step whose output holds more has failed.",
 		Class: blob.ClassOperational, Type: module.SettingInt, Default: "10000", Min: 1, Max: 100000, Organization: true,
+	}, {
+		Name: SettingTestsMaxBytes, Explain: "The most the list of the tests of one step holds, in bytes. A longer list is not kept; how many tests ended each way and the tests that failed are.",
+		Class: blob.ClassOperational, Type: module.SettingInt, Default: "67108864", Min: 1 << 20, Max: 1 << 28, Organization: true,
 	}}
 }
 
@@ -285,7 +295,7 @@ func checkManifest(m []ManifestEntry, maxFiles int64) string {
 // other fence wrote. It changes nothing of the attempt's outcome: an artifact that cannot be kept is recorded as dropped.
 func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult, outs []keptOutput) error {
 	if f.blobs == nil {
-		return nil
+		return f.keepTests(ctx, u, s, uuid.Nil, in, nil)
 	}
 	written, err := f.blobs.Written(ctx, u, item, in.Fence)
 	if err != nil {
@@ -309,6 +319,9 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	keep.ArtifactCount.Int32, keep.ArtifactCount.Valid = clampInt32(int64(len(keptIDs))), true
 	for _, o := range outs {
 		keptIDs[o.object] = true
+	}
+	if err = f.keepTests(ctx, u, s, byName[WriteTests], in, keptIDs); err != nil {
+		return err
 	}
 	if _, err = pipelinesdb.New(u.Tx()).KeepAttemptLog(ctx, keep); err != nil {
 		return err
@@ -913,12 +926,22 @@ func (f *Flights) ArtifactFile(ctx context.Context, u *work.Unit, flightID, id u
 	if err != nil {
 		return api.File{}, Artifact{}, err
 	}
-	rd, err := f.blobs.Read(ctx, u, row.ObjectID)
-	if err != nil {
+	file, err := f.storedFile(ctx, u, row.ObjectID, a.Name+".tar", ErrNoArtifact)
+	return file, a, err
+}
+
+// storedFile decides, in the unit, the download of a stored object, saved under the name and never shown, and gives the file the server streams
+// after it, a range of it when the request asked for one. An object that is gone is the error given.
+func (f *Flights) storedFile(ctx context.Context, u *work.Unit, id uuid.UUID, name string, gone error) (api.File, error) {
+	goneOr := func(err error) error {
 		if errors.Is(err, blob.ErrNotFound) {
-			return api.File{}, Artifact{}, ErrNoArtifact
+			return gone
 		}
-		return api.File{}, Artifact{}, err
+		return err
 	}
-	return tarFile(rd, a.Name, ErrNoArtifact), a, nil
+	rd, err := f.blobs.Read(ctx, u, id)
+	if err != nil {
+		return api.File{}, goneOr(err)
+	}
+	return streamed(rd, name, gone), nil
 }

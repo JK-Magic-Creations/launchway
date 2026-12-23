@@ -8,7 +8,7 @@ import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { Time } from "../kit/Time.tsx";
 import { runAddress } from "../pipelines/addresses.ts";
 import { flightLights, flightWords } from "../pipelines/words.ts";
-import { Failed } from "./Failed.tsx";
+import { Failed } from "./shared.tsx";
 
 type Flight = Schemas["Flight"];
 

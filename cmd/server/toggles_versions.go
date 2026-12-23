@@ -34,7 +34,7 @@ func versionsLine(ctx context.Context, cell *admin.Cell, budget time.Duration) s
 			break
 		}
 		for _, o := range page.Items {
-			err = admin.Operate(ctx, admin.OrgScope(o), tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+			oerr := admin.Operate(ctx, admin.OrgScope(o), tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 				states, err := toggles.UnreadVersions(ctx, tx, o.ID(), unreadRead)
 				count += len(states)
 				for _, s := range states[:min(len(states), unreadListed-len(found))] {
@@ -42,8 +42,8 @@ func versionsLine(ctx context.Context, cell *admin.Cell, budget time.Duration) s
 				}
 				return err
 			})
-			if err != nil && !errors.Is(err, tenancy.ErrGone) && !errors.Is(err, tenancy.ErrNotFound) {
-				incomplete = err
+			if oerr != nil && !errors.Is(oerr, tenancy.ErrGone) && !errors.Is(oerr, tenancy.ErrNotFound) {
+				incomplete = oerr
 				break
 			}
 		}

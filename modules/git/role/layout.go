@@ -169,6 +169,10 @@ func (s *Storage) checkNested(rel string) error {
 	entries := 0
 	err := fs.WalkDir(s.dirs.FS(), filepath.ToSlash(rel), func(name string, entry fs.DirEntry, err error) error {
 		if err != nil {
+			// What a push or a run of maintenance took away while the walk ran is no link.
+			if errors.Is(err, fs.ErrNotExist) && name != filepath.ToSlash(rel) {
+				return nil
+			}
 			return err
 		}
 		entries++

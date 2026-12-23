@@ -3,6 +3,7 @@ package pipelines_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,5 +127,23 @@ func TestACheckOfAGivenUpRequestDoesNoWork(t *testing.T) {
 	cancel()
 	if _, err := pipelines.Check(ctx, "name: x", "", ""); !errors.Is(err, context.Canceled) {
 		t.Errorf("a check ran for a request that was over: %v", err)
+	}
+}
+
+// A check says which steps run after a failure, or always, and what they wait for.
+func TestACheckSaysWhatRunsAfterAFailure(t *testing.T) {
+	got, err := pipelines.Check(t.Context(), string(fixtures(t, "valid")["after.yaml"]), "", "")
+	if err != nil || !got.Valid {
+		t.Fatalf("%+v, %v", got.Problems, err)
+	}
+	after := map[string]string{}
+	for _, s := range got.Steps {
+		if s.After != "" {
+			after[s.Name] = s.After + " " + strings.Join(s.Needs, ",") + " " + s.Condition
+		}
+	}
+	want := map[string]string{"tell": "failed lint,test ", "clean": "always publish flight.branch == 'main'", "only-build": "failed build "}
+	if !maps.Equal(after, want) {
+		t.Errorf("%v, want %v", after, want)
 	}
 }

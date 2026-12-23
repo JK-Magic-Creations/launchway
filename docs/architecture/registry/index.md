@@ -352,7 +352,7 @@ For the lead, each with a recommendation.
 | 2 | Digests as blind indexes and sealed values, or in the clear like tag names? | Blind and sealed, for the reason blob storage seals its own; it needs the module blind-index seam. |
 | 3 | The address of the default Project: `acme/api` or `acme/default/api`? | `acme/api`, two segments, one address per repository. |
 | 4 | Make a repository on the first push? | Yes by default, with `create_on_push` to turn it off. |
-| 5 | Who may push? | developer and above (Git push is held by owner only today). |
+| 5 | Who may push? | developer and above, as for Git. |
 | 6 | Keep `/v2/_catalog`? | Yes, inside the credential's Organization only, refused to anonymous callers (the old product served it). |
 | 7 | Manifest bytes in blob storage or in a sealed column? | Blob storage, with each server's bounded cache, so no byte of the data path is in PostgreSQL. |
 | 8 | A separate role server now? | No: the door runs in the main program first and moves to a role server with the same code. |

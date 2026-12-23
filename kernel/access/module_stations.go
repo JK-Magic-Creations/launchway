@@ -29,6 +29,14 @@ type StationPoolNew struct {
 	Name string `json:"name"`
 }
 
+// StationPoolServesBody is what a pool is to serve: the whole of the lists (PoolServes).
+type StationPoolServesBody struct {
+	Limited            *bool          `json:"limited,omitempty"`
+	ServesRepositories []uuid.UUID    `json:"serves_repositories"`
+	ServesPipelines    []PoolPipeline `json:"serves_pipelines"`
+	ServesEvents       []string       `json:"serves_events"`
+}
+
 // StationPoolPage is a page of pools.
 type StationPoolPage struct {
 	Items      []Pool  `json:"items"`
@@ -125,6 +133,7 @@ func (s *Service) registerStations(r *api.Registry) error {
 		api.Handle(r, "joinStation", s.joinStationCall),
 		api.HandlePart(r, "createStationPool", s.createPoolCall),
 		api.HandlePart(r, "listStationPools", s.listPoolsCall),
+		api.HandlePart(r, "setStationPoolServes", s.setPoolServesCall),
 		api.HandlePart(r, "issueStationJoinCode", s.issueJoinCodeCall),
 		api.HandlePart(r, "listStations", s.listStationsCall),
 		api.HandlePart(r, "revokeStation", s.revokeStationCall),
@@ -193,6 +202,24 @@ func (s *Service) createPoolCall(ctx context.Context, call *api.PartCall, in Sta
 	}
 	pool.CreatedAt = pool.CreatedAt.UTC()
 	call.SetStatus(201)
+	return pool, nil
+}
+
+func (s *Service) setPoolServesCall(ctx context.Context, call *api.PartCall, in StationPoolServesBody) (Pool, error) {
+	// Who is listed may run code on the pool's machines, with what they can reach: a provider's word is not enough (IAM-68).
+	if err := provedByPasskeyCaller(call.Principal); err != nil {
+		return Pool{}, stationAnswer(err)
+	}
+	id, err := uuid.Parse(call.Path("pool"))
+	if err != nil {
+		return Pool{}, stationAnswer(ErrNotFound)
+	}
+	pool, err := s.SetPoolServes(ctx, call.Tx, call.Scope, id,
+		PoolServes{Limited: in.Limited, Repositories: in.ServesRepositories, Pipelines: in.ServesPipelines, Events: in.ServesEvents})
+	if err != nil {
+		return Pool{}, stationAnswer(err)
+	}
+	pool.CreatedAt = pool.CreatedAt.UTC()
 	return pool, nil
 }
 

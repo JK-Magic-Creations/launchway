@@ -36,12 +36,14 @@ WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger
 FOR UPDATE;
 
 -- name: LockOlderPushes :many
--- The open Flights of a pipeline that pushes to a branch started before the push of the number order, locked, oldest first, at most most of
+-- The open Flights of the same pipeline and branch that a push before the one of the Flight given started, locked, oldest first, at most most of
 -- them. One that was canceled and is stopping is left out.
-SELECT * FROM pipelines.flights
-WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order < @push_order::bigint
-    AND status IN ('queued', 'running') AND NOT is_cancel_requested
-ORDER BY trigger_push_order
+SELECT * FROM pipelines.flights o
+WHERE o.org_id = @org_id AND o.status IN ('queued', 'running') AND NOT o.is_cancel_requested AND o.id IN (
+    SELECT b.id FROM pipelines.flights f
+    JOIN pipelines.flights b ON b.org_id = f.org_id AND b.pipeline_id = f.pipeline_id AND b.ref = f.ref AND b.trigger_push_order < f.trigger_push_order
+    WHERE f.org_id = @org_id AND f.id = @id AND b.trigger_ref_kind = 'branch' AND b.status IN ('queued', 'running'))
+ORDER BY o.trigger_push_order
 LIMIT @most::int
 FOR UPDATE;
 
@@ -71,13 +73,31 @@ UPDATE pipelines.flights SET wait_reason = @wait_reason::text, version = version
 WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was::text
 RETURNING *;
 
+-- name: DelayDefinitionRead :one
+-- A queued Flight whose definition the Git server did not give: one more read that failed, and what the Flight waits for.
+UPDATE pipelines.flights SET failed_reads = COALESCE(failed_reads, 0) + 1, wait_reason = @wait_reason::text, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status = 'queued' AND definition_id IS NULL
+RETURNING id;
+
+-- name: QueueDefinitionRead :one
+-- The item that reads the definition of a queued Flight again. No row when the Flight no longer waits for the reason given before.
+UPDATE pipelines.flights SET plan_item_id = @plan_item_id::uuid, wait_reason = @wait_reason::text, version = version + 1
+WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was::text
+RETURNING id;
+
+-- name: LastDefinitionOf :one
+-- The definition of the newest Flight of a pipeline that was planned.
+SELECT definition_id FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND definition_id IS NOT NULL
+ORDER BY number DESC LIMIT 1;
+
 -- name: NewerPushes :many
--- The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
--- newest first, at most most of them: a start that waited for room can come after the start of a newer push.
-SELECT * FROM pipelines.flights
-WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order > @push_order::bigint
-    AND definition_id IS NOT NULL AND NOT is_cancel_requested
-ORDER BY trigger_push_order DESC
+-- The Flights of the same pipeline and branch that a push after the one of the Flight given started, that the definition wanted and nobody
+-- canceled, open or ended, newest first, at most most of them: a start that waited for room can come after the start of a newer push.
+SELECT n.* FROM pipelines.flights f
+JOIN pipelines.flights n ON n.org_id = f.org_id AND n.pipeline_id = f.pipeline_id AND n.ref = f.ref AND n.trigger_push_order > f.trigger_push_order
+WHERE f.org_id = @org_id AND f.id = @id AND n.trigger_ref_kind = 'branch' AND n.definition_id IS NOT NULL AND NOT n.is_cancel_requested
+ORDER BY n.trigger_push_order DESC
 LIMIT @most::int;
 
 -- name: InsertFlight :one
@@ -98,14 +118,24 @@ SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
 
+-- name: RecordReadFrom :execrows
+-- Where the plan work of a Flight names the definition to be read from. The first says; another that differs leaves no source at all, and
+-- no row is written when there is nothing new to say.
+UPDATE pipelines.flights SET
+    read_source = CASE WHEN read_source IS NULL THEN @source::text ELSE '' END,
+    read_repository = CASE WHEN read_source IS NULL THEN sqlc.narg('repository')::uuid END
+WHERE org_id = @org_id AND id = @id
+    AND (read_source IS NULL OR (read_source <> '' AND (read_source <> @source::text OR read_repository IS DISTINCT FROM sqlc.narg('repository')::uuid)));
+
 -- name: InsertRerun :one
 -- A new Flight that repeats one that ended: the same pipeline, ref, commit, definition and event, queued with a number, a starter and a
 -- deadline of its own. What it runs was asked for when the first of its family was. It waits for its definition when the first one had none, else for a Station. No row when there is no such Flight.
-INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, revision, definition_id, event, rerun_of, rerun_of_number, secrets_withheld,
-    started_by_kind, started_by, deadline_at, plan_item_id, created_at, asked_at, repeated_in_person_at)
-SELECT f.org_id, @id, f.pipeline_id, @number, 'queued', @wait_reason, f.ref, COALESCE(f.ref_kind, f.trigger_ref_kind), COALESCE(f.revision, f.trigger_commit), f.definition_id,
+INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, revision, definition_id, file_id, file_read_at, event, rerun_of, rerun_of_number, secrets_withheld,
+    started_by_kind, started_by, deadline_at, plan_item_id, created_at, asked_at, repeated_in_person_at, read_source, read_repository)
+SELECT f.org_id, @id, f.pipeline_id, @number, 'queued', @wait_reason, f.ref, COALESCE(f.ref_kind, f.trigger_ref_kind), COALESCE(f.revision, f.trigger_commit), f.definition_id, f.file_id, f.file_read_at,
     @event::text, f.id, f.number, sqlc.narg('secrets_withheld'), @started_by_kind, @started_by, @deadline_at, sqlc.narg('plan_item_id'), now(),
-    COALESCE(f.asked_at, f.created_at), CASE WHEN @in_person::boolean THEN now() END
+    COALESCE(f.asked_at, f.created_at), CASE WHEN @in_person::boolean THEN now() END,
+    CASE WHEN f.definition_id IS NOT NULL THEN f.read_source END, CASE WHEN f.definition_id IS NOT NULL THEN f.read_repository END
 FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @first_id AND f.status IN ('succeeded', 'failed', 'canceled')
 RETURNING *;
 
@@ -118,13 +148,13 @@ SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND rerun_of = @
 -- step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
 -- over as done, has succeeded here, and its cause keeps that it was stopped. A failure that was allowed stays one.
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
-    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at, after_failure)
+    artifact_count, station_id, pool_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at, after_failure)
 SELECT a.org_id, @id, @flight_id, a.step, 1,
     CASE WHEN a.exit_code = 0 AND a.failure_allowed_at IS NULL AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
     a.needs, a.image_reference, a.exit_code,
     CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
     a.skip_kind, a.log_object_id, a.log_bytes,
-    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
+    a.artifact_count, a.station_id, a.pool_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
     a.failure_allowed_at, a.after_failure
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = @org_id AND a.id = @source_id
@@ -187,10 +217,15 @@ SELECT f.* FROM pipelines.flights f WHERE f.org_id = @org_id AND f.pipeline_id =
 
 -- name: ListFlights :many
 -- A page of the Flights of a pipeline, newest first, those with a number below the last one seen (the largest number for the first page).
--- A Flight a push started and the definition did not want (not_triggered), or a newer push replaced (superseded), is left out unless asked for.
 SELECT * FROM pipelines.flights
 WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND number < @before::bigint
-  AND (@include_skipped::bool OR cause IS NULL OR cause NOT IN ('not_triggered', 'superseded'))
+ORDER BY number DESC
+LIMIT @page_size::int;
+
+-- name: ListWantedFlights :many
+-- The same page without the Flights a push started and the definition did not want (not_triggered) and those a newer push replaced (superseded).
+SELECT * FROM pipelines.flights
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND number < @before::bigint AND (cause IS NULL OR cause NOT IN ('not_triggered', 'superseded'))
 ORDER BY number DESC
 LIMIT @page_size::int;
 
@@ -234,6 +269,7 @@ WHERE pipelines.flight_counters.org_id = @org_id::uuid AND pipelines.flight_coun
 -- How many rows of each table of Flights the Organization holds, for a test that reads them as the owner after a deletion.
 SELECT
     (SELECT count(*) FROM pipelines.definitions d WHERE d.org_id = @org_id::uuid)::bigint AS definitions,
+    (SELECT count(*) FROM pipelines.definition_files t WHERE t.org_id = @org_id::uuid)::bigint AS definition_files,
     (SELECT count(*) FROM pipelines.flights f WHERE f.org_id = @org_id::uuid)::bigint AS flights,
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id::uuid)::bigint AS step_attempts,
     (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters,
@@ -316,14 +352,14 @@ LIMIT 1000;
 
 -- name: QueueStepAttempt :one
 -- A pending attempt made ready, with the queue item a Station will hold for it. No row when the attempt is not pending.
-UPDATE pipelines.step_attempts SET status = 'queued', item_id = @item_id
+UPDATE pipelines.step_attempts SET status = 'queued', item_id = @item_id, pool_id = @pool_id
 WHERE org_id = @org_id AND id = @id AND status = 'pending'
 RETURNING *;
 
 -- name: SkipStepAttempt :one
 -- A pending attempt that will not run, and why: its condition was false, or a step it needs did not succeed. No row when the attempt is
 -- not pending.
-UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = @skip_kind, finished_at = now()
+UPDATE pipelines.step_attempts SET status = 'skipped', skip_kind = @skip_kind, cause = sqlc.narg('cause'), finished_at = now()
 WHERE org_id = @org_id AND id = @id AND status = 'pending'
 RETURNING *;
 
@@ -341,9 +377,13 @@ RETURNING *;
 UPDATE pipelines.flights f
 SET is_cancel_requested = true, cancel_requested_at = @now::timestamptz, cancel_requested_by_kind = @by_kind::text, cancel_requested_by = @by::uuid,
     cancel_cause = @cause::text, cancel_reason = sqlc.narg('reason'), replaced_by = sqlc.narg('replaced_by'), replaced_by_number = (SELECT n.number FROM pipelines.flights n WHERE n.org_id = @org_id AND n.id = sqlc.narg('replaced_by')),
-    wait_reason = NULL, version = f.version + 1
+    clean_up_ends_at = sqlc.narg('clean_up_ends_at')::timestamptz, wait_reason = NULL, version = f.version + 1
 WHERE f.org_id = @org_id AND f.id = @id AND f.status IN ('queued', 'running') AND NOT f.is_cancel_requested
 RETURNING *;
+
+-- name: MoveCleanUp :one
+-- Until when the clean-up of a canceled Flight may run, moved.
+UPDATE pipelines.flights SET clean_up_ends_at = @until::timestamptz WHERE org_id = @org_id AND id = @id AND is_cancel_requested RETURNING *;
 
 -- name: CancelStepAttempt :execrows
 -- An attempt that has not ended, ended canceled, with a cause when the cancel had to end it without its Station. No row changes when it had
@@ -382,3 +422,54 @@ RETURNING *;
 INSERT INTO pipelines.push_skips (org_id, id, pipeline_id, event_id)
 SELECT p.org_id, @id, p.id, @event_id FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 ON CONFLICT (org_id, pipeline_id, event_id) DO NOTHING;
+
+-- name: KeepDefinitionFile :one
+-- The row of a text of a pipeline, made when the pipeline has none with its SHA-256 yet and kept as it is when it does; its id either way,
+-- and no row when there is no such pipeline.
+INSERT INTO pipelines.definition_files (org_id, id, pipeline_id, sha256, body, created_at)
+SELECT p.org_id, @id, p.id, @sha256, @body, now()
+FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
+ON CONFLICT (org_id, pipeline_id, sha256) DO UPDATE SET sha256 = pipelines.definition_files.sha256
+RETURNING id;
+
+-- name: SetFlightFile :execrows
+-- The text a Station read for a Flight that is still queued.
+UPDATE pipelines.flights SET file_id = @file_id::uuid, file_read_at = now()
+WHERE org_id = @org_id AND id = @id AND status = 'queued';
+
+-- name: GetDefinitionFile :one
+-- The text of an id.
+SELECT body FROM pipelines.definition_files WHERE org_id = @org_id AND id = @id;
+
+-- name: NewestFlightWithFile :one
+-- The newest Flight of a pipeline whose definition a Station read, at the ref given or at any when it is empty, among the newest Flights of
+-- the pipeline: at most window_size of them are looked at.
+WITH newest AS (
+    SELECT f.id, f.number, f.ref, f.file_id, f.definition_id FROM pipelines.flights f
+    WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id ORDER BY f.number DESC LIMIT @window_size::int
+)
+SELECT n.id FROM newest n
+WHERE (@ref::text = '' OR n.ref = @ref::text) AND (n.file_id IS NOT NULL OR n.definition_id IS NOT NULL)
+ORDER BY n.number DESC LIMIT 1;
+
+-- name: NewestFlightAt :one
+-- The newest Flight of a pipeline at the ref given or at any when it is empty, among its newest Flights as above: it says why no file was read.
+WITH newest AS (
+    SELECT f.id, f.number, f.ref FROM pipelines.flights f
+    WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id ORDER BY f.number DESC LIMIT @window_size::int
+)
+SELECT n.id FROM newest n WHERE (@ref::text = '' OR n.ref = @ref::text) ORDER BY n.number DESC LIMIT 1;
+
+-- name: DeleteDefinitionFiles :execrows
+-- A page of the texts of a pipeline that is removed for good.
+DELETE FROM pipelines.definition_files
+WHERE pipelines.definition_files.org_id = @org_id::uuid AND pipelines.definition_files.id IN (
+    SELECT d.id FROM pipelines.definition_files d WHERE d.org_id = @org_id::uuid AND d.pipeline_id = @pipeline_id::uuid ORDER BY d.sha256 LIMIT @batch::int
+);
+
+-- name: EraseDefinitionFiles :execrows
+-- A batch of the texts of an Organization, for its deletion.
+DELETE FROM pipelines.definition_files
+WHERE pipelines.definition_files.org_id = @org_id::uuid AND pipelines.definition_files.id IN (
+    SELECT d.id FROM pipelines.definition_files d WHERE d.org_id = @org_id::uuid ORDER BY d.id LIMIT @batch::int
+);

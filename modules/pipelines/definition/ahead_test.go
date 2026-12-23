@@ -10,7 +10,7 @@ import (
 // of those settings are tested through it, so that the slice that runs one finds it working. Parse never reads with it.
 func openGrammar() grammar {
 	g := buildGrammar()
-	for _, list := range []*[]keySpec{&g.top.keys, &g.defaults.keys, &g.step.keys} {
+	for _, list := range []*[]keySpec{&g.top.keys, &g.defaults.keys, &g.step.keys, &g.reports.keys, &g.reportsTests.keys} {
 		for i, k := range *list {
 			if k.checked {
 				(*list)[i].later = ""
@@ -21,7 +21,7 @@ func openGrammar() grammar {
 		g.kinds[i].later = ""
 		g.kinds[i].ahead = false
 	}
-	for _, o := range []*object{&g.service, &g.ready, &g.readyHTTP, &g.workspace, &g.resources, &g.station,
+	for _, o := range []*object{&g.workspace, &g.station,
 		&g.cache, &g.cacheKey, &g.cacheVersion, &g.reports, &g.reportsTests, &g.reportsCoverage, &g.reportsFailUnder, &g.reportsHTML} {
 		o.ahead = false
 	}

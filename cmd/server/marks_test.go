@@ -107,14 +107,14 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 		"createServiceAccountToken", "deliveryArchiveEnvironment", "deliveryCreateEnvironment", "deliveryDeleteEnvironment", "deliveryDeleteTier", "deliveryLiftFreeze", "deliveryOrderEnvironments", "deliveryProtectEnvironment", "deliverySetDefaults", "deliverySetEnvironmentTier", "deliveryUpdateTier", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
 		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",
 		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "forgetFormerMember", "gitCreateMirror", "gitCreateOrgRefRule", "gitCreateRefRule", "gitCreateRepository",
-		"gitDeleteOrgRefRule", "gitDeleteRefRule", "gitGetMirrorPush", "gitPurgeRepository",
-		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateMirror", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "inviteMember", "issueInstallationRoleJoinCode",
+		"gitDeleteOrgRefRule", "gitDeleteRefRule", "gitDismissPullReview", "gitGetMirrorPush", "gitMergePullRequest", "gitPurgeRepository",
+		"gitRestoreRepository", "gitReviewPullRequest", "gitSetDefaultBranchPush", "gitSetRepositoryVisibility", "gitUnaskPullReviewer", "gitUpdateMirror", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "inviteMember", "issueInstallationRoleJoinCode",
 		"issueRoleJoinCode", "issueStationJoinCode", "pipelinesCreateSecretGrant", "pipelinesPurgePipeline", "pipelinesSetCredential",
 		"pipelinesSetSecretRefs", "reissueInvitation", "reissueOwnerInvitation",
 		"rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas", "rejectPendingRoleReplicas", "rejectRoleReplica",
 		"removeIdentityConnection", "removeMember", "removeMemberIdentity", "removeMemberPasskey", "removeOperatorPasskey", "replaceIdentityConnectionCredentials", "resumeOrganization", "revokeInstallationRoleReplica",
 		"revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession", "revokeRoleReplica", "revokeRoleServer",
-		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "togglesSetProtectedState", "turnOffIdentityConnection", "turnOnIdentityConnection", "updateProjectSettings", "vaultChangeEntry", "vaultCreateEntry", "vaultRemoveEntry",
+		"revokeStation", "rotateRoleKey", "rotateStationKey", "setStationPoolServes", "suspendOrganization", "togglesSetProtectedState", "turnOffIdentityConnection", "turnOnIdentityConnection", "updateProjectSettings", "vaultChangeEntry", "vaultCreateEntry", "vaultRemoveEntry",
 		"voidInstallationRoleJoinCode", "voidRoleJoinCode", "withdrawInvitation",
 	}
 	var got []string

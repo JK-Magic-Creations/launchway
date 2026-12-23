@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
 	"github.com/jk-magic-creations/launchway-kernel/station/git"
 )
 
@@ -113,6 +115,25 @@ func TestARepositoryThatCannotBeReadIsReportedByItsReason(t *testing.T) {
 		}
 		if strings.Contains(logged.String(), heldRead) || strings.Contains(logged.String(), "https://") {
 			t.Errorf("the log says too much: %s", logged.String())
+		}
+	}
+}
+
+// A repository that is not there is said as that, and a server from before the code is told the one it knows.
+func TestARepositoryThatIsNotThere(t *testing.T) {
+	failure := &git.CommandError{Op: "fetch", Output: "fatal: repository 'https://***@h/r/' not found"}
+	for name, c := range map[string]struct {
+		refusal error
+		want    string
+	}{"a server that knows the code": {want: "no_repository"}, "an older server": {refusal: &client.Error{Status: http.StatusUnprocessableEntity}, want: "git_failed"}} {
+		m := &fakeModule{plan: `{"repository_url":"https://git.example.invalid/acme/payments.git","clone_token":"` + heldRead + `","ref":"main","definition_path":"a.yaml"}`}
+		if c.refusal != nil {
+			m.failure = map[string]error{"plan-result": c.refusal}
+		}
+		_, err := (&PlanHandler{Git: &fakeGit{fetchEr: failure}, Caller: callerOfModule(m)}).Handle(t.Context(), work(t, 1))
+		var plan planResult
+		if (err != nil) != (c.refusal != nil) || json.Unmarshal([]byte(m.last(t).body), &plan) != nil || plan.Code != c.want {
+			t.Errorf("%s: %+v %v", name, plan, err)
 		}
 	}
 }

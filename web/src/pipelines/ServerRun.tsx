@@ -145,7 +145,7 @@ function defaultStep(rows: readonly (readonly FlightStep[])[]): string | null {
 }
 
 /** The codes of a problem that is the repository's, not the file's: a Station could not read it at all. */
-const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed"];
+const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed", "no_repository"];
 
 /** The file the run was planned from, as it was at the run's commit. */
 function FileAtCommit({ file, commit }: { readonly file: PipelineFile; readonly commit: string }) {
@@ -417,6 +417,29 @@ function refOf(rows: readonly (readonly Row[])[], name: string): StepRef | null 
   return null;
 }
 
+/** Where a step runs or ran: the pool of Stations, the labels it asks for and the Station, and what a queued one waits for. */
+function Where({ step }: { readonly step: FlightStep }) {
+  if (step.pool === undefined) {
+    return null;
+  }
+  return (
+    <>
+      <p className="muted">
+        Pool <Name>{step.pool}</Name>
+        {step.labels === undefined || step.labels.length === 0 ? "" : `, labels ${step.labels.join(", ")}`}
+        {step.station_id === undefined ? (
+          ""
+        ) : (
+          <>
+            , Station <Name>{step.station_id}</Name>
+          </>
+        )}
+      </p>
+      {step.wait === undefined ? null : <p role="status">{step.wait}</p>}
+    </>
+  );
+}
+
 /** The log of a step: of its latest try, unless the person chooses an earlier one. */
 function LogCard({
   source,
@@ -460,6 +483,7 @@ function LogCard({
         </p>
       )}
       {step.explanation === undefined ? null : <p>{step.explanation}</p>}
+      <Where step={step} />
       <ServerLog
         key={`${flight}/${step.step}/${step.attempt}/${stepBegun(step.status)}`}
         source={source}
@@ -545,7 +569,7 @@ function Body({
         )}
       </Verdict>
       {hasHidden(...latest.map((s) => s.step)) ? <HiddenNote what="name" /> : null}
-      {unheard(latest) ? (
+      {unheard(latest) || flight.clean_up !== undefined ? (
         <Suspense>
           <Notices source={source} flight={flight} steps={latest} mayStop={mayStop} onForced={run.refresh} />
         </Suspense>

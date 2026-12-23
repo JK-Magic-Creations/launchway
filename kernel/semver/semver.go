@@ -47,6 +47,11 @@ func Parse(text string) (Version, error) {
 	return v, nil
 }
 
+// identifierRune says whether a character may stand in an identifier: a letter or a digit of ASCII, or a dash.
+func identifierRune(c rune) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-'
+}
+
 // ValidIdentifiers says whether a text is identifiers of letters, digits and dashes joined by dots, none empty. In a pre-release an
 // identifier of only digits has no leading zero.
 func ValidIdentifiers(text string, preRelease bool) bool {
@@ -55,11 +60,8 @@ func ValidIdentifiers(text string, preRelease bool) bool {
 		if id == "" || preRelease && len(id) > 1 && id[0] == '0' && isNumber(id) {
 			return false
 		}
-		for i := range len(id) {
-			c := id[i]
-			if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' {
-				return false
-			}
+		if strings.ContainsFunc(id, func(c rune) bool { return !identifierRune(c) }) {
+			return false
 		}
 		if !more {
 			return true

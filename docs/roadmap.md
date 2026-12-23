@@ -12,7 +12,7 @@ question: What exists, and what is scheduled for the next four weeks?
 The status of a part is one of **Built** (on the main branch, covered by the checks), **Building** (partly on the main branch or being written) and **Planned** (not built, or built only in part as stated).
 
 <!-- status:counts -->
-Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned. Updated 2026-12-21.
+Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:window -->
@@ -38,7 +38,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | 2026-12-21 | A pipeline's page and a run's page read the server: the runway drawn from the pipeline's file as the repository has it, the file as text, recent runs newest first and a way to start a run; and a run's steps in order, the log of a step read in pieces and followed while the step runs, and the run's artifacts with a download link. |
 | 2026-12-21 | A Flight is read by the number of its pipeline, says who started it and whether a push or a person did, a pipeline says whether the caller may start a Flight of it, a pipeline file is checked without running it (the problems with their lines and the graph a Flight would run), and the text form of a step's log waits for new bytes as the bytes form does. |
 | 2026-12-21 | A person signed in to an Organization is never asked which Organization it is: the answer of who-am-I names its slug, every page and the frame use it, and the top bar and the sidebar show the Organization and the person's role. The slug is typed only on the sign-in page, which offers the one last used on the device. |
-| 2026-12-21 | A pipeline file may write its steps as a list that runs top to bottom, with blocks of steps that run in parallel. A file that uses a setting the platform does not run yet, such as services, caches or a kind of step other than a script, is refused by name. |
+| 2026-12-21 | A pipeline file may write its steps as a list that runs top to bottom, with blocks of steps that run in parallel. A file that uses a setting the platform does not run yet, such as caches, reports or a kind of step other than a script, is refused by name. |
 | 2026-12-21 | The server checks at start-up that every file it was told to read is there and readable, and says which is not; readiness waits for those files and for the Git listener; the Git server has a disruption budget and its pods start in parallel. A push mirror is not enabled where the server has no address for the Station to read from,, and a malformed address of that kind is refused when the server starts. |
 | 2026-12-21 | A step's log is sent to the server as the step runs and read through the API, the command line and the tools endpoint, and a step's artifacts are stored, listed and downloaded; removing a pipeline releases what its Flights stored, a page at a time. |
 | 2026-12-21 | A pull request can be opened, read, listed, edited, closed and reopened, every push to its branches adds a revision, and its files, owners, patches and revisions can be read; reviews, approvals, comments and merging are not built. |
@@ -78,7 +78,7 @@ It is set again every Friday: what was finished moves to **Now**, and the scope 
 | [Data layer](concepts/data-layer.md) | Built | Bounded connections and transactions, four logins, checked migrations, generated queries. |
 | [Expression language](concepts/expressions.md) | Built | One expression language, checked on save and metered when run. |
 | [Job queue](concepts/job-queue.md) | Built | Background work in the database, fair between Organizations. |
-| [Encryption at rest](concepts/encryption-at-rest.md) | Built | Secrets and customer content sealed under a key of each Organization. |
+| [Encryption at rest](concepts/encryption-at-rest.md) | Building | Secrets and customer content sealed under a key of each Organization. |
 | [Data classification](concepts/data-classification.md) | Built | Every column declares its class; the build refuses a protected value in the clear. |
 | [API](concepts/api.md) | Built | One contract, one error shape, idempotency and the ledger entry in the effect's transaction. |
 | [Web application](concepts/web-app.md) | Built | The frame, the generated client, the home page, the repository and pipeline lists, a repository's code, branches and commits, a pipeline's runway and runs, a run's steps, logs and artifacts, key pages, lessons, and design rules the build enforces; the Project pages wait for server operations. |

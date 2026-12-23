@@ -40,6 +40,8 @@ type Rule struct {
 	// why they may; every use is recorded with who and the reason.
 	Bypass       []uuid.UUID
 	BypassReason string
+	// Default is the rule a repository was made with, which no person has changed since.
+	Default bool
 
 	pat      Pattern
 	prepared bool

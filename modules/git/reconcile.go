@@ -90,6 +90,15 @@ func (h *Hosting) reconcile(_ context.Context, _ work.Ref, payload []byte) (jobs
 	return func(ctx context.Context, u *work.Unit) error { return h.reconcilePage(ctx, u, after) }, nil
 }
 
+// queueHead queues the change of HEAD of a repository whose HEAD is not the default branch the record names. One that cannot be read is left
+// to the next pass: the repository is there and serves.
+func (h *Hosting) queueHead(ctx context.Context, u *work.Unit, repository uuid.UUID, branch string) error {
+	if head, err := h.disk.Head(u.Organization(), repository); err == nil && head != branch {
+		return h.enqueueDisk(ctx, u, diskTask{Repository: repository.String(), Wanted: wantHead})
+	}
+	return nil
+}
+
 // endWaits ends the wait of each repository of a page of those waited for that is on disk. It makes nothing: the job that makes one, or
 // its giving up, does that.
 func (h *Hosting) endWaits(ctx context.Context, u *work.Unit, after uuid.UUID) error {
@@ -139,6 +148,9 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 			}
 			missing++
 		default:
+			if err = h.queueHead(ctx, u, r.ID, r.DefaultBranch); err != nil {
+				return err
+			}
 			made = append(made, r.ID)
 		}
 	}
@@ -151,11 +163,9 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 			return err
 		}
 	}
-	orphans, ids := 0, ""
-	if after == uuid.Nil {
-		if orphans, ids, err = h.orphans(ctx, u); err != nil {
-			return err
-		}
+	orphans, ids, err := h.orphans(ctx, u, after)
+	if err != nil {
+		return err
 	}
 	if missing == 0 && unreadable == 0 && orphans == 0 {
 		return nil
@@ -165,8 +175,12 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 	}})
 }
 
-// orphans counts the directories of the Organization (the first orphanScan of them) whose record is gone, and names the first few.
-func (h *Hosting) orphans(ctx context.Context, u *work.Unit) (int, string, error) {
+// orphans counts the directories of the Organization (the first orphanScan of them) whose record is gone, and names the first few. They are looked
+// for with the first page of the records alone.
+func (h *Hosting) orphans(ctx context.Context, u *work.Unit, after uuid.UUID) (int, string, error) {
+	if after != uuid.Nil {
+		return 0, "", nil
+	}
 	listed, err := h.disk.List(u.Organization(), orphanScan)
 	if err != nil {
 		if errors.Is(err, ErrDiskNotReady) {

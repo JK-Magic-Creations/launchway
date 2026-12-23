@@ -330,13 +330,18 @@ func (w *gitTokenWorld) setVisibility(t *testing.T, name, etag string, visibilit
 // there), never asking anyone for one, and returns what it printed with the token hidden.
 func (w *gitTokenWorld) git(t *testing.T, dir, token string, args ...string) (string, error) {
 	t.Helper()
+	return w.gitIn(t.Context(), dir, token, args...)
+}
+
+// gitIn is git under a context of its own, for a test that asks until something is so.
+func (w *gitTokenWorld) gitIn(ctx context.Context, dir, token string, args ...string) (string, error) {
 	all := []string{"-c", "protocol.version=2", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "init.defaultBranch=main"}
 	if token != "" {
 		all = append(all, "-c", "http.extraHeader=Authorization: Bearer "+token)
 	}
 	env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=/bin/false", "SSH_ASKPASS_REQUIRE=never"}
-	res, err := proc.Run(t.Context(), proc.Command{Program: w.binary, Args: append(all, args...), Env: env, Dir: dir, Timeout: time.Minute})
+	res, err := proc.Run(ctx, proc.Command{Program: w.binary, Args: append(all, args...), Env: env, Dir: dir, Timeout: time.Minute})
 	out := string(res.Stdout) + string(res.Stderr)
 	if token != "" {
 		out = strings.ReplaceAll(out, token, "<token>")

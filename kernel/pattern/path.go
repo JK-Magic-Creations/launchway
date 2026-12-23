@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// MatchPattern says whether a pattern of a trigger (branches, tags, paths) covers the whole of a name: a branch or a tag without refs/heads/ or
+// Path says whether a pattern of a trigger (branches, tags, paths) covers the whole of a name: a branch or a tag without refs/heads/ or
 // refs/tags/, or the path of a file. In a pattern
 //
 //   - * is any run of characters within one part of the name, between slashes, none included;

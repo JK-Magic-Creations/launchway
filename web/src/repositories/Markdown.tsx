@@ -8,7 +8,6 @@ import { Link } from "../kit/Link.tsx";
 import { Runs } from "./Highlighted.tsx";
 import { highlight, languageOf } from "./highlight.ts";
 import { type Place, slug, targetOf } from "./links.ts";
-import "./markdown.css";
 
 /** A paragraph or a line longer than this is shown as plain text, and no pattern is tried on it. */
 const longest = 5000;

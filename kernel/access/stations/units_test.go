@@ -490,3 +490,51 @@ func TestARevokedStationIsRefusedByEveryFormThatNamesIt(t *testing.T) {
 		t.Fatalf("the item of a revoked Station changed: %+v", state)
 	}
 }
+
+// A pool is chosen for a module only when there is no choice to make.
+func TestOnlyPoolInIsThePoolOnlyWhenThereIsExactlyOne(t *testing.T) {
+	f := newUnitFixture(t)
+	only := func(scope tenancy.Scope) (id uuid.UUID, ok bool) {
+		f.must(scope, func(ctx context.Context, u *work.Unit) (err error) {
+			id, ok, err = f.units().OnlyPoolIn(ctx, u)
+			return err
+		})
+		return id, ok
+	}
+	if id, ok := only(f.acme); !ok || id != f.pool {
+		t.Errorf("one pool: %v, %v", id, ok)
+	}
+	if id, ok := only(f.globex); ok || id != uuid.Nil {
+		t.Errorf("no pool: %v, %v", id, ok)
+	}
+	f.inOrg(f.acme, func(ctx context.Context, tx tenancy.Tx) error {
+		return stationdb.New(tx).InsertPool(ctx, stationdb.InsertPoolParams{OrgID: f.acme.Organization().ID(), ID: uuid.New(), Name: "testers"})
+	})
+	if id, ok := only(f.acme); ok || id != uuid.Nil {
+		t.Errorf("two pools: %v, %v", id, ok)
+	}
+}
+
+// The part of a file a Station asks for is given only to the Station that holds the item: a person's unit names no Station.
+func TestHoldsInRefusesAUnitThatIsNotItsStation(t *testing.T) {
+	f := newUnitFixture(t)
+	st := f.station(f.acme)
+	item := f.enqueueIn(f.acme, "ping.echo")
+	got := f.claim(f.acme, st)
+	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
+		if _, err := f.units().HoldsIn(ctx, u, st, item, got.Fence); !errors.Is(err, stations.ErrFence) {
+			t.Errorf("a person's unit: %v, want ErrFence", err)
+		}
+		return nil
+	})
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		held, err := f.units().HoldsIn(ctx, u, st, item, got.Fence)
+		if err != nil || held.Kind != "ping.echo" || held.Subject != got.Subject {
+			t.Errorf("the holder: %+v, %v", held, err)
+		}
+		if _, err = f.units().HoldsIn(ctx, u, st, item, got.Fence+1); !errors.Is(err, stations.ErrFence) {
+			t.Errorf("a wrong fence: %v, want ErrFence", err)
+		}
+		return nil
+	})
+}

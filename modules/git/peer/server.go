@@ -18,6 +18,9 @@ func Handler(source func() (git.Browser, bool), log *slog.Logger) http.Handler {
 	handle(mux, source, log, opRefs, func(ctx context.Context, b git.Browser, who gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error) {
 		return b.Refs(ctx, who, q)
 	})
+	handle(mux, source, log, opNames, func(ctx context.Context, b git.Browser, who gitview.Caller, _ struct{}) ([]gitview.RefAt, error) {
+		return b.Names(ctx, who)
+	})
 	handle(mux, source, log, opCommits, func(ctx context.Context, b git.Browser, who gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error) {
 		return b.Commits(ctx, who, q)
 	})
@@ -41,6 +44,9 @@ func Handler(source func() (git.Browser, bool), log *slog.Logger) http.Handler {
 	})
 	handle(mux, source, log, opPrepare, func(ctx context.Context, b git.Browser, who gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
 		return b.PrepareWrite(ctx, who, w)
+	})
+	handle(mux, source, log, opMerge, func(ctx context.Context, b git.Browser, who gitview.Caller, m gitview.Merge) (gitview.Prepared, error) {
+		return b.PrepareMerge(ctx, who, m)
 	})
 	handle(mux, source, log, opPublish, func(ctx context.Context, b git.Browser, who gitview.Caller, p gitview.Prepared) (gitview.Published, error) {
 		return b.PublishWrite(ctx, who, p)

@@ -168,8 +168,20 @@ func (s *Service) listIdentityConnections(ctx context.Context, call *api.PartCal
 	return out, nil
 }
 
+// decidesWhoGetsIn is asked of whoever chooses a provider, or what the server believes one by: a person at a session who used a passkey. The
+// word of a provider does not choose the next one.
+func decidesWhoGetsIn(p api.Principal) error {
+	if err := onlyBySession(p); err != nil {
+		return err
+	}
+	if err := provedByPasskeyCaller(p); err != nil {
+		return answer(err)
+	}
+	return nil
+}
+
 func (s *Service) addIdentityConnection(ctx context.Context, call *api.PartCall, in IdentityConnectionAdd) (IdentityConnectionJSON, error) {
-	if err := onlyBySession(call.Principal); err != nil {
+	if err := decidesWhoGetsIn(call.Principal); err != nil {
 		return IdentityConnectionJSON{}, err
 	}
 	c, err := s.AddIdentityConnection(ctx, call.Tx, call.Scope, call.Principal.ID, NewIdentityConnection(in))
@@ -197,6 +209,9 @@ func onConnection(call *api.PartCall, change func(id uuid.UUID) error) (api.None
 }
 
 func (s *Service) replaceIdentityConnectionCredentials(ctx context.Context, call *api.PartCall, in IdentityCredentials) (api.None, error) {
+	if err := decidesWhoGetsIn(call.Principal); err != nil {
+		return api.None{}, err
+	}
 	return onConnection(call, func(id uuid.UUID) error {
 		return s.ReplaceIdentityCredentials(ctx, call.Tx, call.Scope, id, in.ClientID, in.ClientSecret)
 	})
@@ -213,7 +228,7 @@ func (s *Service) removeIdentityConnection(ctx context.Context, call *api.PartCa
 // turnOnIdentityConnection finds the connection in the call's transaction and asks the provider after it has ended: no transaction waits
 // for an address someone typed.
 func (s *Service) turnOnIdentityConnection(ctx context.Context, call *api.PartCall, _ Empty) (IdentityConnectionJSON, error) {
-	if err := onlyBySession(call.Principal); err != nil {
+	if err := decidesWhoGetsIn(call.Principal); err != nil {
 		return IdentityConnectionJSON{}, err
 	}
 	id, err := uuid.Parse(call.Path("connection"))
