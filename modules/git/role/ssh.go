@@ -297,7 +297,7 @@ func (s *Server) sshStageEnd(ctx context.Context, c *call) (Outcome, string, boo
 		return OutcomeError, "This Git server is stopping. Try again in a minute.", true
 	}
 	if _, outcome, msg, ok := s.stageProblem(ctx); ok {
-		return outcome, msg, true
+		return outcome, stopMessage(c, msg), true
 	}
 	if !s.clock.Now().Before(c.abs) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return OutcomeTimeout, fmt.Sprintf("The request took longer than the %s one request may last and was ended. Try again; a push can be made in smaller steps.", s.limits.MaxDuration), true
@@ -552,6 +552,7 @@ func (s *Server) sshReceive(ctx context.Context, r SSHRequest, c *call, l *lease
 	var stderr bytes.Buffer
 	head := io.MultiReader(bytes.NewReader(req.encode()), in)
 	proc := s.packProcess(c, l, "", s.limits.MaxPushBytes, req.updates, head, pushOut, &stderr)
+	note(s.log, "tell which refs are taken", tellRefused(pushOut, req.sideband, req.updates))
 	runErr := s.storage.git.runner.Run(runCtx, proc)
 	res := rep.result(req.updates)
 	c.push = res.State
@@ -579,6 +580,11 @@ func (s *Server) sshAllowPush(ctx context.Context, c *call, say func(string, ...
 	if !req.reportStatus {
 		c.outcome = OutcomeBadRequest
 		say("This push did not ask the server for the status of each ref, which the server needs to report how Git answered each command. Update your Git client.")
+		return false
+	}
+	if why := atomicRefused(req); why != "" {
+		c.outcome = OutcomeRefused
+		say("%s", why)
 		return false
 	}
 	if s.gate == nil && c.judge == nil {
@@ -670,7 +676,7 @@ func (s *Server) sshFailed(ctx context.Context, c *call, say func(string, ...any
 		say("%s", s.idleMessage())
 	case c.push == PushUnknown:
 		c.outcome = OutcomeUnknown
-		say("Git stopped while it was applying this push, so it is not known whether any ref moved. Check with git ls-remote before you push again.")
+		say(msgPushUnknown)
 	default:
 		c.outcome = OutcomeBadRequest
 		s.log.Warn("git failed on a command over a secure shell", "organization", c.req.org, "repository", c.req.repo, "service", c.req.service, "error", err, "stderr", stderr)

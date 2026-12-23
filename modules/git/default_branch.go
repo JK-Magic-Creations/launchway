@@ -189,7 +189,7 @@ func (h *Hosting) nameSecretRefs(ctx context.Context, u *work.Unit, held map[str
 func (h *Hosting) secretsReachOf(ctx context.Context, u *work.Unit, repo uuid.UUID, hold defaultHold, changes []api.RefChange) (map[string]string, map[string]bool, error) {
 	var refs []string
 	for _, c := range changes {
-		if !isZeroObject(c.New) {
+		if canReachSecrets(c) {
 			refs = append(refs, c.Ref)
 		}
 	}

@@ -113,3 +113,25 @@ func TestAnAgentWritesNothingWhereSecretsAreGivenUnlessARuleSaysSo(t *testing.T)
 		t.Error("a server that cannot ask let it pass")
 	}
 }
+
+// An agent writes branches, tags and notes only, whatever secrets reach; a person writes the other names.
+func TestAnAgentWritesNoOtherName(t *testing.T) {
+	w := newJudgeWorld(t)
+	judge := func(kind entry.ActorKind) error {
+		t.Helper()
+		var err error
+		if e := w.units.Do(actortest.As(t.Context(), entry.Actor{Kind: kind, Ref: uuid.New(), Via: entry.ViaToken, TokenRef: uuid.New()}, uuid.New()), w.scope, true, func(ctx context.Context, u *work.Unit) error {
+			_, err = w.h.JudgePush(ctx, u, w.repo, []api.RefChange{make1("refs/pull/1/head")})
+			return nil
+		}); e != nil {
+			t.Fatal(e)
+		}
+		return err
+	}
+	if said := refused(t, judge(entry.ActorAgent)); !strings.Contains(said, "branches, tags and notes only") {
+		t.Errorf("an agent: %s", said)
+	}
+	if err := judge(entry.ActorPerson); err != nil {
+		t.Errorf("a person: %v", err)
+	}
+}

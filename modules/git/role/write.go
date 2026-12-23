@@ -537,6 +537,10 @@ func (s *Server) keptChange(ctx context.Context, l *lease, p gitview.Prepared) g
 
 // movesOf are the moves of the refs that a prepared commit is published with: the branch it goes to, and the one that is removed with it.
 func movesOf(p gitview.Prepared, format objectFormat) ([]RefUpdate, error) {
+	// No gate is asked for what the server keeps for itself, so that is never a branch, and nothing goes with it.
+	if p.Kept != strings.HasPrefix(p.Ref, ServerRefs) || p.Kept && p.Drop != "" {
+		return nil, gitview.Invalid("a commit is written to a branch, or kept under a ref of the server's own")
+	}
 	out := []RefUpdate{{Ref: p.Ref, Old: p.Old, New: p.Commit}}
 	if p.Drop != "" {
 		out = append(out, RefUpdate{Ref: p.Drop, Old: p.DropAt, New: strings.Repeat("0", format.hexLen())})

@@ -353,6 +353,33 @@ func TestAKeptMergeMovesNoBranch(t *testing.T) {
 	}
 }
 
+// What says that it is kept by the server is asked no gate, so it moves nothing but a ref of the server's own; and no other write moves one.
+func TestWhatIsKeptMovesNoBranchByItsOwnWord(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
+	made, err := hs.h.srv.PrepareMerge(t.Context(), hs.caller, merging(hs.bare("rev-parse", "feature"), gitview.MergeCommit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := hs.bare("for-each-ref")
+	for name, change := range map[string]func(*gitview.Prepared){
+		"a branch that says it is kept":   func(p *gitview.Prepared) { p.Kept = true },
+		"a ref of the server's, not kept": func(p *gitview.Prepared) { p.Ref = gitview.ServerRefs + "x" },
+		"one kept that drops a branch": func(p *gitview.Prepared) {
+			p.Kept, p.Ref, p.Drop, p.DropAt = true, gitview.ServerRefs+"x", "refs/heads/feature", hs.bare("rev-parse", "feature")
+		},
+	} {
+		p := made
+		change(&p)
+		if _, err := hs.h.srv.PublishWrite(t.Context(), hs.caller, p); err == nil {
+			t.Errorf("%s was written", name)
+		}
+	}
+	if after := hs.bare("for-each-ref"); after != before {
+		t.Errorf("the refs moved:\n%s\n%s", before, after)
+	}
+}
+
 // A merge is kept under the server's own refs and nowhere else, as one commit that takes no branch away.
 func TestAMergeIsKeptOnlyUnderTheServersOwnRefs(t *testing.T) {
 	head := strings.Repeat("a", 40)
