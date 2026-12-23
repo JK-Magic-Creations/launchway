@@ -44,7 +44,7 @@ func removalSpecs() []entry.Spec {
 // of a member does, so what is read here stays true until the change is made. It returns the Owners and the member, locked.
 func (s *Service) mayChange(ctx context.Context, tx tenancy.Tx, org, by, member uuid.UUID, roles ...string) ([]uuid.UUID, memberdb.LockLeavingMemberRow, error) {
 	q := memberdb.New(tx)
-	owners, err := q.LockOwners(ctx, org)
+	owners, err := lockOwners(ctx, q, org)
 	if err != nil {
 		return nil, memberdb.LockLeavingMemberRow{}, err
 	}
@@ -73,6 +73,15 @@ func (s *Service) mayChange(ctx context.Context, tx tenancy.Tx, org, by, member 
 	return owners, row, nil
 }
 
+// mayLeave refuses the removal of the last Owner, and of one without whom no Owner could sign in.
+func mayLeave(ctx context.Context, tx tenancy.Tx, org uuid.UUID, owners []uuid.UUID, member uuid.UUID, role string) error {
+	if role == RoleOwner && len(owners) <= 1 {
+		return ErrLastOwner
+	}
+	// Asked while the member can still sign in: afterward nobody could tell an Owner who had a way in from one who had none.
+	return ownersKeepWayIn(ctx, tx, org, owners, member, role)
+}
+
 // RemoveMember removes a member from the Organization the transaction is bound to, by another member or by themselves, and is the one
 // place that does. In that transaction their sessions in the Organization, their API tokens, their links to accounts at its identity
 // providers the invitations they made and the join codes they issued end, and they are untied from the person, whose passkeys and SSH keys are their own and stay.
@@ -85,11 +94,7 @@ func (s *Service) RemoveMember(ctx context.Context, tx tenancy.Tx, scope tenancy
 	if err != nil {
 		return err
 	}
-	if row.Role == RoleOwner && len(owners) <= 1 {
-		return ErrLastOwner
-	}
-	// Asked while the member can still sign in: afterward nobody could tell an Owner who had a way in from one who had none.
-	if err = ownersKeepWayIn(ctx, tx, org, owners, member, row.Role); err != nil {
+	if err = mayLeave(ctx, tx, org, owners, member, row.Role); err != nil {
 		return err
 	}
 	facts := map[string]any{"role": row.Role}
@@ -100,6 +105,9 @@ func (s *Service) RemoveMember(ctx context.Context, tx tenancy.Tx, scope tenancy
 		return err
 	}
 	if facts["join_codes_voided"], err = s.voidJoinCodesBy(ctx, tx, scope, member); err != nil {
+		return err
+	}
+	if err = s.endDelegationsAndRecord(ctx, tx, scope, member); err != nil {
 		return err
 	}
 	q := memberdb.New(tx)

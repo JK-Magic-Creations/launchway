@@ -26,7 +26,7 @@ type decisionWorld struct {
 func newDecisionWorld(t *testing.T, rule bool) *decisionWorld {
 	t.Helper()
 	w := newWorldWith(t, wall.Pool{})
-	w.refuseAgents = rule
+	w.bareAuthorizer = !rule
 	s := w.server()
 	f := &apiWorld{t: t, w: w, s: s, ts: httptest.NewServer(s.srv), slug: "acme"}
 	t.Cleanup(f.ts.Close)

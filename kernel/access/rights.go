@@ -380,6 +380,9 @@ func (s *Service) sshKeyStands(ctx context.Context, key uuid.UUID) error {
 // it was made with (its grant) and the role its holder holds now have the route's permission. The holder's role is read here, on every
 // request, because the check of the token itself (verifyToken) does not say whether the holder is still active or what its role is.
 func (s *Service) authorizeToken(ctx context.Context, u *work.Unit, p api.Principal, req api.AuthzRequest) error {
+	if req.Delegation != nil {
+		return s.authorizeDelegated(ctx, req)
+	}
 	if req.Organization.IsZero() || req.Permission == "" {
 		return api.ErrDenied
 	}

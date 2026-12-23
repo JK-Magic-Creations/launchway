@@ -38,6 +38,11 @@ type pipe struct {
 	// mcp says the request was made in process by the tools endpoint for a tool: the way in the ledger names is MCP, and the
 	// token's own limit was spent by the endpoint's call, not by this one.
 	mcp bool
+	// delegation is the delegation that covers the request, when one does; delegationAsked says it was looked for.
+	delegation      *Delegation
+	delegationAsked bool
+	// delegationHeld says the caller is a token with a live delegation, on a route one may stand in for.
+	delegationHeld bool
 	// may is the answer to each question the route's operation asks (AlsoAsks).
 	may map[string]bool
 	// holds is the answer for each permission the route's operation asks about (AlsoHolds).
@@ -56,10 +61,10 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 	// A handler may note where a request came from, such as one of a ceremony that fails.
 	ctx = withAddress(ctx, rq.addr)
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.roomForUpload, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked, p.anonymousSlot,
+		p.authenticate, p.limitCaller, p.holding, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.roomForUpload, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked, p.anonymousSlot,
 	}
 	if rq.route.stream != nil {
-		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}
+		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.holding, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}
 	}
 	for _, step := range steps {
 		if e := step(ctx); e != nil {
@@ -104,7 +109,7 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 			return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 	}
-	who, err := p.s.cfg.Authenticator.Authenticate(withAddress(withOperation(withBearer(withCredential(ctx, p.rt.op.Credential), p.rt.op.Bearer), p.rt.op.ID), p.rq.addr), p.r)
+	who, err := p.s.cfg.Authenticator.Authenticate(withAddress(withOperation(withDelegationBearer(withBearer(withCredential(ctx, p.rt.op.Credential), p.rt.op.Bearer), p.rt.op.Delegable()), p.rt.op.ID), p.rq.addr), p.r)
 	if e := p.refusal(ctx, who, err, pair, whole); e != nil {
 		return e
 	}
@@ -223,7 +228,16 @@ func (p *pipe) stepUp(_ context.Context) *Error {
 	if limit == 0 {
 		return nil
 	}
-	return provedWithin(p.principal, p.s.cfg.Clock.Now(), time.Duration(limit)*time.Second)
+	e := provedWithin(p.principal, p.s.cfg.Clock.Now(), time.Duration(limit)*time.Second)
+	switch {
+	case e == nil:
+	case p.delegation != nil:
+		p.delegation.Relied = true
+		return nil
+	case p.mayBeDelegated():
+		return nil // judged once the Organization, and so the delegation, is known (authorize)
+	}
+	return e
 }
 
 // provedWithin refuses a caller who last proved who they are longer ago than the time given, or never.
@@ -239,6 +253,11 @@ func provedWithin(p Principal, now time.Time, within time.Duration) *Error {
 // the content of a repository goes: x-launchway-step-up holds a whole operation to a recent proof, and takes the word of an identity
 // provider for one, which whoever runs the provider can give in a member's name.
 func FreshPasskey(call *Call, within time.Duration) error {
+	// A delegation that is held in the transaction stands in, unless it names secrets: a handler that names none cannot be judged
+	// against that list (FreshPasskeyFor).
+	if d := call.delegation; d != nil && d.Bound && len(d.Secrets) == 0 {
+		return nil
+	}
 	if !call.Principal.ProvedByPasskey() {
 		return NewError("step_up_required", "Use a passkey, then repeat the request: a sign-in through an identity provider is not enough to choose where a secret or a repository goes. If you have no passkey yet, add one first.")
 	}
@@ -424,6 +443,9 @@ func (p *pipe) organization(ctx context.Context) *Error {
 
 func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bool) *Error {
 	forced := p.forbidden(ctx)
+	if e := p.findDelegation(ctx, org); e != nil {
+		return e
+	}
 	if p.rt.op.Auth == "none" && !forced {
 		return nil
 	}
@@ -433,6 +455,14 @@ func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bo
 	} else {
 		err = p.s.cfg.Authorizer.Authorize(ctx, p.question(org))
 	}
+	if errors.Is(err, ErrDenied) && !forced {
+		err = p.askDelegated(ctx, org)
+	}
+	return p.answered(ctx, org, inOrg, err)
+}
+
+// answered turns what the Authorizer said into the door's answer.
+func (p *pipe) answered(ctx context.Context, org tenancy.Organization, inOrg bool, err error) *Error {
 	denied := errors.Is(err, ErrDenied) || (inOrg && (org.IsZero() || p.principal.boundElsewhere(org)))
 	switch {
 	case err != nil && !errors.Is(err, ErrDenied):
@@ -442,13 +472,90 @@ func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bo
 	case denied:
 		return NewError("forbidden", "You may not do this.")
 	}
+	if inOrg && p.rt.op.Delegable() {
+		return p.stepUp(ctx) // the first step left it to here, where it is known whether a delegation stands in
+	}
+	return nil
+}
+
+// askDelegated asks what the caller's delegation allows, after its own rights were not enough.
+func (p *pipe) askDelegated(ctx context.Context, org tenancy.Organization) error {
+	if p.delegation == nil {
+		return ErrDenied
+	}
+	asked := p.question(org)
+	asked.Delegation = p.delegation
+	err := p.s.cfg.Authorizer.Authorize(ctx, asked)
+	if err == nil {
+		p.delegation.Relied = true
+	}
+	return err
+}
+
+// mayBeDelegated says whether a delegation could stand in for this request: the operation allows one, the caller holds an API token,
+// and the call did not come through the tools endpoint, which decides nothing.
+func (p *pipe) mayBeDelegated() bool {
+	return p.delegationHeld && !p.delegationAsked
+}
+
+// holding asks, before anything else is judged, whether the caller is a token that holds a delegation at all. Without one the request
+// goes on as if there were no delegations: a route that takes no bearer token of its own refuses it here.
+func (p *pipe) holding(ctx context.Context) *Error {
+	d, ok := p.s.cfg.Authorizer.(Delegator)
+	if ok && p.rt.op.Delegable() && p.principal.Via == entry.ViaToken && !p.mcp {
+		held, err := d.HoldsDelegation(ctx, p.principal)
+		if err != nil {
+			return NewError("unavailable", "The request could not be authorised. Try again.").WithCause(err).WithRetryAfter(1)
+		}
+		p.delegationHeld = held
+	}
+	if p.principal.NeedsDelegation && !p.delegationHeld {
+		return needsPerson()
+	}
+	return nil
+}
+
+func needsPerson() *Error {
+	return NewError("sign_in_required", "This operation needs a signed-in person: an API token cannot call it.")
+}
+
+// findDelegation asks, once the Organization is known, for the delegation that covers the request. A token that was read on a route
+// that takes none, only so that its delegation could be looked for, is refused as before when there is none.
+func (p *pipe) findDelegation(ctx context.Context, org tenancy.Organization) *Error {
+	if e := p.lookForDelegation(ctx, org); e != nil || org.IsZero() || !p.principal.NeedsDelegation || p.delegation != nil {
+		return e
+	}
+	return needsPerson()
+}
+
+func (p *pipe) lookForDelegation(ctx context.Context, org tenancy.Organization) *Error {
+	eligible := p.mayBeDelegated()
+	p.delegationAsked = p.delegationAsked || eligible
+	d, ok := p.s.cfg.Authorizer.(Delegator)
+	if !ok || org.IsZero() || !eligible {
+		return nil
+	}
+	found, err := d.Delegation(ctx, p.question(org))
+	if err != nil {
+		return NewError("unavailable", "The request could not be authorised. Try again.").WithCause(err).WithRetryAfter(1)
+	}
+	if found != nil {
+		found.Relied = p.principal.NeedsDelegation
+	}
+	p.delegation = found
 	return nil
 }
 
 // question is what the Authorizer is asked about the request in the Organization.
 func (p *pipe) question(org tenancy.Organization) AuthzRequest {
 	op := p.rt.op
-	return AuthzRequest{Principal: p.principal, OperationID: op.ID, Method: op.Method, Permission: op.Permission, Safety: op.Safety, Organization: org, MCP: p.mcp}
+	area := ""
+	if op.Delegable() {
+		area = op.Delegation.Area
+	}
+	return AuthzRequest{Principal: p.principal, OperationID: op.ID, Method: op.Method, Permission: op.Permission, Safety: op.Safety, Organization: org, MCP: p.mcp,
+		Area: area, Address: p.rq.addr, Request: p.rq.id,
+		Irreversible: op.Safety == contract.SafetyDestructive || (op.Delegation != nil && op.Delegation.Irreversible)}
 }
 
 // deniedIn is the answer to a caller denied in an Organization. The denial in one that exists, of a caller the ledger can name, is
@@ -516,7 +623,9 @@ func (p *pipe) holdCaller(ctx context.Context, tx tenancy.Tx) error {
 	if !ok || p.rt.op.Safe() || p.principal.IsZero() {
 		return nil
 	}
-	err := h.HoldCaller(ctx, tx, p.question(p.org))
+	asked := p.question(p.org)
+	asked.Delegation = p.delegation
+	err := h.HoldCaller(ctx, tx, asked)
 	if errors.Is(err, ErrDenied) {
 		return p.deniedIn(p.org)
 	}

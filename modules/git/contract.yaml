@@ -140,6 +140,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records: [git.repository_created]
       x-launchway-wait: {field: storage, while: preparing}
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, forbidden, conflict]
@@ -239,6 +240,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.repository_renamed, git.repository_visibility_changed, git.repository_default_branch_changed, git.repository_archived, git.repository_unarchived]
       x-launchway-error-codes: [conflict, already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
       parameters:
@@ -300,6 +302,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [git.repository_trashed]
       x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, not_found]
       parameters:
@@ -452,6 +455,7 @@ paths:
   /v1/organizations/{organization}/git/repositories/{repository}/default-branch-push:
     put:
       operationId: gitSetDefaultBranchPush
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Set who may push to the default branch
       description: "Opens the default branch of a live repository to everyone who may push, or restricts it to maintainers and Owners again, when If-Match holds the ETag of the version that was read. Every repository is made restricted. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them: the change needs a permission of its own (git.default_branch), held by Owners, and a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough), and is recorded on the repository. It is restricted again when another branch becomes the default one. The rules of its refs hold besides, and so do the refs that a pipeline names for its secrets. Send an Idempotency-Key to make a retry safe."
       tags: [git]
@@ -524,6 +528,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.repository_visibility_changed]
       x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -645,6 +650,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.repository_restored]
       x-launchway-error-codes: [precondition_failed, precondition_required, already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -703,6 +709,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.repository_purged, git.repository_purging]
       x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -957,6 +964,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -1065,6 +1073,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -1132,6 +1141,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [git.push_mirror_deleted]
       x-launchway-error-codes: [organization_suspended, not_found]
       parameters:
@@ -1224,6 +1234,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a machine does this with its own key, not a token"}
       x-launchway-issues-credential: true
       x-launchway-records: []
       x-launchway-records-reason: "a Station taking the push it holds to run: it changes nothing the ledger keeps; the finish records the result"
@@ -1397,6 +1408,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.push_ref_updated, git.ref_rule_bypassed, git.push_refused]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
       parameters:
@@ -1552,6 +1564,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.push_ref_updated, git.ref_rule_bypassed, git.push_refused]
       x-launchway-error-codes: [conflict, unprocessable, organization_suspended, not_found]
       parameters:
@@ -2436,6 +2449,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_created]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -2551,6 +2565,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_changed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -2622,6 +2637,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_deleted]
       x-launchway-step-up: 300
       x-launchway-error-codes: [step_up_required, organization_suspended, not_found]
@@ -2783,6 +2799,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_created]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -2896,6 +2913,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_changed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -2966,6 +2984,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_deleted]
       x-launchway-step-up: 300
       x-launchway-error-codes: [step_up_required, organization_suspended, not_found]
@@ -3538,6 +3557,7 @@ paths:
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/merge:
     put:
       operationId: gitMergePullRequest
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Merge a pull request
       description: "Merges a pull request at the commit that was read: head names it, and when the pull request is at another commit by then nothing is merged (conflict), so nobody merges code they did not see. merge makes a commit with both histories, squash one commit with the changes of all, and rebase the commits again on the target, each with its author, its date and its message. The commit of a merge or a squash is by the one who merges, and a squash names the authors of the commits. A draft, a title that says work in progress, conflicts, a request for changes, too few approvals, a required check that did not pass and every rule of the target branch hold it back, and the answer says which; a rule that takes no direct push takes a merge. Only maintainers and Owners move the default branch and the refs that may use secrets: anyone else merges into them once one of those approved this very commit, who is neither its author nor anyone who pushed it. So does a check that a rule asks for and that failed, goes on or has not reported on this commit; checks_judged is false when no rule asks for one. A push that reaches the target meanwhile is never lost: nothing is merged, and the merge can be sent again. delete_branch removes the source branch in the same move, unless it is the default branch, a rule keeps it or another pull request needs it: branch_kept then says why, and the merge is made. An agent may not merge. A second request for a pull request that is merged is refused (conflict) and changes nothing, so it takes no Idempotency-Key."
       tags: [git]
@@ -3674,6 +3694,7 @@ paths:
           $ref: "#/components/responses/NotFound"
     post:
       operationId: gitReviewPullRequest
+      x-launchway-delegation: {person: "always a person"}
       summary: Review a pull request
       description: "Approves a pull request, asks for changes or comments, at the commit that was read: head names it, and when the pull request is at another commit by then the review is refused (conflict), so no one approves code they did not see. Only a person approves or asks for changes; an agent or a service account comments, and its review is marked as one. A later decision of the same reviewer takes the place of the earlier one, and a comment leaves it. Whether an approval counts, by the rules of the target branch, is in gitGetPullReviewStanding."
       tags: [git]
@@ -3732,6 +3753,7 @@ paths:
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reviews/{review}/dismiss:
     post:
       operationId: gitDismissPullReview
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Dismiss a review
       description: "Takes the weight from a review: it is still listed, with who dismissed it and the reason, and counts for nothing. A reviewer may take back their own; for the review of someone else it takes a maintainer (git.admin), so the author of a change cannot clear the way for it."
       tags: [git]
@@ -3910,6 +3932,7 @@ paths:
           $ref: "#/components/responses/Unprocessable"
     delete:
       operationId: gitUnaskPullReviewer
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Take back the asking of a review
       description: "Takes a member off the list of those asked for a review. A review they gave stays. Someone who is not asked stays so, and nothing changes."
       tags: [git]
@@ -4298,6 +4321,7 @@ paths:
           $ref: "#/components/responses/Unprocessable"
     delete:
       operationId: gitDeletePullComment
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Delete a comment
       description: "Removes the words of a comment for good; that there was one, and whose, stays in the thread. Its writer or a maintainer (git.admin) may."
       tags: [git]

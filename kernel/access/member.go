@@ -416,6 +416,11 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
 	}
+	// Delegations of other Organizations end by the time of the recovery, which every use of one asks about.
+	delegations, err := s.endDelegationsOf(ctx, tx, c.org, member)
+	if err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
 	st, err := s.startPersonSession(ctx, tx, person, c.org, member, now, old)
 	if err != nil {
 		return uuid.Nil, personStarted{}, nil, err
@@ -424,7 +429,7 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 		return uuid.Nil, personStarted{}, nil, err
 	}
 	recovered := entry.Entry{Kind: KindMemberRecovered, Target: memberRef(member), Facts: recoveryFacts(int64(len(removed)), int64(len(sshGone)), ended[c.org])}
-	return member, st, append(append([]entry.Entry{recovered, withTarget(added, memberRef(member))}, unlinked...), st.entries...), nil
+	return member, st, slices.Concat([]entry.Entry{recovered, withTarget(added, memberRef(member))}, delegations, unlinked, st.entries), nil
 }
 
 // recoveryFacts are the facts of a recovery in one Organization's ledger: the passkeys removed, which signed in to every
@@ -749,7 +754,7 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	}
 	org := scope.Organization().ID()
 	q := memberdb.New(tx)
-	owners, err := q.LockOwners(ctx, org)
+	owners, err := lockOwners(ctx, q, org)
 	if err != nil {
 		return false, err
 	}
@@ -792,6 +797,9 @@ func (s *Service) endBeyondRole(ctx context.Context, tx tenancy.Tx, scope tenanc
 		return err
 	}
 	if _, err := s.voidJoinCodesBy(ctx, tx, scope, member); err != nil {
+		return err
+	}
+	if err := s.endDelegationsAndRecord(ctx, tx, scope, member); err != nil {
 		return err
 	}
 	_, err := s.EndHolderTokens(ctx, tx, scope, TokenHolder{Kind: HolderMember, ID: member}, RevokedRoleChanged)

@@ -162,3 +162,44 @@ ORDER BY id LIMIT @page_size;
 SELECT id, kind, role FROM kernel.service_accounts
 WHERE org_id = @org_id AND id > @after AND state = 'active' AND role IN ('developer', 'maintainer')
 ORDER BY id LIMIT @page_size;
+
+-- name: GetLiveDelegation :one
+-- The delegation of a token that has not ended, with its maker. Read by the unique index of the live ones.
+SELECT d.id, d.maker_id, d.is_everything, d.areas, d.secrets, d.allow_mcp, d.allow_irreversible, d.networks, d.created_at, d.expires_at FROM kernel.delegations d
+WHERE d.org_id = @org_id AND d.token_id = @token_id AND d.ended_at IS NULL AND d.expires_at > @now::timestamptz;
+
+-- name: HoldLiveDelegation :one
+-- GetLiveDelegation, holding the row until the transaction ends: ending it waits for the decision it is making.
+SELECT d.id, d.maker_id, d.is_everything, d.areas, d.secrets, d.allow_mcp, d.allow_irreversible, d.networks, d.created_at, d.expires_at FROM kernel.delegations d
+WHERE d.org_id = @org_id AND d.token_id = @token_id AND d.ended_at IS NULL AND d.expires_at > @now::timestamptz FOR SHARE;
+
+-- name: GetDelegation :one
+-- A delegation by its id, ended or not: what a join code made by it stands on.
+SELECT token_id, maker_id, created_at, expires_at, ended_at FROM kernel.delegations WHERE org_id = @org_id AND id = @id;
+
+-- name: InsertDelegation :exec
+INSERT INTO kernel.delegations (org_id, id, token_id, maker_id, is_everything, areas, secrets, allow_mcp, allow_irreversible, networks, created_at, expires_at)
+VALUES (@org_id, @id, @token_id, @maker_id, @is_everything, @areas, @secrets, @allow_mcp, @allow_irreversible, @networks, @now::timestamptz, @expires_at);
+
+-- name: EndLiveDelegation :many
+-- Ends the live delegation of a token, before another is made for it, and names it.
+UPDATE kernel.delegations SET ended_at = @now::timestamptz, ended_by = @ended_by::uuid
+WHERE org_id = @org_id AND token_id = @token_id AND ended_at IS NULL RETURNING id, maker_id;
+
+-- name: EndDelegations :many
+-- Ends the live delegations of a maker (every maker's when none is named), or the one of them named (only_id), and names them.
+UPDATE kernel.delegations SET ended_at = @now::timestamptz, ended_by = @ended_by::uuid
+WHERE org_id = @org_id AND ended_at IS NULL AND (sqlc.narg('maker_id')::uuid IS NULL OR maker_id = sqlc.narg('maker_id')::uuid)
+  AND (sqlc.narg('only_id')::uuid IS NULL OR id = sqlc.narg('only_id')::uuid)
+RETURNING id, maker_id;
+
+-- name: ListDelegations :many
+-- The delegations a member made (every member's when none is named), newest ids last, after an id: at most row_limit, each with how
+-- often it was used.
+SELECT d.id, d.maker_id, d.token_id, d.is_everything, d.allow_irreversible, d.areas, d.secrets, d.allow_mcp, d.networks, d.created_at, d.expires_at, d.ended_at,
+       (SELECT count(*) FROM kernel.delegation_uses u WHERE u.org_id = d.org_id AND u.delegation_id = d.id)::int8 AS uses
+FROM kernel.delegations d WHERE d.org_id = @org_id AND (sqlc.narg('maker_id')::uuid IS NULL OR d.maker_id = sqlc.narg('maker_id')::uuid)
+  AND d.id > @after ORDER BY d.id LIMIT @row_limit;
+
+-- name: InsertDelegationUse :exec
+INSERT INTO kernel.delegation_uses (org_id, id, delegation_id, operation, request_ref, used_at) VALUES (@org_id, @id, @delegation_id, @operation, @request_ref, @now::timestamptz);

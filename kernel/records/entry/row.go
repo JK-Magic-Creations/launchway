@@ -54,13 +54,15 @@ type Row struct {
 // decision_id, facts (RFC 8785 canonical JSON) and the private commitment. An id or a text that is absent is the empty field
 // (not sixteen zero bytes), which no present value can be mistaken for. The scope item, the change and the decision are always
 // empty until change control exists, and the private commitment is empty for an entry with no private fields; they are in the
-// form already so that the sums written now stay the same when they are filled.
+// form already so that the sums written now stay the same when they are filled. An entry of an act made by a delegation has one field
+// more, at the end: delegation_ref. Every other entry's form has no such field, so no sum written before it existed changes. That works for one such field only: the
+// next field that may be absent needs a new SumMagic, or a form could be read two ways.
 func (r Row) ComputeSum() ([]byte, error) {
 	var at bytes.Buffer
 	if err := binary.Write(&at, binary.BigEndian, r.At.UnixMicro()); err != nil {
 		return nil, err
 	}
-	framed, err := canon.Frame(SumMagic,
+	fields := [][]byte{
 		r.OrgID[:], r.ID[:], at.Bytes(),
 		[]byte(r.Kind), []byte(r.Outcome.Resolved()),
 		[]byte(r.Actor.Kind), optionalID(r.Actor.Ref), optionalID(r.Actor.OnBehalfOf), []byte(r.Actor.Via), optionalID(r.Actor.TokenRef),
@@ -69,7 +71,11 @@ func (r Row) ComputeSum() ([]byte, error) {
 		nil, nil, nil, // scope item, change, decision
 		r.Facts,
 		r.PrivateCommit,
-	)
+	}
+	if r.Actor.Delegation != uuid.Nil {
+		fields = append(fields, r.Actor.Delegation[:])
+	}
+	framed, err := canon.Frame(SumMagic, fields...)
 	if err != nil {
 		return nil, err
 	}

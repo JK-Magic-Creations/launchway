@@ -159,6 +159,7 @@ describe("the registry", () => {
       "/stations",
       "/account/ssh-keys",
       "/identity-providers",
+      "/delegate",
       "/account/tokens",
       "/deploy-keys",
       "/account",

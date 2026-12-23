@@ -131,9 +131,9 @@ type world struct {
 	rec  *records.Recorder
 	// blob stands for the blob service the objects Stations write are kept through.
 	blob *objectblob.Blob
-	// refuseAgents puts the rule that refuses an agent every decision around the server's Authorizer, as the server of the product has
-	// it; a test that wants the identity part's own answers leaves it off.
-	refuseAgents bool
+	// bareAuthorizer takes away the rule that refuses an agent every decision, which the server of the product puts around its
+	// Authorizer and these servers do too.
+	bareAuthorizer bool
 	// orgGone, when set, is what finding an Organization by its id answers: one removed between two reads of the same request.
 	orgGone atomic.Pointer[error]
 	// idp is the OpenID Connect provider of a test that signs in through one, and idpHosts the hosts its servers allow inside.
@@ -238,9 +238,9 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		w.t.Fatal(err)
 	}
 	pace := make(chan struct{})
-	authz := api.Authorizer(svc)
-	if w.refuseAgents {
-		authz = api.RefuseAgentDecisions(svc)
+	authz := api.RefuseAgentDecisions(svc)
+	if w.bareAuthorizer {
+		authz = svc
 	}
 	srv, err := api.NewServer(w.t.Context(), api.Config{
 		Identity: svc, Modules: w.modules, Units: wall.Checker(w.t, w.cell), Authenticator: svc, Authorizer: authz, Organizations: w.orgs, Platform: w.platform,

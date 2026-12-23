@@ -94,6 +94,7 @@ const (
 	KindStationKeyRotated   entry.Kind = "access.station.key_rotated"
 	KindStationRevoked      entry.Kind = "access.station.revoked"
 	purposeStationJoin                 = "station join"
+	delegatedCodeLife                  = time.Hour
 	joinCodePrefix                     = "lwj_"
 	joinCodeBytes                      = 16 + 16 + secretBytes
 	stationScheme                      = "Station "
@@ -117,6 +118,8 @@ func stationSpecs() []entry.Spec {
 
 // Errors of the Stations.
 var (
+	// ErrDelegatedCode: a join code asked for by a delegation with more than one use or more than an hour.
+	ErrDelegatedCode = errors.New("access: a join code made by a delegation has one use and at most an hour")
 	// ErrStationRequest: a pool name, labels, uses or a life outside what is allowed.
 	ErrStationRequest = errors.New("access: the request for Stations is not valid")
 	// ErrPoolExists: the Organization has a pool of that name.
@@ -393,10 +396,30 @@ type JoinCode struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
+// codeMaker is who a join code is recorded as made by, the delegation it was made by, and how long it lives when that says so. A code
+// made by a delegation is its maker's, lets one Station join, within the hour, and ends with the delegation.
+func codeMaker(ctx context.Context, uses int, life, usual time.Duration) (maker, delegation *uuid.UUID, lives time.Duration, err error) {
+	a, ok := entry.ActorFrom(ctx)
+	if !ok || a.Delegation == uuid.Nil {
+		return makerFrom(ctx), nil, life, nil
+	}
+	if uses > 1 || life > delegatedCodeLife {
+		return nil, nil, 0, ErrDelegatedCode
+	}
+	if life == 0 {
+		life = min(usual, delegatedCodeLife)
+	}
+	return &a.OnBehalfOf, &a.Delegation, life, nil
+}
+
 // IssueJoinCode issues a one-time join code for a pool: at most uses Stations may join with it, each with the labels given, until
 // life has passed (the setting's default when zero). Only its sealed verifier is stored.
 func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, pool uuid.UUID, labels []string, uses int, life time.Duration) (JoinCode, error) {
 	l := s.stationLimits
+	maker, delegation, life, err := codeMaker(ctx, uses, life, l.JoinCodeLife)
+	if err != nil {
+		return JoinCode{}, err
+	}
 	if life == 0 {
 		life = l.JoinCodeLife
 	}
@@ -406,7 +429,7 @@ func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenanc
 	}
 	org := scope.Organization().ID()
 	q := stationdb.New(tx)
-	if _, err := q.GetPool(ctx, stationdb.GetPoolParams{OrgID: org, ID: pool}); tenancy.IsNoRows(err) {
+	if _, err = q.GetPool(ctx, stationdb.GetPoolParams{OrgID: org, ID: pool}); tenancy.IsNoRows(err) {
 		return JoinCode{}, ErrNotFound
 	} else if err != nil {
 		return JoinCode{}, err
@@ -421,7 +444,7 @@ func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenanc
 		return JoinCode{}, err
 	}
 	expires := s.clock.Now().Add(life)
-	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires, CreatedBy: makerFrom(ctx)}); err != nil {
+	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires, CreatedBy: maker, DelegationID: delegation}); err != nil {
 		return JoinCode{}, err
 	}
 	code := JoinCode{ID: id, Code: secretText(joinCodePrefix, org, id, secret), ExpiresAt: expires}
@@ -505,6 +528,14 @@ func (s *Service) Join(ctx context.Context, address, code, publicKey, proof stri
 	return out, nil
 }
 
+// codeUsable says whether a code that was read may join a Station now.
+func codeUsable(ctx context.Context, tx tenancy.Tx, org uuid.UUID, row stationdb.ReadJoinCodeRow, given, kept []byte, now time.Time) (bool, error) {
+	if !sameVerifier(given, kept) || row.VoidedAt != nil || row.UsesLeft < 1 || !now.Before(row.ExpiresAt) {
+		return false, nil
+	}
+	return codeStands(ctx, tx, org, row.DelegationID, now)
+}
+
 // joinIn checks the code and makes the Station in the Organization's transaction.
 func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, station, id uuid.UUID, secret []byte, key ed25519.PublicKey) (Joined, []entry.Entry, error, error) {
 	org := scope.Organization().ID()
@@ -522,7 +553,11 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 		return Joined{}, nil, nil, err
 	}
 	now := s.clock.Now()
-	if !sameVerifier(verifier(purposeStationJoin, secret), plain) || row.VoidedAt != nil || row.UsesLeft < 1 || !now.Before(row.ExpiresAt) {
+	usable, err := codeUsable(ctx, tx, org, row, verifier(purposeStationJoin, secret), plain, now)
+	if err != nil {
+		return Joined{}, nil, nil, err
+	}
+	if !usable {
 		return Joined{}, nil, errRefused, nil
 	}
 	if n, uerr := q.UseJoinCode(ctx, stationdb.UseJoinCodeParams{OrgID: org, ID: id, Now: now}); uerr != nil || n != 1 {

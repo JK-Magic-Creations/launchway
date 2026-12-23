@@ -159,6 +159,8 @@ var errModuleKind = errors.New("access: the item is of a module's kind")
 // stationAnswer turns an error of the Stations into the API's; what it does not know is answered as answer does.
 func stationAnswer(err error) error {
 	switch {
+	case errors.Is(err, ErrDelegatedCode):
+		return api.NewError("unprocessable", "A join code asked for by a delegation has one use and lives at most an hour.")
 	case errors.Is(err, ErrPoolExists):
 		return api.NewError("already_exists", "A pool of that name exists.")
 	case errors.Is(err, ErrStationRequest), errors.Is(err, stations.ErrOutcome):

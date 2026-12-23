@@ -17,7 +17,7 @@ import (
 // stationCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb.
 func stationCalls() call.Table[stationdb.Queries] {
 	return call.Table[stationdb.Queries]{
-		Names: []string{"GetPool", "GetPoolByName", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "ListStationsMadeBy", "LockStation", "PoolPresence", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "SetPoolInstalls", "SetPoolServes", "StationsWithoutMaker", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesMadeBy"},
+		Names: []string{"GetPool", "GetPoolByName", "GetStation", "HoldStation", "InsertJoinCode", "InsertPool", "InsertStation", "ListPools", "ListPoolsMadeBy", "ListStations", "ListStationsMadeBy", "LockStation", "PoolPresence", "PurgeClaimAssertions", "ReadJoinCode", "RevokeStation", "RotateStationKey", "SetPoolInstalls", "SetPoolServes", "StationsWithoutMaker", "TakeClaimAssertion", "UseJoinCode", "VoidJoinCode", "VoidJoinCodesByDelegations", "VoidJoinCodesMadeBy"},
 		Calls: append(append(poolMakerCalls(), poolSettingCalls()...), []call.Call[stationdb.Queries]{
 			{Name: "GetPool", Run: runGetPool},
 			{Name: "GetPoolByName", Run: runGetPoolByName},
@@ -491,6 +491,7 @@ func poolSettingCalls() []call.Call[stationdb.Queries] {
 func poolMakerCalls() []call.Call[stationdb.Queries] {
 	return []call.Call[stationdb.Queries]{
 		{Name: "StationsWithoutMaker", Run: runStationsWithoutMaker}, {Name: "ListPoolsMadeBy", Run: runListPoolsMadeBy}, {Name: "ListStationsMadeBy", Run: runListStationsMadeBy},
+		{Name: "VoidJoinCodesByDelegations", Run: runVoidJoinCodesByDelegations},
 		{Name: "VoidJoinCodesMadeBy", Run: runVoidJoinCodesMadeBy},
 	}
 }
@@ -522,6 +523,18 @@ func runVoidJoinCodesMadeBy(ctx context.Context, qr *stationdb.Queries, v call.V
 	call.Tune(tune, "VoidJoinCodesMadeBy", &a1)
 	rows, err := qr.VoidJoinCodesMadeBy(ctx, a1)
 	out := listed([]madeRow{}, err, a1.OrgID, a1.CreatedBy)
+	call.Each(&out.Returned, rows, call.ID)
+	return out
+}
+
+func runVoidJoinCodesByDelegations(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := stationdb.VoidJoinCodesByDelegationsParams{OrgID: v.OrgID(), DelegationIds: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "VoidJoinCodesByDelegations", &a1)
+	out := call.Outcome{}
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.DelegationIds[0])
+	rows, err := qr.VoidJoinCodesByDelegations(ctx, a1)
+	out.Err = err
 	call.Each(&out.Returned, rows, call.ID)
 	return out
 }

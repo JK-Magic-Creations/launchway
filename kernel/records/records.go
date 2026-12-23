@@ -122,7 +122,7 @@ func (r *Recorder) Record(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	err = insertError(recordsdb.New(tx).InsertEntry(ctx, recordsdb.InsertEntryParams{
 		OrgID: row.OrgID, ID: row.ID, HappenedAt: row.At, Topic: string(row.Kind), Outcome: string(row.Outcome),
 		ActorKind: string(row.Actor.Kind), ActorRef: optionalID(row.Actor.Ref), OnBehalfRef: optionalID(row.Actor.OnBehalfOf),
-		Via: row.Actor.Via, TokenRef: optionalID(row.Actor.TokenRef), Operation: optionalText(row.Operation), Request: optionalText(row.Request),
+		Via: row.Actor.Via, TokenRef: optionalID(row.Actor.TokenRef), DelegationRef: optionalID(row.Actor.Delegation), Operation: optionalText(row.Operation), Request: optionalText(row.Request),
 		TargetTopic: row.Target.Kind, TargetID: row.Target.ID, Facts: row.Facts, EntrySum: row.Sum,
 	}))
 	if err != nil {

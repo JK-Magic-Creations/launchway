@@ -642,6 +642,10 @@ components:
           type: string
           format: uuid
           description: The person an agent or a service acted for, when there was one.
+        delegation:
+          type: string
+          format: uuid
+          description: The delegation the act was made by, when it was; on_behalf_of is then the member who made the delegation.
         via:
           type: string
           description: How the actor came in, such as session, token or job.

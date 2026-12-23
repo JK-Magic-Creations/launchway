@@ -55,5 +55,25 @@
     "target_id": "0192a3b4-9999-7000-8000-00000000000e",
     "facts": "{\"note\":\"café \\\"x\\\"\\n\",\"when\":\"2026-12-12T01:02:03.000004Z\"}",
     "sum": "8eb9ed74857cad553a722d730b3abe7a4f8985f36ecea55b4d395201203d9931"
+  },
+  {
+    "name": "an act made by a delegation, the one field at the end",
+    "org": "0192a3b4-0000-7000-8000-000000000001",
+    "id": "0192a3b4-5555-7000-8000-00000000000f",
+    "at": 1,
+    "kind": "access.station_code.issued",
+    "outcome": "succeeded",
+    "actor_kind": "service",
+    "actor_ref": "0192a3b4-6666-7000-8000-00000000000b",
+    "on_behalf": "0192a3b4-7777-7000-8000-00000000000c",
+    "via": "token",
+    "token": "0192a3b4-8888-7000-8000-00000000000d",
+    "operation": "issueStationJoinCode",
+    "request": "rq",
+    "target_kind": "station_code",
+    "target_id": "0192a3b4-9999-7000-8000-00000000000e",
+    "facts": "{\"uses\":1}",
+    "delegation": "0192a3b4-aaaa-7000-8000-000000000010",
+    "sum": "9d42c3ed799c76ed9c708d49b787f30a788c76bf2d26e6db616174b742d3ff6c"
   }
 ]

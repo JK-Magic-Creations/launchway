@@ -283,7 +283,7 @@ func (*Records) ListGrants(ctx context.Context, u *work.Unit, after uuid.UUID, s
 }
 
 // RevokeGrant takes a grant away and records it. Flights that read a step after this have no secret the grant covered.
-func (*Records) RevokeGrant(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+func (*Records) RevokeGrant(ctx context.Context, u *work.Unit, id uuid.UUID, may ...func(Grant) error) error {
 	q := pipelinesdb.New(u.Tx())
 	row, err := q.DeleteGrant(ctx, pipelinesdb.DeleteGrantParams{OrgID: u.Organization(), ID: id})
 	if tenancy.IsNoRows(err) {
@@ -291,6 +291,12 @@ func (*Records) RevokeGrant(ctx context.Context, u *work.Unit, id uuid.UUID) err
 	}
 	if err != nil {
 		return err
+	}
+	// Refusing puts the grant back: nothing of a unit that fails is kept.
+	for _, check := range may {
+		if err = check(grantOf(row)); err != nil {
+			return err
+		}
 	}
 	if _, err = q.ReleaseGrantSlots(ctx, pipelinesdb.ReleaseGrantSlotsParams{OrgID: u.Organization(), Taken: 1}); err != nil {
 		return err

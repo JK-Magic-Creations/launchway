@@ -139,47 +139,105 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 	tokens := map[uuid.UUID]uuid.UUID{} // the token seeded for each Organization
 	wall.Run(t, wall.Module[tokendb.Queries]{
 		Name:   "kernel",
-		Tables: []string{"service_accounts", "tokens", "token_use"},
+		Tables: []string{"service_accounts", "tokens", "token_use", "delegations", "delegation_uses"},
 		New:    func(tx tenancy.Tx) *tokendb.Queries { return tokendb.New(tx) },
 		Calls:  tokenCalls(),
-		Seed: func(ctx context.Context, q *tokendb.Queries, org uuid.UUID, tag string) error {
-			if err := q.InsertServiceAccount(ctx, tokendb.InsertServiceAccountParams{OrgID: org, ID: uuid.New(), Kind: "service", Name: "account-" + tag, Role: "developer", Now: wallStart}); err != nil {
-				return err
-			}
-			tokens[org] = uuid.New()
-			maker := uuid.New()
-			if err := q.InsertAuth(ctx, tokendb.InsertAuthParams{
-				OrgID: org, ID: tokens[org], HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "developer",
-				VerifierSealed: crypttest.Envelope(), Now: wallStart, ExpiresAt: wallStart.Add(time.Hour), CreatedByKind: "member", CreatedBy: &maker,
-			}); err != nil {
-				return err
-			}
-			return q.UpsertAuthUse(ctx, tokendb.UpsertAuthUseParams{
-				OrgID: org, ID: tokens[org], UsedAt: wallStart, Uses: 1, HourAt: wallStart.Truncate(time.Hour), LastAddrSealed: crypttest.Envelope(),
-			})
-		},
-		Tune: func(_ string, params any) {
-			tuneTokenReads(params)
-			switch p := params.(type) {
-			case *tokendb.InsertServiceAccountParams:
-				p.Kind, p.Name, p.Role = "service", "probe", "developer"
-			case *tokendb.InsertAuthParams:
-				maker := uuid.New()
-				p.HolderKind, p.Scheme, p.Name, p.Role, p.CreatedByKind, p.CreatedBy = "member", "lwp", "probe", "viewer", "member", &maker
-				p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
-			case *tokendb.RevokeAuthParams:
-				p.Reason, p.Now = "revoked", wallStart
-			case *tokendb.InsertServiceAccountOnceParams:
-				p.Kind, p.Name, p.Role, p.Now = "service", "probe-once", "developer", wallStart
-			case *tokendb.SetAuthUseAddressParams:
-				p.ID, p.UsedAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, crypttest.Envelope()
-			case *tokendb.UpsertAuthUseParams:
-				p.ID, p.UsedAt, p.Uses, p.HourAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, 1, wallStart.Truncate(time.Hour), crypttest.Envelope()
-			case *tokendb.EndHolderAuthsParams:
-				p.Reason, p.HolderKind, p.Now = "revoked", "member", wallStart
-			}
-		},
+		Seed:   seedTokens(tokens),
+		Tune:   tuneTokens(tokens),
 	})
+}
+
+// seedTokens puts a service account, a token with its use and a delegation with one use in an Organization, and notes the token.
+func seedTokens(tokens map[uuid.UUID]uuid.UUID) func(context.Context, *tokendb.Queries, uuid.UUID, string) error {
+	return func(ctx context.Context, q *tokendb.Queries, org uuid.UUID, tag string) error {
+		if err := q.InsertServiceAccount(ctx, tokendb.InsertServiceAccountParams{OrgID: org, ID: uuid.New(), Kind: "service", Name: "account-" + tag, Role: "developer", Now: wallStart}); err != nil {
+			return err
+		}
+		tokens[org] = uuid.New()
+		maker := uuid.New()
+		if err := q.InsertAuth(ctx, tokendb.InsertAuthParams{
+			OrgID: org, ID: tokens[org], HolderKind: "member", HolderID: uuid.New(), Scheme: "lwp", Name: "token-" + tag, Role: "developer",
+			VerifierSealed: crypttest.Envelope(), Now: wallStart, ExpiresAt: wallStart.Add(time.Hour), CreatedByKind: "member", CreatedBy: &maker,
+		}); err != nil {
+			return err
+		}
+		if err := q.UpsertAuthUse(ctx, tokendb.UpsertAuthUseParams{
+			OrgID: org, ID: tokens[org], UsedAt: wallStart, Uses: 1, HourAt: wallStart.Truncate(time.Hour), LastAddrSealed: crypttest.Envelope(),
+		}); err != nil {
+			return err
+		}
+		return seedDelegation(ctx, q, org, tokens[org], maker, tag)
+	}
+}
+
+// seedDelegation puts a delegation of the token and one use of it.
+func seedDelegation(ctx context.Context, q *tokendb.Queries, org, tokenID, maker uuid.UUID, tag string) error {
+	delegation := uuid.New()
+	if err := q.InsertDelegation(ctx, tokendb.InsertDelegationParams{
+		OrgID: org, ID: delegation, TokenID: tokenID, MakerID: maker, IsEverything: true, Areas: []string{}, Secrets: []byte(`[{"store":"s","key":"k"}]`), Networks: []byte("[]"),
+		Now: wallStart, ExpiresAt: wallStart.Add(time.Hour),
+	}); err != nil {
+		return err
+	}
+	return q.InsertDelegationUse(ctx, tokendb.InsertDelegationUseParams{OrgID: org, ID: uuid.New(), DelegationID: delegation, Operation: "createPool", RequestRef: tag, Now: wallStart})
+}
+
+// tuneTokens gives each query of the token tables the values its table's checks take.
+func tuneTokens(tokens map[uuid.UUID]uuid.UUID) func(string, any) {
+	return func(_ string, params any) {
+		tuneTokenReads(params)
+		tuneTokenWrites(tokens, params)
+		tuneTokenEnds(params)
+		tuneDelegations(tokens, params)
+	}
+}
+
+// tuneTokenWrites tunes what makes and changes a row.
+func tuneTokenWrites(tokens map[uuid.UUID]uuid.UUID, params any) {
+	switch p := params.(type) {
+	case *tokendb.InsertServiceAccountParams:
+		p.Kind, p.Name, p.Role = "service", "probe", "developer"
+	case *tokendb.InsertAuthParams:
+		maker := uuid.New()
+		p.HolderKind, p.Scheme, p.Name, p.Role, p.CreatedByKind, p.CreatedBy = "member", "lwp", "probe", "viewer", "member", &maker
+		p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
+	case *tokendb.InsertServiceAccountOnceParams:
+		p.Kind, p.Name, p.Role, p.Now = "service", "probe-once", "developer", wallStart
+	case *tokendb.SetAuthUseAddressParams:
+		p.ID, p.UsedAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, crypttest.Envelope()
+	case *tokendb.UpsertAuthUseParams:
+		p.ID, p.UsedAt, p.Uses, p.HourAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, 1, wallStart.Truncate(time.Hour), crypttest.Envelope()
+	}
+}
+
+// tuneTokenEnds tunes what counts and ends tokens.
+func tuneTokenEnds(params any) {
+	switch p := params.(type) {
+	case *tokendb.RevokeAuthParams:
+		p.Reason, p.Now = "revoked", wallStart
+	case *tokendb.EndHolderAuthsParams:
+		p.Reason, p.HolderKind, p.Now = "revoked", "member", wallStart
+	}
+}
+
+// tuneDelegations tunes the queries of the delegations.
+func tuneDelegations(tokens map[uuid.UUID]uuid.UUID, params any) {
+	switch p := params.(type) {
+	case *tokendb.InsertDelegationParams:
+		p.IsEverything, p.Areas, p.Secrets, p.Now, p.ExpiresAt = true, []string{}, []byte(`[{"store":"s","key":"k"}]`), wallStart, wallStart.Add(time.Hour)
+	case *tokendb.InsertDelegationUseParams:
+		p.Now = wallStart
+	case *tokendb.GetLiveDelegationParams:
+		p.TokenID, p.Now = tokens[p.OrgID], wallStart
+	case *tokendb.HoldLiveDelegationParams:
+		p.TokenID, p.Now = tokens[p.OrgID], wallStart
+	case *tokendb.EndLiveDelegationParams:
+		p.TokenID, p.Now = tokens[p.OrgID], wallStart
+	case *tokendb.EndDelegationsParams:
+		p.Now = wallStart
+	case *tokendb.ListDelegationsParams:
+		p.RowLimit = 100
+	}
 }
 
 // tuneTokenReads gives the queries that count, list or end by time the suite's time, and the lists their start.

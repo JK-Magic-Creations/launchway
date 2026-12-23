@@ -51,6 +51,9 @@ func SafeMethodExceptions() map[string]string {
 // lint (marks) is what refuses it.
 func readMarks(op *Operation, raw node) {
 	op.Safety = getString(raw, safetyKey)
+	if m := getNode(raw, delegationKey); m != nil {
+		op.Delegation = &DelegationMark{Area: getString(m, "area"), Person: getString(m, "person"), Irreversible: getBool(m, "irreversible")}
+	}
 	if m := getNode(raw, mcpKey); m != nil {
 		if v, ok := m["expose"].(bool); ok && !v {
 			op.MCPHidden = true

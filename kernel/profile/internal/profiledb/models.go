@@ -1007,6 +1007,54 @@ type KernelCeremony struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the delegations of an Organization, each letting one API token make decisions in the name of the member who made it
+type KernelDelegation struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the one API token that may use it
+	TokenID uuid.UUID
+	// class=operational; note=the member who made it, a random id, whose present rights it lends
+	MakerID uuid.UUID
+	// class=operational; note=whether it covers every operation a delegation may stand in for, or only its areas
+	IsEverything bool
+	// class=operational
+	Areas []string
+	// class=operational; note=the only stores and keys a decision made by it may name: names, never a value
+	Secrets []byte
+	// class=operational; note=whether it may be used for what cannot be undone
+	AllowIrreversible bool
+	// class=operational; note=whether it may be used through the tools endpoint
+	AllowMcp bool
+	// class=operational; note=the address ranges it may be used from, none for anywhere
+	Networks []byte
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+	// class=operational
+	EndedAt pgtype.Timestamptz
+	// class=operational
+	EndedBy pgtype.UUID
+}
+
+// class=operational; about=each decision that was made by a delegation, written with the decision
+type KernelDelegationUse struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	DelegationID uuid.UUID
+	// class=operational; note=the operation of the contract
+	Operation string
+	// class=operational; note=the request, which the ledger entries of what was done also carry
+	RequestRef string
+	// class=operational
+	UsedAt time.Time
+}
+
 // class=operational; about=the SSH public keys of an Organization, by which a program reaches the repositories the key names over SSH
 type KernelDeployKey struct {
 	// class=operational
@@ -3191,6 +3239,8 @@ type KernelRecordEntry struct {
 	PrivateCommit []byte
 	// class=operational
 	EntrySum []byte
+	// class=operational; note=the delegation the act was made by, when it was
+	DelegationRef pgtype.UUID
 }
 
 // class=personal; about=the private fields of an entry, sealed, in a row that can be erased without the entry
@@ -3901,6 +3951,8 @@ type KernelStationJoinCode struct {
 	CreatedAt time.Time
 	// class=operational; note=the member who issued the code, a random id, unset when that was not recorded
 	CreatedBy pgtype.UUID
+	// class=operational; note=the delegation the code was made by, when it was
+	DelegationID pgtype.UUID
 }
 
 // class=operational; about=the stored objects a Station wrote for an item it held, by the item, the name the module declared and the fence

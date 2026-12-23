@@ -246,6 +246,9 @@ func rowsOf(rows []recordsdb.ListEntriesRow) ([]entry.Row, error) {
 		if r.ActorRef != nil {
 			row.Actor.Ref = *r.ActorRef
 		}
+		if r.DelegationRef != nil {
+			row.Actor.Delegation = *r.DelegationRef
+		}
 		if r.OnBehalfRef != nil {
 			row.Actor.OnBehalfOf = *r.OnBehalfRef
 		}

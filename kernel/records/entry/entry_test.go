@@ -27,7 +27,7 @@ var (
 // vector is one line of testdata/sum_vectors.json: the fields of an entry as text and the sum an independent program made of them.
 type vector struct {
 	Name, Kind, Outcome, ActorKind, Via, Operation, Request, TargetKind, Facts, Sum string
-	Org, ID, ActorRef, OnBehalf, Token, TargetID                                    string
+	Org, ID, ActorRef, OnBehalf, Token, TargetID, Delegation                        string
 	At                                                                              int64
 }
 
@@ -41,7 +41,7 @@ func (v vector) row(t *testing.T) entry.Row {
 	}
 	return entry.Row{
 		OrgID: id(v.Org), ID: id(v.ID), At: time.UnixMicro(v.At).UTC(), Kind: entry.Kind(v.Kind), Outcome: entry.Outcome(v.Outcome),
-		Actor:     entry.Actor{Kind: entry.ActorKind(v.ActorKind), Ref: id(v.ActorRef), OnBehalfOf: id(v.OnBehalf), Via: v.Via, TokenRef: id(v.Token)},
+		Actor:     entry.Actor{Kind: entry.ActorKind(v.ActorKind), Ref: id(v.ActorRef), OnBehalfOf: id(v.OnBehalf), Via: v.Via, TokenRef: id(v.Token), Delegation: id(v.Delegation)},
 		Operation: v.Operation, Request: v.Request, Target: entry.Ref{Kind: v.TargetKind, ID: id(v.TargetID)}, Facts: []byte(v.Facts),
 	}
 }
@@ -68,6 +68,7 @@ func TestTheSumOfAnEntryMatchesTheGoldenVectors(t *testing.T) {
 		TargetKind string `json:"target_kind"`
 		TargetID   string `json:"target_id"`
 		Facts      string `json:"facts"`
+		Delegation string `json:"delegation"`
 		Sum        string `json:"sum"`
 	}
 	if err = json.Unmarshal(raw, &vectors); err != nil || len(vectors) < 3 {
@@ -75,7 +76,7 @@ func TestTheSumOfAnEntryMatchesTheGoldenVectors(t *testing.T) {
 	}
 	for _, v := range vectors {
 		row := vector{Name: v.Name, Kind: v.Kind, Outcome: v.Outcome, ActorKind: v.ActorKind, Via: v.Via, Operation: v.Operation, Request: v.Request,
-			TargetKind: v.TargetKind, Facts: v.Facts, Org: v.Org, ID: v.ID, ActorRef: v.ActorRef, OnBehalf: v.OnBehalf, Token: v.Token, TargetID: v.TargetID, At: v.At}.row(t)
+			TargetKind: v.TargetKind, Facts: v.Facts, Org: v.Org, ID: v.ID, ActorRef: v.ActorRef, OnBehalf: v.OnBehalf, Token: v.Token, TargetID: v.TargetID, Delegation: v.Delegation, At: v.At}.row(t)
 		sum, serr := row.ComputeSum()
 		if serr != nil || hex.EncodeToString(sum) != v.Sum {
 			t.Errorf("%s: sum %x, %v; the vector says %s", v.Name, sum, serr, v.Sum)
@@ -114,6 +115,17 @@ func TestEveryFieldOfAnEntryChangesItsSum(t *testing.T) {
 		if serr != nil || string(got) == string(want) {
 			t.Errorf("changing %s left the sum the same (%v)", name, serr)
 		}
+	}
+	// A delegation added, changed and dropped again: the one field that is in the form only when there is one.
+	delegated := base
+	delegated.Actor.Delegation = other
+	with, derr := delegated.ComputeSum()
+	delegated.Actor.Delegation = thing
+	changed, cerr := delegated.ComputeSum()
+	delegated.Actor.Delegation = uuid.Nil
+	dropped, xerr := delegated.ComputeSum()
+	if derr != nil || cerr != nil || xerr != nil || string(with) == string(want) || string(changed) == string(with) || string(changed) == string(want) || string(dropped) != string(want) {
+		t.Errorf("the delegation in the sum: %v %v %v", derr, cerr, xerr)
 	}
 	// An absent operation and an empty one are the same thing, and the one place a field moving to its neighbour could hide.
 	a, b := base, base

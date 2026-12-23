@@ -119,6 +119,7 @@ func (l *linter) operation(op Operation, ids map[string]bool) {
 	l.credential(id, op)
 	l.bearer(id, op)
 	l.marks(id, op)
+	l.delegation(id, op)
 	l.recordedRead(id, op)
 }
 

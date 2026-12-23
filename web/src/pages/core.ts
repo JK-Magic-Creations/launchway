@@ -30,6 +30,7 @@ import { Recover } from "./Recover.tsx";
 import { Settings } from "./Settings.tsx";
 import { Setup } from "./Setup.tsx";
 import { SignIn } from "./SignIn.tsx";
+import { LazyDelegate } from "./delegation/LazyDelegate.tsx";
 import { LazyTokens } from "./tokens/LazyTokens.tsx";
 
 /** The pages of the application. The Projects pages are in it only when the build shows sample data: no operation of the server
@@ -205,6 +206,7 @@ export const pages = definePages([
       order: 23,
     },
   },
+  { path: "/delegate", title: "Let a token decide for you", component: LazyDelegate, access: "member" },
   {
     path: "/account/tokens",
     title: "Access tokens",

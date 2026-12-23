@@ -539,6 +539,8 @@ paths:
       x-launchway-class: quick
       x-launchway-concurrency: none
       x-launchway-credential: person
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -703,6 +705,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: person
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - conflict
@@ -808,6 +812,8 @@ paths:
       x-launchway-class: quick
       x-launchway-concurrency: none
       x-launchway-credential: person
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -1071,6 +1077,8 @@ paths:
       x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: person
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -1378,6 +1386,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: person
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - already_exists
@@ -1414,6 +1424,8 @@ paths:
       x-launchway-class: quick
       x-launchway-concurrency: none
       x-launchway-credential: person
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -1659,6 +1671,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - conflict
@@ -1768,6 +1782,8 @@ paths:
       x-launchway-class: quick
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -1847,6 +1863,8 @@ paths:
       x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -2261,6 +2279,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -2375,6 +2395,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -2441,6 +2463,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -2502,6 +2526,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -2625,6 +2651,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - forbidden
         - already_exists
@@ -2728,6 +2756,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - forbidden
         - unprocessable
@@ -2780,6 +2810,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -2912,6 +2944,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -3251,6 +3285,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - conflict
@@ -3395,6 +3431,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -3449,6 +3487,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -3559,6 +3599,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -3616,6 +3658,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: operator
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - forbidden
         - not_found
@@ -3906,6 +3950,248 @@ paths:
       x-launchway-recorded-read: each
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/delegations:
+    get:
+      tags:
+        - access
+      operationId: listDelegations
+      summary: List delegations
+      description: A page of the delegations the caller made in this Organization, live or ended, each with how often it was used. An Owner is given every member's.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most delegations a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of delegations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DelegationPage'
+              example:
+                items: []
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 200
+        sorts:
+          - id
+      x-launchway-permission: tokens.manage
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - access
+      operationId: createDelegation
+      summary: Let an API token decide in your name
+      description: 'Lets ONE live API token (your own, or of a service account when you manage them) make the decisions a delegation may stand in for, within your own rights as they are at each use, until it ends (30 days unless said, 90 at most). It needs a passkey of the last five minutes and a session: no token makes one. Making one for a token ends the one before. With areas it covers only those. A delegation that covers secrets (everything, or the secrets area) names each one by store and key, and a decision made by it names no other, for every pipeline of the Organization. Signing out does not end it. It ends when its time is up, when it is ended, when another is made for the token, and when the member who made it is removed, recovered or given a lesser role.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NewDelegation'
+            example:
+              areas:
+                - secrets
+              networks:
+                - 203.0.113.0/24
+              secrets:
+                - key: deploy-token
+                  store: local
+              token_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+      responses:
+        "201":
+          description: The delegation was made.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Delegation'
+              example:
+                areas:
+                  - secrets
+                created_at: "2026-01-02T03:04:05Z"
+                everything: false
+                expires_at: "2026-02-01T03:04:05Z"
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+                irreversible: false
+                maker_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a82
+                networks:
+                  - 203.0.113.0/24
+                secrets:
+                  - key: deploy-token
+                    store: local
+                token_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                uses: 0
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
+      x-launchway-error-codes:
+        - unprocessable
+        - not_found
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-permission: tokens.manage
+      x-launchway-records:
+        - access.delegation.made
+        - access.delegation.secret.named
+        - access.delegation.network.named
+        - access.delegation.ended
+        - access.station_code.voided
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/delegations/end-all:
+    post:
+      tags:
+        - access
+      operationId: endAllDelegations
+      summary: End every delegation you made
+      description: Ends all the live delegations the caller made in this Organization at once.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: How many were ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EndedDelegations'
+              example:
+                ended: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+      x-launchway-idempotency: optional
+      x-launchway-permission: tokens.manage
+      x-launchway-records:
+        - access.delegation.ended
+        - access.station_code.voided
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/delegations/{delegation}/end:
+    post:
+      tags:
+        - access
+      operationId: endDelegation
+      summary: End a delegation
+      description: 'Ends a delegation the caller made, or for an Owner any member''s: the next request it would have allowed is refused, and the join codes it made are voided. A token may do it, since it only takes power away.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - description: The delegation.
+          name: delegation
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "200":
+          description: How many were ended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EndedDelegations'
+              example:
+                ended: 1
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - organization_suspended
+      x-launchway-idempotency: optional
+      x-launchway-permission: tokens.manage
+      x-launchway-records:
+        - access.delegation.ended
+        - access.station_code.voided
+      x-launchway-safety: change
+      x-launchway-scope: organization
   /v1/organizations/{organization}/delivery/defaults:
     get:
       tags:
@@ -3979,6 +4265,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -4162,6 +4450,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - already_exists
         - forbidden
@@ -4340,6 +4630,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - unprocessable
         - forbidden
@@ -4668,6 +4960,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - forbidden
         - precondition_failed
@@ -4758,6 +5052,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - precondition_failed
@@ -4811,6 +5107,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -4901,6 +5199,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - unprocessable
         - forbidden
@@ -5188,6 +5488,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - organization_suspended
@@ -5353,6 +5655,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -5413,6 +5717,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - forbidden
@@ -5521,6 +5827,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - already_exists
         - unprocessable
@@ -5560,6 +5868,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: quick
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -5692,6 +6002,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - already_exists
         - conflict
@@ -5748,6 +6060,9 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
+        irreversible: true
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -5851,6 +6166,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -5977,6 +6294,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - already_exists
         - unprocessable
@@ -6032,6 +6351,9 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
+        irreversible: true
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -6135,6 +6457,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - conflict
         - already_exists
@@ -6263,6 +6587,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -6314,6 +6640,9 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
+        irreversible: true
       x-launchway-error-codes:
         - conflict
         - organization_suspended
@@ -6526,6 +6855,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -7183,6 +7514,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -8796,6 +9129,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - unprocessable
@@ -8913,6 +9248,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: station
+      x-launchway-delegation:
+        person: a machine does this with its own key, not a token
       x-launchway-error-codes:
         - conflict
         - organization_suspended
@@ -9123,6 +9460,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - already_exists
@@ -9166,6 +9505,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - step_up_required
         - organization_suspended
@@ -9287,6 +9628,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - already_exists
@@ -9426,6 +9769,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - already_exists
         - unprocessable
@@ -9488,6 +9833,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -9598,6 +9945,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - already_exists
@@ -9861,6 +10210,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -10360,6 +10711,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - step_up_required
         - conflict
@@ -10647,6 +11000,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - step_up_required
@@ -10691,6 +11046,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - organization_suspended
         - not_found
@@ -10815,6 +11172,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - step_up_required
@@ -11644,6 +12003,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: bulk
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -11896,6 +12257,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -12101,6 +12464,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -12170,6 +12535,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -12651,6 +13018,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -13113,6 +13482,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - already_exists
@@ -13157,6 +13528,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - step_up_required
         - organization_suspended
@@ -13280,6 +13653,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - already_exists
@@ -13503,6 +13878,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -13707,6 +14084,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -13943,6 +14322,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - precondition_failed
         - precondition_required
@@ -14011,6 +14392,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - precondition_failed
         - precondition_required
@@ -14116,6 +14499,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - already_exists
         - unprocessable
@@ -14156,6 +14541,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - not_found
         - conflict
@@ -14204,6 +14591,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - not_found
         - unprocessable
@@ -14250,6 +14639,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - not_found
         - conflict
@@ -14309,6 +14700,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - not_found
         - unprocessable
@@ -16113,6 +16506,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - organization_suspended
         - not_found
@@ -16303,6 +16698,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - unprocessable
@@ -16344,6 +16741,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - unprocessable
@@ -16404,6 +16803,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - unprocessable
@@ -16528,6 +16929,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - unprocessable
@@ -16643,6 +17046,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - conflict
@@ -16911,6 +17316,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - precondition_failed
         - precondition_required
@@ -17115,6 +17522,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -17387,6 +17796,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: secrets
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -17872,6 +18283,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -18197,6 +18610,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - precondition_failed
         - precondition_required
@@ -18403,6 +18818,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - precondition_failed
@@ -18871,6 +19288,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -18976,6 +19395,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - organization_suspended
@@ -19147,6 +19568,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - organization_suspended
         - not_found
@@ -19181,6 +19604,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -19295,6 +19720,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: always a person
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -19362,6 +19789,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -19424,6 +19853,9 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
+        irreversible: true
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -19554,6 +19986,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - already_exists
         - unprocessable
@@ -19660,6 +20094,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -19716,6 +20152,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -19851,6 +20289,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -19999,6 +20439,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: secrets
       x-launchway-error-codes:
         - already_exists
         - conflict
@@ -20037,6 +20479,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: secrets
       x-launchway-error-codes:
         - organization_suspended
         - not_found
@@ -20158,6 +20602,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - already_exists
         - unprocessable
@@ -20205,6 +20651,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -20329,6 +20777,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - not_found
         - unprocessable
@@ -20380,6 +20830,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -20722,6 +21174,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: station
+      x-launchway-delegation:
+        person: a machine does this with its own key, not a token
       x-launchway-error-codes:
         - conflict
         - organization_suspended
@@ -21146,6 +21600,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: station
+      x-launchway-delegation:
+        person: a machine does this with its own key, not a token
       x-launchway-error-codes:
         - organization_suspended
         - not_found
@@ -21389,6 +21845,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -21450,6 +21908,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: stations
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -21528,6 +21988,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -21633,6 +22095,9 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: stations
+        irreversible: true
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -21893,6 +22358,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -22345,6 +22812,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: etag
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - conflict
         - unprocessable
@@ -22544,6 +23013,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -22593,6 +23064,8 @@ paths:
       x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: general
       x-launchway-error-codes:
         - not_found
         - organization_suspended
@@ -22735,6 +23208,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        area: secrets
       x-launchway-error-codes:
         - already_exists
         - unprocessable
@@ -22772,6 +23247,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - organization_suspended
         - not_found
@@ -22876,6 +23353,8 @@ paths:
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
+      x-launchway-delegation:
+        person: a person until the delay with notice exists
       x-launchway-error-codes:
         - unprocessable
         - organization_suspended
@@ -23137,6 +23616,8 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-credential: role
+      x-launchway-delegation:
+        person: a machine does this with its own key, not a token
       x-launchway-error-codes:
         - forbidden
         - conflict
@@ -24249,6 +24730,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        delegation:
+          description: The delegation the act was made by, when it was; on_behalf_of is then the member who made the delegation.
+          type: string
+          format: uuid
         kind:
           description: What kind of party acted.
           type: string
@@ -24782,6 +25267,118 @@ components:
         timeout_seconds:
           description: How long the step may run. Absent for the clone step.
           type: integer
+    DelegatedSecret:
+      description: A secret, by its store and key; never a value.
+      required:
+        - store
+        - key
+      type: object
+      additionalProperties: false
+      properties:
+        key:
+          description: The key of the secret in the store.
+          type: string
+          maxLength: 500
+          minLength: 1
+        kind:
+          description: The kind of store, for a vault entry (stores of two kinds may share a name); left out for a secret of a grant or a pipeline's credential.
+          type: string
+          enum:
+            - vault
+            - kubernetes
+        store:
+          description: The store the secret is in.
+          type: string
+          maxLength: 100
+          minLength: 1
+    Delegation:
+      description: A delegation a member made.
+      required:
+        - id
+        - maker_id
+        - token_id
+        - everything
+        - irreversible
+        - areas
+        - secrets
+        - networks
+        - created_at
+        - expires_at
+        - uses
+      type: object
+      additionalProperties: false
+      properties:
+        areas:
+          description: The areas it covers when not everything.
+          type: array
+          items:
+            type: string
+            maxLength: 20
+          maxItems: 2
+        created_at:
+          description: When it was made.
+          type: string
+          format: date-time
+        ended_at:
+          description: When it was ended, if it was.
+          type: string
+          format: date-time
+        everything:
+          description: Whether it covers every area.
+          type: boolean
+        expires_at:
+          description: When it ends by itself.
+          type: string
+          format: date-time
+        id:
+          description: The delegation.
+          type: string
+          format: uuid
+        irreversible:
+          description: Whether it also covers what cannot be undone.
+          type: boolean
+        maker_id:
+          description: The member who made it, whose rights it lends.
+          type: string
+          format: uuid
+        networks:
+          description: The networks the token may be used from; empty for any.
+          type: array
+          items:
+            type: string
+            maxLength: 50
+          maxItems: 32
+        secrets:
+          description: The only secrets it may decide about; empty when it covers none.
+          type: array
+          items:
+            $ref: '#/components/schemas/DelegatedSecret'
+          maxItems: 100
+        token_id:
+          description: The token it is bound to.
+          type: string
+          format: uuid
+        uses:
+          description: How many decisions were made under it.
+          type: integer
+          format: int64
+    DelegationPage:
+      description: A page of delegations.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The delegations.
+          type: array
+          items:
+            $ref: '#/components/schemas/Delegation'
+          maxItems: 200
+        next_cursor:
+          description: What to send as cursor for the next page; absent on the last.
+          type: string
+          maxLength: 500
     DeletionRequest:
       description: The slug of the Organization to delete, typed again so a wrong id deletes nothing.
       required:
@@ -26399,6 +26996,17 @@ components:
       description: No fields.
       type: object
       additionalProperties: false
+    EndedDelegations:
+      description: What an end did.
+      required:
+        - ended
+      type: object
+      additionalProperties: false
+      properties:
+        ended:
+          description: How many delegations were ended.
+          type: integer
+          format: int64
     FileRead:
       description: A read of the file of a pipeline that was asked for without a Flight.
       required:
@@ -31600,6 +32208,53 @@ components:
           type: string
           maxLength: 40
           pattern: ^[a-z][a-z0-9]*(-[a-z0-9]+)*$
+    NewDelegation:
+      description: What a delegation lets a token do.
+      required:
+        - token_id
+      type: object
+      additionalProperties: false
+      properties:
+        anywhere:
+          description: 'The token may be used from any address: whoever has the token has the delegation.'
+          type: boolean
+        areas:
+          description: The areas it covers, instead of everything.
+          type: array
+          items:
+            type: string
+            enum:
+              - secrets
+              - stations
+          maxItems: 2
+        everything:
+          description: Every decision a delegation may stand in for, instead of areas.
+          type: boolean
+        expires_in_days:
+          description: How many days it lasts; 30 unless said.
+          type: integer
+          maximum: 90
+          minimum: 1
+        irreversible:
+          description: Also what cannot be undone (the destructive operations). Off unless said.
+          type: boolean
+        networks:
+          description: The networks the token may be used from, as address and length.
+          type: array
+          items:
+            type: string
+            maxLength: 50
+          maxItems: 32
+        secrets:
+          description: The secrets a decision about a secret may name. Needed when it covers secrets (everything, or the secrets area).
+          type: array
+          items:
+            $ref: '#/components/schemas/DelegatedSecret'
+          maxItems: 100
+        token_id:
+          description: The one API token.
+          type: string
+          format: uuid
     NewOrganization:
       description: An Organization to create.
       required:
