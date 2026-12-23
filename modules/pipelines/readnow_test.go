@@ -298,6 +298,20 @@ func TestAReadNoStationDoesIsGivenUp(t *testing.T) {
 	}
 }
 
+// A read is found under its own pipeline only: who may see one pipeline learns nothing of the reads of another.
+func TestAReadIsFoundUnderItsOwnPipelineOnly(t *testing.T) {
+	w := newFlightWorld(t)
+	w.pipeline(t, w.a, "payments")
+	w.pipeline(t, w.a, "shop")
+	asked := w.mustAskRead(t, "payments", "")
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.GetFileRead(ctx, u, "shop", asked.ID)
+		return err
+	}); !errors.Is(err, pipelines.ErrNoFileRead) {
+		t.Errorf("a read of another pipeline: %v", err)
+	}
+}
+
 // The reads that wait are bounded for an Organization, and the ended ones that are kept for a pipeline.
 func TestReadsAreBounded(t *testing.T) {
 	w := newFlightWorld(t)
