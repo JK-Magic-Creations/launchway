@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { withBase } from 'vitepress'
+import { useData, withBase } from 'vitepress'
 // The files shown are the ones the pipeline checker is tested with (modules/pipelines/definition).
 import approval from '../../../portal/examples/approval.yaml?raw'
 import withTest from '../../../portal/examples/build-test.yaml?raw'
@@ -10,6 +10,7 @@ import { data as groups } from './features.data'
 import Frame from './Frame.vue'
 import { words } from './state'
 
+const app: string = useData().theme.value.app
 const all = groups.flatMap((g) => g.features)
 const count = (s: string) => all.filter((f) => f.state === s).length
 const approvals = all.find((f) => f.id === 'approvals')!
@@ -148,6 +149,13 @@ onBeforeUnmount(stopClocks)
         <a :href="withBase('/overview/')"><b>Learn</b><span>Short lessons with diagrams, from the first idea to the details.</span></a>
         <a :href="withBase('/guide/')"><b>Get started</b><span>What you need and how to install it.</span></a>
         <a :href="withBase('/reference/')"><b>Reference</b><span>Every key of the pipeline file, the commands, the API and the tools for assistants.</span></a>
+      </div>
+    </section>
+    <section v-if="app" class="end">
+      <div class="wrap">
+        <h2>Bring a repository and try it.</h2>
+        <p>Launchway is young and changes every day. Tell us what you would build with it.</p>
+        <a class="b p" :href="`${app}/register`">Ask for access</a>
       </div>
     </section>
   </Frame>

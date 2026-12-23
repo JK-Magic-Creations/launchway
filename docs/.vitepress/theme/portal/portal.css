@@ -1,5 +1,5 @@
 /* The portal: the look of the approved front page, kept to .portal so the documentation pages stay as they are. */
-.portal{--sky:#e6edf8;--paper:#fff;--ink:#14204a;--soft:#4b5a86;--line:#b4c2de;--hair:#dfe6f3;--go:#2f55e0;--ok:#127a4a;--wait:#f2a900;--bad:#b3261e;--w:1160px;--text:"Adwaita Sans",system-ui,sans-serif;--mono:"Adwaita Mono",ui-monospace,Menlo,Consolas,monospace}
+.portal{--sky:#f4f5f6;--paper:#ffffff;--ink:#17191e;--soft:#4a4f5a;--line:#dfe1e5;--hair:#e7e9ec;--control:#788190;--go:#3457d5;--ok:#1f7d47;--wait:#e8a100;--bad:#c22f27;--night:#1b1d22;--on-night:#e6e8ec;--night-soft:#b7bcc6;--way:#d9dbe0;--way-done:#2b2e35;--way-dash:#ffffff;--w:1160px;--text:"Adwaita Sans",system-ui,sans-serif;--mono:"Adwaita Mono",ui-monospace,Menlo,Consolas,monospace}
 .portal *{box-sizing:border-box}
 .portal [hidden]{display:none!important}
 .portal{margin:0;background:var(--sky);color:var(--ink);font:17px/1.6 var(--text)}
@@ -9,7 +9,7 @@
 .portal h3{font-size:1.15rem;line-height:1.35;margin:0}
 .portal p{margin:0;max-width:38em;text-wrap:pretty}
 .portal a{color:inherit;text-underline-offset:3px}
-.portal a:hover{color:var(--go)}
+.portal a:hover{color:var(--ink)}
 .portal .wrap{max-width:var(--w);margin:auto;padding:0 28px}
 .portal .lead{font-size:1.18rem;color:var(--soft);margin-top:18px}
 .portal :focus-visible{outline:3px solid var(--go);outline-offset:3px;border-radius:3px}
@@ -34,15 +34,15 @@
 .portal code,.portal pre{font-family:var(--mono)}
 .portal code{font-size:.87em;overflow-wrap:anywhere}
 .portal pre{margin:0;font-size:.86rem;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
-.portal .code{position:relative;background:var(--ink);color:#e9eefb;border-radius:4px 14px 14px 14px;margin:16px 0;padding:18px 84px 18px 20px}
+.portal .code{position:relative;background:var(--night);color:var(--on-night);border-radius:4px 14px 14px 14px;margin:16px 0;padding:18px 84px 18px 20px}
 .portal .code pre code{font-size:1em}
-.portal .code .c{color:#a9b8e0}
-.portal .code button{position:absolute;right:10px;top:10px;font:600 .82rem/1 var(--text);color:#fff;background:#2b3a70;border:0;border-radius:6px;padding:9px 11px;cursor:pointer}
+.portal .code .c{color:var(--night-soft)}
+.portal .code button{position:absolute;right:10px;top:10px;font:600 .82rem/1 var(--text);color:#fff;background:#3a3e47;border:0;border-radius:6px;padding:9px 11px;cursor:pointer}
 .portal .code button:hover{background:#fff;color:var(--ink)}
 .portal .code :focus-visible{outline-color:#fff}
-.portal .code.err{background:#fbe6e4;color:#6d150f}
+.portal .code.err{background:#fdeae8;color:#96211b}
 .portal .code.err,.portal .code.out{padding-right:20px}
-.portal .code.out{background:#dbe4f5;color:var(--ink)}
+.portal .code.out{background:#e7e9ec;color:var(--ink)}
 /* states */
 .portal .st{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:.93rem;white-space:nowrap}
 .portal .st::before{content:"";width:15px;height:15px;border-radius:50%;border:2px solid var(--soft);flex:none}
@@ -59,8 +59,8 @@
 .portal .sheet header{display:flex;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;padding:0 22px 12px;font-weight:600;font-size:.95rem}
 .portal .sheet pre{padding:0;font-size:.84rem;line-height:1.55}
 .portal .sheet pre span{display:block;padding:0 22px;min-height:1.55em}
-.portal .sheet .new{background:#e2f4ea}
-.portal .sheet .plan{background:#fff3d1}
+.portal .sheet .new{background:#e2f2e8}
+.portal .sheet .plan{background:#fdf1d3}
 .portal .try{padding:0 22px 12px;border-bottom:1px solid var(--hair);margin-bottom:14px}
 .portal .try fieldset{display:flex;flex-wrap:wrap;gap:0 28px}
 .portal .hero h1{font-size:clamp(2.3rem,4.3vw,3.5rem)}
@@ -75,7 +75,7 @@
 .portal .run{padding:34px 0 64px}
 .portal .run .say{display:flex;justify-content:space-between;align-items:center;gap:12px 24px;flex-wrap:wrap;margin-bottom:16px}
 .portal .run .say p{font-weight:600;max-width:none}
-.portal .strip{position:relative;background:#9fb0d2;border-radius:4px;height:46px}
+.portal .strip{position:relative;background:var(--way);border-radius:4px;height:46px}
 .portal .strip i.done{position:absolute;inset:0 auto 0 0;width:var(--p,0%);background:var(--ink);border-radius:4px;transition:width .8s cubic-bezier(.3,0,.1,1)}
 .portal .strip::after{content:"";position:absolute;left:0;right:0;top:21px;height:4px;background:repeating-linear-gradient(90deg,#fff 0 22px,transparent 22px 48px)}
 .portal .stops{list-style:none;margin:-39px 0 0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);position:relative;z-index:1}
@@ -83,13 +83,13 @@
 .portal .stops li>i{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--sky);border:6px solid var(--line);font:800 14px/1 system-ui;color:#fff;margin-bottom:20px;transition:.3s}
 .portal .stops b{display:block}
 .portal .stops code,.portal .stops small{display:block;color:var(--soft);font-size:.86rem;line-height:1.5;padding-right:14px}
-.portal .stops .on>i{background:var(--go);border-color:var(--go)}
-.portal .stops .now>i{background:#fff;border-color:var(--go)}
+.portal .stops .on>i{background:var(--ok);border-color:var(--ok)}
+.portal .stops .now>i{background:#fff;border-color:var(--ink)}
 .portal .stops .bad>i{background:var(--bad);border-color:var(--bad)}
 .portal .stops .hold>i{background:var(--wait);border-color:var(--wait);color:var(--ink)}
 .portal .stops .skipd>i{border-style:dashed;border-width:3px;border-color:var(--soft)}
-.portal .ask{background:var(--ink);color:#fff;border-radius:4px 18px 18px 18px;padding:24px 26px;margin-top:26px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 48px}
-.portal .ask p{color:#c5d0ee;margin-top:6px}
+.portal .ask{background:var(--night);color:#fff;border-radius:4px 18px 18px 18px;padding:24px 26px;margin-top:26px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 48px}
+.portal .ask p{color:var(--night-soft);margin-top:6px}
 .portal .ask .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .portal .ask .b{border-color:#fff;color:#fff}
 .portal .ask .b.p{background:var(--wait);border-color:var(--wait);color:var(--ink)}
@@ -103,10 +103,10 @@
 .portal .ways a{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:4px 40px;padding:24px 0;border-top:2px solid var(--line);text-decoration:none;align-items:baseline}
 .portal .ways a:first-of-type{margin-top:34px}
 .portal .ways a b{font:800 1.5rem/1.2 Cantarell,var(--text);letter-spacing:-.02em;text-decoration:underline;text-decoration-thickness:2px;text-decoration-color:var(--line)}
-.portal .ways a:hover b{text-decoration-color:var(--go)}
+.portal .ways a:hover b{text-decoration-color:var(--ink)}
 .portal .ways a span{color:var(--soft)}
-.portal .end{background:var(--ink);color:#fff;padding:64px 0}
-.portal .end p{color:#c5d0ee;margin:14px 0 26px}
+.portal .end{background:var(--night);color:#fff;padding:64px 0}
+.portal .end p{color:var(--night-soft);margin:14px 0 26px}
 .portal .end .b{border-color:#fff;color:#fff}
 .portal .end .b.p{border-color:var(--go)}
 .portal .end .b:hover{background:#fff;color:var(--ink);border-color:#fff}
@@ -117,7 +117,7 @@
 .portal .page{padding-top:38px;padding-bottom:90px}
 .portal .tools{display:flex;gap:16px 28px;flex-wrap:wrap;align-items:end;margin:30px 0 10px}
 .portal .tools label.q{flex:1 1 280px;font-weight:600}
-.portal .in{display:block;width:100%;font:inherit;padding:11px 14px;border:2px solid var(--soft);border-radius:9px;background:#fff;color:var(--ink);margin-top:6px}
+.portal .in{display:block;width:100%;font:inherit;padding:11px 14px;border:2px solid var(--control);border-radius:9px;background:#fff;color:var(--ink);margin-top:6px}
 .portal .pick{display:flex;flex-wrap:wrap;border:0;padding:0;margin:0;gap:8px}
 .portal .pick legend{font-weight:600;padding:0;margin-bottom:6px}
 .portal .pick label{position:relative;cursor:pointer}
@@ -133,7 +133,7 @@
 .portal .ft summary::-webkit-details-marker{display:none}
 .portal .ft summary::after{content:"+";font:600 1.3rem/1.2 var(--text);color:var(--soft);grid-area:1/3}
 .portal .ft details[open]>summary::after{content:"−"}
-.portal .ft summary:hover b{color:var(--go)}
+.portal .ft summary:hover b{color:var(--ink)}
 .portal .ft summary small{grid-column:1;color:var(--soft);font-size:.95rem;line-height:1.5}
 .portal .ft summary .st{grid-area:1/2}
 .portal .ft summary:focus-visible{outline-offset:-3px}
@@ -198,21 +198,25 @@
 .portal .sw .st{margin-left:8px}
 .portal .b.p:hover,.portal .b:hover{color:var(--paper)}
 .portal #portal-main:focus{outline:none}
-/* Dark: black and neutral, with the blue kept for what can be pressed. */
-.dark .portal{--sky:#0c0d0f;--paper:#17181b;--ink:#eceef2;--soft:#a6acb8;--line:#3a3e46;--hair:#26292f;--go:#7f9cff;--ok:#4cc48a;--wait:#f2a900;--bad:#ff8f86}
-.portal h3{font-weight:700}
-.dark .portal .b.p{background:#2f55e0;border-color:#2f55e0;color:#fff}
-.dark .portal .b:hover{background:var(--ink);border-color:var(--ink);color:#0c0d0f}
-.dark .portal .skip,.dark .portal .in,.dark .portal .pick span,.dark .portal .sw input{background:var(--paper)}
-.dark .portal .sw input:checked{background:#2f55e0}
-.dark .portal .code,.dark .portal .end,.dark .portal .ask{background:#000;color:#eceef2;border:1px solid var(--line)}
-.dark .portal .end .b,.dark .portal .ask .b{color:#fff}
-.dark .portal .pick input:checked+span{color:#0c0d0f}
-.dark .portal .sheet .new{background:#12321f}
-.dark .portal .sheet .plan{background:#3a2e08}
-.dark .portal .st.works::before{background-color:var(--ok)}
-.dark .portal .strip{background:#2c3038}
-.dark .portal .strip i.done{background:#8b93a5}
-.dark .portal .strip::after{opacity:.55}
+
+.portal .top .brand{display:inline-flex;align-items:center;gap:9px}
+.portal .brand svg{width:30px;height:30px;fill:none;stroke:var(--go);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.portal .stops .now>i{box-shadow:none}
+/* Dark, with the application's dark tokens. */
+.dark .portal{--sky:#111214;--paper:#1a1c20;--ink:#eceef1;--soft:#b7bcc6;--line:#2f3238;--hair:#292c32;--control:#777d89;--go:#8fa5ff;--ok:#4cc27c;--wait:#f0b429;--bad:#ff7a70;--night:#0c0d0f;--way:#26292e;--way-done:#3a3e47}
+.dark .portal .b.p{background:var(--go);border-color:var(--go);color:#0e1430}
+.dark .portal .b:hover{background:var(--ink);border-color:var(--ink);color:var(--sky)}
+.dark .portal .in,.dark .portal .pick span,.dark .portal .sw input{background:var(--paper)}
+.dark .portal .sw input:checked{background:var(--go);border-color:var(--go)}
+.dark .portal .sw input:checked::after{background:#0e1430}
+.dark .portal .code,.dark .portal .ask,.dark .portal .end{border:1px solid var(--line);color:var(--on-night)}
+.dark .portal .end .b,.dark .portal .ask .b{color:var(--on-night)}
+.dark .portal .pick input:checked+span{color:var(--sky);background:var(--ink)}
+.dark .portal .sheet .new{background:#17331f}
+.dark .portal .sheet .plan{background:#382a0c}
 .dark .portal .stops li>i{color:#0c0d0f}
 .dark .portal .stops .now>i{background:var(--paper)}
+@media(max-width:760px){
+.portal .top nav{justify-content:flex-start;gap:4px 20px}
+.portal .wrap{padding:0 24px}
+}

@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 # Feature ledger: Pipeline execution
 
-**In short.** 90 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 91 capabilities in this area. Each row carries its own status: this area mixes rows that are built, being built and planned. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -80,7 +80,8 @@ question: "Which capabilities does the platform specify in pipeline execution, a
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Executors: host, rootless container sandbox, Kubernetes pod and a lightweight wrapper | The container executor and the Kubernetes executor are built and chosen by a flag; the host executor and the wrapper are not | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Building |
+| Executors: a rootless container sandbox and a Kubernetes pod | Chosen by a flag | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Built |
+| Executors: the host and a lightweight wrapper | - | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Planned |
 | Container executor: one container per step with workspace and step files mounted, services as sibling containers in a pod, resource flags and graceful stop | One container per step with the workspace mounted, resource flags and a stop; services as sibling containers are not built | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Building |
 | Container executor detects the engine on its own and samples usage from control groups | - | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Planned |
 | Cancel path: server flag, heartbeat, step cancel, executor stop, outcome canceled; a lost lease stops without a report; shutdown hands work back | - | [Pipeline execution: Step execution](../../architecture/pipelines/execution.md#step-execution) | Planned |

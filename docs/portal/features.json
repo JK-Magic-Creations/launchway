@@ -347,7 +347,7 @@
        },
        {
         "area": "pipeline-execution",
-        "row": "Executors: host"
+        "row": "Executors: a rootless"
        }
       ]
      }
@@ -380,7 +380,7 @@
        },
        {
         "area": "pipeline-execution",
-        "row": "Executors: host"
+        "row": "Expired lease deleted conditionally"
        }
       ]
      }

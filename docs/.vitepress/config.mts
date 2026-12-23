@@ -18,6 +18,8 @@ const slugify = (s: string) => {
 
 // The path the site is served under: /launchway/.
 const base = process.env.DOCS_BASE || '/launchway/'
+// Where the application a visitor signs in to is served. Empty, the default: the site has no way in.
+const app = (process.env.DOCS_APP_URL || '').replace(/\/$/, '')
 
 const referenceItems = [
   { text: "Reference", link: '/reference/' },
@@ -240,6 +242,7 @@ export default defineConfig({
     ],
   },
   themeConfig: {
+    app,
     logo: '/logo.svg',
     siteTitle: 'Launchway',
     search: { provider: 'local' },
