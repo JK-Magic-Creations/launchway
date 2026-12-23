@@ -372,7 +372,7 @@ func TestThePlaceOfARepositoryThatIsGoneIsTakenOut(t *testing.T) {
 	home := projects.DefaultID(w.scope.Organization().ID())
 	w.pass()
 	w.expectHeld(home, 159, 59)
-	testlib.Seed(t, w.url, w.scope.Organization().ID(), "DELETE FROM git.repositories WHERE id = '"+repositoryOf(100).String()+"'")
+	testlib.Seed(t, w.url, w.scope.Organization().ID(), script(t, "remove_one_repository.sql"))
 	w.newQueue()
 	w.pass()
 	w.expectHeld(home, 158, 59)
