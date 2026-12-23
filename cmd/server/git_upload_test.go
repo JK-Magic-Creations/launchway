@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
 
@@ -130,4 +131,95 @@ func TestUploadsOfAnOrganizationAreHeldToTheirRoom(t *testing.T) {
 		<-done
 	}
 	probe(http.StatusCreated)
+}
+
+// An upload of an exact number of the pieces it is read in is answered however long Git then takes: the time each piece had to
+// arrive ends with the body, and does not end the request while the commit is made.
+func TestAnUploadOfAnExactNumberOfPiecesWaitsForASlowGit(t *testing.T) {
+	dir := t.TempDir()
+	slow := filepath.Join(dir, "git")
+	script := "#!/bin/sh\ncase \"$*\" in *receive-pack*) /bin/sleep 12 ;; esac\nexec " + testlib.NeedTool(t, "git") + " \"$@\"\n"
+	writeProgram(t, dir, "git", script)
+	w := newGitTokenWorldWith(t, publicGitURL, "-git-binary", slow)
+	w.repository(t, "payments", gitmodule.Private)
+	if status, answer := uploadBytes(t, w, "?branch=main&path=a", make([]byte, 1<<20)); status != http.StatusCreated {
+		t.Fatalf("one MiB with a slow Git: %d %s", status, answer)
+	}
+}
+
+// The room of uploads is held to its bound with many callers at once, who are told to try again, and comes back after an upload
+// that was refused, one that stopped being sent and the many.
+func TestTheRoomOfUploadsComesBack(t *testing.T) {
+	w := newGitTokenWorld(t)
+	w.repository(t, "payments", gitmodule.Private)
+	large := make([]byte, 16<<20)
+	wrong := hex.EncodeToString(make([]byte, 32))
+	for range 3 { // one more than the Organization's room takes at once
+		status, answer, err := upload(t.Context(), w, "?branch=main&path=wrong", wrong, bytes.NewReader(large), int64(len(large)))
+		if err != nil || status != http.StatusBadRequest {
+			t.Fatalf("bytes that are not those of the digest: %d %s %v", status, answer, err)
+		}
+	}
+	r, pw := io.Pipe()
+	go func() {
+		if _, err := pw.Write([]byte{0}); err != nil {
+			t.Log("the stalled upload was not read:", err)
+		}
+	}()
+	status, answer, err := upload(t.Context(), w, "?branch=main&path=stalled", wrong, r, int64(len(large)))
+	if err == nil && status != http.StatusRequestTimeout {
+		t.Errorf("a sender who stops: %d %s", status, answer)
+	}
+	if cerr := pw.Close(); cerr != nil {
+		t.Error(cerr)
+	}
+	manyAtOnce(t, w, large)
+	for i := range 3 {
+		if status, answer := uploadBytes(t, w, fmt.Sprintf("?branch=main&path=after%d&replace=true", i), large[:len(large)-i-1]); status != http.StatusCreated {
+			t.Errorf("an upload afterwards: %d %s", status, answer)
+		}
+	}
+}
+
+// manyAtOnce sends more uploads at once than there is room for: each is taken or told to try again.
+func manyAtOnce(t *testing.T, w *gitTokenWorld, large []byte) {
+	t.Helper()
+	const callers = 16
+	answers := make(chan int, callers)
+	sum := sha256.Sum256(large)
+	for i := range callers {
+		go func() {
+			status, _, err := upload(t.Context(), w, fmt.Sprintf("?branch=main&path=many%d", i), hex.EncodeToString(sum[:]), bytes.NewReader(large), int64(len(large)))
+			if err != nil {
+				status = 0 // refused before the body was asked for, and the connection closed
+			}
+			answers <- status
+		}()
+	}
+	taken := map[int]int{}
+	for range callers {
+		taken[<-answers]++
+	}
+	for status, n := range taken {
+		switch status {
+		case http.StatusCreated, http.StatusConflict, http.StatusServiceUnavailable, http.StatusTooManyRequests:
+		default:
+			t.Errorf("%d of the callers were answered %d", n, status)
+		}
+	}
+	if taken[http.StatusCreated] == 0 {
+		t.Errorf("none of the callers was taken: %v", taken)
+	}
+}
+
+// writeProgram writes a program of the test's own into a folder.
+func writeProgram(t *testing.T, dir, name, script string) {
+	t.Helper()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = errors.Join(root.WriteFile(name, []byte(script), 0o700), root.Close()); err != nil {
+		t.Fatal(err)
+	}
 }

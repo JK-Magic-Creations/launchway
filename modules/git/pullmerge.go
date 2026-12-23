@@ -266,7 +266,11 @@ func (h *Hosting) mergePull(ctx context.Context, call *api.OrgCall, in MergeBody
 	if err != nil {
 		return MergedBody{}, mergeProblem(err)
 	}
-	return l.decide(ctx, call)
+	out, err := l.decide(ctx, call)
+	if err != nil {
+		h.letGo(ctx, b, c, l.prepared)
+	}
+	return out, err
 }
 
 // mergeable refuses a pull request that is over, and another commit than the one it is at.
@@ -458,6 +462,7 @@ func (l *landing) publish(ctx context.Context) error {
 		l.refused = l.askMerge(ctx)
 	}
 	if l.isRefused() {
+		l.h.letGo(ctx, l.b, l.c, l.prepared)
 		return nil
 	}
 	var err error

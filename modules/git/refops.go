@@ -112,6 +112,7 @@ func (h *Hosting) moveRef(ctx context.Context, call *api.OrgCall, want func(Repo
 		return refBody(p), nil
 	}
 	if _, err = m.decide(ctx, call); err != nil {
+		h.letGo(ctx, b, c, p)
 		return RefMadeBody{}, err
 	}
 	return RefMadeBody{}, nil

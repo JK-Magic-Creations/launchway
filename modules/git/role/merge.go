@@ -55,7 +55,7 @@ func (g *merger) prepare(ctx context.Context) (gitview.Prepared, error) {
 		return out, err
 	}
 	// The objects of the source are in the repository already: only what the merge made is sent.
-	out.Pack, err = g.packWithout(ctx, out.Commit, g.base, g.m.Head)
+	out.Pack, out.Held, err = g.packWithout(ctx, out.Commit, g.base, g.m.Head)
 	return out, err
 }
 

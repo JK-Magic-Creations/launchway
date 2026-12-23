@@ -1,14 +1,16 @@
 package api
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -127,8 +129,8 @@ func credentialFingerprint(r *http.Request, cookies []string) (fingerprint strin
 	return hex.EncodeToString(h.Sum(nil)[:8]), sent
 }
 
-// The most bytes of uploads (a member's operations of raw bytes, which the server holds whole while it answers) held at once, for
-// the server and for one Organization.
+// The most bytes of uploads (a member's operations of raw bytes, which the server keeps in its temporary directory while it
+// answers) held at once, for the server and for one Organization.
 const (
 	maxUploadBytes                = 48 << 20
 	maxUploadBytesPerOrganization = 32 << 20
@@ -193,35 +195,111 @@ const (
 	uploadPieceTime = 10 * time.Second
 )
 
-// receive reads the whole body. One that holds room is read a piece at a time into the space its declared length needs, so it is
-// never copied to grow.
-func (p *pipe) receive(ctx context.Context, body io.Reader) ([]byte, error) {
-	if !p.holdsRoom {
-		return io.ReadAll(body)
+// ending notes that a reader said it has nothing more.
+type ending struct {
+	io.Reader
+	over bool
+}
+
+func (e *ending) Read(b []byte) (int, error) {
+	n, err := e.Reader.Read(b)
+	e.over = e.over || errors.Is(err, io.EOF)
+	return n, err
+}
+
+// pieces copies the body, giving the sender of one that holds room a new time for each piece of it. No time is set once the body is
+// in: the server then reads the connection to see whether the caller is still there, and a time set for that read would end the
+// request while its handler runs.
+func (p *pipe) pieces(ctx context.Context, dst io.Writer, body io.Reader) error {
+	if !p.holdsRoom { // empty, or declared larger than the class allows
+		_, err := io.Copy(dst, body)
+		return err
 	}
 	end, bounded := ctx.Deadline()
 	if bounded {
 		end = end.Add(-p.rt.timeout / 4) // as setDeadlines gave the whole body
 	}
-	buf := bytes.NewBuffer(make([]byte, 0, max(p.r.ContentLength, 0)+bytes.MinRead))
-	for {
+	in := &ending{Reader: body}
+	for got := int64(0); !in.over && (p.r.ContentLength < 0 || got < p.r.ContentLength); {
 		if p.rq.readBy != nil {
 			next := p.s.cfg.Clock.Now().Add(uploadPieceTime)
 			if bounded && end.Before(next) {
 				next = end
 			}
 			if err := p.rq.readBy(next); err != nil && !errors.Is(err, http.ErrNotSupported) {
-				return nil, err
+				return err
 			}
 		}
-		n, err := io.CopyN(buf, body, uploadPiece)
+		n, err := io.CopyN(dst, in, uploadPiece)
+		got += n
 		switch {
 		case errors.Is(err, io.EOF):
-			return buf.Bytes(), nil
+			return nil
 		case err != nil:
-			return nil, err
-		case n == 0:
-			return buf.Bytes(), nil
+			return err
 		}
 	}
+	return nil
+}
+
+// spool is where an upload is kept: a file with no name, so that nothing of it outlives the server.
+type spool struct {
+	f      *os.File
+	failed error
+}
+
+func (s *spool) Write(b []byte) (int, error) {
+	n, err := s.f.Write(b)
+	s.failed = errors.Join(s.failed, err)
+	return n, err
+}
+
+// keep reads the body of an upload into a file, at most limit bytes and one more, and gives the handler's Upload: its size and the
+// SHA-256 of what came in. The file is closed, and with that gone, when the request ends.
+func (p *pipe) keep(ctx context.Context, body io.Reader, limit int64) *Error {
+	unavailable := func(err error) *Error {
+		return NewError("unavailable", "The upload could not be kept. Try again.").WithCause(err).WithRetryAfter(5)
+	}
+	f, err := os.CreateTemp("", "upload-*")
+	if err != nil {
+		return unavailable(err)
+	}
+	p.rq.flight.add(func() {
+		if cerr := f.Close(); cerr != nil {
+			p.s.cfg.Logger.LogAttrs(ctx, slog.LevelDebug, "close an upload", slog.Any("error", cerr))
+		}
+	})
+	if err = os.Remove(f.Name()); err != nil {
+		return unavailable(err)
+	}
+	out, sum := &spool{f: f}, sha256.New()
+	var size counter
+	err = p.pieces(ctx, io.MultiWriter(out, sum, &size), io.LimitReader(body, limit+1))
+	switch {
+	case out.failed != nil:
+		return unavailable(out.failed)
+	case err != nil:
+		return unread(err)
+	case int64(size) > limit:
+		return NewError("payload_too_large", "The body is larger than this route allows.")
+	}
+	p.upload = &Upload{Size: int64(size), SHA256: hex.EncodeToString(sum.Sum(nil)), content: f}
+	return nil
+}
+
+// counter counts the bytes written to it.
+type counter int64
+
+func (c *counter) Write(b []byte) (int, error) {
+	*c += counter(len(b))
+	return len(b), nil
+}
+
+// unread is the answer for a body that could not be read.
+func unread(err error) *Error {
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return NewError("request_timeout", "The request was not sent in time.")
+	}
+	return badRequest("The body could not be read.", nil).WithCause(err)
 }

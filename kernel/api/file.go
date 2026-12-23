@@ -229,15 +229,20 @@ func (s *Server) sendFile(w http.ResponseWriter, rq *reqState, o *opened) *respo
 	return resp
 }
 
-// The writing of a file that may take longer than its route: each piece of it must be taken within pieceTime.
+// The writing of a file that may take longer than its route: each piece of it must be taken within pieceTime, about 50 KiB a
+// second, and no route is given more than maxSlowFileTime.
 const (
-	piece     = 1 << 20
-	pieceTime = time.Minute
+	piece           = 512 << 10
+	pieceTime       = 10 * time.Second
+	maxSlowFileTime = 10 * time.Minute
 )
 
 // HandleOrgSlowFile is HandleOrgFile for a file that is made when it is opened and may take longer to make and send than the time of
 // its route's class: the route is given within instead, and the answer is written as long as the client keeps taking it.
 func HandleOrgSlowFile[In any](r *Registry, operationID string, within time.Duration, fn func(ctx context.Context, call *OrgCall, in In) (File, error)) error {
+	if within <= 0 || within > maxSlowFileTime {
+		return fmt.Errorf("%w: operation %s asks %s for a slow file, and the server gives at most %s", ErrRegistry, operationID, within, maxSlowFileTime)
+	}
 	if err := HandleOrgFile(r, operationID, fn); err != nil {
 		return err
 	}

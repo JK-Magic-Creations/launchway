@@ -1,6 +1,7 @@
 package peer
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -105,7 +106,13 @@ func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log
 ) {
 	mux.HandleFunc("POST "+pathPrefix+op, func(w http.ResponseWriter, r *http.Request) {
 		var in request[A]
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxRequest)).Decode(&in); err != nil {
+		limit := int64(maxRequest)
+		if op == opPrepare {
+			limit += gitview.MaxUpload
+		}
+		body := http.MaxBytesReader(w, r.Body, limit)
+		dec := json.NewDecoder(body)
+		if err := dec.Decode(&in); err != nil {
 			status := http.StatusBadRequest
 			var large *http.MaxBytesError
 			if errors.As(err, &large) {
@@ -113,6 +120,15 @@ func handle[A, R any](mux *http.ServeMux, source func() (git.Browser, bool), log
 			}
 			http.Error(w, "the call cannot be read", status)
 			return
+		}
+		if write, ok := any(&in.Args).(*gitview.Write); ok {
+			// The contents follow the message's line.
+			rest := bufio.NewReader(io.MultiReader(dec.Buffered(), body))
+			if _, err := rest.ReadString('\n'); err != nil && !errors.Is(err, io.EOF) {
+				http.Error(w, "the call cannot be read", http.StatusBadRequest)
+				return
+			}
+			attach(write, rest)
 		}
 		level := slog.LevelDebug
 		if op == opPublish {

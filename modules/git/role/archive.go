@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -22,6 +23,8 @@ import (
 type treeSizes struct {
 	rest       []byte
 	total, max int64
+	// blobs are the ids of the files, a line each, for what is asked of them afterwards.
+	blobs bytes.Buffer
 }
 
 var errTooManyBytes = errors.New("role: the files are more than a snapshot may hold")
@@ -37,6 +40,7 @@ func (t *treeSizes) Write(p []byte) (int, error) {
 		head, _, _ := strings.Cut(string(t.rest[:i]), "\t")
 		t.rest = t.rest[i+1:]
 		if f := strings.Fields(head); len(f) == 4 && f[1] == "blob" {
+			t.blobs.WriteString(f[2] + "\n")
 			n, err := strconv.ParseInt(f[3], 10, 64)
 			if err != nil {
 				return 0, err
@@ -77,6 +81,56 @@ func (r reader) stream(ctx context.Context, out io.Writer, args ...string) error
 	return nil
 }
 
+// Git compresses a file that is stored whole a piece at a time once it is past core.bigFileThreshold, but puts a file that is
+// stored as a delta together in memory, its base with it: a 300 MiB file cost 600 MiB.
+const (
+	// maxDeltaFile is the largest file that may be a delta, or be the base of one, in a ref that is archived.
+	maxDeltaFile = 32 << 20
+	// maxDeltaDepth is the longest chain of deltas that is followed; Git itself makes none longer than 50.
+	maxDeltaDepth = 100
+)
+
+func largeDelta() error {
+	return &gitview.Refusal{Reason: gitview.ErrTooLarge, Detail: fmt.Sprintf("a file of this ref is stored as a change to another version, and one of the two is larger than %d MiB, "+
+		"which is more than the server can put together for an archive: clone the repository with Git instead", maxDeltaFile>>20)}
+}
+
+// deltasFit refuses files that Git would have to put together from deltas in more memory than a snapshot may take.
+func (r reader) deltasFit(ctx context.Context, ids []byte) error {
+	for depth := 0; len(ids) > 0; depth++ {
+		if depth > maxDeltaDepth {
+			return largeDelta()
+		}
+		out, cut, err := r.execute(ctx, int64(len(ids))*4+1<<10, string(ids), gitCommand{args: []string{"cat-file", "--buffer", "--batch-check=%(deltabase) %(objectsize)"}})
+		if err != nil {
+			return err
+		}
+		if cut {
+			return gitview.ErrTooLarge
+		}
+		bases := map[string]bool{}
+		var next []byte
+		for _, line := range strings.Split(strings.TrimSuffix(string(out), "\n"), "\n") {
+			base, text, _ := strings.Cut(line, " ")
+			size, err := strconv.ParseInt(text, 10, 64)
+			if err != nil {
+				return errRecord
+			}
+			delta := strings.Trim(base, "0") != ""
+			// A file stored whole is read a piece at a time, unless a delta is made of it.
+			if size > maxDeltaFile && (delta || depth > 0) {
+				return largeDelta()
+			}
+			if delta && !bases[base] {
+				bases[base] = true
+				next = append(next, base+"\n"...)
+			}
+		}
+		ids = next
+	}
+	return nil
+}
+
 // Archive gives the files of a ref as a zip or a tar.gz, every path under a folder of the query's name, and its length. More bytes of
 // files than MaxArchive is refused before anything is made. The attributes export-ignore and export-subst of the repository are
 // followed, as git archive does.
@@ -99,6 +153,16 @@ func (s *Server) Archive(ctx context.Context, c gitview.Caller, q gitview.Archiv
 		if err = r.stream(ctx, sizes, "ls-tree", "-r", "-l", "-z", "--full-tree", "--end-of-options", commit); err != nil {
 			return archiveError(err, sizes.total > sizes.max)
 		}
+		if err = r.deltasFit(ctx, sizes.blobs.Bytes()); err != nil {
+			return err
+		}
+		// One snapshot is made at a time: what Git takes for one is all the memory there is for it. A snapshot that is made is a
+		// file, and how long its download takes holds up no other.
+		made, ok := s.making.Enter(c.Organization)
+		if !ok {
+			return gitview.ErrBusy
+		}
+		defer made()
 		// The temporary file is on the repositories' disk, which must not fill: as much again as the files come to stays free.
 		if err = s.storage.roomToRepack(r.s.storage.git.temp, sizes.total); err != nil {
 			if errors.Is(err, gitview.ErrMaintainNoRoom) {

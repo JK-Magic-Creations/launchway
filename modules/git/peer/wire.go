@@ -12,6 +12,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 
@@ -167,4 +168,36 @@ func (f *failure) decode() error {
 		return &gitview.Refusal{Reason: matches[0], Detail: f.Detail}
 	}
 	return &remoteError{kinds: f.Kinds, matches: matches}
+}
+
+// apart takes the contents that are bytes out of a write, so that they follow the message as they are and are held in it neither
+// here nor there. What is left of each in the message is its size.
+func apart(w gitview.Write) (gitview.Write, []*gitview.Stream) {
+	var files []*gitview.Stream
+	changes := slices.Clone(w.Changes)
+	for i, c := range changes {
+		if c.Binary == nil && c.Stream == nil {
+			continue
+		}
+		content, size, ok := c.Content()
+		if !ok {
+			continue
+		}
+		file := &gitview.Stream{Size: size, Open: func() io.Reader { return content }}
+		changes[i].Binary, changes[i].Stream = nil, file
+		files = append(files, file)
+	}
+	w.Changes = changes
+	return w, files
+}
+
+// attach gives each content of a write that was read from a message its bytes, which follow it in rest. They are read once each, in
+// the order of the changes; a size that is none is left for the write's own check to refuse.
+func attach(w *gitview.Write, rest io.Reader) {
+	for _, c := range w.Changes {
+		if c.Stream != nil {
+			size := max(c.Stream.Size, 0)
+			c.Stream.Open = func() io.Reader { return io.LimitReader(rest, size) }
+		}
+	}
 }

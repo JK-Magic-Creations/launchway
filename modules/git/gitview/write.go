@@ -1,8 +1,10 @@
 package gitview
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -36,22 +38,48 @@ type Change struct {
 	Path, From string
 	// Text is the whole new text of the file. It is needed to add and to update, and nil for a rename that keeps the text.
 	Text *string
-	// Binary is the whole new content of a file that is not text, given in place of Text. It crosses to a peer as bytes, which a
-	// string that is not UTF-8 would not.
-	Binary []byte
+	// Binary is the whole new content of a file that is not text, given in place of Text. It does not cross to a peer as it is: the
+	// bytes of a file go after the message, as Stream.
+	Binary []byte `json:",omitempty"`
+	// Stream is Binary for content that is read where it is used, so that it is never held whole.
+	Stream *Stream `json:",omitempty"`
 	// Blob is the id of the version of the file the caller read (of From, for a rename), or empty when the caller names a commit instead.
 	Blob string
 }
 
-// Content is what the change writes to its file, or false when it writes nothing new.
-func (c Change) Content() (string, bool) {
+// Stream is the content of a file: its size, and a reader of it, which is asked for once.
+type Stream struct {
+	Size int64
+	Open func() io.Reader `json:"-"`
+}
+
+// Writes says whether the change gives its file new content.
+func (c Change) Writes() bool { return c.Text != nil || c.Binary != nil || c.Stream != nil }
+
+// Content is what the change writes to its file and how long that is, or false when it writes nothing new. A Stream is read once.
+func (c Change) Content() (io.Reader, int64, bool) {
 	switch {
 	case c.Text != nil:
-		return *c.Text, true
+		return strings.NewReader(*c.Text), int64(len(*c.Text)), true
 	case c.Binary != nil:
-		return string(c.Binary), true
+		return bytes.NewReader(c.Binary), int64(len(c.Binary)), true
+	case c.Stream != nil && c.Stream.Open != nil:
+		return c.Stream.Open(), c.Stream.Size, true
 	}
-	return "", false
+	return nil, 0, false
+}
+
+// twice says the content is given in more than one way.
+func (c Change) twice() bool {
+	return c.Text != nil && (c.Binary != nil || c.Stream != nil) || c.Binary != nil && c.Stream != nil
+}
+
+// bytesOf is how long the content given as bytes is.
+func (c Change) bytesOf() int64 {
+	if c.Stream != nil {
+		return c.Stream.Size
+	}
+	return int64(len(c.Binary))
 }
 
 // source is the path the change reads: the one that must be there, or for an add must not be.
@@ -104,6 +132,10 @@ type Prepared struct {
 	Repeated bool
 	// Pack is the objects.
 	Pack []byte
+	// Held names a pack that stayed with the repository, too large to be sent here and back: PublishWrite reads it there.
+	Held string `json:",omitempty"`
+	// Abandon asks PublishWrite to let a held pack go and do nothing else: the write is not going to be made.
+	Abandon bool `json:",omitempty"`
 	// Drop is a branch to remove in the same move, by its full name, and DropAt the commit it must be at; empty for none.
 	Drop, DropAt string
 }
@@ -223,7 +255,7 @@ func shortRef(full string) (short string, tag bool, err error) {
 // checkChanges checks each change, that no two name one path, and the size of them all.
 func (w Write) checkChanges() (Write, error) {
 	changes := make([]Change, 0, len(w.Changes))
-	seen, total, bytes := map[string]bool{}, 0, 0
+	seen, total, binary := map[string]bool{}, 0, int64(0)
 	for _, given := range w.Changes {
 		c, err := given.check(w.Base != "")
 		if err != nil {
@@ -238,13 +270,13 @@ func (w Write) checkChanges() (Write, error) {
 		if c.Text != nil {
 			total += len(*c.Text)
 		}
-		bytes += len(c.Binary)
+		binary += c.bytesOf()
 		changes = append(changes, c)
 	}
 	if total > MaxWriteText {
 		return w, Invalid("the files of one commit come to more than %d MiB; use a Git client for more", MaxWriteText>>20)
 	}
-	if bytes > MaxUpload {
+	if binary > MaxUpload {
 		return w, Invalid("the files of one commit come to more than %d MiB; use a Git client for more", MaxUpload>>20)
 	}
 	w.Changes = changes
@@ -287,12 +319,12 @@ func (c Change) check(hasBase bool) (Change, error) {
 }
 
 func (c Change) checkAction() error {
-	_, writes := c.Content()
+	writes := c.Writes()
 	needsText := c.Action == ActionAdd || c.Action == ActionUpdate
 	switch {
 	case !needsText && c.Action != ActionDelete && c.Action != ActionRename:
 		return Invalid("%q is not add, update, delete or rename", c.Action)
-	case c.Text != nil && c.Binary != nil:
+	case c.twice():
 		return Invalid("give %q its text or its content, not both", c.Path)
 	case needsText && !writes:
 		return Invalid("%q needs its text", c.Path)
@@ -306,7 +338,7 @@ func (c Change) checkAction() error {
 
 func (c Change) checkText() error {
 	switch {
-	case len(c.Binary) > MaxUpload:
+	case c.bytesOf() > MaxUpload || c.bytesOf() < 0:
 		return Invalid("%q is larger than %d MiB; push it with a Git client", c.Path, MaxUpload>>20)
 	case c.Text == nil:
 		return nil

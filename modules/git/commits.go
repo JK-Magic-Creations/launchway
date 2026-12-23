@@ -82,7 +82,9 @@ type FileChangeBody struct {
 	Content *string `json:"content_base64,omitempty"`
 	// Binary is the content of a file uploaded as it is.
 	Binary []byte `json:"-"`
-	Blob   string `json:"blob,omitempty"`
+	// Stream is the content of an uploaded file, read where it is used.
+	Stream *gitview.Stream `json:"-"`
+	Blob   string          `json:"blob,omitempty"`
 }
 
 // CommitPullBody is the pull request asked for with a commit.
@@ -144,7 +146,28 @@ func (h *Hosting) commitFiles(ctx context.Context, call *api.OrgCall, in CommitF
 	if p.Repeated {
 		return m.again(ctx, call)
 	}
-	return m.decide(ctx, call)
+	out, err := m.decide(ctx, call)
+	if err != nil {
+		h.letGo(ctx, b, c, p)
+	}
+	return out, err
+}
+
+// letGoTime is how long the Git server is given to let a held pack go.
+const letGoTime = 5 * time.Second
+
+// letGo lets the pack of a prepared write that is not going to be published go, where the Git server holds it. One it does not hear of
+// is removed by its age.
+func (h *Hosting) letGo(ctx context.Context, b Writer, c gitview.Caller, p gitview.Prepared) {
+	if p.Held == "" {
+		return
+	}
+	p.Abandon = true
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), letGoTime)
+	defer cancel()
+	if _, err := b.PublishWrite(ctx, c, p); err != nil && h.log != nil {
+		h.log.DebugContext(ctx, "a prepared pack was not let go", "repository", c.Repository, "error", err)
+	}
 }
 
 // wanted is a request that was checked: the commit to make, the branch it goes to and the pull request to open.
@@ -185,7 +208,7 @@ func (h *Hosting) commitWanted(ctx context.Context, call *api.OrgCall, b Browser
 	}
 	changes := make([]gitview.Change, len(in.Changes))
 	for i, ch := range in.Changes {
-		changes[i] = gitview.Change{Action: ch.Action, Path: ch.Path, From: ch.From, Text: ch.Text, Blob: ch.Blob, Binary: ch.Binary}
+		changes[i] = gitview.Change{Action: ch.Action, Path: ch.Path, From: ch.From, Text: ch.Text, Blob: ch.Blob, Binary: ch.Binary, Stream: ch.Stream}
 		if ch.Content != nil {
 			if changes[i].Binary, err = binaryContent(*ch.Content); err != nil {
 				return wanted{}, err
@@ -524,6 +547,7 @@ func mayNotOpen() error {
 // stay, for the job that finds out.
 func (m *madeCommit) publish(ctx context.Context) error {
 	if !m.stillMay(ctx) { // refused by the last judgement, or by what the caller may do now
+		m.h.letGo(ctx, m.b, m.c, m.prepared)
 		return nil
 	}
 	var err error
@@ -1008,15 +1032,12 @@ func (h *Hosting) settleCommitLater(repository, id uuid.UUID, t commitTask) jobs
 
 // uploadFile commits one file given as it is (gitUploadFile): the same commit as one of gitCommitFiles with one change. A file that
 // is there is a conflict unless replace is asked, and then it is replaced as it is now.
-func (h *Hosting) uploadFile(ctx context.Context, call *api.OrgCall, in api.Bytes) (CommitMadeBody, error) {
+func (h *Hosting) uploadFile(ctx context.Context, call *api.OrgCall, in api.Upload) (CommitMadeBody, error) {
 	branch, _ := call.Query("branch")
 	path, _ := call.Query("path")
 	replace, _ := call.Query("replace")
 	title := queryOr(call, "title", "Upload "+downloadName(path))
-	change := FileChangeBody{Action: gitview.ActionAdd, Path: path, Binary: in.Data}
-	if in.Data == nil {
-		change.Binary = []byte{}
-	}
+	change := FileChangeBody{Action: gitview.ActionAdd, Path: path, Stream: &gitview.Stream{Size: in.Size, Open: in.Reader}}
 	made := CommitFilesBody{Branch: branch, NewBranch: queryOr(call, "new_branch", ""), Base: queryOr(call, "base", ""), Title: title}
 	if replace == "true" {
 		b, c, _, err := h.target(ctx, call)

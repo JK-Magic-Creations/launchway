@@ -1,6 +1,10 @@
 package api
 
-import "testing"
+import (
+	"errors"
+	"testing"
+	"time"
+)
 
 // The memory of uploads is bounded for the server and for each Organization: one Organization takes two uploads of 16 MiB, the
 // server three, and room that is given back is taken again.
@@ -25,4 +29,13 @@ func enterRoom(t *testing.T, r *byteRoom, org string, want bool) func() {
 		t.Errorf("an upload of %s: %v, want %v", org, ok, want)
 	}
 	return release
+}
+
+// The time of a slow file is bounded by the server: a module that asks for more is not registered.
+func TestTheTimeOfASlowFileIsBoundedByTheServer(t *testing.T) {
+	for _, within := range []time.Duration{0, -time.Second, maxSlowFileTime + time.Second} {
+		if err := HandleOrgSlowFile[None](nil, "getIt", within, nil); !errors.Is(err, ErrRegistry) {
+			t.Errorf("%s: %v", within, err)
+		}
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -114,18 +115,22 @@ var errCut = errors.New("role: the output was cut")
 
 // capWriter keeps the first max bytes written to it and ends the writer once it has them.
 type capWriter struct {
-	buf *bytes.Buffer
+	buf io.Writer
+	n   int64
 	max int64
 	cut bool
 }
 
 func (w *capWriter) Write(p []byte) (int, error) {
-	if room := w.max - int64(w.buf.Len()); int64(len(p)) > room {
-		w.buf.Write(p[:max(room, 0)])
+	if room := w.max - w.n; int64(len(p)) > room {
+		n, err := w.buf.Write(p[:max(room, 0)])
+		w.n += int64(n)
 		w.cut = true
-		return int(max(room, 0)), errCut
+		return n, errors.Join(errCut, err)
 	}
-	return w.buf.Write(p)
+	n, err := w.buf.Write(p)
+	w.n += int64(n)
+	return n, err
 }
 
 // run runs one Git command of a read and returns what it wrote, which is all of it or the read is refused as too large.
@@ -144,10 +149,17 @@ func (r reader) runCut(ctx context.Context, maxBytes int64, stdin string, args .
 
 // execute is runCut for a command that says more than its arguments; the repository is the reader's.
 func (r reader) execute(ctx context.Context, maxBytes int64, stdin string, cmd gitCommand) (out []byte, cut bool, err error) {
+	var stdout bytes.Buffer
+	cut, err = r.executeTo(ctx, &stdout, maxBytes, stdin, cmd)
+	return stdout.Bytes(), cut, err
+}
+
+// executeTo is execute with the command's output written where it is asked, at most maxBytes of it.
+func (r reader) executeTo(ctx context.Context, stdout io.Writer, maxBytes int64, stdin string, cmd gitCommand) (cut bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, r.lim.Timeout)
 	defer cancel()
-	var stdout, stderr bytes.Buffer
-	w := &capWriter{buf: &stdout, max: maxBytes}
+	var stderr bytes.Buffer
+	w := &capWriter{buf: stdout, max: maxBytes}
 	name := cmd.args[0]
 	cmd.repo, cmd.gitDir, cmd.args = r.path, r.path, append([]string{"--literal-pathspecs"}, cmd.args...)
 	var in *strings.Reader
@@ -161,13 +173,13 @@ func (r reader) execute(ctx context.Context, maxBytes int64, stdin string, cmd g
 	err = r.s.storage.git.runner.Run(ctx, p)
 	switch {
 	case w.cut:
-		return stdout.Bytes(), true, nil
+		return true, nil
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return nil, false, fmt.Errorf("%w: %w: the read took longer than %s", gitview.ErrTooSlow, gitview.ErrTooLarge, r.lim.Timeout)
+		return false, fmt.Errorf("%w: %w: the read took longer than %s", gitview.ErrTooSlow, gitview.ErrTooLarge, r.lim.Timeout)
 	case err != nil:
-		return stdout.Bytes(), false, &gitFailure{Args: name, Stderr: strings.TrimSpace(stderr.String()), Cause: err}
+		return false, &gitFailure{Args: name, Stderr: strings.TrimSpace(stderr.String()), Cause: err}
 	}
-	return stdout.Bytes(), false, nil
+	return false, nil
 }
 
 // gitFailure is a Git command of a read that ended with an error.

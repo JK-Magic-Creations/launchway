@@ -44,7 +44,7 @@ func (w *writer) prepareRef(ctx context.Context) (gitview.Prepared, error) {
 		}
 		in = out.Commit + "\n^" + out.Commit + "^{}\n"
 	}
-	out.Pack, err = w.packOf(ctx, in)
+	out.Pack, out.Held, err = w.packOf(ctx, in)
 	return out, err
 }
 

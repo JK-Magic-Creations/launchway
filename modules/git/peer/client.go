@@ -70,7 +70,8 @@ func (c *Client) Connect(calls, archives *http.Client) {
 
 // call makes one call. The error is the other server's (as the sentinels of gitview), or gitview.ErrBusy or gitview.ErrUnreachable;
 // publishing says the call moves a branch, so a failure after it may have been sent is gitview.ErrUnknown.
-func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Caller, args A, limit time.Duration, publishing bool) (R, error) {
+// files are the contents that follow the message as they are, in the order of the arguments that name them.
+func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Caller, args A, limit time.Duration, publishing bool, files ...*gitview.Stream) (R, error) {
 	var out answer[R]
 	peers := c.peers.Load()
 	if peers == nil {
@@ -90,10 +91,15 @@ func call[A, R any](ctx context.Context, c *Client, op string, caller gitview.Ca
 	}
 	within, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	req, err := http.NewRequestWithContext(within, http.MethodPost, "https://"+c.holder(caller)+pathPrefix+op, bytes.NewReader(body))
+	parts, size := []io.Reader{bytes.NewReader(body)}, int64(len(body))
+	for _, f := range files {
+		parts, size = append(parts, f.Open()), size+f.Size
+	}
+	req, err := http.NewRequestWithContext(within, http.MethodPost, "https://"+c.holder(caller)+pathPrefix+op, io.MultiReader(parts...))
 	if err != nil {
 		return out.Result, fmt.Errorf("peer: the address of the Git server: %w", err)
 	}
+	req.ContentLength = size
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := peers.http.Do(req)
 	if err != nil {
@@ -274,7 +280,8 @@ func (c *Client) Blame(ctx context.Context, who gitview.Caller, q gitview.BlameQ
 
 // PrepareWrite is git.Writer.
 func (c *Client) PrepareWrite(ctx context.Context, who gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
-	return call[gitview.Write, gitview.Prepared](ctx, c, opPrepare, who, w, WriteTime, false)
+	w, files := apart(w)
+	return call[gitview.Write, gitview.Prepared](ctx, c, opPrepare, who, w, WriteTime, false, files...)
 }
 
 // PrepareMerge is git.Writer.

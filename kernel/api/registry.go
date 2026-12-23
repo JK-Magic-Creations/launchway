@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 	"time"
@@ -88,6 +89,8 @@ type invoker func(ctx context.Context, call *OrgCall, body []byte, hasBody bool)
 type binding struct {
 	// raw says the handler takes the body as Bytes (HandlePartBytes), and file that it answers with a File (HandleOrgFile).
 	raw, file bool
+	// upload says the handler reads the body as an Upload (HandleOrgUpload), which is kept outside memory.
+	upload bool
 	// within is the time of a slow file (HandleOrgSlowFile), zero otherwise.
 	within time.Duration
 	// asks are the operations the handler asks whether the caller could call (AlsoAsks).
@@ -117,6 +120,8 @@ type OrgCall struct {
 	Unit *work.Unit
 	// scope is the Organization of the call, which only the kernel parts' form of the call (PartCall) hands out.
 	scope tenancy.Scope
+	// upload is the body of an operation of HandleOrgUpload.
+	upload Upload
 }
 
 // PartCall is what the handler of a kernel part's operation inside an Organization is given (HandlePart): the call and its unit,
@@ -191,15 +196,41 @@ func HandlePartBytes[Out any](r *Registry, operationID string, fn func(ctx conte
 	return nil
 }
 
-// HandleOrgBytes is HandlePartBytes for an operation of an Organization that a module serves.
-func HandleOrgBytes[Out any](r *Registry, operationID string, fn func(ctx context.Context, call *OrgCall, in Bytes) (Out, error)) error {
-	run := func(ctx context.Context, oc *OrgCall, body []byte, _ bool) (any, error) {
-		return fn(ctx, oc, Bytes{Data: body, SHA256: oc.values["bytes:sha256"]})
+// bodyFits checks that the handler takes the body as the contract says it is sent. An Upload is a member's: it is kept outside
+// memory, and a Station's and a role server's bytes are bound to their credential, which reads them whole.
+func (b *binding) bodyFits(op contract.Operation) error {
+	switch {
+	case b.raw != (op.Body != nil && op.Body.Raw):
+		return errors.New("the handler and the contract disagree on whether the body is bytes")
+	case b.upload && (op.Credential == CredentialStation || op.Credential == CredentialRole):
+		return errors.New("an upload is for a member: a Station's bytes are bound to its credential, which reads them whole")
 	}
-	if err := bind[Bytes, Out](r, operationID, "organization", run); err != nil {
+	return nil
+}
+
+// Upload is the body of an upload to an operation of bytes: its size, which the server bounded before it read the first byte, its
+// SHA-256 in lower-case hexadecimal, which the server has checked against all of it before the handler runs, and its content, which
+// is kept outside memory and is gone when the request ends.
+type Upload struct {
+	Size    int64
+	SHA256  string
+	content io.ReaderAt
+}
+
+// Reader reads the content from its start.
+func (u Upload) Reader() io.Reader { return io.NewSectionReader(u.content, 0, u.Size) }
+
+// HandleOrgUpload binds an operation of bytes of an Organization, for a member, whose handler reads the content rather than being
+// handed it, so that no handler holds a whole file.
+func HandleOrgUpload[Out any](r *Registry, operationID string, fn func(ctx context.Context, call *OrgCall, in Upload) (Out, error)) error {
+	run := func(ctx context.Context, oc *OrgCall, _ []byte, _ bool) (any, error) {
+		return fn(ctx, oc, oc.upload)
+	}
+	if err := bind[Upload, Out](r, operationID, "organization", run); err != nil {
 		return err
 	}
 	r.bindings[operationID].raw = true
+	r.bindings[operationID].upload = true
 	return nil
 }
 
@@ -424,8 +455,8 @@ func checkBinding(op contract.Operation, b *binding) []*Mismatch {
 	if b.file != op.BytesAnswer {
 		out = append(out, &Mismatch{Kind: MismatchResponseExample, Operation: op.ID, Err: errors.New("the handler and the contract disagree on whether the answer is a file")})
 	}
-	if b.raw != (op.Body != nil && op.Body.Raw) {
-		out = append(out, &Mismatch{Kind: MismatchRequestExample, Operation: op.ID, Err: errors.New("the handler and the contract disagree on whether the body is bytes")})
+	if err := b.bodyFits(op); err != nil {
+		out = append(out, &Mismatch{Kind: MismatchRequestExample, Operation: op.ID, Err: err})
 	}
 	if b.stream {
 		return out

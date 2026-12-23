@@ -169,6 +169,9 @@ func (p *pipe) recordedRead(ctx context.Context, call *Call) *response {
 
 // invoke calls the handler and makes the answer from what it returned.
 func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, error) {
+	if p.upload != nil {
+		oc.upload = *p.upload
+	}
 	value, err := p.rt.bind.run(ctx, oc, p.body, p.hasBody)
 	if err != nil {
 		return nil, err
@@ -329,6 +332,9 @@ func (p *pipe) fingerprint() string {
 	}
 	sort.Strings(paths)
 	parts = append(parts, strings.Join(paths, "&"), fingerprintQuery(p), string(p.body))
+	if p.upload != nil {
+		parts = append(parts, p.upload.SHA256)
+	}
 	return hashParts(parts)
 }
 

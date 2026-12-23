@@ -174,7 +174,7 @@ func (e *edit) apply(changes []gitview.Change, ids []string) error {
 			continue
 		}
 		put[i].mode = old.kept()
-		if _, ok := c.Content(); !ok {
+		if !c.Writes() {
 			put[i].id = old.id
 		}
 		if c.Action != gitview.ActionUpdate {

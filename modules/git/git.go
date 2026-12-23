@@ -297,7 +297,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitGetBlame", h.blame),
 		h.bindPulls(r),
 		api.HandleOrg(r, "gitCommitFiles", h.commitFiles),
-		api.HandleOrgBytes(r, "gitUploadFile", h.uploadFile),
+		api.HandleOrgUpload(r, "gitUploadFile", h.uploadFile),
 		api.AlsoAsks(r, "gitCommitFiles", "gitOpenPullRequest"),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),

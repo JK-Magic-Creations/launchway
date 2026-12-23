@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -34,6 +33,8 @@ type pipe struct {
 	scope     tenancy.Scope
 	body      []byte
 	hasBody   bool
+	// upload is the body of an operation whose handler reads it (HandleOrgUpload), which is not held in body.
+	upload *Upload
 	// mcp says the request was made in process by the tools endpoint for a tool: the way in the ledger names is MCP, and the
 	// token's own limit was spent by the endpoint's call, not by this one.
 	mcp bool
@@ -546,13 +547,15 @@ func (p *pipe) readBody(ctx context.Context) *Error {
 		done := p.s.holdBody(ctx, p.rq)
 		defer done()
 	}
-	data, err := p.receive(ctx, io.LimitReader(p.r.Body, limit+1))
-	var netErr net.Error
+	if op.Body != nil && p.rt.bind != nil && p.rt.bind.upload {
+		e := p.keep(ctx, p.r.Body, limit)
+		p.hasBody = p.upload != nil && p.upload.Size > 0
+		return e
+	}
+	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	switch {
-	case errors.As(err, &netErr) && netErr.Timeout():
-		return NewError("request_timeout", "The request was not sent in time.")
 	case err != nil:
-		return badRequest("The body could not be read.", nil).WithCause(err)
+		return unread(err)
 	case int64(len(data)) > limit && op.Body == nil:
 		return badRequest("This operation takes no body.", nil)
 	case int64(len(data)) > limit:
@@ -631,8 +634,14 @@ func (p *pipe) checkBytes() *Error {
 		return NewError("unsupported_media_type", "The body must be application/octet-stream.")
 	}
 	declared := p.r.Header.Get(contract.BytesHeader)
-	sum := sha256.Sum256(p.body)
-	if declared != hex.EncodeToString(sum[:]) {
+	var came string
+	if p.upload != nil {
+		came = p.upload.SHA256
+	} else {
+		sum := sha256.Sum256(p.body)
+		came = hex.EncodeToString(sum[:])
+	}
+	if declared != came {
 		return badRequest("The body does not match the SHA-256 in "+contract.BytesHeader+".", []contract.Violation{{Pointer: "header/" + contract.BytesHeader, Message: "is not the SHA-256 of the body, in lower-case hexadecimal"}})
 	}
 	p.values["bytes:sha256"] = declared

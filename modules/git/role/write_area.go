@@ -3,6 +3,7 @@ package role
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -44,14 +45,17 @@ func (s *Storage) newWorkArea(w gitview.Write) (*workArea, error) {
 
 func (a *workArea) remove() error { return a.s.dirs.RemoveAll(a.rel) }
 
-// put writes a file's text into the directory and returns its absolute path.
-func (a *workArea) put(n int, text string) (string, error) {
+// put writes a file's content into the directory and returns its absolute path. The content must be exactly size bytes long.
+func (a *workArea) put(n int, content io.Reader, size int64) (string, error) {
 	name := "text-" + strconv.Itoa(n)
 	f, err := a.s.dirs.OpenFile(filepath.Join(a.rel, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("role: hold the text of a file: %w", err)
 	}
-	_, err = f.WriteString(text)
+	got, err := io.Copy(f, io.LimitReader(content, size+1))
+	if err == nil && got != size {
+		err = fmt.Errorf("it is %d bytes long and was to be %d", got, size)
+	}
 	if err = errors.Join(err, f.Close()); err != nil {
 		return "", fmt.Errorf("role: hold the text of a file: %w", err)
 	}

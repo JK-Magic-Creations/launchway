@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -300,5 +301,45 @@ func TestASnapshotCrossesAsItsBytesAndItsPlaceIsGivenBack(t *testing.T) {
 	c, _ = behind(t, failing{err: gitview.ErrTooLarge})
 	if _, _, err := c.Archive(t.Context(), who, q); !errors.Is(err, gitview.ErrTooLarge) {
 		t.Errorf("a snapshot that is too large: %v", err)
+	}
+}
+
+// reading keeps what each change of a commit it is asked for says.
+type reading struct {
+	git.Browser
+	got map[string]string
+}
+
+func (r *reading) PrepareWrite(_ context.Context, _ gitview.Caller, w gitview.Write) (gitview.Prepared, error) {
+	for _, c := range w.Changes {
+		content, size, ok := c.Content()
+		if !ok {
+			continue
+		}
+		data, err := io.ReadAll(content)
+		if err != nil || int64(len(data)) != size {
+			return gitview.Prepared{}, gitview.Invalid("%q came short", c.Path)
+		}
+		r.got[c.Path] = string(data)
+	}
+	return gitview.Prepared{Held: "held"}, nil
+}
+
+// The files of a commit cross as their bytes after the message, each to its own change, whether they were given as bytes, as a
+// stream or as text; a held pack is named in the answer.
+func TestTheContentsOfACommitCrossAfterTheMessage(t *testing.T) {
+	r := &reading{got: map[string]string{}}
+	c, _ := behind(t, r)
+	text := "a line\n"
+	p, err := c.PrepareWrite(t.Context(), gitview.Caller{}, gitview.Write{Branch: "main", Changes: []gitview.Change{
+		{Action: gitview.ActionAdd, Path: "bytes", Binary: []byte("\x00\nfirst\n")},
+		{Action: gitview.ActionAdd, Path: "text", Text: &text},
+		{Action: gitview.ActionAdd, Path: "stream", Stream: &gitview.Stream{Size: 3, Open: func() io.Reader { return strings.NewReader("\n\xff\n") }}},
+		{Action: gitview.ActionAdd, Path: "empty", Binary: []byte{}},
+		{Action: gitview.ActionDelete, Path: "gone"},
+	}})
+	want := map[string]string{"bytes": "\x00\nfirst\n", "text": text, "stream": "\n\xff\n", "empty": ""}
+	if err != nil || p.Held != "held" || !maps.Equal(r.got, want) {
+		t.Errorf("crossed as %q, %+v %v", r.got, p, err)
 	}
 }
