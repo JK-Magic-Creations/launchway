@@ -25,8 +25,12 @@ func TestOverSSHAPushWritesOnlyBranchesTagsAndNotes(t *testing.T) {
 	if err == nil || !strings.Contains(out, "[remote rejected]") || !strings.Contains(out, "can be pushed here") {
 		t.Errorf("the push of a ref that is neither: %v\n%s", err, out)
 	}
+	out, err = w.git(dir, w.keyFile, "push", "--atomic", remote, "HEAD:refs/heads/other", "HEAD:refs/pull/1/head")
+	if err == nil || !strings.Contains(out, "all or nothing") {
+		t.Errorf("an atomic push with a name nobody may push: %v\n%s", err, out)
+	}
 	refs, err := w.git(dir, w.keyFile, "ls-remote", remote)
-	if err != nil || !strings.Contains(refs, "refs/heads/main") || !strings.Contains(refs, "refs/notes/x") || strings.Contains(refs, "refs/pull") {
+	if err != nil || !strings.Contains(refs, "refs/heads/main") || !strings.Contains(refs, "refs/notes/x") || strings.Contains(refs, "refs/pull") || strings.Contains(refs, "refs/heads/other") {
 		t.Errorf("the refs: %v %q", err, refs)
 	}
 }

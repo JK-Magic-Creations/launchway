@@ -94,7 +94,7 @@ flowchart LR
 | Symptom | Cause | Fix |
 |---|---|---|
 | A force push to the default branch is refused. | The default branch refuses force pushes and deletion with no setup. | Push a new commit instead ([GIT-2, GIT-3](../architecture/git/index.md#invariants)). |
-| A push of anything but a branch (`refs/heads/`), a tag (`refs/tags/`) or a note (`refs/notes/`), such as `refs/pull/` | Git answers `deny updating a hidden ref` for each such ref, after a line that names the three that are taken, and writes the rest of the push; with `--atomic` nothing is written. |
+| A push of anything but a branch (`refs/heads/`), a tag (`refs/tags/`) or a note (`refs/notes/`), such as `refs/pull/` | Git answers `deny updating a hidden ref` for each such ref, after a line that names the three that are taken, and writes the rest of the push; with `--atomic` the whole push is refused with a sentence that says so. |
 | "This repository is archived and takes no pushes." | The repository is archived: it can be read and cloned, not written. | Take it out of the archive, then push. A push that is running when the repository is archived is stopped. |
 | A tag push is refused. | Tags cannot be moved once pushed, and only branches, tags and notes are accepted. | Push a new tag ([GIT-4, GIT-5](../architecture/git/index.md#invariants)). |
 | A pipeline or agent push is refused by a rule. | Automated credentials cannot push past a rule. | Open a pull request ([GIT-6](../architecture/git/index.md#invariants)). |
