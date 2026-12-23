@@ -4270,24 +4270,24 @@ func collectgitdbReconcilePageRow(dst *[]string, v gitdb.ReconcilePageRow) {
 
 func makegitdbRecordBranchPushParams(v call.Values) gitdb.RecordBranchPushParams {
 	var out gitdb.RecordBranchPushParams
-	out.OrgID = v.OrgID()
 	out.ID = v.ID()
-	out.RepositoryID = v.ID()
 	out.Branch = v.Text()
 	out.Commit = v.Text()
 	out.ActorKind = v.Text()
 	out.Actor = v.ID()
+	out.OrgID = v.OrgID()
+	out.RepositoryID = v.ID()
 	return out
 }
 
 func collectgitdbRecordBranchPushParams(dst *[]string, v gitdb.RecordBranchPushParams) {
-	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
-	call.ID(dst, v.RepositoryID)
 	call.Text(dst, v.Branch)
 	call.Text(dst, v.Commit)
 	call.Text(dst, v.ActorKind)
 	call.ID(dst, v.Actor)
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.RepositoryID)
 }
 
 func makegitdbRefRuleByIDParams(v call.Values) gitdb.RefRuleByIDParams {

@@ -98,33 +98,34 @@ func (q *Queries) ForgetBranchPush(ctx context.Context, arg ForgetBranchPushPara
 
 const recordBranchPush = `-- name: RecordBranchPush :exec
 INSERT INTO git.branch_pushes (org_id, id, repository_id, branch, commit, actor_kind, actor, pushed_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz)
+SELECT r.org_id, $1::uuid, r.id, $2::text, $3::text, $4::text, $5::uuid, $6::timestamptz
+FROM git.repositories r WHERE r.org_id = $7 AND r.id = $8
 ON CONFLICT (org_id, repository_id, branch) DO UPDATE SET commit = excluded.commit, actor_kind = excluded.actor_kind, actor = excluded.actor, pushed_at = excluded.pushed_at
 `
 
 type RecordBranchPushParams struct {
-	OrgID        uuid.UUID
 	ID           uuid.UUID
-	RepositoryID uuid.UUID
 	Branch       string
 	Commit       string
 	ActorKind    string
 	Actor        uuid.UUID
 	Now          time.Time
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
 }
 
 // Who pushed a branch last and what they left it at. A push of the same Organization that is recorded waits for the one before it, at the counter of
-// pushes, so two never wait for each other here.
+// pushes, so two never wait for each other here. Nothing is kept for a repository that is gone.
 func (q *Queries) RecordBranchPush(ctx context.Context, arg RecordBranchPushParams) error {
 	_, err := q.db.Exec(ctx, recordBranchPush,
-		arg.OrgID,
 		arg.ID,
-		arg.RepositoryID,
 		arg.Branch,
 		arg.Commit,
 		arg.ActorKind,
 		arg.Actor,
 		arg.Now,
+		arg.OrgID,
+		arg.RepositoryID,
 	)
 	return err
 }
