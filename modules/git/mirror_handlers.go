@@ -13,7 +13,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -211,14 +210,18 @@ func widensRefs(old, refs []string) bool {
 	})
 }
 
-// factRefs writes ref prefixes as one fact of the ledger, which holds no more than entry.MaxStringMax bytes of one.
+// factRefsBytes is the most bytes of ref prefixes one fact holds: the longest string the ledger takes, which refuses the module's kinds
+// when it starts if they declare more.
+const factRefsBytes = 256
+
+// factRefs writes ref prefixes as one fact of the ledger, cut to factRefsBytes.
 func factRefs(refs []string) string {
 	text := strings.Join(refs, " ")
-	if len(text) <= entry.MaxStringMax {
+	if len(text) <= factRefsBytes {
 		return text
 	}
 	const more = " ..."
-	return strings.ToValidUTF8(text[:entry.MaxStringMax-len(more)], "") + more
+	return strings.ToValidUTF8(text[:factRefsBytes-len(more)], "") + more
 }
 
 // stepUpWithin is how recent the caller's last passkey assertion must be for a change that sends a mirror
