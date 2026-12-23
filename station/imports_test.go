@@ -87,7 +87,7 @@ func allowedImport(path, p string) bool {
 		return strings.HasPrefix(filepath.ToSlash(path), "kubernetes/")
 	}
 	if p == "golang.org/x/sys/unix" { // the netlink numbers of the metadata guard, which only the program's own holder speaks
-		return strings.HasPrefix(filepath.ToSlash(path), "../cmd/station/")
+		return slices.Contains([]string{"../cmd/station/netfilter_linux.go", "../cmd/station/netguard_linux.go"}, filepath.ToSlash(path))
 	}
 	if p == module+"/kernel/keys" { // the shared form of a secret reference, which imports nothing of the repository, only for the store layer
 		return strings.HasPrefix(filepath.ToSlash(path), "secrets/")
