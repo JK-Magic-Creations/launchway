@@ -13,26 +13,30 @@ import (
 )
 
 const createRefRule = `-- name: CreateRefRule :one
-INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by)
-VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9::uuid[], $10::uuid[], $11, $12, $13::timestamptz, $14)
-RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by
+INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by,
+    approval_asks, required_approvals)
+VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9::uuid[], $10::uuid[], $11, $12, $13::timestamptz, $14,
+    $15::text[], NULLIF($16::int, 0))
+RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals
 `
 
 type CreateRefRuleParams struct {
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	RepositoryID *uuid.UUID
-	Pattern      string
-	AllowDelete  bool
-	AllowForce   bool
-	AllowDirect  bool
-	AllowCreate  bool
-	CreatorIds   []uuid.UUID
-	BypassIds    []uuid.UUID
-	BypassReason string
-	IsDefault    bool
-	Now          time.Time
-	MadeBy       uuid.UUID
+	OrgID             uuid.UUID
+	ID                uuid.UUID
+	RepositoryID      *uuid.UUID
+	Pattern           string
+	AllowDelete       bool
+	AllowForce        bool
+	AllowDirect       bool
+	AllowCreate       bool
+	CreatorIds        []uuid.UUID
+	BypassIds         []uuid.UUID
+	BypassReason      string
+	IsDefault         bool
+	Now               time.Time
+	MadeBy            uuid.UUID
+	ApprovalAsks      []string
+	RequiredApprovals int32
 }
 
 // A new rule.
@@ -52,6 +56,8 @@ func (q *Queries) CreateRefRule(ctx context.Context, arg CreateRefRuleParams) (G
 		arg.IsDefault,
 		arg.Now,
 		arg.MadeBy,
+		arg.ApprovalAsks,
+		arg.RequiredApprovals,
 	)
 	var i GitRefRule
 	err := row.Scan(
@@ -69,6 +75,8 @@ func (q *Queries) CreateRefRule(ctx context.Context, arg CreateRefRuleParams) (G
 		&i.IsDefault,
 		&i.CreatedAt,
 		&i.MadeBy,
+		&i.ApprovalAsks,
+		&i.RequiredApprovals,
 	)
 	return i, err
 }
@@ -93,7 +101,7 @@ func (q *Queries) DeleteRefRule(ctx context.Context, arg DeleteRefRuleParams) (i
 }
 
 const listRefRules = `-- name: ListRefRules :many
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals FROM git.ref_rules
 WHERE org_id = $1 AND repository_id IS NOT DISTINCT FROM $2::uuid AND id > $3::uuid
 ORDER BY id LIMIT $4
 `
@@ -135,6 +143,8 @@ func (q *Queries) ListRefRules(ctx context.Context, arg ListRefRulesParams) ([]G
 			&i.IsDefault,
 			&i.CreatedAt,
 			&i.MadeBy,
+			&i.ApprovalAsks,
+			&i.RequiredApprovals,
 		); err != nil {
 			return nil, err
 		}
@@ -174,7 +184,7 @@ func (q *Queries) LockRefRules(ctx context.Context, arg LockRefRulesParams) (int
 }
 
 const refRuleByID = `-- name: RefRuleByID :one
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals FROM git.ref_rules
 WHERE org_id = $1 AND id = $2 AND repository_id IS NOT DISTINCT FROM $3::uuid
 `
 
@@ -203,12 +213,14 @@ func (q *Queries) RefRuleByID(ctx context.Context, arg RefRuleByIDParams) (GitRe
 		&i.IsDefault,
 		&i.CreatedAt,
 		&i.MadeBy,
+		&i.ApprovalAsks,
+		&i.RequiredApprovals,
 	)
 	return i, err
 }
 
 const refRulesOf = `-- name: RefRulesOf :many
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals FROM git.ref_rules
 WHERE org_id = $1 AND (repository_id IS NULL OR repository_id = $2::uuid)
 ORDER BY repository_id NULLS FIRST, pattern
 LIMIT $3
@@ -245,6 +257,8 @@ func (q *Queries) RefRulesOf(ctx context.Context, arg RefRulesOfParams) ([]GitRe
 			&i.IsDefault,
 			&i.CreatedAt,
 			&i.MadeBy,
+			&i.ApprovalAsks,
+			&i.RequiredApprovals,
 		); err != nil {
 			return nil, err
 		}
@@ -259,23 +273,26 @@ func (q *Queries) RefRulesOf(ctx context.Context, arg RefRulesOfParams) ([]GitRe
 const updateRefRule = `-- name: UpdateRefRule :one
 UPDATE git.ref_rules
 SET pattern = $1, allow_delete = $2, allow_force = $3, allow_direct = $4, allow_create = $5,
-    creator_ids = $6::uuid[], bypass_ids = $7::uuid[], bypass_reason = $8, is_default = false
-WHERE org_id = $9 AND id = $10 AND repository_id IS NOT DISTINCT FROM $11::uuid
-RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by
+    creator_ids = $6::uuid[], bypass_ids = $7::uuid[], bypass_reason = $8, is_default = false,
+    approval_asks = $9::text[], required_approvals = NULLIF($10::int, 0)
+WHERE org_id = $11 AND id = $12 AND repository_id IS NOT DISTINCT FROM $13::uuid
+RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals
 `
 
 type UpdateRefRuleParams struct {
-	Pattern      string
-	AllowDelete  bool
-	AllowForce   bool
-	AllowDirect  bool
-	AllowCreate  bool
-	CreatorIds   []uuid.UUID
-	BypassIds    []uuid.UUID
-	BypassReason string
-	OrgID        uuid.UUID
-	ID           uuid.UUID
-	RepositoryID *uuid.UUID
+	Pattern           string
+	AllowDelete       bool
+	AllowForce        bool
+	AllowDirect       bool
+	AllowCreate       bool
+	CreatorIds        []uuid.UUID
+	BypassIds         []uuid.UUID
+	BypassReason      string
+	ApprovalAsks      []string
+	RequiredApprovals int32
+	OrgID             uuid.UUID
+	ID                uuid.UUID
+	RepositoryID      *uuid.UUID
 }
 
 // A rule changed; a rule a person changes is no longer the default one.
@@ -289,6 +306,8 @@ func (q *Queries) UpdateRefRule(ctx context.Context, arg UpdateRefRuleParams) (G
 		arg.CreatorIds,
 		arg.BypassIds,
 		arg.BypassReason,
+		arg.ApprovalAsks,
+		arg.RequiredApprovals,
 		arg.OrgID,
 		arg.ID,
 		arg.RepositoryID,
@@ -309,6 +328,8 @@ func (q *Queries) UpdateRefRule(ctx context.Context, arg UpdateRefRuleParams) (G
 		&i.IsDefault,
 		&i.CreatedAt,
 		&i.MadeBy,
+		&i.ApprovalAsks,
+		&i.RequiredApprovals,
 	)
 	return i, err
 }

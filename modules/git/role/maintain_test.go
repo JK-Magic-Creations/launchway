@@ -1,7 +1,9 @@
 package role
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -10,6 +12,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
@@ -99,7 +103,8 @@ func ageObjects(t *testing.T, repo string) {
 
 // Temporary pack files a stopped run left are removed once they are a day old, and another repository waits while one is packed.
 func TestMaintenanceClearsLeftOversAndPacksOneRepositoryAtATime(t *testing.T) {
-	h := newHarness(t)
+	clk := clock.NewFake(time.Now())
+	h := newHarnessOn(t, []StorageOption{WithRetention(clk, MinRetention)})
 	org, repo, other := newID(t), newID(t), newID(t)
 	for _, r := range []uuid.UUID{repo, other} {
 		h.repository(org, r, "main", policy{writers: people("alice")})
@@ -115,15 +120,28 @@ func TestMaintenanceClearsLeftOversAndPacksOneRepositoryAtATime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	before := time.Now().Add(-leftOverAge - time.Hour)
-	if err = os.Chtimes(old, before, before); err != nil {
-		t.Fatal(err)
+	now := clk.Now()
+	for name, at := range map[string]time.Time{old: now.Add(-leftOverAge - time.Hour), fresh: now.Add(time.Hour - leftOverAge)} {
+		if err = os.Chtimes(name, at, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 	mine, _ := h.storage.startMaintaining(repoKey{org: org, repo: other})
 	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); !mine || !errors.Is(err, gitview.ErrMaintainLater) {
 		t.Errorf("while another repository is packed: %v", err)
 	}
 	h.storage.stopMaintaining(repoKey{org: org, repo: other})
+	// A clock that has run ahead of what was trusted removes nothing, though by it every file is old: one may be being written.
+	clk.Advance(ClockGap + leftOverAge)
+	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{old, fresh} {
+		if _, err = os.Stat(name); err != nil {
+			t.Errorf("under a clock that cannot be trusted: %v", err)
+		}
+	}
+	clk.Advance(-ClockGap - leftOverAge)
 	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -156,5 +174,53 @@ func TestARepositoryWithoutRoomForItselfTwiceIsNotPacked(t *testing.T) {
 	}
 	if got := loose(); got != before || before == 0 {
 		t.Errorf("%d loose objects, %d before", got, before)
+	}
+}
+
+// A repository is packed without a pause while pushes are merged into it and their branches removed: each move is made or refused as it is
+// without that, the refs that are the server's own stay, and nothing is lost.
+func TestMergesGoOnWhileTheRepositoryIsPacked(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
+	own := "refs/launchway/pulls/1/merge"
+	kept := hs.bare("rev-parse", "main~1")
+	hs.bare("update-ref", own, kept)
+	ctx, stop := context.WithCancel(t.Context())
+	runs, packed := 0, make(chan error, 1)
+	first := make(chan struct{})
+	go func() {
+		for {
+			if err := hs.h.storage.maintain(ctx, hs.org, hs.repo, 0, 0); err != nil || ctx.Err() != nil {
+				packed <- err
+				return
+			}
+			if runs++; runs == 1 {
+				close(first)
+			}
+		}
+	}()
+	<-first
+	head := hs.bare("rev-parse", "feature")
+	for i := range 12 {
+		m := merging(head, gitview.Methods()[i%2]) // a merge or a squash: a rebase of one commit is the commit itself
+		m.DeleteSource = true
+		hs.merge(m)
+		if got := hs.bare("for-each-ref", "--format=%(refname)", "refs/heads/feature"); got != "" {
+			t.Fatalf("merge %d left the branch", i)
+		}
+		w := written(hs.bare("rev-parse", "main"), add(fmt.Sprintf("more-%d.txt", i), "more\n"))
+		w.NewBranch = "feature"
+		head = hs.save(w).Commit
+	}
+	stop()
+	if err := <-packed; err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("the packing after %d runs: %v", runs, err)
+	}
+	if got := hs.bare("rev-parse", own); got != kept {
+		t.Errorf("the server's own ref is at %s, was at %s", got, kept)
+	}
+	hs.bare("fsck", "--strict", "--no-dangling")
+	if got := hs.bare("ls-tree", "--name-only", "main"); !strings.Contains(got, "more-10.txt") {
+		t.Errorf("the files after the merges:\n%s", got)
 	}
 }

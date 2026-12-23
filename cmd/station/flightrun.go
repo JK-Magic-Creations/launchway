@@ -87,6 +87,13 @@ func (f flightFlags) fault() string {
 		return "--executor container needs --runtime and --socket"
 	case f.executor == "kubernetes" && (f.namespace == "" || f.helperImage == ""):
 		return "--executor kubernetes needs --namespace and --helper-image"
+	}
+	return f.reportFault()
+}
+
+// reportFault says what is wrong with the limits of the reading of test results.
+func (f flightFlags) reportFault() string {
+	switch {
 	case f.reportFiles < 1 || f.reportFiles > 100000:
 		return "--reports-files is from 1 to 100000"
 	case f.reportFileMiB < 1 || f.reportFileMiB > 1024 || f.reportsMiB < f.reportFileMiB || f.reportsMiB > 16384:

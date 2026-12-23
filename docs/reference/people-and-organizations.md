@@ -112,7 +112,9 @@ The tables list the operations of `kernel/orgs/contract.yaml` and of the person 
 | `organization.manage` | Permission, installation | operators | `kernel/orgs/contract.yaml` |
 | `organization.read` | Permission, installation | operators | `kernel/orgs/contract.yaml` |
 | `owner` | Role stored in `kernel.members` | the first member | `access.RoleOwner` |
-| `viewer` | Role stored in `kernel.members` | none until changed to | `access.RoleViewer` |
+| `maintainer` | Role stored in `kernel.members` | whom an Owner gives it | `access.RoleMaintainer` |
+| `developer` | Role stored in `kernel.members` | whom an Owner gives it | `access.RoleDeveloper` |
+| `viewer` | Role stored in `kernel.members` | whom an Owner gives it | `access.RoleViewer` |
 
 ## Service accounts
 

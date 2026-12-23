@@ -317,7 +317,7 @@ func (e *Executor) runBeside(ctx, sctx context.Context, stdout, stderr io.Writer
 
 // ended waits for the copy of the output of a container that has ended, and says last that the memory was used up, of which it had as much as is given. A step whose output was lost
 // keeps the exit status it ended with, unless it was killed: that may have been for the lost output (attach), and says nothing of the step.
-func (e *Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer, memory int64) (agent.Outcome, error) {
+func (*Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer, memory int64) (agent.Outcome, error) {
 	drained, cancel := context.WithTimeout(ctx, drainWait)
 	defer cancel()
 	switch err := output.Wait(drained); {

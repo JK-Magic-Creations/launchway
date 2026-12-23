@@ -690,7 +690,7 @@ paths:
     put:
       operationId: pipelinesSetSecretRefs
       summary: Name the refs a pipeline's secrets may be used on
-      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. If-Match holds the ETag of the version that was read, and repository_url the address that was read there; when the pipeline reads from another address by now nothing is changed (conflict), so no one gives a secret to a place they did not see.
+      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. If-Match holds the ETag of the version that was read, and repository_url the address that was read there; when the pipeline reads from another address by now nothing is changed (conflict), so no one gives a secret to a place they did not see. Whoever may push to such a ref can use the secrets, so making or moving one then needs the right to the default branch (git.push_default), as maintainers and Owners hold it; refs/heads/* closes every branch without a slash in its name to developers. The secrets go to what is on the ref now, whoever pushed it; look at the ref first. The answer says how many of the branches and tags that exist are covered, and the entry keeps the commit the first ten were at.
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -699,9 +699,9 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
-      x-launchway-records: [pipelines.pipeline_changed]
+      x-launchway-records: [pipelines.pipeline_changed, pipelines.secret_refs_set, pipelines.secret_ref_covered]
       x-launchway-step-up: 300
-      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
+      x-launchway-error-codes: [conflict, precondition_failed, precondition_required, unprocessable, unavailable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
       parameters:
         - $ref: "#/components/parameters/CSRFWithSession"
         - $ref: "#/components/parameters/Organization"
@@ -735,6 +735,11 @@ paths:
                 archived: false
                 can:
                   run: true
+                secret_refs_cover:
+                  branches: 2
+                  all_branches: 9
+                  tags: 0
+                  note: Only maintainers and Owners can now make or move these refs. The secrets go to what is on them now, so look at each ref before you rely on it.
                 created_at: "2026-01-02T03:04:05Z"
                 updated_at: "2026-01-02T03:04:05Z"
         "401":
@@ -751,6 +756,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "428":
           $ref: "#/components/responses/PreconditionRequired"
+        "503":
+          $ref: "#/components/responses/Unavailable"
   /v1/organizations/{organization}/pipelines/{pipeline}/credential:
     put:
       operationId: pipelinesSetCredential
@@ -1350,7 +1357,7 @@ paths:
     post:
       operationId: pipelinesCancelFlight
       summary: Cancel a Flight
-      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts, but for those that run always (when: always): they clean up once the rest has stopped, for at most fifteen minutes from the cancel, or from the end of the lease of a Station that does not answer; clean_up in the answer says until when. A Flight no Station began a step of has nothing to clean up, and they do not run. A second cancel by a person stops the clean-up too, at once, and so does force. The reason is shown with the Flight; the ledger says that one was given and not what it says. A second cancel changes nothing else: the first person and the first reason stay. One by a service account or an agent does not stop the clean-up, since a program may only be repeating its request. A Flight that has ended is a conflict, which says how it ended."
+      description: "Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts, but for those that run always (when: always): they clean up once the rest has stopped, for at most fifteen minutes from the cancel, or from the end of the lease of a Station that does not answer; clean_up in the answer says until when. A Flight no Station began a step of has nothing to clean up, and they do not run. A second cancel by a person stops the clean-up too, at once. So does force, whoever sends it: a service account or an agent that sends force true ends the clean-up as a person does. The reason is shown with the Flight; the ledger says that one was given and not what it says. A second cancel changes nothing else: the first person and the first reason stay. One without force by a service account or an agent does not stop the clean-up, since a program may only be repeating its request. A Flight that has ended is a conflict, which says how it ended."
       tags: [pipelines]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -2606,7 +2613,7 @@ components:
           description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
         secret_refs:
           type: array
-          description: The refs the pipeline's secrets may be used on besides the default branch.
+          description: "The refs the pipeline's secrets may be used on besides the default branch. Whoever may push to such a ref can use the secrets, so making or moving one needs the right to the default branch (git.push_default)."
           items:
             type: string
         credential_cleared:
@@ -2625,6 +2632,29 @@ components:
           description: When the pipeline was last changed.
         can:
           $ref: "#/components/schemas/PipelineCan"
+        secret_refs_cover:
+          $ref: "#/components/schemas/PipelineSecretRefsCover"
+    PipelineSecretRefsCover:
+      type: object
+      description: What the refs that were just named for the pipeline's secrets cover in its repository. It is in the answer of pipelinesSetSecretRefs alone, for a pipeline that is linked to a hosted repository.
+      additionalProperties: false
+      required: [branches, all_branches, tags, note]
+      properties:
+        branches:
+          type: integer
+          minimum: 0
+          description: How many of the branches that exist are covered. Developers can no longer push to these.
+        all_branches:
+          type: integer
+          minimum: 0
+          description: How many branches the repository has.
+        tags:
+          type: integer
+          minimum: 0
+          description: How many of the tags that exist are covered.
+        note:
+          type: string
+          description: What follows from the setting, in words to show beside it.
     PipelineCan:
       type: object
       description: What the caller may do with the pipeline, decided as the operation that does it is, so a page can hide or explain an action before it is refused. It describes the caller, not the pipeline; a caller who may not run it is shown false, not an error.
@@ -2670,7 +2700,7 @@ components:
           description: The id of the hosted repository whose pushes start the pipeline's Flights; absent when none is linked.
         secret_refs:
           type: array
-          description: The refs the pipeline's secrets may be used on besides the default branch.
+          description: "The refs the pipeline's secrets may be used on besides the default branch. Whoever may push to such a ref can use the secrets, so making or moving one needs the right to the default branch (git.push_default)."
           items:
             type: string
         archived:
@@ -2743,7 +2773,7 @@ components:
           maxLength: 200
         force:
           type: boolean
-          description: "True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer."
+          description: "True ends a Flight that was canceled and is stopping although a Station does not answer, and stops its clean-up at once, also when a service account or an agent sends it. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer."
     PlanFence:
       type: object
       description: The fence of a Station's claim of a plan item.

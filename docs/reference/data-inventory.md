@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-141 tables and 1444 columns.
+146 tables and 1516 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 19 |
+| secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1392 |
+| operational | 1460 |
 | public | 6 |
 
 ## Tables
@@ -44,9 +44,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `devices.targets` | operational | the targets of an Organization: names for the devices a rule over facts picks |
 | `git.aliases` | operational | the old names that still lead to a renamed repository |
 | `git.commit_intents` | operational | the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes |
+| `git.pull_comments` | secret | the comments of the threads of a pull request |
 | `git.pull_counters` | operational | the next pull request number of each repository |
 | `git.pull_requests` | secret | the pull requests of a repository: a proposed change from one branch to another, and where it stands |
+| `git.pull_reviewers` | operational | who was asked to review a pull request and has not done so since |
+| `git.pull_reviews` | secret | the reviews of a pull request: what a reviewer said of one commit of it |
 | `git.pull_revisions` | operational | the head and base of a pull request at each push, kept when a branch is force pushed |
+| `git.pull_threads` | secret | the threads of comments of a pull request: what each is about, and whether it is resolved |
+| `git.pull_viewed` | operational | which files of a pull request a person marked as viewed, and which change to each |
 | `git.push_counters` | operational | the number of the last push of each Organization, which numbers the next one |
 | `git.push_mirror_states` | operational | the state of the copying of each push mirror |
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
@@ -322,6 +327,24 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.commit_intents` | `is_pull_asked` | operational | clear | - | - | a pull request was asked for with the commit |
 | `git.commit_intents` | `created_at` | operational | clear | - | - | - |
 | `git.commit_intents` | `recorded_at` | operational | clear | - | - | when the commit was recorded, empty until then |
+| `git.commit_intents` | `pull_request_id` | operational | clear | - | - | the pull request the commit merges, empty for a commit of files |
+| `git.commit_intents` | `merge_method` | operational | clear | - | - | merge, squash or rebase |
+| `git.commit_intents` | `merge_head` | operational | clear | - | - | the commit of the source that is merged |
+| `git.commit_intents` | `drop_branch` | operational | clear | - | - | the source branch when the same move removes it, empty when it stays |
+| `git.pull_comments` | `org_id` | operational | clear | - | - | - |
+| `git.pull_comments` | `id` | operational | clear | - | - | - |
+| `git.pull_comments` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_comments` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_comments` | `thread_id` | operational | clear | - | - | - |
+| `git.pull_comments` | `review_id` | operational | clear | - | - | the review it was sent with, if any |
+| `git.pull_comments` | `seq` | operational | clear | - | - | the number of the comment in its thread |
+| `git.pull_comments` | `body_sealed` | secret | sealed | what the commenter wrote | `row-lifetime` | Markdown, removed when the comment is deleted |
+| `git.pull_comments` | `actor_kind` | operational | clear | - | - | the kind of actor that wrote it, so a comment of an agent is marked (GIT-30) |
+| `git.pull_comments` | `actor` | operational | clear | - | - | the id of the principal that wrote it, never a name |
+| `git.pull_comments` | `on_behalf_of` | operational | clear | - | - | the id of the person an agent acted for |
+| `git.pull_comments` | `created_at` | operational | clear | - | - | - |
+| `git.pull_comments` | `edited_at` | operational | clear | - | - | - |
+| `git.pull_comments` | `deleted_at` | operational | clear | - | - | - |
 | `git.pull_counters` | `org_id` | operational | clear | - | - | - |
 | `git.pull_counters` | `id` | operational | clear | - | - | - |
 | `git.pull_counters` | `repository_id` | operational | clear | - | - | - |
@@ -355,6 +378,29 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_requests` | `updated_at` | operational | clear | - | - | - |
 | `git.pull_requests` | `merged_at` | operational | clear | - | - | - |
 | `git.pull_requests` | `closed_at` | operational | clear | - | - | - |
+| `git.pull_reviewers` | `org_id` | operational | clear | - | - | - |
+| `git.pull_reviewers` | `id` | operational | clear | - | - | - |
+| `git.pull_reviewers` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_reviewers` | `reviewer` | operational | clear | - | - | the member id of the one who was asked, never a name |
+| `git.pull_reviewers` | `asked_by` | operational | clear | - | - | the id of the principal that asked, never a name |
+| `git.pull_reviewers` | `asked_at` | operational | clear | - | - | - |
+| `git.pull_reviews` | `org_id` | operational | clear | - | - | - |
+| `git.pull_reviews` | `id` | operational | clear | - | - | - |
+| `git.pull_reviews` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_reviews` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_reviews` | `seq` | operational | clear | - | - | the number of the review in its pull request, which orders what a reviewer said |
+| `git.pull_reviews` | `revision` | operational | clear | - | - | the revision that was reviewed |
+| `git.pull_reviews` | `head` | operational | clear | - | - | the commit that was reviewed, an approval is bound to it |
+| `git.pull_reviews` | `target_branch` | operational | clear | - | - | the branch the change was to go to when it was reviewed, whose rules the reviewer had before them |
+| `git.pull_reviews` | `verdict` | operational | clear | - | - | - |
+| `git.pull_reviews` | `body_sealed` | secret | sealed | what the reviewer wrote | `row-lifetime` | Markdown, sealed under the Organization key with the row id as the row |
+| `git.pull_reviews` | `actor_kind` | operational | clear | - | - | the kind of actor that gave it, so a review of an agent is marked (GIT-30) |
+| `git.pull_reviews` | `actor` | operational | clear | - | - | the id of the principal that gave it, never a name |
+| `git.pull_reviews` | `on_behalf_of` | operational | clear | - | - | the id of the person an agent acted for |
+| `git.pull_reviews` | `created_at` | operational | clear | - | - | - |
+| `git.pull_reviews` | `dismissed_at` | operational | clear | - | - | when it was dismissed, a dismissed review counts for nothing |
+| `git.pull_reviews` | `dismissed_by` | operational | clear | - | - | the id of the principal that dismissed it, never a name |
+| `git.pull_reviews` | `dismissed_reason_sealed` | secret | sealed | why the review was dismissed | `row-lifetime` | a person wrote it |
 | `git.pull_revisions` | `org_id` | operational | clear | - | - | - |
 | `git.pull_revisions` | `id` | operational | clear | - | - | - |
 | `git.pull_revisions` | `repository_id` | operational | clear | - | - | - |
@@ -376,6 +422,34 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.pull_revisions` | `actor_kind` | operational | clear | - | - | - |
 | `git.pull_revisions` | `actor` | operational | clear | - | - | the id of the principal that pushed, never a name |
 | `git.pull_revisions` | `created_at` | operational | clear | - | - | - |
+| `git.pull_threads` | `org_id` | operational | clear | - | - | - |
+| `git.pull_threads` | `id` | operational | clear | - | - | - |
+| `git.pull_threads` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_threads` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_threads` | `seq` | operational | clear | - | - | the number of the thread in its pull request |
+| `git.pull_threads` | `revision` | operational | clear | - | - | the revision the thread was started at |
+| `git.pull_threads` | `at_commit` | operational | clear | - | - | the commit whose file the lines are numbered in |
+| `git.pull_threads` | `path` | operational | clear | - | - | the path of a file, as in the Git tree, empty for a thread about the whole pull request |
+| `git.pull_threads` | `side` | operational | clear | - | - | the file as the source branch has it or as it was at the merge base |
+| `git.pull_threads` | `start_line` | operational | clear | - | - | zero for the whole file |
+| `git.pull_threads` | `line` | operational | clear | - | - | zero for the whole file |
+| `git.pull_threads` | `lines_sealed` | secret | sealed | the lines the thread is about, shown when the code has moved on | `row-lifetime` | code of a repository |
+| `git.pull_threads` | `seen_commit` | operational | clear | - | - | the commit the thread was last found in |
+| `git.pull_threads` | `seen_start_line` | operational | clear | - | - | - |
+| `git.pull_threads` | `seen_line` | operational | clear | - | - | - |
+| `git.pull_threads` | `is_outdated` | operational | clear | - | - | the lines were changed or are gone |
+| `git.pull_threads` | `comment_count` | operational | clear | - | - | how many comments it was given, which numbers the next |
+| `git.pull_threads` | `resolved_at` | operational | clear | - | - | - |
+| `git.pull_threads` | `resolved_by` | operational | clear | - | - | the id of the principal that resolved it, never a name |
+| `git.pull_threads` | `created_at` | operational | clear | - | - | - |
+| `git.pull_viewed` | `org_id` | operational | clear | - | - | - |
+| `git.pull_viewed` | `id` | operational | clear | - | - | - |
+| `git.pull_viewed` | `repository_id` | operational | clear | - | - | - |
+| `git.pull_viewed` | `pull_request_id` | operational | clear | - | - | - |
+| `git.pull_viewed` | `person` | operational | clear | - | - | the id of the person whose mark it is, never a name |
+| `git.pull_viewed` | `path` | operational | clear | - | - | the path of a file, as in the Git tree |
+| `git.pull_viewed` | `change` | operational | clear | - | - | the id of the change to the file that was viewed, the same as long as its two versions are |
+| `git.pull_viewed` | `viewed_at` | operational | clear | - | - | - |
 | `git.push_counters` | `org_id` | operational | clear | - | - | - |
 | `git.push_counters` | `id` | operational | clear | - | - | - |
 | `git.push_counters` | `last_order` | operational | clear | - | - | the number the last push was given |
@@ -416,6 +490,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.ref_rules` | `is_default` | operational | clear | - | - | made with the repository for its default branch, not by a person |
 | `git.ref_rules` | `created_at` | operational | clear | - | - | - |
 | `git.ref_rules` | `made_by` | operational | clear | - | - | who made the rule, by id of the person, service account or token that acted |
+| `git.ref_rules` | `approval_asks` | operational | clear | - | - | fresh_only is an approval of the latest commit, not_by_author and not_by_pusher are whose does not count, empty asks nothing |
+| `git.ref_rules` | `required_approvals` | operational | clear | - | - | how many approvals that count a pull request into a branch of the rule needs, empty for none |
 | `git.repositories` | `org_id` | operational | clear | - | - | - |
 | `git.repositories` | `id` | operational | clear | - | - | - |
 | `git.repositories` | `name` | operational | clear | - | - | an address, like the slug of an Organization: the last segment of the clone address, letters, digits, dot, dash and underscore |
@@ -431,6 +507,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.repositories` | `updated_at` | operational | clear | - | - | - |
 | `git.repositories` | `purging_at` | operational | clear | - | - | when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last |
 | `git.repositories` | `default_branch_set_at` | operational | clear | - | - | when the default branch was last made another one, empty when it has not been |
+| `git.repositories` | `default_push_opened_at` | operational | clear | - | - | when an Owner let everyone who may push move the default branch, not set while only maintainers and Owners may |
 | `git.repository_storage` | `org_id` | operational | clear | - | - | - |
 | `git.repository_storage` | `id` | operational | clear | - | - | the id of the repository |
 | `git.repository_storage` | `state` | operational | clear | - | - | preparing or failed |

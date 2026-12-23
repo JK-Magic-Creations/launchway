@@ -99,7 +99,7 @@ func (h *StepHandler) readTests(ctx context.Context, w agent.Work, workspace str
 	case h.reading <- struct{}{}:
 		defer func() { <-h.reading }()
 	case <-ctx.Done():
-		return nil
+		return &testsResult{Problems: []reportProblem{{Text: "The test results were not read: the step was over before its turn to have them read came."}}}
 	}
 	r := &testsReader{hide: func(s string) string { return s }, parse: h.ReadReport, limits: h.Reports, left: h.Reports.TotalBytes}
 	if err := r.read(ctx, h.logDir, workspace, work.Reports.Tests, step.Secrets, func(list *os.File) error {
@@ -127,6 +127,7 @@ type testsReader struct {
 	left     int64 // of limits.TotalBytes
 	out      testsResult
 	list     *bufio.Writer
+	stored   *os.File // what list writes to
 	listed   int64
 	full     bool
 	sentSize int
@@ -146,7 +147,7 @@ func (r *testsReader) read(ctx context.Context, dir, workspace string, patterns,
 		return err
 	}
 	defer func() { err = errors.Join(err, tmp.Close(), os.Remove(tmp.Name())) }()
-	r.list = bufio.NewWriter(tmp)
+	r.stored, r.list = tmp, bufio.NewWriter(tmp)
 	root, err := os.OpenRoot(workspace)
 	if err != nil {
 		return err
@@ -181,8 +182,8 @@ func (r *testsReader) read(ctx context.Context, dir, workspace string, patterns,
 
 // file reads one file. Its error is one of the list, or of the context; a file that is no report is a problem said with the result.
 func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error {
-	f, size, err := openReport(root, rel)
-	if err != nil {
+	f, size, ok := openReport(root, rel)
+	if !ok {
 		r.problem(rel, "The file could not be read.")
 		return nil
 	}
@@ -193,12 +194,18 @@ func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error
 	if r.masker != nil {
 		in = newMasked(in, r.masker, o.Cut) // before it is parsed: a parser cuts long text, maybe in the middle of a value
 	}
+	before := *r
 	rep, err := r.parse(ctx, in, o, r.test)
-	if err = errors.Join(err, f.Close()); err != nil {
-		if ctx.Err() != nil {
-			r.problem(rel, "The file was not read: the time for the test results of the step was over.")
-			return nil
+	if err = errors.Join(err, f.Close()); err != nil || rep.Refused != "" {
+		// The reader ended before the counts: the tests it had given are taken back, since a result that names more than it counts is refused whole.
+		if berr := r.backTo(before); berr != nil {
+			return errors.Join(err, berr)
 		}
+	}
+	if err != nil && ctx.Err() != nil {
+		rep, err = ReportSummary{Refused: "The file was not read: the time for the test results of the step was over."}, nil
+	}
+	if err != nil {
 		return err
 	}
 	if rep.Refused != "" {
@@ -217,6 +224,19 @@ func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error
 	r.out.Flaky += rep.Counts.Flaky
 	r.out.DurationMs += max(rep.DurationMs, 0)
 	return nil
+}
+
+// backTo takes back what a file added to the result and to the list.
+func (r *testsReader) backTo(before testsReader) error {
+	r.out, r.listed, r.full, r.sentSize = before.out, before.listed, before.full, before.sentSize
+	if err := r.list.Flush(); err != nil {
+		return err
+	}
+	if err := r.stored.Truncate(r.listed); err != nil {
+		return err
+	}
+	_, err := r.stored.Seek(r.listed, io.SeekStart)
+	return err
 }
 
 // test adds a test to the list, and to those sent with the result when it did not simply pass.
@@ -260,16 +280,17 @@ func (r *testsReader) problem(rel, text string) {
 	}
 }
 
-// openReport opens a regular file of the workspace and says how large it is.
-func openReport(root *os.Root, rel string) (f *os.File, size int64, err error) {
-	if f, err = root.Open(rel); err != nil {
-		return nil, 0, err
+// openReport opens a regular file of the workspace and says how large it is. ok is false for one that is no regular file or cannot be opened.
+func openReport(root *os.Root, rel string) (f *os.File, size int64, ok bool) {
+	f, err := root.Open(rel)
+	if err != nil {
+		return nil, 0, false
 	}
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
-		return nil, 0, errors.Join(err, os.ErrInvalid, f.Close())
+	if err == nil && info.Mode().IsRegular() {
+		return f, info.Size(), true
 	}
-	return f, info.Size(), nil
+	return nil, 0, errors.Join(err, os.ErrInvalid, f.Close()) == nil // never: it is not a file to read
 }
 
 // maskedReader gives what in has with the secrets hidden, and holds no more than a piece of it.

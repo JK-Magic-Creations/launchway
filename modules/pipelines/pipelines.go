@@ -33,6 +33,9 @@ type Module struct {
 	store byteStore
 	// check, set by the module's own tests, stands in for the reading of a definition.
 	check checker
+	// Covered reads what the refs named for a pipeline's secrets cover in its repository, which the server gives from the Git part. Nil on a
+	// server with none: then a setting is not told what it covers.
+	Covered CoveredFunc
 }
 
 // Manifest says what the module brings: its table, its part of the contract, its kinds of entry, its settings and its part in the
@@ -45,7 +48,7 @@ func (Module) Manifest() module.Manifest {
 		Contract:      contractYAML,
 		Decisions:     []string{PermissionCredentials},
 		Asks:          []string{PermissionCredentials, PermissionGitRead},
-		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), cloneKinds()...),
+		Records:       append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), append(cloneKinds(), secretRefKinds()...)...),
 		Needs:         []string{"git"},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
@@ -102,26 +105,13 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		return ErrNoJobs
 	}
 	records.WithBytes(flights.blobs, queue)
-	h := &handlers{Records: records, Flights: flights, check: m.check}
+	h := &handlers{Records: records, Flights: flights, check: m.check, covered: m.Covered}
 	if h.check == nil {
 		h.check = Check
 	}
 	r := kit.API()
 	return errors.Join(
-		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
-		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
-		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
-		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
-		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
-		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
-		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
-		kit.Job(JobReadAgain, h.ReadAgain, jobs.KindOptions{}),
-		kit.Job(JobRetry, h.Retry, jobs.KindOptions{}),
-		kit.Job(JobStartWaiting, h.StartWaiting, jobs.KindOptions{}),
-		kit.Job(JobCleanUp, h.CleanUp, jobs.KindOptions{}),
-		kit.Job(JobSilent, h.Silent, jobs.KindOptions{}),
-		kit.Job(JobSilentBefore, h.Silent, jobs.KindOptions{}),
-		kit.Job(JobPurge, records.PurgeJob, jobs.KindOptions{}),
+		bindJobs(kit, h),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
 		api.HandleOrg(r, "pipelinesHeldStep", h.heldStep),
@@ -160,6 +150,26 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrgFile(r, "pipelinesDownloadTests", h.downloadTests),
 		api.HandleOrg(r, "pipelinesListTestFailures", h.listTestFailures),
 		asksWhoMayRun(r),
+	)
+}
+
+// bindJobs binds the jobs the module queues for itself.
+func bindJobs(kit *module.Kit, h *handlers) error {
+	return errors.Join(
+		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
+		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
+		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
+		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
+		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
+		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
+		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
+		kit.Job(JobReadAgain, h.ReadAgain, jobs.KindOptions{}),
+		kit.Job(JobRetry, h.Retry, jobs.KindOptions{}),
+		kit.Job(JobStartWaiting, h.StartWaiting, jobs.KindOptions{}),
+		kit.Job(JobCleanUp, h.CleanUp, jobs.KindOptions{}),
+		kit.Job(JobSilent, h.Silent, jobs.KindOptions{}),
+		kit.Job(JobSilentBefore, h.Silent, jobs.KindOptions{}),
+		kit.Job(JobPurge, h.PurgeJob, jobs.KindOptions{}),
 	)
 }
 

@@ -156,8 +156,8 @@ func TestTheIdentityIsPickedFromTheEnvironment(t *testing.T) {
 	} {
 		env := map[string]string{}
 		for _, pair := range strings.Fields(c.env) {
-			name, value, _ := strings.Cut(pair, "=")
-			env[name] = value
+			key, value, _ := strings.Cut(pair, "=")
+			env[key] = value
 		}
 		cfg := awsauth.Env(func(k string) string { return env[k] }, clock.NewFake(start))
 		cfg.Instance = env["INSTANCE"] != ""
@@ -267,5 +267,73 @@ func TestAnAskThatPanickedIsAskedAgain(t *testing.T) {
 	}
 	if got, err := source.Credentials(t.Context()); err != nil || got.AccessKeyID != "KEY2" {
 		t.Fatalf("the next ask: %q, %v", got.AccessKeyID, err)
+	}
+}
+
+// A link in the token file's directory is followed, as a projected token of a pod is; one that leaves the directory is not.
+func TestTheTokenFileIsReadWithinItsDirectory(t *testing.T) {
+	dir, outside := t.TempDir(), filepath.Join(t.TempDir(), "elsewhere")
+	for _, path := range []string{filepath.Join(dir, "real"), outside} {
+		if err := os.WriteFile(path, []byte("POD-TOKEN"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, target := range map[string]string{"within": "real", "leaving": outside} {
+		link := filepath.Join(dir, name)
+		if err := os.Symlink(target, link); err != nil {
+			t.Fatal(err)
+		}
+		fake := &aws{clock: clock.NewFake(start)}
+		cfg := configs(t, fake)[awsauth.PodIdentity]
+		cfg.ContainerToken, cfg.ContainerTokenFile = "", link
+		source, err := awsauth.New(t.Context(), cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = source.Credentials(t.Context()); (err == nil) != (name == "within") {
+			t.Errorf("a link %s the directory: %v", name, err)
+		}
+	}
+}
+
+// The end of the context a Source was made with ends the ask under way, and no later one succeeds: a server that stops leaves none.
+func TestTheEndOfItsContextEndsTheAsk(t *testing.T) {
+	asked := make(chan struct{}, 1)
+	gate := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		asked <- struct{}{}
+		select {
+		case <-r.Context().Done():
+		case <-gate:
+		}
+	}))
+	defer server.Close()
+	defer close(gate)
+	life, stop := context.WithCancel(t.Context())
+	defer stop()
+	source, err := awsauth.New(life, awsauth.Config{Clock: clock.NewFake(start), ContainerURI: server.URL + "/v1/credentials"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, gerr := source.Credentials(t.Context())
+		done <- gerr
+	}()
+	within, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	select {
+	case <-asked:
+	case <-within.Done():
+		t.Fatal("the service was not asked")
+	}
+	stop()
+	select {
+	case gerr := <-done:
+		if !errors.Is(gerr, context.Canceled) {
+			t.Errorf("after its context ended: %v", gerr)
+		}
+	case <-within.Done():
+		t.Fatal("the ask went on after its context ended")
 	}
 }

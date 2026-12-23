@@ -302,6 +302,8 @@ func hostCommand(ctx context.Context, args []string, out, errOut io.Writer, w wi
 		return hostCode(ctx, args[0], args[1:], out, errOut, w), true
 	case "owner-token":
 		return ownerToken(ctx, args[1:], out, errOut, w), true
+	case "branch-rights-report":
+		return branchRightsReport(ctx, args[1:], out, errOut, w), true
 	case "create-organization":
 		return createOrganization(ctx, args[1:], out, errOut, w), true
 	}
@@ -773,6 +775,15 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 			}
 			mods[i] = hosting
 		}
+		if runs, ok := mods[i].(pipelines.Module); ok {
+			switch {
+			case g.disk != nil:
+				runs.Covered = coveredRefs(g.disk.Browser)
+			case g.peer != nil:
+				runs.Covered = coveredRefs(func() (git.Browser, bool) { return g.peer, true })
+			}
+			mods[i] = runs
+		}
 	}
 	set, err := module.Load(mods...)
 	if err != nil {
@@ -808,12 +819,20 @@ func loadInputs(ctx context.Context, a *serveArgs, log *slog.Logger, clk clock.C
 	return set, web, stores, nil
 }
 
-func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
-	clk := w.clock
-	if clk == nil {
-		clk = clock.Real()
+// wallClock is the clock the server is wired with, or the machine's.
+func (w wiring) wallClock() clock.Clock {
+	if w.clock == nil {
+		return clock.Real()
 	}
-	set, web, stores, err := loadInputs(base, &a, log, clk)
+	return w.clock
+}
+
+func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
+	clk := w.wallClock()
+	// The stores last while the server serves, through its drain: what they ask for on their own, as the credentials of a role, ends with it.
+	storeLife, endStores := context.WithCancel(base)
+	defer endStores()
+	set, web, stores, err := loadInputs(storeLife, &a, log, clk)
 	if err != nil {
 		return err
 	}

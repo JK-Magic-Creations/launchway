@@ -461,6 +461,46 @@ func (q *Queries) ListGrants(ctx context.Context, arg ListGrantsParams) ([]Pipel
 	return items, nil
 }
 
+const listGuardedRefPipelines = `-- name: ListGuardedRefPipelines :many
+SELECT id, repository_id, secret_refs FROM pipelines.pipelines
+WHERE org_id = $1 AND id > $2 AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
+ORDER BY id LIMIT $3
+`
+
+type ListGuardedRefPipelinesParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+type ListGuardedRefPipelinesRow struct {
+	ID           uuid.UUID
+	RepositoryID *uuid.UUID
+	SecretRefs   []string
+}
+
+// The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
+// after the one given. An archived one and one in the trash count, because each can be brought back as it was.
+func (q *Queries) ListGuardedRefPipelines(ctx context.Context, arg ListGuardedRefPipelinesParams) ([]ListGuardedRefPipelinesRow, error) {
+	rows, err := q.db.Query(ctx, listGuardedRefPipelines, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListGuardedRefPipelinesRow{}
+	for rows.Next() {
+		var i ListGuardedRefPipelinesRow
+		if err := rows.Scan(&i.ID, &i.RepositoryID, &i.SecretRefs); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLive = `-- name: ListLive :many
 SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'live' AND name_key > $2::bytea
@@ -510,6 +550,44 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 			&i.SourceSetAt,
 			&i.LinkedPushOrder,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNamedClonePipelines = `-- name: ListNamedClonePipelines :many
+SELECT id, created_at FROM pipelines.pipelines
+WHERE org_id = $1 AND id > $2 AND state = 'live' AND credential_store IS NOT NULL
+ORDER BY id LIMIT $3
+`
+
+type ListNamedClonePipelinesParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+type ListNamedClonePipelinesRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+// The live pipelines of an Organization that name what their repository is cloned with, by id after the one given.
+func (q *Queries) ListNamedClonePipelines(ctx context.Context, arg ListNamedClonePipelinesParams) ([]ListNamedClonePipelinesRow, error) {
+	rows, err := q.db.Query(ctx, listNamedClonePipelines, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListNamedClonePipelinesRow{}
+	for rows.Next() {
+		var i ListNamedClonePipelinesRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

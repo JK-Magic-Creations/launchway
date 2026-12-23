@@ -56,6 +56,22 @@
   overflow-wrap: anywhere;
 }
 
+/* A line of a change that can be spoken of: a small mark beside its number, and what was said under it. */
+.diff-ask {
+  margin-inline-start: var(--sp-1);
+  border: 1px solid var(--control-line);
+  border-radius: var(--r1);
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.diff-note td {
+  padding: var(--sp-2);
+  white-space: normal;
+}
+
 .diff-split-view td:not(.diff-no) {
   width: 50%;
 }

@@ -16,6 +16,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 )
 
+// lastWords is how long a client is given to take why its command was ended, before its channel is closed.
+const lastWords = time.Second
+
 // SSHRequest is one Git command that arrived over a secure shell connection whose caller has been checked: the service, the
 // repository by the provisional ids the door's decision replaces, the client's address, and the three streams of the command. The
 // streams are those of the channel; Interrupt ends a read of In and a write of Out that are blocked on a client that has gone quiet,
@@ -280,34 +283,65 @@ func (s *Server) sshRefresh(ctx context.Context, c *call, say func(string, ...an
 
 // sshStageEnded says why a command whose stage context ended did, and whether it did.
 func (s *Server) sshStageEnded(ctx context.Context, c *call, say func(string, ...any)) bool {
+	outcome, words, ended := s.sshStageEnd(ctx, c)
+	if ended {
+		c.outcome = outcome
+		c.sayEnd(say, words)
+	}
+	return ended
+}
+
+// sshStageEnd is how a command whose stage context ended is observed and what its person is told, which is nothing when they left.
+func (s *Server) sshStageEnd(ctx context.Context, c *call) (Outcome, string, bool) {
 	if isStopped(s.stopped) {
-		c.outcome = OutcomeError
-		say("This Git server is stopping. Try again in a minute.")
-		return true
+		return OutcomeError, "This Git server is stopping. Try again in a minute.", true
 	}
 	if _, outcome, msg, ok := s.stageProblem(ctx); ok {
-		c.outcome = outcome
-		say("%s", stopMessage(c, msg))
-		return true
+		return outcome, stopMessage(c, msg), true
 	}
 	if !s.clock.Now().Before(c.abs) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		c.outcome = OutcomeTimeout
-		say("The request took longer than the %s one request may last and was ended. Try again; a push can be made in smaller steps.", s.limits.MaxDuration)
-		return true
+		return OutcomeTimeout, fmt.Sprintf("The request took longer than the %s one request may last and was ended. Try again; a push can be made in smaller steps.", s.limits.MaxDuration), true
 	}
-	if ctx.Err() != nil {
-		c.outcome = OutcomeCanceled
-		return true
+	return OutcomeCanceled, "", ctx.Err() != nil
+}
+
+// sayEnd says why the command ended, once: the guard of its stage and the command itself both come to it.
+func (c *call) sayEnd(say func(string, ...any), words string) {
+	c.said.Do(func() {
+		if words != "" {
+			say("%s", words)
+		}
+	})
+}
+
+// interruptSSH ends what a stage that is over is blocked on. The interrupt closes the channel, and with it the way to the person, so they are
+// told first; a client that takes nothing any more is waited for no longer than lastWords.
+func (s *Server) interruptSSH(ctx context.Context, c *call, say func(string, ...any), interrupt func()) {
+	if interrupt == nil {
+		return
 	}
-	return false
+	defer interrupt()
+	_, words, ended := s.sshStageEnd(ctx, c)
+	if !ended {
+		return
+	}
+	limit, done := context.WithTimeout(withRequestValues(s.life, ctx), lastWords)
+	defer done()
+	told := spawn.Go(limit, "git ssh last words", func(context.Context) error {
+		c.sayEnd(say, words)
+		return nil
+	})
+	if err := told.Wait(limit); err != nil {
+		s.log.Debug("ssh: the client did not take why its command ended", "error", err)
+	}
 }
 
 // sshStage is a stretch of a command that holds the streams: the idle watch, and a guard that interrupts a blocked read or write when
 // the stretch ends. It returns the stretch's context, the function that says bytes moved, and the function that ends it.
-func (s *Server) sshStage(parent context.Context, c *call, l *lease, interrupt func()) (context.Context, func(), func()) {
+func (s *Server) sshStage(parent context.Context, c *call, l *lease, say func(string, ...any), interrupt func()) (context.Context, func(), func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, c.still)
+	stopAccess := s.watchCall(ctx, cancel, c)
 	stopped := make(chan struct{})
 	finished := make(chan struct{})
 	var once sync.Once
@@ -320,9 +354,7 @@ func (s *Server) sshStage(parent context.Context, c *call, l *lease, interrupt f
 			cancel(errDeleted)
 		case <-ctx.Done():
 		}
-		if interrupt != nil {
-			interrupt()
-		}
+		s.interruptSSH(ctx, c, say, interrupt)
 		return nil
 	})
 	return ctx, touch, func() {
@@ -433,7 +465,7 @@ func (t *touchWriter) Write(p []byte) (int, error) {
 // sshFetch serves a fetch or a clone: Git's upload-pack, speaking to the client directly. The client's input is held to the size a
 // request of a fetch is held to, since it holds only the objects the client asks for and has.
 func (s *Server) sshFetch(parent context.Context, r SSHRequest, c *call, l *lease, say func(string, ...any)) int {
-	ctx, touch, done := s.sshStage(parent, c, l, r.Interrupt)
+	ctx, touch, done := s.sshStage(parent, c, l, say, r.Interrupt)
 	defer done()
 	if !s.sshReady(ctx, c, l, say) {
 		return 1
@@ -457,7 +489,7 @@ func (s *Server) sshFetch(parent context.Context, r SSHRequest, c *call, l *leas
 // and Git then reads the pack from the client directly. From there Git is stopped only by the command's time, the repository's
 // deletion or the server's stop, and what Git reports is read whether or not it can be delivered.
 func (s *Server) sshPush(parent context.Context, r SSHRequest, c *call, l *lease, say func(string, ...any)) int {
-	ctx, firstTouch, done := s.sshStage(parent, c, l, r.Interrupt)
+	ctx, firstTouch, done := s.sshStage(parent, c, l, say, r.Interrupt)
 	defer done()
 	if !s.sshReady(ctx, c, l, say) {
 		return 1
@@ -520,10 +552,10 @@ func (s *Server) sshReceive(ctx context.Context, r SSHRequest, c *call, l *lease
 	// A push whose pack is on its way is not ended by a client that leaves.
 	life, endLife := s.lifeContext(ctx, c)
 	defer endLife()
-	runCtx, runTouch, endRun := s.sshStage(life, c, l, r.Interrupt)
+	runCtx, runTouch, endRun := s.sshStage(life, c, l, say, r.Interrupt)
 	defer endRun()
 	current.Store(&runTouch)
-	if !s.sshReady(runCtx, c, l, say) {
+	if !s.sshReady(runCtx, c, l, say) || !s.sshJudgeAtStart(runCtx, c, say, req.updates) {
 		return 1
 	}
 	rep := newReport(req.sideband)
@@ -582,7 +614,27 @@ func (s *Server) sshAllowPush(ctx context.Context, c *call, say func(string, ...
 	default:
 		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
 		c.outcome = OutcomeError
-		say("The rules for this repository could not be checked just now, so the push was refused. Try again in a minute.")
+		say("%s", msgNotJudged)
+	}
+	return false
+}
+
+// sshJudgeAtStart judges a push once more just before Git is started for it, as judgeAtStart does. The pack is then still on its way, so what
+// holds the push to what its sender may do while it comes is the watch of the stage (standing).
+func (s *Server) sshJudgeAtStart(ctx context.Context, c *call, say func(string, ...any), updates []RefUpdate) bool {
+	err := s.lastJudgement(ctx, c, updates)
+	refusal, refused := errors.AsType[*Refusal](err)
+	switch {
+	case refused:
+		c.outcome = OutcomeRefused
+		say("%s", refusal.Message)
+	case err == nil:
+		return true
+	case s.sshStageEnded(ctx, c, say):
+	default:
+		s.log.Error("judging a push", "organization", c.req.org, "repository", c.req.repo, "error", err)
+		c.outcome = OutcomeError
+		say("%s", msgNotJudged)
 	}
 	return false
 }

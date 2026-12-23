@@ -772,7 +772,7 @@ func TestARestoredRepositoryComesBackPrivateAndTheChangeIsOnTheTrail(t *testing.
 // The default branch is one the secrets of pipelines may be used on, so another is named only with a passkey, and by no word of a provider;
 // the other changes ask for none.
 func TestAnotherDefaultBranchNeedsAPasskey(t *testing.T) {
-	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	w := newServerWorldWith(t, git.WithEveryRight(git.Module{}), func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
 	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	change := func(body string, h ...string) answer {
 		return w.call(t, "PATCH", "/repositories/payments", body, append([]string{"If-Match", "*", "Idempotency-Key", key()}, h...)...)
@@ -782,6 +782,13 @@ func TestAnotherDefaultBranchNeedsAPasskey(t *testing.T) {
 	expect(t, "it is as it was", w.call(t, "GET", "/repositories/payments", ""), 200, "default_branch", "main")
 	expect(t, "the one it has", change(`{"default_branch":"main"}`), 200)
 	expect(t, "with a passkey", change(`{"default_branch":"next"}`, "X-Test-Fresh", "yes"), 200, "default_branch", "next")
+	read := w.call(t, "GET", "/repositories/payments", "")
+	open := func(h ...string) answer {
+		return w.call(t, "PUT", "/repositories/payments/default-branch-push", `{"push":"open"}`, append([]string{"If-Match", read.etag, "Idempotency-Key", key()}, h...)...)
+	}
+	expect(t, "open it with no passkey", open(), 401, "code", "step_up_required")
+	expect(t, "open it by the word of a provider", open("X-Test-Fresh", "yes", "X-Test-Provider", "yes"), 401, "code", "step_up_required", "detail~", "add one first")
+	expect(t, "open it", open("X-Test-Fresh", "yes"), 200, "default_branch_push", "open")
 	expect(t, "another name for it", change(`{"name":"billing"}`), 200, "name", "billing")
 }
 

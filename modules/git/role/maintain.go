@@ -72,7 +72,7 @@ func (s *Storage) maintain(ctx context.Context, org, repo uuid.UUID, loose, pack
 		return nil
 	}
 	defer s.stopMaintaining(l.key)
-	if err = removeLeftOvers(l.path); err != nil {
+	if err = s.removeLeftOvers(l.path); err != nil {
 		return err
 	}
 	if err = s.roomToRepack(l.path, (counted(out, "size")+counted(out, "size-pack"))*1024); err != nil {
@@ -89,8 +89,18 @@ func (s *Storage) maintain(ctx context.Context, org, repo uuid.UUID, loose, pack
 }
 
 // removeLeftOvers removes the temporary files of a pack that a run or a push that was stopped left, once they are old enough that
-// nothing is still writing them.
-func removeLeftOvers(repo string) error {
+// nothing is still writing them. Their age is read by the storage's clock, and nothing is removed without a clock or while it cannot
+// be trusted (see checkClock): a clock far ahead would take a file that is being written for an old one.
+func (s *Storage) removeLeftOvers(repo string) error {
+	if s.clk == nil {
+		return nil
+	}
+	now := s.clk.Now()
+	if err := s.checkClock(now, nil); errors.Is(err, ErrClock) {
+		return nil
+	} else if err != nil {
+		return err
+	}
 	dir := filepath.Join(repo, "objects", "pack")
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -110,8 +120,7 @@ func removeLeftOvers(repo string) error {
 		if ierr != nil {
 			return ierr
 		}
-		// The age of a file is read against the clock that stamped it, the file system's, which is the machine's.
-		if time.Since(info.ModTime()) > leftOverAge {
+		if now.Sub(info.ModTime()) > leftOverAge {
 			if err = os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return err
 			}

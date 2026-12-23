@@ -24,3 +24,7 @@ UPDATE kernel.people SET recovered_at = @now::timestamptz WHERE id = @id;
 -- name: GetPersonStanding :one
 -- Whether the person may sign in, and when they were last recovered.
 SELECT state, recovered_at FROM kernel.people WHERE id = @id;
+
+-- name: FollowsAnother :one
+-- Whether this database is a copy that follows another: what was ended there may still stand here. The database says it itself.
+SELECT pg_catalog.pg_is_in_recovery()::boolean AS follows;

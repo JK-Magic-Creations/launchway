@@ -386,13 +386,19 @@ func (s *Source) podIdentity(ctx context.Context) (none sigv4.Credentials, end t
 	return readTemporary(raw)
 }
 
+// readToken reads a token from its file through the file's directory: a link is followed within it, as a projected token's is, and
+// nowhere else.
 func readToken(path string) (string, error) {
-	f, err := os.Open(filepath.Clean(path))
+	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return "", fmt.Errorf("the token file: %w", err)
 	}
+	f, err := dir.Open(filepath.Base(path))
+	if err != nil {
+		return "", fmt.Errorf("the token file: %w", errors.Join(err, dir.Close()))
+	}
 	raw, rerr := io.ReadAll(io.LimitReader(f, maxToken+1))
-	if err := errors.Join(rerr, f.Close()); err != nil {
+	if err := errors.Join(rerr, f.Close(), dir.Close()); err != nil {
 		return "", fmt.Errorf("the token file: %w", err)
 	}
 	token := strings.TrimSpace(string(raw))

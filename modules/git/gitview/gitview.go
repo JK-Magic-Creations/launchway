@@ -112,6 +112,40 @@ type Ref struct {
 	CountsBounded bool `json:"counts_bounded"`
 }
 
+// CoveredRefs is what a pattern of refs covers of a repository.
+type CoveredRefs struct {
+	// Branches and Tags are how many it covers, and AllBranches how many there are.
+	Branches, AllBranches, Tags int
+	// First are the first of them by name, each a full ref and the commit it ends at.
+	First []RefAt
+}
+
+// RefAt is a full ref and the commit it ends at.
+type RefAt struct{ Ref, Commit string }
+
+// Cover counts the refs for which covers answers true, and names the first of them, at most limit.
+func Cover(refs []RefAt, covers func(ref string) bool, limit int) CoveredRefs {
+	var out CoveredRefs
+	for _, r := range refs {
+		branch := strings.HasPrefix(r.Ref, "refs/heads/")
+		if branch {
+			out.AllBranches++
+		}
+		if !covers(r.Ref) {
+			continue
+		}
+		if branch {
+			out.Branches++
+		} else {
+			out.Tags++
+		}
+		if len(out.First) < limit {
+			out.First = append(out.First, r)
+		}
+	}
+	return out
+}
+
 // RefQuery asks for a page of refs.
 type RefQuery struct {
 	// Kind is "branch" or "tag".
@@ -170,6 +204,8 @@ type FileChange struct {
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
 	Binary    bool   `json:"binary"`
+	// ChangeID is the same for the same change to the same file: a hash of its two versions, their modes and its old path.
+	ChangeID string `json:"-"`
 }
 
 // Signature is what a commit says of its signature, without checking it: the server holds no keys to check one with.

@@ -25,7 +25,7 @@ func df(name, path, src, want string, more ...map[string]string) dataFixture {
 
 // tenancyFixture is a tree with a tenancy package, so the fixtures can use what the rules about it name.
 var tenancyFixture = map[string]string{
-	"kernel/tenancy/t.go":           "package tenancy\n\nfunc InOrg(args ...any) {}\n\nfunc OrganizationIDFromContext() {}\n",
+	"kernel/tenancy/t.go":           "package tenancy\n\nfunc InOrg(args ...any) {}\n\nfunc ReadOrg(args ...any) {}\n\nfunc OrganizationIDFromContext() {}\n",
 	"kernel/tenancy/directory/d.go": "package directory\n\ntype Door struct{}\n\nfunc New() *Door { return nil }\n\nfunc (*Door) Write(args ...any) {}\nfunc (*Door) Touch(args ...any) {}\nfunc (*Door) Read(args ...any)  {}\nfunc (*Door) Org(args ...any)   {}\n",
 	"kernel/tenancy/admin/a.go":     "package admin\n\ntype Cell struct{}\n\nfunc (*Cell) GetByID()       {}\nfunc (*Cell) BeginDeletion() {}\nfunc (*Cell) Sweep()         {}\nfunc (*Cell) List()          {}\nfunc (*Cell) SetLimit()      {}\n\nfunc New() *Cell { return nil }\n\nfunc Global(args ...any) {}\n\nfunc ReadGlobal(args ...any) {}\n\nfunc Housekeep(args ...any) {}\n\nfunc Operate(args ...any) {}\n\nfunc OrgScope() {}\n",
 }

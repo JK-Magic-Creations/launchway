@@ -203,7 +203,10 @@ func (f *Flights) WithBlobs(b *module.Blobs) *Flights {
 
 func flightTarget(id uuid.UUID) entry.Ref { return entry.Ref{Kind: TargetFlight, ID: id} }
 
-func flightKinds() []entry.Spec {
+func flightKinds() []entry.Spec { return append(runKinds(), stepKinds()...) }
+
+// runKinds are the entries of a Flight as a whole, and stepKinds those of its steps.
+func runKinds() []entry.Spec {
 	return []entry.Spec{{
 		Kind: KindFlightStarted, Explain: "A Flight of a pipeline was started at a ref; its number and ref are kept. Of a repeat, also the Flight it repeats, how many steps it took over and why it is given no secrets, if it is not.",
 		Fields: []entry.Field{
@@ -244,7 +247,11 @@ func flightKinds() []entry.Spec {
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "status", Type: entry.FieldString, Max: 16}, {Name: "cause", Type: entry.FieldString, Max: 64},
 		},
-	}, {
+	}}
+}
+
+func stepKinds() []entry.Spec {
+	return []entry.Spec{{
 		Kind: KindStepFinished, Explain: "A step attempt ended: its status, the cause when it failed and whether the Flight goes on without it, its exit code and the digest of the image it ran in.",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},

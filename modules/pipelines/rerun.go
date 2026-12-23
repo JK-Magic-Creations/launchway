@@ -533,7 +533,7 @@ func takeOver(ctx context.Context, u *work.Unit, id, flightID, source uuid.UUID)
 			return err
 		}
 	}
-	if err := takeOverOutputs(ctx, u, id, source); err != nil {
+	if err = takeOverOutputs(ctx, u, id, source); err != nil {
 		return err
 	}
 	shown, err := uuid.NewV7()

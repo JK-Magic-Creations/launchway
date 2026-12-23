@@ -538,7 +538,7 @@ func TestAPlanGivenFromTwoPlacesGoesToNoListedPool(t *testing.T) {
 // A clean-up step keeps the Station and pool it asks for, with its services and the run's variables: after a cancel, and in a repeat.
 func TestACleanUpAndARepeatKeepTheStepsStationAndPool(t *testing.T) {
 	w := newCloudWorld(t)
-	src := "services:\n  db: {image: registry.example/db:1}\n" + head +
+	src := "containers:\n  db: {service: true, image: 'registry.example/db:1'}\n" + head +
 		"  build: {run: make}\n  clean: {run: make clean, when: always, services: [db], station: {pool: cloud, labels: [gpu]}}\n"
 	f, _ := w.planFor(t, "payments", src, func(p pipelines.Pipeline) { w.serves(t, p) })
 	build := w.take(t)

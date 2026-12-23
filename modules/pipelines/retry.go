@@ -243,17 +243,12 @@ func (s stepOf) step() definition.Step {
 // its time, and that a failure did not stop the Flight. It is empty when there is nothing to add.
 func (s Step) explain() string {
 	switch {
-	case s.Silent != nil && s.Stopping:
-		return fmt.Sprintf("The Station has not answered since %s, so it could not be told to stop the step. It ends the step by %s at the latest, unless it answers before. ", clockTime(s.Silent.Renewed), clockTime(s.Silent.Until)) +
-			"If you know that its machine is gone, cancel the Flight again with force."
 	case s.Silent != nil:
-		return fmt.Sprintf("The Station has not answered since %s. The step may be running there: its result is taken when the Station answers again, until %s.", clockTime(s.Silent.Renewed), clockTime(s.Silent.Until))
+		return s.unanswered()
 	case s.MayRunUntil != nil && s.Cause == CauseStationSilent:
 		return fmt.Sprintf("The step was ended here without its Station, which did not answer. It may still have been running there until %s. ", clockTime(*s.MayRunUntil))
-	case s.Status == flight.StepPending && s.NotBefore != nil && s.Attempt == 1:
-		return fmt.Sprintf("A Station may still be running this step for a Flight before this one. It is queued when that is over, by %s at the latest.", clockTime(*s.NotBefore))
 	case s.Status == flight.StepPending && s.NotBefore != nil:
-		return fmt.Sprintf("Attempt %d failed. This one is queued when the pause between the attempts is over.", s.Attempt-1)
+		return s.waits()
 	case s.Status == flight.StepSkipped && s.Cause == CauseNothingFailed:
 		return "Nothing before this step failed, and it runs only after a failure."
 	case s.Status == flight.StepFailed && s.FailureAllowed:
@@ -262,6 +257,23 @@ func (s Step) explain() string {
 		return s.lost()
 	}
 	return ""
+}
+
+// unanswered is what to know about a step whose Station has not answered for a while.
+func (s Step) unanswered() string {
+	if s.Stopping {
+		return fmt.Sprintf("The Station has not answered since %s, so it could not be told to stop the step. It ends the step by %s at the latest, unless it answers before. ", clockTime(s.Silent.Renewed), clockTime(s.Silent.Until)) +
+			"If you know that its machine is gone, cancel the Flight again with force."
+	}
+	return fmt.Sprintf("The Station has not answered since %s. The step may be running there: its result is taken when the Station answers again, until %s.", clockTime(s.Silent.Renewed), clockTime(s.Silent.Until))
+}
+
+// waits is what an attempt with a time before which it is not queued waits for.
+func (s Step) waits() string {
+	if s.Attempt == 1 {
+		return fmt.Sprintf("A Station may still be running this step for a Flight before this one. It is queued when that is over, by %s at the latest.", clockTime(*s.NotBefore))
+	}
+	return fmt.Sprintf("Attempt %d failed. This one is queued when the pause between the attempts is over.", s.Attempt-1)
 }
 
 // clockTime is a time as an explanation says it.

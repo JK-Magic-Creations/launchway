@@ -224,7 +224,7 @@ func watchMemory(ctx context.Context, memory int64, pacer wait.Pacer, exit func(
 	have := []metrics.Sample{{Name: "/memory/classes/total:bytes"}, {Name: "/memory/classes/heap/released:bytes"}}
 	err := wait.EveryOn(ctx, pacer, memoryLook, func(context.Context) {
 		metrics.Read(have)
-		if have[0].Value.Uint64()-have[1].Value.Uint64() > uint64(memory) {
+		if used := have[0].Value.Uint64() - have[1].Value.Uint64(); memory < 0 || used > uint64(memory) {
 			exit(exitTooMuch)
 		}
 	})

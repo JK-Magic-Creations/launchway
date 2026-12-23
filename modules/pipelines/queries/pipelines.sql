@@ -153,6 +153,19 @@ DELETE FROM pipelines.secret_grants WHERE (org_id, id) IN (SELECT g.org_id, g.id
 -- are listed, but is not granted to.
 SELECT repository_url, definition_path FROM pipelines.pipelines WHERE org_id = @org_id AND id = @id AND state = 'live' FOR SHARE;
 
+-- name: ListNamedClonePipelines :many
+-- The live pipelines of an Organization that name what their repository is cloned with, by id after the one given.
+SELECT id, created_at FROM pipelines.pipelines
+WHERE org_id = @org_id AND id > @after AND state = 'live' AND credential_store IS NOT NULL
+ORDER BY id LIMIT @page_size;
+
+-- name: ListGuardedRefPipelines :many
+-- The pipelines of an Organization that are linked to a repository and whose secrets may be used on more refs than its default branch, by id
+-- after the one given. An archived one and one in the trash count, because each can be brought back as it was.
+SELECT id, repository_id, secret_refs FROM pipelines.pipelines
+WHERE org_id = @org_id AND id > @after AND repository_id IS NOT NULL AND cardinality(secret_refs) > 0
+ORDER BY id LIMIT @page_size;
+
 -- name: PipelinesOfRepository :many
 -- Every pipeline linked to a repository. An archived one and one in the trash are among them, because each can be brought back as it was.
 SELECT * FROM pipelines.pipelines WHERE org_id = @org_id AND repository_id = @repository_id::uuid ORDER BY id;

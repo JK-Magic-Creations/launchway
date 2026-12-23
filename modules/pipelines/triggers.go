@@ -140,7 +140,7 @@ func secretRefPatterns(pr pipelinesdb.PipelinesPipeline, gitDefault string) []st
 // mayUseSecretsOn says whether a pipeline linked to a repository with that default branch may use its secrets on a full ref. It is the one
 // rule of it, for the steps that are given secrets and for whoever asks beforehand (SecretsReach).
 func mayUseSecretsOn(pr pipelinesdb.PipelinesPipeline, gitDefault, full string) bool {
-	return anyMatch(secretRefPatterns(pr, gitDefault), full)
+	return anySecretRefCovers(secretRefPatterns(pr, gitDefault), full)
 }
 
 // secretsWithheldFor says why a Flight may not be given its pipeline's secrets, or nothing when it may: the pipeline is linked to a
