@@ -1,0 +1,131 @@
+{
+  "schema": 3,
+  "name": "containers",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "services": {
+    "db": {
+      "image": {
+        "ref": "registry.example/postgres:17",
+        "registry": "registry.example",
+        "repository": "postgres",
+        "tag": "17",
+        "pinned": false
+      },
+      "env": {
+        "POSTGRES_PASSWORD": "test"
+      },
+      "ready": {
+        "kind": "tcp",
+        "port": 5432,
+        "every_seconds": 2,
+        "within_seconds": 60
+      }
+    }
+  },
+  "steps": [
+    {
+      "name": "build",
+      "image": {
+        "ref": "registry.example/golang:1.27",
+        "registry": "registry.example",
+        "repository": "golang",
+        "tag": "1.27",
+        "pinned": false
+      },
+      "run": "make",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {
+        "FROM": "step",
+        "GOFLAGS": "-mod=readonly",
+        "TZ": "UTC"
+      },
+      "secrets": {},
+      "artifacts": [],
+      "services": [
+        "db"
+      ],
+      "resources": {
+        "cpu_millis": 1000,
+        "cpu_limit_millis": 1000,
+        "memory_bytes": 2147483648,
+        "memory_limit_bytes": 2147483648
+      }
+    },
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/golang:1.27",
+        "registry": "registry.example",
+        "repository": "golang",
+        "tag": "1.27",
+        "pinned": false
+      },
+      "run": "make test",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {
+        "FROM": "container",
+        "GOFLAGS": "-mod=readonly",
+        "TZ": "UTC"
+      },
+      "secrets": {},
+      "artifacts": [],
+      "services": [
+        "db"
+      ],
+      "resources": {
+        "memory_bytes": 4294967296,
+        "memory_limit_bytes": 4294967296
+      }
+    },
+    {
+      "name": "web",
+      "image": {
+        "ref": "registry.example/node:26",
+        "registry": "registry.example",
+        "repository": "node",
+        "tag": "26",
+        "pinned": false
+      },
+      "run": "npm test",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {
+        "FROM": "defaults",
+        "TZ": "UTC"
+      },
+      "secrets": {},
+      "artifacts": []
+    },
+    {
+      "name": "other",
+      "image": {
+        "ref": "registry.example/tool:1",
+        "registry": "registry.example",
+        "repository": "tool",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "tool",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {
+        "FROM": "defaults",
+        "TZ": "UTC"
+      },
+      "secrets": {},
+      "artifacts": [],
+      "services": [
+        "db"
+      ]
+    }
+  ]
+}

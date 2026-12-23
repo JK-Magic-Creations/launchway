@@ -63,6 +63,11 @@ type storeEntry struct {
 	RoleIDFile    string   `json:"role_id_file"`
 	SecretIDFile  string   `json:"secret_id_file"`
 	AuthPath      string   `json:"auth_path"`
+	// codecommit: the region, the endpoint when it is not the region's public one (a VPC endpoint), and whether the machine's
+	// instance profile may be taken when there is no pod identity.
+	Region          string `json:"region"`
+	Endpoint        string `json:"endpoint"`
+	InstanceProfile bool   `json:"instance_profile"`
 	// kubernetes: the Secrets this store may read, each namespace/name.
 	Secrets []string `json:"secrets"`
 }
@@ -124,6 +129,10 @@ func readConfig(path string, into any, private bool, uid int) (err error) {
 type StoreOptions struct {
 	Lookup Lookup
 	Clock  clock.Clock
+
+	// AWS gives the credentials of the role the Station runs as, for a codecommit store; instanceProfile is the owner's word that
+	// the machine's own role may be taken. Nil on a Station that offers none.
+	AWS func(instanceProfile bool) (AWSCredentials, error)
 
 	// reserved is the variables the stores of the file log in with (a Vault's token_env): no env store reads them.
 	reserved []string
@@ -191,6 +200,8 @@ func openStore(s storeEntry, opts StoreOptions) (Reader, error) {
 			return nil, errors.New("a store of kind env needs a prefix such as CI_: it reads only the variables whose names start with it")
 		}
 		return EnvReader{Prefix: s.Prefix, Lookup: opts.Lookup, Reserved: opts.reserved}, nil
+	case "codecommit", "ecr":
+		return openAWS(s, opts)
 	case "vault":
 		return openVault(s, opts)
 	case "kubernetes":
@@ -199,10 +210,30 @@ func openStore(s storeEntry, opts StoreOptions) (Reader, error) {
 	return nil, errors.New("a kind this Station cannot read")
 }
 
+// openAWS makes a store that uses the Station's AWS identity.
+func openAWS(s storeEntry, opts StoreOptions) (Reader, error) {
+	if opts.AWS == nil {
+		return nil, errors.New("this Station has no AWS identity to use")
+	}
+	credentials, err := opts.AWS(s.InstanceProfile)
+	if err != nil {
+		return nil, err
+	}
+	if s.Kind == "codecommit" {
+		return newCodeCommit(s.Region, s.Endpoint, credentials, opts.Clock)
+	}
+	client, err := storeClient(s, s.CAFile)
+	if err != nil {
+		return nil, err
+	}
+	return newECR(s.Region, s.Endpoint, credentials, client, opts.Clock)
+}
+
 // fieldsOutsideKind names the first field set that the store's kind does not take, or "".
 func fieldsOutsideKind(s storeEntry) string {
 	set := map[string]bool{
 		"dir": s.Dir != "", "values": len(s.Values) != 0, "prefix": s.Prefix != "",
+		"region": s.Region != "", "endpoint": s.Endpoint != "", "instance_profile": s.InstanceProfile,
 		"address": s.Address != "", "mount": s.Mount != "", "kv_version": s.KVVersion != 0, "namespace": s.Namespace != "", "ca_file": s.CAFile != "",
 		"allow_networks": len(s.AllowNetworks) != 0, "secrets": len(s.Secrets) != 0, "token_file": s.TokenFile != "", "token_env": s.TokenEnv != "", "role": s.Role != "",
 		"jwt_file": s.JWTFile != "", "role_id_file": s.RoleIDFile != "", "secret_id_file": s.SecretIDFile != "", "auth_path": s.AuthPath != "",
@@ -210,6 +241,8 @@ func fieldsOutsideKind(s storeEntry) string {
 	takes := map[string][]string{
 		"file":       {"dir"},
 		"inline":     {"values"},
+		"codecommit": {"region", "endpoint", "instance_profile"},
+		"ecr":        {"region", "endpoint", "instance_profile", "ca_file", "allow_networks"},
 		"env":        {"prefix"},
 		"kubernetes": {"address", "ca_file", "allow_networks", "token_file", "secrets"},
 		"vault": {"address", "mount", "kv_version", "namespace", "ca_file", "allow_networks", "token_file", "token_env", "role", "jwt_file",

@@ -340,6 +340,33 @@ func (s *Server) Refs(ctx context.Context, c gitview.Caller, q gitview.RefQuery)
 	return page, err
 }
 
+// Names are every branch and tag by full name. The commit of a tag with a message of its own is what the tag points to.
+func (s *Server) Names(ctx context.Context, c gitview.Caller) ([]gitview.RefAt, error) {
+	var out []gitview.RefAt
+	err := s.read(ctx, c, func(ctx context.Context, r reader) error {
+		raw, err := r.run(ctx, "", "for-each-ref", "--format=%(refname) %(objectname) %(*objectname)", "--", headBranch, tagRefs)
+		if err != nil {
+			return err
+		}
+		out = namesIn(string(raw))
+		return nil
+	})
+	return out, err
+}
+
+const tagRefs = "refs/tags/"
+
+// namesIn reads the lines of for-each-ref: the full ref, its object and, for a tag with a message, what that points to.
+func namesIn(lines string) []gitview.RefAt {
+	var out []gitview.RefAt
+	for line := range strings.Lines(lines) {
+		if f := strings.Fields(line); len(f) >= 2 {
+			out = append(out, gitview.RefAt{Ref: f[0], Commit: f[len(f)-1]})
+		}
+	}
+	return out
+}
+
 func (r reader) refs(ctx context.Context, q gitview.RefQuery, prefix string) (gitview.RefPage, error) {
 	raw, err := r.run(ctx, "", "for-each-ref", "--format=%(refname)", "--", prefix)
 	if err != nil {

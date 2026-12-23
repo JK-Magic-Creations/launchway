@@ -30,6 +30,7 @@ type CheckedStep struct {
 	Description string
 	Image       string
 	Condition   string
+	After       string // definition.AfterFailed or AfterAlways, empty for a step that waits for success
 	Timeout     int
 	Needs       []string
 	// Stage is the length of the longest chain of needs that ends at the step, from one: the steps of one stage never wait for each other.
@@ -71,14 +72,17 @@ func Check(ctx context.Context, text, path, pipeline string) (Checked, error) {
 		return Checked{}, err
 	}
 	out.Valid, out.Name = true, res.Definition.Name
-	if res.Definition.On.Push != nil {
-		out.StartsOn = append(out.StartsOn, "push")
-	}
-	if res.Definition.On.PullRequest != nil {
-		out.StartsOn = append(out.StartsOn, "pull_request")
-	}
+	out.StartsOn = startsOn(res.Definition)
 	out.Steps, out.Stages = graphOf(p)
 	return out, nil
+}
+
+// startsOn is what starts a Flight of a definition by itself.
+func startsOn(def *definition.Definition) []string {
+	if def.On.Push != nil {
+		return []string{"push"}
+	}
+	return nil
 }
 
 // graphOf is the steps of a plan with what each needs and the stage it is in, and the names of the steps of each stage.
@@ -121,7 +125,7 @@ func checkedStep(n plan.Node) CheckedStep {
 	if n.Step == nil {
 		return CheckedStep{Name: n.Name, Kind: StepCheckout}
 	}
-	step := CheckedStep{Name: n.Name, Kind: StepAuthored, Description: n.Step.Description, Image: n.Step.Image.Ref, Timeout: n.Step.TimeoutSeconds}
+	step := CheckedStep{Name: n.Name, Kind: StepAuthored, Description: n.Step.Description, Image: n.Step.Image.Ref, After: n.Step.After, Timeout: n.Step.TimeoutSeconds}
 	if n.Step.When != nil {
 		step.Condition = n.Step.When.If
 	}

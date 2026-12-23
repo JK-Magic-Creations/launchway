@@ -134,8 +134,11 @@ func (*Hosting) RecordImport(ctx context.Context, u *work.Unit, repo uuid.UUID, 
 		}); err != nil {
 			return err
 		}
-		if err = u.Record(ctx, entry.Entry{Kind: KindDefaultBranchChanged, Target: target(repo), Facts: map[string]any{"from": row.DefaultBranch, "to": p.head}}); err != nil {
-			return err
+		for _, e := range defaultBranchEntries(row, p.head) {
+			e.Target = target(repo)
+			if err = u.Record(ctx, e); err != nil {
+				return err
+			}
 		}
 	}
 	return u.Record(ctx, entry.Entry{Kind: KindImported, Target: target(repo), Facts: map[string]any{

@@ -531,6 +531,91 @@ func (q *Queries) InsertServiceAccountOnce(ctx context.Context, arg InsertServic
 	return result.RowsAffected(), nil
 }
 
+const listBranchAuths = `-- name: ListBranchAuths :many
+SELECT id, scheme, role FROM kernel.tokens
+WHERE org_id = $1 AND id > $2 AND revoked_at IS NULL AND expires_at > $3::timestamptz AND role IN ('developer', 'maintainer')
+ORDER BY id LIMIT $4
+`
+
+type ListBranchAuthsParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	Now      time.Time
+	PageSize int32
+}
+
+type ListBranchAuthsRow struct {
+	ID     uuid.UUID
+	Scheme string
+	Role   string
+}
+
+// The live tokens of an Organization that were given the role of a developer or a maintainer, by id after the one given: what a role that
+// begins to push changes for them.
+func (q *Queries) ListBranchAuths(ctx context.Context, arg ListBranchAuthsParams) ([]ListBranchAuthsRow, error) {
+	rows, err := q.db.Query(ctx, listBranchAuths,
+		arg.OrgID,
+		arg.After,
+		arg.Now,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBranchAuthsRow{}
+	for rows.Next() {
+		var i ListBranchAuthsRow
+		if err := rows.Scan(&i.ID, &i.Scheme, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBranchServiceAccounts = `-- name: ListBranchServiceAccounts :many
+SELECT id, kind, role FROM kernel.service_accounts
+WHERE org_id = $1 AND id > $2 AND state = 'active' AND role IN ('developer', 'maintainer')
+ORDER BY id LIMIT $3
+`
+
+type ListBranchServiceAccountsParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+type ListBranchServiceAccountsRow struct {
+	ID   uuid.UUID
+	Kind string
+	Role string
+}
+
+// The active service accounts and agents of an Organization with the role of a developer or a maintainer, by id after the one given.
+func (q *Queries) ListBranchServiceAccounts(ctx context.Context, arg ListBranchServiceAccountsParams) ([]ListBranchServiceAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listBranchServiceAccounts, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBranchServiceAccountsRow{}
+	for rows.Next() {
+		var i ListBranchServiceAccountsRow
+		if err := rows.Scan(&i.ID, &i.Kind, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHolderAuths = `-- name: ListHolderAuths :many
 SELECT t.id, t.scheme, t.name, t.role, t.created_at, t.expires_at, t.revoked_at, t.revoke_reason, t.connection_id, u.used_at AS last_used_at
 FROM kernel.tokens t LEFT JOIN kernel.token_use u ON u.org_id = t.org_id AND u.id = t.id

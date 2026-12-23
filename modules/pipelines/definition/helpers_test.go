@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,6 +63,7 @@ func expect(t *testing.T, src string, wants ...want) Result {
 func compare(parse func(string) Result, src string, wants []want) (Result, []string) {
 	clean, marks := stripMarkers(src)
 	r := parse(clean)
+	r.Problems = blocking(r.Problems)
 	if len(r.Problems) != len(wants) {
 		return r, []string{fmt.Sprintf("got %d problems, want %d:\n%s", len(r.Problems), len(wants), r.Problems.Format([]byte(clean)))}
 	}
@@ -93,10 +95,15 @@ func compare(parse func(string) Result, src string, wants []want) (Result, []str
 }
 
 // valid parses src, which must be accepted without any problem, and returns the definition.
+// blocking leaves out the warning that pull requests do not start runs yet, which every file with that trigger has.
+func blocking(ps Problems) Problems {
+	return slices.DeleteFunc(slices.Clone(ps), func(p Problem) bool { return p.Code == CodeNotStarted })
+}
+
 func valid(t *testing.T, src string) *Definition {
 	t.Helper()
 	r := parseText(src)
-	if len(r.Problems) != 0 || r.Definition == nil {
+	if len(blocking(r.Problems)) != 0 || r.Definition == nil {
 		t.Fatalf("expected a valid definition, got:\n%s", r.Problems.Format([]byte(src)))
 	}
 	return r.Definition

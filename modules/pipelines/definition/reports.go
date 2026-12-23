@@ -18,6 +18,11 @@ type Reports struct {
 	HTML     []HTMLReport     `json:"html,omitempty"`
 }
 
+// held says that the reports name something that is not read yet: only the paths of test results are.
+func (r *Reports) held() bool {
+	return r != nil && (len(r.Findings) > 0 || len(r.SBOM) > 0 || r.Coverage != nil || len(r.HTML) > 0 || r.Tests != nil && r.Tests.Attachments != "")
+}
+
 // TestReports are the files of test results, and the directory of the screenshots, videos and traces they name.
 type TestReports struct {
 	Paths       []string `json:"paths"`

@@ -193,6 +193,13 @@ func InOrg(ctx context.Context, scope Scope, opts Options, fn func(ctx context.C
 	return core.InOrg(ctx, scope, opts, fn)
 }
 
+// ReadOrg is InOrg for a command of the host that reports on Organizations one after another: always a READ ONLY transaction, so PostgreSQL
+// refuses every change made through it, with the wall as it is in InOrg (one Organization, its rows alone). It has no unit of work around it,
+// so only the report commands of the server program may call it (rule org-read); a handler and a module read in their unit.
+func ReadOrg(ctx context.Context, scope Scope, fn func(ctx context.Context, tx Tx) error) error {
+	return core.InOrg(ctx, scope, Options{ReadOnly: true}, fn)
+}
+
 // Limit reads the amount of a limit for the Organization of the scope, in the transaction the caller is already in: the
 // Organization's own amount if the operator set one, else the default. Nothing enforces a limit here; the parts that use a
 // resource ask, and decide. Errors: ErrInvalidLimit, ErrNoScope.

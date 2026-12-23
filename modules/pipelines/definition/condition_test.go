@@ -28,7 +28,7 @@ func TestConditionsAreChecked(t *testing.T) {
 			[]want{{code: CodeExpression, path: "steps.s.when.if", msg: "stops where a value is needed"}}},
 		{"empty", "when: { if: ‹\"\" }", []want{{code: CodeExpression, path: "steps.s.when.if", msg: "the expression is empty"}}},
 		{"a condition that is text", "when: ‹flight.branch == 'main'",
-			[]want{{code: CodeType, path: "steps.s.when", msg: `when: { if: "flight.branch == 'main'" }`}}},
+			[]want{{code: CodeValue, path: "steps.s.when", msg: `when: { if: "flight.branch == 'main'" }`}}},
 		{"when with nothing", "when: ‹{}", []want{{code: CodeRequired, path: "steps.s.when", msg: "no condition"}}},
 		{"a block of text, the position is in the block", "when:\n  if: |\n    flight.branch == 'main' &&\n    flight.‹tagg == ''",
 			[]want{{code: CodeExpression, path: "steps.s.when.if", msg: `did you mean "tag"?`}}},

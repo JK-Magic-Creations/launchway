@@ -24,7 +24,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,10 +56,20 @@ type Config struct {
 	MemoryBytes int64
 	CPUs        float64
 	MaxTimeout  time.Duration
+	// MaxMemoryBytes and MaxCPUs are the most a step may ask for with a size of its own; zero is MemoryBytes and CPUs, so that by default no
+	// step is given more than the operator chose.
+	MaxMemoryBytes int64
+	MaxCPUs        float64
+	// ServicesMemoryBytes is the memory all the services of one step may have together: zero is 2 GiB, and less than zero refuses services.
+	ServicesMemoryBytes int64
 	// StopGrace is how long a step that is stopped, at its timeout or by a Cancel, has to end after TERM before it is killed (default ten
 	// seconds, at most a minute).
 	StopGrace time.Duration
 	Poll      time.Duration
+	// GuardProgram, when set, is the Station's own program, a static one: each step then shares the network of a holder
+	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, steps have the runtime's
+	// default network as it is. The program is read here and made into the holders' image.
+	GuardProgram string
 	// Log receives what the executor cannot tell its caller, such as a step that could not be asked to end; nil logs nothing.
 	Log *slog.Logger
 }
@@ -68,6 +80,8 @@ const (
 	maxStep = 24 * time.Hour
 	// labelWorkspace names the workspace a container was made for, so Cleanup finds the containers of a step with no record of its own.
 	labelWorkspace = "launchway.station.workspace"
+	// labelService names the service of the step a container is, for the person who looks at the machine.
+	labelService = "launchway.station.service"
 	// stopGrace is how long a step that was asked to end has before it is killed, unless the Config says otherwise.
 	stopGrace = 10 * time.Second
 	// stopWait bounds the kill of a container and its exit, and how long the end of one whose output has ended may take to be seen;
@@ -110,6 +124,10 @@ type Executor struct {
 
 	mu      sync.Mutex
 	running map[*stepRun]struct{}
+
+	// guardImage is the id of the holders' image once it is made (guard.go).
+	guardMu    sync.Mutex
+	guardImage string
 }
 
 // stepRun is a step while it runs: the cancel of its own context, which ends at the step's deadline or a Cancel, and the reason Cancel
@@ -138,6 +156,8 @@ func New(cfg Config) (*Executor, error) {
 	case cfg.Poll < 0 || cfg.Poll >= httpclient.MaxTimeout:
 		return nil, fmt.Errorf("%w: the poll window is at least zero and less than %s", ErrConfig, httpclient.MaxTimeout)
 	}
+	cfg.MaxMemoryBytes, cfg.MaxCPUs = max(cfg.MaxMemoryBytes, cfg.MemoryBytes), max(cfg.MaxCPUs, cfg.CPUs)
+	cfg.ServicesMemoryBytes = cmp.Or(cfg.ServicesMemoryBytes, int64(agent.ServicesMemory))
 	cfg.StopGrace, cfg.Poll = cmp.Or(cfg.StopGrace, stopGrace), cmp.Or(cfg.Poll, httpclient.MaxTimeout/2)
 	cfg.Log = cmp.Or(cfg.Log, slog.New(slog.DiscardHandler))
 	// The client's own limit is the largest of any request, so it is never reached before the window: each request ends at the window.
@@ -199,19 +219,66 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	if cerr := checkStep(s); cerr != nil {
 		return out, cerr
 	}
+	if aerr := e.most().Admit(s); aerr != nil {
+		return out, aerr
+	}
+	// sctx is the step's own context, which Cancel ends. The step's timeout starts when its services are ready (runBeside).
+	sctx, stop := context.WithCancel(ctx)
+	defer stop()
+	st := e.track(stop)
+	defer e.untrack(st)
+	endWatch := e.watchStop(sctx, s, st)
+	defer endWatch()
+	// The holder that guards the step's network comes first, so that the step and its services join a network that is guarded already (guard.go
+	// says where that can fail for a moment). Its removal is deferred before every other, so it runs after them.
+	beside := &beside{e: e, ids: map[string]string{}}
+	release, gerr := beside.fence(ctx, sctx, s)
+	defer release()
+	if gerr != nil {
+		if reason := e.cancelled(st); reason != "" && ctx.Err() == nil {
+			return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
+		}
+		return out, gerr
+	}
+	defer func() {
+		if rerr := beside.remove(ctx); rerr != nil {
+			e.cfg.Log.Warn("the services of a step were not removed", "error", rerr)
+		}
+	}()
+	if berr := beside.start(sctx, stderr, s); berr != nil {
+		if reason := e.cancelled(st); reason != "" && ctx.Err() == nil {
+			return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
+		}
+		return out, berr
+	}
+	if out, err = e.runBeside(ctx, sctx, stdout, stderr, s, st, beside); err != nil {
+		return out, err
+	}
+	return out, agent.SayAfter(ctx, stderr, s.Services, beside, out)
+}
+
+// runBeside runs the step's own container once its services are ready. sctx is the step's own context, and the step's time starts now.
+func (e *Executor) runBeside(ctx, sctx context.Context, stdout, stderr io.Writer, s agent.Step, st *stepRun, beside *beside) (out agent.Outcome, err error) {
 	limit := e.cfg.MaxTimeout
 	if s.Timeout > 0 {
 		limit = min(s.Timeout, limit)
 	}
-	rctx, cancel := context.WithTimeout(ctx, limit)
+	size := e.sizeOf(s)
+	rctx, cancel := context.WithTimeout(sctx, limit)
 	defer cancel()
-	st := e.track(cancel)
-	defer e.untrack(st)
-	endWatch := e.watchStop(rctx, s, st)
-	defer endWatch()
-	id, cerr := e.create(ctx, s)
+	binds, unplace, perr := placeFiles(s)
+	// Deferred before the step's own removal, so it runs after it. How the step ended does not depend on this.
+	defer func() {
+		if rerr := unplace(); rerr != nil {
+			e.cfg.Log.Warn("the files of a step were not removed", "error", rerr)
+		}
+	}()
+	if perr != nil {
+		return out, perr
+	}
+	id, cerr := e.create(ctx, stepBody(s, size, beside.network(), binds))
 	if cerr != nil {
-		return out, cerr
+		return out, beside.why(ctx, stderr, s, "", cerr)
 	}
 	defer func() {
 		// How the step ended does not depend on this: what is left is removed by Cleanup, or when the Station starts again.
@@ -234,19 +301,23 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		}
 	}()
 	if serr := e.start(ctx, id); serr != nil {
-		return out, serr
+		return out, beside.why(ctx, stderr, s, "", serr)
+	}
+	// The step is removed, running or not, on return.
+	if gerr := beside.guarded(ctx); gerr != nil {
+		return out, fmt.Errorf("%w: %w", agent.ErrBegun, gerr)
 	}
 	// A step stopped while it was being started is stopped as a running one is (outcome): asked to end, then killed after the grace. Its
 	// output is attached, so it may have run, and said so, before the start was answered.
 	if out, err = e.outcome(ctx, rctx, id, st); err != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
-	return e.ended(ctx, output, out, stderr)
+	return e.ended(ctx, output, out, stderr, size.memory)
 }
 
-// ended waits for the copy of the output of a container that has ended, and says last that the memory was used up. A step whose output was lost
+// ended waits for the copy of the output of a container that has ended, and says last that the memory was used up, of which it had as much as is given. A step whose output was lost
 // keeps the exit status it ended with, unless it was killed: that may have been for the lost output (attach), and says nothing of the step.
-func (e *Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer) (agent.Outcome, error) {
+func (*Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer, memory int64) (agent.Outcome, error) {
 	drained, cancel := context.WithTimeout(ctx, drainWait)
 	defer cancel()
 	switch err := output.Wait(drained); {
@@ -262,7 +333,7 @@ func (e *Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outc
 		return out, nil
 	}
 	// The output has ended, so the note is the last thing written.
-	if _, err := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB): raise the Station's --step-memory-mib, which /tmp counts against, or reduce parallelism\n", e.cfg.MemoryBytes>>20); err != nil {
+	if _, err := fmt.Fprintf(stderr, "the step was killed because it used more memory than its limit (%d MiB), which /tmp counts against: give it more with resources: { memory: .. }, up to the Station's --step-memory-max-mib, or raise the Station's --step-memory-mib, or reduce parallelism\n", memory>>20); err != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrOutput, err)
 	}
 	return out, nil
@@ -364,7 +435,7 @@ func (e *Executor) hasEnded(ctx context.Context, id string) (code int, over bool
 	if err := e.call(ctx, http.MethodGet, "/containers/"+id+"/json", nil, nil, &is); err != nil {
 		return 0, false
 	}
-	return is.State.ExitCode, is.State.Status == "exited" || is.State.Status == "stopped" || is.State.Status == "dead"
+	return is.State.ExitCode, hasStopped(is.State.Status)
 }
 
 // terminate sends TERM to every process in the container but its first, which is told that the step is being stopped. The request runs in
@@ -372,22 +443,9 @@ func (e *Executor) hasEnded(ctx context.Context, id string) (code int, over bool
 // asked is false when no process of the step was there to ask. An error says that the step may not have been asked: the runtime could not
 // run the request, or the request failed in the container.
 func (e *Executor) terminate(ctx context.Context, id string) (asked bool, err error) {
-	var made struct {
-		ID string `json:"Id"`
-	}
-	ask := struct {
-		Cmd          []string `json:"Cmd"`
-		AttachStdout bool     `json:"AttachStdout"`
-		AttachStderr bool     `json:"AttachStderr"`
-	}{[]string{"/bin/sh", "-c", askToEnd}, true, true}
-	if err = e.call(ctx, http.MethodPost, "/containers/"+id+"/exec", nil, ask, &made); err != nil {
-		return false, err
-	}
-	resp, err := e.open(ctx, http.MethodPost, "/exec/"+made.ID+"/start", nil, struct {
-		Detach bool `json:"Detach"`
-	}{false})
+	exec, resp, started, err := e.startExec(ctx, id, []string{"/bin/sh", "-c", askToEnd})
 	if err != nil {
-		return !isStatus(err, http.StatusConflict), err // a conflict is a container that has ended
+		return started && !isStatus(err, http.StatusConflict), err // a conflict is a container that has ended
 	}
 	// The answer ends when the request has: what it says is kept for the log. The container may end first and break it off.
 	said, readErr := io.ReadAll(io.LimitReader(resp.Body, saidBound))
@@ -396,7 +454,7 @@ func (e *Executor) terminate(ctx context.Context, id string) (asked bool, err er
 		ExitCode int  `json:"ExitCode"`
 		Running  bool `json:"Running"`
 	}
-	if err = e.call(ctx, http.MethodGet, "/exec/"+made.ID+"/json", nil, nil, &done); err != nil {
+	if err = e.call(ctx, http.MethodGet, "/exec/"+exec+"/json", nil, nil, &done); err != nil {
 		return true, errors.Join(err, readErr)
 	}
 	switch {
@@ -406,6 +464,26 @@ func (e *Executor) terminate(ctx context.Context, id string) (asked bool, err er
 		return true, nil // it was asked; a request killed by a signal ended with the container
 	}
 	return true, fmt.Errorf("container: the request that asks a step to end failed with status %d: %q", done.ExitCode, said)
+}
+
+// startExec runs a command in a running container and returns the answer that carries its output, which the caller closes. started is false
+// when the runtime refused to make it.
+func (e *Executor) startExec(ctx context.Context, id string, command []string) (exec string, resp *http.Response, started bool, err error) {
+	var made struct {
+		ID string `json:"Id"`
+	}
+	ask := struct {
+		Cmd          []string `json:"Cmd"`
+		AttachStdout bool     `json:"AttachStdout"`
+		AttachStderr bool     `json:"AttachStderr"`
+	}{command, true, true}
+	if err = e.call(ctx, http.MethodPost, "/containers/"+id+"/exec", nil, ask, &made); err != nil {
+		return "", nil, false, err
+	}
+	resp, err = e.open(ctx, http.MethodPost, "/exec/"+made.ID+"/start", nil, struct {
+		Detach bool `json:"Detach"`
+	}{false})
+	return made.ID, resp, true, err
 }
 
 // attach joins the output of a container that is not started yet and copies it to the writers until the container ends, or the
@@ -485,25 +563,26 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 	if !filepath.IsAbs(workspaces) {
 		return 0, fmt.Errorf("%w: the directory of the workspaces is an absolute path", ErrStep)
 	}
-	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace}})
+	// A Station that ended mid-step left its files, a sign-in among them.
+	left, err := filepath.Glob(filepath.Join(filepath.Clean(workspaces), ".files-*"))
 	if err != nil {
 		return 0, err
 	}
-	var list []struct {
-		ID     string            `json:"Id"`
-		Labels map[string]string `json:"Labels"`
+	for _, dir := range left {
+		if rerr := os.RemoveAll(dir); rerr != nil {
+			return 0, rerr
+		}
 	}
-	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
+	list, err := e.labelled(ctx, labelWorkspace)
+	if err != nil {
 		return 0, err
 	}
 	under := filepath.Clean(workspaces) + string(filepath.Separator)
 	removed := 0
 	var errs []error
-	for _, c := range list {
-		if !strings.HasPrefix(c.Labels[labelWorkspace], under) {
-			continue
-		}
-		if err := e.remove(ctx, c.ID); err != nil && !isStatus(err, http.StatusNotFound) {
+	ours := slices.DeleteFunc(list, func(c listed) bool { return !strings.HasPrefix(c.Labels[labelWorkspace], under) })
+	for _, id := range guardsLast(ours) {
+		if err := e.remove(ctx, id); err != nil && !isStatus(err, http.StatusNotFound) {
 			errs = append(errs, err)
 			continue
 		}
@@ -516,6 +595,9 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 // what is left is a container Run could not remove because its context had ended; Cleanup removes it under the caller's context, if that
 // is still live.
 func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
+	if err := os.RemoveAll(filesDir(s)); err != nil {
+		return err
+	}
 	ids, err := e.containersOf(ctx, s)
 	if err != nil {
 		return err
@@ -549,12 +631,7 @@ func (e *Executor) EndLeft(ctx context.Context, workspaces string) error {
 	if err != nil {
 		return err
 	}
-	var ids []string
-	for _, c := range list {
-		if filepath.Dir(c.Labels[labelWorkspace]) == filepath.Clean(workspaces) {
-			ids = append(ids, c.ID)
-		}
-	}
+	ids := guardsLast(slices.DeleteFunc(list, func(c listed) bool { return filepath.Dir(c.Labels[labelWorkspace]) != filepath.Clean(workspaces) }))
 	if len(ids) > 0 {
 		e.cfg.Log.Warn("ending the containers of steps that an earlier run of the Station left", "containers", len(ids))
 	}
@@ -585,11 +662,7 @@ func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(list))
-	for _, c := range list {
-		ids = append(ids, c.ID)
-	}
-	return ids, nil
+	return guardsLast(list), nil
 }
 
 // listed is a container in the runtime's list.
@@ -644,6 +717,11 @@ func checkStep(s agent.Step) error {
 	if _, _, err := splitImage(s.Image); err != nil {
 		return err
 	}
+	for _, v := range s.Services {
+		if _, _, err := splitImage(v.Image); err != nil {
+			return err
+		}
+	}
 	for _, kv := range s.Env {
 		if k, _, ok := strings.Cut(kv, "="); !ok || k == "" {
 			return fmt.Errorf("%w: an environment entry is not KEY=value", ErrStep)
@@ -652,38 +730,95 @@ func checkStep(s agent.Step) error {
 	return nil
 }
 
+// filesDir is where the files of a step are while it runs: beside its workspace, so neither a cache nor an artifact of the workspace
+// holds them.
+func filesDir(s agent.Step) string {
+	return filepath.Join(filepath.Dir(s.Workspace), ".files-"+filepath.Base(s.Workspace))
+}
+
+// placeFiles writes the step's files and gives the binds that show them to it, and how to remove them. The directory above them is the
+// Station's alone; what is shown to the step is readable by whatever user its image runs as.
+func placeFiles(s agent.Step) (binds []string, remove func() error, err error) {
+	if len(s.Files) == 0 {
+		return nil, func() error { return nil }, nil
+	}
+	root := filesDir(s)
+	remove = func() error { return os.RemoveAll(root) }
+	if err = errors.Join(remove(), os.MkdirAll(root, 0o700)); err != nil {
+		return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+	}
+	for _, set := range s.Files {
+		if !element(set.Name) {
+			return nil, remove, fmt.Errorf("%w: a directory of files has a name that is not one path element", ErrStep)
+		}
+		dir := filepath.Join(root, set.Name)
+		if err = errors.Join(os.Mkdir(dir, 0o700), showToStep(dir, 0o755)); err != nil {
+			return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+		}
+		for name, content := range set.Files {
+			if !element(name) {
+				return nil, remove, fmt.Errorf("%w: a file has a name that is not one path element", ErrStep)
+			}
+			file := filepath.Join(dir, name)
+			if err = errors.Join(os.WriteFile(file, []byte(content), 0o400), showToStep(file, 0o444)); err != nil {
+				return nil, remove, fmt.Errorf("container: the files of the step: %w", err)
+			}
+		}
+		binds = append(binds, dir+":"+agent.FilesAt+"/"+set.Name+":ro")
+	}
+	return binds, remove, nil
+}
+
+// showToStep lets whatever user a step's image runs as read what is bound into it; the directory above is the Station's alone.
+func showToStep(name string, mode os.FileMode) error { return os.Chmod(name, mode) }
+
+// element says the name is one path element that a bind can name.
+func element(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/:\x00")
+}
+
 // noLogs is the log driver of a step's container: none, which Docker and Podman both take.
 const noLogs = "none"
 
+// fileLogs is the log driver of a service: a file beside the container, which Docker and Podman both take and can hold to a size.
+const fileLogs = "json-file"
+
 // logConfig names the driver a runtime keeps a container's output with.
 type logConfig struct {
-	Type string `json:"Type"`
+	Type   string            `json:"Type"`
+	Config map[string]string `json:"Config,omitempty"`
 }
 
-// create makes the step's container: the workspace as its only bind mount, the sandbox flags, the limits and the script.
-func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
-	type hostConfig struct {
-		Binds          []string          `json:"Binds"`
-		Memory         int64             `json:"Memory"`
-		NanoCpus       int64             `json:"NanoCpus"`
-		PidsLimit      int64             `json:"PidsLimit"`
-		Privileged     bool              `json:"Privileged"`
-		CapDrop        []string          `json:"CapDrop"`
-		SecurityOpt    []string          `json:"SecurityOpt"`
-		ReadonlyRootfs bool              `json:"ReadonlyRootfs"`
-		NetworkMode    string            `json:"NetworkMode"`
-		Tmpfs          map[string]string `json:"Tmpfs"`
-		LogConfig      logConfig         `json:"LogConfig"`
-	}
-	body := struct {
-		Image      string            `json:"Image"`
-		Entrypoint []string          `json:"Entrypoint"`
-		Cmd        []string          `json:"Cmd"`
-		Env        []string          `json:"Env"`
-		WorkingDir string            `json:"WorkingDir"`
-		Labels     map[string]string `json:"Labels"`
-		HostConfig hostConfig        `json:"HostConfig"`
-	}{
+// hostConfig is what a container may do on the host.
+type hostConfig struct {
+	Binds          []string          `json:"Binds,omitempty"`
+	Memory         int64             `json:"Memory"`
+	NanoCpus       int64             `json:"NanoCpus"`
+	PidsLimit      int64             `json:"PidsLimit"`
+	Privileged     bool              `json:"Privileged"`
+	CapDrop        []string          `json:"CapDrop"`
+	CapAdd         []string          `json:"CapAdd,omitempty"`
+	SecurityOpt    []string          `json:"SecurityOpt"`
+	ReadonlyRootfs bool              `json:"ReadonlyRootfs"`
+	NetworkMode    string            `json:"NetworkMode"`
+	Tmpfs          map[string]string `json:"Tmpfs"`
+	LogConfig      logConfig         `json:"LogConfig"`
+}
+
+// containerBody is a container to make, as the runtime's API takes it.
+type containerBody struct {
+	Image      string            `json:"Image"`
+	Entrypoint []string          `json:"Entrypoint,omitempty"`
+	Cmd        []string          `json:"Cmd,omitempty"`
+	Env        []string          `json:"Env"`
+	WorkingDir string            `json:"WorkingDir,omitempty"`
+	Labels     map[string]string `json:"Labels"`
+	HostConfig hostConfig        `json:"HostConfig"`
+}
+
+// stepBody is the container of a step, on the network named, with the workspace and the step's files bound into it.
+func stepBody(s agent.Step, size size, network string, binds []string) containerBody {
+	return containerBody{
 		Image:      s.Image,
 		Entrypoint: []string{"/bin/sh", "-c", firstProcess},
 		Cmd:        []string{strings.Join(s.Commands, "\n")},
@@ -691,9 +826,9 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 		WorkingDir: "/workspace",
 		Labels:     map[string]string{labelWorkspace: s.Workspace},
 		HostConfig: hostConfig{
-			Binds:      []string{s.Workspace + ":/workspace:rw"},
-			Memory:     e.cfg.MemoryBytes,
-			NanoCpus:   int64(e.cfg.CPUs * 1e9),
+			Binds:      append([]string{s.Workspace + ":/workspace:rw"}, binds...),
+			Memory:     size.memory,
+			NanoCpus:   size.nanoCPUs,
 			PidsLimit:  pids,
 			Privileged: false,
 			CapDrop:    []string{"ALL"},
@@ -701,13 +836,17 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 			// old executor disabled the label for the same reason. It is the one sandbox setting that is not a restriction.
 			SecurityOpt:    []string{"no-new-privileges", "label=disable"},
 			ReadonlyRootfs: true,
-			NetworkMode:    "bridge",
+			NetworkMode:    network,
 			Tmpfs:          map[string]string{"/tmp": tmpfs},
 			// The runtime keeps no copy of the output: it comes through the attached stream alone (attach). A copy would be the raw
 			// output, secrets not yet masked, in the machine's journal or in a file with no limit.
 			LogConfig: logConfig{Type: noLogs},
 		},
 	}
+}
+
+// create makes a container and returns its id.
+func (e *Executor) create(ctx context.Context, body containerBody) (string, error) {
 	var out struct {
 		ID string `json:"Id"`
 	}
@@ -903,6 +1042,9 @@ func (e *Executor) call(ctx context.Context, method, path string, query url.Valu
 	return closeErr
 }
 
+// tarBody is a request body that is an archive, sent as it is.
+type tarBody []byte
+
 // open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
 // runtime's message, read from its answer.
 func (e *Executor) open(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
@@ -916,7 +1058,10 @@ func openWith(ctx context.Context, client *httpclient.Client, method, path strin
 		target += "?" + query.Encode()
 	}
 	var rd io.Reader
-	if body != nil {
+	contentType := "application/json"
+	if archive, ok := body.(tarBody); ok {
+		rd, contentType = bytes.NewReader(archive), "application/x-tar"
+	} else if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
@@ -928,7 +1073,7 @@ func openWith(ctx context.Context, client *httpclient.Client, method, path strin
 		return nil, fmt.Errorf("container: %s %s: %w", method, path, err)
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := client.Do(ctx, req)
 	if err != nil {

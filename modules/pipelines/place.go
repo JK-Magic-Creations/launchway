@@ -2,234 +2,351 @@ package pipelines
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
-// A pipeline is a resource of a Project: the module places it in the kernel's register, following its repository, and writes its
-// node of the software graph, in the unit that makes it, and takes both out in the unit that removes it for good.
-const (
-	// resourcePipeline is the kind of resource a pipeline is.
-	resourcePipeline = "pipeline"
-	// KindPlace is the job that gives the pipelines that have no place one, beside their repositories. The kernel queues it for each
-	// Organization after a change of build.
-	KindPlace = "pipelines.place_pipelines"
-	// permissionPlace is what making something in a Project one names takes.
-	permissionPlace = "project.place"
-	placePage       = 100
-)
+// Where a step runs. The file says which pool and which labels (definition.StationOf), the pool says whose work it takes
+// (stations.PoolInfo.Refuses), and this file joins the two. A pool is asked when a Flight is started, when its definition is read, when a
+// step is queued and when a Station reads it: a file is written by whoever pushes a branch, and what a pool serves may change meanwhile.
 
-// ErrNotAllowedInProject means that the caller may not make a pipeline in the Project they named.
-var ErrNotAllowedInProject = errors.New("pipelines: making a pipeline in a Project you name takes the permission project.place")
-
-// register is where the module keeps the places and the nodes of its pipelines: the kernel's, or none for Records made with New
-// alone.
-type register struct {
-	places *projects.Units
-	graph  graphWriter
+// placement is where a step runs: the pool, the labels a Station must have, and why the pool does not take the work ("" when it does).
+type placement struct {
+	pool    stations.PoolInfo
+	labels  []string
+	refusal string
 }
 
-type graphWriter interface {
-	WriteIn(ctx context.Context, u *work.Unit, b module.GraphBatch) (module.GraphResult, error)
-}
-
-// WithRegister gives the records where to keep the places of pipelines in Projects and their nodes of the software graph.
-func (r *Records) WithRegister(places *projects.Units, graph graphWriter) *Records {
-	r.register = register{places: places, graph: graph}
-	return r
-}
-
-// withKitRegister takes the register and the graph the server gave; a server that gave no graph gets none, not a nil one.
-func (r *Records) withKitRegister(kit *module.Kit) {
-	if g := kit.Graph(); g != nil {
-		r.WithRegister(kit.Projects(), g)
-		return
+// pipelineListing is the pipeline as it reads now, as a pool lists it, and the id of the hosted repository it is linked to ("" for none).
+func pipelineListing(pr pipelinesdb.PipelinesPipeline) (seen stationrule.Listing, link string) {
+	if pr.RepositoryID != nil {
+		link = pr.RepositoryID.String()
 	}
-	r.WithRegister(kit.Projects(), nil)
+	return stationrule.Listing{ID: pr.ID.String(), Source: stationrule.Source(pr.RepositoryUrl, link, pr.DefinitionPath, pr.DefaultBranch)}, link
 }
 
-func nodeOf(id uuid.UUID) module.GraphRef {
-	return module.GraphRef{Kind: TargetPipeline, Key: id.String()}
-}
-
-// place gives a pipeline its place: in the Project named, or beside its repository when none is (the default Project for one with
-// no repository).
-func (r *Records) place(ctx context.Context, u *work.Unit, id uuid.UUID, name string, project, repository uuid.UUID) error {
-	if r.register.places == nil {
-		return nil
+// recordReadFrom keeps on a Flight where the plan work names the definition to be read from. stale says the pipeline's address is not its
+// linked repository's own.
+func (f *Flights) recordReadFrom(ctx context.Context, u *work.Unit, id uuid.UUID, pr pipelinesdb.PipelinesPipeline, stale bool) error {
+	seen, _ := pipelineListing(pr)
+	var own *uuid.UUID
+	if pr.RepositoryID != nil && f.records.lookups != nil && !stale {
+		own = pr.RepositoryID
 	}
-	if project != uuid.Nil && project != projects.DefaultID(u.Organization()) {
-		may, err := r.authorized(ctx, u, permissionPlace)
+	said, err := pipelinesdb.New(u.Tx()).RecordReadFrom(ctx, pipelinesdb.RecordReadFromParams{OrgID: u.Organization(), ID: id, Source: seen.Source, Repository: own})
+	if err != nil || said == 0 {
+		return err
+	}
+	return u.Record(ctx, entry.Entry{Kind: KindReadFrom, Target: flightTarget(id), Facts: map[string]any{
+		"flight": id, "address": truncate(pr.RepositoryUrl, 256), "file": truncate(pr.DefinitionPath, 256), "branch": truncate(pr.DefaultBranch, 256),
+	}})
+}
+
+// poolAsk is what a pool is asked about the work of a pipeline. own says whether the pool is the pipeline's own choice rather than one a
+// file names. read is the Flight whose definition has been read, nil before that. handOut says a Station is about to be given the work.
+type poolAsk struct {
+	pool    stations.PoolInfo
+	own     bool
+	event   string
+	read    *pipelinesdb.PipelinesFlight
+	handOut bool
+}
+
+// readElsewhere says whether the definition a Flight read did not come from where the pipeline reads it now, or was not recorded.
+func (a poolAsk) readElsewhere(source string) bool {
+	return a.read != nil && (a.read.ReadSource == nil || *a.read.ReadSource != source)
+}
+
+// refusalOf says why a pool does not take the work of a pipeline, "" when it does.
+//
+// A pool that takes the work by its list takes it from where it was read and from where the pipeline reads now, which have to be the same.
+// A listed repository is the pipeline's while its address is that repository's own: for a definition already read that is what the Flight
+// recorded, and the Git module is asked only as the work is handed out, so a run goes on to be queued while it does not answer.
+func (f *Flights) refusalOf(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, ask poolAsk) (string, error) {
+	seen, link := pipelineListing(pr)
+	if (!ask.own || ask.pool.Limited) && ask.readElsewhere(seen.Source) {
+		return fmt.Sprintf("the definition of this run was not read from where the pipeline reads it now, and the pool %q takes only work that was: start a new run", ask.pool.Name), nil
+	}
+	reason := ask.pool.Refuses(ask.own, ask.event, seen)
+	if reason == "" {
+		return "", nil
+	}
+	listed, err := f.repositoryListed(ctx, u, pr, link, ask)
+	if err != nil || listed {
+		return "", err
+	}
+	return refusalWords(ask.pool, reason, ask.event), nil
+}
+
+// repositoryListed says whether the pool takes the work because it lists the repository the pipeline is linked to.
+func (f *Flights) repositoryListed(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, link string, ask poolAsk) (bool, error) {
+	if link == "" || f.records.lookups == nil || ask.pool.Refuses(false, ask.event, stationrule.Listing{ID: link}) != "" {
+		return false, nil
+	}
+	if ask.read != nil {
+		if ask.read.ReadRepository == nil || ask.read.ReadRepository.String() != link {
+			return false, nil
+		}
+		if !ask.handOut {
+			return true, nil
+		}
+	}
+	found, ok, err := f.records.lookups.Find(ctx, u, LookupRepository, *pr.RepositoryID)
+	return err == nil && ok && isAddress(pr.RepositoryUrl, found.Address), err
+}
+
+// refusalWords says why a pool does not take the work of a pipeline.
+func refusalWords(pool stations.PoolInfo, reason, event string) string {
+	switch reason {
+	case stations.PoolNotEvent:
+		return fmt.Sprintf("the pool %q takes no work of a %s start (it takes %s)", pool.Name, event, strings.Join(pool.Events, ", "))
+	case stations.PoolChanged:
+		return fmt.Sprintf("the listing of this pipeline on the pool %q has ended, as its address, repository link, file or default branch changed since: someone who manages Stations lists it again", pool.Name)
+	case stations.PoolNotListed:
+		return fmt.Sprintf("the pool %q does not serve this pipeline: someone who manages Stations lists the pipeline or its repository among what the pool serves", pool.Name)
+	}
+	return ""
+}
+
+// placeStep is where a step of a Flight runs, as the pipeline and its pools stand now.
+func (f *Flights) placeStep(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, step definition.Step) (placement, error) {
+	name, labels := def.StationOf(step)
+	out := placement{labels: labels}
+	var there bool
+	var err error
+	if name == "" {
+		out.pool, there, err = f.units.PoolIn(ctx, u, poolOf(pr.PoolID))
+		name = "of the pipeline"
+	} else {
+		out.pool, there, err = f.units.PoolByNameIn(ctx, u, name)
+	}
+	if err != nil {
+		return out, err
+	}
+	if !there {
+		out.refusal = fmt.Sprintf("there is no pool of Stations named %q", name)
+		return out, nil
+	}
+	event := eventOf(fl)
+	out.refusal, err = f.refusalOf(ctx, u, pr, poolAsk{pool: out.pool, own: out.pool.ID == poolOf(pr.PoolID), event: event, read: &fl})
+	return out, err
+}
+
+// ownPoolRefusal says why the pipeline's own pool, which reads its file and runs the steps that name no other, does not take the work of
+// a start of this kind; "" when it does, and when the pipeline names a pool that is not there, which the queue answers for.
+func (f *Flights) ownPoolRefusal(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, event string, read *pipelinesdb.PipelinesFlight) (string, error) {
+	if f.units == nil {
+		return "", nil
+	}
+	pool, there, err := f.units.PoolIn(ctx, u, poolOf(pr.PoolID))
+	if err != nil || !there {
+		return "", err
+	}
+	return f.refusalOf(ctx, u, pr, poolAsk{pool: pool, own: true, event: event, read: read})
+}
+
+// poolProblems are the pools a definition names that the Flight may not use, each at the key that names it.
+func (f *Flights) poolProblems(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, named []definition.PoolUse) ([]definition.Problem, error) {
+	var out []definition.Problem
+	event := eventOf(fl)
+	for _, n := range named {
+		pool, there, err := f.units.PoolByNameIn(ctx, u, n.Pool)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if !may {
-			return ErrNotAllowedInProject
-		}
-	}
-	if r.register.graph != nil {
-		node := module.GraphNode{Ref: nodeOf(id), Props: map[string]any{"name": name}, How: module.GraphObserved}
-		if _, err := r.register.graph.WriteIn(ctx, u, module.GraphBatch{Nodes: []module.GraphNode{node}}); err != nil {
-			return err
-		}
-	}
-	_, err := r.register.places.PlaceFollowingIn(ctx, u, resourcePipeline, id, projects.Placement{Project: project, Follows: repository, Visibility: projects.VisibilityOrganization})
-	if errors.Is(err, projects.ErrNotFound) {
-		return refuse(ErrInvalid, "there is no such Project")
-	}
-	return err
-}
-
-// keep writes to the register whether the pipeline is in the trash, which its lists leave out.
-func (r *Records) keep(ctx context.Context, u *work.Unit, id uuid.UUID, trashed bool) error {
-	if r.register.places == nil {
-		return nil
-	}
-	return r.register.places.CarryIn(ctx, u, resourcePipeline, id, projects.Listing{Visibility: projects.VisibilityOrganization, Hidden: trashed})
-}
-
-// follow has a pipeline follow the repository it is linked to now, none included.
-func (r *Records) follow(ctx context.Context, u *work.Unit, id, repository uuid.UUID) error {
-	if r.register.places == nil {
-		return nil
-	}
-	err := r.register.places.FollowIn(ctx, u, resourcePipeline, id, repository)
-	// One with no place yet follows its repository when it is given one.
-	if errors.Is(err, projects.ErrNotFound) {
-		return nil
-	}
-	return err
-}
-
-// unplace takes a pipeline that is removed for good out of the register and the graph.
-func (r *Records) unplace(ctx context.Context, u *work.Unit, id uuid.UUID) error {
-	if r.register.places == nil {
-		return nil
-	}
-	if err := r.register.places.RemoveIn(ctx, u, resourcePipeline, id); err != nil && !errors.Is(err, projects.ErrNotFound) {
-		return err
-	}
-	if r.register.graph == nil {
-		return nil
-	}
-	_, err := r.register.graph.WriteIn(ctx, u, module.GraphBatch{Removes: []module.GraphRef{nodeOf(id)}})
-	return err
-}
-
-// placeBeside gives a pipeline of an earlier build its place: beside its repository, or, when the repository's Project takes
-// nothing more because it is archived, in the default Project, where it does not follow. One repository in an archived Project
-// must not stop the pass over every other pipeline.
-func (r *Records) placeBeside(ctx context.Context, u *work.Unit, id uuid.UUID, name string, repository uuid.UUID) error {
-	err := r.place(ctx, u, id, name, uuid.Nil, repository)
-	if errors.Is(err, projects.ErrArchived) {
-		return r.place(ctx, u, id, name, projects.DefaultID(u.Organization()), repository)
-	}
-	return err
-}
-
-type placeTask struct {
-	// Gone says the pipelines have their places and the pass now looks for places of pipelines that are gone.
-	Gone  bool      `json:"gone,omitempty"`
-	After uuid.UUID `json:"after"`
-}
-
-// PlaceJob looks at one page of the pipelines, gives those that have no place one, and queues the next page. Repeating it changes
-// nothing.
-func (r *Records) PlaceJob(ctx context.Context, u *work.Unit, raw []byte) error {
-	if r.register.places == nil {
-		return nil
-	}
-	var t placeTask
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &t); err != nil {
-			return fmt.Errorf("pipelines: the payload of a step of placing: %w", err)
-		}
-	}
-	if t.Gone {
-		return r.unplaceGone(ctx, u, t.After)
-	}
-	rows, err := pipelinesdb.New(u.Tx()).PipelinesToPlace(ctx, pipelinesdb.PipelinesToPlaceParams{OrgID: u.Organization(), After: t.After, RowLimit: placePage})
-	if err != nil {
-		return err
-	}
-	ids, err := r.placeRows(ctx, u, rows)
-	if err != nil {
-		return err
-	}
-	if len(rows) < placePage {
-		return r.lookForGone(ctx, u, uuid.Nil)
-	}
-	if r.queue == nil {
-		return ErrNoQueue
-	}
-	_, err = r.queue.EnqueueFor(ctx, u, KindPlace, placeTask{After: ids[len(ids)-1]})
-	return err
-}
-
-// placeRows places those of the pipelines that have no place, writes to the register whether each is in the trash, and returns
-// their ids.
-func (r *Records) placeRows(ctx context.Context, u *work.Unit, rows []pipelinesdb.PipelinesToPlaceRow) ([]uuid.UUID, error) {
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.ID)
-	}
-	placed, err := r.register.places.ListingsIn(ctx, u, ids)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		if _, ok := placed[row.ID]; !ok {
-			if err = r.placeBeside(ctx, u, row.ID, row.Name, poolOf(row.RepositoryID)); err != nil {
+		why := fmt.Sprintf("there is no pool of Stations named %q", n.Pool)
+		if there {
+			if why, err = f.refusalOf(ctx, u, pr, poolAsk{pool: pool, own: pool.ID == poolOf(pr.PoolID), event: event, read: &fl}); err != nil {
 				return nil, err
 			}
 		}
-		if err = r.keep(ctx, u, row.ID, row.IsTrashed); err != nil {
-			return nil, err
+		if why != "" {
+			out = append(out, poolProblem(pr.DefinitionPath, n, why))
 		}
 	}
-	return ids, nil
+	return out, nil
 }
 
-// lookForGone queues the next step of the look for places of pipelines that are gone, or takes it at once with no queue.
-func (r *Records) lookForGone(ctx context.Context, u *work.Unit, after uuid.UUID) error {
-	if r.queue == nil {
-		return r.unplaceGone(ctx, u, after)
+func poolProblem(file string, n definition.PoolUse, why string) definition.Problem {
+	return definition.Problem{Severity: definition.SeverityError, Code: definition.CodeValue, File: file, Path: n.Path, Line: n.Line, Column: n.Column, Message: why}
+}
+
+// checkedPools are the pools a text being checked names that are not there, or, when the check says which pipeline the text is of, that
+// do not serve it. A text of no pipeline that exists can only be held to the pool being there.
+func (f *Flights) checkedPools(ctx context.Context, u *work.Unit, in CheckBody) ([]definition.Problem, error) {
+	if f.units == nil || len(in.Definition) > fileBound() || !strings.Contains(in.Definition, "station") {
+		return nil, nil
 	}
-	_, err := r.queue.EnqueueFor(ctx, u, KindPlace, placeTask{Gone: true, After: after})
-	return err
+	path := in.Path
+	if path == "" {
+		path = definition.DefaultPath
+	}
+	named := definition.Parse([]byte(in.Definition), definition.Options{File: path, Limits: definition.Limits{FileBytes: fileBound()}}).Pools
+	if len(named) == 0 {
+		return nil, nil
+	}
+	pr, known, err := namedPipeline(ctx, u, in.Pipeline)
+	if err != nil {
+		return nil, err
+	}
+	var out []definition.Problem
+	for _, n := range named {
+		pool, there, err := f.units.PoolByNameIn(ctx, u, n.Pool)
+		if err != nil {
+			return nil, err
+		}
+		why := ""
+		switch {
+		case !there:
+			why = fmt.Sprintf("there is no pool of Stations named %q", n.Pool)
+		case known:
+			// What may start a Flight is not known of a text, so only who the pool serves is asked.
+			event := ""
+			if len(pool.Events) > 0 {
+				event = pool.Events[0]
+			}
+			if why, err = f.refusalOf(ctx, u, pr, poolAsk{pool: pool, own: pool.ID == poolOf(pr.PoolID), event: event}); err != nil {
+				return nil, err
+			}
+		}
+		if why != "" {
+			out = append(out, poolProblem(path, n, why))
+		}
+	}
+	return out, nil
 }
 
-// unplaceGone takes out of the register and the graph, a page at a time, the pipelines that are held there and are no more: a
-// build from before places, running beside this one during a rollout, removes a pipeline and not its place.
-func (r *Records) unplaceGone(ctx context.Context, u *work.Unit, after uuid.UUID) error {
-	held, next, more, err := r.register.places.PlacedIn(ctx, u, resourcePipeline, after, placePage)
+// namedPipeline is the live pipeline of the name; known is false for no name and for a name no pipeline has yet.
+func namedPipeline(ctx context.Context, u *work.Unit, name string) (pr pipelinesdb.PipelinesPipeline, known bool, err error) {
+	if name == "" {
+		return pr, false, nil
+	}
+	pr, err = pipelinesdb.New(u.Tx()).LiveByKey(ctx, pipelinesdb.LiveByKeyParams{OrgID: u.Organization(), NameKey: nameKey(name)})
+	if tenancy.IsNoRows(err) {
+		return pr, false, nil
+	}
+	return pr, err == nil, err
+}
+
+// failForPool ends a pending or queued attempt whose pool takes the work no more, and answers its status.
+func (*Flights) failForPool(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, step definition.Step) (flight.StepStatus, error) {
+	cause, allowed := CausePoolNotAllowed, step.OnFailure == definition.OnFailureContinue
+	if _, err := pipelinesdb.New(u.Tx()).FailStepAttempt(ctx, pipelinesdb.FailStepAttemptParams{OrgID: u.Organization(), ID: r.ID, Cause: &cause, IsFailureAllowed: allowed}); err != nil {
+		return "", err
+	}
+	return flight.StepFailed, recordStep(ctx, u, fl, r, flight.StepFailed, cause, allowed)
+}
+
+// waitWords says what a queued step waits for, by the Stations of its pool that are there to take work.
+func waitWords(pool string, labels []string, present [][]string) string {
+	if len(present) == 0 {
+		return fmt.Sprintf("No Station of the pool %q is connected.", pool)
+	}
+	has := func(station []string, label string) bool { return slices.Contains(station, label) }
+	for _, l := range labels {
+		if !slices.ContainsFunc(present, func(station []string) bool { return has(station, l) }) {
+			return fmt.Sprintf("No connected Station of the pool %q has the label %q.", pool, l)
+		}
+	}
+	covers := func(station []string) bool {
+		return !slices.ContainsFunc(labels, func(l string) bool { return !has(station, l) })
+	}
+	if !slices.ContainsFunc(present, covers) {
+		quoted := make([]string, len(labels))
+		for i, l := range labels {
+			quoted[i] = fmt.Sprintf("%q", l)
+		}
+		return fmt.Sprintf("No one connected Station of the pool %q has all of the labels %s.", pool, strings.Join(quoted, ", "))
+	}
+	return fmt.Sprintf("Waiting for a Station of the pool %q to take it.", pool)
+}
+
+// stepNamed is the step of the definition with the name; the zero step for a name it does not have.
+func stepNamed(def *definition.Definition, name string) definition.Step {
+	if i := slices.IndexFunc(def.Steps, func(s definition.Step) bool { return s.Name == name }); i >= 0 {
+		return def.Steps[i]
+	}
+	return definition.Step{}
+}
+
+// placeAttempts gives the attempts of a page where they run or ran and, for one that is queued, what it waits for.
+func (f *Flights) placeAttempts(ctx context.Context, u *work.Unit, of Flight, rows []pipelinesdb.PipelinesStepAttempt, out []Step) error {
+	if f.units == nil || len(out) == 0 || of.DefinitionID == uuid.Nil {
+		return nil
+	}
+	def, err := definitionOf(ctx, u, of.DefinitionID)
 	if err != nil {
 		return err
 	}
-	if len(held) > 0 {
-		there, err := pipelinesdb.New(u.Tx()).ExistingPipelines(ctx, pipelinesdb.ExistingPipelinesParams{OrgID: u.Organization(), Ids: held})
-		if err != nil {
-			return err
+	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: of.PipelineID})
+	if err != nil {
+		return notFound(err)
+	}
+	seen := map[string]*poolView{}
+	for i := range out {
+		name, labels := def.StationOf(stepNamed(def, out[i].Name))
+		view, verr := f.viewPool(ctx, u, seen, poolOf(rows[i].PoolID), name, poolOf(pr.PoolID))
+		if verr != nil {
+			return verr
 		}
-		for _, id := range held {
-			if !slices.Contains(there, id) {
-				if err = r.unplace(ctx, u, id); err != nil {
-					return err
-				}
-			}
+		out[i].Pool, out[i].Labels = view.name, labels
+		if out[i].Status == flight.StepQueued && view.there {
+			out[i].Wait = waitWords(view.name, labels, view.present)
 		}
 	}
-	if !more {
-		return nil
+	return nil
+}
+
+// poolView is a pool as a page of attempts shows it, read once for the page.
+type poolView struct {
+	name    string
+	there   bool
+	present [][]string
+}
+
+// viewPool is the pool of an attempt: the one it was queued for, else the one its file names, else the pipeline's own.
+func (f *Flights) viewPool(ctx context.Context, u *work.Unit, seen map[string]*poolView, queued uuid.UUID, named string, own uuid.UUID) (*poolView, error) {
+	id := queued
+	if id == uuid.Nil && named == "" {
+		id = own
 	}
-	return r.lookForGone(ctx, u, next)
+	key := named
+	if id != uuid.Nil {
+		key = id.String()
+	}
+	if v, ok := seen[key]; ok {
+		return v, nil
+	}
+	var info stations.PoolInfo
+	var there bool
+	var err error
+	if id != uuid.Nil {
+		info, there, err = f.units.PoolIn(ctx, u, id)
+	} else {
+		info, there, err = f.units.PoolByNameIn(ctx, u, named)
+	}
+	if err != nil {
+		return nil, err
+	}
+	v := &poolView{name: named, there: there}
+	if there {
+		v.name = info.Name
+		if v.present, err = f.units.PresentIn(ctx, u, info.ID); err != nil {
+			return nil, err
+		}
+	}
+	seen[key] = v
+	return v, nil
 }

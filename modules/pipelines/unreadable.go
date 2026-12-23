@@ -50,9 +50,12 @@ func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uu
 	}
 	// A lookup that fails leaves the plain message: the report of the Station is not refused for it. An error of the database has ended the
 	// transaction, so what follows fails with it all the same.
-	_, _, stale, err := f.linkAndGrants(ctx, u, pr)
+	_, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil && f.log != nil {
 		f.log.WarnContext(ctx, "the repository of a pipeline could not be looked up", "pipeline", pipelineID, "error", err)
+	}
+	if ref, named := namedCredential(pr); named && err == nil && !stale && code == CodeAccessRefused && !covered(grants, UseGit, ref) {
+		why.Message = fmt.Sprintf("The Station could not read the repository: the pipeline names the credential %s/%s and no grant of it covers the pipeline, so none was given. Grant it: the secret %q of the store %q, use %q, to this pipeline.", ref.Store, ref.Key, ref.Key, ref.Store, UseGit)
 	}
 	if stale {
 		why.Message = "The Station could not read the repository: the pipeline's address is not the repository's current address. Change the pipeline's repository_url to it."
@@ -60,7 +63,7 @@ func (f *Flights) whyUnreadable(ctx context.Context, u *work.Unit, pipelineID uu
 	return why, nil
 }
 
-// noteProblems keeps on the Flight what a Station could not do for a step that ended: read its repository, or keep its log.
+// noteProblems keeps on the Flight what a Station could not do for a step that ended: read its repository, keep its log, or read its tests.
 func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in StepResult) error {
 	var problems []definition.Problem
 	if in.Code == CodeAccessRefused || in.Code == CodeUnreachable {
@@ -77,6 +80,9 @@ func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in S
 	}
 	if why, ok := outputProblem(s, in); ok {
 		problems = append(problems, why)
+	}
+	if p, ok := testsNotRead(s, in); ok {
+		problems = append(problems, p)
 	}
 	return noteFlight(ctx, u, s.flight.ID, problems)
 }

@@ -1,0 +1,12 @@
+.launchway/pipeline.yaml:3:11: steps.first.when: no step comes before "first", so there is nothing whose end it could wait for (write it below the steps it is for, or name them in needs)
+  3 |   - name: first
+    |           ^^^^^
+.launchway/pipeline.yaml:7:11: steps.second.when: when is failed, always or a mapping, not "never" (write an expression under if: when: { if: "flight.branch == 'main'" })
+  7 |     when: never
+    |           ^^^^^
+.launchway/pipeline.yaml:10:20: steps.third.when.after: "sometimes" is not a value of after (write failed or always, or leave after out)
+  10 |     when: { after: sometimes }
+     |                    ^^^^^^^^^
+.launchway/pipeline.yaml:13:20: steps.fourth.when.after: steps.fourth.when.after must be text, but this is a list
+  13 |     when: { after: [failed] }
+     |                    ^^^^^^^

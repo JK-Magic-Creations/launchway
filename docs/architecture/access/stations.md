@@ -86,12 +86,13 @@ The longest a waiting Station waits for an item it may claim, from the commit of
 
 ### API
 
-Members call five operations with the permissions of their role (`stations.read`, `stations.manage`, held by roles of an Organization), a Station calls the rest with `stations.work`, which only Stations hold (`held: station` in the catalog; no role holds it).
+Members call six operations with the permissions of their role (`stations.read`, `stations.manage`, held by roles of an Organization), a Station calls the rest with `stations.work`, which only Stations hold (`held: station` in the catalog; no role holds it).
 
 | Operation | Route | Who | Notes |
 |---|---|---|---|
 | `createStationPool` | `POST /v1/organizations/{organization}/station-pools` | member, `stations.manage` | A name of lower-case words and dashes, unique in the Organization. |
 | `listStationPools` | `GET .../station-pools` | member, `stations.read` | A page, in the order of ids. |
+| `setStationPoolServes` | `PUT .../station-pools/{pool}/serves` | member, `stations.manage`, a recent passkey | Whose work the pool takes: repositories, and pipelines each as it reads now (the listing ends when its address, link, file or default branch changes, and it takes a run only when its definition was read from where the pipeline reads now: pipelines keeps that on the Flight as the plan work is given), and which starts (`push`, `manual`; empty: any). A pool that has listed something stays limited until it is opened with `limited: false`; one never limited takes the pipelines that chose it. No limit by branch yet. `PoolInfo.Refuses` is the one rule; [Pipeline file](../../reference/pipeline-file.md#station). |
 | `issueStationJoinCode` | `POST .../station-pools/{pool}/join-codes` | member, `stations.manage` | The code is in the answer once. |
 | `listStations` | `GET .../station-pools/{pool}/stations` | member, `stations.read` | Revoked Stations stay in the list. |
 | `revokeStation` | `DELETE .../stations/{station}` | member, `stations.manage` | Releases the items the Station held, in the same transaction. |
@@ -153,6 +154,8 @@ The table is not partitioned in this slice: its live part is the partial index, 
 ### Measured
 
 `BenchmarkThreeThousandStationsClaimAtOnce`: 3,000 joined Stations of one pool claim 30,000 items through one server's pool of 32 connections to the shared test database, one item to a transaction. On a 20-core workstation shared with other work (load average 15 to 19 during the run) it measured 8,578 claims a second for claims alone and 5,845 a second for a claim and its finish in one transaction; the job queue's own `BenchmarkBusyOrganization`, run in the same minute, gave 2,017 jobs a second. That is about 270 claims a second for each connection, so a server with the data layer's default pool of 10 connections serves about 2,700.
+
+A claim is slower when the queue holds many steps that ask for a label no waiting Station has, as the claim passes over them: with 20,000 such items one claim measured 12.7 ms against 1.6 ms without.
 
 `BenchmarkAWaitingStationIsWokenByWorkQueued`: 3,000 Stations of one pool wait; 200 items are queued one at a time, each once the one before was claimed, and the time from each item's commit to its claim is measured. On the same server: 3.8 ms at the 50th percentile and 19.6 ms at the 99th. From another server (a second queue, registry, pool of connections and listener in the same process, so the signal goes through the database): 48.5 ms and 52.3 ms. Because each item is queued just after the claim of the one before, which follows a signal, each item waits nearly a whole period of the notifier; work that arrives at random waits half a period on average, and never more than one period and the signal's delivery. `BenchmarkEnqueueWithAndWithoutTheNotifier`: 32 writers, one item to a transaction, queued 7,794 to 8,298 items a second with no wake and 8,106 to 8,296 with the wake and the notifier running: the notifier does not slow the queuing, since it sends nothing inside a transaction.
 

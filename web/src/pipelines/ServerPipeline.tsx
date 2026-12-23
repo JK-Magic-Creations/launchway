@@ -13,13 +13,13 @@ import { Page, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { Name } from "../repositories/Name.tsx";
-import { RefPicker } from "../repositories/RefPicker.tsx";
+import { RefPicker } from "../repositories/shared.tsx";
 import type { CodeSource } from "../repositories/source.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
 import type { Committed } from "./CommitForm.tsx";
 import { sentenceOf } from "./definition.ts";
-import { Elsewhere, type FileRead, textOf } from "./definitionFile.tsx";
-import { LaterDefinitionTab, LaterRunStarted } from "./later.tsx";
+import { type FileRead, textOf } from "./definitionFile.tsx";
+import { LaterDefinitionTab, LaterElsewhere, LaterRunStarted } from "./later.tsx";
 import { type PageReads, pageReads } from "./pageReads.ts";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
 import { Refused } from "./Refused.tsx";
@@ -183,9 +183,68 @@ function tabAddress(pipeline: string, tab: Tab, ref: string): string {
   return `${base}${base.includes("?") ? "&" : "?"}tab=${tab}`;
 }
 
-/** The tab the address asks for; a pipeline whose file is not read here opens at its runs. */
-function tabOf(asked: string | null, repository: string | null): Tab {
-  return asked === "runs" || (asked !== "definition" && repository === null) ? "runs" : "definition";
+/** The tab the address asks for. */
+function tabOf(asked: string | null): Tab {
+  return asked === "runs" ? "runs" : "definition";
+}
+
+/** The file as a Station read it, for a pipeline whose repository this page cannot read, and whether no run has read one. */
+function useStationFile(source: PipelineSource, wanted: boolean) {
+  const read = useRead(
+    useCallback(
+      (signal: AbortSignal) => (wanted ? source.readByStation(signal) : Promise.resolve(null)),
+      [source, wanted],
+    ),
+  );
+  return { read, unread: read.state === "failed" && read.error.kind === "not_found" };
+}
+
+/** Outside is the definition of a pipeline whose repository is hosted elsewhere. */
+function Outside({
+  source,
+  pipeline,
+  read,
+  runs,
+  action,
+}: {
+  readonly source: PipelineSource;
+  readonly pipeline: Pipeline;
+  readonly read: ReturnType<typeof useStationFile>["read"];
+  readonly runs: number | null;
+  readonly action: ReturnType<typeof useAction>;
+}) {
+  const mayRun = pipeline.can?.run === true && !pipeline.archived;
+  return (
+    <LaterElsewhere
+      pipeline={pipeline}
+      read={read}
+      runs={runs}
+      run={mayRun ? <RunNow source={source} pipeline={pipeline} action={action} /> : null}
+    />
+  );
+}
+
+/** RunNow is the button shown where no Station has read the file: a run at the default branch, which reads it. */
+function RunNow({
+  source,
+  pipeline,
+  action,
+}: {
+  readonly source: PipelineSource;
+  readonly pipeline: Pipeline;
+  readonly action: ReturnType<typeof useAction>;
+}) {
+  const startRun = useStartRun(source);
+  const start = () =>
+    action.run(async (signal) => {
+      const flight = await startRun(pipeline.default_branch, undefined, signal);
+      navigate(runAddress(pipeline.name, flight.number, flight.id));
+    });
+  return (
+    <Button kind="primary" onClick={start} busy={action.busy}>
+      Run now
+    </Button>
+  );
 }
 
 /** The runs of the pipeline, newest first, read again now and then. */
@@ -383,7 +442,9 @@ function Opened({
   const validate = useMemo(() => reads.validate(pipeline.definition_path), [reads, pipeline.definition_path]);
 
   const asked = useQuery().get("tab");
-  const tab = tabOf(asked, repository);
+  const tab = tabOf(asked);
+  // Where no run has read the file, the button to run one is beside the sentence that says so, and nowhere else.
+  const outside = useStationFile(source, repository === null && tab === "definition");
   const open = runs.find((f) => f.status === "running" || f.status === "queued");
   return (
     <Page
@@ -392,7 +453,7 @@ function Opened({
       title={pipeline.name}
       lead={summaryOf(pipeline, repository, branch, file)}
       badge={badgeOf(pipeline, latest)}
-      {...(pipeline.can?.run === true
+      {...(pipeline.can?.run === true && !outside.unread
         ? {
             actions: (
               <StartBox branch={branch}>
@@ -407,12 +468,6 @@ function Opened({
         {open === undefined ? null : <Running key={open.id} source={source} pipeline={pipeline.name} flight={open} />}
       </Notes>
       {repository === null ? null : <After reads={reads} pipeline={pipeline} repository={repository} saved={saved} />}
-      {repository === null && tab === "runs" ? (
-        <p className="muted">
-          Its file is <code>{pipeline.definition_path}</code> in <Name>{pipeline.repository_url}</Name>
-          {pipeline.repository_id === undefined ? ", which this server does not host, so it is not shown here." : "."}
-        </p>
-      ) : null}
       {/* The tabs hold their own space above what they show. */}
       <Stack gap="tight">
         <Sections pipeline={pipeline} tab={tab} branch={branch} latest={latest?.number} />
@@ -431,7 +486,13 @@ function Opened({
           />
         ) : null}
         {tab === "definition" && repository === null ? (
-          <Elsewhere pipeline={pipeline} hosted={pipeline.repository_id !== undefined} />
+          <Outside
+            source={source}
+            pipeline={pipeline}
+            read={outside.read}
+            runs={list.state === "done" ? runs.length : null}
+            action={action}
+          />
         ) : null}
       </Stack>
     </Page>

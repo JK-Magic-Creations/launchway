@@ -46,14 +46,14 @@ const chips = [
  * A value written over several lines is changed in the file or in the options. */
 export function Chips({
   step,
-  fallbackImage,
+  fallbackPlace,
   onChange,
   onMore,
   more,
 }: {
   readonly step: StepText;
-  /** The file's default image, or "". */
-  readonly fallbackImage: string;
+  /** What a step that names no image runs in, in words, or "". */
+  readonly fallbackPlace: string;
   readonly onChange: (key: Key, v: string) => void;
   readonly onMore: () => void;
   readonly more: boolean;
@@ -62,6 +62,7 @@ export function Chips({
   const [held, setHeld] = useState("");
   const shown = (key: (typeof chips)[number][0]): boolean =>
     !(step.oneLine || step.fixed.has(key) || step[key].includes("\n")) &&
+    (key !== "image" || step.container === "") &&
     (key !== "when" || step.when !== "" || more || held === step.name);
   return (
     <section className="chips" aria-label={`Main options of ${step.name}`}>
@@ -73,7 +74,7 @@ export function Chips({
             key={key}
             label={label}
             value={step[key]}
-            placeholder={key === "image" && fallbackImage !== "" ? `${fallbackImage}, from the defaults` : ""}
+            placeholder={key === "image" ? fallbackPlace : ""}
             onFocus={() => setHeld(key === "when" ? step.name : "")}
             onChange={(v) => onChange(key, v)}
           />

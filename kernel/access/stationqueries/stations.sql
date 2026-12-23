@@ -4,11 +4,29 @@ INSERT INTO kernel.station_pools (org_id, id, name, created_by) VALUES (@org_id,
 
 -- name: GetPool :one
 -- A pool of the Organization by its id.
-SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
 
 -- name: ListPools :many
 -- The pools of the Organization after a pool id, in id order: at most row_limit.
-SELECT id, name, created_at, created_by FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+
+-- name: GetPoolByName :one
+-- A pool of the Organization by its name.
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND name = @name;
+
+-- name: SetPoolServes :execrows
+-- Says whose work a pool of the Organization takes, and what may have started it.
+UPDATE kernel.station_pools SET serves = @serves::uuid[], serves_sources = @serves_sources::text[], limited_at = CASE WHEN @open::boolean THEN NULL WHEN @limit_to::boolean THEN COALESCE(limited_at, now()) ELSE limited_at END, serves_events = @serves_events::text[] WHERE org_id = @org_id AND id = @id;
+
+-- name: PoolPresence :many
+-- The labels of the Stations of a pool that are there to take work: not revoked, and seen since the time given or holding an item whose
+-- lease has not ended. At most row_limit.
+SELECT s.labels FROM kernel.stations s
+WHERE s.org_id = @org_id AND s.pool_id = @pool_id AND s.revoked_at IS NULL AND (
+    EXISTS (SELECT 1 FROM kernel.station_seen w WHERE w.org_id = s.org_id AND w.id = s.id AND w.seen_at >= @seen_since)
+    OR EXISTS (SELECT 1 FROM kernel.station_items i WHERE i.org_id = s.org_id AND i.pool_id = s.pool_id AND i.station_id = s.id
+        AND i.state = 'leased' AND i.lease_expires_at > @now::timestamptz))
+ORDER BY s.id LIMIT @row_limit;
 
 -- name: InsertJoinCode :exec
 -- A new join code for a pool.

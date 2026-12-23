@@ -3,11 +3,11 @@ import { Link } from "../kit/Link.tsx";
 import { Tabs } from "../kit/Tabs.tsx";
 import { type FileMode, type RepositoryView, viewAddress } from "./addresses.ts";
 import { Blame } from "./Blame.tsx";
-import { CopyText } from "./Clone.tsx";
 import { CodeLines } from "./CodeLines.tsx";
 import { FileView } from "./FileView.tsx";
 import { markedIn, useHash } from "./lineMarks.ts";
 import { Markdown } from "./Markdown.tsx";
+import { CopyText } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 type Blob = Schemas["GitBlob"];

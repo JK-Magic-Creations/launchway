@@ -47,6 +47,8 @@ type gitArgs struct {
 	retention time.Duration
 	// trustClock says the operator has checked the clock, so a long gap since the storage last trusted it is accepted once.
 	trustClock string
+	// maxRepositoryMiB is the size a repository may reach on disk; 0 is no limit.
+	maxRepositoryMiB uint
 	// prefixes are the extra address prefixes of the transport, as given to -git-address-prefix, each one word after a slash.
 	prefixes prefixList
 	// trusted are the proxies in front of the transport, the ones whose X-Forwarded-For and X-Forwarded-Proto are believed; serve sets it
@@ -139,6 +141,7 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.trustClock, "git-removed-trust-clock", "", "YYYY-MM-DD (UTC, today): the clock is right, so removed repositories are erased by it even when it is more than a day ahead of the last time the storage trusted it, or the mark is lost; on any other day it is ignored")
 	fs.StringVar(&g.holder, "git-holder", "", "who keeps the Git storage root, the name its storage-root record is kept under (default platform); servers that share one volume share the name, and a server with a root of its own gives it another")
 	fs.Var(&g.prefixes, "git-address-prefix", "an extra address prefix of the transport besides the bare form /{organization}/{repository}.git, such as /git for deployments whose addresses are written with it; repeatable; the word must be one no Organization can hold")
+	fs.UintVar(&g.maxRepositoryMiB, "git-max-repository-mib", 0, "the size in MiB a repository may reach on disk: a push to one that is there, or that would pass it, is refused; 0 is no limit")
 	g.ssh.register(fs)
 	g.bundles.register(fs)
 	fs.StringVar(&g.publicURL, "git-public-url", "", "the address clients reach this server's Git at, with the address prefix if it has one, such as https://git.example.com or https://example.com/git; a pipeline is linked to a repository only by the address this makes of it, and a Station reads a repository to push a mirror at the same address; it is https with no user part, query or fragment and a clean prefix")
@@ -293,7 +296,8 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	audit, endAudit := context.WithCancel(base)
 	// The storage root is held by this process until the transport has stopped; a second process on the volume is refused at open.
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
-		Context: life, AuditContext: audit, Clock: clk, Logger: log, Network: network.With(g.marks), Observer: gitObserver{log: log}})
+		Context: life, AuditContext: audit, Clock: clk, Logger: log, Network: network.With(g.marks), Observer: gitObserver{log: log},
+		Limits: role.Limits{MaxRepositoryBytes: int64(min(g.maxRepositoryMiB, 1<<40)) << 20}})
 	if err != nil {
 		endLife()
 		endAudit()

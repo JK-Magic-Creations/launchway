@@ -101,6 +101,7 @@ func newServer(t *testing.T) *server {
 	cell, _ := wall.NewCellWith(t, wall.Pool{Participants: participants},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	deps := moduletest.Deps()
+	deps.Crypt = keys
 	deps.Authorizer, deps.Organizations = contractRoles, api.CellOrganizations(cell) // the module asks what the door would answer
 	if err = moduletest.Register(set, &deps); err != nil {
 		t.Fatal(err)

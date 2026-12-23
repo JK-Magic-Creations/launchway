@@ -1,17 +1,19 @@
 package definition
 
+import "github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
+
 // The keys that say how and where a step runs: services, resources, retry, station, and the pipeline's
 // supersede and workspace. They follow the production grammar (plan 20, ruling 5): a service is defined once by
 // name, and a step names the ones it starts.
 
 const (
-	serviceNamePattern = `^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`
-	poolNamePattern    = `^[a-z0-9][a-z0-9._-]{0,62}$`
-	cpuPattern         = `^([0-9]+(\.[0-9]+)?|[0-9]+m)$`
-	memoryPattern      = `^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$`
-	httpPathPattern    = `^/[A-Za-z0-9._~:@%/+,=-]*$`
-	maxRetries         = 10
-	maxLabels          = 16
+	containerNamePattern = `^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`
+	poolNamePattern      = `^[a-z0-9][a-z0-9._-]{0,62}$`
+	cpuPattern           = `^([0-9]+(\.[0-9]+)?|[0-9]+m)$`
+	memoryPattern        = `^[0-9]+(\.[0-9]+)?(Ki|Mi|Gi|Ti|k|M|G|T)?$`
+	httpPathPattern      = `^/[A-Za-z0-9._~:@%/+,=-]*$`
+	maxRetries           = 10
+	maxLabels            = 16
 )
 
 func wholeShape(lo, hi int) map[string]any {
@@ -28,18 +30,20 @@ func textList(item map[string]any, maxItems int) map[string]any {
 	return map[string]any{"type": "array", "items": item, "maxItems": maxItems, "uniqueItems": true}
 }
 
-func serviceObject() object {
-	return object{id: "service", title: "a service", keys: []keySpec{
-		{name: "image", doc: "The service's image: a registry address with a tag or a digest.", shape: imageShape(), example: "registry.example/postgres:17"},
-		{name: "env", doc: "Variables of the service.", shape: envShape(), example: "{ POSTGRES_PASSWORD: test }"},
-		{name: "command", doc: "The command to run instead of the image's own, one value or a list of arguments.",
+func containerObject() object {
+	return object{id: "container", title: "a container", keys: []keySpec{
+		{name: "image", doc: "The image: a registry address with a tag or a digest.", shape: imageShape(), example: "registry.example/postgres:17"},
+		{name: "env", doc: "Variables of the service, or of every step that runs in the container; a step's own value wins.", shape: envShape(), example: "{ POSTGRES_PASSWORD: test }"},
+		{name: "service", doc: "true: it runs beside the steps, started fresh for each. Without it, steps run in it by naming it.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
+		{name: "command", doc: "For a service: the command to run instead of the image's own, one value or a list of arguments.",
 			shape: func(Limits) map[string]any {
 				item := map[string]any{"type": "string", "minLength": 1}
 				return map[string]any{"oneOf": []any{item, map[string]any{"type": "array", "items": item, "minItems": 1}}}
 			}, example: "[postgres, -c, fsync=off]"},
-		{name: "ready", doc: "When the service is ready: the first step starts only then.", shape: ref("ready"), example: "{ tcp: 5432 }"},
-		{name: "cpu", doc: "CPU the service is promised, such as 500m or 2.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": cpuPattern} }, example: "500m"},
-		{name: "memory", doc: "Memory the service is promised, such as 512Mi or 2Gi.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": memoryPattern} }, example: "512Mi"},
+		{name: "ready", doc: "For a service: when it is ready. The step's commands start only then.", shape: ref("ready"), example: "{ tcp: 5432 }"},
+		{name: "cpu", doc: "CPU promised, such as 500m or 2: the service's, or that of a step in it that writes no resources.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": cpuPattern} }, example: "500m"},
+		{name: "memory", doc: "Memory promised, such as 512Mi or 2Gi, in the same way.", shape: func(Limits) map[string]any { return map[string]any{"type": "string", "pattern": memoryPattern} }, example: "512Mi"},
 	}}
 }
 
@@ -102,9 +106,11 @@ func resourcesObject() object {
 
 func stationObject() object {
 	return object{id: "station", title: "station", keys: []keySpec{
-		{name: "pool", doc: "One pool of Stations that serves the Project.", shape: func(Limits) map[string]any { return stringShape(poolNamePattern, 63) }, example: "build"},
+		{name: "pool", doc: "One pool of Stations of the Organization. It must be the pipeline's own pool, or one that lists the pipeline or its repository among those it serves.", shape: func(Limits) map[string]any { return stringShape(stationrule.PoolPattern, stationrule.MaxPool) }, example: "build"},
 		{name: "labels", doc: "Labels a Station must all have. At most 16.",
-			shape: func(Limits) map[string]any { return textList(stringShape(poolNamePattern, 63), maxLabels) }, example: "[arm64]"},
+			shape: func(Limits) map[string]any {
+				return textList(stringShape(stationrule.LabelPattern, stationrule.MaxLabel), maxLabels)
+			}, example: "[arm64]"},
 	}}
 }
 
@@ -166,24 +172,26 @@ func reportsObject() object {
 	return object{id: "reports", title: "reports", keys: []keySpec{
 		{name: "tests", doc: "Test results in JUnit XML, go test -json and other formats: files, or { paths, attachments }.",
 			shape: pathsOrMapping("reports_tests"), example: "reports/junit.xml"},
-		{name: "findings", doc: "Security scanner results in SARIF 2.1.0.", shape: pathList(), example: "reports/findings.sarif"},
-		{name: "sbom", doc: "Software bills of materials in CycloneDX JSON, kept as the step's artifacts.", shape: pathList(), example: "reports/sbom.json"},
-		{name: "coverage", doc: "Coverage reports (Cobertura, JaCoCo, LCOV, Go coverprofile): files, or { paths, fail_under }.",
-			shape: pathsOrMapping("reports_coverage"), example: "coverage.out"},
-		{name: "html", doc: "Directories of HTML reports, hosted sandboxed: { name, path, index } or a list of them. At most 10.",
+		held("reading security findings is not supported yet",
+			keySpec{name: "findings", doc: "Security scanner results in SARIF 2.1.0.", shape: pathList(), example: "reports/findings.sarif"}),
+		held("reading software bills of materials is not supported yet; keep the file with artifacts",
+			keySpec{name: "sbom", doc: "Software bills of materials in CycloneDX JSON, kept as the step's artifacts.", shape: pathList(), example: "reports/sbom.json"}),
+		held("reading coverage is not supported yet", keySpec{name: "coverage", doc: "Coverage reports (Cobertura, JaCoCo, LCOV, Go coverprofile): files, or { paths, fail_under }.",
+			shape: pathsOrMapping("reports_coverage"), example: "coverage.out"}),
+		held("hosting HTML reports is not supported yet; keep the directory with artifacts", keySpec{name: "html", doc: "Directories of HTML reports, hosted sandboxed: { name, path, index } or a list of them. At most 10.",
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"oneOf": []any{ref("reports_html")(l), map[string]any{"type": "array", "maxItems": maxHTMLReports, "items": ref("reports_html")(l)}}}
-			}, example: "{ path: playwright-report }"},
+			}, example: "{ path: playwright-report }"}),
 	}}
 }
 
 func reportsTestsObject() object {
 	return object{id: "reports_tests", title: "tests reports", keys: []keySpec{
 		{name: "paths", doc: "The test result files.", shape: pathList(), example: "[reports/junit.xml]"},
-		{name: "attachments", doc: "A directory below the workspace holding the screenshots, videos and traces the reports name.",
+		held("keeping the files a test report names is not supported yet; keep the directory with artifacts", keySpec{name: "attachments", doc: "A directory below the workspace holding the screenshots, videos and traces the reports name.",
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"type": "string", "minLength": 1, "maxLength": l.PatternBytes}
-			}, example: "reports/media"},
+			}, example: "reports/media"}),
 	}}
 }
 

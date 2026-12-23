@@ -18,7 +18,7 @@ Status: building. The API and the web application do all of it. The command line
 
 An Owner must be able to let a person in without knowing anything secret about them, and to shut them out at once. A person can belong to several Organizations with the same passkeys, so what an Organization ends is only what the person had in it.
 
-In scope: invitations of members, the name a member goes by, changes of role, removal, what a removed member leaves behind, and their name afterward. Out of scope: the first Owner's invitation and the recovery of a passkey ([People](people.md)), roles other than `owner` and `viewer`, and erasing a person.
+In scope: invitations of members, the name a member goes by, changes of role, removal, what a removed member leaves behind, and their name afterward. Out of scope: the first Owner's invitation and the recovery of a passkey ([People](people.md)), roles other than `owner`, `maintainer`, `developer` and `viewer`, and erasing a person.
 
 Terms used exactly. A **person** has passkeys and SSH keys. A **member** is a person's place in one Organization, with an id, a role and a name of its own. A **former member** is one who was removed and whose name is still kept.
 
@@ -54,7 +54,7 @@ The feed of the identity part tells the other servers, as for a change of role (
 
 **A running transfer.** The Git role asks every 500 milliseconds whether the caller may still do what the transfer does, and ends the transfer when they may not. A read of a public repository uses no right and is not watched.
 
-When the question cannot be answered, because the database is out of reach or too busy, the transfer goes on for 25 to 30 seconds after the last good answer and is then ended, as if the answer were no. Each transfer draws its own time in that range, so that they do not all end, and start again, at one moment. A clear no ends it at once. A server that has lost the database trusts its memory for 2 seconds first. So on such a server the transfer of a person removed at that moment can go on for up to 33 seconds.
+When the question cannot be answered, because the database is out of reach or too busy, the transfer goes on for 25 to 30 seconds after the last good answer and is then ended, as if the answer were no. Each transfer draws its own time in that range, so that they do not all end, and start again, at one moment. A clear no ends it at once. A server that has lost the database trusts its memory for 2 seconds first. So on such a server the transfer of a person removed at that moment can go on for up to 33 seconds. A push that is being sent is also asked every 2 seconds whether the rules of the repository still allow it. One such question may take 10 seconds, and the end is looked at when it returns, so when the rules cannot be read a push can go on for up to about 42 seconds. It is then ended, never let through.
 
 The answer comes from memory for a token this server read less than 30 seconds ago. For an older token, an SSH key and a deploy key, each question is one small read of the database, so 300 long clones make about 600 reads a second.
 

@@ -4,10 +4,10 @@ import { useRead } from "../app/useRead.ts";
 import { Loading } from "../kit/Loading.tsx";
 import { Stack } from "../kit/layout.tsx";
 import { Notice } from "../kit/Notice.tsx";
-import { Failed } from "./Failed.tsx";
 import { Archive, General, OldName, ToTrash, VisibilityCard } from "./General.tsx";
 import { DeployKeys, Mirrors } from "./Reach.tsx";
 import { RefRules } from "./RefRules.tsx";
+import { Failed } from "./shared.tsx";
 import { readVersion } from "./version.ts";
 
 type Props = {
