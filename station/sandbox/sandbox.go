@@ -52,6 +52,9 @@ func CheckUIDMap(text string, uid int) error {
 	return nil
 }
 
+// ExitRootReachable is how the program that gives a workspace back ends where the check of the user map fails: it changed nothing.
+const ExitRootReachable = 3
+
 // StrictNote is the one line a failed step that ran strict ends with: why packages could not be installed in it, and what to change.
 func StrictNote(why string) string {
 	return "this step ran strict, so packages cannot be installed in it: " + why + "\n"

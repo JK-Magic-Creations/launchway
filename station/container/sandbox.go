@@ -105,8 +105,9 @@ func (e *Executor) giveBack(ctx context.Context, workspace string) error {
 	if !sandbox.Left(workspace, os.Getuid()) {
 		return nil
 	}
-	code, err := e.helper(ctx, "own", workspace, []string{"sandbox-own"}, []string{workspace + ":" + OwnedDir + ":rw"}, []string{"CHOWN", "DAC_OVERRIDE", "FOWNER"})
-	if err == nil && code != 0 {
+	code, err := e.helper(ctx, "own", workspace, []string{"sandbox-own", strconv.Itoa(os.Getuid())}, []string{workspace + ":" + OwnedDir + ":rw"}, []string{"CHOWN", "DAC_OVERRIDE", "FOWNER"})
+	// Where root is more than the Station's user no step was root, and the program changed nothing: there is nothing to give back.
+	if err == nil && code != 0 && code != sandbox.ExitRootReachable {
 		err = fmt.Errorf("container: the files of the step were not all given back: status %d", code)
 	}
 	return err

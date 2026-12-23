@@ -143,11 +143,38 @@ func TestWhatARootStepLeftIsGivenBackAfterItsContainerIsGone(t *testing.T) {
 	}
 	own := f.creates[2]
 	h := hostOf(t, own)
-	if !slices.Equal(texts(own["Cmd"]), []string{"sandbox-own"}) || h["NetworkMode"] != "none" || !isBool(h["ReadonlyRootfs"], true) ||
+	if !slices.Equal(texts(own["Cmd"]), []string{"sandbox-own", strconv.Itoa(os.Getuid())}) || h["NetworkMode"] != "none" || !isBool(h["ReadonlyRootfs"], true) ||
 		!slices.Equal(texts(h["CapAdd"]), []string{"CHOWN", "DAC_OVERRIDE", "FOWNER"}) || !slices.Equal(texts(h["Binds"]), []string{s.Workspace + ":" + container.OwnedDir + ":rw"}) {
 		t.Errorf("the container that gives it back: %v", own)
 	}
 	if !slices.Equal(f.removed, []string{"c1", "c2", "c3"}) {
 		t.Errorf("removed %v", f.removed)
+	}
+}
+
+// Where the check of the user map fails, the program that gives a workspace back changes nothing, and that is no error: Cleanup,
+// ForceCleanup and Sweep go on.
+func TestWhereRootIsTheMachinesNothingIsGivenBack(t *testing.T) {
+	f := newFakeEngine(t)
+	f.mapExit, f.ownExit = 1, sandbox.ExitRootReachable
+	e, s := installing(t, f), step(t, time.Minute)
+	left := filepath.Join(s.Workspace, "tool")
+	if err := os.WriteFile(left, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(left, 0o700|fs.ModeSetuid); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Cleanup(t.Context(), s); err != nil {
+		t.Errorf("cleanup: %v", err)
+	}
+	if err := e.ForceCleanup(t.Context(), s); err != nil {
+		t.Errorf("force cleanup: %v", err)
+	}
+	if _, err := e.Sweep(t.Context(), filepath.Dir(s.Workspace)); err != nil {
+		t.Errorf("sweep: %v", err)
+	}
+	if len(f.creates) == 0 {
+		t.Error("the program that checks was not asked")
 	}
 }

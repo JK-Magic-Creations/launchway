@@ -101,6 +101,7 @@ type fakeEngine struct {
 	stepStarted                               bool
 	// mapExit is what the Station's check of the user map ends with.
 	mapExit int
+	ownExit int
 }
 
 // frameOut is one frame of a container's output.
@@ -326,13 +327,22 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if helper := labels["launchway.station.helper"]; helper != "" {
 		c.out, c.cut, c.exit, c.hang, c.later = nil, false, 0, false, false
-		if helper == "map" {
-			c.exit = f.mapExit
-		}
+		c.exit = f.helperExit(helper)
 	}
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
+}
+
+// helperExit is how the Station's own program ends in its container: the check of the user map, or the giving back.
+func (f *fakeEngine) helperExit(helper string) int {
+	switch helper {
+	case "map":
+		return f.mapExit
+	case "own":
+		return f.ownExit
+	}
+	return 0
 }
 
 func (f *fakeEngine) list(w http.ResponseWriter, r *http.Request) {
