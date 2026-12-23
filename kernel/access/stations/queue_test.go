@@ -157,40 +157,57 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 			})
 		},
 		Tune: func(_ string, params any) {
-			switch p := params.(type) {
-			case *tokendb.CountLiveHolderAuthsOfRoleParams:
-				p.Now = wallStart
-			case *tokendb.ListBranchAuthsParams: // from the start, so that the seeded row of the own Organization is in reach
-				p.After, p.Now = uuid.Nil, wallStart
-			case *tokendb.ListBranchServiceAccountsParams:
-				p.After = uuid.Nil
-			case *tokendb.InsertServiceAccountParams:
-				p.Kind, p.Name, p.Role = "service", "probe", "developer"
-			case *tokendb.InsertAuthParams:
-				maker := uuid.New()
-				p.HolderKind, p.Scheme, p.Name, p.Role, p.CreatedByKind, p.CreatedBy = "member", "lwp", "probe", "viewer", "member", &maker
-				p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
-			case *tokendb.RevokeAuthParams:
-				p.Reason, p.Now = "revoked", wallStart
-			case *tokendb.DisableServiceAccountParams:
-				p.Now = wallStart
-			case *tokendb.CountLiveHolderAuthsParams:
-				p.Now = wallStart
-			case *tokendb.InsertServiceAccountOnceParams:
-				p.Kind, p.Name, p.Role, p.Now = "service", "probe-once", "developer", wallStart
-			case *tokendb.SetAuthUseAddressParams:
-				p.ID, p.UsedAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, crypttest.Envelope()
-			case *tokendb.UpsertAuthUseParams:
-				p.ID, p.UsedAt, p.Uses, p.HourAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, 1, wallStart.Truncate(time.Hour), crypttest.Envelope()
-			case *tokendb.EndConnectionAuthsParams:
-				p.Now = wallStart
-			case *tokendb.EndMakerConnectionAuthsParams:
-				p.Now = wallStart
-			case *tokendb.EndHolderAuthsParams:
-				p.Reason, p.HolderKind, p.Now = "revoked", "member", wallStart
-			}
+			tuneAccounts(params)
+			tuneAuths(params, tokens)
+			tuneEnds(params)
 		},
 	})
+}
+
+// The values the token queries are called with, where the suite's own are not ones they accept.
+func tuneAccounts(params any) {
+	switch p := params.(type) {
+	case *tokendb.ListBranchServiceAccountsParams:
+		p.After = uuid.Nil
+	case *tokendb.InsertServiceAccountParams:
+		p.Kind, p.Name, p.Role = "service", "probe", "developer"
+	case *tokendb.DisableServiceAccountParams:
+		p.Now = wallStart
+	case *tokendb.InsertServiceAccountOnceParams:
+		p.Kind, p.Name, p.Role, p.Now = "service", "probe-once", "developer", wallStart
+	}
+}
+
+func tuneAuths(params any, tokens map[uuid.UUID]uuid.UUID) {
+	switch p := params.(type) {
+	case *tokendb.CountLiveHolderAuthsOfRoleParams:
+		p.Now = wallStart
+	case *tokendb.ListBranchAuthsParams: // from the start, so that the seeded row of the own Organization is in reach
+		p.After, p.Now = uuid.Nil, wallStart
+	case *tokendb.InsertAuthParams:
+		maker := uuid.New()
+		p.HolderKind, p.Scheme, p.Name, p.Role, p.CreatedByKind, p.CreatedBy = "member", "lwp", "probe", "viewer", "member", &maker
+		p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
+	case *tokendb.RevokeAuthParams:
+		p.Reason, p.Now = "revoked", wallStart
+	case *tokendb.CountLiveHolderAuthsParams:
+		p.Now = wallStart
+	case *tokendb.SetAuthUseAddressParams:
+		p.ID, p.UsedAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, crypttest.Envelope()
+	case *tokendb.UpsertAuthUseParams:
+		p.ID, p.UsedAt, p.Uses, p.HourAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, 1, wallStart.Truncate(time.Hour), crypttest.Envelope()
+	}
+}
+
+func tuneEnds(params any) {
+	switch p := params.(type) {
+	case *tokendb.EndConnectionAuthsParams:
+		p.Now = wallStart
+	case *tokendb.EndMakerConnectionAuthsParams:
+		p.Now = wallStart
+	case *tokendb.EndHolderAuthsParams:
+		p.Reason, p.HolderKind, p.Now = "revoked", "member", wallStart
+	}
 }
 
 // The call tables are kept by hand in a test file; this test fails when a query is added to a package and left out of its table.
