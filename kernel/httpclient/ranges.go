@@ -45,6 +45,55 @@ func Inside(addr netip.Addr) bool {
 	return addr.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(addr)
 }
 
+// The addresses a cloud answers on with an identity, for the programs that ask for one and those that keep steps from them.
+const (
+	instanceIPv4 = "169.254.169.254"
+	instanceIPv6 = "fd00:ec2::254"
+	podIPv4      = "169.254.170.23"
+	podIPv6      = "fd00:ec2::23"
+	taskIPv4     = "169.254.170.2"
+	// azurePlatform is also Azure's resolver.
+	azurePlatform = "168.63.129.16"
+)
+
+func addresses(written ...string) []netip.Addr {
+	out := make([]netip.Addr, len(written))
+	for i, a := range written {
+		out[i] = netip.MustParseAddr(a)
+	}
+	return out
+}
+
+// MetadataAddresses are where a cloud gives the machine's or the pod's identity, or its settings, to whoever asks from there:
+// instance metadata (AWS, and the address Azure and Google use too, and Google's IPv6 one), EKS Pod Identity, ECS task credentials,
+// Alibaba Cloud, Azure's platform address, and the IPv6 addresses of the AWS two. Only these: their neighbours hold the cloud's
+// resolver and time service.
+func MetadataAddresses() []netip.Addr {
+	return addresses(instanceIPv4, podIPv4, taskIPv4, "100.100.100.200", azurePlatform, instanceIPv6, podIPv6, "fd20:ce::254")
+}
+
+// ResolvesNamesToo says an address of MetadataAddresses is also the cloud's resolver.
+func ResolvesNamesToo(a netip.Addr) bool { return a == netip.MustParseAddr(azurePlatform) }
+
+// PodIdentityAddresses are the addresses the credentials endpoint of a pod or a task may have over plain HTTP.
+func PodIdentityAddresses() []netip.Addr { return addresses(podIPv4, podIPv6, taskIPv4) }
+
+// InstanceIdentity are the addresses of the machine's own metadata service on AWS.
+func InstanceIdentity() []netip.Prefix {
+	return []netip.Prefix{netip.MustParsePrefix(instanceIPv4 + "/32"), netip.MustParsePrefix(instanceIPv6 + "/128")}
+}
+
+// CellPeers are where another cell of one installation may be: the in-house networks and this machine.
+func CellPeers() []netip.Prefix {
+	return append(LocalNetworks(), netip.MustParsePrefix("100.64.0.0/10"))
+}
+
+// Discarded is an address in the discard prefix (RFC 6666): nobody's, for what must be counted under one address.
+func Discarded() netip.Addr { return netip.MustParseAddr("100::1") }
+
+// Only is the range that holds one address and no other, for the one endpoint a program was told of.
+func Only(a netip.Addr) netip.Prefix { return netip.PrefixFrom(a, a.BitLen()) }
+
 // LocalNetworks are this machine and the private networks: what a program that only ever calls a server of its own network allows.
 func LocalNetworks() []netip.Prefix {
 	return []netip.Prefix{

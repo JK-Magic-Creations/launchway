@@ -14,13 +14,14 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
 
 // netguard is what a holder container runs (station/container, guard.go): it makes the metadata addresses unreachable in the network it
 // shares with a step, gives up every capability, says so, and waits to be removed.
 func netguard(stdout, stderr io.Writer) int {
-	if err := block(metadataAddresses()); err != nil {
+	if err := block(httpclient.MetadataAddresses()); err != nil {
 		return say(stderr, exitFailed, "launchway-guard: %v\n", err)
 	}
 	if err := dropCapabilities(); err != nil {
@@ -42,7 +43,7 @@ func block(addresses []netip.Addr) error {
 		return fmt.Errorf("the packet filter could not be set: %w", err)
 	}
 	for _, a := range addresses {
-		if servesNames(a) {
+		if httpclient.ResolvesNamesToo(a) {
 			continue // A route would take the names with it: the filter alone holds it.
 		}
 		added := addUnreachable(a)

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"math/big"
 	"net/http"
-	"net/netip"
 	"strconv"
 	"sync"
 	"time"
@@ -207,8 +206,8 @@ func (id *Identity) Client(timeout time.Duration) (*http.Client, error) {
 		}, id.name, dialTime),
 		httpclient.WithMaxRedirects(0),
 	}
-	for _, p := range []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "127.0.0.0/8", "::1/128", "fc00::/7"} {
-		options = append(options, httpclient.WithAllowedRange(httpclient.Range{Name: "cell peers", Prefix: netip.MustParsePrefix(p)}))
+	for _, p := range httpclient.CellPeers() {
+		options = append(options, httpclient.WithAllowedRange(httpclient.Range{Name: "cell peers", Prefix: p}))
 	}
 	c, err := httpclient.New(timeout, options...)
 	if err != nil {

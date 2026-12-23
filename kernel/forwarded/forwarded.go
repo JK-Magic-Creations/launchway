@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
 // ErrHostBits is the refusal of a network written with host bits set (10.1.2.3/8), which would silently be a wider network.
@@ -310,5 +312,5 @@ func (n Network) With(m Marks) Network {
 // Shared is the one address every request relayed by a program on the public proxy's platform is counted under. Such a program can
 // write what it likes in X-Forwarded-For, so what is read there is nobody's address. It is in the discard prefix (RFC 6666).
 func Shared() netip.Addr {
-	return netip.AddrFrom16([16]byte{0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01})
+	return httpclient.Discarded()
 }

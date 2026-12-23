@@ -5,26 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/netip"
 	"os"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
-
-// metadataAddresses are where a cloud gives the machine's or the pod's identity, or its settings, to whoever asks from there: instance
-// metadata (AWS, and the address Azure and Google use too, and Google's IPv6 one), EKS Pod Identity, ECS task credentials, Alibaba
-// Cloud, Azure's platform address, and the IPv6 addresses of the AWS two. Only these: their neighbours hold the cloud's resolver and
-// time service.
-func metadataAddresses() []netip.Addr {
-	out := []netip.Addr{}
-	for _, a := range []string{"169.254.169.254", "169.254.170.23", "169.254.170.2", "100.100.100.200", "168.63.129.16", "fd00:ec2::254", "fd00:ec2::23", "fd20:ce::254"} {
-		out = append(out, netip.MustParseAddr(a))
-	}
-	return out
-}
-
-// servesNames says the address is also the cloud's resolver (Azure's), where only what is not a question for a name is dropped.
-func servesNames(a netip.Addr) bool { return a == netip.MustParseAddr("168.63.129.16") }
 
 // errGuardOff is the refusal to switch the guard off on a Station that has a cloud identity of its own.
 var errGuardOff = errors.New("this Station is set to use a cloud identity, so its steps must be kept from the metadata service: --block-metadata cannot be off")

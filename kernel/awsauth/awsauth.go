@@ -62,11 +62,6 @@ const (
 	instanceEndpoint = "http://169.254.169.254"
 )
 
-// podAddresses are the addresses the credentials endpoint of a pod or a task may have over plain HTTP.
-func podAddresses() []netip.Addr {
-	return []netip.Addr{netip.MustParseAddr("169.254.170.23"), netip.MustParseAddr("fd00:ec2::23"), netip.MustParseAddr("169.254.170.2")}
-}
-
 // Config says which identity the program has. Env fills it from the variables AWS sets; nothing else here reads the environment.
 type Config struct {
 	Clock clock.Clock
@@ -170,12 +165,12 @@ func pick(cfg Config) (kind string, allowed []netip.Prefix, err error) {
 		if err != nil {
 			return "", nil, err
 		}
-		allowed = append(allowed, netip.PrefixFrom(addr, addr.BitLen()))
+		allowed = append(allowed, httpclient.Only(addr))
 		return PodIdentity, allowed, nil
 	case !cfg.Instance:
 		return "", nil, fmt.Errorf("%w: there is no web identity token and no pod credentials endpoint, and the machine's instance profile was not asked for", ErrConfig)
 	default:
-		allowed = append(allowed, netip.MustParsePrefix("169.254.169.254/32"), netip.MustParsePrefix("fd00:ec2::254/128"))
+		allowed = append(allowed, httpclient.InstanceIdentity()...)
 		return Instance, allowed, nil
 	}
 }
@@ -188,7 +183,7 @@ func notInARegion(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > 
 func checkContainerURI(raw string) (netip.Addr, error) {
 	u, err := url.Parse(raw)
 	if err == nil && u.User == nil && u.Scheme == "http" {
-		if addr, aerr := netip.ParseAddr(u.Hostname()); aerr == nil && (addr.IsLoopback() || slices.Contains(podAddresses(), addr)) {
+		if addr, aerr := netip.ParseAddr(u.Hostname()); aerr == nil && (addr.IsLoopback() || slices.Contains(httpclient.PodIdentityAddresses(), addr)) {
 			return addr, nil
 		}
 	}
