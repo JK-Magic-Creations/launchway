@@ -198,13 +198,23 @@ func (r *Records) purgePageOf(ctx context.Context, u *work.Unit, q *pipelinesdb.
 	} else if !tenancy.IsNoRows(ferr) {
 		return false, rows, released, ferr
 	}
-	end, n, perr := r.purgeSkips(ctx, u, q, job, budget)
-	if rows += n; perr != nil || !end {
-		return false, rows, released, perr
+	done, n, err := r.purgeRest(ctx, u, q, job, budget)
+	return done, rows + n, released, err
+}
+
+// purgeRest removes what a pipeline without Flights still has, a page of each kind at a time.
+func (r *Records) purgeRest(ctx context.Context, u *work.Unit, q *pipelinesdb.Queries, job *purgeJob, budget int) (done bool, rows int64, err error) {
+	done, rows, err = r.purgeSkips(ctx, u, q, job, budget)
+	if err != nil || !done {
+		return false, rows, err
+	}
+	n, err := q.DeleteItemTimes(ctx, pipelinesdb.DeleteItemTimesParams{OrgID: u.Organization(), PipelineID: job.Pipeline, Batch: eraseBatch})
+	if rows += n; err != nil || n == eraseBatch {
+		return false, rows, err
 	}
 	// The texts of its file are the last: no Flight names one any more.
-	n, err = q.DeleteDefinitionFiles(ctx, pipelinesdb.DeleteDefinitionFilesParams{OrgID: org, PipelineID: job.Pipeline, Batch: filesPage})
-	return n < filesPage, rows + n, released, err
+	n, err = q.DeleteDefinitionFiles(ctx, pipelinesdb.DeleteDefinitionFilesParams{OrgID: u.Organization(), PipelineID: job.Pipeline, Batch: filesPage})
+	return n < filesPage, rows + n, err
 }
 
 // deleteEmptied removes Flights the page found empty, and never one that still has an attempt, whatever the place in the job says: the

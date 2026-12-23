@@ -76,7 +76,13 @@ function AsRead({ pipeline, file }: { readonly pipeline: Pipeline; readonly file
           on <Time at={read_at} />
         </>
       )}
-      , for <Link to={runAddress(pipeline.name, flight.number, flight.id)}>run {flight.number}</Link>.
+      {flight === undefined ? (
+        ", because somebody asked for it."
+      ) : (
+        <>
+          , for <Link to={runAddress(pipeline.name, flight.number, flight.id)}>run {flight.number}</Link>.
+        </>
+      )}
     </p>
   );
 }
@@ -145,7 +151,7 @@ export function Elsewhere(props: {
       {drawn === null ? (
         <p>No runway is drawn until the problems are put right.</p>
       ) : (
-        <Picture definition={drawn} number={file.flight.number} />
+        <Picture definition={drawn} {...(file.flight === undefined ? {} : { number: file.flight.number })} />
       )}
       <Card title={file.form === "file" ? file.path : "The definition the run kept"}>
         <pre className="command">

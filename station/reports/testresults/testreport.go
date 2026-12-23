@@ -214,6 +214,14 @@ type Report struct {
 	DurationMs int64
 	Truncated  bool   // Cases holds fewer cases than Counts.Total
 	Warning    string // a problem that did not stop parsing
+	// Packages is how long each package took with what surrounds its tests, for a format that says so (Go), at most Limits.MaxCases.
+	Packages []PackageTime
+}
+
+// PackageTime is how long a package took as a whole.
+type PackageTime struct {
+	Name       string `json:"name"`
+	DurationMs int64  `json:"duration_ms"`
 }
 
 // Limits bounds the work and memory one parse may use.

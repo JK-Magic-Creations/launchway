@@ -93,6 +93,7 @@ type byteStore interface {
 	Discard(ctx context.Context, u *work.Unit, item uuid.UUID, keep int64) (int, error)
 	Read(ctx context.Context, u *work.Unit, id uuid.UUID) (objectRead, error)
 	Release(ctx context.Context, u *work.Unit, id, holder uuid.UUID) error
+	EndAsIs(ctx context.Context, u *work.Unit, id, holder uuid.UUID) (blob.Growing, error)
 }
 
 // objectRead is an object decided, in a unit, to be read: how far it has come, and, after the unit, its bytes and a wait for more.
@@ -120,6 +121,10 @@ func (k kernelStore) Read(ctx context.Context, u *work.Unit, id uuid.UUID) (obje
 
 func (k kernelStore) Release(ctx context.Context, u *work.Unit, id, holder uuid.UUID) error {
 	return k.b.Release(ctx, u, id, holder)
+}
+
+func (k kernelStore) EndAsIs(ctx context.Context, u *work.Unit, id, holder uuid.UUID) (blob.Growing, error) {
+	return k.b.EndAsIs(ctx, u, id, holder)
 }
 
 type kernelRead struct{ r blob.Read }
@@ -294,6 +299,9 @@ func checkManifest(m []ManifestEntry, maxFiles int64) string {
 // attempt: it notes the log, keeps each artifact the Station listed that is there, within the settings, and lets go of every object any
 // other fence wrote. It changes nothing of the attempt's outcome: an artifact that cannot be kept is recorded as dropped.
 func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult, outs []keptOutput) error {
+	if err := keepItemTimes(ctx, u, s, in); err != nil {
+		return err
+	}
 	if f.blobs == nil {
 		return f.keepTests(ctx, u, s, uuid.Nil, in, nil)
 	}
@@ -306,7 +314,7 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 		byName[w.Name] = w.ID
 	}
 	keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: s.attempt.ID}
-	if err = f.noteLog(ctx, u, s, byName[WriteLog], &keep); err != nil {
+	if err = f.noteLog(ctx, u, s, byName[WriteLog], false, &keep); err != nil {
 		return err
 	}
 	if err = insertOutputs(ctx, u, s, outs); err != nil {
@@ -330,11 +338,17 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	if _, err = f.blobs.Discard(ctx, u, item, in.Fence); err != nil {
 		return err
 	}
+	return f.releaseUnkept(ctx, u, s, byName, keptIDs)
+}
+
+// releaseUnkept lets go of what the attempt wrote, besides its log, and nothing kept.
+func (f *Flights) releaseUnkept(ctx context.Context, u *work.Unit, s stepOf, byName map[string]uuid.UUID, kept map[uuid.UUID]bool) error {
 	for name, id := range byName {
-		if name != WriteLog && !keptIDs[id] {
-			if err = f.blobs.Release(ctx, u, id, s.attempt.ID); err != nil {
-				return err
-			}
+		if name == WriteLog || kept[id] {
+			continue
+		}
+		if err := f.blobs.Release(ctx, u, id, s.attempt.ID); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -342,19 +356,19 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 
 // noteLog notes the log of the attempt in the row to keep when the Station wrote it and ended it (a log is kept only whole), and when the
 // logs of the Flight stay within the setting: the first logs are kept, and one that would pass it is let go of and recorded as dropped. A
-// log the Station did not end is kept by nothing: the blob part removes it when it expires.
-func (f *Flights) noteLog(ctx context.Context, u *work.Unit, s stepOf, id uuid.UUID, keep *pipelinesdb.KeepAttemptLogParams) error {
+// log the Station did not end is kept by nothing and expires, unless the Station is lost: then the server ends it as far as it was received.
+func (f *Flights) noteLog(ctx context.Context, u *work.Unit, s stepOf, id uuid.UUID, isLost bool, keep *pipelinesdb.KeepAttemptLogParams) error {
 	if id == uuid.Nil {
 		return nil
 	}
 	rd, err := f.blobs.Read(ctx, u, id)
-	if errors.Is(err, blob.ErrNotFound) || (err == nil && !rd.State().Final) {
+	if errors.Is(err, blob.ErrNotFound) || (err == nil && !rd.State().Final && !isLost) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	size := rd.State().Size
+	size, isEnded := rd.State().Size, rd.State().Final
 	budget, err := f.records.settings.Int(ctx, u, SettingLogMaxFlightBytes)
 	if err != nil {
 		return err
@@ -369,18 +383,73 @@ func (f *Flights) noteLog(ctx context.Context, u *work.Unit, s stepOf, id uuid.U
 		}
 		return f.blobs.Release(ctx, u, id, s.attempt.ID)
 	}
+	if !isEnded {
+		ended, err := f.blobs.EndAsIs(ctx, u, id, s.attempt.ID)
+		if err != nil {
+			return err
+		}
+		now := u.Now()
+		size, keep.LogCutAt = ended.Size, &now
+	}
 	keep.LogObjectID = &id
 	keep.LogBytes.Int64, keep.LogBytes.Valid = size, true
 	return nil
 }
 
-// letGoOf lets go of every object the Stations wrote for an item whose result is not taken (its attempt was lost or ended before the
-// report): the objects they ended are collected by the blob part, and the ones they did not end expire.
-func (f *Flights) letGoOf(ctx context.Context, u *work.Unit, item uuid.UUID) error {
+// keepLost keeps what a lost Station had sent of the log of its attempt, in the unit that ended the attempt, and lets go of everything else it
+// wrote: people need the log most when a step ended without a result.
+func (f *Flights) keepLost(ctx context.Context, u *work.Unit, s stepOf) error {
+	item := *s.attempt.ItemID
 	if f.blobs == nil {
 		return nil
 	}
-	if _, err := f.blobs.Discard(ctx, u, item, 0); err != nil && !errors.Is(err, stations.ErrNotAnObject) {
+	written, err := f.blobs.Written(ctx, u, item, 0)
+	if errors.Is(err, stations.ErrNotAnObject) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	keep := pipelinesdb.KeepAttemptLogParams{OrgID: u.Organization(), ID: s.attempt.ID}
+	for _, w := range written {
+		if w.Name == WriteLog {
+			if err = f.noteLog(ctx, u, s, w.ID, true, &keep); err != nil && !module.IsQuarantined(err) {
+				return err
+			}
+		}
+	}
+	if keep.LogObjectID != nil {
+		if s.attempt, err = pipelinesdb.New(u.Tx()).KeepAttemptLog(ctx, keep); err != nil {
+			return err
+		}
+	}
+	return f.letGoOf(ctx, u, item, s.attempt)
+}
+
+// letGoOf lets go of every object the Stations wrote for the item of an attempt whose result is not taken (it was lost or ended before the
+// report), except the log the attempt kept: the objects they ended are collected by the blob part, and the ones they did not end expire.
+func (f *Flights) letGoOf(ctx context.Context, u *work.Unit, item uuid.UUID, a pipelinesdb.PipelinesStepAttempt) error {
+	if f.blobs == nil {
+		return nil
+	}
+	var keep int64
+	if a.LogObjectID != nil {
+		written, err := f.blobs.Written(ctx, u, item, 0)
+		if err != nil {
+			return err
+		}
+		for _, w := range written {
+			if w.ID == *a.LogObjectID {
+				keep = w.Fence
+			} else if err = f.blobs.Release(ctx, u, w.ID, a.ID); err != nil {
+				return err
+			}
+		}
+		if keep == 0 {
+			return nil // the log is of an earlier fence than the one that wrote now, and nothing here tells which
+		}
+	}
+	if _, err := f.blobs.Discard(ctx, u, item, keep); err != nil && !errors.Is(err, stations.ErrNotAnObject) {
 		return err
 	}
 	return nil
@@ -579,9 +648,9 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 	if id == uuid.Nil {
 		return emptyLog(in), nil
 	}
-	rd, err := f.blobs.Read(ctx, u, id)
+	rd, err := f.readLog(ctx, u, a, id)
 	if err != nil {
-		return api.File{}, noLogOr(err)
+		return api.File{}, err
 	}
 	return api.File{Open: func(ctx context.Context, want api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
 		state, werr := f.waitGrown(ctx, rd, in.Offset, in.Wait)
@@ -601,6 +670,56 @@ func (f *Flights) LogFile(ctx context.Context, u *work.Unit, flightID uuid.UUID,
 			Headers: map[string]string{"X-Log-Size": strconv.FormatInt(state.Size, 10), "X-Log-Complete": strconv.FormatBool(state.Final)},
 		}, nil
 	}}, nil
+}
+
+// readLog decides the read of the log of an attempt. Every form of a log is read through it, so each says where a lost Station left it.
+func (f *Flights) readLog(ctx context.Context, u *work.Unit, a pipelinesdb.PipelinesStepAttempt, id uuid.UUID) (objectRead, error) {
+	rd, err := f.blobs.Read(ctx, u, id)
+	if err != nil {
+		return nil, noLogOr(err)
+	}
+	if a.LogCutAt != nil {
+		return cutLog{rd}, nil
+	}
+	return rd, nil
+}
+
+// cutNote is the end of a log that the server ended because its Station was lost. It begins a line of its own: the line before may be cut.
+const cutNote = "\n[the Station was lost here: the log may be incomplete, and the line before this one may be cut]\n"
+
+// cutLog is a log that was ended without its Station: what was received, and then cutNote.
+type cutLog struct{ objectRead }
+
+func (c cutLog) State() blob.Growing { return withNote(c.objectRead.State()) }
+
+func (c cutLog) Wait(ctx context.Context, after int64) (blob.Growing, error) {
+	g, err := c.objectRead.Wait(ctx, after)
+	return withNote(g), err
+}
+
+func withNote(g blob.Growing) blob.Growing {
+	g.Size, g.Final = g.Size+int64(len(cutNote)), true
+	return g
+}
+
+func (c cutLog) Open(ctx context.Context, offset, length int64) (io.ReadCloser, blob.Growing, error) {
+	held, all := c.objectRead.State().Size, c.State()
+	if length < 0 {
+		length = all.Size - offset
+	}
+	end := min(offset+length, all.Size)
+	note := strings.NewReader(cutNote[max(offset-held, 0):max(end-held, 0)])
+	if offset >= held {
+		return io.NopCloser(note), all, nil
+	}
+	body, _, err := c.objectRead.Open(ctx, offset, min(length, held-offset))
+	if err != nil {
+		return nil, blob.Growing{}, err
+	}
+	return struct {
+		io.Reader
+		io.Closer
+	}{io.MultiReader(body, note), body}, all, nil
 }
 
 // waitGrown is the state of a log once a read that waits has waited: the state the read decided on when the wait is none, when the log has
@@ -624,6 +743,8 @@ func (f *Flights) waitGrown(ctx context.Context, rd objectRead, offset int64, wa
 	grown, err := rd.Wait(wctx, offset)
 	switch {
 	case err == nil:
+		// A log that ended meanwhile was ended by its Station or without it: the next read, which looks at the attempt again, says so and is the last.
+		grown.Final = false
 		return grown, nil
 	case ctx.Err() != nil:
 		return blob.Growing{}, err
@@ -739,9 +860,9 @@ func (f *Flights) LogTextOf(ctx context.Context, u *work.Unit, flightID uuid.UUI
 	if id == uuid.Nil {
 		return emptyText(in, int(a.Attempt)), nil
 	}
-	rd, err := f.blobs.Read(ctx, u, id)
+	rd, err := f.readLog(ctx, u, a, id)
 	if err != nil {
-		return nil, noLogOr(err)
+		return nil, err
 	}
 	return func(ctx context.Context) (LogText, error) {
 		got, err := f.textPiece(ctx, rd, in)

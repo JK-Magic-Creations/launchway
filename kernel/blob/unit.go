@@ -124,3 +124,15 @@ func (r Read) Open(ctx context.Context, offset, length int64) (io.ReadCloser, Gr
 func (r Read) Wait(ctx context.Context, after int64) (Growing, error) {
 	return r.s.Wait(ctx, r.scope, r.id, after)
 }
+
+// EndIn ends the growth of an object of the unit's module whose writer is gone, in the unit's transaction: its size is what is durable, a part
+// that was still on its way is not in it, and the writer can neither add to it nor end it any more. Only the record h that holds the object ends
+// it, and only while its kind is one the module declared; any other object is ErrNotFound. One that was ended already is left as it is, so the
+// job that ends it may run again. Followers of the object see the end within GrowConfig.FollowRecheck.
+func (b *Units) EndIn(ctx context.Context, u *work.Unit, id uuid.UUID, h Holder) (Growing, error) {
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Growing{}, err
+	}
+	return b.s.endGrowing(ctx, k.Tx, k.Scope, u.Module(), id, h)
+}

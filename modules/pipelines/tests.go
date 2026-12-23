@@ -106,6 +106,15 @@ func (r *TestsResult) check() error {
 	return nil
 }
 
+// usable is the tests of a result, or in place of a list the server cannot use one that only says so: the step ended as its Station says, whatever is
+// wrong with the list.
+func (r *TestsResult) usable() *TestsResult {
+	if err := r.check(); err != nil {
+		return &TestsResult{Problems: []ReportProblem{{Text: "The tests of the step were not kept, because what its Station sent of them does not fit together: " + detailOf(err) + "."}}}
+	}
+	return r
+}
+
 // complete says that a test the result does not name succeeded or was skipped: every file was read whole, the commands came to their end, and every
 // test that did not succeed is named.
 func (r *TestsResult) complete(code string) bool {
@@ -170,6 +179,10 @@ func (f *Flights) keepTests(ctx context.Context, u *work.Unit, s stepOf, list uu
 		OrgID: u.Organization(), ID: id, AttemptID: s.attempt.ID, Files: clampInt32(int64(r.Files)), Total: clampInt32(int64(r.Total)), Passed: clampInt32(int64(r.Passed)),
 		Failed: clampInt32(int64(r.Failed)), Errored: clampInt32(int64(r.Errored)), Skipped: clampInt32(int64(r.Skipped)), Flaky: clampInt32(int64(r.Flaky)),
 		DurationMs: r.DurationMs, IsComplete: r.complete(in.Code), Problems: problems,
+	}
+	if s.hasPart {
+		digest := digestOf(s.part.Items)
+		params.ItemsKey = &digest
 	}
 	size, ok, err := f.listOfTests(ctx, u, list)
 	if err != nil {
@@ -254,7 +267,7 @@ func (s stepOf) tests() []string {
 func testsNotRead(s stepOf, in StepResult) (definition.Problem, bool) {
 	p := definition.Problem{Severity: definition.SeverityWarning, Code: codeTestsNotRead}
 	switch {
-	case len(s.tests()) == 0 || in.Code != CodeStepOk && in.Code != CodeScriptExit:
+	case in.Idle || len(s.tests()) == 0 || in.Code != CodeStepOk && in.Code != CodeScriptExit:
 		return p, false
 	case in.Tests == nil:
 		p.Message = fmt.Sprintf("The test results of step %q were not read: its Station runs an older version that does not read them. Update the Station.", s.attempt.Step)

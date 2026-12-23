@@ -83,6 +83,9 @@ const rerunsShown = 20
 type RerunSelection struct {
 	Failed bool
 	Steps  []string
+	// DivideAgain deals the items of the divided steps anew, by the times known now. Without it the repeat keeps the division of the first
+	// Flight. It is refused when a part of such a step is taken over, as an item of that part could then be left out.
+	DivideAgain bool
 }
 
 func (s RerunSelection) all() bool { return !s.Failed && len(s.Steps) == 0 }
@@ -121,6 +124,7 @@ type rerun struct {
 	def   *definition.Definition
 	taken map[string]uuid.UUID
 	pins  map[string]string
+	again bool
 }
 
 // PlanRerun says what Rerun would do with the same selection, or refuses as it would. It changes nothing.
@@ -254,7 +258,7 @@ func commitOf(fl pipelinesdb.PipelinesFlight) string {
 
 // workOut decides a repeat: which steps run and which are taken over, and whether it is given secrets.
 func (f *Flights) workOut(ctx context.Context, u *work.Unit, first pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, sel RerunSelection) (rerun, error) {
-	r := rerun{RerunPlan: RerunPlan{Of: FlightRef{ID: first.ID, Number: first.Number}}, first: first, taken: map[string]uuid.UUID{}, pins: map[string]string{}}
+	r := rerun{RerunPlan: RerunPlan{Of: FlightRef{ID: first.ID, Number: first.Number}}, first: first, again: sel.DivideAgain, taken: map[string]uuid.UUID{}, pins: map[string]string{}}
 	var err error
 	switch {
 	case first.DefinitionID != nil:
@@ -307,6 +311,9 @@ func (f *Flights) chooseSteps(ctx context.Context, u *work.Unit, r *rerun, sel R
 		if a.TakenFrom != nil {
 			from = FlightRef{ID: *a.TakenFrom, Number: a.TakenFromNumber.Int64}
 		}
+		if s.Member != nil && sel.DivideAgain {
+			return refuse(ErrCannotRerun, fmt.Sprintf("the step %q is not divided again while its part %d is taken over from Flight %d: run the whole step, or keep the division", s.Member.Of, s.Member.Part, r.first.Number))
+		}
 		r.Taken, r.taken[s.Name] = append(r.Taken, TakenStep{Step: s.Name, Status: flight.StepStatus(a.Status), From: from}), a.ID
 	}
 	return nil
@@ -350,11 +357,12 @@ func (g *graph) chosen(number int64, sel RerunSelection) (map[string]bool, error
 		}
 	case len(sel.Steps) > 0:
 		for _, name := range sel.Steps {
-			if _, ok := g.step[name]; !ok {
+			named := g.named(name)
+			if len(named) == 0 {
 				return nil, refuse(ErrInvalid, fmt.Sprintf("Flight %d has no step %q", number, truncate(name, 100)))
 			}
+			todo = append(todo, named...)
 		}
-		todo = slices.Clone(sel.Steps)
 	default:
 		for name := range g.step {
 			todo = append(todo, name)
@@ -370,6 +378,20 @@ func (g *graph) chosen(number int64, sel RerunSelection) (map[string]bool, error
 		}
 	}
 	return runs, nil
+}
+
+// named are the steps a name stands for: the step, or for a step that is divided all of its parts.
+func (g *graph) named(name string) []string {
+	if _, ok := g.step[name]; ok {
+		return []string{name}
+	}
+	var parts []string
+	for _, n := range g.order {
+		if m := g.step[n].Member; m != nil && m.Of == name {
+			parts = append(parts, n)
+		}
+	}
+	return parts
 }
 
 // stoppedWithZero says whether an attempt was asked to stop, by a cancel or at its timeout, and then ended with 0. Many tools end so without
@@ -520,6 +542,11 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	}
 	if err = f.makeSteps(ctx, u, fl, p, r.taken, r.pins); err != nil {
 		return Flight{}, err
+	}
+	if !r.again {
+		if err = takeOverSplits(ctx, u, fl.ID, r.first.ID); err != nil {
+			return Flight{}, err
+		}
 	}
 	if err = f.advance(ctx, u, fl, pr, r.def); err != nil {
 		return Flight{}, err

@@ -40,7 +40,9 @@ func (gitStub) Start(_ context.Context, kit *module.Kit) error {
 	none := func(context.Context, *work.Unit, uuid.UUID) (module.Found, bool, error) {
 		return module.Found{}, false, nil
 	}
-	return errors.Join(kit.Lookup(pipelines.LookupRepository, none), kit.Lookup(pipelines.LookupCommitOnRef, none), kit.LookupByKey(pipelines.LookupCommitOnRef, func(context.Context, *work.Unit, string) (module.Found, bool, error) {
+	noKey := func(context.Context, *work.Unit, string) (module.Found, bool, error) {
 		return module.Found{}, false, nil
-	}))
+	}
+	return errors.Join(kit.Lookup(pipelines.LookupRepository, none), kit.LookupByKey(pipelines.LookupRepository, noKey),
+		kit.Lookup(pipelines.LookupCommitOnRef, none), kit.LookupByKey(pipelines.LookupCommitOnRef, noKey))
 }

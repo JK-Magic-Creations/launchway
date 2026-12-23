@@ -42,6 +42,25 @@ func (c Config) cloneHTTPS(organization, repository string) string {
 	return strings.TrimSuffix(c.CloneBase, "/") + "/" + organization + "/" + repository + ".git"
 }
 
+// ownPath is what follows the server's own address in an address of its Git, over HTTPS or SSH, without a .git at its end: an Organization and a
+// repository. ok is false for an address that is not the server's. The scheme and the host are compared in lower case, as they mean the same.
+func (c Config) ownPath(address string) (path string, ok bool) {
+	const mark = "-/-" // no Organization and no repository has these names
+	if scheme, rest, found := strings.Cut(address, "://"); found {
+		host, after, _ := strings.Cut(rest, "/")
+		address = strings.ToLower(scheme) + "://" + strings.ToLower(host) + "/" + after
+	}
+	address = strings.TrimSuffix(strings.TrimSuffix(address, "/"), ".git")
+	organization, repository, _ := strings.Cut(mark, "/")
+	for _, own := range []string{c.cloneHTTPS(organization, repository), c.cloneSSH(organization, repository)} {
+		base, found := strings.CutSuffix(own, mark+".git")
+		if path, ok = strings.CutPrefix(address, base); found && base != "" && ok {
+			return path, true
+		}
+	}
+	return "", false
+}
+
 // cloneSSH is the address a repository is cloned from over SSH, or "" when there is none. On port 22 it is the short form
 // git@host:organization/name.git; another port needs the ssh:// form, which alone can name one.
 func (c Config) cloneSSH(organization, repository string) string {

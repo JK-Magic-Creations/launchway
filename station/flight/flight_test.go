@@ -45,6 +45,7 @@ type fakeModule struct {
 	calls   []callRecord
 	plan    string
 	step    string
+	share   string           // the answer to the list of a part
 	failure map[string]error // the route part that fails, by its last segment
 	// sequence is the answers of a route part, one for each request in turn (nil is an answer that works); after it the part works.
 	sequence map[string][]error
@@ -72,6 +73,8 @@ func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte)
 		return []byte(f.plan), nil
 	case "step":
 		return []byte(f.step), nil
+	case "split":
+		return []byte(f.share), nil
 	}
 	return []byte(`{"replayed":false}`), nil
 }

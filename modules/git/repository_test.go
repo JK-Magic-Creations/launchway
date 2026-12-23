@@ -37,9 +37,15 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
+	return newWorldOf(t, git.Config{})
+}
+
+// newWorldOf is a world whose Git was told what c says.
+func newWorldOf(t *testing.T, c git.Config) *world {
+	t.Helper()
 	man := git.Module{}.Manifest()
 	cell, url := wall.NewCellAt(t, wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
-	h, queue := onDisk(t, git.Config{})
+	h, queue := onDisk(t, c)
 	rec := recordtest.Memory()
 	if err := rec.Registry().Declare(man.Name, man.Records...); err != nil {
 		t.Fatal(err)

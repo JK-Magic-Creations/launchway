@@ -1,0 +1,89 @@
+{
+  "schema": 3,
+  "name": "split",
+  "on": {},
+  "checkout": {
+    "enabled": true,
+    "depth": 1,
+    "sparse": [],
+    "submodules": "off",
+    "large_files": false
+  },
+  "steps": [
+    {
+      "name": "test",
+      "image": {
+        "ref": "registry.example/go:1",
+        "registry": "registry.example",
+        "repository": "go",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "xargs go test -json -coverprofile=cover-$LAUNCHWAY_PART.out > tests.json",
+      "needs": [],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "outputs": [
+        {
+          "name": "cover",
+          "type": "file",
+          "path": "cover-$LAUNCHWAY_PART.out"
+        }
+      ],
+      "split": {
+        "parts": 8,
+        "list": "go list ./..."
+      },
+      "reports": {
+        "tests": {
+          "paths": [
+            "tests.json"
+          ]
+        }
+      }
+    },
+    {
+      "name": "browser",
+      "image": {
+        "ref": "registry.example/go:1",
+        "registry": "registry.example",
+        "repository": "go",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "xargs npx playwright test",
+      "needs": [
+        "test"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": [],
+      "split": {
+        "time_seconds": 300,
+        "max": 12,
+        "list": "find web/tests -name '*.spec.ts'"
+      }
+    },
+    {
+      "name": "report",
+      "image": {
+        "ref": "registry.example/go:1",
+        "registry": "registry.example",
+        "repository": "go",
+        "tag": "1",
+        "pinned": false
+      },
+      "run": "./scripts/report.sh cover-*.out",
+      "needs": [
+        "test"
+      ],
+      "timeout_seconds": 3600,
+      "env": {},
+      "secrets": {},
+      "artifacts": []
+    }
+  ]
+}

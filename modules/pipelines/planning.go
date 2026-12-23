@@ -192,8 +192,11 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	}
 	db := pipelinesdb.New(u.Tx())
 	fl, err := db.GetFlight(ctx, pipelinesdb.GetFlightParams{OrgID: u.Organization(), ID: held.Subject})
+	if tenancy.IsNoRows(err) {
+		return f.heldFileRead(ctx, u, item, fence, held.Subject)
+	}
 	if err != nil {
-		return PlanWork{}, notFound(err)
+		return PlanWork{}, err
 	}
 	if flight.Status(fl.Status).Final() {
 		return PlanWork{}, ErrNotHeld // it was canceled meanwhile: nothing is read for it, and no credential is given
@@ -208,13 +211,20 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		}
 		return PlanWork{Refused: true}, f.refusePlan(ctx, u, item, fence, fl.ID, why)
 	}
-	out := PlanWork{RepositoryURL: pr.RepositoryUrl, DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
+	return f.planWork(ctx, u, pr, PlanWork{FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}, fl, cloneFor{item: item, fence: fence, flight: fl.ID})
+}
+
+// planWork adds the repository of the pipeline to a read of its definition: the address, the file and what the Station may clone with.
+func (f *Flights) planWork(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, out PlanWork, fl pipelinesdb.PipelinesFlight, what cloneFor) (PlanWork, error) {
+	out.RepositoryURL, out.DefinitionPath = pr.RepositoryUrl, pr.DefinitionPath
 	branch, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil {
 		return PlanWork{}, err
 	}
-	if out.Ref, err = f.readFrom(ctx, u, fl, pr, stale); err != nil {
-		return PlanWork{}, err
+	if what.flight != uuid.Nil {
+		if out.Ref, err = f.readFrom(ctx, u, fl, pr, stale); err != nil {
+			return PlanWork{}, err
+		}
 	}
 	if ref, named := cloneCredential(pr, fl); named {
 		if covered(grants, UseGit, ref) {
@@ -225,7 +235,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	}
 	if wantsCloneToken(pr, fl, branch.name) {
-		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, fl.ID, *pr.RepositoryID); err != nil {
+		if out.CloneToken, err = f.cloneToken(ctx, u, what, *pr.RepositoryID); err != nil {
 			return PlanWork{}, err
 		}
 	}
@@ -279,8 +289,11 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
 	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: st.Subject})
+	if tenancy.IsNoRows(err) {
+		return f.finishFileRead(ctx, u, item, in, st.Subject)
+	}
 	if err != nil {
-		return false, notFound(err)
+		return false, err
 	}
 	done, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, in.Fence, in.Outcome, in.Code)
 	if err != nil || done.Replayed {
@@ -467,6 +480,10 @@ func unreadable(code string) definition.Problem {
 
 // plan keeps the definition, writes the steps of a Flight and queues those that need nothing, unless the Flight waits for older ones.
 func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult, waits bool) error {
+	def, err := withParts(ctx, u, pr.ID, def)
+	if err != nil {
+		return err
+	}
 	p, err := plan.Manual(def)
 	if err != nil {
 		return fmt.Errorf("planning a definition that was read: %w", err)
@@ -620,8 +637,11 @@ func (f *Flights) PlanLost(ctx context.Context, u *work.Unit, raw []byte) error 
 		return err
 	}
 	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: in.Subject})
+	if tenancy.IsNoRows(err) {
+		return lostFileRead(ctx, u, in.Subject)
+	}
 	if err != nil {
-		return fmt.Errorf("the Flight of a lost plan item: %w", notFound(err))
+		return fmt.Errorf("the Flight of a lost plan item: %w", err)
 	}
 	if fl.Status != string(flight.Queued) || fl.DefinitionID != nil {
 		return nil
@@ -663,8 +683,7 @@ func (f *Flights) StepLost(ctx context.Context, u *work.Unit, raw []byte) error 
 		}
 		return err
 	}
-	// What the Station wrote for an attempt that was lost is read by nothing.
-	if err = f.letGoOf(ctx, u, *att.ItemID); err != nil {
+	if err = f.keepLost(ctx, u, s); err != nil {
 		return err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepLost, Target: flightTarget(fl.ID), Facts: map[string]any{

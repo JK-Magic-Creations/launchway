@@ -114,6 +114,8 @@ A Flight for a pull request starts when it is opened or reopened and at each pus
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
 | `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |
 | `sandbox` | `strict` | the file's `sandbox` | The step is not root in its container. [More below](#sandbox). |
+| `split` | whole number of 2 to 100, or mapping | none | Divides the step into parts that run side by side. Goes with `list`. [More below](#split). |
+| `list` | text | none; required with `split` | The command that names what is to be divided, one item a line, run with sh -e in the image of the step. |
 | `resources` | mapping | the Station's | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
 | `services` | list of service names, or `all` | every service | The services this step starts, by their names under the top-level containers. Absent: every service. []: none. |
 | `station` | mapping | the file's `station` | The pool and labels of the Stations that may run this step. [More below](#station). |
@@ -270,6 +272,42 @@ What a listing trusts:
 
 Every step has a workspace and a clone of its own on the Station that runs it. The pipeline's file is read by a Station of the pipeline's own pool.
 
+### `split`
+
+Divides one step into parts that run at the same time, on as many Stations as there are, so that a long run of tests ends sooner:
+
+```yaml
+  - name: test
+    image: registry.example/golang:1.25
+    split: 8
+    list: go list ./...
+    run: xargs go test -json > tests.json
+    reports: { tests: tests.json }
+```
+
+`list` names what there is to do, one item a line: packages, test files, or anything `run` can take. Each part runs the list, and the server answers with the lines of this part. They are on the standard input of `run`, and in the file whose name is in `$LAUNCHWAY_PART_FILE`. So it works with every tool that takes a list: `xargs go test`, `xargs npx playwright test`, `xargs pytest`.
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `time` | duration | required | How long the parts should take: the times of earlier runs say how many parts that needs. Without earlier runs there are as many as max says. |
+| `max` | whole number of 2 to 100 | required | The most parts, with time. |
+
+**How the items are dealt.** By how long each took in the earlier runs of the pipeline, the longest first, each to the part that has the least to do so far. The times come from `reports.tests`: an item is matched with the file, the suite or the package of a test. An item nobody has seen counts as the average of the others. With no times at all the items are dealt evenly by name, and the Flight says so once.
+
+**Nothing is left out.** The first list fixes the division: every item is in exactly one part. A part that lists something else fails with `list_differs`, and its log names the items that are missing and those that are new. Write a list that gives the same lines each time. The lines may come in any order, an empty line is ignored, and a line that is there twice counts once.
+
+- A part is a step of its own, named `test.1`, `test.2` and so on: it has its own attempts and its own log, and it can be [run again](../guide/pipelines.md) alone. What needs `test` waits for every part.
+- When a Station is lost, only its part runs again, if [`retry`](#retry) says so, with the same items.
+- A Flight that repeats another keeps the division of the first, so the same items meet the same way. Ask for a new division when you want one.
+- A list that names nothing fails its part with `list_empty`, so that a list which broke before it named anything does not make the step green. When there are fewer items than parts, a part with nothing to do ends as succeeded and runs nothing. `time` never makes more parts with work than there are items.
+- A list holds at most 10,000 items and 512 KiB, and one line at most 1,000 bytes. The lists of all divided steps of a Flight hold at most 8 MiB together. A longer one fails with `list_too_long`: list packages or files instead of single tests.
+- **A list in a pipe can hide a failure.** A shell says of a pipe only how its last command ended: `go list ./... | grep -v /e2e` ends well when `go list` broke halfway. When it then gives the same shorter list each time, nobody can notice, and the items it left out are not run. Avoid pipes that hide a failure: write the list to a file first (`go list ./... > all && grep -v /e2e all`), or use `set -o pipefail` in a shell that has it.
+- **`xargs` can read an item as an option.** A line such as `-exec=...` reaches the tool behind `xargs` like any other word. When someone you do not trust can name the items, put `--` before them if the tool knows it (`xargs mytool --`), or have the list give paths that start with `./`.
+- The list runs in a container of its own, without the services of the step. What it installs is not there for `run`, so keep it light.
+- The `timeout` of the step holds for the list and for `run`, each on its own.
+- A line is data. The platform never places one into a script.
+- An output of such a step has `$LAUNCHWAY_PART` in its path, for example `path: cover-$LAUNCHWAY_PART.out`, because the step that needs them finds them all side by side.
+
 ### `when`
 
 | Key | Value | Default | Meaning |
@@ -376,7 +414,10 @@ Every step has these variables in its environment. One that has no value in this
 | `LAUNCHWAY_RUN_ID` | The id of the Flight. |
 | `LAUNCHWAY_RUN_NUMBER` | The number of the Flight in its pipeline, from 1. |
 | `LAUNCHWAY_PIPELINE` | The name of the pipeline. |
-| `LAUNCHWAY_STEP` | The name of the step. |
+| `LAUNCHWAY_STEP` | The name of the step, as the file writes it. |
+| `LAUNCHWAY_PART` | Only in a step with [`split`](#split): which part this is, from 1. |
+| `LAUNCHWAY_PARTS` | Only in a step with `split`: how many parts there are. |
+| `LAUNCHWAY_PART_FILE` | Only in a step with `split`, while `run` runs: the file that holds the items of this part, one a line. |
 | `LAUNCHWAY_ATTEMPT` | The attempt of the step, from 1. |
 | `LAUNCHWAY_EVENT` | What started the Flight: `push`, `pull_request` or `manual`. A Flight that repeats another says what the first one said. |
 | `LAUNCHWAY_REF` | The full name of the ref, such as `refs/heads/main` or `refs/tags/v1`, and `refs/launchway/pull/12/merge` for the pull request 12; the commit when the Flight was started for a commit. |
@@ -766,7 +807,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | `on` | `webhook` | Named webhooks are not supported yet |
 | `checkout` | `ref` | Cloning a ref other than the Flight's commit is not supported yet; the clone is always the Flight's commit |
 | step | `interpreter` | Choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py |
-| step | `split` | Splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: "tests/**/test_*.py" }, is not supported yet |
 | step | `uses` | Using a template or a custom step is not supported yet; write run: and image: here |
 | step | `with` | Using a template or a custom step is not supported yet |
 | step | `for_each` | Repeating a step over lists is not supported yet |
@@ -872,6 +912,7 @@ Source: `DefaultLimits` in `modules/pipelines/definition/limits.go`. Each is a f
 | `yaml_nodes` | `YAMLNodes` | 20,000 |
 | `steps` | `Steps` | 500 |
 | `implicit_needs` | `ImplicitNeeds` | 10,000 |
+| none (an `invalid_value` problem) | `Parts` | 100 parts of one step |
 | `needs_depth` | `NeedsDepth` | 100 |
 | `description_runes` | `DescriptionRunes` | 200 |
 | `env_vars` | `EnvVars` | 100 |
@@ -948,7 +989,7 @@ Source: the types of `modules/pipelines/definition/model.go`. The JSON form is t
 | `services` | Present only when a container of the file has `service: true`: those containers by name, each with `image`, `env`, and when written `command`, `ready` (`kind`, `run` or `port`, `path`, `every_seconds`, `within_seconds`), `cpu_millis`, `memory_bytes`. |
 | `station` | Present only when the file writes it: `pool` and `labels`. |
 | `sandbox` | Present only when the file writes it: `strict`. A step has its own `sandbox` the same way. |
-| `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only), `after` (`failed` or `always`), `if_disconnected` (`stop` only) and `station`. |
+| `steps` | The steps in the order written (a list is flattened with every `needs` written out). Each has `name`, `kind` when it is not a script, `body` for the keys of a kind, `description`, `image`, `run`, `needs`, `when`, `timeout_seconds`, `env`, `secrets`, `artifacts`, and when written or defaulted `services` (the names the step starts, every service when the step names none), `resources` (`cpu_millis`, `cpu_limit_millis`, `memory_bytes`, `memory_limit_bytes`; a limit that is not written equals what is promised), `retry` (`times`, `wait_seconds`, `backoff`, `on`), `cache` (sorted by name; `name`, `paths`, `key`, `fallback`, `save`, `sensitive`, `share`, `max_age_seconds`), `reports` (`tests`, `findings`, `sbom`, `coverage`, `html`; each only when written), `on_failure` (`continue` only), `after` (`failed` or `always`), `if_disconnected` (`stop` only), `station`, `split` (`parts`, or `time_seconds` and `max`; `list`) and `member` (`of`, `part`, `parts`), which a part has in the definition of a Flight. |
 | `steps[].image` | `ref`, `registry`, `repository`, `tag`, `digest`, `pinned`. |
 | `steps[].needs` | Step names, sorted. |
 | `steps[].env` | `defaults.env`, then the variables of the container the step names, then the step's own: a later one wins. |

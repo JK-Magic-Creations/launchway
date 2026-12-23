@@ -26,6 +26,7 @@ type Blobs struct {
 type BlobUnits interface {
 	ReadIn(ctx context.Context, u *work.Unit, id uuid.UUID) (blob.Read, error)
 	UnlinkIn(ctx context.Context, u *work.Unit, id uuid.UUID, h blob.Holder) error
+	EndIn(ctx context.Context, u *work.Unit, id uuid.UUID, h blob.Holder) (blob.Growing, error)
 }
 
 // UploadUnits is the part of the blob store that decides an upload in a unit: *blob.UploadUnits is one.
@@ -47,7 +48,7 @@ func NewBlobs(units BlobUnits, uploads UploadUnits, written WrittenUnits) *Blobs
 }
 
 // Written lists the objects the Stations wrote for an item of the module under one fence (zero: the fence the item is held or was
-// finished under), by name. What a Station wrote under any other fence is never in it.
+// finished under, or for one that was lost or canceled the fence its last holder wrote under), by name. What a Station wrote under any other fence is never in it.
 func (b *Blobs) Written(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) ([]stations.WrittenObject, error) {
 	return b.written.WrittenIn(ctx, u, item, fence)
 }
@@ -72,7 +73,19 @@ func IsQuarantined(err error) bool { return errors.Is(err, blob.ErrQuarantined) 
 // Release lets go of an object the module held for a record of its own (holder is that record's id), in the unit. An Organization that is
 // suspended (a platform hold) refuses it with an error that is also tenancy.ErrSuspended, so a job that meets it is held, not failed.
 func (b *Blobs) Release(ctx context.Context, u *work.Unit, id, holder uuid.UUID) error {
-	err := b.units.UnlinkIn(ctx, u, id, blob.Holder{Name: u.Module(), ID: holder})
+	return heldWith(b.units.UnlinkIn(ctx, u, id, blob.Holder{Name: u.Module(), ID: holder}))
+}
+
+// EndAsIs ends an object that a Station was still writing for a record of the module (holder is that record's id) and will not end itself, in the
+// unit that ends the record: the object is what was received whole, and the Station can add nothing after. An object of another module, of
+// another record or of another Organization is refused as one that is not there. Once ended it stays as it is, however often it is asked.
+func (b *Blobs) EndAsIs(ctx context.Context, u *work.Unit, id, holder uuid.UUID) (blob.Growing, error) {
+	g, err := b.units.EndIn(ctx, u, id, blob.Holder{Name: u.Module(), ID: holder})
+	return g, heldWith(err)
+}
+
+// heldWith adds the hold of the Organization to the blob part's own error of a platform hold.
+func heldWith(err error) error {
 	if errors.Is(err, blob.ErrSuspended) && !errors.Is(err, tenancy.ErrSuspended) {
 		return fmt.Errorf("%w: %w", tenancy.ErrSuspended, err)
 	}

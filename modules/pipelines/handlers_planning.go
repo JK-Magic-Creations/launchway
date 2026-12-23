@@ -132,6 +132,8 @@ type StepWorkBody struct {
 	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
 	Outputs []OutputBody `json:"outputs,omitempty"`
 	Inputs  []InputBody  `json:"inputs,omitempty"`
+	// Split is set for a part of a divided step.
+	Split *PartWorkBody `json:"split,omitempty"`
 }
 
 // OutputBody is a file or a directory a step hands on.
@@ -248,6 +250,9 @@ type StepResultBody struct {
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
 	// Tests is what the test result files of the step say.
 	Tests *TestsResult `json:"tests,omitempty"`
+	// Idle says a part had nothing to do, and ItemTimes how long each of its items took.
+	Idle      bool    `json:"idle,omitempty"`
+	ItemTimes []int64 `json:"item_times,omitempty"`
 }
 
 func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence) (StepWorkBody, error) {
@@ -306,6 +311,10 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 	}
 	for _, o := range w.Inputs {
 		out.Inputs = append(out.Inputs, InputBody{ID: o.ID.String(), Step: o.Step, Name: o.Name, Type: o.Type, Path: o.Path, Files: o.Files, Bytes: o.Bytes, SHA256: o.SHA256})
+	}
+	if w.Split != nil {
+		split := PartWorkBody(*w.Split)
+		out.Split = &split
 	}
 	if len(w.Tests) > 0 {
 		out.Reports = &ReportsBody{Tests: w.Tests}

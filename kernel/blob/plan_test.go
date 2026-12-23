@@ -337,6 +337,7 @@ func growPlanCases(org, session, growing uuid.UUID, now time.Time) []planCase {
 		{"appendSegment", "appendSegment", []string{"gen_random_uuid()", "14400", "10", "74", zeros, envelope(), at, late, envelope(), o, gr, "1", "100000", "1099511627776"}, 0, 5},
 		{"countOpenGrowing", "countOpenGrowing", []string{o, "'image'"}, 1, 5},
 		{"abandonGrowing", "abandonGrowing", []string{o, gr, "99", at}, 0, 0},
+		{"endGrowing", "endGrowing", []string{at, o, gr, "'nobody'", o}, 0, 0},
 		{"commitGrowing", "commitGrowing", []string{at, zeros, "'none'", o, gr, "99", "1"}, 0, 0},
 		{"deleteGrowing", "deleteGrowing", []string{o, lit(uuid.Nil)}, 0, 0},
 		{"deleteSegments", "deleteSegments", []string{o, "ARRAY[" + lit(uuid.Nil) + "]"}, 0, 5},

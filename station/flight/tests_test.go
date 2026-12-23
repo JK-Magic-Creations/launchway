@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/metrics"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -262,7 +263,7 @@ func TestTheReportsOfOneStepAreReadAtATime(t *testing.T) {
 	cancel()
 	work := stepWork{}
 	work.Reports.Tests = []string{"reports/*.xml"}
-	if got := r.h.readTests(ctx, agent.Work{}, t.TempDir(), work, &agent.Step{}); got == nil || got.Files != 0 || len(got.Problems) != 1 || !strings.Contains(got.Problems[0].Text, "before its turn") {
+	if got, _ := r.h.readTests(ctx, agent.Work{}, t.TempDir(), work, &agent.Step{}, nil); got == nil || got.Files != 0 || len(got.Problems) != 1 || !strings.Contains(got.Problems[0].Text, "before its turn") {
 		t.Errorf("beside another step's: %+v", got)
 	}
 }
@@ -281,8 +282,8 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			objs := newFakeObjects()
-			r := newRig(t, func(w *stepWork) { w.Reports.Tests = []string{"reports/*.xml"} }, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
-				writeWorkspace(t, s.Workspace, map[string]string{"reports/a.xml": "good", "reports/b.xml": "bad", "reports/c.xml": "good"})
+			r := partRigWith(t, func(w *stepWork) { w.Reports.Tests = []string{"reports/*.xml"} }, "x/b\nx/g\n", shareBody{Items: []string{"x/b", "x/g"}, DealtBy: "name"}, func(s agent.Step) (agent.Outcome, error) {
+				writeWorkspace(t, s.Workspace, map[string]string{"reports/a.xml": "good", "reports/b.xml": "bad, and longer than a good one", "reports/c.xml": "good"})
 				return agent.Outcome{}, nil
 			})
 			run := func(_ context.Context, _ []string, in io.Reader, out io.Writer, _ time.Duration) (int, error) {
@@ -290,7 +291,7 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 				if err != nil {
 					return exitNotRead, err
 				}
-				one := testresults.Case{Suite: "s", Name: string(file), Status: testresults.Failed, Message: "no"}
+				one := testresults.Case{Suite: "x/" + string(file[:1]), Name: string(file), Status: testresults.Failed, Message: "no", DurationMs: 7}
 				if err = writeLine(out, reportLine{Test: &one}); err != nil {
 					return exitNotRead, err
 				}
@@ -313,6 +314,9 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 			}
 			if list := string(objs.object(testsObject)); strings.Count(list, "\n") != 2 || strings.Count(list, "good") != 2 || strings.Contains(list, "bad") {
 				t.Errorf("the list: %q", list)
+			}
+			if !slices.Equal(report.ItemTimes, []int64{-1, 14}) {
+				t.Errorf("the items took %v: what a file that was not read whole said of one is no time", report.ItemTimes)
 			}
 		})
 	}
@@ -343,7 +347,7 @@ func TestAReportOfFullSizeIsHiddenAsItIsRead(t *testing.T) {
 	}
 	var read, hidden int64
 	var most float64
-	r.withObjects(newFakeObjects()).h.ReadReport = func(_ context.Context, in io.Reader, o ReportSize, _ func(testresults.Case) error) (ReportSummary, error) {
+	r.withObjects(newFakeObjects()).h.ReadReport = func(_ context.Context, in io.Reader, o ReportSize, _ func(testresults.PackageTime), _ func(testresults.Case) error) (ReportSummary, error) {
 		before, buf, kept := held(), make([]byte, 64<<10), ""
 		for {
 			n, err := in.Read(buf)
@@ -368,5 +372,37 @@ func TestAReportOfFullSizeIsHiddenAsItIsRead(t *testing.T) {
 	}
 	if read < size/2 || hidden < size/int64(len(piece))-1 || most > 16<<20 {
 		t.Errorf("%d bytes read, %d values hidden, %.0f MiB of memory at most", read, hidden, most/(1<<20))
+	}
+}
+
+// A value with characters that XML and JSON escape is hidden as they write it, whole and where the file was cut in the middle of it.
+func TestAnEscapedSecretIsHiddenInAReport(t *testing.T) {
+	const secret = `test-only & <not> "a" 'secret' value`
+	for _, form := range []string{
+		`test-only &amp; &lt;not> "a" 'secret' value`, `test-only &amp; &lt;not&gt; &quot;a&quot; 'secret' value`, `test-only &amp; &lt;not&gt; &quot;a&quot; &apos;secret&apos; value`,
+		`test-only &amp; &lt;not&gt; &#34;a&#34; &#39;secret&#39; value`, `test-only & <not> \"a\" 'secret' value`, `test-only \u0026 \u003cnot\u003e \"a\" 'secret' value`,
+	} {
+		for _, cut := range []int{0, 6} {
+			r := &testsReader{}
+			var err error
+			if r.masker, err = mask.New(secret); err != nil {
+				t.Fatal(err)
+			}
+			if r.escaped, err = escapedMaskers([]string{secret}); err != nil {
+				t.Fatal(err)
+			}
+			got, err := io.ReadAll(r.masked(strings.NewReader("before "+form[:len(form)-cut]), cut > 0))
+			if err != nil || !strings.HasPrefix(string(got), "before ") || strings.Contains(string(got), "test-only") || strings.Contains(string(got), "secret") {
+				t.Errorf("%s, cut by %d: %q, %v", form, cut, got, err)
+			}
+		}
+	}
+	long := strings.Repeat(`<"&>`, mask.MaxValueBytes/4)
+	many, err := escapedMaskers([]string{long, "plain-and-simple"})
+	if err != nil || len(many) < 2 {
+		t.Errorf("the longest value a Station takes: %d maskers, %v", len(many), err)
+	}
+	if none, err := escapedMaskers([]string{"plain-and-simple"}); err != nil || len(none) != 0 {
+		t.Errorf("a value nothing escapes has %d maskers, %v", len(none), err)
 	}
 }

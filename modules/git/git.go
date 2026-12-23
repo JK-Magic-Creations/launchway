@@ -169,7 +169,7 @@ func (m Module) Manifest() module.Manifest {
 		PlaceJob: KindPlace,
 		Sealed: []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "dismissed_reason_sealed"},
 			{Table: "git.pull_threads", Column: "lines_sealed"}, {Table: "git.pull_comments", Column: "body_sealed"}},
-		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
+		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name; by key, whether an address is one of this server's own Git, and which repository of the Organization it is."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
 		Reports:       []module.ReportKind{{Kind: ReportPullCheck, Explain: "What a run for a pull request came to, of the pipeline and of each step: kept as a check of the pull request, which the rules of its target branch may ask for before a merge."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
 		Signals: []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."},
@@ -275,7 +275,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
 	}
-	if err = errors.Join(kit.Lookup(LookupRepository, h.lookupRepository), kit.Lookup(LookupCommitOnRef, byKeyOnly), kit.LookupByKey(LookupCommitOnRef, h.lookupCommitOnRef), kit.Report(ReportPullCheck, h.takePullCheck)); err != nil {
+	if err = errors.Join(kit.Lookup(LookupRepository, h.lookupRepository), kit.LookupByKey(LookupRepository, h.lookupAddress), kit.Lookup(LookupCommitOnRef, byKeyOnly), kit.LookupByKey(LookupCommitOnRef, h.lookupCommitOnRef), kit.Report(ReportPullCheck, h.takePullCheck)); err != nil {
 		return err
 	}
 	r := kit.API()

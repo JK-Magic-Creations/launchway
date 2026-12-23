@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -59,7 +60,21 @@ type fakeRepos struct {
 	last int64
 }
 
-func (r *fakeRepos) FindByKey(_ context.Context, _ *work.Unit, kind, key string) (module.Found, bool, error) {
+func (r *fakeRepos) FindByKey(ctx context.Context, u *work.Unit, kind, key string) (module.Found, bool, error) {
+	if kind == pipelines.LookupRepository {
+		path, own := strings.CutPrefix(key, "https://git.example.com/"+u.Slug()+"/")
+		if !own || r.err != nil {
+			return module.Found{}, strings.HasPrefix(key, "https://git.example.com/another-organization/"), r.err
+		}
+		for id, name := range r.names {
+			if name == strings.TrimSuffix(path, ".git") {
+				found, _, err := r.Find(ctx, u, kind, id)
+				found.Attributes[pipelines.AttributeRepository] = id.String()
+				return found, true, err
+			}
+		}
+		return module.Found{}, true, nil
+	}
 	if kind != pipelines.LookupCommitOnRef {
 		return module.Found{}, false, errors.New("an unknown lookup")
 	}
@@ -1048,4 +1063,61 @@ func (w *flightWorld) planPush(t *testing.T, name, source string) (pipelines.Fli
 		t.Fatal(err)
 	}
 	return w.flightsOf(t, name)[0], repo
+}
+
+// A pipeline that names only the address of a repository of this server is linked to it, with its default branch, when it is made and when its
+// address is changed. One whose address leads to no repository the caller may read is refused at once: no Station could read it.
+func TestAnAddressOfTheServersOwnGitLinksThePipelineOrIsRefused(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("tools")
+	w.repos.branch = map[uuid.UUID]string{repo: "trunk"}
+	var ours string
+	if err := w.do(t, w.a, true, func(_ context.Context, u *work.Unit) error { ours = "https://git.example.com/" + u.Slug(); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	own, outside := ours+"/tools.git", "https://code.example.org/acme/tools.git"
+	create := func(name, address string) (made pipelines.Pipeline, err error) {
+		in := pipe(name)
+		in.PoolID, in.RepositoryURL, in.DefaultBranch, in.Credential = w.pool, address, "", keys.SecretRef{}
+		return made, w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			p, cerr := w.records.Create(ctx, u, in)
+			made = p
+			return cerr
+		})
+	}
+	made, err := create("own", own)
+	if err != nil || made.RepositoryID != repo || made.DefaultBranch != "trunk" {
+		t.Errorf("an own address: %+v, %v", made, err)
+	}
+	moved, err := create("moved", outside)
+	if err != nil || moved.RepositoryID != uuid.Nil || moved.DefaultBranch != pipelines.DefaultBranch {
+		t.Errorf("an outside address: %+v, %v", moved, err)
+	}
+	address, branch := own, "trunk"
+	move := func() error {
+		return w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
+			next, uerr := w.records.Update(ctx, u, moved.ID, moved.Version, pipelines.Change{RepositoryURL: &address, DefaultBranch: &branch})
+			if uerr == nil {
+				moved = next
+			}
+			return uerr
+		})
+	}
+	w.auth.denied[pipelines.PermissionGitRead] = true
+	const none = "there is no repository there that you may read"
+	if err = move(); !refusedWith(err, pipelines.ErrInvalid, none) {
+		t.Errorf("a move to one the caller may not read: %v", err)
+	}
+	if _, err = create("unseen", own); !refusedWith(err, pipelines.ErrInvalid, none) {
+		t.Errorf("one the caller may not read: %v", err)
+	}
+	delete(w.auth.denied, pipelines.PermissionGitRead)
+	if err = move(); err != nil || moved.RepositoryID != repo {
+		t.Errorf("a move to an own address: %+v, %v", moved, err)
+	}
+	for name, at := range map[string]string{"no such repository": ours + "/nothing.git", "another Organization's": "https://git.example.com/another-organization/tools.git"} {
+		if _, err = create("absent", at); !refusedWith(err, pipelines.ErrInvalid, none) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }

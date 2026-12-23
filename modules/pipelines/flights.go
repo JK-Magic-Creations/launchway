@@ -101,6 +101,8 @@ type Flight struct {
 	// FileID is the text of the file a Station read for the Flight, and FileReadAt when; the nil id when none was kept.
 	FileID     uuid.UUID
 	FileReadAt *time.Time
+	// readSource is where the definition was read from (stationrule.Source); empty when that is not known or was not one place.
+	readSource string
 	// RefKind is what the ref named when a Station read the definition: branch, tag or commit; empty before that.
 	RefKind string
 	// Cause says why a Flight ended failed before or without a step failing; empty otherwise.
@@ -274,6 +276,12 @@ func stepKinds() []entry.Spec {
 			{Name: "sha256", Type: entry.FieldString, Max: 64},
 		},
 	}, {
+		Kind: KindStepDivided, Explain: "The items of a step were dealt to its parts, from the list of the first part that ran it: how many parts and items, and whether the times of earlier runs or only the names decided.",
+		Fields: []entry.Field{
+			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "parts", Type: entry.FieldInt},
+			{Name: "items", Type: entry.FieldInt}, {Name: "dealt_by", Type: entry.FieldString, Max: 8},
+		},
+	}, {
 		Kind: KindArtifactDropped, Explain: "An artifact or a log a Station sent for a step attempt was not kept, and why: it was missing, unlisted, refused, not the files listed, over a limit, or past the Flight's budget",
 		Fields: []entry.Field{
 			{Name: "flight", Type: entry.FieldUUID}, {Name: "step", Type: entry.FieldString, Max: 64}, {Name: "attempt", Type: entry.FieldInt},
@@ -317,7 +325,7 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight, pull *PullTrigger) Flight {
 	if r.DefinitionID != nil {
 		f.DefinitionID = *r.DefinitionID
 	}
-	f.FileID, f.FileReadAt = deref2(r.FileID), r.FileReadAt
+	f.FileID, f.FileReadAt, f.readSource = deref2(r.FileID), r.FileReadAt, deref(r.ReadSource)
 	f.RefKind, f.Cause, f.AllowedFailures = deref(r.RefKind), deref(r.Cause), int(r.AllowedFailures.Int32)
 	f.Event, f.SecretsWithheld = eventOf(r), deref(r.SecretsWithheld)
 	if r.RerunOf != nil {
@@ -353,7 +361,10 @@ func fromStepRow(r pipelinesdb.PipelinesStepAttempt) (Step, error) {
 		s.ExitCode = &code
 	}
 	s.HasLog, s.Artifacts = r.LogObjectID != nil, int(r.ArtifactCount.Int32)
-	s.LogBytes, s.LogComplete = r.LogBytes.Int64, r.LogObjectID != nil
+	s.LogBytes, s.LogComplete = r.LogBytes.Int64, r.LogObjectID != nil && r.LogCutAt == nil
+	if r.LogCutAt != nil {
+		s.LogBytes += int64(len(cutNote)) // as a read of it says
+	}
 	if r.Cause != nil {
 		s.Cause = *r.Cause
 	}

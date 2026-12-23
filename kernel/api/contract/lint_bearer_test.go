@@ -139,6 +139,7 @@ var (
 	handsOut = []string{"CreatedOrganization", "CreatedToken", "InvitationLink", "IssuedMemberInvitation", "RoleJoinCode", "StationJoinCode", "GitMirrorPushHeld"}
 	harmless = map[string]string{
 		"AuditActor":           "an id of how an actor came in, not a way in",
+		"FileRead":             "a code that says how reading the file ended",
 		"FlightStep":           "the exit code of a step",
 		"GitMergeBlocker":      "one of a closed list of reasons why a pull request cannot be merged",
 		"InvitationText":       "what a person types to accept an invitation: a request, not an answer",

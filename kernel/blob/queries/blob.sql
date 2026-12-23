@@ -458,6 +458,12 @@ RETURNING lease_token, lease_expires_at, plain_size;
 UPDATE kernel.blob_growing SET state = 'committed', committed_at = @now, content_digest_sealed = sqlc.narg('content_digest_sealed'), content_check = @content_check
 WHERE org_id = @org_id AND id = @id AND state = 'growing' AND lease_token = @token AND plain_size = @plain_size;
 
+-- name: EndGrowing :execrows
+-- Ends the growth of an object whose writer is gone at what is durable, for the record that holds it. The writer's lease is taken from it, so that
+-- its own commit, which may come late, is refused like its appends.
+UPDATE kernel.blob_growing SET state = 'committed', committed_at = @now, lease_token = lease_token + 1
+WHERE org_id = @org_id AND id = @id AND state = 'growing' AND holder_name = @holder_name AND holder_id = @holder_id;
+
 -- name: MarkComposed :execrows
 -- In the transaction that commits the ordinary object: the growing object is composed, and its segments wait out the grace.
 UPDATE kernel.blob_growing SET state = 'composed', composed_at = @now WHERE org_id = @org_id AND id = @id AND state = 'committed';

@@ -5,15 +5,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"hash"
 	"io"
 	"log/slog"
 	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
@@ -83,6 +87,8 @@ type logStream struct {
 	limit int64
 	retry func(ctx context.Context, what string, call func(context.Context) error) error
 	log   *slog.Logger
+	// clock times the outages the log tells of; nil for a Work with none.
+	clock clock.Clock
 
 	mu        sync.Mutex
 	sent      int64
@@ -94,13 +100,19 @@ type logStream struct {
 	// unsure is how long the part was whose sending ended without an answer: the server may hold it. It is sent again as it was, not with what
 	// the step wrote since, because the server knows a part it holds by its place and its length.
 	unsure int
+	// awayFrom is since when the server takes nothing, zero while it does, and gaps are the outages that ended and that the log does not tell yet.
+	awayFrom time.Time
+	gaps     []gap
 }
+
+// gap is a time in which the server took nothing of the log.
+type gap struct{ from, to time.Time }
 
 func newLogStream(obj Objects, w agent.Work, path string, limit int64, log *slog.Logger) *logStream {
 	if limit <= 0 {
 		limit = DefaultLogMax
 	}
-	return &logStream{obj: obj, item: w.Item, fence: w.Fence, path: path, limit: limit, retry: w.Retry, log: log, sum: sha256.New()}
+	return &logStream{obj: obj, item: w.Item, fence: w.Fence, path: path, limit: limit, retry: w.Retry, log: log, clock: w.Clock, sum: sha256.New()}
 }
 
 // run sends what the step has written at every beat, until ctx ends.
@@ -181,6 +193,7 @@ func (l *logStream) truncate(ctx context.Context, final bool) error {
 func (l *logStream) send(ctx context.Context, part []byte, final bool) error {
 	call := func(ctx context.Context) error {
 		_, err := l.obj.AppendObject(ctx, l.item, logName, l.fence, l.sent, part)
+		l.noteAnswer(err)
 		return err
 	}
 	var err error
@@ -213,6 +226,12 @@ func (l *logStream) finish(ctx context.Context) error {
 	if err := l.pump(ctx, true); err != nil {
 		return err
 	}
+	if err := l.tellGaps(); err != nil {
+		l.log.Warn("the log of the step does not say that the server was away", "error", err)
+	}
+	if err := l.pump(ctx, true); err != nil {
+		return err
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.lost {
@@ -235,4 +254,128 @@ func (l *logStream) finish(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+// noteAnswer notes when the server stopped taking parts and when it took one again. A final answer is neither.
+func (l *logStream) noteAnswer(err error) {
+	switch {
+	case l.clock == nil:
+	case err == nil && !l.awayFrom.IsZero():
+		l.gaps, l.awayFrom = append(l.gaps, gap{l.awayFrom, l.clock.Now()}), time.Time{}
+	case err != nil && l.awayFrom.IsZero() && !isFinal(err):
+		l.awayFrom = l.clock.Now()
+	}
+}
+
+// isFinal says whether the server answered, and would answer the same again.
+func isFinal(err error) bool {
+	for _, e := range []error{client.ErrConflict, client.ErrNotFound, client.ErrRefused, client.ErrSuspended, client.ErrRejected} {
+		if errors.Is(err, e) {
+			return true
+		}
+	}
+	return false
+}
+
+// tellGaps writes a line for each outage at the end of the log, whose step has ended.
+func (l *logStream) tellGaps() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.stopped || len(l.gaps) == 0 {
+		return nil // a log that was cut did lose lines, and takes no more
+	}
+	var lines []string
+	for _, g := range l.gaps {
+		lines = append(lines, fmt.Sprintf("The server could not be reached from %s to %s; nothing of this log was lost.", hour(g.from), hour(g.to)))
+	}
+	l.gaps = nil
+	return addLines(l.path, lines...)
+}
+
+// addLines adds whole lines at the end of a log file no step writes any more.
+func addLines(path string, lines ...string) (err error) {
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, dir.Close()) }()
+	f, err := dir.OpenFile(filepath.Base(path), os.O_RDWR|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	size, err := f.Seek(0, io.SeekEnd)
+	if err != nil {
+		return err
+	}
+	text := strings.Join(lines, "\n") + "\n"
+	last := []byte{'\n'}
+	if size > 0 {
+		if _, err = f.ReadAt(last, size-1); err != nil {
+			return err
+		}
+	}
+	if last[0] != '\n' {
+		text = "\n" + text // the step did not end its last line
+	}
+	_, err = f.WriteString(text)
+	return err
+}
+
+// resume takes up the log an earlier run of the program was sending: it asks the server how much it has, and goes on from there with note as the
+// last line. A log the server has whole is only ended.
+func (l *logStream) resume(ctx context.Context, note string) error {
+	info, err := os.Stat(l.path)
+	if errors.Is(err, os.ErrNotExist) || (err == nil && info.Size() == 0) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	have := int64(0)
+	ask := func(ctx context.Context) (aerr error) {
+		have, aerr = l.obj.AppendObject(ctx, l.item, logName, l.fence, 0, nil) // a part of nothing is answered with what is there
+		return aerr
+	}
+	switch err = retriedBy(ctx, l.retry, "the server to say how much of the log it has", ask); {
+	case errors.Is(err, client.ErrConflict):
+		have = info.Size() // it was ended already, or the item is lost: the end of the log says which
+		l.stopped = true
+	case err != nil:
+		return err
+	}
+	return errors.Join(l.takeUp(min(have, l.limit)), l.noteStart(note))
+}
+
+func (l *logStream) noteStart(note string) error {
+	if l.stopped {
+		return nil
+	}
+	return addLines(l.path, note)
+}
+
+// takeUp counts the first have bytes of the log as sent.
+func (l *logStream) takeUp(have int64) (err error) {
+	f, err := os.Open(l.path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	most := l.limit - int64(len(logMarker))
+	if _, err = io.CopyN(l.sum, f, min(have, most)); err != nil {
+		return err
+	}
+	if l.sent = have; have > most { // the log was cut, and the server has the line that says so
+		l.sum.Write([]byte(logMarker))
+		l.sent, l.stopped, l.truncated = l.limit, true, true
+	}
+	return nil
+}
+
+// retriedBy makes a call through a retry, or once when there is none.
+func retriedBy(ctx context.Context, retry func(context.Context, string, func(context.Context) error) error, what string, call func(context.Context) error) error {
+	if retry == nil {
+		return call(ctx)
+	}
+	return retry(ctx, what, call)
 }

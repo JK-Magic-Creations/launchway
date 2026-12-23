@@ -56,12 +56,12 @@ type ReportSummary struct {
 	Refused string `json:"refused,omitempty"`
 }
 
-// ReportReader reads a report and gives each of its tests to each. A file that cannot be read as a report is a ReportSummary that says so in Refused; an
+// ReportReader reads a report and gives the time of each package it names to packages, and then each of its tests to each. A file that cannot be read as a report is a ReportSummary that says so in Refused; an
 // error is one of each, or of the context.
-type ReportReader func(ctx context.Context, in io.Reader, o ReportSize, each func(testresults.Case) error) (ReportSummary, error)
+type ReportReader func(ctx context.Context, in io.Reader, o ReportSize, packages func(testresults.PackageTime), each func(testresults.Case) error) (ReportSummary, error)
 
 // ReadReportHere is the ReportReader that reads in this process.
-func ReadReportHere(ctx context.Context, in io.Reader, o ReportSize, each func(testresults.Case) error) (ReportSummary, error) {
+func ReadReportHere(ctx context.Context, in io.Reader, o ReportSize, packages func(testresults.PackageTime), each func(testresults.Case) error) (ReportSummary, error) {
 	data := bytes.NewBuffer(make([]byte, 0, o.Bytes+bytes.MinRead))
 	if _, err := data.ReadFrom(in); err != nil {
 		return ReportSummary{Refused: "The file could not be read."}, ctx.Err()
@@ -74,6 +74,9 @@ func ReadReportHere(ctx context.Context, in io.Reader, o ReportSize, each func(t
 		}
 		return said, ctx.Err()
 	}
+	for _, p := range rep.Packages {
+		packages(p)
+	}
 	for i := range rep.Cases {
 		if err = each(rep.Cases[i]); err != nil {
 			return ReportSummary{}, err
@@ -83,10 +86,11 @@ func ReadReportHere(ctx context.Context, in io.Reader, o ReportSize, each func(t
 	return ReportSummary{Counts: rep.Counts, DurationMs: rep.DurationMs, Warning: rep.Warning}, nil
 }
 
-// reportLine is one line the process writes: a test, or at the end what the report says of all of them.
+// reportLine is one line the process writes: the time of a package, a test, or at the end what the report says of all of them.
 type reportLine struct {
-	Test *testresults.Case `json:"test,omitempty"`
-	End  *ReportSummary    `json:"end,omitempty"`
+	Package *testresults.PackageTime `json:"package,omitempty"`
+	Test    *testresults.Case        `json:"test,omitempty"`
+	End     *ReportSummary           `json:"end,omitempty"`
 }
 
 // RunReport runs the Station's own program with the arguments, its input and its output, for no longer than the time given, and says how it exited. It
@@ -101,8 +105,8 @@ type ReportProcess struct {
 }
 
 // Read is a ReportReader.
-func (p ReportProcess) Read(ctx context.Context, in io.Reader, o ReportSize, each func(testresults.Case) error) (ReportSummary, error) {
-	out := &reportLines{each: each}
+func (p ReportProcess) Read(ctx context.Context, in io.Reader, o ReportSize, packages func(testresults.PackageTime), each func(testresults.Case) error) (ReportSummary, error) {
+	out := &reportLines{packages: packages, each: each}
 	exit, err := p.Run(ctx, []string{ReportCommand, strconv.FormatInt(p.MemoryBytes, 10), strconv.FormatInt(o.Bytes, 10), strconv.FormatBool(o.Cut)}, in, out, reportLimit)
 	switch {
 	case ctx.Err() != nil:
@@ -120,10 +124,11 @@ func (p ReportProcess) Read(ctx context.Context, in io.Reader, o ReportSize, eac
 
 // reportLines takes the lines the process writes, whole, and gives on the tests.
 type reportLines struct {
-	each   func(testresults.Case) error
-	rest   []byte
-	end    *ReportSummary
-	failed error
+	packages func(testresults.PackageTime)
+	each     func(testresults.Case) error
+	rest     []byte
+	end      *ReportSummary
+	failed   error
 }
 
 var errReportLine = errors.New("flight: a line is too long or is not one of a report")
@@ -161,6 +166,9 @@ func (l *reportLines) take(raw []byte) error {
 	if got.End != nil {
 		l.end = got.End
 	}
+	if got.Package != nil {
+		l.packages(*got.Package)
+	}
 	if got.Test != nil {
 		l.failed = l.each(*got.Test)
 	}
@@ -193,8 +201,12 @@ func ServeReport(ctx context.Context, args []string, in io.Reader, out io.Writer
 // serveReport reads the report and writes the lines.
 func serveReport(ctx context.Context, in io.Reader, out io.Writer, o ReportSize) int {
 	buffered := bufio.NewWriter(out)
-	end, err := ReadReportHere(ctx, in, o, func(c testresults.Case) error { return writeLine(buffered, reportLine{Test: &c}) })
-	if err != nil {
+	var failed error
+	packages := func(p testresults.PackageTime) {
+		failed = errors.Join(failed, writeLine(buffered, reportLine{Package: &p}))
+	}
+	end, err := ReadReportHere(ctx, in, o, packages, func(c testresults.Case) error { return writeLine(buffered, reportLine{Test: &c}) })
+	if err != nil || failed != nil {
 		return exitNotRead
 	}
 	if writeLine(buffered, reportLine{End: &end}) != nil || buffered.Flush() != nil {

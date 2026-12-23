@@ -110,6 +110,14 @@ type Recoverer interface {
 	Recover(ctx context.Context) error
 }
 
+// Deliverer is a handler that keeps the result of finished work on the Station's disk until the server took it. After Recover, and before the
+// server is told that nothing of an earlier run is left, the agent calls Deliver on each registered handler that is one, with a Work that names no
+// item: it sends what was kept, each under the fence it was held under. Kept says whether anything waits for that.
+type Deliverer interface {
+	Deliver(ctx context.Context, w Work) error
+	Kept() bool
+}
+
 // Config is what the loop runs with. Only Server, Clock and Slots are needed; the rest default as their comments say.
 type Config struct {
 	Server Server
@@ -127,6 +135,8 @@ type Config struct {
 	Pacer  wait.Pacer
 	Wait   func(ctx context.Context, reason string, d time.Duration) error
 	Jitter func(time.Duration) time.Duration
+	// StallAfter is how long the loop may go without asking for work before the program is judged stuck and ended (default defaultStall).
+	StallAfter time.Duration
 	// Log receives what the loop does. It never holds a key or a join code.
 	Log *slog.Logger
 }
@@ -180,6 +190,9 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Jitter == nil {
 		cfg.Jitter = wait.Jitter
 	}
+	if cfg.StallAfter <= 0 {
+		cfg.StallAfter = defaultStall
+	}
 	if cfg.Log == nil {
 		cfg.Log = slog.New(slog.DiscardHandler)
 	}
@@ -205,6 +218,7 @@ type run struct {
 	mu    sync.Mutex
 	tasks map[uuid.UUID]*live
 	err   error
+	pulse pulse
 	// dropped is set when an item was left to its lease as the program stopped.
 	dropped atomic.Bool
 }
@@ -240,7 +254,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		a: a, root: ctx, hard: hard, hardCancel: hardCancel, stopCtx: stopCtx, stopCancel: stopCancel,
 		sem: make(chan struct{}, a.cfg.Slots), freed: make(chan struct{}, 1), tasks: map[uuid.UUID]*live{},
 	}
-	if err := r.claims(); err != nil {
+	if err := r.watched(ctx, r.claims); err != nil {
 		r.fail(err)
 	}
 	r.drain(ctx)
@@ -272,7 +286,9 @@ func (r *run) fail(err error) {
 // the server is waited out with back-off, which grows and starts again after a claim that answers.
 func (r *run) claims() error {
 	ctx := r.stopCtx
-	if r.recover(); !ended(ctx) {
+	r.recover()
+	r.deliver()
+	if !ended(ctx) {
 		if err := r.sayStarted(ctx); err != nil {
 			return err
 		}
@@ -281,13 +297,16 @@ func (r *run) claims() error {
 	for ctx.Err() == nil {
 		free := cap(r.sem) - len(r.sem)
 		if free == 0 {
+			r.pulse.beat(r.now(), waitsForSlot)
 			select {
 			case <-r.freed:
 			case <-ctx.Done():
 			}
 			continue
 		}
+		r.pulse.beat(r.now(), asksForWork)
 		claimed, err := r.a.cfg.Server.Claim(ctx, free, claimWait)
+		r.pulse.beat(r.now(), hasAnswer)
 		if err != nil {
 			attempt++
 			if done, ferr := r.afterFailedClaim(err, attempt); done {
@@ -320,6 +339,20 @@ func (r *run) recover() {
 			if r.a.cfg.Wait(r.stopCtx, "what an earlier run left to be ended", r.backoff(attempt)) != nil {
 				return
 			}
+		}
+	}
+}
+
+// deliver has the results sent that an earlier run of the program kept, while the server still counts their items as this Station's.
+func (r *run) deliver() {
+	for kind, h := range r.a.handlers {
+		d, ok := h.(Deliverer)
+		if !ok || ended(r.stopCtx) {
+			continue
+		}
+		w := Work{Kind: kind, Client: r.a.cfg.Client, Retry: r.again, Stopping: r.stopCtx.Done(), Clock: r.a.cfg.Clock}
+		if err := d.Deliver(r.stopCtx, w); err != nil && !ended(r.stopCtx) {
+			r.a.cfg.Log.Warn("what an earlier run of the program finished was not all sent", "kind", kind, "error", err)
 		}
 	}
 }
@@ -357,6 +390,9 @@ func (r *run) sayStopped(ctx context.Context) {
 	dctx, cancel := context.WithTimeout(ctx, hardStopWait)
 	defer cancel()
 	for kind, h := range r.a.handlers {
+		if d, is := h.(Deliverer); is && d.Kept() {
+			return // the server would call that work lost, and its result is sent when the program starts again
+		}
 		if rec, is := h.(Recoverer); is {
 			if err := rec.Recover(dctx); err != nil {
 				r.a.cfg.Log.Warn("something this Station ran may still run, so its items are left to their leases", "kind", kind, "error", err)
@@ -400,12 +436,12 @@ func (r *run) begin(hard context.Context, claimed []client.Item, claimedAt time.
 	for _, it := range claimed {
 		if r.stopCtx.Err() != nil {
 			// Stopping: an item claimed as the Station stops is handed back, not started.
-			r.handBack(it)
+			r.handBack(it, r.alive)
 			continue
 		}
 		if _, ok := r.a.handlers[it.Kind]; !ok {
 			r.a.cfg.Log.Warn("no handler for this kind of work; handing the item back", "item", it.Item.String(), "kind", it.Kind)
-			r.handBack(it)
+			r.handBack(it, r.alive)
 			reason = "a kind of work this Station does not run"
 			continue
 		}
@@ -437,6 +473,9 @@ type live struct {
 	// under a higher fence: the attempt is fenced out, so it writes nothing.
 	cancel     context.CancelFunc
 	superseded atomic.Bool
+	// lostAt is when the item was lost, in nanoseconds of the clock, and hasEnded says that its handler returned.
+	lostAt   atomic.Int64
+	hasEnded atomic.Bool
 	// lose ends the attempt when the item is no longer held; nil until the task has begun. It is read and set under the run's lock.
 	lose func()
 }
@@ -459,7 +498,7 @@ func (r *run) start(hard context.Context, it client.Item, claimedAt time.Time) s
 	select {
 	case r.sem <- struct{}{}:
 	case <-r.stopCtx.Done():
-		r.handBack(it)
+		r.handBack(it, r.alive)
 		return handedBack
 	}
 	name := fmt.Sprintf("item %s", it.Item)
@@ -477,7 +516,7 @@ func (r *run) start(hard context.Context, it client.Item, claimedAt time.Time) s
 		end()
 		<-r.sem
 		r.a.cfg.Log.Warn("the item still has a running attempt on this Station; handing the claim back", "item", it.Item.String(), "fence", it.Fence, "running_fence", old.fence)
-		r.handBack(it)
+		r.handBack(it, r.alive)
 		return busyItem
 	}
 	tctx, cancel := context.WithCancel(hard)
@@ -521,7 +560,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 	hctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	dropped, stopped := make(chan struct{}), make(chan struct{})
-	k := &keeper{r: r, it: it, log: log, lease: leaseOf(it.LeaseSeconds, it.RenewInSeconds, it.LeaseExpiresAt, claimedAt), cancel: cancel, lost: dropped, stop: sync.OnceFunc(func() { close(stopped) })}
+	k := &keeper{r: r, it: it, log: log, lease: leaseOf(it.LeaseSeconds, it.RenewInSeconds, it.LeaseExpiresAt, claimedAt), cancel: cancel, lost: dropped, lostAt: &l.lostAt, stop: sync.OnceFunc(func() { close(stopped) })}
 	k.until = claimedAt.Add(k.lease)
 	if s, is := h.(ItemStopper); is {
 		k.stopNow = func() error { // under the program's own context, as the handler's may have ended
@@ -545,6 +584,7 @@ func (r *run) item(ctx, root context.Context, it client.Item, claimedAt time.Tim
 		return err
 	})
 	herr := handler.Wait(root)
+	l.hasEnded.Store(true)
 	cancel()
 	if werr := renewer.Wait(root); werr != nil && !errors.Is(werr, context.Canceled) {
 		log.Warn("the renewals ended with an error", "error", werr)
@@ -596,6 +636,7 @@ type keeper struct {
 	mu sync.Mutex
 	// lost is closed, once, when the item is no longer held. over is set when nothing of the item runs any more.
 	lost           chan struct{}
+	lostAt         *atomic.Int64
 	isGone, isOver bool
 }
 
@@ -630,6 +671,7 @@ func (k *keeper) lose() bool {
 		return false
 	}
 	k.isGone = true
+	k.lostAt.Store(k.r.now().UnixNano())
 	close(k.lost)
 	return true
 }
@@ -695,7 +737,7 @@ func (k *keeper) stopOutside() bool {
 
 // keep renews as often as the server asks, which it says with the claim and again in each answer.
 func (k *keeper) keep(ctx context.Context) error {
-	period := k.period(k.it.RenewInSeconds)
+	period := k.first()
 	for {
 		beat, again := context.WithCancel(ctx)
 		err := wait.EveryOn(beat, k.r.a.cfg.Pacer, period, func(c context.Context) {
@@ -719,6 +761,13 @@ func (k *keeper) period(seconds int) time.Duration {
 		return third
 	}
 	return min(max(time.Duration(seconds)*time.Second, minRenewPeriod), third)
+}
+
+// first is the period the claim asked for. The commands may begin, which renews, while the renewals start: the lease is read under the lock.
+func (k *keeper) first() time.Duration {
+	k.turn.Lock()
+	defer k.turn.Unlock()
+	return k.period(k.it.RenewInSeconds)
 }
 
 // renew renews the lease once and answers the time to the next renewal. When it fails and the next one would come too late to end the work
@@ -761,7 +810,7 @@ func (k *keeper) renew(ctx context.Context, period time.Duration) time.Duration 
 }
 
 // began is the Began of the item's Work: a renewal now. One that fails is made again at the next.
-func (k *keeper) began(ctx context.Context) { k.renew(ctx, k.period(k.it.RenewInSeconds)) }
+func (k *keeper) began(ctx context.Context) { k.renew(ctx, k.first()) }
 
 // length is the Lease of the item's Work.
 func (k *keeper) length() time.Duration {
@@ -798,8 +847,9 @@ func (r *run) conclude(ctx context.Context, it client.Item, res Result, herr err
 		r.handBack(it)
 		return
 	}
-	if ctx.Err() != nil {
-		if res.Started {
+	isCut := errors.Is(herr, ErrStopping) // its work is ended before the handler's context is, and it had begun
+	if isCut || ctx.Err() != nil {
+		if isCut || res.Started {
 			log.Warn("the work had begun when the program stopped; the item is given up")
 			r.dropped.Store(true)
 			return
@@ -837,10 +887,13 @@ func (r *run) finish(it client.Item, outcome, code string) {
 	}
 }
 
-// handBack gives an item back under its fence, trying again while the server cannot be reached.
-func (r *run) handBack(it client.Item) {
+// handBack gives an item back under its fence, trying again while the server cannot be reached. each is called before every try.
+func (r *run) handBack(it client.Item, each ...func()) {
 	log := r.a.cfg.Log.With("item", it.Item.String(), "fence", it.Fence)
 	err := r.retry("the item to be handed back", func(c context.Context) error {
+		for _, f := range each {
+			f()
+		}
 		return r.a.cfg.Server.Release(c, it.Item, it.Fence)
 	})
 	switch {

@@ -58,15 +58,21 @@ type StepHandler struct {
 	inner      *agent.StepHandler
 
 	mu       sync.Mutex
-	prepared map[uuid.UUID]agent.Step
+	prepared map[uuid.UUID]*prepared
 	// worked says this run of the program has taken up a step: the logs in logDir are then not all of an earlier run.
 	worked atomic.Bool
+}
+
+// prepared is a step that is about to run, with what is kept of it once it ended.
+type prepared struct {
+	step agent.Step
+	kept *keptResult
 }
 
 // NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
 // logs.
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
-	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]agent.Step{}}
+	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]*prepared{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
 	h.inner.Waiting = func(w agent.Work, why error) {
 		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
@@ -77,6 +83,7 @@ func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, log
 	h.inner.Lost = func(w agent.Work, why error) {
 		h.logger().Warn("some of the output of a step is missing from its log", "item", w.Item.String(), "error", why)
 	}
+	h.inner.Ran = h.keepRan
 	return h
 }
 
@@ -86,6 +93,7 @@ var (
 	_ agent.ItemStopper = (*StepHandler)(nil)
 	_ agent.Recoverer   = (*StepHandler)(nil)
 	_ agent.Handler     = (*StepHandler)(nil)
+	_ agent.Deliverer   = (*StepHandler)(nil)
 )
 
 // StopAll ends the containers of the steps that run, under ctx. It makes the handler a Stopper.
@@ -145,21 +153,21 @@ func removeOfItems(dir, suffix string) error {
 func (h *StepHandler) plan(w agent.Work) (agent.Step, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	s, ok := h.prepared[w.Item]
-	if !ok {
+	p := h.prepared[w.Item]
+	if p == nil {
 		return agent.Step{}, errors.New("flight: no prepared step for the item")
 	}
-	return s, nil
+	return p.step, nil
 }
 
-func (h *StepHandler) setPrepared(item uuid.UUID, s *agent.Step) {
+func (h *StepHandler) setPrepared(item uuid.UUID, s *prepared) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if s == nil {
 		delete(h.prepared, item)
 		return
 	}
-	h.prepared[item] = *s
+	h.prepared[item] = s
 }
 
 // Handle runs the step work the item holds.
@@ -177,45 +185,75 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	}
 	h.worked.Store(true)
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
-	var step agent.Step
-	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
+	k := &keptResult{Item: w.Item, Fence: w.Fence, Flight: work.Flight, Step: work.Step, Artifacts: work.Artifacts, Outputs: work.Outputs, HasReports: len(work.Reports.Tests) > 0}
+	isLogTaken := false
+	// What the Station has of the step goes once its result was answered, whatever the answer. One that nobody answered stays for the next start.
 	defer func() {
-		if rerr := os.RemoveAll(workspace); rerr != nil {
-			err = errors.Join(err, nameless(rerr))
+		if ctx.Err() == nil || !h.isKept(w.Item) {
+			err = errors.Join(err, h.forget(w.Item, isLogTaken))
 		}
 	}()
 	step, failure := h.prepareUntilStopped(ctx, w, work, workspace)
-	var out stepResult
 	if failure != "" {
-		out = stepResult{Outcome: outcomeFailed, Code: failure}
+		k.Result = stepResult{Outcome: outcomeFailed, Code: failure}
 	} else {
-		h.setPrepared(w.Item, &step)
-		defer h.setPrepared(w.Item, nil)
-		stream := h.startLog(ctx, w)
-		inner, herr := h.inner.Handle(ctx, w)
-		if w.IsLost() || (herr != nil && ctx.Err() != nil) {
-			stream.abandon(ctx)
-			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
+		stream, part, held, rerr := h.runStep(ctx, c, w, work, &step, k)
+		if !held {
+			return agent.Result{Started: true}, errors.Join(rerr, removeFile(h.keptPath(w.Item))) // the lease is lost or the Station is stopping: the server is not told a result
 		}
-		if herr != nil {
-			h.sayWhy(work, &step, herr)
-		}
-		out = resultOf(inner, herr)
-		out = h.handOn(ctx, w, stream, workspace, work, &step, out)
-		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, &step, work.Artifacts)
-		out.Tests = h.readTests(ctx, w, workspace, work, &step)
+		hide := func(why error) error { return masked(&step, why) }
+		h.handOn(ctx, w, stream, k, hide)
+		h.sendRest(ctx, w, stream, k, hide)
+		k.Result.Tests, k.Result.ItemTimes = h.readTests(ctx, w, workspace, work, &step, part)
+		h.keep(k)
+		isLogTaken = k.isLogTaken()
 	}
 	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
 	if w.IsLost() || (w.Ended != nil && !w.Ended()) {
-		return agent.Result{Started: true}, nil
+		return agent.Result{Started: true}, removeFile(h.keptPath(w.Item))
 	}
-	out.Fence = w.Fence
+	k.Result.Fence = w.Fence
+	out := k.Result
 	if err = report(ctx, c, w, "step-result", out); err != nil {
 		// The generic finish does not take a module's item, so whatever the agent does next, it must not try it: a lost lease leaves the
 		// item to its lease, and a final answer of the server is its own decision.
 		return agent.Result{Started: true, Reported: ctx.Err() == nil}, fmt.Errorf("flight: reporting the step: %w", err)
 	}
 	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
+}
+
+// runStep runs the prepared step with its log on the way to the server, and keeps its result. It is not held when the item was lost or the
+// Station stopped meanwhile. part is what a part of a divided step was given.
+func (h *StepHandler) runStep(ctx context.Context, c Caller, w agent.Work, work stepWork, step *agent.Step, k *keptResult) (_ *running, part *share, held bool, err error) {
+	part = h.divided(c, w, work, filepath.Join(h.Workspaces, w.Item.String()), step)
+	h.setPrepared(w.Item, &prepared{step: *step, kept: k})
+	defer h.setPrepared(w.Item, nil)
+	stream := h.startLog(ctx, w)
+	inner, herr := h.inner.Handle(ctx, w)
+	if w.IsLost() || errors.Is(herr, agent.ErrStopping) || (herr != nil && ctx.Err() != nil) {
+		stream.abandon(ctx)
+		return stream, part, false, herr
+	}
+	if herr != nil {
+		h.sayWhy(work, step, herr)
+	}
+	k.Result = resultOf(inner, herr)
+	h.keep(k.at(w))
+	return stream, part, true, nil
+}
+
+// keepRan keeps the result of a step as soon as its commands ended, before what is left of it is cleaned up. One that was ended because the
+// Station stops or lost the item has no result of its own.
+func (h *StepHandler) keepRan(w agent.Work, res agent.Result) {
+	h.mu.Lock()
+	p := h.prepared[w.Item]
+	h.mu.Unlock()
+	if p == nil || w.IsLost() || (res.Code == agent.CodeCanceled && !w.IsStopped()) {
+		return
+	}
+	k := *p.kept
+	k.Result = resultOf(res, nil)
+	h.keep(k.at(w))
 }
 
 // sayWhy says in the Station's log why a step could not run, with the step's secrets masked: the result carries only a code.
@@ -267,7 +305,7 @@ func (h *StepHandler) startLog(ctx context.Context, w agent.Work) *running {
 	if obj == nil {
 		return &running{}
 	}
-	s := newLogStream(obj, limited(w, h.SendLimit), filepath.Join(h.logDir, w.Item.String()+".log"), h.LogMax, h.logger())
+	s := newLogStream(obj, limited(w, h.SendLimit), h.logPath(w.Item), h.LogMax, h.logger())
 	pacer := h.Pacer
 	if pacer == nil {
 		pacer = wait.Real()
@@ -282,35 +320,13 @@ func (h *StepHandler) startLog(ctx context.Context, w agent.Work) *running {
 
 // abandon ends the sending of a log when the step's own context ended: nothing more is sent.
 func (r *running) abandon(ctx context.Context) {
-	if r.logStream == nil {
-		return
+	if r.task == nil {
+		return // there is no way to send, or nothing sends beside the caller
 	}
 	r.stop()
 	if err := r.task.Wait(ctx); err != nil && ctx.Err() == nil {
 		r.log.Warn("the sending of the log of a step ended with an error", "error", err)
 	}
-}
-
-// sendBytes ends the log and sends the artifacts of the step that ended, before its result is reported: the result names the artifacts, and
-// the server reads what the Station wrote under its fence when it takes the result. A failure of either is the loss of that log or that
-// artifact, said in the Station's log, and never the step's outcome. unfinished says the log could not be ended, which the result says so
-// the person sees why it is missing.
-func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, step *agent.Step, set []artifactWork) (artifacts []artifactResult, unfinished bool) {
-	if stream.logStream == nil {
-		return nil, false
-	}
-	stream.abandon(ctx)
-	log := h.logger()
-	if err := stream.finish(ctx); err != nil {
-		log.Warn("the log of the step was not kept", "error", err)
-		unfinished = true
-	}
-	if len(set) == 0 {
-		return nil, unfinished
-	}
-	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, h.packLimits(), func(name string, why error) {
-		log.Warn("an artifact of the step was not kept", "artifact", name, "error", masked(step, why))
-	}), unfinished
 }
 
 // packLimits are the bounds of one artifact and of one output.
@@ -319,25 +335,29 @@ func (h *StepHandler) packLimits() artifactLimits {
 }
 
 // handOn sends the outputs of a step that ended well. One that cannot be handed on makes the step a failed one, and its log says which and why:
-// the steps that need it would fail for it later and not know the reason. It comes before the log is ended.
-func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, workspace string, work stepWork, step *agent.Step, out stepResult) stepResult {
-	if out.Outcome != outcomeSucceeded || len(work.Outputs) == 0 {
-		return out
+// the steps that need it would fail for it later and not know the reason. It comes before the log is ended. hide makes an error fit to be written.
+func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, k *keptResult, hide func(error) error) {
+	out := &k.Result
+	if k.IsHandedOn || out.Outcome != outcomeSucceeded || out.Idle || len(k.Outputs) == 0 {
+		return
 	}
-	code, failed, why := stepOutputNotKept, work.Outputs[0].Name, errors.New("the Station has no way to send it")
+	code, failed, why := stepOutputNotKept, k.Outputs[0].Name, errors.New("the Station has no way to send it")
 	if stream.logStream != nil {
-		out.Outputs, code, failed, why = sendOutputs(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, work.Outputs, h.packLimits())
+		out.Outputs, code, failed, why = sendOutputs(ctx, stream.obj, limited(w, h.SendLimit), filepath.Join(h.Workspaces, k.Item.String()), h.logDir, k.Outputs, h.packLimits())
 	}
-	if code == "" {
-		return out
+	if code != "" && ctx.Err() != nil {
+		return // the Station stops: they are sent at its next start
 	}
-	why = masked(step, why)
-	h.logger().Warn("an output of the step was not handed on", "item", w.Item.String(), "output", failed, "code", code, "error", why)
-	if err := addNote(filepath.Join(h.logDir, w.Item.String()+".log"), "the step failed: its output "+failed+" was not handed on", why); err != nil {
-		h.logger().Warn("the log of the step does not say why its output was not handed on", "error", err)
+	if code != "" {
+		why = hide(why)
+		h.logger().Warn("an output of the step was not handed on", "item", k.Item.String(), "output", failed, "code", code, "error", why)
+		if err := addNote(h.logPath(k.Item), "the step failed: its output "+failed+" was not handed on", why); err != nil {
+			h.logger().Warn("the log of the step does not say why its output was not handed on", "error", err)
+		}
+		out.Outcome, out.Code, out.Output, out.Outputs = outcomeFailed, code, failed, nil
 	}
-	out.Outcome, out.Code, out.Output, out.Outputs = outcomeFailed, code, failed, nil
-	return out
+	k.IsHandedOn = true
+	h.keep(k)
 }
 
 // addNote writes a line of the Station's own, with the reason, at the end of the log of a step that has ended, as the lines at its start are written.
@@ -393,7 +413,7 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 	if work.RefKind == "branch" {
 		run.Branch = strings.TrimPrefix(work.Ref, "refs/heads/") // the full name of the ref, as a rule of the ceiling names a branch
 	}
-	step := agent.Step{Strict: work.Strict, Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second,
+	step := agent.Step{Strict: work.Strict, Image: work.Image.Ref, Commands: []string{work.Run}, Timeout: time.Duration(work.TimeoutSeconds) * time.Second, LogMax: orDefault(h.LogMax, DefaultLogMax),
 		Notes: withheldNotes(work), Size: agent.Size(work.Resources)}
 	var ok bool
 	if step.Env, ok = environment(work.Env); !ok {
@@ -630,21 +650,31 @@ func resultOf(r agent.Result, err error) stepResult {
 	switch {
 	case r.Outcome == outcomeSucceeded && r.Code == "exit_0" && digestPattern.MatchString(r.Digest):
 		out.Outcome, out.Code = outcomeSucceeded, stepOK
+	case r.Outcome == outcomeSucceeded && r.Code == agent.CodeNothing && digestPattern.MatchString(r.Digest):
+		out.Outcome, out.Code, out.Idle = outcomeSucceeded, stepOK, true
+	case r.Code == stepListFailed, r.Code == stepListTooLong, r.Code == stepListEmpty, r.Code == stepListDiffers:
+		out.Outcome, out.Code = outcomeFailed, r.Code
 	case r.Code == agent.CodeCanceled:
 		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepCanceled, r.Exit
 	case r.Code == "timed_out":
 		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepTimeout, r.Exit
-	case strings.HasPrefix(r.Code, "exit_"):
-		n, convErr := strconv.Atoi(strings.TrimPrefix(r.Code, "exit_"))
-		if convErr != nil || n <= 0 || n > 255 {
-			out.Outcome, out.Code = outcomeFailed, stepOther
-			break
-		}
-		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepScriptExit, &n
 	default:
-		out.Outcome, out.Code = outcomeFailed, stepOther
+		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepOther, scriptExit(r.Code)
+		if out.ExitCode != nil {
+			out.Code = stepScriptExit
+		}
 	}
 	return out
+}
+
+// scriptExit is the exit status of commands that failed, when the code of the agent's result names one.
+func scriptExit(code string) *int {
+	status, is := strings.CutPrefix(code, "exit_")
+	n, err := strconv.Atoi(status)
+	if !is || err != nil || n <= 0 || n > 255 {
+		return nil
+	}
+	return &n
 }
 
 // readLimit is how long the read of an item's work is sent again while the server answers that it cannot serve it now.

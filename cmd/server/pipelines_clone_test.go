@@ -814,13 +814,16 @@ func TestAnotherStationIsGivenNoCredentialForAHeldItem(t *testing.T) {
 	}
 }
 
-// The repository is private and the pipeline is linked to no hosted repository, so the Station has no credential and reads it as nobody:
-// the Git server refuses, and the Flight, the server's log and the Station's log each say why.
+// The repository is private and on a Git server at an address that is not this server's own, so the pipeline is linked to no hosted repository,
+// and the Station has no credential and reads it as nobody: the Git server refuses, and the Flight, the server's log and the Station's log each say why.
 func TestAFlightTheStationCannotReadTheRepositoryOfSaysWhy(t *testing.T) {
 	w := newCloneWorld(t)
 	w.hosted(t, "payments", oneStep)
 	cl, _ := w.station(t, "")
-	body := `{"name":"payments","repository_url":"` + w.front + `/acme/payments.git"}`
+	var target atomic.Pointer[string]
+	target.Store(&w.addr)
+	elsewhere, _ := tlsRelay(t, &target) // the certificate is the one the Station trusts
+	body := `{"name":"payments","repository_url":"` + elsewhere + `/acme/payments.git"}`
 	if status, got := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/pipelines", body, "register-payments-1"); status != 201 {
 		t.Fatalf("register: %d %v", status, got)
 	}

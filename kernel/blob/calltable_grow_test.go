@@ -11,7 +11,7 @@ import (
 )
 
 // growNames are the queries of growing objects.
-var growNames = []string{"AbandonGrowing", "AppendSegment", "CommitGrowing", "DeleteGrowing", "DeleteSegments", "EraseGrowing", "ExtendReservation",
+var growNames = []string{"AbandonGrowing", "AppendSegment", "CommitGrowing", "DeleteGrowing", "DeleteSegments", "EndGrowing", "EraseGrowing", "ExtendReservation",
 	"GetGrowing", "GetSegmentAt", "InsertGrowing", "MarkComposed", "NextCommittedGrowing", "NextEndedGrowing", "NextGrowing", "NextIdleGrowing",
 	"NextQuarantinedGrowing", "QuarantineGrowing", "RenewLease", "SegmentsFrom", "SetGrowingGeneration", "SetSessionDigest", "TakeLease"}
 
@@ -56,6 +56,10 @@ func growWrites() []call.Call[blobdb.Queries] {
 			return blobdb.DeleteSegmentsParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
 		}, func(d *[]string, p blobdb.DeleteSegmentsParams) { call.ID(d, p.OrgID) },
 			viaQ((*blobdb.Queries).DeleteSegments)),
+		rowsCall("EndGrowing", func(v call.Values) blobdb.EndGrowingParams {
+			return blobdb.EndGrowingParams{OrgID: v.OrgID(), ID: v.ID(), Now: &at, HolderName: "r", HolderID: v.ID()}
+		}, func(d *[]string, p blobdb.EndGrowingParams) { orgAndID(d, p.OrgID, p.ID) },
+			viaQ((*blobdb.Queries).EndGrowing)),
 		rowsCall("EraseGrowing", func(v call.Values) blobdb.EraseGrowingParams {
 			return blobdb.EraseGrowingParams{OrgID: v.OrgID(), ID: v.ID()}
 		}, func(d *[]string, p blobdb.EraseGrowingParams) { orgAndID(d, p.OrgID, p.ID) },

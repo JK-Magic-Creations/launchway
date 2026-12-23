@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"time"
 )
 
@@ -18,7 +19,9 @@ type Step struct {
 	Env       []string
 	Workspace string
 	Timeout   time.Duration
-	Secrets   []string
+	// LogMax is the most bytes of the step's log that are written on the Station; zero is no bound.
+	LogMax  int64
+	Secrets []string
 	// Files are directories of files the step finds under FilesAt, read-only, such as a registry sign-in. An executor that cannot
 	// give them refuses the step.
 	Files []StepFiles
@@ -37,6 +40,17 @@ type Step struct {
 	Size Size
 	// Services run beside the step while it runs, and the step reaches them on localhost.
 	Services []Service
+	// List, when it is set, runs before Commands and says what they have to do. The executor never sees it: the step handler runs it as a run of its
+	// own, in the same image and workspace.
+	List *List
+}
+
+// List is what a part of a divided step runs first. Its commands print items, one a line, and Take is given what they printed and says whether
+// the step's own commands run: nothing says there is nothing for them to do, and a code that the step has failed with it. What Take has to say to
+// the person goes to the step's log through said.
+type List struct {
+	Commands []string
+	Take     func(ctx context.Context, printed []byte, said *slog.Logger) (nothing bool, code string, err error)
 }
 
 // Size is the CPU and memory of a container: what it is promised and the most it may use. A zero part was not asked for. The executor holds

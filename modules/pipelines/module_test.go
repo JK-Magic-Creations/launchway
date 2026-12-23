@@ -56,6 +56,9 @@ func seedOrganization(ctx context.Context, q *pipelinesdb.Queries, org uuid.UUID
 		if _, err = q.KeepDefinitionFile(ctx, pipelinesdb.KeepDefinitionFileParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, Sha256: sha256Of(name), Body: []byte(name)}); err != nil {
 			return err
 		}
+		if _, err = q.InsertFileRead(ctx, pipelinesdb.InsertFileReadParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, Ref: "main", Source: "seeded", AskedByKind: "person", AskedBy: uuid.New(), CreatedAt: time.Now()}); err != nil {
+			return err
+		}
 		if _, err = q.InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, EventID: uuid.New()}); err != nil {
 			return err
 		}
@@ -81,6 +84,8 @@ func tuned(_ string, params any) {
 		p.Sha256, p.Body, p.SchemaVersion = bytes.Repeat([]byte{7}, 32), []byte("{}"), 1
 	case *pipelinesdb.KeepDefinitionFileParams:
 		p.Sha256, p.Body = bytes.Repeat([]byte{7}, 32), []byte("steps: {}")
+	case *pipelinesdb.InsertFileReadParams:
+		p.Ref, p.Source, p.AskedByKind = "main", "tuned", "person"
 	case *pipelinesdb.InsertGrantParams:
 		p.Store, p.KeyPattern, p.Field, p.Use, p.DefinitionPaths, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "secret", []string{}, "pipeline", "person"
 	case *pipelinesdb.InsertStepAttemptParams:
@@ -92,6 +97,11 @@ func tuned(_ string, params any) {
 	case *pipelinesdb.InsertTestReportParams:
 		// The suite's own values are counts that do not add up.
 		p.Files, p.Total, p.Passed, p.Failed, p.Errored, p.Skipped, p.Flaky, p.Listed, p.Problems = 1, 1, 1, 0, 0, 0, 0, 1, []byte("[]")
+	case *pipelinesdb.InsertSplitParams:
+		p.Step, p.Parts, p.Items, p.Bytes, p.ItemsKey, p.DealtBy, p.Dealt = "test", 2, 1, 2, strings.Repeat("a", 64), pipelines.DealtByName, []byte("[]")
+		p.PartItems, p.PartMs = []int32{1, 0}, []int64{0, 0}
+	case *pipelinesdb.KeepItemTimesParams:
+		p.Step, p.Ids, p.ItemKeys, p.TookMs, p.SeenAt = "test", []uuid.UUID{uuid.New()}, []string{strings.Repeat("0a", 16)}, []int64{1}, time.Now()
 	case *pipelinesdb.InsertTestFailureParams:
 		*p = failureParams(p.OrgID, p.ReportID, "tuned")
 	}
@@ -135,6 +145,16 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 	if _, err = q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
 		OrgID: org, ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", Type: "directory", Path: "dist",
 		ObjectID: uuid.New(), Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
+	}); err != nil {
+		return err
+	}
+	if err = q.InsertSplit(ctx, pipelinesdb.InsertSplitParams{
+		OrgID: org, ID: uuid.New(), FlightID: f.ID, Step: "test", Parts: 1, Items: 1, Bytes: 2, ItemsKey: strings.Repeat("a", 64), DealtBy: pipelines.DealtByName, Dealt: []byte("[]"), PartItems: []int32{1}, PartMs: []int64{0},
+	}); err != nil {
+		return err
+	}
+	if _, err = q.KeepItemTimes(ctx, pipelinesdb.KeepItemTimesParams{
+		OrgID: org, Ids: []uuid.UUID{uuid.New()}, PipelineID: pipeline, Step: "test", ItemKeys: []string{strings.Repeat("0a", 16)}, TookMs: []int64{1}, SeenAt: time.Now(),
 	}); err != nil {
 		return err
 	}

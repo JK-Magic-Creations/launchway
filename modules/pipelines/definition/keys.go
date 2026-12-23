@@ -96,14 +96,14 @@ func (o object) supported() []string {
 // grammar is every kind of mapping of the file.
 type grammar struct {
 	top, on, push, pullRequest, checkout, supersede, defaults, step, when, secret, artifact, output      object
-	container, ready, readyHTTP, workspace, retry, resources, station                                    object
+	container, ready, readyHTTP, workspace, retry, resources, station, split                             object
 	cache, cacheKey, cacheVersion, reports, reportsTests, reportsCoverage, reportsFailUnder, reportsHTML object
 	kinds                                                                                                []object // the objects of the kinds of step other than a script, and the objects their keys hold
 }
 
 func (g grammar) objects() []object {
 	return append([]object{g.top, g.on, g.push, g.pullRequest, g.checkout, g.supersede, g.defaults, g.step, g.when, g.secret, g.artifact, g.output,
-		g.container, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station,
+		g.container, g.ready, g.readyHTTP, g.workspace, g.retry, g.resources, g.station, g.split,
 		g.cache, g.cacheKey, g.cacheVersion, g.reports, g.reportsTests, g.reportsCoverage, g.reportsFailUnder, g.reportsHTML}, g.kinds...)
 }
 
@@ -126,7 +126,7 @@ func buildGrammar() grammar {
 		top: topObject(), on: onObject(), push: pushObject(), pullRequest: pullRequestObject(), checkout: checkoutObject(), supersede: supersedeObject(),
 		defaults: defaultsObject(), step: stepObject(), when: whenObject(), secret: secretObject(), artifact: artifactObject(), output: outputObject(),
 		container: containerObject(), ready: readyObject(), readyHTTP: readyHTTPObject(), workspace: ahead(workspaceObject()),
-		retry: retryObject(), resources: resourcesObject(), station: stationObject(),
+		retry: retryObject(), resources: resourcesObject(), station: stationObject(), split: splitObject(),
 		cache: ahead(cacheObject()), cacheKey: ahead(cacheKeyObject()), cacheVersion: ahead(cacheVersionObject()), reports: reportsObject(),
 		reportsTests: reportsTestsObject(), reportsCoverage: ahead(reportsCoverageObject()), reportsFailUnder: ahead(reportsFailUnderObject()),
 		reportsHTML: ahead(reportsHTMLObject()), kinds: aheadKinds(attachChecks(kindObjects())),
@@ -278,7 +278,6 @@ func defaultsObject() object {
 func stepObject() object {
 	return object{id: "step", title: "a step", keys: withLater(supportedStepKeys(),
 		later("choosing the interpreter of the commands, as interpreter: python3, is not supported yet; the commands run with sh -e, and another language is started from run, for example python3 script.py", "interpreter"),
-		later("splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet", "split"),
 		later("using a template or a custom step is not supported yet; write run: and image: here", "uses"),
 		later("using a template or a custom step is not supported yet", "with"),
 		later("repeating a step over lists is not supported yet", "for_each", "include", "exclude", "max_parallel", "fail_fast", "continue_for", "serial"),
@@ -291,7 +290,7 @@ func stepObject() object {
 }
 
 func supportedStepKeys() []keySpec {
-	return []keySpec{
+	return append([]keySpec{
 		{name: "description", doc: "One line saying what the step is for.",
 			shape: func(l Limits) map[string]any {
 				return map[string]any{"type": "string", "maxLength": l.DescriptionRunes}
@@ -349,7 +348,7 @@ func supportedStepKeys() []keySpec {
 			shape: func(Limits) map[string]any { return map[string]any{"enum": []any{"strict"}} }, example: "strict"},
 		{name: "station", doc: "Which Stations run this step: a pool, labels a Station must all have, or both. It replaces the file's station; with no pool written it keeps the file's pool, else the pipeline's own.",
 			shape: ref("station"), example: "{ pool: build, labels: [arm64] }"},
-	}
+	}, splitKeys()...)
 }
 
 func whenObject() object {

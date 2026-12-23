@@ -432,7 +432,7 @@ func (w *cloudWorld) readThenMoved(t *testing.T, c moved) (pipelines.Flight, hel
 	if c.readAt {
 		address = other
 	}
-	p = w.change(t, p, pipelines.Change{RepositoryURL: &read})
+	p = w.change(t, p, pipelines.Change{RepositoryURL: &read, RepositoryID: ptr(uuid.Nil)}) // an address of the server's own is linked by itself, unless this is said
 	f := w.mustStart(t, w.a, "payments", "")
 	item, fence := w.fix.ClaimQueued(t, w.station)
 	w.givenPlan(t, item, fence)

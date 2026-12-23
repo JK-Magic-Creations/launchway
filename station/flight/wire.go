@@ -1,5 +1,7 @@
 package flight
 
+import "github.com/jk-magic-creations/launchway-kernel/station/agent"
+
 // The shapes of the module's routes, as the contract says them (modules/pipelines/contract.yaml): the module's fields, named alike.
 
 // fenceBody asks for the work an item holds.
@@ -139,6 +141,8 @@ type stepWork struct {
 	Inputs  []inputWork  `json:"inputs,omitempty"`
 	// Reports are the files of results the step writes, which the Station reads when it ends.
 	Reports reportsWork `json:"reports"`
+	// Split is set for a part of a divided step.
+	Split *splitWork `json:"split,omitempty"`
 	// SecretsWithheld says why the server gave the step none of the secrets it names (unlinked, ref_not_allowed, no_grant), Withheld lists
 	// them, GrantHint says what grant is missing, and CredentialWithheld says why the clone credential was not given. Names and hints
 	// only: the Station shows them in the step's log line.
@@ -146,6 +150,31 @@ type stepWork struct {
 	Withheld           []withheldWork `json:"withheld,omitempty"`
 	GrantHint          string         `json:"grant_hint,omitempty"`
 	CredentialWithheld string         `json:"credential_withheld,omitempty"`
+}
+
+// splitWork is a part of a divided step: the commands that list what there is to do, and which part of how many this is.
+type splitWork struct {
+	List  string `json:"list"`
+	Part  int    `json:"part"`
+	Parts int    `json:"parts"`
+}
+
+// listBody is what the list of a part printed.
+type listBody struct {
+	Fence int64    `json:"fence"`
+	Items []string `json:"items"`
+}
+
+// shareBody is what a part has to do, or how its list differs from the one the step was divided by.
+type shareBody struct {
+	Items        []string `json:"items"`
+	DealtBy      string   `json:"dealt_by"`
+	ExpectedMs   int64    `json:"expected_ms"`
+	Differs      bool     `json:"differs"`
+	Missing      []string `json:"missing"`
+	New          []string `json:"new"`
+	MissingCount int      `json:"missing_count"`
+	NewCount     int      `json:"new_count"`
 }
 
 // stepResult is how an attempt ended.
@@ -164,6 +193,9 @@ type stepResult struct {
 	Tests *testsResult `json:"tests,omitempty"`
 	// LogUnfinished says the server did not take all of the step's log, so it is not kept.
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
+	// Idle says the part of a divided step had nothing to do, and ItemTimes how long each of its items took, -1 for one nobody timed.
+	Idle      bool    `json:"idle,omitempty"`
+	ItemTimes []int64 `json:"item_times,omitempty"`
 }
 
 // The codes of a step result.
@@ -181,6 +213,11 @@ const (
 	stepOutputUnusable   = "output_unusable"
 	stepOutputNotKept    = "output_not_kept"
 	stepInputUnavailable = "input_unavailable"
+	// stepListFailed, stepListTooLong, stepListEmpty and stepListDiffers are for a part of a divided step whose list was no use, so its commands did not run.
+	stepListFailed  = agent.CodeListFailed
+	stepListTooLong = agent.CodeListTooLong
+	stepListEmpty   = "list_empty"
+	stepListDiffers = "list_differs"
 	// stepCanceled: the server asked for the step to be stopped, and it did not end by itself before.
 	stepCanceled = "canceled"
 	// stepRefused and stepUnreachable: the step's checkout could not read the repository, by the reason.

@@ -120,6 +120,20 @@ func (s *fakeStore) Release(_ context.Context, _ *work.Unit, id, holder uuid.UUI
 	return nil
 }
 
+// EndAsIs ends an object at what it holds.
+func (s *fakeStore) EndAsIs(_ context.Context, _ *work.Unit, id, _ uuid.UUID) (blob.Growing, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.objects[id]
+	if !ok {
+		return blob.Growing{}, blob.ErrNotFound
+	}
+	o.mu.Lock()
+	o.final = true
+	o.mu.Unlock()
+	return o.state(), nil
+}
+
 func (s *fakeStore) Read(_ context.Context, _ *work.Unit, id uuid.UUID) (pipelines.ObjectRead, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -640,37 +654,105 @@ func TestTheLogOfAStepThatHasWrittenNothingYetIsEmpty(t *testing.T) {
 	}
 }
 
-// An attempt the queue lost lets go of whatever its Station ended for it: nothing reads it, so nothing is to keep it.
-func TestALostAttemptLetsGoOfWhatItsStationWrote(t *testing.T) {
-	b := newBytesWorld(t, "lostbytes")
-	b.store.put(b.held.item, b.held.fence, "log", newObject("half a log", true))
+// lostNote is the last line of a log that a lost Station was sending.
+const lostNote = "\n[the Station was lost here: the log may be incomplete, and the line before this one may be cut]\n"
+
+// lostAfter is a step whose Station was lost after it had sent the start of its log and an artifact.
+func lostAfter(t *testing.T, name, sent string) (b *bytesWorld, log, other uuid.UUID) {
+	t.Helper()
+	b = newBytesWorld(t, name)
+	log = b.store.put(b.held.item, b.held.fence, "log", newObject(sent, false))
+	other = b.store.put(b.held.item, b.held.fence, "artifact-1", newObject("a tar file", true))
+	b.store.current[b.held.item] = b.held.fence
 	raw := b.lostRaw(t, b.stepsOf(t, b.flight.ID)["build"].ID, "")
-	if err := b.lose(t, raw); err != nil {
-		t.Fatal(err)
+	for range 2 { // the job may run twice
+		if err := b.lose(t, raw); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if !slices.Equal(b.store.discarded, []int64{0}) {
-		t.Errorf("what the store let go of by fence: %v, want everything", b.store.discarded)
-	}
-	if step := b.stepsOf(t, b.flight.ID)["build"]; step.HasLog || step.Status != "failed" || step.Cause != pipelines.CauseStationLost {
-		t.Errorf("the lost attempt: %+v", step)
+	return b, log, other
+}
+
+// The log a lost Station had sent is kept as far as it came, and everything else it wrote is let go of. What it reports or wrote later changes
+// nothing of it.
+func TestTheLogOfALostStationIsKept(t *testing.T) {
+	for name, sent := range map[string]string{"half a line": "line one\nline t", "nothing": ""} {
+		t.Run(name, func(t *testing.T) {
+			b, log, other := lostAfter(t, "lostlog", sent)
+			if !slices.Equal(b.store.discarded, []int64{b.held.fence}) || !slices.Equal(b.store.released, []uuid.UUID{other}) {
+				t.Errorf("what the store let go of: all but fence %v, and %v; the log is %s", b.store.discarded, b.store.released, log)
+			}
+			step := b.stepsOf(t, b.flight.ID)["build"]
+			if !step.HasLog || step.LogComplete || step.LogBytes != int64(len(sent+lostNote)) || step.Cause != pipelines.CauseStationLost {
+				t.Errorf("the lost attempt: %+v", step)
+			}
+			b.store.discarded, b.store.released = nil, nil
+			b.mustEnd(t, b.held, b.result())
+			if !slices.Equal(b.store.discarded, []int64{b.held.fence}) || slices.Contains(b.store.released, log) {
+				t.Errorf("after a late report the store let go of all but fence %v, and %v", b.store.discarded, b.store.released)
+			}
+			if got, err := b.askText(t, 0, 0, 0); err != nil || got.Text != sent+lostNote {
+				t.Errorf("the log after a late report: %+v, %v", got, err)
+			}
+		})
 	}
 }
 
-// A report for an attempt that ended before it (the queue lost it) changes nothing of the attempt and keeps nothing of what the Station
-// wrote: it is let go of.
-func TestAReportForAnAttemptThatEndedKeepsNothingOfWhatTheStationWrote(t *testing.T) {
+// The log of a lost Station says at its end where the Station was lost, in every form and every part it is read in.
+func TestTheLogOfALostStationSaysWhereItWasLost(t *testing.T) {
+	for name, sent := range map[string]string{"half a line": "line one\nline t", "nothing": ""} {
+		t.Run(name, func(t *testing.T) {
+			b, _, _ := lostAfter(t, "lostlog", sent)
+			whole, cut := sent+lostNote, int64(len(sent))
+			if got, err := b.askText(t, 0, 0, 0); err != nil || got.Text != whole || !got.Complete || got.Size != int64(len(whole)) || !got.Untrusted {
+				t.Errorf("the log as text: %+v, %v", got, err)
+			}
+			for _, part := range [][2]int64{{0, 0}, {3, 4}, {cut, 5}, {cut + 3, 0}, {max(cut-2, 0), 6}, {int64(len(whole)), 0}} {
+				want := whole[part[0]:]
+				if part[1] > 0 {
+					want = want[:min(part[1], int64(len(want)))]
+				}
+				got, info, err := b.readLog(t, pipelines.LogRead{Offset: part[0], Length: part[1]}, api.ByteRange{})
+				if err != nil || got != want || info.Total != int64(len(whole)) || info.Headers["X-Log-Complete"] != "true" {
+					t.Errorf("%d bytes from %d: %q, want %q; %+v, %v", part[1], part[0], got, want, info, err)
+				}
+			}
+		})
+	}
+}
+
+// A log its Station had ended before it was lost is whole, and says nothing else.
+func TestALogThatWasEndedBeforeItsStationWasLostIsWhole(t *testing.T) {
+	b := newBytesWorld(t, "lostwhole")
+	b.store.put(b.held.item, b.held.fence, "log", newObject("all of it\n", true))
+	b.store.current[b.held.item] = b.held.fence
+	if err := b.lose(t, b.lostRaw(t, b.stepsOf(t, b.flight.ID)["build"].ID, "")); err != nil {
+		t.Fatal(err)
+	}
+	if step := b.stepsOf(t, b.flight.ID)["build"]; !step.HasLog || !step.LogComplete || step.LogBytes != 10 {
+		t.Errorf("the lost attempt: %+v", step)
+	}
+	if got, err := b.askText(t, 0, 0, 0); err != nil || got.Text != "all of it\n" || !got.Complete {
+		t.Errorf("the log: %+v, %v", got, err)
+	}
+}
+
+// A report for an attempt that ended before it (the queue lost it) changes nothing of the attempt: its log stays as the loss kept it, and all else the
+// Station wrote is let go of.
+func TestAReportForAnAttemptThatEndedKeepsTheLogAndNothingElse(t *testing.T) {
 	b := newBytesWorld(t, "ended")
-	b.store.put(b.held.item, b.held.fence, "log", newObject("written too late", true))
+	log := b.store.put(b.held.item, b.held.fence, "log", newObject("written before the loss", true))
+	other := b.store.put(b.held.item, b.held.fence, "artifact-1", newObject("a tar file", true))
 	raw := b.lostRaw(t, b.stepsOf(t, b.flight.ID)["build"].ID, "")
 	if err := b.lose(t, raw); err != nil {
 		t.Fatal(err)
 	}
 	b.store.discarded = nil
-	b.mustEnd(t, b.held, b.result())
-	if !slices.Equal(b.store.discarded, []int64{0}) {
-		t.Errorf("what the store let go of after the late report: %v", b.store.discarded)
+	b.mustEnd(t, b.held, b.result(pipelines.ArtifactResult{Name: "dist", Manifest: manifestOf("dist/a")}))
+	if !slices.Equal(b.store.discarded, []int64{b.held.fence}) || !slices.Contains(b.store.released, other) || slices.Contains(b.store.released, log) {
+		t.Errorf("after the late report the store let go of all but fence %v, and %v", b.store.discarded, b.store.released)
 	}
-	if step := b.stepsOf(t, b.flight.ID)["build"]; step.HasLog || step.Status != "failed" {
+	if step := b.stepsOf(t, b.flight.ID)["build"]; !step.HasLog || step.LogBytes != 23 || step.Artifacts != 0 || step.Status != "failed" || step.Cause != pipelines.CauseStationLost {
 		t.Errorf("the attempt after the late report: %+v", step)
 	}
 }
@@ -872,8 +954,8 @@ func (b *bytesWorld) askTextWaiting(t *testing.T, in pipelines.LogRead) func(con
 	return read
 }
 
-// The text of a log that waits is answered when bytes come, with where to go on, and when the Station ends the log it says so at once, as
-// the read of the bytes does.
+// The text of a log that waits is answered when bytes come, with where to go on, and when the log ends. That answer does not say yet that the log is
+// complete, because it cannot know whether the Station ended it or was lost: the next read says so at once.
 func TestTheTextOfALogThatWaitsIsAnsweredWhenBytesComeOrTheLogEnds(t *testing.T) {
 	b := newBytesWorld(t, "textwaiting")
 	live := newObject("0123456789", false)
@@ -894,8 +976,8 @@ func TestTheTextOfALogThatWaitsIsAnsweredWhenBytesComeOrTheLogEnds(t *testing.T)
 	}
 	ended := b.askTextWaiting(t, pipelines.LogRead{Offset: 13, Wait: 20 * time.Second})
 	go live.finish()
-	if got, err := ended(t.Context()); err != nil || got.Text != "" || got.NextOffset != 13 || !got.Complete {
-		t.Errorf("the read at the end of a log that ended: %+v %v", got, err)
+	if got, err := ended(t.Context()); err != nil || got.Text != "" || got.NextOffset != 13 || got.Complete {
+		t.Errorf("the read whose log ended while it waited: %+v %v", got, err)
 	}
 	if got, err := b.askTextWaiting(t, pipelines.LogRead{Offset: 13, Wait: 20 * time.Second})(t.Context()); err != nil || !got.Complete || got.Text != "" {
 		t.Errorf("a wait on a log that has ended waits for nothing: %+v %v", got, err)

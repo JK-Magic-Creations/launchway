@@ -431,11 +431,19 @@ func (w *stepWorld) objectsOf(fence int64) map[string][]byte {
 	return readObjectsOf(w.t, w.parts[0], w.scopes["acme"], w.item, fence)
 }
 
+// wantLog fails the test when the step's log is not want.
+func (w *stepWorld) wantLog(want string) {
+	w.t.Helper()
+	if status, log, _ := w.getBytes(w.logPath()); status != 200 || string(log) != want {
+		w.t.Errorf("the log of the step: %d %q, want %q", status, log, want)
+	}
+}
+
 // A Station that loses its hold of a step in the middle of an upload never gets a byte into the finished step. The Station holds the item
 // under a fence and has written part of the log and an artifact; its lease ends, and the next claim fails the item as lost (a step
 // that was begun is offered once: it may have had effects). A part of the Station whose request had passed the check just before still lands, in an object
-// of its own fence, and the Station even ends the log; what it sends afterwards, and its result, are refused at once. The step has no
-// log and no artifact: what the Station wrote is read by nothing.
+// of its own fence, and the Station even ends the log; what it sends afterwards, and its result, are refused at once. The step keeps the log
+// as it was then, since people need it most when a step ended without a result, and no artifact.
 func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) {
 	w := planStepBytes(t)
 	first := w.st
@@ -488,14 +496,13 @@ func TestAStationThatLostItsHoldNeverGetsAByteIntoTheFinishedStep(t *testing.T) 
 	if got := w.objectsOf(old); !bytes.Equal(got["log"], append(append([]byte{}, staleOne...), staleTwo...)) || len(got["artifact-1"]) == 0 {
 		t.Errorf("the objects of the lost fence hold %q and %d bytes: they are the Station's own, and nothing else is there", got["log"], len(got["artifact-1"]))
 	}
-	// The step has no log and no artifact, though the Station wrote both: its objects are let go of with the loss.
-	// The loss is handed to a job, which fails the step; until it ran, the step counts as running and its log is read as it grows. The job is
-	// due by the clock of the test.
-	eventually(t, "the log of a step whose Station lost it is read by nobody", func() bool {
+	// The step keeps the log and no artifact, though the Station wrote both: the artifact is let go of with the loss.
+	// The loss is handed to a job, which fails the step. The job is due by the clock of the test.
+	eventually(t, "the step whose Station lost it to be failed", func() bool {
 		w.clk.Advance(time.Second)
-		status, _, _ := w.getBytes(w.logPath())
-		return status == 404
+		return strings.Contains(w.flightText("/steps"), `"cause":"station_lost"`)
 	})
+	w.wantLog(string(staleOne) + string(staleTwo))
 	if list := w.artifacts(); len(list) != 0 {
 		t.Errorf("the step kept %+v", list)
 	}

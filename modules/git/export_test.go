@@ -191,6 +191,11 @@ func (h *Hosting) LookupRepo(ctx context.Context, u *work.Unit, id uuid.UUID) (m
 	return h.lookupRepository(ctx, u, id)
 }
 
+// LookupAddress is the lookup other modules make of a repository by an address.
+func (h *Hosting) LookupAddress(ctx context.Context, u *work.Unit, address string) (module.Found, bool, error) {
+	return h.lookupAddress(ctx, u, address)
+}
+
 type capturingModule struct {
 	Module
 	b   Browser

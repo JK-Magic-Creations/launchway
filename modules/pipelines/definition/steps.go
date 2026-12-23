@@ -58,6 +58,7 @@ func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
 	p.checkNeeds(ok)
 	p.checkKinds(ok)
 	p.checkOutputs(ok)
+	p.checkParts(ok)
 	for _, r := range ok {
 		d.Steps = append(d.Steps, r.step)
 	}
@@ -66,6 +67,8 @@ func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
 // stepFields are what reading the keys of a step found, before defaults are applied.
 type stepFields struct {
 	imageNode, containerNode, runNode, secretsNode, envNode, servicesNode *yaml.Node
+	splitNode, listNode                                                   *yaml.Node
+	split                                                                 *Split
 	image                                                                 *Image
 	runOK                                                                 bool
 	timeout                                                               int
@@ -268,6 +271,10 @@ func (p *parser) operationField(r *stepRead, f *stepFields, key string, val *yam
 		r.step.Reports = p.parseReports(val, kp)
 	case "services":
 		f.servicesNode = val
+	case "split":
+		f.splitNode, f.split = val, p.parseSplit(val, kp)
+	case "list":
+		f.listNode = val
 	}
 }
 
@@ -293,6 +300,7 @@ func (p *parser) finishStep(r *stepRead, f *stepFields, def defaultsRead) {
 		r.step.TimeoutSeconds = int(p.limits.DefaultTimeout.Seconds())
 	}
 	p.envLimits(r, f.envNode, k)
+	p.stepSplit(r, f)
 	if f.secretsNode != nil {
 		r.step.Secrets = p.parseSecrets(f.secretsNode, at+".secrets", r.step.Env)
 	}

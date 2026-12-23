@@ -115,11 +115,20 @@ sequenceDiagram
    launchway pipelines get-pipeline-file build --flight 7
    ```
 
+   To have it read now, without a run, for a pipeline that has not run yet or to check a change you pushed:
+
+   ```sh
+   launchway pipelines ask-file-read build --ref main
+   launchway pipelines get-file-read build <read-id>
+   ```
+
+   The first command gives the id of the read. The second says when it is done, or why it could not be: no Station of the pool is connected, the credential was refused, or there is no file at that ref. Then `get-pipeline-file` shows the file with its problems.
+
    The file is shown as it is in the repository. A password typed into it is seen by everyone who may see the pipeline (`pipelines.read`), so name a secret there and never write one. The text stays until the pipeline is removed, also when its repository on this server was deleted. A file without `steps` is no pipeline file and is not kept. When the pipeline names a credential, another definition path takes `pipelines.credentials` and a passkey of the last five minutes, since the credential would read that file.
 
-   After you point a pipeline at another repository, this still shows the file of the one before until the next Flight has read the new one: look at the commit and the time.
+   After you change the repository, the file or the default branch of a pipeline, the file of before is not shown any more: start a Flight, or ask for a read, to see the new one. The same holds for a Flight that ran before the server kept where a file came from.
 
-6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. Steps with `when: always` still clean up, for at most 15 minutes; the answer says until when, and a second cancel stops them too. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over.
+6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. Steps with `when: always` still clean up, for at most 15 minutes; the answer says until when, and a second cancel stops them too. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over. A [divided step](../reference/pipeline-file.md#split) runs again whole by its name (`test`) or one part of it (`test.3`), with the same items as before; `--divide-again` deals them anew. `list-flight-splits` shows its parts, with the slowest named, and `list-split-items` what one of them had to do.
 
    ```sh
    launchway pipelines cancel-flight <flight-id> --reason "The change was withdrawn"
@@ -150,7 +159,7 @@ JUnit XML, which most tools can write, `go test -json` and a dozen other formats
 
 ## How the Station reads your repository
 
-For a repository the platform hosts, the pipeline is linked to it (`repository_id`), and no credential of yours is needed. When a Station holds the reading of the file or a step, the server gives it a credential made for that one item: it reads that one repository, never pushes, works only while the Station holds the item, and is stored nowhere. Git on the Station gets it through the environment of the Git process, so it is not on a command line, not in the workspace's configuration and not in the step's environment or log.
+For a repository the platform hosts, the pipeline is linked to it (`repository_id`; when you leave it out and give the repository's own HTTPS address, the server makes the link itself if you may read the repository, and refuses the pipeline if there is none you may read), and no credential of yours is needed. When a Station holds the reading of the file or a step, the server gives it a credential made for that one item: it reads that one repository, never pushes, works only while the Station holds the item, and is stored nowhere. Git on the Station gets it through the environment of the Git process, so it is not on a command line, not in the workspace's configuration and not in the step's environment or log.
 
 It does not cover another repository. With submodules on, a submodule in another repository of this server fails the whole checkout, a public one too. A pipeline that names a credential of its own (a `credential` reference) is given that one instead, which needs a [grant](../architecture/pipelines/execution.md) and a secret store on the Station; that is also how a repository on another host is read.
 

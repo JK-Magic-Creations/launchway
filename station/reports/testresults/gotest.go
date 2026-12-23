@@ -97,6 +97,7 @@ type goParser struct {
 	pkgMs    int64
 	pkgTimed bool
 	topMs    int64
+	packages []PackageTime
 }
 
 func parseGoTest(dl *deadline, data []byte, lim Limits) (*Report, error) {
@@ -131,6 +132,7 @@ func parseGoTest(dl *deadline, data []byte, lim Limits) (*Report, error) {
 	}
 	g.finishAll()
 	r := g.col.finish()
+	r.Packages = g.packages
 	if g.pkgTimed {
 		r.DurationMs = g.pkgMs
 	} else {
@@ -575,6 +577,9 @@ const notFinished = "the test did not finish: the test binary stopped (a panic, 
 func (g *goParser) finishPkg(p *goPkg, action string, ms int64, timed bool, failedBuild string) {
 	if p.finished {
 		return
+	}
+	if timed && len(g.packages) < g.lim.MaxCases { // one with no tests is skipped, and took what it took
+		g.packages = append(g.packages, PackageTime{Name: cleanName(p.name, g.lim.MaxNameBytes), DurationMs: ms})
 	}
 	if timed && (action == "pass" || action == "fail") {
 		g.pkgMs = addMs(g.pkgMs, ms)

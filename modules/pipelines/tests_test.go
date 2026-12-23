@@ -252,21 +252,32 @@ func TestTheFailuresOfAPipelineAreFoundByTestAndByText(t *testing.T) {
 	}
 }
 
-// What a Station says of tests is not trusted: counts that do not add up and a status that is none are refused, and text is cut and cleaned.
+// What a Station says of tests is not trusted: counts that do not add up and a status that is none are not kept, and text is cut and cleaned. The step
+// ends as its commands did all the same, with a sentence in place of its tests.
 func TestWhatAStationSaysOfTestsIsChecked(t *testing.T) {
-	b := newBytesWorldOf(t, "payments", testedDefinition)
 	off, negative, crowd, status := testsOf(1), testsOf(1), testsOf(1), testsOf(1, failedTest("writes"))
 	off.Total = 7
 	negative.Passed, negative.Failed, negative.Listed = 2, -1, 0
 	crowd.Unsuccessful = []pipelines.TestResult{failedTest("writes")}
 	status.Unsuccessful[0].Status = "broken"
 	for name, tests := range map[string]*pipelines.TestsResult{"counts": off, "a negative count": negative, "more named than failed": crowd, "a status": status} {
-		in := okResult(b.held)
-		in.Tests = tests
-		if _, err := b.endStep(t, b.held, in); !errors.Is(err, pipelines.ErrInvalid) {
-			t.Errorf("%s: %v", name, err)
-		}
+		t.Run(name, func(t *testing.T) {
+			b := newBytesWorldOf(t, "payments", testedDefinition)
+			b.store.put(b.held.item, b.held.fence, pipelines.WriteTests, newObject("{}\n", true))
+			in := okResult(b.held)
+			in.Tests = tests
+			b.mustEnd(t, b.held, in)
+			b.wantSucceeded(t, b.flight.ID)
+			got := b.reports(t)
+			if len(got) != 1 || got[0].Counts.Total != 0 || got[0].Counts.Listed != 0 || len(got[0].Problems) != 1 || !strings.Contains(got[0].Problems[0].Text, "does not fit together") {
+				t.Errorf("the tests of the step: %+v", got)
+			}
+			if failed := b.flightFailures(t, pipelines.FlightFailures{}); len(failed) != 0 {
+				t.Errorf("tests are named: %+v", failed)
+			}
+		})
 	}
+	b := newBytesWorldOf(t, "payments", testedDefinition)
 	long := failedTest("a\x1b[31mred")
 	long.Suite, long.Message = strings.Repeat("é", 900), "one\ntwo\x00"
 	b.failedWith(t, testsOf(0, long))

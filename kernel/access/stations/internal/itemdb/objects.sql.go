@@ -97,6 +97,23 @@ func (q *Queries) InsertObject(ctx context.Context, arg InsertObjectParams) (int
 	return result.RowsAffected(), nil
 }
 
+const lastFenceWritten = `-- name: LastFenceWritten :one
+SELECT COALESCE(max(fence), 0)::bigint FROM kernel.station_objects WHERE org_id = $1 AND item_id = $2
+`
+
+type LastFenceWrittenParams struct {
+	OrgID  uuid.UUID
+	ItemID uuid.UUID
+}
+
+// The newest fence anything was written under for an item, zero when nothing was.
+func (q *Queries) LastFenceWritten(ctx context.Context, arg LastFenceWrittenParams) (int64, error) {
+	row := q.db.QueryRow(ctx, lastFenceWritten, arg.OrgID, arg.ItemID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listObjectsOfFence = `-- name: ListObjectsOfFence :many
 SELECT name, id, is_growing FROM kernel.station_objects
 WHERE org_id = $1 AND item_id = $2 AND fence = $3 ORDER BY name LIMIT $4

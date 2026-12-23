@@ -61,6 +61,13 @@ Every row names the file and the identifier that define the value. The column "W
 | Files one artifact, or one output, holds | 10,000 by default, 1 to 100,000; a manifest of at most 1 MiB; a path of at most 1,024 bytes | `modules/pipelines/bytes.go`, setting `artifact_max_files`, `manifestPathBound`, `maxManifestBytes` | `main` |
 | Sets of files one step keeps | 10 | `modules/pipelines/definition/limits.go`, `Artifacts`; `bytes.go`, `artifactSlots` | `main` |
 | Outputs one step hands on | 10 | `modules/pipelines/definition/outputs.go`, `maxOutputs` | `main` |
+| Parts of one divided step | 2 to 100; each counts as a step of the Flight | `modules/pipelines/definition/limits.go`, `Parts` | `main` |
+| The list of a divided step | 10,000 items, 512 KiB, 1,000 bytes for one item | `modules/pipelines/splits.go`, `MaxSplitItems`, `MaxSplitBytes`, `MaxItemBytes`; the Station holds the same before it sends | `main`; the part fails with `list_too_long`; one that names nothing fails with `list_empty` |
+| The lists of all divided steps of one Flight together | 8 MiB | `modules/pipelines/splits.go`, `MaxFlightSplitBytes` | `main`; the part whose list would pass it fails with `list_too_long` |
+| Items of one divided step that have a time | 20,000, the ones timed last | `modules/pipelines/splits.go`, `MaxItemTimes` | `main`; an older time is removed, and the item then counts as the average of the others |
+| How long the time of an item is kept that no list names any more | 90 days | `modules/pipelines/splits.go`, `itemTimesKept` | `main` |
+| Reads of a pipeline file, asked for without a run, that wait | 20 of an Organization, 10 of them asked for by one person | `modules/pipelines/readnow.go`, `MaxWaitingFileReads`, `MaxOwnFileReads` | `main`; one more is refused until one has ended |
+| How long a read of a pipeline file waits, and how old one may be that is given again | 2 minutes; 10 seconds, also when it failed | `modules/pipelines/readnow.go`, `FileReadLimit`, `FileReadFresh` | `main` |
 | One request for the files of a step before | 8 MiB, sent again while the server does not answer | `station/flight/outputs.go`, `inputPart` | `main` |
 | How long an output is kept | 7 days; a deleted one cannot be taken back | `modules/pipelines/outputs.go`, `outputDays` | `main` |
 | One read of a log | 16 MiB; 64 KiB as text; a wait of at most 20 s | `modules/pipelines/bytes.go`, `MaxLogRead`, `MaxLogText`, `MaxLogWait` | `main` |

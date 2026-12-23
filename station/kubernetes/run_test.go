@@ -455,6 +455,47 @@ func TestEveryPodIsRemovedWhenItsStepEnds(t *testing.T) {
 	}
 }
 
+// TestAStepTheStationEndsHasNoResult: a pod the Station removes as it stops ends its step with 137 or with a broken stream. Neither says anything of
+// the step.
+func TestAStepTheStationEndsHasNoResult(t *testing.T) {
+	for name, broken := range map[string]error{"killed": nil, "a stream that breaks": errors.New("the stream broke")} {
+		t.Run(name, func(t *testing.T) {
+			host, client := newFakeHost(t), fakeCluster(runningStatus)
+			started, removed := make(chan struct{}), make(chan struct{})
+			gone := sync.OnceFunc(func() { close(removed) })
+			client.PrependReactor("delete", "pods", func(k8stesting.Action) (bool, runtime.Object, error) { gone(); return false, nil, nil })
+			host.script = func(ctx context.Context, _, _ io.Writer) (int, error) {
+				close(started)
+				select {
+				case <-removed:
+					return oomStatus, broken
+				case <-ctx.Done():
+					return -1, ctx.Err()
+				}
+			}
+			e, _, _ := testExecutor(t, client, host, nil)
+			h := agent.NewStepHandler(e, func(agent.Work) (agent.Step, error) { return stepOf(t, "sleep 100"), nil }, t.TempDir(), filepath.Join(t.TempDir(), "logs"))
+			h.Ran = func(_ agent.Work, res agent.Result) { t.Errorf("it has the result %+v", res) }
+			done := make(chan error, 1)
+			task := spawn.Go(t.Context(), "the step", func(ctx context.Context) error {
+				_, err := h.Handle(ctx, agent.Work{Item: uuid.New(), Subject: uuid.New(), Kind: "test.step", Fence: 1, Attempt: 1})
+				done <- err
+				return nil
+			})
+			<-started
+			if err := h.StopAll(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; !errors.Is(err, agent.ErrStopping) {
+				t.Errorf("the step ended with %v, want ErrStopping", err)
+			}
+			if err := task.Wait(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // TestTheLogOfAKubernetesStepHidesItsSecrets runs a step through the agent's handler, which writes the log: the step prints its secret
 // on both streams, and the log holds *** where the secret was.
 func TestTheLogOfAKubernetesStepHidesItsSecrets(t *testing.T) {

@@ -62,21 +62,6 @@ type artifactLimits struct {
 	files, fileBytes, bytes int64
 }
 
-// uploadArtifacts packs and sends each artifact of the step and returns those that were kept; lost is told of each
-// other. dir is where the tar files are made.
-func uploadArtifacts(ctx context.Context, obj Objects, w agent.Work, workspace, dir string, set []artifactWork, lim artifactLimits, lost func(name string, why error)) []artifactResult {
-	var out []artifactResult
-	for i, a := range set {
-		m, err := packAndSend(ctx, obj, w, workspace, dir, i, a, lim)
-		if err != nil {
-			lost(a.Name, err)
-			continue
-		}
-		out = append(out, artifactResult{Name: a.Name, Manifest: m})
-	}
-	return out
-}
-
 // slotName is the name of the object the server declares for the artifact at a place in the step's sorted list.
 func slotName(i int) string { return fmt.Sprintf("artifact-%d", i+1) }
 
@@ -162,9 +147,13 @@ func sendWhole(ctx context.Context, obj Objects, w agent.Work, name, what string
 		part := buf[:got]
 		send := func(ctx context.Context) error { return obj.UploadObjectPart(ctx, w.Item, name, w.Fence, n, part) }
 		if err = retried(ctx, w, what+" to reach the server", send); err != nil {
-			return "", err
+			break
 		}
 	}
+	if err != nil && !errors.Is(err, client.ErrConflict) {
+		return "", err
+	}
+	// The server takes no part of an object it has whole, as when the Station was killed after it had sent it: the end of the object says which it is.
 	commit := func(ctx context.Context) error {
 		_, cerr := obj.CommitObject(ctx, w.Item, name, w.Fence, size, sum)
 		return cerr
@@ -191,10 +180,7 @@ func startRetried(ctx context.Context, obj Objects, w agent.Work, name, what str
 
 // retried makes a call through the item's retry, which sends it again while the server cannot be reached.
 func retried(ctx context.Context, w agent.Work, what string, call func(context.Context) error) error {
-	if w.Retry == nil {
-		return call(ctx)
-	}
-	return w.Retry(ctx, what, call)
+	return retriedBy(ctx, w.Retry, what, call)
 }
 
 // rewound says how long the file is and the SHA-256 of all of it, and puts it back at its start.

@@ -138,7 +138,7 @@ func newLeaseRig(t *testing.T, h Handler, renewErr error) *leaseRig {
 	a.Register("test.step", h)
 	ctx, cancel := context.WithCancel(t.Context())
 	r.stop, r.done = cancel, runAgent(ctx, a)
-	until(t, "the renewal rhythm to start", func() bool { return r.pacer.Beats() == 1 })
+	until(t, "the rhythms of the renewals and of the watch to start", func() bool { return r.pacer.Beats() == 2 })
 	return r
 }
 

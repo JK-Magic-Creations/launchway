@@ -61,13 +61,15 @@ func TestAStepReadsWhatStartedItsRun(t *testing.T) {
 	}
 }
 
-// The reference page lists the variables a step is given, all of them and no other. The two of the commit's time are the Station's.
+// The reference page lists the variables a step is given, all of them and no other. The two of the commit's time are the
+// Station's, and the last three are only in a step that is divided.
 func TestTheVariablesOfARunAreOnTheirPage(t *testing.T) {
 	w := newFlightWorld(t)
 	w.planFlight(t, "payments", "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make}\n  clean: {run: make, when: always}\n")
 	build := w.takeNamed(t, "build")
 	w.mustEnd(t, build, okResult(build))
-	given := append(slices.Collect(maps.Keys(w.takeNamed(t, "clean").work.Env)), "LAUNCHWAY_COMMIT_TIME", "SOURCE_DATE_EPOCH")
+	given := append(slices.Collect(maps.Keys(w.takeNamed(t, "clean").work.Env)), "LAUNCHWAY_COMMIT_TIME", "SOURCE_DATE_EPOCH",
+		"LAUNCHWAY_PART", "LAUNCHWAY_PARTS", "LAUNCHWAY_PART_FILE")
 	raw, err := os.ReadFile(filepath.Join(testlib.Root(t), "docs/reference/pipeline-file.md"))
 	if err != nil {
 		t.Fatal(err)

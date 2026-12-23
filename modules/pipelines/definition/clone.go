@@ -35,6 +35,14 @@ func (s Step) Clone() Step {
 		st.Labels = slices.Clone(st.Labels)
 		s.Station = &st
 	}
+	if s.Split != nil {
+		split := *s.Split
+		s.Split = &split
+	}
+	if s.Member != nil {
+		member := *s.Member
+		s.Member = &member
+	}
 	s.Body = cloneTree(s.Body)
 	s.Cache = cloneCaches(s.Cache)
 	s.Reports = s.Reports.clone()

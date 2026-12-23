@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/deal"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
@@ -49,6 +50,13 @@ const (
 	CodeOutputNotKept  = "output_not_kept"
 	// CodeInputUnavailable: the Station could not fetch an output of a step this one needs, or it was not what was stored. Nothing ran.
 	CodeInputUnavailable = "input_unavailable"
+	// CodeListFailed: the command that lists what a divided step has to do did not end with 0, or printed what is no list. CodeListTooLong: it
+	// lists more than a division holds. CodeListEmpty: it ended with 0 and lists nothing, which is more often a list that failed unseen than a step
+	// with nothing to do. CodeListDiffers: it lists other items than the step was divided by. Nothing of the step ran.
+	CodeListFailed  = "list_failed"
+	CodeListTooLong = "list_too_long"
+	CodeListEmpty   = "list_empty"
+	CodeListDiffers = "list_differs"
 	// CodeCanceled: the Station stopped the step because the server told it to. It is accepted only for a Flight that was canceled.
 	CodeCanceled = "canceled"
 )
@@ -98,6 +106,14 @@ type StepWork struct {
 	// Services are the services the step starts, by name, and Resources what it asks for of CPU and memory, nil when it says nothing.
 	Services  []NamedService
 	Resources *definition.Resources
+	// Split is set for a part of a divided step: the command that lists the items, and which part this is.
+	Split *PartWork
+}
+
+// PartWork is what a Station is told of a part of a divided step before it knows its items.
+type PartWork struct {
+	List        string
+	Part, Parts int
 }
 
 // NamedService is a service of the definition with its name.
@@ -131,12 +147,13 @@ type StepResult struct {
 	LogUnfinished bool
 	// Tests is what the test result files of the step say, from a Station that read them.
 	Tests *TestsResult
+	// Idle says a part of a divided step had no items, so its commands did not run. ItemTimes says how long each item of the part took, in the order
+	// the part was given them, below zero for one that is not known.
+	Idle      bool
+	ItemTimes []int64
 }
 
 func (r StepResult) check() error {
-	if err := r.Tests.check(); err != nil {
-		return err
-	}
 	switch r.Outcome {
 	case stations.OutcomeSucceeded:
 		if r.Code != CodeStepOk || !digestPattern.MatchString(r.ImageDigest) || (r.ExitCode != nil && *r.ExitCode != 0) {
@@ -145,9 +162,10 @@ func (r StepResult) check() error {
 	case stations.OutcomeFailed:
 		switch r.Code {
 		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable, CodeCanceled,
-			CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable, CodeOutputNotKept, CodeInputUnavailable:
+			CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable, CodeOutputNotKept, CodeInputUnavailable, CodeListFailed, CodeListTooLong, CodeListEmpty,
+			CodeListDiffers:
 		default:
-			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable or other")
+			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable, list_failed, list_too_long, list_empty, list_differs or other")
 		}
 		if r.ImageDigest != "" && !digestPattern.MatchString(r.ImageDigest) {
 			return refuse(ErrInvalid, "the digest of an image is sha256: and 64 hexadecimal digits")
@@ -168,6 +186,9 @@ type stepOf struct {
 	pull    *PullTrigger // the pull request the Flight is for, nil for none
 	def     *definition.Definition
 	pipe    pipelinesdb.PipelinesPipeline
+	// part is what a part of a divided step was given, set by takePart; hasPart is false for any other step.
+	part    deal.Part
+	hasPart bool
 }
 
 // heldBy says whether the attempt is the one this item stands for and the Station took it to run: only the Station that read the step
@@ -361,7 +382,7 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 		err = f.strictPool(ctx, u, s, &out)
 	}
 	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, s.flight, branch.name) {
-		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
+		if out.CloneToken, err = f.cloneToken(ctx, u, cloneFor{item: item, fence: fence, flight: s.flight.ID}, *s.pipe.RepositoryID); err != nil {
 			return StepWork{}, err
 		}
 	}
@@ -478,6 +499,9 @@ func stepWorkOf(s stepOf, branch defaultBranch, grants []Grant, org string) (Ste
 		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts, Outputs: step.Outputs,
 		Services: servicesOf(s.def, step), Resources: step.Resources, Tests: s.tests(),
 	}
+	if step.Member != nil && step.Split != nil {
+		out.Split = &PartWork{List: step.Split.List, Part: step.Member.Part, Parts: step.Member.Parts}
+	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, branch, grants, step.Secrets)
 		switch out.SecretsWithheld {
@@ -503,6 +527,7 @@ func stepWorkOf(s stepOf, branch defaultBranch, grants []Grant, org string) (Ste
 // exit code and the cause, records it, and goes on with the graph under the Flight's row lock. The same report again answers replayed.
 // A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else.
 func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, in StepResult) (replayed bool, err error) {
+	in.Tests = in.Tests.usable()
 	if err = in.check(); err != nil {
 		return false, err
 	}
@@ -516,6 +541,9 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 		return done.Replayed, err
 	}
 	if err = s.takes(item, u.Actor().Ref, in); err != nil {
+		return false, err
+	}
+	if err = s.takePart(ctx, u, in); err != nil {
 		return false, err
 	}
 	in, outs, err := f.takeOutputs(ctx, u, s, item, in)
@@ -592,7 +620,7 @@ func (f *Flights) endAttempt(ctx context.Context, u *work.Unit, s stepOf, item u
 	}
 	switch {
 	case tenancy.IsNoRows(err) && flight.StepStatus(s.attempt.Status).Final():
-		return "", false, f.letGoOf(ctx, u, item)
+		return "", false, f.letGoOf(ctx, u, item, s.attempt)
 	case tenancy.IsNoRows(err):
 		return "", false, refuse(ErrNotHeld, "a step that was never read cannot have succeeded")
 	}

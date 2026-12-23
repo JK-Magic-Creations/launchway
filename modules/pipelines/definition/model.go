@@ -21,8 +21,9 @@ import (
 // Version 2 added retry, on_failure and if_disconnected: a reader of version 1 would run such a step once, fail the Flight, and let a step
 // that has to end with its connection run on. Version 3 added when: failed and always, services, resources, the test results of reports and
 // station: a reader of version 2 would run such a step at the wrong time, without the database or the memory it needs, or on the pipeline's
-// own pool where the file chose other Stations, and read no tests. A key that a released reader does not run is of a new version, also when
-// that reader has a field for it, which it would leave out.
+// own pool where the file chose other Stations, and read no tests. Version 4 added sandbox and split: a reader of version 3 would run a
+// strict step with root, and the whole of a divided step once for each of its parts. A key that a released reader does not run is of a new
+// version, also when that reader has a field for it, which it would leave out.
 const SchemaVersion = 4
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
@@ -145,6 +146,9 @@ type Step struct {
 	Station *Station `json:"station,omitempty"`
 	// Sandbox is SandboxStrict or empty (see StrictOf).
 	Sandbox string `json:"sandbox,omitempty"`
+	// Split is how the step is divided into parts; nil for one that is not. Member says which part a step is, once the parts were made (Expand).
+	Split  *Split  `json:"split,omitempty"`
+	Member *Member `json:"member,omitempty"`
 	// Body holds the keys of a step that does not run commands, read and checked by kind (see body.go): numbers are
 	// whole or decimal, durations are seconds, a value is { text }, { output }, { run } or { input }, and a key
 	// left out or written with its default is not in it.
@@ -401,7 +405,7 @@ func (s Step) schemaRequired() int {
 	switch {
 	case len(s.Cache) > 0 || s.Reports.held() || s.Kind != "":
 		return heldSchema
-	case s.Sandbox != "":
+	case s.Sandbox != "" || s.Split != nil:
 		return 4
 	case s.After != "" || s.Resources != nil || s.Reports != nil || s.Station != nil:
 		return 3
@@ -434,7 +438,13 @@ func (d *Definition) size() int {
 		n.service(name, sv)
 	}
 	for _, s := range d.Steps {
-		n.step(s)
+		copies := 1
+		if s.Split != nil && s.Member == nil {
+			copies = s.Split.Most()
+		}
+		var one textSize
+		one.step(s)
+		n += one * textSize(copies)
 	}
 	return int(n)
 }
@@ -494,6 +504,9 @@ func (n *textSize) step(s Step) {
 	}
 	n.reports(s.Reports)
 	n.station(s.Station)
+	if s.Split != nil {
+		n.add(s.Split.List)
+	}
 	*n += 128
 }
 

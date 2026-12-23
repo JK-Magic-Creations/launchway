@@ -16,7 +16,7 @@ import (
 // itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
 func itemCalls() call.Table[itemdb.Queries] {
 	return call.Table[itemdb.Queries]{
-		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "DeleteObjectsOfItems", "EnqueueItem", "FinishItem", "GetHolds", "GetItem", "GetItemRead", "GetObject", "InsertObject", "ListObjectsOfFence", "ListObjectsOfItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "StopItem", "SweepFinished", "TouchSeen"},
+		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "DeleteObjectsOfItems", "EnqueueItem", "FinishItem", "GetHolds", "GetItem", "GetItemRead", "GetObject", "InsertObject", "LastFenceWritten", "ListObjectsOfFence", "ListObjectsOfItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "StopItem", "SweepFinished", "TouchSeen"},
 		Calls: []call.Call[itemdb.Queries]{
 			{Name: "BeginItem", Run: runBeginItem},
 			{Name: "CancelItem", Run: runCancelItem},
@@ -29,6 +29,7 @@ func itemCalls() call.Table[itemdb.Queries] {
 			{Name: "GetObject", Run: runGetObject},
 			{Name: "InsertObject", Run: runInsertObject},
 			{Name: "ListObjectsOfFence", Run: runListObjectsOfFence},
+			{Name: "LastFenceWritten", Run: runLastFenceWritten},
 			{Name: "ListObjectsOfItem", Run: runListObjectsOfItem},
 			{Name: "GetItemRead", Run: runGetItemRead},
 			{Name: "NotifyLost", Run: runNotifyLost},
@@ -462,6 +463,16 @@ func runListObjectsOfFence(ctx context.Context, qr *itemdb.Queries, v call.Value
 		call.Text(dst, row.Name)
 		call.ID(dst, row.ID)
 	})
+	return out
+}
+
+func runLastFenceWritten(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := itemdb.LastFenceWrittenParams{OrgID: v.OrgID(), ItemID: v.ID()}
+	call.Tune(tune, "LastFenceWritten", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ItemID)
+	_, out.Err = qr.LastFenceWritten(ctx, a1)
 	return out
 }
 
