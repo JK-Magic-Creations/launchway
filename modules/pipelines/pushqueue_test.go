@@ -91,20 +91,22 @@ func TestAPushHeldAtALimitIsGivenUpByTheSettingAndNotByTheQueue(t *testing.T) {
 	}
 	start()
 
-	// The clock moves on only when the queue has run nothing for a while, past the longest wait between two tries, until no try is left.
-	for moves := 0; moves < 3 && len(said.all()) == 0; {
-		idle, done := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	// Each time the start was run, and queued itself again, the clock moves on past the longest wait between two tries. The deadline of real
+	// time only ends a test that would hang.
+	stuck, done := context.WithTimeout(t.Context(), time.Minute)
+	defer done()
+	for len(said.all()) == 0 {
 		select {
 		case err := <-ran:
 			if err != nil {
-				t.Errorf("a start that was run: %v", err)
+				t.Fatalf("a start that was run: %v", err)
 			}
-			moves = 0
-		case <-idle.Done():
-			w.clk.Advance(11 * time.Minute)
-			moves++
+			if len(said.all()) == 0 {
+				w.clk.Advance(2 * pipelines.PushHeldBackoffMax)
+			}
+		case <-stuck.Done():
+			t.Fatalf("the queue runs the start no more, %v after the push, and nothing is decided", w.clk.Now().Sub(begun))
 		}
-		done()
 	}
 	rows := said.all()
 	if len(rows) != 1 || !strings.HasPrefix(rows[0], "gave_up") {
@@ -139,7 +141,10 @@ func TestTheWaitingPushesAreLockedInTheOrderOfTheirIDs(t *testing.T) {
 		for _, row := range rows {
 			locked = append(locked, row.ID)
 		}
-		return errors.Join(err, undo) // nothing of it is kept
+		if err != nil {
+			return err
+		}
+		return undo // nothing of it is kept
 	}); !errors.Is(err, undo) {
 		t.Fatal(err)
 	}

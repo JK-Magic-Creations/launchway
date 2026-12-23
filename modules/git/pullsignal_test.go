@@ -69,7 +69,7 @@ func TestAPushToThePullRequestHasItMergedWithItsTargetToBeTested(t *testing.T) {
 	}
 }
 
-// A change with conflicts says nothing and is not tried again; a repository that does not answer is tried again; and a change that is no
+// A change with conflicts says nothing and is not tried again; an error nobody knows is tried again; and a change that is no
 // longer what the source is at is left to the job of the newer one.
 func TestAMergeToTestThatCannotBeMadeSaysNothing(t *testing.T) {
 	w := newMirrorWorld(t)
@@ -83,7 +83,7 @@ func TestAMergeToTestThatCannotBeMadeSaysNothing(t *testing.T) {
 	broken := errors.New("broken")
 	fb.mergeErr = broken
 	if _, err := w.tested(t, 0); !errors.Is(err, broken) {
-		t.Errorf("a repository that does not answer: %v, want the job tried again", err)
+		t.Errorf("an error nobody knows: %v, want the job tried again", err)
 	}
 	fb.mergeErr, fb.merged = nil, gitview.Prepared{Ref: "refs/launchway/pull/1/merge", Commit: hex("8"), Parent: hex("2"), Kept: true}
 	w.deliver(t, w.recordedEvents(t, "refs/heads/topic", hex("3"), hex("5"))...)
