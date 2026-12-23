@@ -181,6 +181,7 @@ erDiagram
 | `kernel.sessions` | secret | `end_reason` set exactly when `ended_at` is |
 | `kernel.access_feed` | operational | a row names a session or an operator; `txid` is the id of the transaction that wrote it, indexed with the row's id |
 | `kernel.directory_keys` | secret | `key_wrapped` wrapped; trigger `directory_keys_recorded` |
+| `kernel.peer_keys` | secret | `key_wrapped` wrapped; one active version; trigger `peer_keys_recorded` |
 
 ## Failure modes
 

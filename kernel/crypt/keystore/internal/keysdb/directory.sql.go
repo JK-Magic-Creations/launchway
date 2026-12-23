@@ -42,6 +42,33 @@ func (q *Queries) InsertDirectoryKey(ctx context.Context, arg InsertDirectoryKey
 	return result.RowsAffected(), nil
 }
 
+const insertPeerKey = `-- name: InsertPeerKey :execrows
+INSERT INTO kernel.peer_keys (id, version, state, kek_ref, key_wrapped)
+VALUES ($1, $2, 'active', $3, $4)
+ON CONFLICT DO NOTHING
+`
+
+type InsertPeerKeyParams struct {
+	ID         uuid.UUID
+	Version    uint32
+	KekRef     string
+	KeyWrapped crypt.Wrapped
+}
+
+// A new active version; a version another caller made first is left alone and counts as no row.
+func (q *Queries) InsertPeerKey(ctx context.Context, arg InsertPeerKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertPeerKey,
+		arg.ID,
+		arg.Version,
+		arg.KekRef,
+		arg.KeyWrapped,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const listDirectoryKeys = `-- name: ListDirectoryKeys :many
 SELECT id, purpose, version, state, kek_ref, key_wrapped
 FROM kernel.directory_keys
@@ -86,6 +113,48 @@ func (q *Queries) ListDirectoryKeys(ctx context.Context) ([]ListDirectoryKeysRow
 	return items, nil
 }
 
+const listPeerKeys = `-- name: ListPeerKeys :many
+SELECT id, version, state, kek_ref, key_wrapped
+FROM kernel.peer_keys
+ORDER BY version
+LIMIT 200
+`
+
+type ListPeerKeysRow struct {
+	ID         uuid.UUID
+	Version    uint32
+	State      string
+	KekRef     string
+	KeyWrapped crypt.Wrapped
+}
+
+// Every peer key, newest version last: at most 200 rows.
+func (q *Queries) ListPeerKeys(ctx context.Context) ([]ListPeerKeysRow, error) {
+	rows, err := q.db.Query(ctx, listPeerKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPeerKeysRow{}
+	for rows.Next() {
+		var i ListPeerKeysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Version,
+			&i.State,
+			&i.KekRef,
+			&i.KeyWrapped,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const retireDirectoryKey = `-- name: RetireDirectoryKey :exec
 UPDATE kernel.directory_keys SET state = 'retired', retired_at = now() WHERE purpose = $1 AND state = 'active'
 `
@@ -93,5 +162,15 @@ UPDATE kernel.directory_keys SET state = 'retired', retired_at = now() WHERE pur
 // The active version of the purpose is retired: a newer one is being made in the same transaction.
 func (q *Queries) RetireDirectoryKey(ctx context.Context, purpose string) error {
 	_, err := q.db.Exec(ctx, retireDirectoryKey, purpose)
+	return err
+}
+
+const retirePeerKey = `-- name: RetirePeerKey :exec
+UPDATE kernel.peer_keys SET state = 'retired', retired_at = now() WHERE state = 'active'
+`
+
+// The active version is retired: a newer one is being made in the same transaction.
+func (q *Queries) RetirePeerKey(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, retirePeerKey)
 	return err
 }

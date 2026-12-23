@@ -6,7 +6,7 @@ CREATE TABLE git.repository_storage (
     id uuid NOT NULL,
     state text NOT NULL,
     reason text NOT NULL DEFAULT '',
-    since timestamptz NOT NULL,
+    changed_at timestamptz NOT NULL,
     CONSTRAINT repository_storage_pkey PRIMARY KEY (org_id, id),
     CONSTRAINT repository_storage_repository_fkey FOREIGN KEY (org_id, id) REFERENCES git.repositories (org_id, id)
         ON DELETE CASCADE ON UPDATE CASCADE,
@@ -21,4 +21,4 @@ COMMENT ON COLUMN git.repository_storage.org_id IS 'class=operational';
 COMMENT ON COLUMN git.repository_storage.id IS 'class=operational; note=the id of the repository';
 COMMENT ON COLUMN git.repository_storage.state IS 'class=operational; note=preparing or failed';
 COMMENT ON COLUMN git.repository_storage.reason IS 'class=operational; note=why the making failed, in one of a few fixed sentences';
-COMMENT ON COLUMN git.repository_storage.since IS 'class=operational; note=when the making was last asked for, or failed';
+COMMENT ON COLUMN git.repository_storage.changed_at IS 'class=operational; note=when the making was last asked for, or failed';
