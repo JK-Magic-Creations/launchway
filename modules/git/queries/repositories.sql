@@ -217,3 +217,9 @@ DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uui
 -- name: StorageWaiting :many
 -- A page of the repositories that are waited for, by id.
 SELECT id FROM git.repository_storage WHERE org_id = @org_id AND id > @after::uuid ORDER BY id LIMIT @page_size;
+
+-- name: CountRepositoriesMade :one
+-- How many live repositories the Organization holds, and how many it made in the last minute, whatever became of them.
+SELECT count(*) FILTER (WHERE state = 'live') AS live,
+       count(*) FILTER (WHERE created_at > now() - interval '1 minute') AS last_minute
+FROM git.repositories WHERE org_id = @org_id;

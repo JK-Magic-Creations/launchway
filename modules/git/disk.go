@@ -53,6 +53,8 @@ type Disk interface {
 	// SweepRemoved erases at most limit of the removed repositories that have been kept for the whole retention, and says whether
 	// more are due.
 	SweepRemoved(limit int) (more bool, err error)
+	// Maintain packs a repository that has gathered enough to be worth it, and does nothing to any other or to one that is not there.
+	Maintain(ctx context.Context, org, repo uuid.UUID) error
 }
 
 // ErrDiskNotReady means the disk was asked for before the server gave it: the work is tried again.
@@ -133,6 +135,15 @@ func (l *DiskLink) List(org uuid.UUID, limit int) ([]uuid.UUID, error) {
 		return nil, err
 	}
 	return d.List(org, limit)
+}
+
+// Maintain is Disk.Maintain on the disk the link was given.
+func (l *DiskLink) Maintain(ctx context.Context, org, repo uuid.UUID) error {
+	d, err := l.get()
+	if err != nil {
+		return err
+	}
+	return d.Maintain(ctx, org, repo)
 }
 
 // SweepRemoved is Disk.SweepRemoved on the disk the link was given.

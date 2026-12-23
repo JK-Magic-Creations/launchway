@@ -529,6 +529,11 @@
           },
           "additionalProperties": false
         },
+        "maxRepositoryMiB": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824
+        },
         "pathPrefix": {
           "type": "string",
           "pattern": "^/[A-Za-z0-9_-][A-Za-z0-9._-]*$"

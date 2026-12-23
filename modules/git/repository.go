@@ -148,6 +148,9 @@ func (h *Hosting) Create(ctx context.Context, u *work.Unit, in NewRepository) (R
 	if in.Visibility != Private {
 		return Repository{}, refuse(ErrInvalid, "a repository is made private; its visibility is changed afterward, by its own operation")
 	}
+	if err := h.roomForOne(ctx, u); err != nil {
+		return Repository{}, err
+	}
 	q, org, key := gitdb.New(u.Tx()), u.Organization(), nameKey(in.Name)
 	server, err := holder(ctx, u, q, in.GitServer)
 	if err != nil {

@@ -177,9 +177,11 @@ type call struct {
 	judge   Judge
 	// denyForce is the judge's plan for the push of this request: Git runs with the refusal of non-fast-forward updates.
 	denyForce bool
-	startBy   time.Time
-	still     func(context.Context) error
-	version   int64
+	// room is the most the pack of a push may hold for the repository to stay within its size limit; 0 is no limit of its own.
+	room    int64
+	startBy time.Time
+	still   func(context.Context) error
+	version int64
 	// access is the request as it was first put to the Authorizer, before a decision replaced its provisional ids. A stale
 	// decision is put again with it before Git starts.
 	access Access

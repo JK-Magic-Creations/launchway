@@ -132,6 +132,9 @@ func (h *Hosting) recordPush(ctx context.Context, u *work.Unit, repository uuid.
 			return err
 		}
 	}
+	if err := h.wantMaintain(ctx, u, repository); err != nil {
+		return err
+	}
 	// The repository changed, so its push mirrors are out of date, in this same unit: a push that is recorded is heard by every mirror.
 	return h.markMirrorsDue(ctx, u, repository)
 }

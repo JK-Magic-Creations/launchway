@@ -63,9 +63,11 @@ const commandTimeout = time.Minute
 // programs, checks on pushed objects, other places to fetch from), and the command line can pin only what the server thinks of.
 // Anything that puts a repository on disk later (an import, a restore) has to produce one that passes inspect.
 type Storage struct {
-	root string
-	dirs *os.Root
-	git  *git
+	// maintaining are the repositories a run of maintenance is at work on, under mu.
+	maintaining map[repoKey]bool
+	root        string
+	dirs        *os.Root
+	git         *git
 
 	version string
 

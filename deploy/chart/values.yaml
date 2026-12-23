@@ -232,6 +232,9 @@ git:
   # The path the Git transport is mounted at on the public address: one word after a slash. The route sends it to the Git Service and
   # the chart passes it to the role as -git-address-prefix, so the role answers at /git/<owner>/<name>.git and at the bare form.
   pathPrefix: /git
+  # The size in MiB a repository may reach on the Git disk: a push to one that is there, or that would pass it, is refused. 0 is no
+  # limit.
+  maxRepositoryMiB: 0
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {cpu: "2", memory: 1Gi}

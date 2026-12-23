@@ -69,6 +69,8 @@ func (d *scriptDisk) List(uuid.UUID, int) ([]uuid.UUID, error) {
 	return d.listed, nil
 }
 
+func (*scriptDisk) Maintain(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+
 func (d *scriptDisk) SweepRemoved(int) (bool, error) {
 	d.note("sweep")
 	return false, d.sweepErr

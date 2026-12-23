@@ -190,6 +190,9 @@ imagePullSecrets:
 {{- end }}
 - {{ printf "-git-binary=%s" $v.git.binary | quote }}
 - {{ printf "-git-address-prefix=%s" $v.git.pathPrefix | quote }}
+{{- with $v.git.maxRepositoryMiB }}
+- {{ printf "-git-max-repository-mib=%d" (int64 .) | quote }}
+{{- end }}
 {{- if $v.git.ssh.enabled }}
 - {{ printf "-git-ssh-listen=0.0.0.0:%d" (int $v.git.ssh.containerPort) | quote }}
 - "-git-ssh-host-key-file=/run/keys/ssh-host-key"

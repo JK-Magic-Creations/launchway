@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
@@ -166,6 +167,8 @@ func (m Module) Manifest() module.Manifest {
 				Explain: "Brings one repository on disk to what its record says: makes it for a new repository, removes it for a purged one."},
 			{Kind: KindReconcile, Long: true,
 				Explain: "Compares one Organization's repository records with its disk, a page at a time: queues the making of a repository that is missing, reports directories with no record, removes nothing."},
+			{Kind: KindMaintain, Long: true,
+				Explain: "Packs one repository on disk after pushes to it, when it has gathered enough loose objects or packs; one waits for a repository at a time."},
 			{Kind: KindPullFollow, Explain: "Gives the live pull requests that name the branch a push moved their next revision, in a unit of its own after the push was recorded: the push record touches no pull request. It heeds the push's number, so pushes that arrive late or twice change nothing."},
 			{Kind: KindPullSettle, Explain: "Takes a page of the revisions that pushes gave the pull requests of a repository and queues the read of their history; it reads no Git."},
 			{Kind: KindPullRead, Long: true,
@@ -183,6 +186,12 @@ func (m Module) Manifest() module.Manifest {
 		},
 		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
 			Explain: "A push of one repository to a mirror: the Station reads the repository from this server with a credential for that repository and that item, resolves the mirror's credential in its own stores, pushes, and reports a result code."}},
+		Settings: []module.Setting{
+			{Name: SettingMaxRepositories, Explain: "How many repositories an Organization may hold, those in the trash not counted.", Class: blob.ClassOperational,
+				Type: module.SettingInt, Default: "10000", Min: 1, Max: 1000000, Organization: true},
+			{Name: SettingCreatesPerMinute, Explain: "How many repositories an Organization may make in a minute.", Class: blob.ClassOperational,
+				Type: module.SettingInt, Default: "60", Min: 1, Max: 10000, Organization: true},
+		},
 		Bookkeeping: []work.Bookkeeping{{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"}, {Table: "git.repository_storage", Reason: "where the disk job stands with a repository, kept while it is not made: the making of the repository is its entry"}},
 		Participant: m.participant(),
 	}
@@ -255,6 +264,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{Needs: NeedsRepositories}),
 		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{Needs: NeedsRepositories}),
+		kit.JobLong(KindMaintain, h.maintain, jobs.KindOptions{Needs: NeedsRepositories}),
 		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
 		api.HandleOrg(r, "gitPrepareRepository", h.prepareRepository),
 		api.HandleOrg(r, "gitListRefs", h.listRefs),
@@ -310,6 +320,9 @@ func (h *Hosting) takeFromKit(kit *module.Kit) {
 		h.sealer = s
 	}
 	h.stations = kit.Stations()
+	if s := kit.Settings(); s != nil {
+		h.settings = s
+	}
 }
 
 // bindPulls binds the operations about pull requests.
