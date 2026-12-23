@@ -98,14 +98,24 @@ SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
 
+-- name: RecordReadFrom :execrows
+-- Where the plan work of a Flight names the definition to be read from. The first says; another that differs leaves no source at all, and
+-- no row is written when there is nothing new to say.
+UPDATE pipelines.flights SET
+    read_source = CASE WHEN read_source IS NULL THEN @source::text ELSE '' END,
+    read_repository = CASE WHEN read_source IS NULL THEN sqlc.narg('repository')::uuid END
+WHERE org_id = @org_id AND id = @id
+    AND (read_source IS NULL OR (read_source <> '' AND (read_source <> @source::text OR read_repository IS DISTINCT FROM sqlc.narg('repository')::uuid)));
+
 -- name: InsertRerun :one
 -- A new Flight that repeats one that ended: the same pipeline, ref, commit, definition and event, queued with a number, a starter and a
 -- deadline of its own. What it runs was asked for when the first of its family was. It waits for its definition when the first one had none, else for a Station. No row when there is no such Flight.
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, revision, definition_id, event, rerun_of, rerun_of_number, secrets_withheld,
-    started_by_kind, started_by, deadline_at, plan_item_id, created_at, asked_at, repeated_in_person_at)
+    started_by_kind, started_by, deadline_at, plan_item_id, created_at, asked_at, repeated_in_person_at, read_source, read_repository)
 SELECT f.org_id, @id, f.pipeline_id, @number, 'queued', @wait_reason, f.ref, COALESCE(f.ref_kind, f.trigger_ref_kind), COALESCE(f.revision, f.trigger_commit), f.definition_id,
     @event::text, f.id, f.number, sqlc.narg('secrets_withheld'), @started_by_kind, @started_by, @deadline_at, sqlc.narg('plan_item_id'), now(),
-    COALESCE(f.asked_at, f.created_at), CASE WHEN @in_person::boolean THEN now() END
+    COALESCE(f.asked_at, f.created_at), CASE WHEN @in_person::boolean THEN now() END,
+    CASE WHEN f.definition_id IS NOT NULL THEN f.read_source END, CASE WHEN f.definition_id IS NOT NULL THEN f.read_repository END
 FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @first_id AND f.status IN ('succeeded', 'failed', 'canceled')
 RETURNING *;
 
@@ -118,13 +128,13 @@ SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND rerun_of = @
 -- step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
 -- over as done, has succeeded here, and its cause keeps that it was stopped. A failure that was allowed stays one.
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
-    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at, after_failure)
+    artifact_count, station_id, pool_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at, after_failure)
 SELECT a.org_id, @id, @flight_id, a.step, 1,
     CASE WHEN a.exit_code = 0 AND a.failure_allowed_at IS NULL AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
     a.needs, a.image_reference, a.exit_code,
     CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
     a.skip_kind, a.log_object_id, a.log_bytes,
-    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
+    a.artifact_count, a.station_id, a.pool_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
     a.failure_allowed_at, a.after_failure
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = @org_id AND a.id = @source_id
@@ -316,7 +326,7 @@ LIMIT 1000;
 
 -- name: QueueStepAttempt :one
 -- A pending attempt made ready, with the queue item a Station will hold for it. No row when the attempt is not pending.
-UPDATE pipelines.step_attempts SET status = 'queued', item_id = @item_id
+UPDATE pipelines.step_attempts SET status = 'queued', item_id = @item_id, pool_id = @pool_id
 WHERE org_id = @org_id AND id = @id AND status = 'pending'
 RETURNING *;
 

@@ -90,7 +90,7 @@ flowchart LR
 | `containers` | Named images: tool images and service containers. | none |
 | `defaults` | Image, environment, timeout, retry and cache that plain steps take unless they set their own. | none |
 | `inputs` | Typed inputs of a Flight. | none |
-| `station` | Pool and labels of the Stations that may run the pipeline. | the Project's pools |
+| `station` | Pool and labels of the Stations that run the steps; a step's own replaces it. | the pipeline's own pool |
 | `timeout` | Longest time a Flight stays open, waits excluded. | installation ceiling |
 | `lane` | The lane of the pipeline. | none |
 | `supersede` | Whether the Flight of a newer push to a branch cancels those of older ones: `true`, or `{ default_branch: true }` for the default branch too (see [replacing older Flights](index.md#replacing-older-flights)). | off |
@@ -101,7 +101,7 @@ flowchart LR
 
 What a template or a pipeline takes is called `inputs`: `{input: x}` in a value and `LAUNCHWAY_INPUT_X` in a script. A template is adapted with `change` and `add`. The words `uses`, `with`, `on`, `needs`, `lane` and `supersede` keep their names and meaning, and no alias spellings exist.
 
-The parser reads `pipeline`, `on`, `checkout`, `supersede`, `defaults` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. Some refused keys are written ahead: `workspace`, `station` and `services` at the top, `cache` under `defaults`; `cache`, `reports`, `resources`, `services` and `station` on a step; and the step kinds `approval`, `image`, `deploy`, `verify` and `rollback`. Their values are also checked, so a mistake is reported with the refusal, and the [file reference](../../reference/pipeline-file.md#checked-ahead-and-refused) gives their shape. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file that writes no `pipeline` takes its file name if it is in `.launchway/pipelines/`, and the default file is named `default`.
+The parser reads `pipeline`, `on`, `checkout`, `supersede`, `defaults`, `station` and `steps`. It refuses every other key of the table with the code `not_yet_supported` and the sentence that says what is missing, so a file that uses one fails when it is read and never runs with the key ignored. Some refused keys are written ahead: `workspace` and `services` at the top, `cache` under `defaults`; `cache`, `reports`, `resources` and `services` on a step; and the step kinds `approval`, `image`, `deploy`, `verify` and `rollback`. Their values are also checked, so a mistake is reported with the refusal, and the [file reference](../../reference/pipeline-file.md#checked-ahead-and-refused) gives their shape. A key the format does not have (`runner`, `params`, `skip`, `extend`, `replace`, `stages`, `fetch`) is refused as `unknown_key`, and the problem suggests the key to write. A file that writes no `pipeline` takes its file name if it is in `.launchway/pipelines/`, and the default file is named `default`.
 
 A `push` that lists no `branches` and no `tags` (`push: {}`) starts the pipeline for every branch and for no tag. A list of branches or of tags narrows it: a `push` with only `tags` starts for those tags and for no branch. The normalized model says so with `all_branches`.
 

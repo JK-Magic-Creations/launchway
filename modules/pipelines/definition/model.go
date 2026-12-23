@@ -17,13 +17,14 @@ import (
 // uses a key that an older reader would misread, so a definition written today stays readable as the format
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
 //
-// Version 2 added retry, on_failure and if_disconnected: a reader of version 1 would run such a step once, fail the Flight, and let a step
-// that has to end with its connection run on.
-const SchemaVersion = 2
+// Version 2 added retry, on_failure and if_disconnected: a reader of version 1 would run such a step once, fail the Flight and let a step
+// that has to end with its connection run on. Version 3 added station: a reader of version 2 ignores it and would run a step of a file
+// that chose other Stations on the pipeline's own pool.
+const SchemaVersion = 3
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
 // such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
-const heldSchema = 3
+const heldSchema = 4
 
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
@@ -52,7 +53,7 @@ type Definition struct {
 	Workspace *Workspace `json:"workspace,omitempty"`
 	// Services are the service containers by name.
 	Services map[string]Service `json:"services,omitempty"`
-	// Station says which Stations may run the pipeline; nil means any Station of the Project's pools.
+	// Station is where the steps run that say nothing else (see StationOf); nil means the pipeline's own pool.
 	Station *Station `json:"station,omitempty"`
 	// Steps are the steps in the order the file wrote them.
 	Steps []Step `json:"steps"`
@@ -155,6 +156,26 @@ type Workspace struct {
 type Station struct {
 	Pool   string   `json:"pool,omitempty"`
 	Labels []string `json:"labels"`
+}
+
+// StationOf is where a step runs as the file says it, the one place the two station keys are combined. pool is the step's, else the
+// file's, else "" for the pipeline's own pool. labels are those of the step's station when the step writes one, else those of the
+// file's: the two are never added together, so a step that names another pool does not carry labels meant for the first.
+func (d *Definition) StationOf(s Step) (pool string, labels []string) {
+	own := s.Station
+	if own == nil {
+		own = d.Station
+	}
+	if own != nil {
+		pool = own.Pool
+		if len(own.Labels) > 0 {
+			labels = own.Labels
+		}
+	}
+	if pool == "" && d.Station != nil {
+		pool = d.Station.Pool
+	}
+	return pool, labels
 }
 
 // Service is a container that runs beside the steps that name it.
@@ -327,15 +348,17 @@ func schemaMember(data []byte) (int, error) {
 }
 
 // schemaRequired is the lowest version of the format that can read the definition. A setting that is not run yet
-// (services, resources, station, workspace, cache, reports, a kind of step) raises it past what any reader knows, for the
+// (services, resources, workspace, cache, reports, a kind of step) raises it past what any reader knows, for the
 // definitions that hold it and no others.
 func schemaRequired(d *Definition) int {
-	if d.Workspace != nil || d.Station != nil {
+	if d.Workspace != nil {
 		return heldSchema
 	}
 	version := 1
+	station := d.Station != nil
 	for _, s := range d.Steps {
-		if s.Resources != nil || s.Station != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
+		station = station || s.Station != nil
+		if s.Resources != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
 			return heldSchema
 		}
 		if s.Kind != "" {
@@ -344,6 +367,9 @@ func schemaRequired(d *Definition) int {
 		if s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "" {
 			version = 2
 		}
+	}
+	if station {
+		return SchemaVersion
 	}
 	return version
 }

@@ -176,9 +176,9 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 	}{
 		"workspace":      {withTop("workspace: { exclude: [a] }\n", ""), heldSchema},
 		"services":       {withTop("services: { db: { image: "+okImage+" } }\n", ""), heldSchema},
-		"station":        {withTop("station: { pool: p }\n", ""), heldSchema},
+		"station":        {withTop("station: { pool: p }\n", ""), SchemaVersion},
 		"resources":      {withTop("", "    resources: { cpu: 1 }\n"), heldSchema},
-		"step station":   {withTop("", "    station: { pool: p }\n"), heldSchema},
+		"step station":   {withTop("", "    station: { pool: p }\n"), SchemaVersion},
 		"retry":          {withTop("", "    retry: 1\n"), 2},
 		"on_failure":     {withTop("", "    on_failure: continue\n"), 2},
 		"defaults retry": {withTop("defaults: { retry: 1 }\n", ""), 2},

@@ -38,6 +38,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
 | `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env, timeout and retry. |
+| `station` | mapping | the pipeline's own pool, no labels | The pool and labels of the Stations that run the steps. [More below](#station). |
 | `steps` | list of steps, or mapping of step name to step | required, at least one | The steps: a list that runs top to bottom, with `- parallel:` blocks, or a mapping where steps without `needs` start together. See [steps as a list](#steps-as-a-list). |
 
 ### `on`
@@ -106,6 +107,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `retry` | whole number or mapping | none | Extra attempts after a failure, 0 to 10, or { times, wait, backoff, on } to pause between them and say which causes are retried. |
 | `on_failure` | `stop` or `continue` | `stop` | stop (default): a failure that is not retried fails the Flight. continue: the step ends failed (allowed), what needs it runs, and the Flight can still succeed. |
 | `if_disconnected` | `continue` or `stop` | `continue` | What the step does while its Station cannot reach the server. [More below](#if_disconnected). |
+| `station` | mapping | the file's `station` | The pool and labels of the Stations that may run this step. [More below](#station). |
 
 ### `retry`
 
@@ -145,6 +147,39 @@ Two kinds of step are ended by their Station about 70 seconds after it last reac
 
 - one whose `retry` names `infrastructure` and that has an attempt left, because the next attempt must not run beside this one;
 - one that says `if_disconnected: stop`. Write it on a step that must not go on unseen, such as one that changes a production system.
+
+### `station`
+
+| Key | Value | Default | Meaning |
+|---|---|---|---|
+| `pool` | name | the file's `pool`, then the pipeline's own pool | One pool of Stations of the Organization. |
+| `labels` | list of labels | none | Labels a Station must all have. At most 16. |
+
+```yaml
+steps:
+  - name: build
+    image: registry.example.com/go:1
+    run: make build
+  - name: publish
+    image: registry.example.com/go:1
+    run: make publish
+    station: { pool: cloud, labels: [arm64] }
+```
+
+**How a step and the file combine.** A step that writes `station` takes its labels from there and not from the file: labels of the two are never added together. Its pool is the one it names, else the one the file names, else the pipeline's own. A step that writes no `station` takes the file's as it is.
+
+**Which pools a file may name.** A file is written by whoever pushes a branch, so the pool decides, not the file. A pool that was never limited takes only the work of the pipelines that chose it as their own. A member who manages Stations may list on the pool (Stations page, or `setStationPoolServes`) pipelines and repositories: the pool is then limited, and takes the work of what it lists and no other. It stays limited when the last one is taken off, until it is opened on purpose. A pool may also say which starts it takes (`push`, `manual`). A Flight whose file names a pool that does not take its work, or that does not exist, fails with `definition_invalid` before any step is queued; a pool that stops taking the work later fails the step with `pool_not_allowed`.
+
+What a listing trusts:
+
+- **A pipeline as it is now**: its address, repository link, file and default branch. When one of them changes, the listing ends and someone who manages Stations lists it again.
+- **Only a run that read its file from there**: a run keeps where its definition was read from, and a repeat keeps the same. A pool that takes the work by its list takes a step, and a repeat, only while that is still where the pipeline reads from. A run that read it elsewhere, or that an older version started, is refused (`pool_not_allowed` for a step): start a new run.
+- **The pipeline's own pool too.** Its Station reads the file that sends the step, so whoever runs that pool's machines can choose what the listed pool is asked to run.
+- **Every branch.** No limit by branch exists yet: whoever may push a branch of the repository can reach the pool.
+
+**Labels** choose a Station; only the pool is a boundary. Whoever writes the file may name any label, and a secret grant is not bound to a pool, so put machines that must be kept apart in pools of their own. Labels are given to a Station by the join code it joined with; a Station cannot declare its own. A queued step that no Station can take says in the run which pool or label it waits for.
+
+Every step has a workspace and a clone of its own on the Station that runs it. The pipeline's file is read by a Station of the pipeline's own pool.
 
 ### `when`
 
@@ -228,13 +263,11 @@ The keys and kinds of step below are written into the parser ahead of the parts 
 |---|---|---|---|
 | top level | `workspace` | mapping | What travels between steps: exclude lists paths left out of the workspace that is carried from step to step. |
 | top level | `services` | mapping of service name to service | Service containers defined once by name (a database for the tests, say). A step names the ones it needs with services: [name]. |
-| top level | `station` | mapping | Which Stations may run the pipeline: a pool, labels a Station must all have, or both. |
 | `defaults` | `cache` | list of caches | The caches of a step that sets none, written as for a step. |
 | step | `cache` | list of caches | Directories kept between Flights: restored before the commands and saved after them. At most 10. |
 | step | `reports` | mapping | Files the step writes that the platform reads once it ends, passed or failed: tests, findings, sbom, coverage, html. |
 | step | `resources` | mapping | CPU and memory the step is promised (cpu, memory) and the most it may use (cpu_limit, memory_limit). |
 | step | `services` | list of service names | The services this step starts, by the names under the top-level services. Absent: every service. []: none. |
-| step | `station` | mapping | Which Stations may run this step: a pool, labels a Station must all have, or both. The step then has a workspace of its own. |
 | step | `kind` | `approval`, `image`, `deploy`, `verify` or `rollback` | A step that does something other than run commands. |
 
 ### `workspace`
@@ -281,13 +314,6 @@ A name is lower-case letters, digits and hyphens, at most 40 characters; `worksp
 | `cpu_limit` | quantity | `cpu` | The most CPU the step may use. Not below cpu. |
 | `memory` | quantity | the Station's | Memory promised, such as 512Mi, 6Gi or 2G (Ki Mi Gi Ti are powers of 1024, k M G T of 1000); from 1Mi to 16Ti. |
 | `memory_limit` | quantity | `memory` | The most memory the step may use; above it the step is stopped. Not below memory. |
-
-### `station`
-
-| Key | Value | Default | Meaning |
-|---|---|---|---|
-| `pool` | name | any pool that serves the Project | One pool of Stations that serves the Project. |
-| `labels` | list of labels | none | Labels a Station must all have. At most 16. |
 
 ### A cache (`cache[]`)
 
@@ -675,7 +701,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | deploy step | `fleet` | Delivering to a fleet of hosts is not supported yet |
 | verify step | `model` | Explaining the verdict with a model is not supported yet |
 | verify check | `insecure_tls` | Skipping the certificate check is not supported: verification of certificates is never turned off |
-| top level | `station` | Choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools |
 | top level | `workspace` | Choosing what travels between steps is not supported yet |
 | top level | `services` | Service containers are not supported yet |
 | `defaults` | `cache` | Caches are not supported yet |
@@ -683,7 +708,6 @@ These keys are recognized so that a file that uses one fails when it is read. Th
 | step | `reports` | Test, coverage and finding reports are not supported yet |
 | step | `resources` | Setting CPU and memory is not supported yet |
 | step | `services` | Service containers are not supported yet |
-| step | `station` | Choosing a Station for one step is not supported yet |
 
 ## Keys written another way
 
@@ -734,6 +758,8 @@ Source: the constants of `modules/pipelines/definition/keys.go`.
 | Artifact name, output name | `^[a-z0-9][a-z0-9._-]{0,62}$` |
 | Variable name | `^[A-Za-z_][A-Za-z0-9_]*$`; names starting `LAUNCHWAY_` are reserved |
 | Secret store name | `^[a-z][a-z0-9_-]{0,62}$` |
+| Pool of Stations | `^[a-z][a-z0-9-]{0,39}$` |
+| Label of a Station | `^[a-z0-9][a-z0-9._=-]{0,62}$` |
 | Pattern (branches, tags, paths) | Valid for `path.Match`; no backslash; no leading `!`. A path pattern of an artifact or of `checkout.sparse` stays inside the workspace: no `..`, no leading `/`. |
 | Duration | Whole hours, minutes and seconds, largest first, each unit once: `90s`, `10m`, `1h30m` |
 | Boolean | `true` or `false` in lower case |

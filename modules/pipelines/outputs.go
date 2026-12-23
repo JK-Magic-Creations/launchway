@@ -61,7 +61,7 @@ const runsOutputs = "outputs"
 // For is the work as a Station that runs the named things is given it. One that does not name what the step needs would leave it out without
 // a word, as it knows no such field: it is given commands that say so and fail, and nothing of the step's own.
 func (w StepWork) For(runs []string) StepWork {
-	if len(w.Outputs)+len(w.Inputs) == 0 || slices.Contains(runs, runsOutputs) {
+	if w.Refused || len(w.Outputs)+len(w.Inputs) == 0 || slices.Contains(runs, runsOutputs) {
 		return w
 	}
 	return StepWork{

@@ -299,6 +299,31 @@
     }
   },
   {
+    "name": "valid/station",
+    "text": "# one step on an office pool, one on a pool of another network\nstation: { pool: office }\nsteps:\n  build:\n    image: registry.example/tool:1\n    run: make\n  ship:\n    needs: build\n    image: registry.example/tool:1\n    run: make ship\n    station: { pool: cloud, labels: [zone=eu, arm64] }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "default",
+      "steps": [
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false
+        },
+        {
+          "name": "ship",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false
+        }
+      ]
+    }
+  },
+  {
     "name": "valid/triggers",
     "text": "pipeline: triggers\non:\n  push: { branches: [main], tags: [\"v*\"] }\n  pull_request:\nsteps:\n  s: { image: \"registry.example/t:1\", run: x }\n",
     "key": "",

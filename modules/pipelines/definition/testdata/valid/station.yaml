@@ -1,0 +1,11 @@
+# one step on an office pool, one on a pool of another network
+station: { pool: office }
+steps:
+  build:
+    image: registry.example/tool:1
+    run: make
+  ship:
+    needs: build
+    image: registry.example/tool:1
+    run: make ship
+    station: { pool: cloud, labels: [zone=eu, arm64] }

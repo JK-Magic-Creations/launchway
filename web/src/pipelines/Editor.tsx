@@ -21,6 +21,7 @@ import {
   renameStep,
   type StepText,
   setField,
+  setStation,
   stepName,
 } from "./outline.ts";
 import { Picture, type Place } from "./Picture.tsx";
@@ -101,6 +102,7 @@ function editsOf(
   const before = outline.steps[outline.steps.indexOf(step) - 1]?.name;
   return {
     set: (key, value) => void made(setField(text, name, key, value), name, `${name}.${key}`),
+    station: (next) => void made(setStation(text, name, next), name, `${name}.station`),
     rename: (next) => {
       if (!stepName.test(next)) {
         return "Use lower-case letters, digits, hyphens and underscores.";

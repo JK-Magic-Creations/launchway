@@ -58,6 +58,8 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
 // StepWork is what a Station is told of a step item it holds: everything to run, and nothing it must resolve beyond the references.
 type StepWork struct {
+	// Refused says the pool of the Station takes this work no more: the attempt has ended and the Station is given nothing.
+	Refused       bool
 	FlightID      uuid.UUID
 	Step          string
 	Attempt       int
@@ -221,6 +223,9 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if flight.Status(s.flight.Status).Final() || !s.readable(item) {
 		return StepWork{}, ErrNotHeld
 	}
+	if refused, perr := f.refusedByPool(ctx, u, s, item, fence); perr != nil || refused {
+		return StepWork{Refused: refused}, perr
+	}
 	hold, err := f.holdOf(ctx, u, s)
 	if err != nil {
 		return StepWork{}, err
@@ -230,22 +235,67 @@ func (f *Flights) HeldStep(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	} else if err != nil {
 		return StepWork{}, err
 	}
+	if err = markStarted(ctx, u, s); err != nil {
+		return StepWork{}, err
+	}
+	return f.stepWorkFor(ctx, u, s, item, fence)
+}
+
+// markStarted records that the Station of the unit runs the attempt, and starts the Flight if this is its first step.
+func markStarted(ctx context.Context, u *work.Unit, s stepOf) (err error) {
 	db := pipelinesdb.New(u.Tx())
 	station := u.Actor().Ref
 	if _, err = db.StartStepAttempt(ctx, pipelinesdb.StartStepAttemptParams{OrgID: u.Organization(), ID: s.attempt.ID, StationID: &station}); tenancy.IsNoRows(err) {
-		return StepWork{}, ErrNotHeld
+		return ErrNotHeld
 	} else if err != nil {
-		return StepWork{}, err
+		return err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindStepStarted, Target: flightTarget(s.flight.ID), Facts: map[string]any{
 		"flight": s.flight.ID, "step": s.attempt.Step, "attempt": int64(s.attempt.Attempt), "station": station,
 	}}); err != nil {
-		return StepWork{}, err
+		return err
 	}
 	if _, err = db.StartFlight(ctx, pipelinesdb.StartFlightParams{OrgID: u.Organization(), ID: s.flight.ID}); err != nil && !tenancy.IsNoRows(err) {
-		return StepWork{}, err
+		return err
 	}
-	return f.stepWorkFor(ctx, u, s, item, fence)
+	return nil
+}
+
+// refusedByPool ends an attempt whose pool takes the work no more, and says whether it did.
+func (f *Flights) refusedByPool(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, fence int64) (bool, error) {
+	allowed, err := f.mayStillRun(ctx, u, s)
+	if err != nil || allowed {
+		return false, err
+	}
+	return true, f.refuseStep(ctx, u, s, item, fence)
+}
+
+// mayStillRun says whether the pool the attempt was queued for still takes this pipeline's work, as the Station reads it: what a pool
+// serves may have changed since. An attempt an earlier build queued names no pool: its item is on the pipeline's own.
+func (f *Flights) mayStillRun(ctx context.Context, u *work.Unit, s stepOf) (bool, error) {
+	id := poolOf(s.attempt.PoolID)
+	named, _ := s.def.StationOf(s.step())
+	own := named == "" || id == poolOf(s.pipe.PoolID)
+	if id == uuid.Nil {
+		id, own = poolOf(s.pipe.PoolID), true
+	}
+	pool, there, err := f.units.PoolIn(ctx, u, id)
+	if err != nil || !there {
+		return false, err
+	}
+	why, err := f.refusalOf(ctx, u, s.pipe, poolAsk{pool: pool, own: own, event: eventOf(s.flight), read: &s.flight, handOut: true})
+	return why == "", err
+}
+
+// refuseStep ends an attempt and its item when the pool takes the work no more, and goes on with the Flight.
+func (f *Flights) refuseStep(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, fence int64) error {
+	if _, err := f.units.FinishIn(ctx, u, u.Actor().Ref, item, fence, stations.OutcomeFailed, CodeRefused); err != nil {
+		return err
+	}
+	if _, err := f.failForPool(ctx, u, s.flight, s.attempt, s.step()); err != nil {
+		return err
+	}
+	return f.advance(ctx, u, s.flight, s.pipe, s.def, s.attempt.Step)
 }
 
 // holdOf is how long the Station of a step works on when it cannot reach the server: as long as the setting says for a step that nothing runs again
@@ -315,10 +365,15 @@ func (f *Flights) linkAndGrants(ctx context.Context, u *work.Unit, pr pipelinesd
 	if err != nil {
 		return "", nil, false, err
 	}
-	if !ok || found.Address == "" || strings.TrimSuffix(strings.TrimSuffix(pr.RepositoryUrl, "/"), ".git") != found.Address {
+	if !ok || found.Address == "" || !isAddress(pr.RepositoryUrl, found.Address) {
 		return "", grantsOfPipeline(grants), true, nil // stale: the address is not, or no longer, that of the repository the pipeline is linked to
 	}
 	return found.DefaultBranch, grants, false, nil
+}
+
+// isAddress says whether a pipeline's address is the one the Git module says a repository has, a .git after it or not.
+func isAddress(url, address string) bool {
+	return address != "" && strings.TrimSuffix(strings.TrimSuffix(url, "/"), ".git") == address
 }
 
 // withholdStale takes the clone credential from the work of a pipeline whose address is no longer its repository's own: the address may now
