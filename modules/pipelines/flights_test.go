@@ -56,6 +56,12 @@ type flightWorld struct {
 
 func newFlightWorld(t *testing.T) *flightWorld {
 	t.Helper()
+	return newFlightWorldOn(t, "")
+}
+
+// newFlightWorldOn is newFlightWorld on a database of the test's own, or on a new one for "".
+func newFlightWorldOn(t *testing.T, database string) *flightWorld {
+	t.Helper()
 	started := moduletest.Start(t, pipelines.Module{}, gitStub{})
 	keys := crypttest.New(t)
 	erasure := &watched{}
@@ -67,7 +73,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 		participants = append(participants, p)
 	}
 	man := pipelines.Module{}.Manifest()
-	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set},
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Database: database, Participants: participants, Settings: started.Set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	a, b := wall.NewOrganization(t, cell, "flights-a"), wall.NewOrganization(t, cell, "flights-b")
 	crypttest.Provision(t, keys, a)

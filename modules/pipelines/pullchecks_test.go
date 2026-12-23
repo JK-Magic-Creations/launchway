@@ -291,3 +291,24 @@ func TestAPipelineLinkedElsewhereMeanwhileVouchesForNoPullRequest(t *testing.T) 
 		w.wasTold(t, "a repeat", "")
 	}
 }
+
+// The target's file that cannot be read makes a check that failed. The definition that was read last may be that of any branch: when its paths do
+// not match the change, that is no word of the target, and a check that does not apply would let the change be merged with nothing run.
+func TestAPullRequestWhoseTargetCannotBeReadFails(t *testing.T) {
+	for _, code := range []string{pipelines.CodeGitFailed, pipelines.CodeAccessRefused, pipelines.CodeUnreachable} {
+		w := newFlightWorld(t)
+		_, repo := w.planPush(t, "p", "on: {push: {}, pull_request: {into: [main], paths: ['docs/**']}}\n"+pullSteps)
+		w.succeedsAll(t)
+		w.told.all = nil
+		w.onPull(t, pullOf(t, repo, 1, nil))
+		if code == pipelines.CodeUnreachable {
+			w.unreachableToTheEnd(t)
+		} else {
+			w.unread(t, code)
+		}
+		if f := w.flightsOf(t, "p")[0]; f.Pull == nil || f.Status != flight.Failed || len(f.Problems) != 1 {
+			t.Errorf("%s: the Flight: %+v", code, f)
+		}
+		w.wasTold(t, code, "p pending, p failed")
+	}
+}

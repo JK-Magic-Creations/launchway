@@ -10,7 +10,9 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
@@ -249,5 +251,46 @@ func TestAPoolTakesPullRequestsByTheirOwnEvent(t *testing.T) {
 				t.Errorf("why the other start made no Flight: %s, want %q in it", rows, says)
 			}
 		})
+	}
+}
+
+// finished is the ledger of an installation whose upgrade is done.
+type finished struct{}
+
+func (finished) Migrated(context.Context, *work.Unit, string) (bool, error) { return true, nil }
+
+// While a server of the older build may run, a pull request starts nothing: that server would have the definition read at the change, and this
+// one would report it as the check that counts. The pull request waits, however often it is looked at, and is tested when the upgrade is done.
+func TestAPullRequestWaitsUntilTheOlderBuildIsGone(t *testing.T) {
+	man := pipelines.Module{}.Manifest()
+	source := wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir})
+	for _, held := range []string{"contract_pull_secrets", "contract_validate_pull_secrets"} {
+		w := newFlightWorldOn(t, testlib.DatabaseURLAwaiting(t, man.Name, held, source))
+		repo := w.repository("repo")
+		w.linked(t, "p", repo)
+		on := func(raw []byte) []byte {
+			t.Helper()
+			w.queued.jobs = nil
+			if err := w.units.Do(actortest.Job(t.Context(), pipelines.JobPull, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+				return w.flights.OnPull(ctx, u, raw)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if len(w.queued.jobs) != 1 || w.queued.jobs[0].kind != pipelines.JobPull || w.queued.jobs[0].options != 2 {
+				t.Fatalf("%s held: queued %+v, want the same pull request, later and once", held, w.queued.jobs)
+			}
+			return w.queued.jobs[0].payload
+		}
+		later := on(on(pullOf(t, repo, 1, nil)))
+		if got := w.flightsOf(t, "p"); len(got) != 0 {
+			t.Errorf("%s held: %d Flights", held, len(got))
+		}
+		w.wasTold(t, "while it waits", "")
+		w.flights.WithLedger(finished{})
+		w.onPull(t, later)
+		if got := w.flightsOf(t, "p"); len(got) != 1 || got[0].Pull == nil || got[0].Pull.Head != pullHead {
+			t.Errorf("%s: after the upgrade the Flights are %+v", held, got)
+		}
+		w.wasTold(t, "after the upgrade", "p pending")
 	}
 }

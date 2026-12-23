@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
@@ -75,8 +76,23 @@ type PullTrigger struct {
 // the job waits for one that does.
 const pullStartVersion = 2
 
+// PullsReady is the last removing migration of running pull requests. Until it is recorded a server of the older build may answer the Stations,
+// and that one has the definition read at the change and not at its target: the change would decide how it is tested, and this build would
+// report that as the check that counts.
+const PullsReady = "contract_validate_pull_secrets"
+
+// pullHeldFor is how long a pull request waits before it is looked at again while an older build may still run.
+const pullHeldFor = 5 * time.Minute
+
+// holdPull puts a pull request off until the servers of the older build are gone, however long that takes: the job is queued again, so none is
+// lost to a number of tries, and the test starts when the upgrade is finished.
+func (f *Flights) holdPull(ctx context.Context, u *work.Unit, body module.SignalBody) error {
+	_, err := f.queue.EnqueueFor(ctx, u, JobPull, body, jobs.Delay(pullHeldFor), jobs.DedupKey(JobPull+":"+body.ID.String()))
+	return err
+}
+
 // OnPull is the job of a pull request that was merged with its target: it queues the start of a Flight for every live pipeline linked to the
-// repository, as OnPush does.
+// repository, as OnPush does. While servers of the older build may run it starts none and waits (PullsReady).
 func (f *Flights) OnPull(ctx context.Context, u *work.Unit, raw []byte) error {
 	var body module.SignalBody
 	if err := json.Unmarshal(raw, &body); err != nil {
@@ -94,6 +110,13 @@ func (f *Flights) OnPull(ctx context.Context, u *work.Unit, raw []byte) error {
 	}
 	if f.queue == nil {
 		return ErrNoQueue
+	}
+	gone, err := f.stopped(ctx, u, PullsReady)
+	if err != nil {
+		return err
+	}
+	if !gone {
+		return f.holdPull(ctx, u, body)
 	}
 	return f.startEach(ctx, u, ev.Repository, pushStart{Version: pullStartVersion, Event: body.ID, Name: ev.Ref, Kind: RefBranch, Commit: ev.Commit, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
 		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun), RightsUnknown: ev.HoldsUnknown,
