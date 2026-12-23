@@ -109,6 +109,8 @@ type fakeEngine struct {
 	// noIsolation has Podman's route make a network without the option.
 	networkRefusal, networkWarning string
 	noIsolation                    bool
+	// components are the names of the parts the engine says it is made of; with none it knows no such question.
+	components []string
 }
 
 // frameOut is one frame of a container's output.
@@ -175,8 +177,8 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	switch {
-	case r.Method == http.MethodGet && p == "/info":
-		writeJSON(f.t, w, map[string]string{"DockerRootDir": "/var/lib/runtime"})
+	case p == "/info" || p == "/version":
+		f.about(w, p)
 	case strings.HasPrefix(p, "/images/"):
 		f.images(w, r)
 	case p == "/networks" || strings.HasPrefix(p, "/networks/") || p == "/v4.0.0/libpod/networks/create":
@@ -196,6 +198,22 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.container(w, r, id, action)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
+	}
+}
+
+// about tells where the engine keeps its containers, or what it is made of.
+func (f *fakeEngine) about(w http.ResponseWriter, path string) {
+	switch {
+	case path == "/info":
+		writeJSON(f.t, w, map[string]string{"DockerRootDir": "/var/lib/runtime"})
+	case f.components == nil:
+		http.Error(w, "no route", http.StatusNotFound)
+	default:
+		var parts []map[string]string
+		for _, name := range f.components {
+			parts = append(parts, map[string]string{"Name": name})
+		}
+		writeJSON(f.t, w, map[string]any{"Components": parts})
 	}
 }
 
