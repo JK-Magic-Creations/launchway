@@ -225,7 +225,15 @@ func TestAHeldPushSeesANewerOneThatIsPlannedWhileItLooks(t *testing.T) {
 	read.Commit, read.RefKind = pushB, pipelines.RefCommit
 	has, free, planned := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 	go func() { planned <- w.keepPlanned(t, item, read, has, free) }()
-	<-has
+	waited, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+	select {
+	case <-has:
+	case err := <-planned:
+		t.Fatalf("planning the newer Flight: %v", err)
+	case <-waited.Done():
+		t.Fatal("the newer Flight is held by somebody else")
+	}
 	started := make(chan error, 1)
 	go func() { started <- w.startPush(t, again[0]) }()
 	waitForLocks(t, testlib.Watch(t, w.appURL), 1)

@@ -77,7 +77,7 @@ export function withheldWords(why: NonNullable<Flight["secrets_withheld"]>): str
     pull_request: "the run is for a pull request, and those are given no secrets",
     unlinked: "the pipeline is linked to no repository of this server",
     ref_not_allowed: "the run was for no branch or tag",
-    commit_not_on_ref: "its commit is no longer in the history of its branch or tag",
+    commit_not_on_ref: "its branch no longer has the commit, or its tag was moved or deleted",
   }[why];
 }
 

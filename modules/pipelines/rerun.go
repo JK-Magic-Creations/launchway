@@ -25,7 +25,8 @@ import (
 // A Flight that ended can run again. The repeat is a Flight of its own, with its own number, its own starter and its own limits, for the same
 // ref, commit, definition and event as the first. It may run a part of the steps: the rest are taken over from the first, which means that
 // the repeat shows how they ended, their log and their artifacts, and does not run them. What a repeat never gets is more trust than the
-// ref has now: a commit that is no longer in the history of its branch or tag runs without secrets.
+// ref has now: when its branch or tag no longer holds the commit (WithheldCommit) it runs without secrets, an old Flight of a tag that was moved
+// since included.
 
 // ErrCannotRerun means the Flight, or a part of it, cannot run again as it was asked; the detail says why and what to do.
 var ErrCannotRerun = errors.New("pipelines: the Flight cannot run again so")

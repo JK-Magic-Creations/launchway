@@ -2,6 +2,7 @@ package git_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -229,6 +230,8 @@ func TestTheErrorsOfAReadAreTheAPIsErrors(t *testing.T) {
 		"invalid":     {gitview.Invalid("%q is not a path inside a repository", "../x"), 422, "unprocessable", "not a path"},
 		"too large":   {gitview.ErrTooLarge, 422, "unprocessable", "larger than a read"},
 		"busy":        {gitview.ErrBusy, 503, "unavailable", "busy"},
+		"killed":      {fmt.Errorf("%w: %w: %w", gitview.ErrUnreachable, gitview.ErrNotReady, gitview.ErrCommandFailed), 503, "unavailable", "cannot be reached"},
+		"killed far":  {errors.Join(gitview.ErrNotReady, gitview.ErrCommandFailed), 503, "unavailable", "not ready"},
 		"not found 2": {gitview.ErrNotFound, 404, "not_found", "no such"},
 	} {
 		fb.err = c.err

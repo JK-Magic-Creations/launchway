@@ -1119,7 +1119,7 @@ export interface Schemas {
     readonly rerun_of?: Schemas["FlightRef"];
     /** The Flights that repeat this one, newest first. A list of Flights leaves them out. */
     readonly reruns?: readonly Schemas["FlightRef"][];
-    /** Why no step is given a secret, decided when the Flight was started. pull_request means that it is for a pull request; and for a repeat, commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise. */
+    /** Why no step is given a secret, decided when the Flight was started. pull_request means that it is for a pull request; and for a repeat, commit_not_on_ref means that its branch no longer has the commit in its history or its tag no longer points at it, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise. */
     readonly secrets_withheld?: "pull_request" | "unlinked" | "ref_not_allowed" | "commit_not_on_ref";
     /** When the first step began. Absent before that. */
     readonly started_at?: string;
