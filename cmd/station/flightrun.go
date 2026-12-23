@@ -68,7 +68,7 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
 	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (on, unless this runtime cannot do it and the Station has no cloud identity), on or off")
-	fs.BoolVar(&f.strictSteps, "strict-steps", false, "give no step of --executor container anything of root, so none can install packages (default: a step is root in its container where that root is only this Station's own user, as with rootless Podman or Docker)")
+	fs.BoolVar(&f.strictSteps, "strict-steps", false, "give no step anything of root, so none can install packages (default: a step is root in its container or pod where that root is nobody privileged outside it: rootless Podman or Docker, or a cluster that gives a pod users of its own)")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
 	most := flight.DefaultReportLimits()
 	fs.IntVar(&f.reportFiles, "reports-files", most.Files, "the most files of test results read for one attempt of a step")
@@ -153,6 +153,7 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 	if err != nil {
 		return err
 	}
+	f.tryInstalls(ctx, exec, log)
 	scratch := filepath.Join(f.workDir, "git")
 	gc, err := git.New(ctx, git.Config{Runner: gitRunner{}, Program: f.gitProgram, Scratch: scratch, Secrets: layer, CAFile: f.caFile})
 	if err != nil {
@@ -231,6 +232,17 @@ const (
 	defaultServicesMiB = agent.ServicesMemory >> 20
 )
 
+// tryInstalls asks the cluster, before any step, whether a pod may have users of its own, without which every step runs strict.
+func (f flightFlags) tryInstalls(ctx context.Context, exec agent.Executor, log *slog.Logger) {
+	cluster, ok := exec.(*kubernetes.Executor)
+	if !ok || f.strictSteps {
+		return
+	}
+	if why := cluster.TryInstalls(ctx); why != "" {
+		log.Warn("steps run strict and cannot install packages", "why", why)
+	}
+}
+
 // strictWhy is what a failed step is told on a Station that gives no step anything of root.
 func (f flightFlags) strictWhy() string {
 	if f.strictSteps {
@@ -305,5 +317,6 @@ func (f flightFlags) podConfig() (kubernetes.Config, error) {
 		Namespace: f.namespace, Kubeconfig: f.kubeconfig, Context: f.kubectx, HelperImage: f.helperImage, MaxTimeout: f.maxStep,
 		Memory: fmt.Sprintf("%dMi", f.memoryMiB), CPULimit: fmt.Sprintf("%dm", int64(f.cpus*1000)), EphemeralStorage: fmt.Sprintf("%dMi", disk),
 		MaxMemoryBytes: int64(f.memoryMaxMiB) << 20, MaxCPUMillis: int64(f.cpusMax * 1000), ServicesMemoryBytes: f.servicesBytes(),
+		StrictWhy: f.strictWhy(),
 	}, nil
 }

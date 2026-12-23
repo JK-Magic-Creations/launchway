@@ -93,6 +93,9 @@ func (e *Executor) waitRunning(ctx context.Context, name string, roomLeft time.D
 // pulled, or a container that cannot be created. A service that has ended started too: that it ended is said with its last lines, by the wait
 // for the services.
 func podStarted(pod *corev1.Pod) (bool, error) {
+	if err := usersRefused(pod); err != nil {
+		return false, err
+	}
 	if pod.Status.Phase == corev1.PodFailed || pod.Status.Phase == corev1.PodSucceeded {
 		return false, cannotStart("the pod stopped: %s", podProblem(pod))
 	}

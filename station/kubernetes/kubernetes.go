@@ -123,17 +123,19 @@ type Config struct {
 	MaxCPUMillis      int64
 	// ServicesMemoryBytes is for all the services of a step together.
 	ServicesMemoryBytes int64
-	TokenServices       []TokenService
-	MaxArchiveBytes     int64
-	MaxExtractedBytes   int64
-	MaxEntries          int
-	MaxTimeout          time.Duration
-	KeepFailed          time.Duration
-	MaxPodAge           time.Duration
-	ReapEvery           time.Duration
-	Clock               clock.Clock
-	Pacer               wait.Pacer
-	Log                 *slog.Logger
+	// StrictWhy is what a failed step is told where the operator set every step strict; TryInstalls is then not called.
+	StrictWhy         string
+	TokenServices     []TokenService
+	MaxArchiveBytes   int64
+	MaxExtractedBytes int64
+	MaxEntries        int
+	MaxTimeout        time.Duration
+	KeepFailed        time.Duration
+	MaxPodAge         time.Duration
+	ReapEvery         time.Duration
+	Clock             clock.Clock
+	Pacer             wait.Pacer
+	Log               *slog.Logger
 }
 
 const (
@@ -148,6 +150,8 @@ const (
 	defaultMaxAge    = 24 * time.Hour
 	defaultReap      = time.Minute
 	maxStep          = 24 * time.Hour
+	// probeWait is the longest the check of the cluster's user namespaces is waited for.
+	probeWait = 2 * time.Minute
 	// registryTimeout bounds each request to a registry.
 	registryTimeout = 2 * time.Minute
 	// stepDir is where the step's files are in the pod: the environment, the script and the pid of the running shell.
@@ -205,6 +209,10 @@ type Executor struct {
 	most         agent.Most
 	stopGrace    time.Duration
 	startWait    time.Duration
+	// installs says the cluster gave a pod users of its own (TryInstalls); strictWhy is why steps run strict where it did not. Both
+	// are set before any step runs.
+	installs  bool
+	strictWhy string
 
 	mu      sync.Mutex
 	running map[*stepRun]struct{}
@@ -329,6 +337,7 @@ func newExecutor(cfg Config, client kubernetes.Interface, ex execFunc) (*Executo
 		cfg: cfg, clk: cfg.Clock, pacer: cfg.Pacer, log: cfg.Log, client: client, exec: ex,
 		cpu: cpu, memory: memory, ephemeral: ephemeral, stopGrace: 10 * time.Second, startWait: 10 * time.Minute,
 		running:      map[*stepRun]struct{}{},
+		strictWhy:    cfg.StrictWhy,
 		registryBase: func(host string) string { return "https://" + host },
 	}
 	reg, err := httpclient.New(registryTimeout)

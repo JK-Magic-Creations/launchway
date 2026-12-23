@@ -793,7 +793,7 @@ func TestAStepCancelledBeforeItsPodIsMadeMakesNoPod(t *testing.T) {
 // Steps in Kubernetes run strict, so a failed one ends its log with that, or with what the server said made it strict.
 func TestAFailedStepSaysItRanStrict(t *testing.T) {
 	for said, want := range map[string]string{
-		"":                              "this step ran strict, so packages cannot be installed in it: a Station that runs steps in Kubernetes",
+		"":                              "this step ran strict, so packages cannot be installed in it: this Station does not give",
 		"the step says sandbox: strict": "packages cannot be installed in it: the step says sandbox: strict",
 	} {
 		for _, code := range []int{0, 1} {

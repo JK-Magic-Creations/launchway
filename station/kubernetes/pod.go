@@ -103,8 +103,11 @@ func (e *Executor) podFor(s agent.Step, name string) *corev1.Pod {
 			},
 		},
 	}
-	for _, s := range e.cfg.ImagePullSecrets {
-		pod.Spec.ImagePullSecrets = append(pod.Spec.ImagePullSecrets, corev1.LocalObjectReference{Name: s})
+	for _, secret := range e.cfg.ImagePullSecrets {
+		pod.Spec.ImagePullSecrets = append(pod.Spec.ImagePullSecrets, corev1.LocalObjectReference{Name: secret})
+	}
+	if e.installs && s.Strict == "" {
+		e.asInstaller(pod)
 	}
 	return pod
 }
