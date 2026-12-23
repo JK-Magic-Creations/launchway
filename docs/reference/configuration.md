@@ -153,7 +153,7 @@ All fields are on `main`. [Limits](limits.md#expression-language) lists the defa
 
 ## Environment variables
 
-No product code reads the environment. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
+Neither program takes configuration from the environment, with two exceptions, each in one place: the Station reads the names its ceiling file allows for secret stores (`cmd/station/env.go`), and the server, for `-blob-s3-role`, reads once at its start the variables AWS sets to hand a pod its identity (`kernel/awsauth/awsenv`): `AWS_REGION`, `AWS_DEFAULT_REGION`, `AWS_WEB_IDENTITY_TOKEN_FILE`, `AWS_ROLE_ARN`, `AWS_ROLE_SESSION_NAME`, `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI`, `AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE` and `AWS_CONTAINER_AUTHORIZATION_TOKEN`. The variables that this project's own checks read are in [Make targets](../development/make-targets.md#variables).
 
 ## Server flags
 
@@ -173,11 +173,13 @@ The flags belong to `cmd/server` (`cmd/server/serve.go`, `config.go`). The serve
 | `-web-dir` | none, required | The directory of the built web application: `index.html`, an icon and `assets/`. It is read whole at start (at most 10,000 files and 64 MiB); a link, a hidden file or a missing `index.html` refuses the start. |
 | `-web-headers-file` | none, required | `web/security-headers.json`: the headers and caching rules the application is served with. A file that differs from what the server is built to send (a directive dropped or added, a source changed, a header or caching rule changed) refuses the start. |
 | `-blob-dir` | none | A directory that is the blob store. Exactly one of `-blob-dir` and the `-blob-s3` flags is required. |
-| `-blob-s3-endpoint` | none | The address of an S3-compatible object store. With `-blob-s3-bucket` and `-blob-s3-credentials-file`. |
+| `-blob-s3-endpoint` | none | The address of an S3-compatible object store. With `-blob-s3-bucket` and one of `-blob-s3-credentials-file` or `-blob-s3-role`. |
 | `-blob-s3-bucket` | none | The bucket. |
 | `-blob-s3-region` | empty | The signing region. |
 | `-blob-s3-prefix` | empty | A prefix put before every key in the bucket. |
 | `-blob-s3-credentials-file` | none | A file holding `{"access_key_id": ..., "secret_access_key": ..., "session_token": ...}` (the token is optional). |
+| `-blob-s3-instance-profile` | off | With `-blob-s3-role`, take the instance profile of the machine when no pod identity is set. |
+| `-blob-s3-role` | off | Sign with the AWS role the server runs as, and store no access key: in place of `-blob-s3-credentials-file` (chart: `blobs.s3.useRole`). See "AWS roles" below. |
 | `-blob-s3-allow-networks` | empty | Private networks, in CIDR form separated by commas, the object store may be reached in; others are refused. |
 | `-blob-region` | empty | The region of the blob store, for placement policies. |
 | `-proxy-client-header`, `-proxy-relayed-header` | none | Headers the public proxy writes: the address of who connected to it, and a mark on requests made by programs on its own platform (see [Behind a public proxy](#behind-a-public-proxy)). |
@@ -220,6 +222,12 @@ Readiness (`/v1/ready`) passes when the application login and the erase login an
 | `server contract` | Prints the merged contract and exits. |
 | `server setup-code` and `server recovery-code` | Print a one-time code for an operator's passkey and exit; their flags are in [Operator access reference](operator-access.md#host-commands). |
 | `server rotate-peer-key` | Make a new version of the key the servers of a cell prove themselves to one another with, and exit. Takes `-cell`, `-database-url-file`, `-keyring-file`, `-key-ref` and `-public-origin` as the server does. A key that was rotated before is rotated again only with `-servers-restarted`. See [Cell peers](../architecture/server-roles.md#cell-peers-are-not-role-servers). |
+
+### AWS roles
+
+With `-blob-s3-role` the server asks AWS for short-lived credentials of a role and asks again before they end. It takes a web identity token (`AWS_WEB_IDENTITY_TOKEN_FILE` with `AWS_ROLE_ARN`, which EKS sets for a service account with a role: chart `serviceAccount.annotations`) or else a pod credentials endpoint (`AWS_CONTAINER_CREDENTIALS_FULL_URI`, EKS Pod Identity or ECS; plain HTTP to the pod's own addresses only). With neither it does not start, unless `-blob-s3-instance-profile` says it may take the machine's instance profile, through instance metadata version 2 only. Half a set of variables is refused, so a mistake never ends up with the machine's role. The start log says which identity is used.
+
+A pod reaches instance metadata through its node only when the node allows a response hop limit of 2, and then every other pod on that node that no network policy stops can take the node's role as well. Prefer a role for the pod. A signed URL lives no longer than the credentials that signed it. The role needs the S3 permissions on the bucket that an access key would.
 
 ## Behind a public proxy
 

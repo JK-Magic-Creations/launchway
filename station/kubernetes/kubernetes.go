@@ -355,6 +355,8 @@ func checkStep(s agent.Step) error {
 		return fmt.Errorf("%w: the image is a reference", ErrStep)
 	case len(s.Commands) == 0:
 		return fmt.Errorf("%w: a step has no commands", ErrStep)
+	case len(s.Files) > 0:
+		return fmt.Errorf("%w: a step's pod cannot be given files yet (a secret of an ecr store): run it on a container Station", ErrStep)
 	case !filepath.IsAbs(s.Workspace):
 		return fmt.Errorf("%w: the workspace is an absolute path", ErrStep)
 	case len(validation.IsValidLabelValue(filepath.Base(s.Workspace))) > 0:

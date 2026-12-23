@@ -42,6 +42,7 @@ const (
 	planFileTooLarge = "file_too_large"
 	planDenied       = "credential_refused"
 	planGitFailed    = "git_failed"
+	planNoRepository = "no_repository"
 	planUnreachable  = "unreachable"
 )
 

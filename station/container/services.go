@@ -43,16 +43,46 @@ func (e *Executor) most() agent.Most {
 	return agent.Most{MemoryBytes: e.cfg.MaxMemoryBytes, CPUMillis: int64(e.cfg.MaxCPUs * 1000), ServicesMemoryBytes: e.cfg.ServicesMemoryBytes}
 }
 
-// beside is the containers of a step's services. They share one network, that of the first, which the step joins: what listens on localhost
-// in one is there for all. They are made with the step's label, so what removes the step's containers removes them.
+// beside is what runs beside a step's container: the holder that guards its network, if one does, and the containers of its services. All
+// share one network, the holder's when there is one and else the first service's, which the step joins: what listens on localhost in one is
+// there for all. The services are made with the step's label, so what removes the step's containers removes them.
 type beside struct {
 	e     *Executor
+	held  holder
 	names []string
 	ids   map[string]string
 }
 
-// network is what the next container of the step joins: the network of the first service, or one of its own when there is none.
+// fence makes the holder of the step's network, when the Station guards it, and gives how to remove it, which is to be called whatever it
+// returns. It comes before any other container of the step.
+func (b *beside) fence(ctx, sctx context.Context, s agent.Step) (release func(), err error) {
+	release = func() {
+		if id := b.held.id; id != "" {
+			if rerr := b.e.remove(ctx, id); rerr != nil {
+				b.e.cfg.Log.Warn("the holder of a step was not removed", "container", id, "error", rerr)
+			}
+		}
+	}
+	if b.e.cfg.GuardProgram != "" {
+		b.held, err = b.e.guard(sctx, s)
+	}
+	return release, err
+}
+
+// guarded says the holder that was made ready still runs, after a container of the step has joined its network and started.
+func (b *beside) guarded(ctx context.Context) error {
+	if b.held.id == "" {
+		return nil
+	}
+	return b.e.stillGuarding(ctx, b.held)
+}
+
+// network is what the next container of the step joins: the holder's network, else that of the first service, or one of its own when there
+// is neither.
 func (b *beside) network() string {
+	if b.held.id != "" {
+		return "container:" + b.held.id
+	}
 	if len(b.names) == 0 {
 		return "bridge"
 	}
@@ -71,6 +101,9 @@ func (b *beside) start(ctx context.Context, log io.Writer, s agent.Step) error {
 		b.ids[v.Name] = id
 		if err := b.e.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil); err != nil {
 			return b.why(ctx, log, s, v.Name, err)
+		}
+		if err := b.guarded(ctx); err != nil {
+			return err
 		}
 	}
 	return agent.AwaitServices(ctx, log, s.Services, b)
