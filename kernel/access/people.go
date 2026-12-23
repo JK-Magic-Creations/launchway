@@ -123,7 +123,7 @@ func noticeSpecs() []entry.Spec {
 
 // DeclareKinds declares the kinds the identity part writes in an Organization's ledger.
 func DeclareKinds(reg *entry.Registry) error {
-	return reg.Declare("access", append(append(append(append(append(append(append(append(append(LedgerKinds(), invitationSpecs()...), removalSpecs()...), stationSpecs()...), tokenSpecs()...), roleSpecs()...), serviceAccountSpecs()...), deployKeySpecs()...), identitySpecs()...), stations.LedgerKinds()...)...)
+	return reg.Declare("access", append(append(append(append(append(append(append(append(append(LedgerKinds(), invitationSpecs()...), removalSpecs()...), stationSpecs()...), append(tokenSpecs(), delegationSpecs()...)...), roleSpecs()...), serviceAccountSpecs()...), deployKeySpecs()...), identitySpecs()...), stations.LedgerKinds()...)...)
 }
 
 // Errors of the people's part.

@@ -1000,6 +1000,24 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 	return i, err
 }
 
+const targetHasGrant = `-- name: TargetHasGrant :one
+SELECT EXISTS (SELECT 1 FROM pipelines.secret_grants WHERE org_id = $1 AND target_kind = $2 AND target_id = $3)
+`
+
+type TargetHasGrantParams struct {
+	OrgID      uuid.UUID
+	TargetKind string
+	TargetID   uuid.UUID
+}
+
+// Whether a repository or a pipeline has any grant yet.
+func (q *Queries) TargetHasGrant(ctx context.Context, arg TargetHasGrantParams) (bool, error) {
+	row := q.db.QueryRow(ctx, targetHasGrant, arg.OrgID, arg.TargetKind, arg.TargetID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const timeOfChange = `-- name: TimeOfChange :one
 SELECT now()::timestamptz AS changed_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
 `

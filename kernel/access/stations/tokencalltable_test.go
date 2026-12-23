@@ -17,7 +17,7 @@ import (
 // tokenCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb.
 func tokenCalls() call.Table[tokendb.Queries] {
 	return call.Table[tokendb.Queries]{
-		Names: []string{"AnyServiceAccountWithoutMaker", "CountActiveServiceAccounts", "CountLiveHolderAuths", "CountLiveHolderAuthsOfRole", "DisableServiceAccount", "EndConnectionAuths", "EndHolderAuths", "EndMakerConnectionAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "HoldServiceAccount", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListBranchAuths", "ListBranchServiceAccounts", "ListHolderAuths", "ListServiceAccounts", "ListServiceAccountsMadeBy", "ListServiceAuthsMadeBy", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse"},
+		Names: []string{"AnyServiceAccountWithoutMaker", "CountActiveServiceAccounts", "CountLiveHolderAuths", "CountLiveHolderAuthsOfRole", "DisableServiceAccount", "EndConnectionAuths", "EndHolderAuths", "EndMakerConnectionAuths", "GetHolderAuth", "GetServiceAccount", "GetAuth", "GetAuthUse", "HoldServiceAccount", "InsertServiceAccount", "InsertServiceAccountOnce", "InsertAuth", "ListBranchAuths", "ListBranchServiceAccounts", "ListHolderAuths", "ListServiceAccounts", "ListServiceAccountsMadeBy", "ListServiceAuthsMadeBy", "LockServiceAccount", "RevokeAuth", "SetAuthUseAddress", "UpsertAuthUse", "EndDelegations", "EndLiveDelegation", "GetLiveDelegation", "HoldLiveDelegation", "InsertDelegation", "InsertDelegationUse", "ListDelegations"},
 		Calls: []call.Call[tokendb.Queries]{
 			{Name: "AnyServiceAccountWithoutMaker", Run: runAnyServiceAccountWithoutMaker},
 			{Name: "CountActiveServiceAccounts", Run: runCountActiveServiceAccounts},
@@ -45,6 +45,13 @@ func tokenCalls() call.Table[tokendb.Queries] {
 			{Name: "RevokeAuth", Run: runRevokeToken},
 			{Name: "SetAuthUseAddress", Run: runSetAuthUseAddress, Unsupported: []string{"tokendb.SetAuthUseAddressParams"}},
 			{Name: "UpsertAuthUse", Run: runUpsertAuthUse, Unsupported: []string{"tokendb.UpsertAuthUseParams"}},
+			{Name: "EndDelegations", Run: runEndDelegations},
+			{Name: "EndLiveDelegation", Run: runEndLiveDelegation},
+			{Name: "GetLiveDelegation", Run: runGetLiveDelegation},
+			{Name: "HoldLiveDelegation", Run: runHoldLiveDelegation},
+			{Name: "InsertDelegation", Run: runInsertDelegation},
+			{Name: "InsertDelegationUse", Run: runInsertDelegationUse},
+			{Name: "ListDelegations", Run: runListDelegations},
 		},
 	}
 }

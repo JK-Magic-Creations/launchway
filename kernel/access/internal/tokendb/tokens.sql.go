@@ -152,6 +152,34 @@ func (q *Queries) EndConnectionAuths(ctx context.Context, arg EndConnectionAuths
 	return result.RowsAffected(), nil
 }
 
+const endDelegations = `-- name: EndDelegations :execrows
+UPDATE kernel.delegations SET ended_at = $1::timestamptz, ended_by = $2::uuid
+WHERE org_id = $3 AND maker_id = $4 AND ended_at IS NULL AND ($5::uuid IS NULL OR id = $5::uuid)
+`
+
+type EndDelegationsParams struct {
+	Now     time.Time
+	EndedBy uuid.UUID
+	OrgID   uuid.UUID
+	MakerID uuid.UUID
+	OnlyID  *uuid.UUID
+}
+
+// Ends one live delegation of a maker (only_id), or all of them.
+func (q *Queries) EndDelegations(ctx context.Context, arg EndDelegationsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endDelegations,
+		arg.Now,
+		arg.EndedBy,
+		arg.OrgID,
+		arg.MakerID,
+		arg.OnlyID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const endHolderAuths = `-- name: EndHolderAuths :many
 UPDATE kernel.tokens SET revoked_at = $1::timestamptz, revoke_reason = $2::text
 WHERE org_id = $3 AND holder_kind = $4 AND holder_id = $5 AND revoked_at IS NULL AND expires_at > $1::timestamptz
@@ -197,6 +225,28 @@ func (q *Queries) EndHolderAuths(ctx context.Context, arg EndHolderAuthsParams) 
 		return nil, err
 	}
 	return items, nil
+}
+
+const endLiveDelegation = `-- name: EndLiveDelegation :exec
+UPDATE kernel.delegations SET ended_at = $1::timestamptz, ended_by = $2::uuid WHERE org_id = $3 AND token_id = $4 AND ended_at IS NULL
+`
+
+type EndLiveDelegationParams struct {
+	Now     time.Time
+	EndedBy uuid.UUID
+	OrgID   uuid.UUID
+	TokenID uuid.UUID
+}
+
+// Ends the live delegation of a token, before another is made for it.
+func (q *Queries) EndLiveDelegation(ctx context.Context, arg EndLiveDelegationParams) error {
+	_, err := q.db.Exec(ctx, endLiveDelegation,
+		arg.Now,
+		arg.EndedBy,
+		arg.OrgID,
+		arg.TokenID,
+	)
+	return err
 }
 
 const endMakerConnectionAuths = `-- name: EndMakerConnectionAuths :many
@@ -371,6 +421,49 @@ func (q *Queries) GetHolderAuth(ctx context.Context, arg GetHolderAuthParams) (G
 	return i, err
 }
 
+const getLiveDelegation = `-- name: GetLiveDelegation :one
+SELECT id, maker_id, is_everything, areas, secrets, allow_mcp, allow_irreversible, networks, created_at, expires_at FROM kernel.delegations
+WHERE org_id = $1 AND token_id = $2 AND ended_at IS NULL AND expires_at > $3::timestamptz
+`
+
+type GetLiveDelegationParams struct {
+	OrgID   uuid.UUID
+	TokenID uuid.UUID
+	Now     time.Time
+}
+
+type GetLiveDelegationRow struct {
+	ID                uuid.UUID
+	MakerID           uuid.UUID
+	IsEverything      bool
+	Areas             []string
+	Secrets           []byte
+	AllowMcp          bool
+	AllowIrreversible bool
+	Networks          []byte
+	CreatedAt         time.Time
+	ExpiresAt         time.Time
+}
+
+// The delegation of a token that has not ended, with its maker. Read by the unique index of the live ones.
+func (q *Queries) GetLiveDelegation(ctx context.Context, arg GetLiveDelegationParams) (GetLiveDelegationRow, error) {
+	row := q.db.QueryRow(ctx, getLiveDelegation, arg.OrgID, arg.TokenID, arg.Now)
+	var i GetLiveDelegationRow
+	err := row.Scan(
+		&i.ID,
+		&i.MakerID,
+		&i.IsEverything,
+		&i.Areas,
+		&i.Secrets,
+		&i.AllowMcp,
+		&i.AllowIrreversible,
+		&i.Networks,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
 const getServiceAccount = `-- name: GetServiceAccount :one
 SELECT id, kind, name, role, state, created_at, disabled_at, created_by FROM kernel.service_accounts WHERE org_id = $1 AND id = $2
 `
@@ -404,6 +497,49 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 		&i.CreatedAt,
 		&i.DisabledAt,
 		&i.CreatedBy,
+	)
+	return i, err
+}
+
+const holdLiveDelegation = `-- name: HoldLiveDelegation :one
+SELECT id, maker_id, is_everything, areas, secrets, allow_mcp, allow_irreversible, networks, created_at, expires_at FROM kernel.delegations
+WHERE org_id = $1 AND token_id = $2 AND ended_at IS NULL AND expires_at > $3::timestamptz FOR SHARE
+`
+
+type HoldLiveDelegationParams struct {
+	OrgID   uuid.UUID
+	TokenID uuid.UUID
+	Now     time.Time
+}
+
+type HoldLiveDelegationRow struct {
+	ID                uuid.UUID
+	MakerID           uuid.UUID
+	IsEverything      bool
+	Areas             []string
+	Secrets           []byte
+	AllowMcp          bool
+	AllowIrreversible bool
+	Networks          []byte
+	CreatedAt         time.Time
+	ExpiresAt         time.Time
+}
+
+// GetLiveDelegation, holding the row until the transaction ends: ending it waits for the decision it is making.
+func (q *Queries) HoldLiveDelegation(ctx context.Context, arg HoldLiveDelegationParams) (HoldLiveDelegationRow, error) {
+	row := q.db.QueryRow(ctx, holdLiveDelegation, arg.OrgID, arg.TokenID, arg.Now)
+	var i HoldLiveDelegationRow
+	err := row.Scan(
+		&i.ID,
+		&i.MakerID,
+		&i.IsEverything,
+		&i.Areas,
+		&i.Secrets,
+		&i.AllowMcp,
+		&i.AllowIrreversible,
+		&i.Networks,
+		&i.CreatedAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
@@ -467,6 +603,69 @@ func (q *Queries) InsertAuth(ctx context.Context, arg InsertAuthParams) error {
 		arg.CreatedByKind,
 		arg.CreatedBy,
 		arg.ConnectionID,
+	)
+	return err
+}
+
+const insertDelegation = `-- name: InsertDelegation :exec
+INSERT INTO kernel.delegations (org_id, id, token_id, maker_id, is_everything, areas, secrets, allow_mcp, allow_irreversible, networks, created_at, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::timestamptz, $12)
+`
+
+type InsertDelegationParams struct {
+	OrgID             uuid.UUID
+	ID                uuid.UUID
+	TokenID           uuid.UUID
+	MakerID           uuid.UUID
+	IsEverything      bool
+	Areas             []string
+	Secrets           []byte
+	AllowMcp          bool
+	AllowIrreversible bool
+	Networks          []byte
+	Now               time.Time
+	ExpiresAt         time.Time
+}
+
+func (q *Queries) InsertDelegation(ctx context.Context, arg InsertDelegationParams) error {
+	_, err := q.db.Exec(ctx, insertDelegation,
+		arg.OrgID,
+		arg.ID,
+		arg.TokenID,
+		arg.MakerID,
+		arg.IsEverything,
+		arg.Areas,
+		arg.Secrets,
+		arg.AllowMcp,
+		arg.AllowIrreversible,
+		arg.Networks,
+		arg.Now,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const insertDelegationUse = `-- name: InsertDelegationUse :exec
+INSERT INTO kernel.delegation_uses (org_id, id, delegation_id, operation, request_ref, used_at) VALUES ($1, $2, $3, $4, $5, $6::timestamptz)
+`
+
+type InsertDelegationUseParams struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	DelegationID uuid.UUID
+	Operation    string
+	RequestRef   string
+	Now          time.Time
+}
+
+func (q *Queries) InsertDelegationUse(ctx context.Context, arg InsertDelegationUseParams) error {
+	_, err := q.db.Exec(ctx, insertDelegationUse,
+		arg.OrgID,
+		arg.ID,
+		arg.DelegationID,
+		arg.Operation,
+		arg.RequestRef,
+		arg.Now,
 	)
 	return err
 }
@@ -606,6 +805,73 @@ func (q *Queries) ListBranchServiceAccounts(ctx context.Context, arg ListBranchS
 	for rows.Next() {
 		var i ListBranchServiceAccountsRow
 		if err := rows.Scan(&i.ID, &i.Kind, &i.Role); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDelegations = `-- name: ListDelegations :many
+SELECT d.id, d.token_id, d.is_everything, d.allow_irreversible, d.areas, d.secrets, d.allow_mcp, d.networks, d.created_at, d.expires_at, d.ended_at,
+       (SELECT count(*) FROM kernel.delegation_uses u WHERE u.org_id = d.org_id AND u.delegation_id = d.id)::int8 AS uses
+FROM kernel.delegations d WHERE d.org_id = $1 AND d.maker_id = $2 AND d.id > $3 ORDER BY d.id LIMIT $4
+`
+
+type ListDelegationsParams struct {
+	OrgID    uuid.UUID
+	MakerID  uuid.UUID
+	After    uuid.UUID
+	RowLimit int32
+}
+
+type ListDelegationsRow struct {
+	ID                uuid.UUID
+	TokenID           uuid.UUID
+	IsEverything      bool
+	AllowIrreversible bool
+	Areas             []string
+	Secrets           []byte
+	AllowMcp          bool
+	Networks          []byte
+	CreatedAt         time.Time
+	ExpiresAt         time.Time
+	EndedAt           *time.Time
+	Uses              int64
+}
+
+// The delegations a member made, newest ids last, after an id: at most row_limit, each with how often it was used.
+func (q *Queries) ListDelegations(ctx context.Context, arg ListDelegationsParams) ([]ListDelegationsRow, error) {
+	rows, err := q.db.Query(ctx, listDelegations,
+		arg.OrgID,
+		arg.MakerID,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDelegationsRow{}
+	for rows.Next() {
+		var i ListDelegationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenID,
+			&i.IsEverything,
+			&i.AllowIrreversible,
+			&i.Areas,
+			&i.Secrets,
+			&i.AllowMcp,
+			&i.Networks,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.EndedAt,
+			&i.Uses,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

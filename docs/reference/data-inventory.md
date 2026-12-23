@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-147 tables and 1524 columns.
+149 tables and 1544 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1468 |
+| operational | 1488 |
 | public | 6 |
 
 ## Tables
@@ -85,6 +85,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.blob_sessions` | customer-content | uploads in progress and the quota each holds |
 | `kernel.cell_entries` | personal | the installation trail, one entry for each use of global work |
 | `kernel.ceremonies` | secret | the passkey ceremonies under way, each a challenge used once |
+| `kernel.delegation_uses` | operational | each decision that was made by a delegation, written with the decision |
+| `kernel.delegations` | operational | the delegations of an Organization, each letting one API token make decisions in the name of the member who made it |
 | `kernel.deploy_key_repositories` | operational | the repositories each deploy key may reach, by id |
 | `kernel.deploy_keys` | operational | the SSH public keys of an Organization, by which a program reaches the repositories the key names over SSH |
 | `kernel.directory_keys` | secret | the wrapped keys that seal the values of the identity part, which belong to no Organization |
@@ -805,6 +807,26 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.ceremonies` | `expires_at` | operational | clear | - | - | - |
 | `kernel.ceremonies` | `used_at` | operational | clear | - | - | - |
 | `kernel.ceremonies` | `created_at` | operational | clear | - | - | - |
+| `kernel.delegation_uses` | `org_id` | operational | clear | - | - | - |
+| `kernel.delegation_uses` | `id` | operational | clear | - | - | - |
+| `kernel.delegation_uses` | `delegation_id` | operational | clear | - | - | - |
+| `kernel.delegation_uses` | `operation` | operational | clear | - | - | the operation of the contract |
+| `kernel.delegation_uses` | `request_ref` | operational | clear | - | - | the request, which the ledger entries of what was done also carry |
+| `kernel.delegation_uses` | `used_at` | operational | clear | - | - | - |
+| `kernel.delegations` | `org_id` | operational | clear | - | - | - |
+| `kernel.delegations` | `id` | operational | clear | - | - | - |
+| `kernel.delegations` | `token_id` | operational | clear | - | - | the one API token that may use it |
+| `kernel.delegations` | `maker_id` | operational | clear | - | - | the member who made it, a random id, whose present rights it lends |
+| `kernel.delegations` | `is_everything` | operational | clear | - | - | whether it covers every operation a delegation may stand in for, or only its areas |
+| `kernel.delegations` | `areas` | operational | clear | - | - | - |
+| `kernel.delegations` | `secrets` | operational | clear | - | - | the stores and keys, by name, for which a first grant may be made: names, never a value |
+| `kernel.delegations` | `allow_irreversible` | operational | clear | - | - | whether it may be used for what cannot be undone |
+| `kernel.delegations` | `allow_mcp` | operational | clear | - | - | whether it may be used through the tools endpoint |
+| `kernel.delegations` | `networks` | operational | clear | - | - | the address ranges it may be used from, none for anywhere |
+| `kernel.delegations` | `created_at` | operational | clear | - | - | - |
+| `kernel.delegations` | `expires_at` | operational | clear | - | - | - |
+| `kernel.delegations` | `ended_at` | operational | clear | - | - | - |
+| `kernel.delegations` | `ended_by` | operational | clear | - | - | - |
 | `kernel.deploy_key_repositories` | `key_id` | operational | clear | - | - | - |
 | `kernel.deploy_key_repositories` | `repository_id` | operational | clear | - | - | - |
 | `kernel.deploy_keys` | `id` | operational | clear | - | - | - |

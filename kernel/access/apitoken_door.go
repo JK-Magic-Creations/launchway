@@ -48,6 +48,11 @@ func (s *Service) authenticateBearer(ctx context.Context, r *http.Request) (api.
 	if !ok {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
+	if !api.Bearer(ctx) && api.DelegationBearer(ctx) {
+		who, err := s.tokenCaller(ctx, text)
+		who.NeedsDelegation = err == nil
+		return who, err
+	}
 	if !api.Bearer(ctx) {
 		// Only the check of the token: no use of it is noted, since the request is served nothing.
 		switch _, err := s.verifyToken(ctx, text); {

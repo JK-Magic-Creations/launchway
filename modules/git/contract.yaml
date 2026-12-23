@@ -140,6 +140,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records: [git.repository_created]
       x-launchway-wait: {field: storage, while: preparing}
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
@@ -239,6 +240,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.repository_renamed, git.repository_visibility_changed, git.repository_default_branch_changed, git.repository_archived, git.repository_unarchived]
       x-launchway-error-codes: [conflict, already_exists, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
       parameters:
@@ -300,6 +302,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [git.repository_trashed]
       x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, not_found]
       parameters:
@@ -524,6 +527,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.repository_visibility_changed]
       x-launchway-error-codes: [conflict, unprocessable, precondition_failed, precondition_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -645,6 +649,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.repository_restored]
       x-launchway-error-codes: [precondition_failed, precondition_required, already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -703,6 +708,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.repository_purged, git.repository_purging]
       x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -957,6 +963,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.push_mirror_created, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -1065,6 +1072,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.push_mirror_changed, git.push_mirror_queued, git.push_mirror_no_pool, access.station_item.queued]
       x-launchway-error-codes: [unprocessable, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -1132,6 +1140,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [git.push_mirror_deleted]
       x-launchway-error-codes: [organization_suspended, not_found]
       parameters:
@@ -1224,6 +1233,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a machine does this with its own key, not a token"}
       x-launchway-issues-credential: true
       x-launchway-records: []
       x-launchway-records-reason: "a Station taking the push it holds to run: it changes nothing the ledger keeps; the finish records the result"
@@ -2026,6 +2036,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_created]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -2139,6 +2150,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_changed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -2209,6 +2221,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_deleted]
       x-launchway-step-up: 300
       x-launchway-error-codes: [step_up_required, organization_suspended, not_found]
@@ -2368,6 +2381,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_created]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -2479,6 +2493,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_changed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, already_exists, step_up_required, organization_suspended, idempotency_key_reuse, not_found]
@@ -2548,6 +2563,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [git.ref_rule_deleted]
       x-launchway-step-up: 300
       x-launchway-error-codes: [step_up_required, organization_suspended, not_found]

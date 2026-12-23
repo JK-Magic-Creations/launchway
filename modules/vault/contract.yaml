@@ -87,6 +87,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: secrets}
       x-launchway-step-up: 300
       x-launchway-records: [vault.entry_created]
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
@@ -197,6 +198,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-step-up: 300
       x-launchway-records: [vault.entry_changed]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
@@ -254,6 +256,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-step-up: 300
       x-launchway-records: [vault.entry_removed]
       x-launchway-error-codes: [organization_suspended, not_found, step_up_required]

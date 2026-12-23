@@ -296,6 +296,45 @@ export interface Schemas {
     /** How long the step may run. Absent for the clone step. */
     readonly timeout_seconds?: number;
   };
+  /** A secret, by its store and key; never a value. */
+  readonly DelegatedSecret: {
+    /** The key of the secret in the store. */
+    readonly key: string;
+    /** The store the secret is in. */
+    readonly store: string;
+  };
+  /** A delegation a member made. */
+  readonly Delegation: {
+    /** The areas it covers when not everything. */
+    readonly areas: readonly string[];
+    /** When it was made. */
+    readonly created_at: string;
+    /** When it was ended, if it was. */
+    readonly ended_at?: string;
+    /** Whether it covers every area. */
+    readonly everything: boolean;
+    /** When it ends by itself. */
+    readonly expires_at: string;
+    /** The delegation. */
+    readonly id: string;
+    /** Whether it also covers what cannot be undone. */
+    readonly irreversible: boolean;
+    /** The networks the token may be used from; empty for any. */
+    readonly networks: readonly string[];
+    /** The secrets it is limited to; empty for no limit but that a first grant needs one. */
+    readonly secrets: readonly Schemas["DelegatedSecret"][];
+    /** The token it is bound to. */
+    readonly token_id: string;
+    /** How many decisions were made under it. */
+    readonly uses: number;
+  };
+  /** A page of delegations. */
+  readonly DelegationPage: {
+    /** The delegations. */
+    readonly items: readonly Schemas["Delegation"][];
+    /** What to send as cursor for the next page; absent on the last. */
+    readonly next_cursor?: string;
+  };
   /** The slug of the Organization to delete, typed again so a wrong id deletes nothing. */
   readonly DeletionRequest: {
     /** The slug of the Organization the path names. */
@@ -942,6 +981,11 @@ export interface Schemas {
   };
   /** No fields. */
   readonly Empty: Record<string, never>;
+  /** What an end did. */
+  readonly EndedDelegations: {
+    /** How many delegations were ended. */
+    readonly ended: number;
+  };
   /** One run of a pipeline at a ref. */
   readonly Flight: {
     /** How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one. */
@@ -2952,6 +2996,25 @@ export interface Schemas {
   readonly MemberSignIn: {
     /** The slug of the Organization. */
     readonly organization: string;
+  };
+  /** What a delegation lets a token do. */
+  readonly NewDelegation: {
+    /** The token may be used from any address: whoever has the token has the delegation. */
+    readonly anywhere?: boolean;
+    /** The areas it covers, instead of everything. */
+    readonly areas?: readonly ("secrets" | "stations")[];
+    /** Every decision a delegation may stand in for, instead of areas. */
+    readonly everything?: boolean;
+    /** How many days it lasts; 30 unless said. */
+    readonly expires_in_days?: number;
+    /** Also what cannot be undone (the destructive operations). Off unless said. */
+    readonly irreversible?: boolean;
+    /** The networks the token may be used from, as address and length. */
+    readonly networks?: readonly string[];
+    /** The secrets a decision about a secret may name, when the delegation is to be limited to them. */
+    readonly secrets?: readonly Schemas["DelegatedSecret"][];
+    /** The one API token. */
+    readonly token_id: string;
   };
   /** An Organization to create. */
   readonly NewOrganization: {
@@ -5632,6 +5695,74 @@ export interface Operations {
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["AuditPrivate"];
+  };
+  /** List the delegations you made */
+  readonly listDelegations: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most delegations a page holds. */
+      readonly limit?: number;
+      /** The order of the list. */
+      readonly sort?: "id";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["DelegationPage"];
+  };
+  /** Let an API token decide in your name */
+  readonly createDelegation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["NewDelegation"];
+    readonly result: Schemas["Delegation"];
+  };
+  /** End every delegation you made */
+  readonly endAllDelegations: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["EndedDelegations"];
+  };
+  /** End one of your delegations */
+  readonly endDelegation: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The delegation. */
+      readonly delegation: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["Empty"];
+    readonly result: Schemas["EndedDelegations"];
   };
   /** Read what the Organization sets for all its environments */
   readonly deliveryGetDefaults: {
@@ -11113,6 +11244,38 @@ export const operations = {
     answer: "json",
     status: 200,
     idempotency: "none",
+    timeoutMs: 15000,
+  },
+  listDelegations: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/delegations",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  createDelegation: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delegations",
+    answer: "json",
+    status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  endAllDelegations: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delegations/end-all",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  endDelegation: {
+    method: "POST",
+    path: "/v1/organizations/{organization}/delegations/{delegation}/end",
+    answer: "json",
+    status: 200,
+    idempotency: "optional",
     timeoutMs: 15000,
   },
   deliveryGetDefaults: {

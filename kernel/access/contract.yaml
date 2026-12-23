@@ -394,6 +394,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.session.revoked]
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
@@ -606,6 +607,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.passkey.added]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, conflict, step_up_required]
@@ -655,6 +657,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.passkey.removed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
@@ -1264,6 +1267,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.member.session_ended]
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
@@ -1646,6 +1650,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.member.identity_unlinked, access.member.session_ended, access.token.revoked]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
@@ -1763,6 +1768,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.member.passkey_added]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, conflict, step_up_required]
@@ -1805,6 +1811,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.member.passkey_removed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
@@ -1868,6 +1875,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.member.ssh_key_added]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, already_exists, unprocessable, step_up_required]
@@ -1918,6 +1926,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.member.ssh_key_removed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [forbidden, not_found, step_up_required]
@@ -1987,6 +1996,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.deploy_key.added]
       x-launchway-step-up: 300
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, step_up_required]
@@ -2044,6 +2054,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [access.deploy_key.removed]
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
@@ -2113,6 +2124,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.identity_connection.created]
       x-launchway-step-up: 300
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, step_up_required]
@@ -2169,6 +2181,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.identity_connection.removed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [not_found, conflict, organization_suspended, step_up_required]
@@ -2202,6 +2215,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.identity_connection.credentials_replaced]
       x-launchway-step-up: 300
       x-launchway-error-codes: [not_found, unprocessable, organization_suspended, step_up_required]
@@ -2244,6 +2258,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.identity_connection.turned_on]
       x-launchway-step-up: 300
       x-launchway-error-codes: [not_found, unprocessable, organization_suspended, step_up_required]
@@ -2297,6 +2312,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.identity_connection.turned_off]
       x-launchway-step-up: 300
       x-launchway-error-codes: [not_found, conflict, organization_suspended, step_up_required]
@@ -2413,6 +2429,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.member.role_changed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [not_found, conflict, unprocessable, organization_suspended, step_up_required]
@@ -2458,6 +2475,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-error-codes: [not_found, unprocessable, conflict, organization_suspended, step_up_required]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -2609,6 +2627,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-error-codes: [not_found, unprocessable, organization_suspended, step_up_required]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -2687,6 +2706,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-error-codes: [not_found, unprocessable, organization_suspended, idempotency_key_reuse, step_up_required]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -2743,6 +2763,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-error-codes: [not_found, unprocessable, organization_suspended, idempotency_key_reuse, step_up_required]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -2797,6 +2818,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-error-codes: [not_found, unprocessable, organization_suspended, step_up_required]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -2988,6 +3010,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: stations}
       x-launchway-records: [access.station_code.issued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
       parameters:
@@ -3157,6 +3180,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: stations}
       x-launchway-records: [access.station.revoked, access.station_items.released]
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
@@ -3358,6 +3382,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {person: "a machine does this with its own key, not a token"}
       x-launchway-records: [access.station_item.released]
       x-launchway-error-codes: [conflict, organization_suspended, not_found]
       parameters:
@@ -3676,6 +3701,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a machine does this with its own key, not a token"}
       x-launchway-records: [access.station.key_rotated]
       x-launchway-error-codes: [organization_suspended, not_found]
       parameters:
@@ -3731,6 +3757,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_server.registered]
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse, not_found]
       parameters:
@@ -3896,6 +3923,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_server.revoked]
       x-launchway-error-codes: [not_found, organization_suspended, conflict, step_up_required]
       parameters:
@@ -3956,6 +3984,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_code.issued]
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, not_found, conflict, step_up_required]
       parameters:
@@ -4075,6 +4104,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records: [access.role_code.voided]
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
@@ -4149,6 +4179,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.role_replica.confirmed]
       x-launchway-error-codes: [not_found, organization_suspended, conflict, unprocessable, step_up_required]
       parameters:
@@ -4210,6 +4241,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records: [access.role_replica.rejected]
       x-launchway-error-codes: [not_found, organization_suspended, conflict]
       parameters:
@@ -4268,6 +4300,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records: [access.role_replica.revoked]
       x-launchway-error-codes: [not_found, organization_suspended]
       parameters:
@@ -4325,6 +4358,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_server.registered]
       x-launchway-error-codes: [forbidden, already_exists, unprocessable]
       parameters:
@@ -4482,6 +4516,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_server.revoked]
       x-launchway-error-codes: [forbidden, not_found, conflict, step_up_required]
       parameters:
@@ -4540,6 +4575,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_code.issued]
       x-launchway-error-codes: [forbidden, unprocessable, not_found, conflict, step_up_required]
       parameters:
@@ -4658,6 +4694,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_code.voided]
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
@@ -4732,6 +4769,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-step-up: 300
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
       x-launchway-records: [access.role_replica.confirmed]
       x-launchway-error-codes: [forbidden, not_found, conflict, unprocessable, step_up_required]
       parameters:
@@ -4792,6 +4830,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_replica.rejected]
       x-launchway-error-codes: [forbidden, not_found, conflict]
       parameters:
@@ -4849,6 +4888,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_replica.revoked]
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
@@ -4903,6 +4943,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records: [access.role_replicas.pending_rejected]
       x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse, unprocessable]
       parameters:
@@ -4951,6 +4992,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.role_replicas.pending_rejected]
       x-launchway-error-codes: [forbidden, not_found]
       parameters:
@@ -5042,6 +5084,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a machine does this with its own key, not a token"}
       x-launchway-records: [access.role_replica.key_rotated]
       x-launchway-error-codes: [forbidden, conflict]
       parameters:
@@ -5131,6 +5174,213 @@ paths:
           $ref: "#/components/responses/Unauthenticated"
         "429":
           $ref: "#/components/responses/RateLimited"
+  /v1/organizations/{organization}/delegations:
+    post:
+      operationId: createDelegation
+      summary: Let an API token decide in your name
+      description: "Lets ONE live API token (your own, or of a service account when you manage them) make the decisions a delegation may stand in for, within your own rights as they are at each use, until it ends (30 days unless said, 90 at most). It needs a passkey of the last five minutes and a session: no token makes one. Making one for a token ends the one before. With areas it covers only those; with secrets, a decision about a secret may name only those, for every pipeline of the Organization."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-step-up: 300
+      x-launchway-permission: tokens.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: decision
+      x-launchway-delegation: {person: "always a person"}
+      x-launchway-records: [access.delegation.made]
+      x-launchway-error-codes: [unprocessable, not_found, organization_suspended, step_up_required]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewDelegation"
+            example:
+              token_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+              areas: [secrets]
+              secrets: [{store: local, key: deploy-token}]
+              networks: [203.0.113.0/24]
+      responses:
+        "201":
+          description: "The delegation was made."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Delegation"
+              example:
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+                token_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a81
+                everything: false
+                irreversible: false
+                areas: [secrets]
+                secrets: [{store: local, key: deploy-token}]
+                networks: [203.0.113.0/24]
+                created_at: "2026-01-02T03:04:05Z"
+                expires_at: "2026-02-01T03:04:05Z"
+                uses: 0
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    get:
+      operationId: listDelegations
+      summary: List the delegations you made
+      description: "A page of the delegations the caller made in this Organization, live or ended, each with how often it was used."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: tokens.manage
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-error-codes: [invalid_cursor, not_found]
+      x-launchway-list:
+        sorts: [id]
+        default-sort: id
+        default-limit: 50
+        max-limit: 200
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/Cursor"
+        - name: limit
+          in: query
+          required: false
+          description: "The most delegations a page holds."
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: sort
+          in: query
+          required: false
+          description: "The order of the list."
+          schema:
+            type: string
+            enum: [id]
+      responses:
+        "200":
+          description: "A page of delegations."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DelegationPage"
+              example:
+                items: []
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/delegations/{delegation}/end:
+    post:
+      operationId: endDelegation
+      summary: End one of your delegations
+      description: "Ends a delegation the caller made: the next request it would have allowed is refused. A token of yours may do it, since it only takes power away."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: tokens.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.delegation.ended]
+      x-launchway-error-codes: [not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: delegation
+          in: path
+          required: true
+          description: "The delegation."
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "200":
+          description: "How many were ended."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EndedDelegations"
+              example:
+                ended: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/organizations/{organization}/delegations/end-all:
+    post:
+      operationId: endAllDelegations
+      summary: End every delegation you made
+      description: "Ends all the live delegations the caller made in this Organization at once."
+      tags: [access]
+      x-launchway-class: default
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-permission: tokens.manage
+      x-launchway-idempotency: optional
+      x-launchway-concurrency: none
+      x-launchway-safety: change
+      x-launchway-records: [access.delegation.ended]
+      x-launchway-error-codes: [not_found, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/CSRFWithSession"
+        - $ref: "#/components/parameters/Organization"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Empty"
+            example: {}
+      responses:
+        "200":
+          description: "How many were ended."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EndedDelegations"
+              example:
+                ended: 1
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /v1/organizations/{organization}/tokens:
     post:
       operationId: createPersonalToken
@@ -5145,6 +5395,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.token.issued]
       x-launchway-step-up: 300
       x-launchway-error-codes: [unprocessable, organization_suspended, idempotency_key_reuse, step_up_required]
@@ -5256,6 +5507,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [access.token.revoked]
       x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse]
       parameters:
@@ -5297,6 +5549,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.service_account.created]
       x-launchway-error-codes: [already_exists, unprocessable, organization_suspended, idempotency_key_reuse]
       parameters:
@@ -5409,6 +5662,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [access.service_account.disabled, access.token.revoked]
       x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse]
       parameters:
@@ -5450,6 +5704,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [access.token.issued]
       x-launchway-step-up: 300
       x-launchway-error-codes: [not_found, unprocessable, organization_suspended, idempotency_key_reuse, step_up_required]
@@ -5565,6 +5820,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [access.token.revoked]
       x-launchway-error-codes: [not_found, organization_suspended, idempotency_key_reuse]
       parameters:
@@ -5797,6 +6053,148 @@ components:
         type: string
         format: uuid
   schemas:
+    NewDelegation:
+      type: object
+      description: "What a delegation lets a token do."
+      additionalProperties: false
+      required: [token_id]
+      properties:
+        token_id:
+          type: string
+          format: uuid
+          description: "The one API token."
+        everything:
+          type: boolean
+          description: "Every decision a delegation may stand in for, instead of areas."
+        areas:
+          description: "The areas it covers, instead of everything."
+          type: array
+          maxItems: 2
+          items:
+            type: string
+            enum: [secrets, stations]
+        secrets:
+          description: "The secrets a decision about a secret may name, when the delegation is to be limited to them."
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/DelegatedSecret"
+        networks:
+          description: "The networks the token may be used from, as address and length."
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            maxLength: 50
+        anywhere:
+          type: boolean
+          description: "The token may be used from any address: whoever has the token has the delegation."
+        irreversible:
+          type: boolean
+          description: "Also what cannot be undone (the destructive operations). Off unless said."
+        expires_in_days:
+          description: "How many days it lasts; 30 unless said."
+          type: integer
+          minimum: 1
+          maximum: 90
+    DelegatedSecret:
+      type: object
+      description: "A secret, by its store and key; never a value."
+      additionalProperties: false
+      required: [store, key]
+      properties:
+        store:
+          description: "The store the secret is in."
+          type: string
+          minLength: 1
+          maxLength: 100
+        key:
+          description: "The key of the secret in the store."
+          type: string
+          minLength: 1
+          maxLength: 500
+    Delegation:
+      type: object
+      description: "A delegation a member made."
+      additionalProperties: false
+      required: [id, token_id, everything, irreversible, areas, secrets, networks, created_at, expires_at, uses]
+      properties:
+        id:
+          description: "The delegation."
+          type: string
+          format: uuid
+        token_id:
+          description: "The token it is bound to."
+          type: string
+          format: uuid
+        everything:
+          description: "Whether it covers every area."
+          type: boolean
+        irreversible:
+          type: boolean
+          description: "Whether it also covers what cannot be undone."
+        areas:
+          description: "The areas it covers when not everything."
+          type: array
+          maxItems: 2
+          items:
+            type: string
+            maxLength: 20
+        secrets:
+          description: "The secrets it is limited to; empty for no limit but that a first grant needs one."
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/DelegatedSecret"
+        networks:
+          description: "The networks the token may be used from; empty for any."
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            maxLength: 50
+        created_at:
+          description: "When it was made."
+          type: string
+          format: date-time
+        expires_at:
+          description: "When it ends by itself."
+          type: string
+          format: date-time
+        ended_at:
+          description: "When it was ended, if it was."
+          type: string
+          format: date-time
+        uses:
+          description: "How many decisions were made under it."
+          type: integer
+          format: int64
+    DelegationPage:
+      type: object
+      description: "A page of delegations."
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          description: "The delegations."
+          type: array
+          maxItems: 200
+          items:
+            $ref: "#/components/schemas/Delegation"
+        next_cursor:
+          description: "What to send as cursor for the next page; absent on the last."
+          type: string
+          maxLength: 500
+    EndedDelegations:
+      type: object
+      description: "What an end did."
+      additionalProperties: false
+      required: [ended]
+      properties:
+        ended:
+          description: "How many delegations were ended."
+          type: integer
+          format: int64
     Empty:
       type: object
       description: "No fields."

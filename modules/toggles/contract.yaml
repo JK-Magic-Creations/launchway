@@ -362,6 +362,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records:
       - toggles.toggle_removed
       x-launchway-error-codes:
@@ -613,6 +614,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-step-up: 300
       x-launchway-records:
       - toggles.state_changed

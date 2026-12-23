@@ -32,21 +32,23 @@ type Call struct {
 	// op is the operation of the contract that is served: the kernel's to read (the cookies it may set, the sorts of its pages).
 	op contract.Operation
 
-	values    map[string]string
-	status    int
-	etag      string
-	location  string
-	codec     *CursorCodec
-	clk       clock.Clock
-	filter    string
-	org       string
-	platform  func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
-	cookies   []string
-	address   string
-	reading   forwarded.Reading
-	rule      string
-	read      entry.Ref
-	readFacts map[string]any
+	values   map[string]string
+	status   int
+	etag     string
+	location string
+	codec    *CursorCodec
+	clk      clock.Clock
+	filter   string
+	org      string
+	platform func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error
+	cookies  []string
+	address  string
+	// delegation is the delegation that covers the request, when one does.
+	delegation *Delegation
+	reading    forwarded.Reading
+	rule       string
+	read       entry.Ref
+	readFacts  map[string]any
 	// later, when set (Later), is run after the unit of the call has ended and gives the answer.
 	later func(ctx context.Context) (any, error)
 	// refusal, when set (KeepAndRefuse), is the answer once the unit of the call has committed.

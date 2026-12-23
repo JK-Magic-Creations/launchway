@@ -302,6 +302,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [projects.project.deleted]
       x-launchway-error-codes: [not_found, precondition_failed, project_not_empty, project_archived, default_project, project_limit, organization_suspended]
       parameters:
@@ -427,6 +428,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records: [projects.settings.changed]
       x-launchway-error-codes: [precondition_failed, precondition_required, unprocessable, not_found, organization_suspended]
       parameters:

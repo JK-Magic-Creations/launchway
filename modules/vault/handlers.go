@@ -99,7 +99,7 @@ type handlers struct{ *Records }
 const stepUpWithin = 5 * time.Minute
 
 func (h *handlers) createEntry(ctx context.Context, call *api.OrgCall, in NewEntryBody) (EntryBody, error) {
-	if err := api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+	if err := call.FreshPasskeyFor(stepUpWithin, in.StoreName, in.Key, false); err != nil {
 		return EntryBody{}, err
 	}
 	e, err := h.Create(ctx, call.Unit, NewEntry{Name: in.Name, Use: rules.Use(in.Use), StoreKind: in.StoreKind, StoreName: in.StoreName, Key: in.Key,

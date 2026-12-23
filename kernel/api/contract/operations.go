@@ -49,6 +49,9 @@ type Operation struct {
 	// StepUp is how recent, in seconds, the caller's last passkey assertion must be for the operation to run
 	// (x-launchway-step-up); 0 when the operation asks for none.
 	StepUp int
+	// Delegation says whether a delegation may stand in for the person the operation asks for (x-launchway-delegation); nil for
+	// an operation that says nothing, which none may stand in for.
+	Delegation *DelegationMark
 	// SetsCookies are the cookies the operation may set (x-launchway-sets-cookies); only the identity part's fragment may
 	// declare any, and the server sets their attributes.
 	SetsCookies []string

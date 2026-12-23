@@ -65,6 +65,21 @@ func Bearer(ctx context.Context) bool {
 	return false
 }
 
+type delegationBearerKey struct{}
+
+// withDelegationBearer tells the Authenticator that the route takes no bearer token of its own, but may be called by one that holds a
+// delegation (x-launchway-delegation).
+func withDelegationBearer(ctx context.Context, may bool) context.Context {
+	return context.WithValue(ctx, delegationBearerKey{}, may)
+}
+
+// DelegationBearer says the route being served may be called by a token that holds a delegation, though Bearer is false. An
+// Authenticator that reads the token then marks the Principal NeedsDelegation, and the door serves it nothing without one.
+func DelegationBearer(ctx context.Context) bool {
+	may, ok := ctx.Value(delegationBearerKey{}).(bool)
+	return ok && may
+}
+
 type addressKey struct{}
 
 // withAddress tells the Authenticator the network address the request is counted against (see addressOfPeer).

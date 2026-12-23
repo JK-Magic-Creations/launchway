@@ -35,6 +35,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `auth status` | Lists the profiles and marks the current one; prints no token. | `kernel/api/faces/cli/auth.go` |
 | `auth switch NAME` | Makes a profile the current one. | `kernel/api/faces/cli/auth.go` |
 | `auth logout` | Forgets the current profile, or the one `--profile` names. | `kernel/api/faces/cli/auth.go` |
+| `delegate --token-id ID` | Prints the address where a person confirms, with a passkey, that one token may decide in their name. It makes nothing itself. Takes `--everything` or `--area secrets\|stations`, `--network ADDRESS/LENGTH` or `--anywhere`, and optionally `--secret STORE:KEY`, `--days N` (30, 90 at most) and `--irreversible`. | `kernel/api/faces/cli/delegate.go` |
 | `version` | Prints the build's version. | `kernel/api/faces/cli/run.go` |
 
 ## Exit codes
@@ -58,6 +59,9 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `access create-service-account` | `createServiceAccount` | Make a service account or an agent | `service_accounts.manage` |
 | `access create-station-pool` | `createStationPool` | Make a pool of Stations | `stations.manage` |
 | `access disable-service-account <account>` | `disableServiceAccount` | Disable a service account | `service_accounts.manage` |
+| `access end-all-delegations` | `endAllDelegations` | End every delegation you made | `tokens.manage` |
+| `access end-delegation <delegation>` | `endDelegation` | End one of your delegations | `tokens.manage` |
+| `access list-delegations` | `listDelegations` | List the delegations you made | `tokens.manage` |
 | `access list-deploy-keys` | `listDeployKeys` | List the deploy keys of the Organization | `deploy_keys.manage` |
 | `access list-former-members` | `listFormerMembers` | List the members who left an Organization | `member.manage` |
 | `access list-identity-connections` | `listIdentityConnections` | List the providers the Organization connected | `identity_connections.read` |
@@ -309,6 +313,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `commitStationObject` | route of a Station, which signs its own requests |
 | `confirmInstallationRoleReplica` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `confirmRoleReplica` | the route does not take a bearer token |
+| `createDelegation` | the route does not take a bearer token |
 | `createInstallationRoleServer` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `createOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
 | `createPersonalToken` | the route does not take a bearer token |

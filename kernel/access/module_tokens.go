@@ -96,6 +96,7 @@ func (s *Service) registerTokens(r *api.Registry) error {
 		api.HandlePart(r, "createServiceAccountToken", s.createServiceAccountToken),
 		api.HandlePart(r, "listServiceAccountTokens", s.listServiceAccountTokens),
 		api.HandlePart(r, "revokeServiceAccountToken", s.revokeServiceAccountToken),
+		s.registerDelegations(r),
 	)
 }
 

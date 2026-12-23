@@ -44,6 +44,15 @@ func (s *Service) HoldCaller(ctx context.Context, tx tenancy.Tx, req api.AuthzRe
 	if p.Organization != org.String() || req.Permission == "" {
 		return api.ErrDenied
 	}
+	if done, derr := s.holdByDelegation(ctx, tx, req); done || derr != nil {
+		return derr
+	}
+	return s.holdOwnRights(ctx, tx, req, service)
+}
+
+// holdOwnRights is HoldCaller for the caller's own role, session or token.
+func (s *Service) holdOwnRights(ctx context.Context, tx tenancy.Tx, req api.AuthzRequest, service bool) error {
+	p, org := req.Principal, req.Organization.ID()
 	role, err := heldRole(ctx, tx, memberKey{org: org, member: p.ID, service: service}, ownersFirst(req.Permission))
 	if err != nil && !errors.Is(err, errNotMember) {
 		return err

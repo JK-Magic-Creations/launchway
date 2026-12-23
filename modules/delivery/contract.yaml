@@ -131,6 +131,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records:
       - delivery.environment_created
       x-launchway-error-codes:
@@ -349,6 +350,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records:
       - delivery.environments_ordered
       x-launchway-error-codes:
@@ -556,6 +558,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records:
       - delivery.protection_changed
       x-launchway-error-codes:
@@ -646,6 +649,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records:
       - delivery.protection_changed
       x-launchway-error-codes:
@@ -736,6 +740,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {area: general}
       x-launchway-records:
       - delivery.environment_archived
       x-launchway-error-codes:
@@ -911,6 +916,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records:
       - delivery.environment_deleted
       x-launchway-error-codes:
@@ -1180,6 +1186,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records:
       - delivery.tier_changed
       x-launchway-error-codes:
@@ -1242,6 +1249,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records:
       - delivery.tier_deleted
       x-launchway-error-codes:
@@ -1314,6 +1322,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records:
       - delivery.defaults_changed
       x-launchway-error-codes:
@@ -1506,6 +1515,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records:
       - delivery.freeze_lifted
       x-launchway-error-codes:

@@ -41,6 +41,8 @@ type Principal struct {
 	// one. It is read for every command and is meaningful only for the kinds ActorDeployKey and ActorItem, whose set may be empty (but
 	// never nil).
 	Repositories *RepositoryScope
+	// NeedsDelegation says the token was read on a route that takes none of its own: it is served only under a delegation.
+	NeedsDelegation bool
 }
 
 // ProvedByPasskey says that the last proof of the caller was no identity provider's word.
@@ -158,6 +160,13 @@ type AuthzRequest struct {
 	// from a header. The principal is still the token's, so an Authorizer judges it as the token's; RefuseAgentDecisions treats it as an
 	// agent's.
 	MCP bool
+	// Area is the area in which a delegation may stand in for the operation (x-launchway-delegation), empty where none may, and
+	// Address is the network address the request came from.
+	Area, Address string
+	// Delegation is set to ask what the request's delegation allows, rather than what the caller's own token does.
+	Delegation *Delegation
+	// Request is the id of the request, which what a delegation was used for is recorded with.
+	Request string
 }
 
 // Authorizer decides whether a principal may do what it asks. It returns nil to allow, ErrDenied (or an error that wraps it)
@@ -386,11 +395,22 @@ func (a agentRule) MemberHolds(ctx context.Context, u *work.Unit, member uuid.UU
 
 // refuseDriven refuses a caller driven by an agent what an agent may not do.
 func refuseDriven(req AuthzRequest) error {
+	if req.Delegation != nil && !req.MCP {
+		return nil // the person who made the delegation is who decides
+	}
 	driven := req.MCP || entry.Actor{Kind: req.Principal.Kind, Via: req.Principal.Via}.DrivenByAgent()
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
 	}
 	return nil
+}
+
+// Delegation is the next Authorizer's, when it knows delegations.
+func (a agentRule) Delegation(ctx context.Context, req AuthzRequest) (*Delegation, error) {
+	if d, ok := a.next.(Delegator); ok {
+		return d.Delegation(ctx, req)
+	}
+	return nil, nil
 }
 
 // HoldCaller is the next Authorizer's, when it holds callers.

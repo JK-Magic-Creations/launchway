@@ -73,6 +73,10 @@ func Run(ctx context.Context, env Env, args []string) int {
 			return exitUsage
 		}
 	}
+	// Its flags take values the table of global flags does not know, so it is given the line as it stands.
+	if len(args) > 0 && args[0] == "delegate" {
+		return r.delegate(args[1:])
+	}
 	words, rest := firstWords(args, 2)
 	switch {
 	case len(words) == 0 || words[0] == "help" || words[0] == "--help" || words[0] == "-h":
@@ -216,6 +220,7 @@ func (r *runner) top(ctx context.Context) int {
 Usage:
   launchway auth login --server URL --org SLUG --token-stdin
   launchway auth status | switch NAME | logout
+  launchway delegate --token-id ID  prints the address where a person lets a token decide in their name
   launchway <area> <command> [arguments] [flags]
   launchway <area>                  lists the commands of an area
   launchway <area> <command> --help shows what a command takes

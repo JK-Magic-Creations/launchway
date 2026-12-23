@@ -350,6 +350,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: general}
       x-launchway-records: [pipelines.pipeline_trashed]
       x-launchway-error-codes: [conflict, precondition_failed, precondition_required, organization_suspended, not_found]
       parameters:
@@ -655,6 +656,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [pipelines.pipeline_purged]
       x-launchway-error-codes: [precondition_failed, precondition_required, conflict, unprocessable, organization_suspended, not_found]
       parameters:
@@ -699,6 +701,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       x-launchway-records: [pipelines.pipeline_changed, pipelines.secret_refs_set, pipelines.secret_ref_covered]
       x-launchway-step-up: 300
       x-launchway-error-codes: [conflict, precondition_failed, precondition_required, unprocessable, unavailable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
@@ -771,6 +774,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision
+      x-launchway-delegation: {area: secrets}
       x-launchway-records: [pipelines.pipeline_changed]
       x-launchway-step-up: 300
       x-launchway-error-codes: [conflict, precondition_failed, precondition_required, unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
@@ -905,6 +909,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: decision
+      x-launchway-delegation: {area: secrets}
       x-launchway-records: [pipelines.secret_granted]
       x-launchway-step-up: 300
       x-launchway-error-codes: [already_exists, conflict, unprocessable, organization_suspended, idempotency_key_reuse, not_found, step_up_required]
@@ -977,6 +982,7 @@ paths:
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
       x-launchway-safety: destructive
+      x-launchway-delegation: {area: secrets}
       x-launchway-records: [pipelines.secret_revoked]
       x-launchway-error-codes: [organization_suspended, not_found]
       parameters:

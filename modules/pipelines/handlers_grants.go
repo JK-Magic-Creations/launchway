@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
 
 // GrantTargetBody is what a grant is made to: a repository or a pipeline, by its id.
@@ -74,7 +75,11 @@ func (h *handlers) createSecretGrant(ctx context.Context, call *api.OrgCall, in 
 	if err != nil {
 		return GrantBody{}, grantProblem(refuse(ErrInvalid, "the target is the id of a repository or a pipeline"))
 	}
-	if err = api.FreshPasskey(call.Call, stepUpWithin); err != nil {
+	granted, err := pipelinesdb.New(call.Unit.Tx()).TargetHasGrant(ctx, pipelinesdb.TargetHasGrantParams{OrgID: call.Unit.Organization(), TargetKind: in.Target.Kind, TargetID: target})
+	if err != nil {
+		return GrantBody{}, grantProblem(err)
+	}
+	if err = call.FreshPasskeyFor(stepUpWithin, in.Store, in.Key, !granted); err != nil {
 		return GrantBody{}, err
 	}
 	g, err := h.CreateGrant(ctx, call.Unit, NewGrant{Store: in.Store, Key: in.Key, Field: in.Field, Use: in.Use, AnyPipeline: in.AnyPipeline, DefinitionPaths: in.DefinitionPaths, TargetKind: in.Target.Kind, TargetID: target,
