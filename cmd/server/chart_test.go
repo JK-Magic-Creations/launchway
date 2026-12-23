@@ -1475,7 +1475,7 @@ func metadataProblems(p chartObject) []string {
 // metadataRanges are the addresses a step must never reach: the cloud metadata services and the link-local ranges.
 var metadataRanges = []netip.Prefix{
 	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("168.63.129.16/32"), netip.MustParsePrefix("100.100.100.200/32"),
-	netip.MustParsePrefix("fd00:ec2::254/128"), netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("fd00:ec2::254/128"), netip.MustParsePrefix("fd00:ec2::23/128"), netip.MustParsePrefix("fd20:ce::254/128"), netip.MustParsePrefix("fe80::/10"),
 }
 
 // linkLocalProblems check one network of a rule against every metadata range: a network strictly wider than one has it in its except,

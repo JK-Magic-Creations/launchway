@@ -976,7 +976,7 @@ export interface Schemas {
     readonly number: number;
     /** The id of the pipeline the Flight runs. */
     readonly pipeline_id: string;
-    /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise. */
+    /** The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused, no_repository or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise. */
     readonly problems?: readonly Schemas["FlightProblem"][];
     /** The branch, tag or commit the Flight was asked to run at, as given. */
     readonly ref: string;

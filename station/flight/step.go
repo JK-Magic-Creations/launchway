@@ -364,12 +364,19 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 		if !refAllowed(work.Ref, work.RefKind, s.Refs) {
 			return agent.Step{}, stepSecretUnavailable
 		}
-		value, ok := secret(ctx, w, s, run)
+		grant, ok := secret(ctx, w, s, run)
 		if !ok || !envName.MatchString(s.Name) {
 			return agent.Step{}, stepSecretUnavailable
 		}
-		step.Env = append(step.Env, s.Name+"="+value)
-		step.Secrets = append(step.Secrets, value)
+		if grant.Files != nil {
+			// A store that makes files (ecr): the variable names the directory they are in.
+			step.Files = append(step.Files, agent.StepFiles{Name: s.Name, Files: grant.Files})
+			step.Env = append(step.Env, s.Name+"="+path.Join(agent.FilesAt, s.Name))
+			step.Secrets = append(step.Secrets, grant.Masks...)
+			continue
+		}
+		step.Env = append(step.Env, s.Name+"="+grant.Value)
+		step.Secrets = append(step.Secrets, grant.Value)
 	}
 	committed, code := h.checkout(ctx, work, workspace, run)
 	if code != "" {
@@ -497,17 +504,17 @@ func oneLine(s string) string {
 }
 
 // secret resolves one reference of the step through the Station's layer, as a value of its environment.
-func secret(ctx context.Context, w agent.Work, s secretWork, run secrets.Request) (string, bool) {
+func secret(ctx context.Context, w agent.Work, s secretWork, run secrets.Request) (secrets.Grant, bool) {
 	if w.Secrets == nil {
-		return "", false
+		return secrets.Grant{}, false
 	}
 	run.Ref = secrets.Ref{Store: s.Store, Key: s.Key, Field: s.Field}
 	run.Use = secrets.UseEnv
 	grant, err := w.Secrets.Resolve(ctx, run)
 	if err != nil {
-		return "", false
+		return secrets.Grant{}, false
 	}
-	return grant.Value, true
+	return grant, true
 }
 
 // commitTime is the variables that say when the commit of the checkout was made, in words and in the number that build tools read for a build

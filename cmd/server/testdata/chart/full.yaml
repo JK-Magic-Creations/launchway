@@ -93,16 +93,21 @@ spec:
             except:
               - "2001:db8::/32"
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
+              - "fd20:ce::254/128"
               - "fe80::/10"
         - ipBlock:
             cidr: "fd00::/16"
             except:
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
         - ipBlock:
             cidr: "fd00::/8"
             except:
               - "fd01::/16"
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
+              - "fd20:ce::254/128"
         - ipBlock:
             cidr: "168.0.0.0/8"
             except:
