@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -100,7 +99,8 @@ func TestAMergeToTestThatCannotBeMadeSaysNothing(t *testing.T) {
 // A pull request is merged to be tested when it is opened, for the one who opened it.
 func TestAnOpenedPullRequestIsMergedWithItsTargetToBeTested(t *testing.T) {
 	s := newThreadServer(t)
-	expect(t, "ann opens", s.w.as(t, "ann", "POST", "/repositories/payments/pulls", strings.Replace(opening, `"topic"`, `"a"`, 1)), 201, "number", "2")
+	expect(t, "ann closes the first", s.w.as(t, "ann", "POST", pullOne+"/close", ""), 200)
+	expect(t, "ann opens", s.w.as(t, "ann", "POST", "/repositories/payments/pulls", opening), 201, "number", "2")
 	raw := s.q.payloads(t, git.KindPullTest)
 	if len(raw) != 1 {
 		t.Fatalf("%d merges to test, want 1", len(raw))
