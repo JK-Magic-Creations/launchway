@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 )
 
 // Steps that are on the machine at once, of one Station or of several, must not reach each other: one may be a pull request's, and another
@@ -42,12 +44,20 @@ func (e *Executor) makeNetwork(ctx context.Context, name, workspace string) erro
 	}
 	err := e.call(ctx, http.MethodPost, "/networks/create", nil, map[string]any{"Name": name, "Driver": "bridge", "Labels": labels}, &made)
 	switch {
+	case outOfAddresses(err):
+		return fmt.Errorf("%w: Docker has no addresses left for another network: %w", agent.ErrNoRoom, err)
 	case err != nil:
 		return err
 	case made.Warning != "":
 		return fmt.Errorf("the runtime warned about the network: %s", made.Warning)
 	}
 	return nil
+}
+
+// outOfAddresses says Docker refused a network because its address pools are used up, which ends when other networks are removed.
+func outOfAddresses(err error) bool {
+	var r *refusal
+	return errors.As(err, &r) && (strings.Contains(r.message, "address pools have been fully subnetted") || strings.Contains(r.message, "non-overlapping IPv4 address pool"))
 }
 
 // makeIsolated makes a network with Podman's own API, as the one it shares with Docker does not take the option isolate. strict keeps the

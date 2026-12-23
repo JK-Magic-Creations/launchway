@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
 
@@ -126,7 +127,7 @@ func TestANetworkThatIsNotAsAskedFailsTheStep(t *testing.T) {
 			c.arrange(f)
 			e := c.executor(t, f)
 			_, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, time.Minute))
-			if !errors.Is(err, container.ErrNetwork) || !strings.Contains(err.Error(), c.says) {
+			if !errors.Is(err, container.ErrNetwork) || errors.Is(err, agent.ErrNoRoom) || !strings.Contains(err.Error(), c.says) {
 				t.Errorf("the run: %v", err)
 			}
 			f.locked(func() {
@@ -136,6 +137,18 @@ func TestANetworkThatIsNotAsAskedFailsTheStep(t *testing.T) {
 			})
 			noNetworksLeft(t, f)
 		})
+	}
+}
+
+// Docker has few address ranges for networks: a step that finds none left waits for one, as for any room.
+func TestAStepWaitsWhenDockerHasNoAddressesLeft(t *testing.T) {
+	for _, message := range []string{"all predefined address pools have been fully subnetted", "could not find an available, non-overlapping IPv4 address pool among the defaults to assign to the network"} {
+		f := newFakeEngine(t)
+		f.networkRefusal = message
+		_, err := docker(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, time.Minute))
+		if !errors.Is(err, agent.ErrNoRoom) || !errors.Is(err, container.ErrNetwork) {
+			t.Errorf("the run: %v", err)
+		}
 	}
 }
 
