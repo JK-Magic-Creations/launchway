@@ -288,6 +288,27 @@ func (c caught) Module(ctx context.Context, method, tail string, body []byte) ([
 	return c.fakeModule.Module(ctx, method, tail, body)
 }
 
+// allDone is a step that writes its files, says one line and ends well.
+func allDone(t *testing.T) func(io.Writer, agent.Step) (agent.Outcome, error) {
+	return func(out io.Writer, s agent.Step) (agent.Outcome, error) {
+		writeWorkspace(t, s.Workspace, site())
+		_, err := io.WriteString(out, "all is done\n")
+		return agent.Outcome{}, err
+	}
+}
+
+// wantAllDone checks that the server has the true result of allDone, with its files and its whole log, which says nothing of a new start.
+func (r *rig) wantAllDone(objs *fakeObjects, outputs, artifacts int) {
+	r.t.Helper()
+	got, log := r.lastResult(), string(objs.object(logName))
+	if got.Outcome != outcomeSucceeded || len(got.Outputs) != outputs || len(got.Artifacts) != artifacts || got.LogUnfinished {
+		r.t.Errorf("the result: %+v", got)
+	}
+	if !strings.Contains(log, "all is done") || strings.Contains(log, "started again") || !objs.ended[logName] {
+		r.t.Errorf("the log: %s", log)
+	}
+}
+
 // A server that is away for longer than the lease, from before a step ends until after its log or its files were given up, loses nothing of
 // it: the Station does not say that the work ended without a result, and delivers what it has when the server is back.
 func TestAStepThatEndedWhileTheServerWasAwayPastTheLeaseIsDelivered(t *testing.T) {
@@ -296,9 +317,7 @@ func TestAStepThatEndedWhileTheServerWasAwayPastTheLeaseIsDelivered(t *testing.T
 			var isAway atomic.Bool
 			r := newRig(t, mutate, func(out io.Writer, s agent.Step) (agent.Outcome, error) {
 				isAway.Store(true)
-				writeWorkspace(t, s.Workspace, site())
-				_, err := io.WriteString(out, "all is done\n")
-				return agent.Outcome{}, err
+				return allDone(t)(out, s)
 			})
 			r.h.Caller = func(agent.Work) Caller { return caught{r.m, isAway.Load} }
 			objs := newFakeObjects()
@@ -336,10 +355,11 @@ func TestAStepThatEndedWhileTheServerWasAwayPastTheLeaseIsDelivered(t *testing.T
 			if !slices.Contains(r.m.parts(), "step-result") || server.drops() != 0 {
 				t.Fatalf("the calls: %v; %d times said that the work ended without a result; left %v", r.m.parts(), server.drops(), onDisk(t, disk))
 			}
-			got := r.lastResult()
-			if got.Outcome != outcomeSucceeded || got.LogUnfinished || (mutate != nil) != (len(got.Outputs) == 2) || !strings.Contains(string(objs.object(logName)), "all is done") {
-				t.Errorf("the result: %+v; the log: %s", got, objs.object(logName))
+			outputs := 0
+			if mutate != nil {
+				outputs = 2
 			}
+			r.wantAllDone(objs, outputs, 0)
 		})
 	}
 }
@@ -356,11 +376,7 @@ func TestWhatTheServerCannotTakeDuringTheStepsRunIsLeftForLater(t *testing.T) {
 				r := newRig(t, func(w *stepWork) {
 					distOutput(w)
 					w.Artifacts = []artifactWork{{Name: "site", Paths: []string{"out/"}}}
-				}, func(out io.Writer, s agent.Step) (agent.Outcome, error) {
-					writeWorkspace(t, s.Workspace, site())
-					_, err := io.WriteString(out, "all is done\n")
-					return agent.Outcome{}, err
-				})
+				}, allDone(t))
 				objs := newFakeObjects()
 				objs.failFor = func(s sent) error {
 					if s.name == object {
@@ -378,10 +394,7 @@ func TestWhatTheServerCannotTakeDuringTheStepsRunIsLeftForLater(t *testing.T) {
 				if err := r.h.Deliver(t.Context(), agent.Work{Clock: w.Clock, Retry: pastLimit}); err != nil || hasKept(r.h) {
 					t.Fatalf("%v, kept %v", err, hasKept(r.h))
 				}
-				got, log := r.lastResult(), string(objs.object(logName))
-				if got.Outcome != outcomeSucceeded || len(got.Outputs) != 2 || len(got.Artifacts) != 1 || got.LogUnfinished || !strings.Contains(log, "all is done") || strings.Contains(log, "started again") {
-					t.Errorf("the result: %+v; the log: %s", got, log)
-				}
+				r.wantAllDone(objs, 2, 1)
 				if left := onDisk(t, []string{r.dirs.ws, r.dirs.logs}); len(left) != 0 {
 					t.Errorf("left: %v", left)
 				}

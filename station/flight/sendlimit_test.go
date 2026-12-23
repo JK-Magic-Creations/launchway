@@ -27,7 +27,7 @@ func TestAStepWhoseLogTheServerNeverTakesStillEnds(t *testing.T) {
 	clk := clock.NewFake(endedAt)
 	w := work(t, 1)
 	w.Clock = clk
-	w.Retry = func(ctx context.Context, what string, call func(context.Context) error) error {
+	w.Retry = func(ctx context.Context, _ string, call func(context.Context) error) error {
 		err := call(ctx)
 		// As the agent does while the server answers that it is in trouble, until the context ends.
 		for err != nil && ctx.Err() == nil {
