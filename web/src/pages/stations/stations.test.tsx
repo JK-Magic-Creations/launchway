@@ -28,6 +28,7 @@ const pool = {
   serves_repositories: [],
   serves_pipelines: [],
   serves_events: [],
+  installs_allowed: true,
 };
 const station = (id: string, extra: object = {}) => ({
   id,
@@ -369,6 +370,7 @@ describe("what a pool serves", () => {
       ...listing({
         serves_pipelines: [{ id: pipeline, ...reads, definition_path: "old.yaml" }, other],
         serves_events: ["push"],
+        installs_allowed: true,
       }),
       [`GET ${org}/pipelines?limit=100`]: { status: 200, body: { items: [payments], next_cursor: "more" } },
       [put]: problem(422, "unprocessable"),

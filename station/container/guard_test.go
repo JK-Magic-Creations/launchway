@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,15 +19,7 @@ import (
 
 func guarded(t *testing.T, f *fakeEngine) *container.Executor {
 	t.Helper()
-	program := filepath.Join(t.TempDir(), "station")
-	if err := os.WriteFile(program, []byte("the program"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, GuardProgram: program, Log: slog.New(slog.DiscardHandler)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return e
+	return withProgram(t, f, func(cfg *container.Config, program string) { cfg.GuardProgram = program })
 }
 
 // A guarded step joins the network of a holder that may change the network and has nothing of the step's: its image is the Station's

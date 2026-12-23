@@ -260,6 +260,8 @@ func (p *parser) operationField(r *stepRead, f *stepFields, key string, val *yam
 		r.step.Resources = p.parseResources(val, kp)
 	case "station":
 		r.step.Station = p.parseStation(val, kp)
+	case "sandbox":
+		r.step.Sandbox, _ = p.oneOf(val, kp, SandboxStrict)
 	case "cache":
 		f.cache, f.hasCache = p.parseCaches(val, kp), true
 	case "reports":

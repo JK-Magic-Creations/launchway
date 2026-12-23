@@ -4,19 +4,23 @@ INSERT INTO kernel.station_pools (org_id, id, name, created_by) VALUES (@org_id,
 
 -- name: GetPool :one
 -- A pool of the Organization by its id.
-SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events, (strict_steps_at IS NULL)::boolean AS installs_allowed FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
 
 -- name: ListPools :many
 -- The pools of the Organization after a pool id, in id order: at most row_limit.
-SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events, (strict_steps_at IS NULL)::boolean AS installs_allowed FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
 
 -- name: GetPoolByName :one
 -- A pool of the Organization by its name.
-SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND name = @name;
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events, (strict_steps_at IS NULL)::boolean AS installs_allowed FROM kernel.station_pools WHERE org_id = @org_id AND name = @name;
 
 -- name: SetPoolServes :execrows
 -- Says whose work a pool of the Organization takes, and what may have started it.
 UPDATE kernel.station_pools SET serves = @serves::uuid[], serves_sources = @serves_sources::text[], limited_at = CASE WHEN @open::boolean THEN NULL WHEN @limit_to::boolean THEN COALESCE(limited_at, now()) ELSE limited_at END, serves_events = @serves_events::text[] WHERE org_id = @org_id AND id = @id;
+
+-- name: SetPoolInstalls :execrows
+-- Whether the steps a pool takes may be root in their containers, and so install packages; strict_steps_at says since when they may not.
+UPDATE kernel.station_pools SET strict_steps_at = CASE WHEN @allowed::boolean THEN NULL ELSE COALESCE(strict_steps_at, now()) END WHERE org_id = @org_id AND id = @id;
 
 -- name: PoolPresence :many
 -- The labels of the Stations of a pool that are there to take work: not revoked, and seen since the time given or holding an item whose

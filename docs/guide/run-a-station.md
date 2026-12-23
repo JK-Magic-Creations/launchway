@@ -165,7 +165,7 @@ A step runs a container image on the machine the Station runs on. The executor t
 | Longest step | The most a step may run, whatever its own timeout says, at most one day. |
 | Poll window | How long one request to the runtime waits before it is made again, less than five minutes; two and a half minutes by default. A step's exit and its output are asked for in such windows, so a step may run for hours. |
 
-**What a step's container may not do.** The sandbox gives each step:
+**What a strict step's container may not do.** The sandbox gives each step that may not install packages:
 
 - no privileges, no added capabilities (all are dropped) and no new privileges;
 - a read-only root filesystem, with a private `/tmp` of 768 MiB in memory;
@@ -177,6 +177,24 @@ A step runs a container image on the machine the Station runs on. The executor t
 The one setting that is not a restriction is that SELinux labelling is turned off for the container, so the workspace can be read on a system that labels home directories. The old executor made the same choice.
 
 **A step's output is not kept by the runtime.** The executor joins the container's output before it starts the step and reads it as the step writes it, and tells the runtime to keep no copy (the log driver `none`). The step log you read is the one the Station writes, with secrets masked; nothing on the machine holds the output unmasked, and `podman logs` or `docker logs` shows nothing for a step's container. A Station that cannot keep up holds the step back, so no line is dropped. If the stream breaks, or the step log cannot be written, the step is ended and fails with an error that says so.
+
+### Steps that install packages
+
+Where the container's root is only the Station's own user (rootless Podman or Docker, run by an ordinary user), a step is root in its container with a writable root, so it can install packages. It keeps only `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETGID` and `SETUID`, all of them void outside its container, and never `NET_ADMIN`, `NET_RAW` or `SYS_ADMIN`. The Station does not take the runtime's word: before each such step its own program, in a container of its own image, reads who root is on the machine. Anywhere else, a rootful Docker included, the step runs strict as described below, and a failed step says so. A Kubernetes Station does the same with pods that have users of their own ([In Kubernetes](#installing-packages-in-kubernetes)).
+
+**Whoever may push a branch then runs code as root in that container, which on the machine is the Station's user.** Run the Station as a user of its own, with nothing else in that account. To give no step anything of root, start the Station with `--strict-steps`; for a whole pool, someone who manages Stations calls `setStationPoolInstalls` with `allowed: false`; for one file or step, write [`sandbox: strict`](../reference/pipeline-file.md#sandbox).
+
+After such a step the Station takes back the files it left in the workspace that belong to another user, and removes set-user-id and set-group-id bits, in a container of its own with no network.
+
+#### Installing packages in Kubernetes
+
+A step's pod is given users of its own (`hostUsers: false`), so that root in the pod is nobody privileged on the node, and the step is root in it with the same few capabilities and a writable root. This needs three things: Kubernetes 1.30 or later with user namespaces on; nodes whose kernel and container runtime support them, for the file systems of the pod's volumes too; and a step namespace that admits the pod. **A namespace that enforces the `restricted` pod security standard refuses it; `baseline` does not.** The chart labels nothing itself and holds the namespace to `restricted` unless `executor.kubernetes.stepPodSecurity` is `baseline`, so out of the box steps in Kubernetes cannot install packages ([Install on Kubernetes](install-on-kubernetes.md)).
+
+When it starts, the Station makes one pod of the same shape as a step's, with the helper image in place of the step's. Where the cluster cannot run it, every step runs strict, and the Station's log and each failed step say why. Where the answer is not known (the namespace's quota is full, the image is slow to come, the pod was evicted), steps run strict meanwhile, and a step that comes two minutes or more later asks again. Each step's pod is checked too: if the cluster dropped `hostUsers: false` or changed the check, or if root in the pod would be root on the node, nothing of the step is run and the step says so. An admission webhook that rewrites images, to a mirror for example, counts as changing the check, so steps stay strict: give `--helper-image` the address the webhook would write. If the namespace comes to refuse such pods while the Station runs, the step that meets that asks the cluster again and runs strict. Keep steps to nodes that can with a node selector. The helper is root in the pod's users as well, with `DAC_OVERRIDE` only, to read what the step wrote; services stay user 1000 with no capability. A strict pool, file or step, and a Station started with `--strict-steps`, get the pod as before.
+
+**The disk.** A container runtime here has no limit of what one step writes, in its workspace or in its own writable layer. So the Station keeps a floor (`--disk-floor-mib`, 1024; 0 keeps none) on the disk of the workspaces and on the runtime's: every five seconds while steps run it reads what is free, and below the floor, or below 10000 free inodes, it ends the step whose workspace and container hold the most. That step fails and its log says why. When the room does not come back (a file that is deleted and still open is counted nowhere), it ends the next one. It is a floor, not a quota: a step that writes faster than five seconds of the floor can still fill the disk, and what services write is not counted. Give the storage a file system of its own where that matters. It is kept on Linux.
+
+**Before you upgrade a Station to this release.** A step that was not root in its container may be now, where the root is only the Station's own user. Some programs refuse to run as root (PostgreSQL's server does, and Chromium wants `--no-sandbox`), and the image's own `USER` is overridden. A step or a file that needs the old way writes [`sandbox: strict`](../reference/pipeline-file.md#sandbox); a whole Station starts with `--strict-steps`. Upgrade in this order: every server first, then set the pools that must stay strict, then the Stations; a server that is not yet upgraded says nothing of strict steps to a Station. A Station with little free disk has a step ended where it had none ended before: see the floor above.
 
 ### Steps and the cloud's metadata service
 
@@ -190,7 +208,7 @@ The guard stops the step's own packets. It does not stop a proxy or another serv
 
 The program must be a static one, as the released Station is. In Kubernetes the steps' network policy keeps them from these addresses instead (chart `executor.kubernetes.stepNetwork`), so the cluster must enforce network policy.
 
-When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
+When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`, the workspaces that run left there and its step logs in `logs`: neither the checkout nor the output of a step that was cut off stays. The step logs of a run stay until the Station starts again. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
 
 A machine that ran steps with an earlier version and whose runtime defaults to `journald` (Podman on several distributions) still holds that unmasked output in its journal. Delete it, and rotate any secret a step may have printed. Vacuuming removes the whole journal of the machine, not only the Station's entries, so save first what you must keep:
 
@@ -217,12 +235,12 @@ A pipeline's file may give a step a size of its own (`resources`) and services t
 
 A step that asks for more fails before anything starts, with the result `could_not_run`, and its log names the flag. A service's memory is its request and its limit; each container is held to its CPUs, and all of them together to `--step-cpus-max`. A service that names none has half a CPU, or less when the services that name none would take more than half of what is left; a step that names none has the rest, up to `--step-cpus`. So with the default of 2 CPUs a step beside one database has 1.5 and the database 0.5.
 
-**The disk.** In Kubernetes `--step-disk-mib` is for the step and its services together: each service may write 4 GiB, or less when the services would have more than half. A container runtime on a machine has no such limit here: a step and its services can fill the disk its storage is on, so give that storage a file system or a quota of its own on a machine where that matters.
+**The disk.** In Kubernetes `--step-disk-mib` is for the step and its services together: each service may write 4 GiB, or less when the services would have more than half. A container runtime on a machine has no such limit here: the Station keeps a floor of free room instead and ends the step that uses the most ([Steps that install packages](#steps-that-install-packages)), and a machine where that matters gives the runtime's storage a file system of its own.
 
 **What a service may do.** A service sees no workspace, no variable of the step and no secret, has no new privileges and only its own file system to write to, and is on the step's network alone. How it runs differs in one thing, which matters for images that start as root:
 
 - **In containers** a service starts as its image says. Every capability is dropped but five that let an image which starts as root hand over to a user of its own (`CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `SETGID`, `SETUID`), so an ordinary database image runs as it comes.
-- **In Kubernetes** a service runs as the pod's user, 1000, with no capability at all, as the restricted pod security standard asks. Use an image that can run as any user, or point it at a directory that user can make: the PostgreSQL image on Debian runs with `PGDATA: /var/lib/postgresql/data/pgdata`, and its check names the user, `pg_isready -U postgres`, as the pod's user has no name of its own. The variables of a service are in the pod's spec, so anyone who may read the pods of the namespace reads them.
+- **In Kubernetes** a service runs as user 1000, with no capability at all, as the restricted pod security standard asks. Use an image that can run as any user, or point it at a directory that user can make: the PostgreSQL image on Debian runs with `PGDATA: /var/lib/postgresql/data/pgdata`, and its check names the user, `pg_isready -U postgres`, as the pod's user has no name of its own. The variables of a service are in the pod's spec, so anyone who may read the pods of the namespace reads them.
 
 **The checks.** `run` needs `sh` in the service's image. `tcp` needs `cat`, and `http` needs `curl` or `wget`, in the service's image for containers and in the helper image for Kubernetes. A check is given 10 seconds.
 
@@ -295,6 +313,8 @@ The setting is for the whole Station: it applies to the steps' Git and to the mi
 | `--join-code-file PATH` | `join` | The file that holds the join code, or `-` for standard input. |
 | `--max-items N` | `run` | How many items run at once, from 1 to 32. Default 1. |
 | `--grace DURATION` | `run` | How long running work may go on after a stop. Default 30s. |
+| `--disk-floor-mib` | `run` | The free disk the container executor keeps, 1024; 0 keeps none ([Steps that install packages](#steps-that-install-packages)). |
+| `--strict-steps` | `run` | Give no step anything of root, so none installs packages ([Steps that install packages](#steps-that-install-packages)). |
 | `--secret-stores PATH` | `run` | The store file: the stores this Station reads secrets from. |
 | `--ceiling PATH` | `run` | The ceiling file: what this Station will ever read. Required with `--secret-stores`, and needs it. |
 | `--ca-file PATH` | all but `version` | A PEM file of a private certificate authority, for the Station's own calls to the server. |

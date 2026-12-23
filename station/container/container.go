@@ -33,7 +33,9 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
 )
 
 // ErrConfig is returned by New for a configuration that cannot run steps. ErrStep is returned by Run and Cleanup for a step that is
@@ -70,6 +72,16 @@ type Config struct {
 	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, steps have the runtime's
 	// default network as it is. The program is read here and made into the holders' image.
 	GuardProgram string
+	// SandboxProgram, when set, is the Station's own program, a static one: a step is then root in its container, with a writable root,
+	// where that root is the Station's own user on the machine (sandbox.go). Empty, every step is strict, and StrictWhy, when set, is
+	// what a failed one is told.
+	SandboxProgram, StrictWhy string
+	// Strict gives no step anything of root. The program is still wanted: it gives back what an earlier root step left.
+	Strict bool
+	// DiskFloorBytes, when more than zero, is the free room kept on the disks steps write to (floor.go). Pacer is the rhythm it is
+	// looked at in; nil is the machine's.
+	DiskFloorBytes uint64
+	Pacer          wait.Pacer
 	// Log receives what the executor cannot tell its caller, such as a step that could not be asked to end; nil logs nothing.
 	Log *slog.Logger
 }
@@ -128,6 +140,11 @@ type Executor struct {
 	// guardImage is the id of the holders' image once it is made (guard.go).
 	guardMu    sync.Mutex
 	guardImage string
+
+	// room reads what is free on a disk; graphRoot is where the runtime keeps its containers, read under floorMu.
+	room      func(dir string) (Room, error)
+	floorMu   sync.Mutex
+	graphRoot string
 }
 
 // stepRun is a step while it runs: the cancel of its own context, which ends at the step's deadline or a Cancel, and the reason Cancel
@@ -135,6 +152,8 @@ type Executor struct {
 type stepRun struct {
 	cancel    context.CancelFunc
 	cancelled string
+	// container and workspace are set while the step's container runs; full is why the step was ended to keep room on a disk.
+	container, workspace, full string
 }
 
 // New returns an executor for the configuration. It makes no call to the runtime: a socket that does not answer is an error of the
@@ -160,6 +179,9 @@ func New(cfg Config) (*Executor, error) {
 	cfg.ServicesMemoryBytes = cmp.Or(cfg.ServicesMemoryBytes, int64(agent.ServicesMemory))
 	cfg.StopGrace, cfg.Poll = cmp.Or(cfg.StopGrace, stopGrace), cmp.Or(cfg.Poll, httpclient.MaxTimeout/2)
 	cfg.Log = cmp.Or(cfg.Log, slog.New(slog.DiscardHandler))
+	if cfg.Pacer == nil {
+		cfg.Pacer = wait.Real()
+	}
 	// The client's own limit is the largest of any request, so it is never reached before the window: each request ends at the window.
 	hc, err := httpclient.New(httpclient.MaxTimeout, httpclient.WithUnixSocket(cfg.Socket))
 	if err != nil {
@@ -169,7 +191,7 @@ func New(cfg Config) (*Executor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
-	return &Executor{cfg: cfg, streams: streams, http: hc, running: map[*stepRun]struct{}{}}, nil
+	return &Executor{cfg: cfg, streams: streams, http: hc, running: map[*stepRun]struct{}{}, room: roomOf}, nil
 }
 
 // Pull gives the image's digest, as "sha256:" and the hash, pulling the image from its registry unless it is named by a digest the runtime
@@ -276,7 +298,13 @@ func (e *Executor) runBeside(ctx, sctx context.Context, stdout, stderr io.Writer
 	if perr != nil {
 		return out, perr
 	}
-	id, cerr := e.create(ctx, stepBody(s, size, beside.network(), binds))
+	body, after, why, serr := e.asAllowed(rctx, ctx, s, stepBody(s, size, beside.network(), binds))
+	if serr != nil {
+		return out, serr
+	}
+	// Deferred before the step's own removal, so it runs after it: nothing of the step runs while its files are given back.
+	defer after()
+	id, cerr := e.create(ctx, body)
 	if cerr != nil {
 		return out, beside.why(ctx, stderr, s, "", cerr)
 	}
@@ -307,12 +335,39 @@ func (e *Executor) runBeside(ctx, sctx context.Context, stdout, stderr io.Writer
 	if gerr := beside.guarded(ctx); gerr != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrBegun, gerr)
 	}
+	e.inContainer(st, id, s.Workspace)
+	unwatch := e.watchFloor(ctx, filepath.Base(s.Workspace), filepath.Dir(s.Workspace))
+	defer unwatch()
 	// A step stopped while it was being started is stopped as a running one is (outcome): asked to end, then killed after the grace. Its
 	// output is attached, so it may have run, and said so, before the start was answered.
 	if out, err = e.outcome(ctx, rctx, id, st); err != nil {
 		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
-	return e.ended(ctx, output, out, stderr, size.memory)
+	return e.endedSaying(ctx, output, out, stderr, size.memory, why, st)
+}
+
+// asAllowed makes the step's container one that may install packages where the step may, and returns what is to be done once it has gone
+// and, for one held strict, why.
+func (e *Executor) asAllowed(rctx, ctx context.Context, s agent.Step, body containerBody) (containerBody, func(), string, error) {
+	installs, why, err := e.mayInstall(rctx, s)
+	if err != nil || !installs {
+		return body, func() {}, why, err
+	}
+	asInstaller(&body)
+	return body, func() { e.giveBackAfter(ctx, s.Workspace) }, why, nil
+}
+
+// endedSaying is ended, after which the step is told what the Station did to it: why it was held strict when it failed so, or why it was
+// ended for room.
+func (e *Executor) endedSaying(ctx context.Context, output *spawn.Task, out agent.Outcome, stderr io.Writer, memory int64, why string, st *stepRun) (agent.Outcome, error) {
+	out, err := e.ended(ctx, output, out, stderr, memory)
+	if err == nil && why != "" && out.Exit != 0 {
+		_, err = io.WriteString(stderr, sandbox.StrictNote(why))
+	}
+	if full := e.filled(st); err == nil && full != "" {
+		_, err = fmt.Fprintln(stderr, full)
+	}
+	return out, err
 }
 
 // ended waits for the copy of the output of a container that has ended, and says last that the memory was used up, of which it had as much as is given. A step whose output was lost
@@ -374,6 +429,10 @@ func (e *Executor) outcome(ctx, rctx context.Context, id string, st *stepRun) (a
 		}
 	}
 	cancelled := e.cancelled(st) != ""
+	// A step ended for room has failed, whatever it exited with: it was not canceled and did not run out of its time or its memory.
+	if !cancelled && stopped && e.filled(st) != "" {
+		return agent.Outcome{Exit: max(code, 1)}, nil
+	}
 	stopped = stopped || cancelled && code == oomStatus
 	return agent.Outcome{Exit: code, Canceled: stopped && cancelled, TimedOut: stopped && !cancelled, OOM: code == oomStatus && !stopped}, nil
 }
@@ -588,7 +647,7 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 		}
 		removed++
 	}
-	return removed, errors.Join(errs...)
+	return removed, errors.Join(append(errs, e.giveBackAll(ctx, workspaces))...)
 }
 
 // Cleanup removes the containers left for the step's workspace, with their volumes. Run removes its own container before it returns, so
@@ -608,7 +667,7 @@ func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	return errors.Join(append(errs, e.giveBack(ctx, s.Workspace))...)
 }
 
 // ForceCleanup ends the step's containers and removes them, under ctx: each container of the step's workspace is killed and removed
@@ -621,7 +680,7 @@ func (e *Executor) ForceCleanup(ctx context.Context, s agent.Step) error {
 	if err != nil {
 		return err
 	}
-	return e.endAll(ctx, ids)
+	return errors.Join(e.endAll(ctx, ids), e.giveBack(ctx, s.Workspace))
 }
 
 // EndLeft ends and removes the containers that were made for the workspaces under the directory given. The program that made them is gone, so
@@ -811,6 +870,7 @@ type containerBody struct {
 	Entrypoint []string          `json:"Entrypoint,omitempty"`
 	Cmd        []string          `json:"Cmd,omitempty"`
 	Env        []string          `json:"Env"`
+	User       string            `json:"User,omitempty"`
 	WorkingDir string            `json:"WorkingDir,omitempty"`
 	Labels     map[string]string `json:"Labels"`
 	HostConfig hostConfig        `json:"HostConfig"`
@@ -843,6 +903,13 @@ func stepBody(s agent.Step, size size, network string, binds []string) container
 			LogConfig: logConfig{Type: noLogs},
 		},
 	}
+}
+
+// asInstaller makes a step's container one in which a package manager works: root there, which is only the Station's own user here, with
+// the few rights it needs, and a file system it may write to.
+func asInstaller(body *containerBody) {
+	body.User = "0:0"
+	body.HostConfig.CapAdd, body.HostConfig.ReadonlyRootfs = sandbox.Capabilities(), false
 }
 
 // create makes a container and returns its id.

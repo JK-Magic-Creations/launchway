@@ -24,16 +24,6 @@ func sized(t *testing.T, f *fakeEngine) *container.Executor {
 	return e
 }
 
-// hostOf is the host settings of a container that was made.
-func hostOf(t *testing.T, body map[string]any) map[string]any {
-	t.Helper()
-	host, ok := body["HostConfig"].(map[string]any)
-	if !ok {
-		t.Fatalf("no host config in %v", body)
-	}
-	return host
-}
-
 // The services are made before the step, on one network that the step joins, and each has its own environment and size and nothing of the
 // step's: no workspace, no variable. All are removed.
 func TestAStepsServicesShareItsNetworkAndNothingElse(t *testing.T) {

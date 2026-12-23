@@ -73,10 +73,11 @@ seccompProfile:
      Secret there), not one the operator listed in forbiddenNamespaces (the platform's, when this chart is installed alone, and any
      namespace that holds secrets), and, when the cluster can be asked (.object is what lookup returned: empty in helm template and in
      tools that do not talk to the cluster: .asked says whether the cluster answered, so a namespace that is not there is told from a
-     cluster that was not asked), one the operator prepared on purpose: the Pod Security label restricted, and the label
-     launchway/steps "true". */}}
+     cluster that was not asked), one the operator prepared on purpose: the Pod Security label of executor.kubernetes.stepPodSecurity
+     (restricted unless baseline is chosen), and the label launchway/steps "true". */}}
 {{- define "station.stepNamespaceProblem" -}}
 {{- $ns := .ns -}}
+{{- $level := .level | default "restricted" -}}
 {{- if not $ns -}}
 executor.kubernetes.namespace is required with executor.kubernetes.enabled: the namespace step pods are made in, a namespace of its own
 {{- else if or (has $ns (list "kube-system" "kube-public" "kube-node-lease" "default")) (hasPrefix "kube-" $ns) -}}
@@ -86,11 +87,11 @@ executor.kubernetes.namespace is required with executor.kubernetes.enabled: the 
 {{- else if has $ns (.forbidden | default list) -}}
 {{ printf "the step namespace %s is in forbiddenNamespaces: it is the platform's, or holds secrets" $ns }}
 {{- else if and .asked (not .object) -}}
-{{ printf "the namespace %s does not exist in the cluster. Make it first, and set the labels pod-security.kubernetes.io/enforce: restricted and launchway/steps: \"true\" on it" $ns }}
+{{ printf "the namespace %s does not exist in the cluster. Make it first, and set the labels pod-security.kubernetes.io/enforce: %s and launchway/steps: \"true\" on it" $ns $level }}
 {{- else if .object -}}
 {{- $labels := dig "metadata" "labels" dict .object -}}
-{{- if ne (get $labels "pod-security.kubernetes.io/enforce") "restricted" -}}
-{{ printf "the namespace %s lacks the label pod-security.kubernetes.io/enforce: restricted. Steps run only in a namespace that enforces the restricted Pod Security standard" $ns }}
+{{- if ne (get $labels "pod-security.kubernetes.io/enforce") $level -}}
+{{ printf "the namespace %s lacks the label pod-security.kubernetes.io/enforce: %s. Steps run only in a namespace that enforces the %s Pod Security standard (executor.kubernetes.stepPodSecurity)" $ns $level $level }}
 {{- else if ne (get $labels "launchway/steps") "true" -}}
 {{ printf "the namespace %s lacks the label launchway/steps: \"true\", which you set on purpose: the chart lays a deny-all policy over every pod of the namespace it is given, and never over one that was not prepared for steps" $ns }}
 {{- end -}}
@@ -104,7 +105,7 @@ executor.kubernetes.namespace is required with executor.kubernetes.enabled: the 
 {{- if $ns -}}{{- $found = lookup "v1" "Namespace" "" $ns -}}{{- end -}}
 {{- /* The cluster answered when it knows kube-system, which every cluster has; in helm template and tools that do not talk to it lookup is empty for everything. */ -}}
 {{- $asked := not (empty (lookup "v1" "Namespace" "" "kube-system")) -}}
-{{- $problem := include "station.stepNamespaceProblem" (dict "ns" $ns "release" .Release.Namespace "forbidden" .Values.executor.kubernetes.forbiddenNamespaces "object" $found "asked" $asked) -}}
+{{- $problem := include "station.stepNamespaceProblem" (dict "ns" $ns "level" .Values.executor.kubernetes.stepPodSecurity "release" .Release.Namespace "forbidden" .Values.executor.kubernetes.forbiddenNamespaces "object" $found "asked" $asked) -}}
 {{- if $problem -}}{{- fail $problem -}}{{- end -}}
 {{- $ns -}}
 {{- end -}}

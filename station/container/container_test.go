@@ -99,6 +99,9 @@ type fakeEngine struct {
 	guardHangs, guardUnseen                   bool
 	guardRestarts, guardStays, guardImageGone bool
 	stepStarted                               bool
+	// mapExit is what the Station's check of the user map ends with.
+	mapExit int
+	ownExit int
 }
 
 // frameOut is one frame of a container's output.
@@ -162,12 +165,10 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	switch {
-	case r.Method == http.MethodGet && p == "/images/json":
-		writeJSON(f.t, w, f.held)
-	case r.Method == http.MethodDelete && strings.HasPrefix(p, "/images/"):
-		f.untagged = append(f.untagged, strings.TrimPrefix(p, "/images/"))
+	case r.Method == http.MethodGet && p == "/info":
+		writeJSON(f.t, w, map[string]string{"DockerRootDir": "/var/lib/runtime"})
 	case strings.HasPrefix(p, "/images/"):
-		f.image(w, r)
+		f.images(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
@@ -232,6 +233,19 @@ func (f *fakeEngine) request(w http.ResponseWriter, path string) {
 		if _, err := io.WriteString(w, "kill: a refusal"); err != nil {
 			f.t.Error(err)
 		}
+	}
+}
+
+// images answers what the engine is asked about its images.
+func (f *fakeEngine) images(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	switch {
+	case r.Method == http.MethodGet && p == "/images/json":
+		writeJSON(f.t, w, f.held)
+	case r.Method == http.MethodDelete:
+		f.untagged = append(f.untagged, strings.TrimPrefix(p, "/images/"))
+	default:
+		f.image(w, r)
 	}
 }
 
@@ -311,9 +325,24 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 			c.out, c.cut, c.hang = nil, false, true
 		}
 	}
+	if helper := labels["launchway.station.helper"]; helper != "" {
+		c.out, c.cut, c.exit, c.hang, c.later = nil, false, 0, false, false
+		c.exit = f.helperExit(helper)
+	}
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
+}
+
+// helperExit is how the Station's own program ends in its container: the check of the user map, or the giving back.
+func (f *fakeEngine) helperExit(helper string) int {
+	switch helper {
+	case "map":
+		return f.mapExit
+	case "own":
+		return f.ownExit
+	}
+	return 0
 }
 
 func (f *fakeEngine) list(w http.ResponseWriter, r *http.Request) {

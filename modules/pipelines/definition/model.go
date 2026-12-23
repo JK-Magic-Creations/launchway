@@ -23,11 +23,11 @@ import (
 // station: a reader of version 2 would run such a step at the wrong time, without the database or the memory it needs, or on the pipeline's
 // own pool where the file chose other Stations, and read no tests. A key that a released reader does not run is of a new version, also when
 // that reader has a field for it, which it would leave out.
-const SchemaVersion = 3
+const SchemaVersion = 4
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
 // such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
-const heldSchema = 4
+const heldSchema = 5
 
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
@@ -58,6 +58,8 @@ type Definition struct {
 	Services map[string]Service `json:"services,omitempty"`
 	// Station is where the steps run that say nothing else (see StationOf); nil means the pipeline's own pool.
 	Station *Station `json:"station,omitempty"`
+	// Sandbox is SandboxStrict or empty: strict takes root in the container from every step (see StrictOf).
+	Sandbox string `json:"sandbox,omitempty"`
 	// Steps are the steps in the order the file wrote them.
 	Steps []Step `json:"steps"`
 }
@@ -141,6 +143,8 @@ type Step struct {
 	IfDisconnected string `json:"if_disconnected,omitempty"`
 	// Station is the step's own Station; nil means the pipeline's.
 	Station *Station `json:"station,omitempty"`
+	// Sandbox is SandboxStrict or empty (see StrictOf).
+	Sandbox string `json:"sandbox,omitempty"`
 	// Body holds the keys of a step that does not run commands, read and checked by kind (see body.go): numbers are
 	// whole or decimal, durations are seconds, a value is { text }, { output }, { run } or { input }, and a key
 	// left out or written with its default is not in it.
@@ -161,6 +165,20 @@ type Workspace struct {
 type Station struct {
 	Pool   string   `json:"pool,omitempty"`
 	Labels []string `json:"labels"`
+}
+
+// SandboxStrict is the one value of sandbox: the step has nothing of root.
+const SandboxStrict = "strict"
+
+// StrictOf is why the file has a step run strict and where that is changed, "" when it does not.
+func (d *Definition) StrictOf(s Step) string {
+	switch {
+	case s.Sandbox != "":
+		return "the step says sandbox: strict. To allow installs, remove that line from the pipeline file"
+	case d.Sandbox != "":
+		return "the pipeline file says sandbox: strict. To allow installs, remove that line"
+	}
+	return ""
 }
 
 // StationOf is where a step runs as the file says it, the one place the two station keys are combined. pool is the step's, else the
@@ -369,6 +387,9 @@ func schemaRequired(d *Definition) int {
 	if len(d.Services) > 0 || d.Station != nil {
 		version = max(version, 3)
 	}
+	if d.Sandbox != "" {
+		version = max(version, 4)
+	}
 	for _, s := range d.Steps {
 		version = max(version, s.schemaRequired())
 	}
@@ -380,6 +401,8 @@ func (s Step) schemaRequired() int {
 	switch {
 	case len(s.Cache) > 0 || s.Reports.held() || s.Kind != "":
 		return heldSchema
+	case s.Sandbox != "":
+		return 4
 	case s.After != "" || s.Resources != nil || s.Reports != nil || s.Station != nil:
 		return 3
 	case s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "":

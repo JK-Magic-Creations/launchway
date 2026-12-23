@@ -284,3 +284,12 @@ func proof(kind, bound string, pub ed25519.PublicKey, key ed25519.PrivateKey) st
 	sum := sha256.Sum256([]byte(bound))
 	return base64.RawURLEncoding.EncodeToString(ed25519.Sign(key, []byte("launchway-station-"+kind+"\n"+base64.RawURLEncoding.EncodeToString(sum[:])+"\n"+base64.RawURLEncoding.EncodeToString(pub))))
 }
+
+// Installs says whether the steps a pool takes may install packages, as a member who manages Stations does.
+func (f *Fixture) Installs(t testing.TB, pool uuid.UUID, allowed bool) {
+	t.Helper()
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := f.svc.SetPoolInstalls(ctx, tx, f.scope, pool, allowed)
+		return err
+	}))
+}

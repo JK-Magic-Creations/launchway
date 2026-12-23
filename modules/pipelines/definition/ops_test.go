@@ -186,9 +186,11 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 		"workspace":      {withTop("workspace: { exclude: [a] }\n", ""), heldSchema},
 		"services":       {withTop("containers: { db: { image: "+okImage+", service: true } }\n", ""), 3},
 		"a container":    {withTop("containers: { go: { image: "+okImage+" } }\n", ""), 1},
-		"station":        {withTop("station: { pool: p }\n", ""), SchemaVersion},
+		"station":        {withTop("station: { pool: p }\n", ""), 3},
 		"resources":      {withTop("", "    resources: { cpu: 1 }\n"), 3},
-		"step station":   {withTop("", "    station: { pool: p }\n"), SchemaVersion},
+		"step station":   {withTop("", "    station: { pool: p }\n"), 3},
+		"sandbox":        {withTop("sandbox: strict\n", ""), SchemaVersion},
+		"step sandbox":   {withTop("", "    sandbox: strict\n"), SchemaVersion},
 		"retry":          {withTop("", "    retry: 1\n"), 2},
 		"on_failure":     {withTop("", "    on_failure: continue\n"), 2},
 		"when failed":    {withTop("", "  after:\n    image: "+okImage+"\n    run: x\n    when: failed\n"), 3},
@@ -204,5 +206,25 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 				t.Fatalf("got %+v %v, want version %d", r.Definition, r.Problems, c.want)
 			}
 		})
+	}
+}
+
+// sandbox takes root from a step and can give nothing: strict is its one value, and a step's reason comes before the file's.
+func TestSandboxOnlyTightens(t *testing.T) {
+	if r := openText(withTop("sandbox: open\n", "")); r.Err() == nil {
+		t.Error("a value other than strict was read")
+	}
+	for src, want := range map[string]string{
+		withTop("", ""):                                       "",
+		withTop("sandbox: strict\n", ""):                      "the pipeline file says",
+		withTop("sandbox: strict\n", "    sandbox: strict\n"): "the step says",
+	} {
+		r := openText(src)
+		if r.Definition == nil {
+			t.Fatal(r.Problems)
+		}
+		if got := r.Definition.StrictOf(r.Definition.Steps[0]); (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("%q: strict is %q, want %q", src, got, want)
+		}
 	}
 }

@@ -128,6 +128,7 @@ type stepWork struct {
 	Env            []envWork    `json:"env"`
 	Secrets        []secretWork `json:"secrets"`
 	TimeoutSeconds int          `json:"timeout_seconds"`
+	Strict         string       `json:"strict"`
 	// Services run beside the step, and Resources is what it asks for of CPU and memory.
 	Services  []serviceWork `json:"services,omitempty"`
 	Resources resourcesWork `json:"resources"`

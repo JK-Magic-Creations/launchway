@@ -16,6 +16,7 @@ import (
 	utilexec "k8s.io/client-go/util/exec"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/sandbox"
 )
 
 // The services of a step are containers of its pod, which share its network. Each has its own environment, command and size, may write to
@@ -187,9 +188,10 @@ func TestAServiceThatEndedInThePodFailsTheStep(t *testing.T) {
 	}
 }
 
-// A step that failed says what its services did, and one that succeeded does not.
+// A step that failed says what its services did, between it that it ran strict, and one that succeeded says neither.
 func TestAFailedStepInAPodSaysWhatItsServicesDid(t *testing.T) {
-	for code, want := range map[int]string{0: "service db is ready (it runs)\n", 1: "service db is ready (it runs)\nservice db still ran when the step failed\ndb | fake logs\n"} {
+	strict := sandbox.StrictNote("this Station does not give a step's pod users of its own")
+	for code, want := range map[int]string{0: "service db is ready (it runs)\n", 1: "service db is ready (it runs)\n" + strict + "service db still ran when the step failed\ndb | fake logs\n"} {
 		host := newFakeHost(t)
 		host.script = func(context.Context, io.Writer, io.Writer) (int, error) { return code, nil }
 		e, _, _ := testExecutor(t, fakeCluster(runningStatus), host, nil)

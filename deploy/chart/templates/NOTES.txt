@@ -80,7 +80,14 @@ Station
   Secret stores and the ceiling are PLANNED in the station program: a Station built before they land refuses the flags.
 {{- end }}
 {{- if $v.station.executor.kubernetes.enabled }}
-  The Kubernetes executor's rights are in place (a Role in {{ $v.station.executor.kubernetes.namespace | default $ns }}), but the station program does not start that executor yet.
+  Steps run as pods in {{ $v.station.executor.kubernetes.namespace | default $ns }}.
+{{- if eq ($v.station.executor.kubernetes.stepPodSecurity | default "restricted") "restricted" }}
+  STEPS CANNOT INSTALL PACKAGES: that namespace enforces the restricted Pod Security standard, so every step runs strict. To let
+  them, set station.executor.kubernetes.stepPodSecurity to baseline and label the namespace to match.
+{{- else }}
+  The namespace enforces the baseline Pod Security standard: where the cluster has user namespaces, a step that is not strict is
+  root in a pod with users of its own and can install packages.
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if .Values.global.networkPolicy.enabled }}

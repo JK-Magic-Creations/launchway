@@ -30,6 +30,9 @@ type Step struct {
 	RoomLeft time.Duration
 	// Stop is closed when this step must stop: the executor does for it what Cancel does for every step. Nil is never closed.
 	Stop <-chan struct{}
+	// Strict, when not empty, is why the step must run with nothing of root and where that is changed: it then cannot install packages,
+	// and a failed step says both.
+	Strict string
 	// Size is what the step asks for of CPU and memory; its zero parts are the executor's own.
 	Size Size
 	// Services run beside the step while it runs, and the step reaches them on localhost.

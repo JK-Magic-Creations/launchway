@@ -32,6 +32,7 @@ const (
 type flightFlags struct {
 	executor, runtime, socket      string
 	memoryMiB, diskMiB             int
+	floorMiB                       uint64
 	cpus                           float64
 	memoryMaxMiB, servicesMiB      int
 	cpusMax                        float64
@@ -40,9 +41,12 @@ type flightFlags struct {
 	helperImage                    string
 	// blockMetadata is --block-metadata; guardProgram is what it came to for a container Station.
 	blockMetadata, guardProgram string
-	workDir, gitProgram         string
 	reportFiles                 int
 	reportFileMiB, reportsMiB   int
+	// strictSteps is --strict-steps; sandboxProgram is the Station's own program, for --executor container.
+	strictSteps         bool
+	sandboxProgram      string
+	workDir, gitProgram string
 	// caFile is the bundle of certificate authorities Git verifies HTTPS servers with, made from --git-ca-file; empty when none was given.
 	caFile string
 }
@@ -58,11 +62,13 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.Float64Var(&f.cpusMax, "step-cpus-max", 0, "the most CPUs a step may ask for with resources in the pipeline's file (default: --step-cpus)")
 	fs.IntVar(&f.servicesMiB, "services-memory-mib", defaultServicesMiB, "the memory all the services of one step may have together, in MiB; 0 runs no step that has services")
 	fs.IntVar(&f.diskMiB, "step-disk-mib", 0, "the temporary disk of one step's pod in MiB, for --executor kubernetes (default 20480)")
+	fs.Uint64Var(&f.floorMiB, "disk-floor-mib", 1024, "the free disk --executor container keeps: when less is left, the step that uses the most is ended; 0 keeps none")
 	fs.DurationVar(&f.maxStep, "max-step", 6*time.Hour, "the longest a step may run, whatever the pipeline asks (at most 24h)")
 	fs.StringVar(&f.namespace, "namespace", "", "the namespace steps run in, for --executor kubernetes")
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
 	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (on, unless this runtime cannot do it and the Station has no cloud identity), on or off")
+	fs.BoolVar(&f.strictSteps, "strict-steps", false, "give no step anything of root, so none can install packages (default: a step is root in its container or pod where that root is nobody privileged outside it: rootless Podman or Docker, or a cluster that gives a pod users of its own)")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
 	most := flight.DefaultReportLimits()
 	fs.IntVar(&f.reportFiles, "reports-files", most.Files, "the most files of test results read for one attempt of a step")
@@ -136,10 +142,18 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 			return fmt.Errorf("--block-metadata: %w", gerr)
 		}
 	}
+	if f.executor == "container" {
+		program, perr := os.Executable()
+		if perr != nil {
+			return perr
+		}
+		f.sandboxProgram = program
+	}
 	exec, err := f.executorFor(station, log, clk)
 	if err != nil {
 		return err
 	}
+	f.tryInstalls(ctx, exec, log)
 	scratch := filepath.Join(f.workDir, "git")
 	gc, err := git.New(ctx, git.Config{Runner: gitRunner{}, Program: f.gitProgram, Scratch: scratch, Secrets: layer, CAFile: f.caFile})
 	if err != nil {
@@ -218,6 +232,25 @@ const (
 	defaultServicesMiB = agent.ServicesMemory >> 20
 )
 
+// tryInstalls asks the cluster, before any step, whether a pod may have users of its own, without which every step runs strict.
+func (f flightFlags) tryInstalls(ctx context.Context, exec agent.Executor, log *slog.Logger) {
+	cluster, ok := exec.(*kubernetes.Executor)
+	if !ok || f.strictSteps {
+		return
+	}
+	if why := cluster.TryInstalls(ctx); why != "" {
+		log.Warn("steps run strict and cannot install packages", "why", why)
+	}
+}
+
+// strictWhy is what a failed step is told on a Station that gives no step anything of root.
+func (f flightFlags) strictWhy() string {
+	if f.strictSteps {
+		return "this Station is set to strict steps. To allow installs, start it without --strict-steps"
+	}
+	return ""
+}
+
 // checkMost refuses a most that is below what every step is given, and services with no number that can be one.
 func (f flightFlags) checkMost() error {
 	switch {
@@ -253,6 +286,7 @@ func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clo
 			return nil, flagError{"--step-disk-mib", "is for --executor kubernetes: a container runtime here has no limit of a step's disk"}
 		}
 		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log, GuardProgram: f.guardProgram,
+			SandboxProgram: f.sandboxProgram, Strict: f.strictSteps, StrictWhy: f.strictWhy(), DiskFloorBytes: f.floorMiB << 20,
 			MaxMemoryBytes: int64(f.memoryMaxMiB) << 20, MaxCPUs: f.cpusMax, ServicesMemoryBytes: f.servicesBytes()})
 	default:
 		cfg, err := f.podConfig()
@@ -283,5 +317,6 @@ func (f flightFlags) podConfig() (kubernetes.Config, error) {
 		Namespace: f.namespace, Kubeconfig: f.kubeconfig, Context: f.kubectx, HelperImage: f.helperImage, MaxTimeout: f.maxStep,
 		Memory: fmt.Sprintf("%dMi", f.memoryMiB), CPULimit: fmt.Sprintf("%dm", int64(f.cpus*1000)), EphemeralStorage: fmt.Sprintf("%dMi", disk),
 		MaxMemoryBytes: int64(f.memoryMaxMiB) << 20, MaxCPUMillis: int64(f.cpusMax * 1000), ServicesMemoryBytes: f.servicesBytes(),
+		StrictWhy: f.strictWhy(),
 	}, nil
 }

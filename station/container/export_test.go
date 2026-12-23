@@ -18,3 +18,6 @@ func CountOf(ctx context.Context, e *Executor, s agent.Step) (int, error) {
 	ids, err := e.containersOf(ctx, s)
 	return len(ids), err
 }
+
+// SetRoom has the executor read the free room of its disks from room.
+func SetRoom(e *Executor, room func(dir string) (Room, error)) { e.room = room }

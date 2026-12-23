@@ -1,7 +1,7 @@
 # The cases are in values.yaml: ns is the namespace asked about, object is what lookup would return for it (empty: the cluster was
 # not asked, as in helm template), want is a part of the problem the chart must give (empty: none).
 {{- range $c := .Values.cases }}
-{{- $problem := include "station.stepNamespaceProblem" (dict "ns" $c.ns "release" "platform" "forbidden" ($c.forbidden | default list) "object" ($c.object | default dict) "asked" (or $c.asked (not (empty $c.object)))) }}
+{{- $problem := include "station.stepNamespaceProblem" (dict "ns" $c.ns "level" $c.level "release" "platform" "forbidden" ($c.forbidden | default list) "object" ($c.object | default dict) "asked" (or $c.asked (not (empty $c.object)))) }}
 {{- if and $c.want (contains $c.want $problem) }}
 # ok {{ $c.name }}
 {{- else if and (not $c.want) (not $problem) }}

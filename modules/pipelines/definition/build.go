@@ -60,6 +60,9 @@ func (p *parser) document(root *yaml.Node) *Definition {
 	if v, ok := nodes["workspace"]; ok {
 		p.parseWorkspace(d, v)
 	}
+	if v, ok := nodes["sandbox"]; ok {
+		d.Sandbox, _ = p.oneOf(v, "sandbox", SandboxStrict)
+	}
 	if v, ok := nodes["station"]; ok {
 		d.Station = p.parseStation(v, "station")
 	}

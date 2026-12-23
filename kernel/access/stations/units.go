@@ -87,6 +87,8 @@ type PoolInfo struct {
 	Limited bool
 	Listed  []stationrule.Listing
 	Events  []string
+	// Strict is whether the steps the pool takes run with nothing of root.
+	Strict bool
 }
 
 // The reasons a pool does not take work (PoolInfo.Refuses).
@@ -146,7 +148,7 @@ func (x *Units) PoolIn(ctx context.Context, u *work.Unit, pool uuid.UUID) (PoolI
 	if tenancy.IsNoRows(err) {
 		return PoolInfo{}, false, nil
 	}
-	return PoolInfo{ID: p.ID, Name: p.Name, Limited: p.ServesLimited, Listed: ListedOf(p.Serves, p.ServesSources), Events: p.ServesEvents}, err == nil, err
+	return PoolInfo{ID: p.ID, Name: p.Name, Limited: p.ServesLimited, Listed: ListedOf(p.Serves, p.ServesSources), Events: p.ServesEvents, Strict: !p.InstallsAllowed}, err == nil, err
 }
 
 // PoolByNameIn reads a pool of the unit's Organization by its name; ok is false for a name no pool of the Organization has.

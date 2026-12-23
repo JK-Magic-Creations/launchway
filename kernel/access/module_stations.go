@@ -37,6 +37,11 @@ type StationPoolServesBody struct {
 	ServesEvents       []string       `json:"serves_events"`
 }
 
+// StationPoolInstallsBody is whether the steps a pool takes may install packages.
+type StationPoolInstallsBody struct {
+	Allowed bool `json:"allowed"`
+}
+
 // StationPoolPage is a page of pools.
 type StationPoolPage struct {
 	Items      []Pool  `json:"items"`
@@ -134,6 +139,7 @@ func (s *Service) registerStations(r *api.Registry) error {
 		api.HandlePart(r, "createStationPool", s.createPoolCall),
 		api.HandlePart(r, "listStationPools", s.listPoolsCall),
 		api.HandlePart(r, "setStationPoolServes", s.setPoolServesCall),
+		api.HandlePart(r, "setStationPoolInstalls", s.setPoolInstallsCall),
 		api.HandlePart(r, "issueStationJoinCode", s.issueJoinCodeCall),
 		api.HandlePart(r, "listStations", s.listStationsCall),
 		api.HandlePart(r, "revokeStation", s.revokeStationCall),
@@ -216,6 +222,23 @@ func (s *Service) setPoolServesCall(ctx context.Context, call *api.PartCall, in 
 	}
 	pool, err := s.SetPoolServes(ctx, call.Tx, call.Scope, id,
 		PoolServes{Limited: in.Limited, Repositories: in.ServesRepositories, Pipelines: in.ServesPipelines, Events: in.ServesEvents})
+	if err != nil {
+		return Pool{}, stationAnswer(err)
+	}
+	pool.CreatedAt = pool.CreatedAt.UTC()
+	return pool, nil
+}
+
+func (s *Service) setPoolInstallsCall(ctx context.Context, call *api.PartCall, in StationPoolInstallsBody) (Pool, error) {
+	// Allowing installs gives whoever may push a branch root in a container on the pool's machines: a decision, proved as one.
+	if err := provedByPasskeyCaller(call.Principal); err != nil {
+		return Pool{}, stationAnswer(err)
+	}
+	id, err := uuid.Parse(call.Path("pool"))
+	if err != nil {
+		return Pool{}, stationAnswer(ErrNotFound)
+	}
+	pool, err := s.SetPoolInstalls(ctx, call.Tx, call.Scope, id, in.Allowed)
 	if err != nil {
 		return Pool{}, stationAnswer(err)
 	}

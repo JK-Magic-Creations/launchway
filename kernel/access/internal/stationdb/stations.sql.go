@@ -15,7 +15,7 @@ import (
 )
 
 const getPool = `-- name: GetPool :one
-SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id = $2
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events, (strict_steps_at IS NULL)::boolean AS installs_allowed FROM kernel.station_pools WHERE org_id = $1 AND id = $2
 `
 
 type GetPoolParams struct {
@@ -24,14 +24,15 @@ type GetPoolParams struct {
 }
 
 type GetPoolRow struct {
-	ID            uuid.UUID
-	Name          string
-	CreatedAt     time.Time
-	CreatedBy     *uuid.UUID
-	Serves        []uuid.UUID
-	ServesSources []string
-	ServesLimited bool
-	ServesEvents  []string
+	ID              uuid.UUID
+	Name            string
+	CreatedAt       time.Time
+	CreatedBy       *uuid.UUID
+	Serves          []uuid.UUID
+	ServesSources   []string
+	ServesLimited   bool
+	ServesEvents    []string
+	InstallsAllowed bool
 }
 
 // A pool of the Organization by its id.
@@ -47,12 +48,13 @@ func (q *Queries) GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, e
 		&i.ServesSources,
 		&i.ServesLimited,
 		&i.ServesEvents,
+		&i.InstallsAllowed,
 	)
 	return i, err
 }
 
 const getPoolByName = `-- name: GetPoolByName :one
-SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND name = $2
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events, (strict_steps_at IS NULL)::boolean AS installs_allowed FROM kernel.station_pools WHERE org_id = $1 AND name = $2
 `
 
 type GetPoolByNameParams struct {
@@ -61,14 +63,15 @@ type GetPoolByNameParams struct {
 }
 
 type GetPoolByNameRow struct {
-	ID            uuid.UUID
-	Name          string
-	CreatedAt     time.Time
-	CreatedBy     *uuid.UUID
-	Serves        []uuid.UUID
-	ServesSources []string
-	ServesLimited bool
-	ServesEvents  []string
+	ID              uuid.UUID
+	Name            string
+	CreatedAt       time.Time
+	CreatedBy       *uuid.UUID
+	Serves          []uuid.UUID
+	ServesSources   []string
+	ServesLimited   bool
+	ServesEvents    []string
+	InstallsAllowed bool
 }
 
 // A pool of the Organization by its name.
@@ -84,6 +87,7 @@ func (q *Queries) GetPoolByName(ctx context.Context, arg GetPoolByNameParams) (G
 		&i.ServesSources,
 		&i.ServesLimited,
 		&i.ServesEvents,
+		&i.InstallsAllowed,
 	)
 	return i, err
 }
@@ -235,7 +239,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 }
 
 const listPools = `-- name: ListPools :many
-SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT id, name, created_at, created_by, serves, serves_sources, (limited_at IS NOT NULL)::boolean AS serves_limited, serves_events, (strict_steps_at IS NULL)::boolean AS installs_allowed FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
 `
 
 type ListPoolsParams struct {
@@ -245,14 +249,15 @@ type ListPoolsParams struct {
 }
 
 type ListPoolsRow struct {
-	ID            uuid.UUID
-	Name          string
-	CreatedAt     time.Time
-	CreatedBy     *uuid.UUID
-	Serves        []uuid.UUID
-	ServesSources []string
-	ServesLimited bool
-	ServesEvents  []string
+	ID              uuid.UUID
+	Name            string
+	CreatedAt       time.Time
+	CreatedBy       *uuid.UUID
+	Serves          []uuid.UUID
+	ServesSources   []string
+	ServesLimited   bool
+	ServesEvents    []string
+	InstallsAllowed bool
 }
 
 // The pools of the Organization after a pool id, in id order: at most row_limit.
@@ -274,6 +279,7 @@ func (q *Queries) ListPools(ctx context.Context, arg ListPoolsParams) ([]ListPoo
 			&i.ServesSources,
 			&i.ServesLimited,
 			&i.ServesEvents,
+			&i.InstallsAllowed,
 		); err != nil {
 			return nil, err
 		}
@@ -603,6 +609,25 @@ func (q *Queries) RotateStationKey(ctx context.Context, arg RotateStationKeyPara
 	var key_version int32
 	err := row.Scan(&key_version)
 	return key_version, err
+}
+
+const setPoolInstalls = `-- name: SetPoolInstalls :execrows
+UPDATE kernel.station_pools SET strict_steps_at = CASE WHEN $1::boolean THEN NULL ELSE COALESCE(strict_steps_at, now()) END WHERE org_id = $2 AND id = $3
+`
+
+type SetPoolInstallsParams struct {
+	Allowed bool
+	OrgID   uuid.UUID
+	ID      uuid.UUID
+}
+
+// Whether the steps a pool takes may be root in their containers, and so install packages; strict_steps_at says since when they may not.
+func (q *Queries) SetPoolInstalls(ctx context.Context, arg SetPoolInstallsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setPoolInstalls, arg.Allowed, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setPoolServes = `-- name: SetPoolServes :execrows

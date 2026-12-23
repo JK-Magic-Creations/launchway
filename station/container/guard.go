@@ -117,7 +117,7 @@ func (e *Executor) holderImage(ctx context.Context) (string, error) {
 	if e.guardImage != "" {
 		return e.guardImage, nil
 	}
-	archive, tag, err := rootArchive(e.cfg.GuardProgram)
+	archive, tag, err := rootArchive(cmp.Or(e.cfg.GuardProgram, e.cfg.SandboxProgram))
 	if err != nil {
 		return "", err
 	}

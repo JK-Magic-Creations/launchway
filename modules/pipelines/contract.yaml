@@ -3269,6 +3269,10 @@ components:
           type: integer
           minimum: 0
           description: How long the step may run.
+        strict:
+          type: string
+          maxLength: 512
+          description: When present, the step runs with nothing of root and cannot install packages; why, and where that is changed.
         reports:
           type: object
           description: The files of results the Station reads when the step ends, by what they hold. Absent for a step that names none.
