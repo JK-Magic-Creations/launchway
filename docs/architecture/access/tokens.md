@@ -74,12 +74,13 @@ The credential's refusals are counted before the token is checked, as a session'
 A route that accepts a bearer token says so in its contract; these do not, and each needs a person who is signed in with a session, because a program that holds a token must not be able to do them with it:
 
 - Routes that hand out a secret, marked `x-launchway-issues-credential`: issuing a join code for a pool of Stations, joining a Station, creating an Organization, issuing an Owner's invitation again, every sign-in, recovery, setup, step-up and passkey registration. A token never makes another credential.
-- Routes that ask for a recent passkey (roles, owners, deletion): a token carries none.
-- `updateProjectSettings`: it can make a project public, which weakens its security.
-- `gitPurgeRepository` and `pipelinesPurgePipeline`: the purge cannot be undone.
-- `openAuditTrailEntryPrivate`: it opens personal data.
+- Routes that ask for a recent passkey (roles, owners, deletion, `x-launchway-step-up`): a token carries none.
+- Routes of the identity part and of the caller's own account, and routes outside every Organization (an operator's and a person's own).
+- Any other route that says why in `x-launchway-session`, such as a purge, which cannot be undone, or opening the personal data of an audit entry.
 
-The contract has 66 routes that accept a token.
+A test over the contract fails on a route that takes no token and is none of these, so no operation is left without a command and a tool by oversight.
+
+The contract has 245 routes that accept a token.
 
 ### The use of a token
 

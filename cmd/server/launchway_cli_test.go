@@ -71,6 +71,29 @@ func TestTheCommandLineMakesListsAndArchivesARepositoryOnTheRealServer(t *testin
 	<-r.done
 }
 
+// Operations that no token could call before are commands against the real server: the rules of a repository's refs and the role
+// servers are listed.
+func TestTheCommandLineListsRulesOfRefsAndRoleServersOnTheRealServer(t *testing.T) {
+	r := startWithGitDisk(t)
+	c := runCLI{t: t, config: t.TempDir(), cache: t.TempDir()}
+	if code, _, errOut := c.run(maintainer+"\n", "auth", "login", "--server", r.base, "--org", "acme", "--token-stdin"); code != 0 {
+		t.Fatalf("login: %d %s", code, errOut)
+	}
+	if code, _, errOut := c.run("", "git", "create-repository", "--yes", "--name", "payments", "--visibility", "private"); code != 0 {
+		t.Fatalf("create: %d %s", code, errOut)
+	}
+	code, out, errOut := c.run("", "git", "list-ref-rules", "payments", "-o", "json")
+	if code != 0 || !strings.Contains(out, `"items"`) {
+		t.Fatalf("the rules of refs: %d %q %s", code, out, errOut)
+	}
+	code, out, errOut = c.run("", "access", "list-role-servers", "-o", "json")
+	if code != 0 || !strings.Contains(out, `"items"`) {
+		t.Fatalf("the role servers: %d %q %s", code, out, errOut)
+	}
+	r.stop()
+	<-r.done
+}
+
 // refusals checks what the command line says of the server's refusals: the code and the request id, and the exit codes.
 func refusals(t *testing.T, c runCLI) {
 	t.Helper()

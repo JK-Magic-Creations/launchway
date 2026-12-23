@@ -314,3 +314,25 @@ func TestOnlyTheServersOwnToolsFragmentMayDeclareTheUnitMark(t *testing.T) {
 		t.Errorf("the server's own fragment: %v", err)
 	}
 }
+
+// x-launchway-session says why a route takes a signed-in person only: it is refused where a delegation of an area would let a token in,
+// where the route takes a bearer token, and with no sentence.
+func TestARouteOfASignedInPersonSaysWhyAndNoDelegationReachesIt(t *testing.T) {
+	const at = "      operationId: createThing\n"
+	why := "      x-launchway-session: a fixture route that only a person may call\n"
+	if got := marked(t, at, at+why); len(got) != 0 {
+		t.Errorf("a reason: %v", got)
+	}
+	if got := marked(t, at, at+why+"      x-launchway-delegation: {person: \"a person, in this fixture\"}\n"); len(got) != 0 {
+		t.Errorf("a reason and a person's decision: %v", got)
+	}
+	if got := marked(t, at, at+why+"      x-launchway-delegation: {area: general}\n"); !found(got, "session", "createThing", "no delegation of an area") {
+		t.Errorf("a reason and a delegation of an area: %v", got)
+	}
+	if got := marked(t, at, at+why+"      x-launchway-bearer: true\n"); !found(got, "session", "createThing", "takes no bearer token") {
+		t.Errorf("a reason on a route that takes a token: %v", got)
+	}
+	if got := marked(t, at, at+"      x-launchway-session: short\n"); !found(got, "session", "createThing", "a reason of at least 20") {
+		t.Errorf("a short reason: %v", got)
+	}
+}

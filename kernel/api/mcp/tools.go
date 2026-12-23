@@ -67,10 +67,9 @@ func toolName(operationID string) string {
 	return strings.ReplaceAll(faces.Kebab(operationID), "-", "_")
 }
 
-// hasTool says whether an operation is a tool: the one rule of the command line (faces.Ineligible), and never a decision, for any
-// caller.
+// hasTool says whether an operation is a tool: the one rule the catalog of the command line lists the others by.
 func hasTool(op contract.Operation) bool {
-	return faces.AgentIneligible(op) == "" && op.Safety != contract.SafetyDecision
+	return faces.AgentIneligible(op) == ""
 }
 
 // buildTools makes the tools of a contract (JSON or YAML). It refuses a contract in which two operations take one tool name, or an

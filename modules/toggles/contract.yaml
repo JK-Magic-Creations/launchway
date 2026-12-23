@@ -184,6 +184,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: toggles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -297,6 +298,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: toggles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
@@ -359,10 +361,11 @@ paths:
       x-launchway-scope: organization
       x-launchway-auth: required
       x-launchway-permission: toggles.manage
+      x-launchway-session: Removing a toggle frees its key, and a new toggle of that key changes what production serves.
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: destructive
-      x-launchway-delegation: {area: general}
+      x-launchway-delegation: {person: "a new toggle of the freed key can change what production serves"}
       x-launchway-records:
       - toggles.toggle_removed
       x-launchway-error-codes:
@@ -402,6 +405,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: toggles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag

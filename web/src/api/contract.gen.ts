@@ -5834,7 +5834,7 @@ export interface Operations {
   /** Void a join code */
   readonly voidInstallationRoleJoinCode: {
     readonly path: {
-      /** The id of a join code of a role server. */
+      /** The id of a join code of a role server, which the answer that issued it gives. Never the code itself: a code in a command stays in the history of the shell. */
       readonly code: string;
     };
     readonly query: Record<string, never>;
@@ -10510,7 +10510,7 @@ export interface Operations {
     readonly path: {
       /** The slug of the Organization the call is for. */
       readonly organization: string;
-      /** The id of a join code of a role server. */
+      /** The id of a join code of a role server, which the answer that issued it gives. Never the code itself: a code in a command stays in the history of the shell. */
       readonly code: string;
     };
     readonly query: Record<string, never>;

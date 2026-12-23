@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
@@ -190,15 +192,33 @@ func (h *Hosting) createMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	return mirrorBodyOf(m), nil
 }
 
-// sendsElsewhere says whether a change of a mirror sends the repository, or a credential of a store, where nobody with a fresh passkey
-// sent it before: another address, another credential, another pool (whose Stations are given the credential), or the choice of an address
-// inside a network, taken or taken up again. The request names the credential whenever it names an address, so there is none that stays
-// named for a place it was not named for. Stopping a mirror asks for no passkey, nor does a change of anything else.
+// sendsElsewhere says whether a change of a mirror sends the repository, or a credential of a store, where or what nobody with a fresh
+// passkey sent before: another address, another credential, another pool (whose Stations are given the credential), refs it did not copy,
+// a stopped mirror enabled again, or the choice of an address inside a network. The request names the credential whenever it names an
+// address, so there is none that stays named for a place it was not named for. Stopping a mirror asks for no passkey, nor does a change of
+// anything else, narrowing the refs among them.
 func sendsElsewhere(old gitdb.GitPushMirror, in MirrorSettings) bool {
 	if old.TargetUrl != in.URL || old.CredentialStore != in.Credential.Store || old.CredentialKey != in.Credential.Key || old.PoolID != in.Pool {
 		return true
 	}
-	return in.AllowInternal && (!old.AllowInternal || in.Enabled && !old.IsEnabled)
+	return in.Enabled && !old.IsEnabled || widensRefs(old.RefsFilter, in.Refs) || in.AllowInternal && !old.AllowInternal
+}
+
+// widensRefs says whether a mirror of the new ref prefixes would copy a ref the old ones did not.
+func widensRefs(old, refs []string) bool {
+	return slices.ContainsFunc(refs, func(prefix string) bool {
+		return !slices.ContainsFunc(old, func(had string) bool { return strings.HasPrefix(prefix, had) })
+	})
+}
+
+// factRefs writes ref prefixes as one fact of the ledger, which holds no more than entry.MaxStringMax bytes of one.
+func factRefs(refs []string) string {
+	text := strings.Join(refs, " ")
+	if len(text) <= entry.MaxStringMax {
+		return text
+	}
+	const more = " ..."
+	return strings.ToValidUTF8(text[:entry.MaxStringMax-len(more)], "") + more
 }
 
 // stepUpWithin is how recent the caller's last passkey assertion must be for a change that sends a mirror

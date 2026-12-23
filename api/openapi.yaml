@@ -3950,6 +3950,7 @@ paths:
       x-launchway-recorded-read: each
       x-launchway-safety: read
       x-launchway-scope: organization
+      x-launchway-session: It opens personal data that the trail keeps sealed.
   /v1/organizations/{organization}/delegations:
     get:
       tags:
@@ -9149,7 +9150,7 @@ paths:
         - git
       operationId: gitReconcileDisk
       summary: Compare the repositories with the disk
-      description: Starts a pass that compares the Organization's repository records on the platform's Git server with what is on disk, a page at a time, as jobs. It queues the making of a repository that has a record and no directory, and it reports, in the ledger, directories that have no record (how many and the first ids). It never removes anything. It answers at once, before the pass has run. Send an Idempotency-Key to make a retry safe.
+      description: Starts a pass that compares the Organization's repository records on the platform's Git server with what is on disk, a page at a time, as jobs. It queues the making of a repository that has a record and no directory, and it reports, in the ledger, directories that have no record (how many and the first ids). It never removes anything. It answers at once, before the pass has run; while a pass that was asked for still waits to start, asking again queues no other. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9177,6 +9178,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -9381,6 +9383,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -9555,6 +9558,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -10920,6 +10924,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -11044,6 +11049,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -11096,6 +11102,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -11109,7 +11116,7 @@ paths:
         - git
       operationId: gitUpdateMirror
       summary: Change a push mirror
-      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); a sign-in through an identity provider is not enough. Disabling the mirror, and a change of anything else, the refs it copies among them, needs none. Send an Idempotency-Key to make a retry safe.
+      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, refs the mirror did not copy, enabling a stopped mirror, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); a sign-in through an identity provider is not enough. Disabling the mirror, and a change of anything else, fewer refs among them, needs none. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -11170,6 +11177,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -11243,6 +11251,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -13335,6 +13344,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -13402,6 +13412,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -13579,6 +13590,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -14338,6 +14350,7 @@ paths:
         - git.repository_purging
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: A purge of a repository cannot be undone.
   /v1/organizations/{organization}/git/trash/{repository_id}/restore:
     post:
       tags:
@@ -17331,6 +17344,7 @@ paths:
         - pipelines.pipeline_purged
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: A purge of a pipeline cannot be undone.
   /v1/organizations/{organization}/pipelines/trash/{pipeline_id}/restore:
     post:
       tags:
@@ -18611,7 +18625,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-delegation:
-        area: general
+        person: it can make public resources readable by anyone
       x-launchway-error-codes:
         - precondition_failed
         - precondition_required
@@ -18624,6 +18638,7 @@ paths:
         - projects.settings.changed
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: It can make the public resources of a Project readable by anyone, which weakens its security.
   /v1/organizations/{organization}/projects:
     get:
       tags:
@@ -19759,6 +19774,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -19811,6 +19827,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -19944,6 +19961,7 @@ paths:
         "409":
           $ref: '#/components/responses/Conflict'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -20008,6 +20026,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -20076,6 +20095,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -20141,6 +20161,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -20194,6 +20215,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -20307,6 +20329,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -20379,6 +20402,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -22469,6 +22493,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -22516,7 +22541,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-delegation:
-        area: general
+        person: a new toggle of the freed key can change what production serves
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -22529,6 +22554,7 @@ paths:
         - toggles.toggle_removed
       x-launchway-safety: destructive
       x-launchway-scope: organization
+      x-launchway-session: Removing a toggle frees its key, and a new toggle of that key changes what production serves.
     get:
       tags:
         - toggles
@@ -22629,6 +22655,7 @@ paths:
         "428":
           $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-error-codes:
@@ -22702,6 +22729,7 @@ paths:
         "428":
           $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-error-codes:
@@ -24588,7 +24616,7 @@ components:
         format: uuid
         maxLength: 36
     RoleJoinCodeId:
-      description: The id of a join code of a role server.
+      description: 'The id of a join code of a role server, which the answer that issued it gives. Never the code itself: a code in a command stays in the history of the shell.'
       name: code
       in: path
       required: true

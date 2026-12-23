@@ -36,6 +36,8 @@ const (
 	orphanIDsReported = 6
 	// orphanIDsBound is the most the field of ids holds: ids of 36 characters and the commas between them.
 	orphanIDsBound = orphanIDsReported*37 + 1
+	// reconcileAskedKey keeps what an operator or a token asks for to one pass waiting for each Organization, however often it asks.
+	reconcileAskedKey = "git.reconcile-asked"
 )
 
 type reconcileTask struct {
@@ -52,7 +54,7 @@ func (h *Hosting) reconcileDisk(ctx context.Context, call *api.OrgCall, _ Reconc
 	if h.disk == nil && !h.heldByPeer {
 		return ReconcileQueued{}, problem(refuse(ErrInvalid, "this server keeps no repositories on disk"))
 	}
-	if _, err := h.jobs.EnqueueFor(ctx, call.Unit, KindReconcile, reconcileTask{}); err != nil {
+	if _, err := h.jobs.EnqueueFor(ctx, call.Unit, KindReconcile, reconcileTask{}, jobs.DedupKey(reconcileAskedKey)); err != nil {
 		return ReconcileQueued{}, err
 	}
 	call.SetStatus(202)

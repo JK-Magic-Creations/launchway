@@ -50,7 +50,7 @@ The same key can be a toggle in every Organization; a toggle is one record of it
 | `togglesGetToggle` | `toggles.read` | read | Reads it, with its ETag. |
 | `togglesUpdateToggle` | `toggles.manage` | change | Changes the description, against the ETag. Key, type, kind and salt never change. |
 | `togglesArchiveToggle` | `toggles.manage` | change | It is no longer served and takes no change of state. Refused, with the wording of the protected refusal, while it is on in a production-like environment or a live toggle there names it as a prerequisite. |
-| `togglesRemoveToggle` | `toggles.manage` | destructive | Removes an archived toggle and its states for good. |
+| `togglesRemoveToggle` | `toggles.manage` | destructive | Removes an archived toggle and its states for good. Only a signed-in person: it frees the key, and a new toggle of that key can change what production serves. |
 | `togglesGetState` | `toggles.read` | read | The state in an environment, or the resting state, with its ETag. |
 | `togglesSetState` | `toggles.manage` | change | Replaces the state in an environment that is not production-like, against the ETag. A bearer token may make it. |
 | `togglesSetProtectedState` | `toggles.protect` | decision | The same in a production-like environment (a plain 422 in any other, pointing to the ordinary route); asks for a passkey of the last five minutes, and neither an agent nor a bearer token may make it. |
