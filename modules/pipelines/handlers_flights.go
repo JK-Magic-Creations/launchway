@@ -123,10 +123,12 @@ type FlightPage struct {
 
 // StepBody is one attempt of one step as the API shows it.
 type StepBody struct {
-	ID      string `json:"id"`
-	Step    string `json:"step"`
-	Attempt int    `json:"attempt"`
-	Status  string `json:"status"`
+	ID   string `json:"id"`
+	Step string `json:"step"`
+	// Member says which part of a divided step this is.
+	Member  *StepMemberBody `json:"member,omitempty"`
+	Attempt int             `json:"attempt"`
+	Status  string          `json:"status"`
 	// Stopping says the Flight was canceled and the attempt still runs: its Station was told to stop it and has not said that it did.
 	Stopping    bool     `json:"stopping,omitempty"`
 	Needs       []string `json:"needs"`
@@ -228,6 +230,9 @@ func stepBodyOf(s Step) StepBody {
 	if s.Status == flight.StepPending {
 		out.NotBefore = utc(s.NotBefore)
 	}
+	if of, part, ok := definition.PartOf(s.Name); ok {
+		out.Member = &StepMemberBody{Of: of, Part: part}
+	}
 	out.MayRunUntil = utc(s.MayRunUntil)
 	if s.Silent != nil {
 		out.SilentSince, out.MayRunUntil = utc(&s.Silent.Renewed), utc(&s.Silent.Until)
@@ -258,6 +263,8 @@ func flightProblem(err error) error {
 		return api.NewError("not_found", "There is no such artifact.")
 	case errors.Is(err, ErrNoFile):
 		return api.NewError("not_found", sentence(err))
+	case errors.Is(err, ErrNoPart):
+		return api.NewError("not_found", "The Flight has no such part of a divided step, or it was not given its items yet.")
 	case errors.Is(err, ErrNoTests):
 		return api.NewError("not_found", "There is no such list of tests.")
 	case errors.Is(err, ErrNotHeld), errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):
@@ -315,6 +322,8 @@ func (h *handlers) cancelFlight(ctx context.Context, call *api.OrgCall, in Cance
 type RerunFlightBody struct {
 	Failed bool     `json:"failed,omitempty"`
 	Steps  []string `json:"steps,omitempty"`
+	// DivideAgain deals the items of the divided steps anew.
+	DivideAgain bool `json:"divide_again,omitempty"`
 }
 
 // RerunPlanBody is what a repeat of a Flight would do.
@@ -355,6 +364,8 @@ func (h *handlers) planRerun(ctx context.Context, call *api.OrgCall, _ api.None)
 	}
 	failed, _ := call.Query("failed")
 	sel := RerunSelection{Failed: failed == "true"}
+	again, _ := call.Query("divide_again")
+	sel.DivideAgain = again == "true"
 	if steps, _ := call.Query("steps"); steps != "" {
 		sel.Steps = strings.Split(steps, ",")
 	}

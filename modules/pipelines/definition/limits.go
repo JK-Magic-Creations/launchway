@@ -20,6 +20,8 @@ type Limits struct {
 	SuggestionSearches int
 	// Steps is the most steps a file may write.
 	Steps int
+	// Parts is the most parts one step may be divided into.
+	Parts int
 	// ImplicitNeeds is the most needs the order of a list of steps may make for the steps that write none. A
 	// step after a parallel block waits for every step of it, so two large blocks multiply.
 	ImplicitNeeds int
@@ -68,6 +70,7 @@ func DefaultLimits() Limits {
 		Problems:           100,
 		SuggestionSearches: 50,
 		Steps:              500,
+		Parts:              100,
 		ImplicitNeeds:      10_000,
 		NeedsDepth:         100,
 		DescriptionRunes:   200,
@@ -109,6 +112,7 @@ func (l Limits) filled() Limits {
 	fill(&l.Problems, d.Problems)
 	fill(&l.SuggestionSearches, d.SuggestionSearches)
 	fill(&l.Steps, d.Steps)
+	fill(&l.Parts, d.Parts)
 	fill(&l.ImplicitNeeds, d.ImplicitNeeds)
 	fill(&l.NeedsDepth, d.NeedsDepth)
 	fill(&l.DescriptionRunes, d.DescriptionRunes)

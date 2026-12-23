@@ -116,6 +116,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
 		api.HandleOrg(r, "pipelinesHeldStep", h.heldStep),
 		api.HandleOrg(r, "pipelinesFinishStep", h.finishStep),
+		api.HandleOrg(r, "pipelinesDivideStep", h.divideStep),
 		api.HandleOrgFile(r, "pipelinesReadInput", h.readInput),
 		api.HandleOrg(r, "pipelinesListPipelines", h.listPipelines),
 		api.HandleOrg(r, "pipelinesCreatePipeline", h.createPipeline),
@@ -146,6 +147,8 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesReadStepLogText", h.readStepLogText),
 		api.HandleOrg(r, "pipelinesListFlightArtifacts", h.listFlightArtifacts),
 		api.HandleOrgFile(r, "pipelinesDownloadArtifact", h.downloadArtifact),
+		api.HandleOrg(r, "pipelinesListFlightSplits", h.listFlightSplits),
+		api.HandleOrg(r, "pipelinesListSplitItems", h.listSplitItems),
 		api.HandleOrg(r, "pipelinesListFlightTests", h.listFlightTests),
 		api.HandleOrg(r, "pipelinesListFlightTestFailures", h.listFlightTestFailures),
 		api.HandleOrgFile(r, "pipelinesDownloadTests", h.downloadTests),
@@ -216,6 +219,9 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 			},
 			func() (int64, error) {
 				return q.EraseGrants(ctx, pipelinesdb.EraseGrantsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseItemTimes(ctx, pipelinesdb.EraseItemTimesParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
 				return q.EraseBatch(ctx, pipelinesdb.EraseBatchParams{OrgID: org, Batch: eraseBatch})

@@ -171,6 +171,10 @@ func (f *Flights) keepTests(ctx context.Context, u *work.Unit, s stepOf, list uu
 		Failed: clampInt32(int64(r.Failed)), Errored: clampInt32(int64(r.Errored)), Skipped: clampInt32(int64(r.Skipped)), Flaky: clampInt32(int64(r.Flaky)),
 		DurationMs: r.DurationMs, IsComplete: r.complete(in.Code), Problems: problems,
 	}
+	if s.hasPart {
+		digest := digestOf(s.part.Items)
+		params.ItemsKey = &digest
+	}
 	size, ok, err := f.listOfTests(ctx, u, list)
 	if err != nil {
 		return err
@@ -254,7 +258,7 @@ func (s stepOf) tests() []string {
 func testsNotRead(s stepOf, in StepResult) (definition.Problem, bool) {
 	p := definition.Problem{Severity: definition.SeverityWarning, Code: codeTestsNotRead}
 	switch {
-	case len(s.tests()) == 0 || in.Code != CodeStepOk && in.Code != CodeScriptExit:
+	case in.Idle || len(s.tests()) == 0 || in.Code != CodeStepOk && in.Code != CodeScriptExit:
 		return p, false
 	case in.Tests == nil:
 		p.Message = fmt.Sprintf("The test results of step %q were not read: its Station runs an older version that does not read them. Update the Station.", s.attempt.Step)

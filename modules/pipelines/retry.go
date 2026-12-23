@@ -113,7 +113,7 @@ func retried(on []string, code string) bool {
 		return slices.Contains(on, retryExit)
 	case CodeOutputNotKept:
 		return slices.Contains(on, retryInfrastructure) // the commands ran
-	case CodeScriptExit, CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable:
+	case CodeScriptExit, CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable, CodeListFailed, CodeListDiffers:
 		return len(on) == 0 || slices.Contains(on, retryExit)
 	case CodeTimeout:
 		return len(on) == 0 || slices.Contains(on, retryTimeout)

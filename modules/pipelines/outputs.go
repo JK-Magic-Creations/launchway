@@ -61,6 +61,7 @@ const (
 	runsOutputs   = "outputs"
 	runsResources = "resources"
 	runsServices  = "services"
+	runsSplit     = "split"
 )
 
 // For is the work as a Station that runs the named things is given it. One that does not name what the step needs would leave it out without
@@ -73,7 +74,7 @@ func (w StepWork) For(runs []string) StepWork {
 	for _, need := range []struct {
 		name string
 		is   bool
-	}{{runsOutputs, len(w.Outputs)+len(w.Inputs) > 0}, {runsServices, len(w.Services) > 0}, {runsResources, w.Resources != nil}} {
+	}{{runsOutputs, len(w.Outputs)+len(w.Inputs) > 0}, {runsServices, len(w.Services) > 0}, {runsResources, w.Resources != nil}, {runsSplit, w.Split != nil}} {
 		if need.is && !slices.Contains(runs, need.name) {
 			missing = append(missing, need.name)
 		}
@@ -101,7 +102,7 @@ type keptOutput struct {
 // without one of them, or with more than the settings allow, has failed: the result it answers says so. One that failed hands on nothing.
 func (f *Flights) takeOutputs(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult) (StepResult, []keptOutput, error) {
 	declared := s.step().Outputs
-	if in.Outcome != stations.OutcomeSucceeded || len(declared) == 0 || flight.StepStatus(s.attempt.Status).Final() {
+	if in.Idle || in.Outcome != stations.OutcomeSucceeded || len(declared) == 0 || flight.StepStatus(s.attempt.Status).Final() {
 		return in, nil, nil
 	}
 	if f.blobs == nil {

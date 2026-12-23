@@ -146,6 +146,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	if failure != "" {
 		out = stepResult{Outcome: outcomeFailed, Code: failure}
 	} else {
+		part := h.divided(c, w, work, workspace, &step)
 		h.setPrepared(w.Item, &step)
 		defer h.setPrepared(w.Item, nil)
 		stream := h.startLog(ctx, w)
@@ -160,7 +161,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		out = resultOf(inner, herr)
 		out = h.handOn(ctx, w, stream, workspace, work, &step, out)
 		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, &step, work.Artifacts)
-		out.Tests = h.readTests(ctx, w, workspace, work, &step)
+		out.Tests, out.ItemTimes = h.readTests(ctx, w, workspace, work, &step, part)
 	}
 	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
 	if w.IsLost() || (w.Ended != nil && !w.Ended()) {
@@ -278,7 +279,7 @@ func (h *StepHandler) packLimits() artifactLimits {
 // handOn sends the outputs of a step that ended well. One that cannot be handed on makes the step a failed one, and its log says which and why:
 // the steps that need it would fail for it later and not know the reason. It comes before the log is ended.
 func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, workspace string, work stepWork, step *agent.Step, out stepResult) stepResult {
-	if out.Outcome != outcomeSucceeded || len(work.Outputs) == 0 {
+	if out.Outcome != outcomeSucceeded || out.Idle || len(work.Outputs) == 0 {
 		return out
 	}
 	code, failed, why := stepOutputNotKept, work.Outputs[0].Name, errors.New("the Station has no way to send it")
@@ -587,21 +588,31 @@ func resultOf(r agent.Result, err error) stepResult {
 	switch {
 	case r.Outcome == outcomeSucceeded && r.Code == "exit_0" && digestPattern.MatchString(r.Digest):
 		out.Outcome, out.Code = outcomeSucceeded, stepOK
+	case r.Outcome == outcomeSucceeded && r.Code == agent.CodeNothing && digestPattern.MatchString(r.Digest):
+		out.Outcome, out.Code, out.Idle = outcomeSucceeded, stepOK, true
+	case r.Code == stepListFailed, r.Code == stepListTooLong, r.Code == stepListDiffers:
+		out.Outcome, out.Code = outcomeFailed, r.Code
 	case r.Code == agent.CodeCanceled:
 		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepCanceled, r.Exit
 	case r.Code == "timed_out":
 		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepTimeout, r.Exit
-	case strings.HasPrefix(r.Code, "exit_"):
-		n, convErr := strconv.Atoi(strings.TrimPrefix(r.Code, "exit_"))
-		if convErr != nil || n <= 0 || n > 255 {
-			out.Outcome, out.Code = outcomeFailed, stepOther
-			break
-		}
-		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepScriptExit, &n
 	default:
-		out.Outcome, out.Code = outcomeFailed, stepOther
+		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepOther, scriptExit(r.Code)
+		if out.ExitCode != nil {
+			out.Code = stepScriptExit
+		}
 	}
 	return out
+}
+
+// scriptExit is the exit status of commands that failed, when the code of the agent's result names one.
+func scriptExit(code string) *int {
+	status, is := strings.CutPrefix(code, "exit_")
+	n, err := strconv.Atoi(status)
+	if !is || err != nil || n <= 0 || n > 255 {
+		return nil
+	}
+	return &n
 }
 
 // readLimit is how long the read of an item's work is sent again while the server answers that it cannot serve it now.

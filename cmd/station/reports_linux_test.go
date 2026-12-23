@@ -21,6 +21,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/reports/testresults"
 )
 
+// noPackages is for a test that does not look at the times of the packages.
+func noPackages(testresults.PackageTime) {}
+
 // moduleRoot is the root of the repository, seen from this package.
 const moduleRoot = "../.."
 
@@ -138,7 +141,7 @@ func TestAReportOfFullSizeFitsTheMemoryOfTheChart(t *testing.T) {
 	head := []byte(`<testsuite name="s">`)
 	one := []byte(`<testcase classname="pkg" name="reads" time="0.5"><failure message="want 200, got 500">` + strings.Repeat("a line of a trace\n", 100) + `</failure></testcase>`)
 	before, tests, child, own := held(), 0, 0, 0
-	got, err := p.Read(t.Context(), &repeated{next: head, piece: one, left: size}, flight.ReportSize{Bytes: size, Cut: true}, func(testresults.Case) error {
+	got, err := p.Read(t.Context(), &repeated{next: head, piece: one, left: size}, flight.ReportSize{Bytes: size, Cut: true}, noPackages, func(testresults.Case) error {
 		if tests%1000 == 0 {
 			child, own = max(child, peakOf(t)), max(own, held()-before)
 		}
@@ -169,7 +172,7 @@ func TestAFileMadeToFillTheMemoryEndsItsReaderAlone(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			before := held()
-			got, err := p.Read(t.Context(), &repeated{next: []byte(c.head), piece: bytes.Repeat([]byte(c.piece), 4096), left: size}, flight.ReportSize{Bytes: size}, func(testresults.Case) error { return nil })
+			got, err := p.Read(t.Context(), &repeated{next: []byte(c.head), piece: bytes.Repeat([]byte(c.piece), 4096), left: size}, flight.ReportSize{Bytes: size}, noPackages, func(testresults.Case) error { return nil })
 			if err != nil || got.Refused == "" && c.tooMuch {
 				t.Errorf("%+v, %v", got, err)
 			}

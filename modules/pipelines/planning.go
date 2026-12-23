@@ -428,6 +428,10 @@ func unreadable(code string) definition.Problem {
 
 // plan keeps the definition, writes the steps of a Flight and queues those that need nothing, unless the Flight waits for older ones.
 func (f *Flights) plan(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult, waits bool) error {
+	def, err := withParts(ctx, u, pr.ID, def)
+	if err != nil {
+		return err
+	}
 	p, err := plan.Manual(def)
 	if err != nil {
 		return fmt.Errorf("planning a definition that was read: %w", err)

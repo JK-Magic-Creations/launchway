@@ -55,7 +55,7 @@ In scope: triggers, event sources, schedules, status back to Git hosts, Clearanc
 | Event sources | `modules/pipelines/sources` | Schedules, inbound webhooks, queues and streams read by a Station. |
 | Git connection | `modules/gitconnect` | Webhooks from outside hosts, status and comment write-back through a Station. |
 | Launches | `modules/launches` | Environments, locks, windows, Launches, verification, rollback, releases, change records. |
-| Test reports | `modules/pipelines` | Test results, flaky tests (built); coverage, shards, the debrief (planned). They belong to a step attempt and go with it, so they are not a module of their own. |
+| Test reports | `modules/pipelines` | Test results, flaky tests, steps divided by the times of their tests (built); coverage, the debrief (planned). They belong to a step attempt and go with it, so they are not a module of their own. |
 | Findings | `modules/findings` | Scan results, bills of materials, provenance, policies, standing checks. |
 | Change control | `kernel/records` | Risk tier, Clearance, separation of duties, freeze, evaluated by the core. |
 
@@ -167,7 +167,7 @@ What is built: `reports.tests` names files of the workspace. When the commands o
 
 The server counts nothing again and trusts nothing: counts that do not add up are refused, and text is cut and cleaned. It keeps one row of counts for each attempt and one row for each test that failed, could not run, or passed only when its tool tried it again, so the rows grow with what goes wrong and not with every run. The message of a test is the output of the customer's code and is sealed under the Organization's key. A test that failed is **flaky** when another run of the same step at the same commit says that it did not fail there, whichever came first. Such a run has to name every test that did not succeed, to have run at least as many tests and to have skipped no more: a test that was merely left out proves nothing.
 
-Four reads show them: the reports of a Flight, its tests that failed, the failures of a pipeline (all, one test by its key, by a text, or only the flaky ones), and the download of the full list, which the ledger records. Not built: coverage, quarantine, shards, running only the failed tests again, the comment on the pull request, attachments, and counting how often a test ran without failing.
+Four reads show them: the reports of a Flight, its tests that failed, the failures of a pipeline (all, one test by its key, by a text, or only the flaky ones), and the download of the full list, which the ledger records. The same reports time the items of a [divided step](../../reference/pipeline-file.md#split): the Station matches each item with the package, file or suite of the tests and sends how long it took, and the next Flight deals the items by it. Not built: coverage, quarantine, running only the failed tests again, the comment on the pull request, attachments, and counting how often a test ran without failing.
 
 ### Security scans and findings
 

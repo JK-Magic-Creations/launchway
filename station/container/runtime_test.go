@@ -626,3 +626,20 @@ func TestRealHeldDigestAndAbsentDigest(t *testing.T) {
 		t.Errorf("an image that is nowhere: %v, want ErrPull", err)
 	}
 }
+
+// The commands of a part of a divided step read its items on standard input, from the file of the workspace that the Station's first line opens for
+// all of them. An item with what a shell would act on stays the text it is.
+func TestRealCommandsReadTheItemsOfTheirPart(t *testing.T) {
+	ws := t.TempDir()
+	if err := os.WriteFile(ws+"/part", []byte("a;touch $(echo x)\nb\nc\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := realExecutor(t, 64<<20, time.Minute)
+	s := agent.Step{Image: localAlpine(t), Workspace: ws, Env: []string{"LAUNCHWAY_PART_FILE=/workspace/part"},
+		Commands: []string{`exec <"$LAUNCHWAY_PART_FILE"`, "read -r first", `echo "first $first"`, "cat"}}
+	var stdout, stderr bytes.Buffer
+	out, err := e.Run(t.Context(), &stdout, &stderr, s)
+	if err = errors.Join(err, e.Cleanup(t.Context(), s)); err != nil || out.Exit != 0 || stdout.String() != "first a;touch $(echo x)\nb\nc\n" {
+		t.Errorf("%+v, %v: %q, %q", out, err, stdout.String(), stderr.String())
+	}
+}

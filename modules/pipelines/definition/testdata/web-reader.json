@@ -523,6 +523,42 @@
     }
   },
   {
+    "name": "valid/split",
+    "text": "# A step that is divided into parts by the times of earlier runs, and one that is divided into as many as it takes.\npipeline: split\ndefaults: { image: \"registry.example/go:1\" }\nsteps:\n  - name: test\n    split: 8\n    list: go list ./...\n    run: xargs go test -json -coverprofile=cover-$LAUNCHWAY_PART.out \u003e tests.json\n    reports: { tests: tests.json }\n    outputs: { cover: { type: file, path: cover-$LAUNCHWAY_PART.out } }\n  - name: browser\n    split: { time: 5m, max: 12 }\n    list: find web/tests -name '*.spec.ts'\n    run: xargs npx playwright test\n  - name: report\n    run: ./scripts/report.sh cover-*.out\n    needs: [test]\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "split",
+      "steps": [
+        {
+          "name": "test",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "browser",
+          "needs": [
+            "test"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "report",
+          "needs": [
+            "test"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        }
+      ]
+    }
+  },
+  {
     "name": "valid/station",
     "text": "# one step on an office pool, one on a pool of another network\nstation: { pool: office }\nsteps:\n  build:\n    image: registry.example/tool:1\n    run: make\n  ship:\n    needs: build\n    image: registry.example/tool:1\n    run: make ship\n    station: { pool: cloud, labels: [zone=eu, arm64] }\n",
     "key": "",

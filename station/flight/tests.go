@@ -90,18 +90,20 @@ type reportProblem struct {
 	Text string `json:"text"`
 }
 
-// readTests reads the test result files of a step that ended and sends the list of its tests. It answers nil for a step that names none.
-func (h *StepHandler) readTests(ctx context.Context, w agent.Work, workspace string, work stepWork, step *agent.Step) *testsResult {
-	if len(work.Reports.Tests) == 0 {
-		return nil
+// readTests reads the test result files of a step that ended and sends the list of its tests, and says how long the items of a part of a divided step
+// took. It answers nil for a step that names none, and for a part that did not run.
+func (h *StepHandler) readTests(ctx context.Context, w agent.Work, workspace string, work stepWork, step *agent.Step, part *share) (*testsResult, []int64) {
+	// A part that was given no items did not run: a file of results in its workspace is not of this run.
+	if len(work.Reports.Tests) == 0 || part != nil && len(part.items) == 0 {
+		return nil, nil
 	}
 	select { // one step's reports at a time: each is allowed the memory of a reader
 	case h.reading <- struct{}{}:
 		defer func() { <-h.reading }()
 	case <-ctx.Done():
-		return &testsResult{Problems: []reportProblem{{Text: "The test results were not read: the step was over before its turn to have them read came."}}}
+		return &testsResult{Problems: []reportProblem{{Text: "The test results were not read: the step was over before its turn to have them read came."}}}, nil
 	}
-	r := &testsReader{hide: func(s string) string { return s }, parse: h.ReadReport, limits: h.Reports, left: h.Reports.TotalBytes}
+	r := &testsReader{times: timerOf(part), hide: func(s string) string { return s }, parse: h.ReadReport, limits: h.Reports, left: h.Reports.TotalBytes}
 	if err := r.read(ctx, h.logDir, workspace, work.Reports.Tests, step.Secrets, func(list *os.File) error {
 		obj := h.objectsFor(w)
 		if obj == nil {
@@ -113,7 +115,7 @@ func (h *StepHandler) readTests(ctx context.Context, w agent.Work, workspace str
 		h.logger().Warn("the list of the tests of a step was not kept", "step", work.Step, "error", masked(step, err))
 		r.out.Listed = 0
 	}
-	return &r.out
+	return &r.out, r.times.taken()
 }
 
 var errNoObjects = errors.New("the Station has no way to send objects")
@@ -131,6 +133,7 @@ type testsReader struct {
 	listed   int64
 	full     bool
 	sentSize int
+	times    *itemTimer
 }
 
 // read reads the files that match and gives the finished list to send.
@@ -195,7 +198,11 @@ func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error
 		in = newMasked(in, r.masker, o.Cut) // before it is parsed: a parser cuts long text, maybe in the middle of a value
 	}
 	before := *r
-	rep, err := r.parse(ctx, in, o, r.test)
+	r.times.next()
+	rep, err := r.parse(ctx, in, o, r.times.packageTime, func(c testresults.Case) error {
+		r.times.test(c)
+		return r.test(c)
+	})
 	if err = errors.Join(err, f.Close()); err != nil || rep.Refused != "" {
 		// The reader ended before the counts: the tests it had given are taken back, since a result that names more than it counts is refused whole.
 		if berr := r.backTo(before); berr != nil {
@@ -212,6 +219,7 @@ func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error
 		r.problem(rel, rep.Refused)
 		return nil
 	}
+	r.times.keep()
 	r.out.Files++
 	if rep.Warning != "" {
 		r.problem(rel, rep.Warning)

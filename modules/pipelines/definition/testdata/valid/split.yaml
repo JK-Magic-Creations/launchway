@@ -1,0 +1,17 @@
+# A step that is divided into parts by the times of earlier runs, and one that is divided into as many as it takes.
+pipeline: split
+defaults: { image: "registry.example/go:1" }
+steps:
+  - name: test
+    split: 8
+    list: go list ./...
+    run: xargs go test -json -coverprofile=cover-$LAUNCHWAY_PART.out > tests.json
+    reports: { tests: tests.json }
+    outputs: { cover: { type: file, path: cover-$LAUNCHWAY_PART.out } }
+  - name: browser
+    split: { time: 5m, max: 12 }
+    list: find web/tests -name '*.spec.ts'
+    run: xargs npx playwright test
+  - name: report
+    run: ./scripts/report.sh cover-*.out
+    needs: [test]

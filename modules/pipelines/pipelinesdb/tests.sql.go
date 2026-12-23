@@ -15,7 +15,7 @@ import (
 )
 
 const getTestReport = `-- name: GetTestReport :one
-SELECT org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed, errored, skipped, flaky, listed, duration_ms, is_complete, problems, created_at FROM pipelines.test_reports WHERE org_id = $1 AND flight_id = $2 AND id = $3
+SELECT org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed, errored, skipped, flaky, listed, duration_ms, is_complete, problems, created_at, items_key FROM pipelines.test_reports WHERE org_id = $1 AND flight_id = $2 AND id = $3
 `
 
 type GetTestReportParams struct {
@@ -52,6 +52,7 @@ func (q *Queries) GetTestReport(ctx context.Context, arg GetTestReportParams) (P
 		&i.IsComplete,
 		&i.Problems,
 		&i.CreatedAt,
+		&i.ItemsKey,
 	)
 	return i, err
 }
@@ -102,12 +103,12 @@ func (q *Queries) InsertTestFailure(ctx context.Context, arg InsertTestFailurePa
 
 const insertTestReport = `-- name: InsertTestReport :one
 INSERT INTO pipelines.test_reports (org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed,
-    errored, skipped, flaky, listed, duration_ms, is_complete, problems)
+    errored, skipped, flaky, listed, duration_ms, is_complete, problems, items_key)
 SELECT a.org_id, $1, f.pipeline_id, a.flight_id, a.id, a.id, a.step, a.attempt, COALESCE(f.revision, ''), $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13, $14::jsonb
+    $8, $9, $10, $11, $12, $13, $14::jsonb, $15
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
-WHERE a.org_id = $15 AND a.id = $16
-RETURNING org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed, errored, skipped, flaky, listed, duration_ms, is_complete, problems, created_at
+WHERE a.org_id = $16 AND a.id = $17
+RETURNING org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed, errored, skipped, flaky, listed, duration_ms, is_complete, problems, created_at, items_key
 `
 
 type InsertTestReportParams struct {
@@ -125,6 +126,7 @@ type InsertTestReportParams struct {
 	DurationMs int64
 	IsComplete bool
 	Problems   []byte
+	ItemsKey   *string
 	OrgID      uuid.UUID
 	AttemptID  uuid.UUID
 }
@@ -146,6 +148,7 @@ func (q *Queries) InsertTestReport(ctx context.Context, arg InsertTestReportPara
 		arg.DurationMs,
 		arg.IsComplete,
 		arg.Problems,
+		arg.ItemsKey,
 		arg.OrgID,
 		arg.AttemptID,
 	)
@@ -174,6 +177,7 @@ func (q *Queries) InsertTestReport(ctx context.Context, arg InsertTestReportPara
 		&i.IsComplete,
 		&i.Problems,
 		&i.CreatedAt,
+		&i.ItemsKey,
 	)
 	return i, err
 }
@@ -351,7 +355,7 @@ func (q *Queries) ListTestFailures(ctx context.Context, arg ListTestFailuresPara
 }
 
 const listTestReports = `-- name: ListTestReports :many
-SELECT org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed, errored, skipped, flaky, listed, duration_ms, is_complete, problems, created_at FROM pipelines.test_reports WHERE org_id = $1 AND flight_id = $2
+SELECT org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed, errored, skipped, flaky, listed, duration_ms, is_complete, problems, created_at, items_key FROM pipelines.test_reports WHERE org_id = $1 AND flight_id = $2
   AND ($3::text = '' OR (step, attempt) > ($3::text, $4::int))
 ORDER BY step, attempt
 LIMIT $5::int
@@ -405,6 +409,7 @@ func (q *Queries) ListTestReports(ctx context.Context, arg ListTestReportsParams
 			&i.IsComplete,
 			&i.Problems,
 			&i.CreatedAt,
+			&i.ItemsKey,
 		); err != nil {
 			return nil, err
 		}
@@ -422,7 +427,7 @@ FROM pipelines.test_reports own
 WHERE t.org_id = $1 AND t.pipeline_id = $2 AND t.revision = $3 AND t.step = $4 AND NOT t.is_flaky
   AND own.org_id = t.org_id AND own.attempt_id = t.attempt_id
   AND EXISTS (SELECT 1 FROM pipelines.test_reports r
-    WHERE r.org_id = t.org_id AND r.pipeline_id = t.pipeline_id AND r.revision = t.revision AND r.step = t.step AND r.ran_attempt_id <> t.attempt_id
+    WHERE r.org_id = t.org_id AND r.pipeline_id = t.pipeline_id AND r.revision = t.revision AND r.step = t.step AND r.items_key IS NOT DISTINCT FROM own.items_key AND r.ran_attempt_id <> t.attempt_id
       AND r.is_complete AND r.total >= own.total AND r.skipped <= own.skipped
       AND NOT EXISTS (SELECT 1 FROM pipelines.test_failures n WHERE n.org_id = r.org_id AND n.attempt_id = r.ran_attempt_id AND n.test_key = t.test_key))
 `
@@ -451,9 +456,9 @@ func (q *Queries) MarkFlakyTests(ctx context.Context, arg MarkFlakyTestsParams) 
 
 const takeOverTests = `-- name: TakeOverTests :execrows
 INSERT INTO pipelines.test_reports (org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed,
-    errored, skipped, flaky, listed, duration_ms, is_complete, problems, created_at)
+    errored, skipped, flaky, listed, duration_ms, is_complete, problems, items_key, created_at)
 SELECT n.org_id, $1, r.pipeline_id, n.flight_id, n.id, r.ran_attempt_id, n.step, n.attempt, r.revision, r.object_id, r.bytes, r.files, r.total, r.passed, r.failed,
-    r.errored, r.skipped, r.flaky, r.listed, r.duration_ms, r.is_complete, r.problems, r.created_at
+    r.errored, r.skipped, r.flaky, r.listed, r.duration_ms, r.is_complete, r.problems, r.items_key, r.created_at
 FROM pipelines.test_reports r JOIN pipelines.step_attempts n ON n.org_id = r.org_id AND n.id = $2
 WHERE r.org_id = $3 AND r.attempt_id = $4
 `

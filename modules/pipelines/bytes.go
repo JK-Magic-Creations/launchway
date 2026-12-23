@@ -294,6 +294,9 @@ func checkManifest(m []ManifestEntry, maxFiles int64) string {
 // attempt: it notes the log, keeps each artifact the Station listed that is there, within the settings, and lets go of every object any
 // other fence wrote. It changes nothing of the attempt's outcome: an artifact that cannot be kept is recorded as dropped.
 func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uuid.UUID, in StepResult, outs []keptOutput) error {
+	if err := keepItemTimes(ctx, u, s, in); err != nil {
+		return err
+	}
 	if f.blobs == nil {
 		return f.keepTests(ctx, u, s, uuid.Nil, in, nil)
 	}
@@ -330,11 +333,17 @@ func (f *Flights) keepBytes(ctx context.Context, u *work.Unit, s stepOf, item uu
 	if _, err = f.blobs.Discard(ctx, u, item, in.Fence); err != nil {
 		return err
 	}
+	return f.releaseUnkept(ctx, u, s, byName, keptIDs)
+}
+
+// releaseUnkept lets go of what the attempt wrote, besides its log, and nothing kept.
+func (f *Flights) releaseUnkept(ctx context.Context, u *work.Unit, s stepOf, byName map[string]uuid.UUID, kept map[uuid.UUID]bool) error {
 	for name, id := range byName {
-		if name != WriteLog && !keptIDs[id] {
-			if err = f.blobs.Release(ctx, u, id, s.attempt.ID); err != nil {
-				return err
-			}
+		if name == WriteLog || kept[id] {
+			continue
+		}
+		if err := f.blobs.Release(ctx, u, id, s.attempt.ID); err != nil {
+			return err
 		}
 	}
 	return nil

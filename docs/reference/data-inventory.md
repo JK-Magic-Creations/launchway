@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-147 tables and 1524 columns.
+149 tables and 1544 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1468 |
+| operational | 1488 |
 | public | 6 |
 
 ## Tables
@@ -169,7 +169,9 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
+| `pipelines.split_times` | operational | how long the items of a divided step take |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
+| `pipelines.step_splits` | operational | which part of a divided step got which items in a Flight |
 | `pipelines.test_failures` | secret | the tests of the step attempts that did not simply pass |
 | `pipelines.test_reports` | operational | how the tests of a step attempt ended, by the result files the step wrote |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
@@ -1595,6 +1597,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.secret_grants` | `granted_by_kind` | operational | clear | - | - | the kind of the principal that granted it |
 | `pipelines.secret_grants` | `granted_by` | operational | clear | - | - | the id of the principal that granted it |
 | `pipelines.secret_grants` | `created_at` | operational | clear | - | - | - |
+| `pipelines.split_times` | `org_id` | operational | clear | - | - | - |
+| `pipelines.split_times` | `id` | operational | clear | - | - | - |
+| `pipelines.split_times` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.split_times` | `step` | operational | clear | - | - | the name of the step in the file |
+| `pipelines.split_times` | `item_key` | operational | clear | - | - | the same for the same item in every run: a digest of its line in the list |
+| `pipelines.split_times` | `mean_ms` | operational | clear | - | - | the mean of the runs, where a new run counts for a quarter |
+| `pipelines.split_times` | `runs` | operational | clear | - | - | how many runs timed it |
+| `pipelines.split_times` | `seen_at` | operational | clear | - | - | when a run timed it last |
 | `pipelines.step_attempts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `id` | operational | clear | - | - | - |
 | `pipelines.step_attempts` | `flight_id` | operational | clear | - | - | - |
@@ -1622,6 +1632,17 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `after_failure` | operational | clear | - | - | what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight) |
 | `pipelines.step_attempts` | `may_run_until_at` | operational | clear | - | - | until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again |
 | `pipelines.step_attempts` | `pool_id` | operational | clear | - | - | the pool of Stations the attempt was queued for |
+| `pipelines.step_splits` | `org_id` | operational | clear | - | - | - |
+| `pipelines.step_splits` | `id` | operational | clear | - | - | - |
+| `pipelines.step_splits` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.step_splits` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.step_splits` | `step` | operational | clear | - | - | the name of the step in the file, without the number of a part |
+| `pipelines.step_splits` | `parts` | operational | clear | - | - | how many parts there are |
+| `pipelines.step_splits` | `items` | operational | clear | - | - | how many items the list named |
+| `pipelines.step_splits` | `items_key` | operational | clear | - | - | the same for the same items: a digest of their names in order, which the list of every part must give |
+| `pipelines.step_splits` | `dealt_by` | operational | clear | - | - | time when earlier runs said how long an item takes, else name |
+| `pipelines.step_splits` | `dealt` | operational | clear | - | - | for each part its items and how long they should take |
+| `pipelines.step_splits` | `created_at` | operational | clear | - | - | - |
 | `pipelines.test_failures` | `org_id` | operational | clear | - | - | - |
 | `pipelines.test_failures` | `id` | operational | clear | - | - | - |
 | `pipelines.test_failures` | `pipeline_id` | operational | clear | - | - | - |
@@ -1662,6 +1683,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.test_reports` | `is_complete` | operational | clear | - | - | every file was read whole and every test that did not succeed has a row, so that a test without one succeeded or was skipped |
 | `pipelines.test_reports` | `problems` | operational | clear | - | - | the files that could not be read, or not whole, and why |
 | `pipelines.test_reports` | `created_at` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `items_key` | operational | clear | - | - | the same for the same items: a digest of those of the part the tests ran in, none for a step that is not divided |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

@@ -26,7 +26,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Command line, MCP server and skills](features/command-line-mcp-and-skills.md) | 23 | 9 | 0 | 14 |
 | [Delivery](features/delivery.md) | 30 | 4 | 3 | 23 |
 | [Device management](features/devices.md) | 19 | 3 | 0 | 16 |
-| [Fan-out, services and caches](features/fan-out-services-and-caches.md) | 13 | 0 | 0 | 13 |
+| [Fan-out, services and caches](features/fan-out-services-and-caches.md) | 17 | 7 | 0 | 10 |
 | [Git access and integration](features/git-access-and-integration.md) | 21 | 0 | 4 | 17 |
 | [Git hosting](features/git-hosting.md) | 43 | 10 | 11 | 22 |
 | [Git: SSH, mirrors, import and large files](features/git-ssh-mirrors-and-large-files.md) | 21 | 5 | 7 | 9 |
@@ -42,7 +42,7 @@ Decisions that affect a row, made on 2026-12-13, are on [decisions](../open-deci
 | [Triggers and schedules](features/triggers-and-schedules.md) | 15 | 4 | 1 | 10 |
 | [Vault and secret connectors](features/vault.md) | 15 | 2 | 5 | 8 |
 | [Work tracking and dashboards](features/work-tracking-and-dashboards.md) | 16 | 0 | 0 | 16 |
-| **All areas** | **552** | **118** | **75** | **359** |
+| **All areas** | **556** | **125** | **75** | **356** |
 <!-- /status:areas -->
 
 There are no rows yet for extensions or for machines and images. Their design is on the [Architecture](../architecture/index.md) pages.

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,9 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/reports/testresults"
 )
+
+// noPackages is for a test that does not look at the times of the packages.
+func noPackages(testresults.PackageTime) {}
 
 const junit = `<testsuite name="s"><testcase classname="s" name="a"/><testcase classname="s" name="b"><failure message="no">trace</failure></testcase></testsuite>`
 
@@ -27,11 +31,14 @@ func within(t *testing.T) RunReport {
 
 // What a process of its own says of a report is what the readers say of it.
 func TestAReportReadApartIsTheSame(t *testing.T) {
-	for name, text := range map[string]string{"a report": junit, "no report": "<html></html>", "nothing": "", "the start of one": junit[:len(junit)-40]} {
+	for name, text := range map[string]string{"a report": junit, "no report": "<html></html>", "nothing": "", "the start of one": junit[:len(junit)-40],
+		"packages": `{"Action":"pass","Package":"example/c","Test":"TestX","Elapsed":1}` + "\n" + `{"Action":"pass","Package":"example/c","Elapsed":2.25}` + "\n"} {
 		t.Run(name, func(t *testing.T) {
 			read := func(r ReportReader) (ReportSummary, []string) {
 				var tests []string
-				got, err := r(t.Context(), strings.NewReader(text), ReportSize{Bytes: int64(len(text)), Cut: true}, func(c testresults.Case) error {
+				got, err := r(t.Context(), strings.NewReader(text), ReportSize{Bytes: int64(len(text)), Cut: true}, func(p testresults.PackageTime) {
+					tests = append(tests, p.Name+" "+strconv.FormatInt(p.DurationMs, 10))
+				}, func(c testresults.Case) error {
 					tests = append(tests, c.Name+" "+string(c.Status)+" "+c.Message+" "+c.Details)
 					return nil
 				})
@@ -45,7 +52,7 @@ func TestAReportReadApartIsTheSame(t *testing.T) {
 			if here != there || strings.Join(one, ";") != strings.Join(two, ";") {
 				t.Errorf("here %+v %q, apart %+v %q", here, one, there, two)
 			}
-			if name == "a report" && (len(one) != 2 || here.Counts.Failed != 1) || name == "no report" && here.Refused == "" {
+			if name == "a report" && (len(one) != 2 || here.Counts.Failed != 1) || name == "no report" && here.Refused == "" || name == "packages" && (len(one) != 2 || one[0] != "example/c 2250") {
 				t.Errorf("%+v %q", here, one)
 			}
 		})
@@ -91,7 +98,7 @@ func TestAReaderThatMisbehavesIsOnlyAReportThatWasNotRead(t *testing.T) {
 				}
 				return c.exit, nil
 			}
-			got, err := ReportProcess{Run: run, MemoryBytes: 5 << 20}.Read(t.Context(), strings.NewReader(""), ReportSize{}, func(testresults.Case) error { return nil })
+			got, err := ReportProcess{Run: run, MemoryBytes: 5 << 20}.Read(t.Context(), strings.NewReader(""), ReportSize{}, noPackages, func(testresults.Case) error { return nil })
 			if err != nil || !strings.Contains(got.Refused, c.says) {
 				t.Errorf("%+v, %v", got, err)
 			}
@@ -103,12 +110,12 @@ func TestAReaderThatMisbehavesIsOnlyAReportThatWasNotRead(t *testing.T) {
 func TestTheErrorsOfTheStationAreNotTheReports(t *testing.T) {
 	full := errors.New("no space left")
 	p := ReportProcess{Run: within(t), MemoryBytes: 1 << 30}
-	if _, err := p.Read(t.Context(), strings.NewReader(junit), ReportSize{Bytes: 1}, func(testresults.Case) error { return full }); !errors.Is(err, full) {
+	if _, err := p.Read(t.Context(), strings.NewReader(junit), ReportSize{Bytes: 1}, noPackages, func(testresults.Case) error { return full }); !errors.Is(err, full) {
 		t.Errorf("%v: want the error of the list", err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := p.Read(ctx, strings.NewReader(junit), ReportSize{Bytes: 1}, func(testresults.Case) error { return nil }); !errors.Is(err, context.Canceled) {
+	if _, err := p.Read(ctx, strings.NewReader(junit), ReportSize{Bytes: 1}, noPackages, func(testresults.Case) error { return nil }); !errors.Is(err, context.Canceled) {
 		t.Errorf("%v: want that the Station stops", err)
 	}
 }

@@ -90,6 +90,10 @@ func tuned(_ string, params any) {
 	case *pipelinesdb.InsertTestReportParams:
 		// The suite's own values are counts that do not add up.
 		p.Files, p.Total, p.Passed, p.Failed, p.Errored, p.Skipped, p.Flaky, p.Listed, p.Problems = 1, 1, 1, 0, 0, 0, 0, 1, []byte("[]")
+	case *pipelinesdb.InsertSplitParams:
+		p.Step, p.Parts, p.Items, p.ItemsKey, p.DealtBy, p.Dealt = "test", 2, 0, strings.Repeat("a", 64), pipelines.DealtByName, []byte("[]")
+	case *pipelinesdb.KeepItemTimesParams:
+		p.Step, p.Ids, p.ItemKeys, p.TookMs = "test", []uuid.UUID{uuid.New()}, []string{strings.Repeat("0a", 16)}, []int64{1}
 	case *pipelinesdb.InsertTestFailureParams:
 		*p = failureParams(p.OrgID, p.ReportID, "tuned")
 	}
@@ -128,6 +132,16 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 	if _, err = q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
 		OrgID: org, ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", Type: "directory", Path: "dist",
 		ObjectID: uuid.New(), Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
+	}); err != nil {
+		return err
+	}
+	if err = q.InsertSplit(ctx, pipelinesdb.InsertSplitParams{
+		OrgID: org, ID: uuid.New(), FlightID: f.ID, Step: "test", Parts: 1, ItemsKey: strings.Repeat("a", 64), DealtBy: pipelines.DealtByName, Dealt: []byte("[]"),
+	}); err != nil {
+		return err
+	}
+	if _, err = q.KeepItemTimes(ctx, pipelinesdb.KeepItemTimesParams{
+		OrgID: org, Ids: []uuid.UUID{uuid.New()}, PipelineID: pipeline, Step: "test", ItemKeys: []string{strings.Repeat("0a", 16)}, TookMs: []int64{1},
 	}); err != nil {
 		return err
 	}

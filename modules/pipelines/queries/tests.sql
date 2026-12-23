@@ -1,9 +1,9 @@
 -- name: InsertTestReport :one
 -- What the test results of an attempt say, once for each attempt.
 INSERT INTO pipelines.test_reports (org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed,
-    errored, skipped, flaky, listed, duration_ms, is_complete, problems)
+    errored, skipped, flaky, listed, duration_ms, is_complete, problems, items_key)
 SELECT a.org_id, @id, f.pipeline_id, a.flight_id, a.id, a.id, a.step, a.attempt, COALESCE(f.revision, ''), sqlc.narg('object_id'), @bytes, @files, @total, @passed, @failed,
-    @errored, @skipped, @flaky, @listed, @duration_ms, @is_complete, @problems::jsonb
+    @errored, @skipped, @flaky, @listed, @duration_ms, @is_complete, @problems::jsonb, sqlc.narg('items_key')
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = @org_id AND a.id = @attempt_id
 RETURNING *;
@@ -23,16 +23,16 @@ FROM pipelines.test_reports own
 WHERE t.org_id = @org_id AND t.pipeline_id = @pipeline_id AND t.revision = @revision AND t.step = @step AND NOT t.is_flaky
   AND own.org_id = t.org_id AND own.attempt_id = t.attempt_id
   AND EXISTS (SELECT 1 FROM pipelines.test_reports r
-    WHERE r.org_id = t.org_id AND r.pipeline_id = t.pipeline_id AND r.revision = t.revision AND r.step = t.step AND r.ran_attempt_id <> t.attempt_id
+    WHERE r.org_id = t.org_id AND r.pipeline_id = t.pipeline_id AND r.revision = t.revision AND r.step = t.step AND r.items_key IS NOT DISTINCT FROM own.items_key AND r.ran_attempt_id <> t.attempt_id
       AND r.is_complete AND r.total >= own.total AND r.skipped <= own.skipped
       AND NOT EXISTS (SELECT 1 FROM pipelines.test_failures n WHERE n.org_id = r.org_id AND n.attempt_id = r.ran_attempt_id AND n.test_key = t.test_key));
 
 -- name: TakeOverTests :execrows
 -- The report of an attempt, shown by the attempt that takes it over: the tests and the stored list are those of the attempt that ran.
 INSERT INTO pipelines.test_reports (org_id, id, pipeline_id, flight_id, attempt_id, ran_attempt_id, step, attempt, revision, object_id, bytes, files, total, passed, failed,
-    errored, skipped, flaky, listed, duration_ms, is_complete, problems, created_at)
+    errored, skipped, flaky, listed, duration_ms, is_complete, problems, items_key, created_at)
 SELECT n.org_id, @id, r.pipeline_id, n.flight_id, n.id, r.ran_attempt_id, n.step, n.attempt, r.revision, r.object_id, r.bytes, r.files, r.total, r.passed, r.failed,
-    r.errored, r.skipped, r.flaky, r.listed, r.duration_ms, r.is_complete, r.problems, r.created_at
+    r.errored, r.skipped, r.flaky, r.listed, r.duration_ms, r.is_complete, r.problems, r.items_key, r.created_at
 FROM pipelines.test_reports r JOIN pipelines.step_attempts n ON n.org_id = r.org_id AND n.id = @attempt_id
 WHERE r.org_id = @org_id AND r.attempt_id = @source_id;
 

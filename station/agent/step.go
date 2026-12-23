@@ -154,15 +154,16 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	if err = writeHead(logf, s); err != nil {
 		return Result{}, err
 	}
+	if s.List != nil {
+		if res, runs, lerr := h.list(ctx, w, s, masker, logf, said); lerr != nil || !runs {
+			res.Digest = digest
+			return res, lerr
+		}
+	}
 	// Each stream goes to the log through a masking writer of its own, over the one matcher: a secret the step prints whole on a stream is
 	// hidden whatever the other stream writes in between. A secret split between the two streams is not found.
 	stdout, stderr := masker.Writer(logf), masker.Writer(logf)
-	run, runErr := h.runWhenRoom(ctx, w, stdout, stderr, s, func(bound time.Duration, why error) {
-		said.Info("the step waits for room", "for_at_most", bound, "reason", masker.Hide(why))
-		if h.Waiting != nil {
-			h.Waiting(w, masker.Hide(why))
-		}
-	})
+	run, runErr := h.runWhenRoom(ctx, w, stdout, stderr, s, h.waits(w, masker, said))
 	// The executor has stopped the sources of output and waited for them before it returned. The writers are flushed next, and closed:
 	// a byte that still arrives is dropped, never written, so a late write cannot finish a match whose start has gone out. A step that
 	// did not end with a clean exit 0 (any other exit, a signal, a kill, a timeout, a cancel, an out-of-memory stop, or a runtime error) may have been cut in the middle of a value, and its held tails are hidden.
@@ -180,6 +181,16 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	}
 	res.Digest = digest
 	return res, err
+}
+
+// waits says that a step waits for room, in its log and to who asked.
+func (h *StepHandler) waits(w Work, masker *mask.Masker, said *slog.Logger) func(time.Duration, error) {
+	return func(bound time.Duration, why error) {
+		said.Info("the step waits for room", "for_at_most", bound, "reason", masker.Hide(why))
+		if h.Waiting != nil {
+			h.Waiting(w, masker.Hide(why))
+		}
+	}
 }
 
 // errLate is output that came after the log of its step was closed.

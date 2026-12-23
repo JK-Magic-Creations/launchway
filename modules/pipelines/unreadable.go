@@ -81,6 +81,9 @@ func (f *Flights) noteProblems(ctx context.Context, u *work.Unit, s stepOf, in S
 	if why, ok := outputProblem(s, in); ok {
 		problems = append(problems, why)
 	}
+	if why, ok := listProblem(s, in); ok {
+		problems = append(problems, why)
+	}
 	if p, ok := testsNotRead(s, in); ok {
 		problems = append(problems, p)
 	}

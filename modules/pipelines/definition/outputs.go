@@ -140,9 +140,7 @@ type madeOutput struct {
 func (p *parser) checkOutputs(steps []*stepRead) {
 	var all []madeOutput
 	for _, s := range steps {
-		for _, o := range s.step.Outputs {
-			all = append(all, madeOutput{Output: o, by: s})
-		}
+		all = append(all, p.outputsMade(s)...)
 	}
 	// With a slash at the end of each, a path stands right behind the ones it is inside of.
 	slices.SortStableFunc(all, func(a, b madeOutput) int { return strings.Compare(a.Path+"/", b.Path+"/") })

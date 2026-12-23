@@ -1056,9 +1056,11 @@ export interface Schemas {
   };
   /** What of a Flight runs again. Every step when it is empty; failed and steps are not given together. */
   readonly FlightRerun: {
+    /** Deal the items of the divided steps to their parts anew, by the times known now. Without it each part does again what it did. It is refused when a part of such a step would be taken over. */
+    readonly divide_again?: boolean;
     /** Run the steps that failed or were canceled, and every step that needs one of them. */
     readonly failed?: boolean;
-    /** Run these steps, and every step that needs one of them. */
+    /** Run these steps, and every step that needs one of them. The name of a divided step stands for all of its parts, and the name of a part (test.3) for that one. */
     readonly steps?: readonly string[];
   };
   /** What a repeat of a Flight would do. */
@@ -1074,6 +1076,29 @@ export interface Schemas {
     readonly secrets_withheld?: "unlinked" | "ref_not_allowed" | "commit_not_on_ref";
     /** The steps that would be taken over, in the order of the definition. */
     readonly taken: readonly Schemas["FlightTakenStep"][];
+  };
+  /** A divided step of a Flight with its parts. */
+  readonly FlightSplit: {
+    /** How the items were dealt. Absent until they were. */
+    readonly dealt_by?: "time" | "name";
+    /** How long the longest part should take, in milliseconds. Absent when no run timed an item. */
+    readonly expected_ms?: number;
+    /** How many items the list named. 0 until the first part ran the list. */
+    readonly items: number;
+    /** The parts, in their order. */
+    readonly parts: readonly Schemas["SplitPart"][];
+    /** The part that took longest of those that ended. Absent until one did. */
+    readonly slowest_part?: number;
+    /** How the step stands as a whole, which is failed as soon as one part failed for good, and succeeded when every part succeeded. */
+    readonly status: "pending" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
+    /** The name of the step in the definition. */
+    readonly step: string;
+    readonly tests?: Schemas["SplitTests"];
+  };
+  /** The divided steps of a Flight. */
+  readonly FlightSplits: {
+    /** The divided steps, by name. */
+    readonly items: readonly Schemas["FlightSplit"][];
   };
   /** What a Flight is started with. */
   readonly FlightStart: {
@@ -1110,6 +1135,7 @@ export interface Schemas {
     readonly log_complete: boolean;
     /** Until when a Station that does not answer may run the attempt. It ends the step then by its own clock. Also on an attempt that was ended here without its Station. */
     readonly may_run_until?: string;
+    readonly member?: Schemas["StepMember"];
     /** The names of the steps this one waits for. */
     readonly needs: readonly string[];
     /** When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued. */
@@ -1126,7 +1152,7 @@ export interface Schemas {
     readonly station_silent_since?: string;
     /** Where the attempt is. */
     readonly status: "pending" | "queued" | "claimed" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
-    /** The name of the step in the definition. */
+    /** The name of the step in the definition. A part of a divided step has the number of the part after a dot. */
     readonly step: string;
     /** True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise, also for the clean-up of a canceled Flight, which a cancel leaves to run. */
     readonly stopping?: boolean;
@@ -3847,6 +3873,60 @@ export interface Schemas {
     /** The providers, oldest first. */
     readonly providers: readonly Schemas["SignInProvider"][];
   };
+  /** One item of a part of a divided step. */
+  readonly SplitItem: {
+    /** The item, as the list named it. */
+    readonly item: string;
+    /** How long it usually takes, by the runs so far, in milliseconds. Absent when no run timed it. */
+    readonly usual_ms?: number;
+  };
+  /** A page of the items of a part. */
+  readonly SplitItemPage: {
+    /** The items, in the order of their names. */
+    readonly items: readonly Schemas["SplitItem"][];
+    /** The place of the next page. Absent on the last one. */
+    readonly next_cursor?: string;
+    /** Always step output. */
+    readonly source: string;
+    /** Always true. */
+    readonly untrusted: boolean;
+  };
+  /** One part of a divided step. */
+  readonly SplitPart: {
+    /** The last attempt of the part. */
+    readonly attempt: number;
+    /** How long its items should take, in milliseconds. Absent when no run timed an item. */
+    readonly expected_ms?: number;
+    /** How many items the part has. */
+    readonly items: number;
+    /** Which part it is, from one. */
+    readonly part: number;
+    /** Where the last attempt of the part is. */
+    readonly status: "pending" | "queued" | "claimed" | "running" | "succeeded" | "failed" | "skipped" | "canceled";
+    /** The name of the step that is this part, which runs it again alone. */
+    readonly step: string;
+    /** How long the last attempt took from its start to its end, in milliseconds. Absent until it ended. */
+    readonly took_ms?: number;
+  };
+  /** The tests of all parts together, from the last attempt of each. Absent when no part reported any. */
+  readonly SplitTests: {
+    /** How long the tests took one after the other, in milliseconds. */
+    readonly duration_ms: number;
+    /** How many could not run to their end. */
+    readonly errored: number;
+    /** How many failed an assertion. */
+    readonly failed: number;
+    /** How many result files were read. */
+    readonly files: number;
+    /** How many passed only when their tool tried them again. They are counted among the passed. */
+    readonly flaky: number;
+    /** How many passed. */
+    readonly passed: number;
+    /** How many were skipped. */
+    readonly skipped: number;
+    /** How many tests there were. */
+    readonly total: number;
+  };
   /** A registration that started, bound to the caller's session. */
   readonly StartedCreation: {
     /** The id of the ceremony, sent back to finish it. */
@@ -4116,6 +4196,20 @@ export interface Schemas {
     /** Whether the work succeeded or failed. */
     readonly outcome: "succeeded" | "failed";
   };
+  /** What the list of a part of a divided step printed. */
+  readonly StepList: {
+    /** The fence of the Station's claim. */
+    readonly fence: number;
+    /** The items, in any order. One that is there twice counts once. At most 512 KiB together. */
+    readonly items: readonly string[];
+  };
+  /** Set for a step that is one part of a step the definition divides. */
+  readonly StepMember: {
+    /** The name of the divided step in the definition. */
+    readonly of: string;
+    /** Which part it is, from one. */
+    readonly part: number;
+  };
   /** Why an Organization is suspended or resumed. */
   readonly StepReason: {
     /** The reason, from a closed list. */
@@ -4125,7 +4219,7 @@ export interface Schemas {
   readonly StepResult: {
     /** The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept. */
     readonly artifacts?: readonly Schemas["ArtifactResult"][];
-    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. */
+    /** ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had. list_failed, list_too_long and list_differs are for a part of a divided step that did not run, because its list ended with an error, was too long or named other items than the step was divided by. */
     readonly code:
       | "ok"
       | "script_exit"
@@ -4141,13 +4235,20 @@ export interface Schemas {
       | "output_too_large"
       | "output_unusable"
       | "output_not_kept"
-      | "input_unavailable";
+      | "input_unavailable"
+      | "list_failed"
+      | "list_too_long"
+      | "list_differs";
     /** The exit code of the commands, when they ran. */
     readonly exit_code?: number;
     /** The fence of the Station's claim. */
     readonly fence: number;
+    /** The part of a divided step had no items, so its commands did not run. */
+    readonly idle?: boolean;
     /** The digest of the image the step ran in. Required with the outcome succeeded. */
     readonly image_digest?: string;
+    /** For a part of a divided step, how long each of its items took in milliseconds, in the order the part was given them, and -1 for one the test results do not name. */
+    readonly item_times?: readonly number[];
     /** The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems. */
     readonly log_unfinished?: boolean;
     /** How the step ended. */
@@ -4163,6 +4264,29 @@ export interface Schemas {
       readonly sha256: string;
     }[];
     readonly tests?: Schemas["TestsResult"];
+  };
+  /** What a part of a divided step has to do, or how its list differs from the one the step was divided by. A part whose list differs must not run. */
+  readonly StepShare: {
+    /** time when earlier runs said how long items take, and name when none did. */
+    readonly dealt_by: "time" | "name";
+    /** The list names other items than the one the step was divided by. */
+    readonly differs: boolean;
+    /** How long the items should take together, in milliseconds; 0 when no run timed any. */
+    readonly expected_ms: number;
+    /** The items of the part, in the order of their names. Empty when it has nothing to do, and when the list differs. */
+    readonly items: readonly string[];
+    /** Items the step was divided by that the list does not name, the first 20. */
+    readonly missing?: readonly string[];
+    /** How many are missing. */
+    readonly missing_count?: number;
+    /** Items the list names that the step was not divided by, the first 20. */
+    readonly "new"?: readonly string[];
+    /** How many are new. */
+    readonly new_count?: number;
+    /** Which part it is, from one. */
+    readonly part: number;
+    /** How many parts there are. */
+    readonly parts: number;
   };
   /** Everything a Station needs to run one attempt of a step. */
   readonly StepWork: {
@@ -4301,6 +4425,15 @@ export interface Schemas {
         readonly within_seconds: number;
       };
     }[];
+    /** Set for a part of a divided step. The Station runs the list first, sends its lines (pipelinesDivideStep), and gives the commands the lines it is answered. Absent for any other step. */
+    readonly split?: {
+      /** The commands that print the items, one a line. */
+      readonly list: string;
+      /** Which part this is, from one. */
+      readonly part: number;
+      /** How many parts there are. */
+      readonly parts: number;
+    };
     /** The name of the step. */
     readonly step: string;
     /** How long the step may run. */
@@ -6588,6 +6721,19 @@ export interface Operations {
     readonly body: Schemas["PlanResult"];
     readonly result: Schemas["PlanFinished"];
   };
+  /** Say what a divided step has to do, and learn the part */
+  readonly pipelinesDivideStep: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the queue's item. */
+      readonly item: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: Schemas["StepList"];
+    readonly result: Schemas["StepShare"];
+  };
   /** Read the step work a Station holds */
   readonly pipelinesHeldStep: {
     readonly path: {
@@ -6717,10 +6863,49 @@ export interface Operations {
       readonly failed?: boolean;
       /** The steps to run again, by name with a comma between them. Every step that needs one of them runs too. */
       readonly steps?: string;
+      /** Whether to deal the items of the divided steps to their parts anew. */
+      readonly divide_again?: boolean;
     };
     readonly headers: Record<string, never>;
     readonly body: undefined;
     readonly result: Schemas["FlightRerunPlan"];
+  };
+  /** List the divided steps of a Flight */
+  readonly pipelinesListFlightSplits: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["FlightSplits"];
+  };
+  /** List what a part of a divided step had to do */
+  readonly pipelinesListSplitItems: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of the Flight. */
+      readonly flight: string;
+      /** The name of the divided step in the definition. */
+      readonly step: string;
+      /** The part, from one. */
+      readonly part: string;
+    };
+    readonly query: {
+      /** The next_cursor of the previous page. Leave it out for the first page. */
+      readonly cursor?: string;
+      /** The most items a page holds. */
+      readonly limit?: number;
+      /** The order of the list, by item. */
+      readonly sort?: "item";
+    };
+    readonly headers: Record<string, never>;
+    readonly body: undefined;
+    readonly result: Schemas["SplitItemPage"];
   };
   /** List the steps of a Flight */
   readonly pipelinesListFlightSteps: {
@@ -11556,6 +11741,14 @@ export const operations = {
     idempotency: "none",
     timeoutMs: 15000,
   },
+  pipelinesDivideStep: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/flight-work/{item}/split",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
   pipelinesHeldStep: {
     method: "PUT",
     path: "/v1/organizations/{organization}/flight-work/{item}/step",
@@ -11615,6 +11808,22 @@ export const operations = {
   pipelinesPlanRerun: {
     method: "GET",
     path: "/v1/organizations/{organization}/flights/{flight}/rerun-plan",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesListFlightSplits: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}/splits",
+    answer: "json",
+    status: 200,
+    idempotency: "none",
+    timeoutMs: 15000,
+  },
+  pipelinesListSplitItems: {
+    method: "GET",
+    path: "/v1/organizations/{organization}/flights/{flight}/splits/{step}/{part}/items",
     answer: "json",
     status: 200,
     idempotency: "none",

@@ -262,7 +262,7 @@ func TestTheReportsOfOneStepAreReadAtATime(t *testing.T) {
 	cancel()
 	work := stepWork{}
 	work.Reports.Tests = []string{"reports/*.xml"}
-	if got := r.h.readTests(ctx, agent.Work{}, t.TempDir(), work, &agent.Step{}); got == nil || got.Files != 0 || len(got.Problems) != 1 || !strings.Contains(got.Problems[0].Text, "before its turn") {
+	if got, _ := r.h.readTests(ctx, agent.Work{}, t.TempDir(), work, &agent.Step{}, nil); got == nil || got.Files != 0 || len(got.Problems) != 1 || !strings.Contains(got.Problems[0].Text, "before its turn") {
 		t.Errorf("beside another step's: %+v", got)
 	}
 }
@@ -282,7 +282,7 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			objs := newFakeObjects()
 			r := newRig(t, func(w *stepWork) { w.Reports.Tests = []string{"reports/*.xml"} }, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
-				writeWorkspace(t, s.Workspace, map[string]string{"reports/a.xml": "good", "reports/b.xml": "bad", "reports/c.xml": "good"})
+				writeWorkspace(t, s.Workspace, map[string]string{"reports/a.xml": "good", "reports/b.xml": "bad, and longer than a good one", "reports/c.xml": "good"})
 				return agent.Outcome{}, nil
 			})
 			run := func(_ context.Context, _ []string, in io.Reader, out io.Writer, _ time.Duration) (int, error) {
@@ -343,7 +343,7 @@ func TestAReportOfFullSizeIsHiddenAsItIsRead(t *testing.T) {
 	}
 	var read, hidden int64
 	var most float64
-	r.withObjects(newFakeObjects()).h.ReadReport = func(_ context.Context, in io.Reader, o ReportSize, _ func(testresults.Case) error) (ReportSummary, error) {
+	r.withObjects(newFakeObjects()).h.ReadReport = func(_ context.Context, in io.Reader, o ReportSize, _ func(testresults.PackageTime), _ func(testresults.Case) error) (ReportSummary, error) {
 		before, buf, kept := held(), make([]byte, 64<<10), ""
 		for {
 			n, err := in.Read(buf)

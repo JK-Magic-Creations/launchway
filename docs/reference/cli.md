@@ -243,12 +243,14 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelines get-pipeline <pipeline>` | `pipelinesGetPipeline` | Read a pipeline | `pipelines.read` |
 | `pipelines get-pipeline-file <pipeline>` | `pipelinesGetPipelineFile` | Read the file of a pipeline as a Station read it | `pipelines.read` |
 | `pipelines list-flight-artifacts <flight>` | `pipelinesListFlightArtifacts` | List the artifacts of a Flight | `pipelines.read` |
+| `pipelines list-flight-splits <flight>` | `pipelinesListFlightSplits` | List the divided steps of a Flight | `pipelines.read` |
 | `pipelines list-flight-steps <flight>` | `pipelinesListFlightSteps` | List the steps of a Flight | `pipelines.read` |
 | `pipelines list-flight-test-failures <flight>` | `pipelinesListFlightTestFailures` | List the tests of a Flight that failed | `pipelines.read` |
 | `pipelines list-flight-tests <flight>` | `pipelinesListFlightTests` | List the test reports of a Flight | `pipelines.read` |
 | `pipelines list-flights <pipeline>` | `pipelinesListFlights` | List the Flights of a pipeline | `pipelines.read` |
 | `pipelines list-pipelines` | `pipelinesListPipelines` | List the pipelines of an Organization | `pipelines.read` |
 | `pipelines list-secret-grants` | `pipelinesListSecretGrants` | List the grants of secrets | `secrets.grant` |
+| `pipelines list-split-items <flight> <step> <part>` | `pipelinesListSplitItems` | List what a part of a divided step had to do | `pipelines.read` |
 | `pipelines list-test-failures <pipeline>` | `pipelinesListTestFailures` | List the tests of a pipeline that failed | `pipelines.read` |
 | `pipelines list-trash` | `pipelinesListTrash` | List the trash of pipelines | `pipelines.admin` |
 | `pipelines plan-rerun <flight>` | `pipelinesPlanRerun` | Say what running a Flight again would do | `pipelines.run` |
@@ -390,6 +392,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pingFinishStationEcho` | route of a Station, which signs its own requests |
 | `pingGetStationEcho` | route of a Station, which signs its own requests |
 | `pipelinesCreateSecretGrant` | the route does not take a bearer token |
+| `pipelinesDivideStep` | route of a Station, which signs its own requests |
 | `pipelinesFinishPlan` | route of a Station, which signs its own requests |
 | `pipelinesFinishStep` | route of a Station, which signs its own requests |
 | `pipelinesHeldPlan` | route of a Station, which signs its own requests |

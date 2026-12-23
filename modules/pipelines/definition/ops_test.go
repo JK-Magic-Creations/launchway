@@ -195,6 +195,7 @@ func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
 		"defaults retry": {withTop("defaults: { retry: 1 }\n", ""), 2},
 		"both kinds":     {withTop("", "    resources: { cpu: 1 }\n    station: { pool: p }\n"), 3},
 		"test results":   {withTop("", "    reports: { tests: a.xml }\n"), 3},
+		"split":          {withTop("", "    split: 2\n    list: ls\n"), 3},
 		"attachments":    {withTop("", "    reports: { tests: { paths: a.xml, attachments: m } }\n"), heldSchema},
 		"coverage":       {withTop("", "    reports: { coverage: c.out }\n"), heldSchema},
 	} {

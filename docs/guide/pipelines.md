@@ -119,7 +119,7 @@ sequenceDiagram
 
    After you point a pipeline at another repository, this still shows the file of the one before until the next Flight has read the new one: look at the commit and the time.
 
-6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. Steps with `when: always` still clean up, for at most 15 minutes; the answer says until when, and a second cancel stops them too. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over.
+6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. Steps with `when: always` still clean up, for at most 15 minutes; the answer says until when, and a second cancel stops them too. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over. A [divided step](../reference/pipeline-file.md#split) runs again whole by its name (`test`) or one part of it (`test.3`), with the same items as before; `--divide-again` deals them anew. `list-flight-splits` shows its parts, with the slowest named, and `list-split-items` what one of them had to do.
 
    ```sh
    launchway pipelines cancel-flight <flight-id> --reason "The change was withdrawn"

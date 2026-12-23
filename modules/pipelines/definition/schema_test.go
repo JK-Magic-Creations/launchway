@@ -68,6 +68,10 @@ func runningPlaces(key string) map[string]placement {
 		step = named + "steps:\n  s:\n"
 	case "container":
 		step, stepBase, defaults = named+"steps:\n  s:\n", stepBase[1:], named
+	case "split":
+		stepBase = append(stepBase, [2]string{"list", "ls"})
+	case "list":
+		stepBase = append(stepBase, [2]string{"split", "2"})
 	}
 	return map[string]placement{
 		"pipeline":     {base: [][2]string{{"pipeline", "p"}, {"steps", "{ s: { image: " + okImage + ", run: x }, other: { image: " + okImage + ", run: x } }"}}},
@@ -84,7 +88,16 @@ func runningPlaces(key string) map[string]placement {
 		"artifact": {before: placedInStep + "    artifacts:\n      - ", base: [][2]string{{"name", "a"}, {"paths", "[x]"}}, indent: "        ",
 			after: placedOther, dash: true},
 		"output": {before: placedInStep + "    outputs:\n      d:\n", base: [][2]string{{"type", "file"}, {"path", "x"}}, indent: "        ", after: placedOther},
+		"split":  {before: placedInStep + "    list: ls\n    split:\n", base: splitBase(key), indent: "      ", after: placedOther},
 	}
+}
+
+// splitBase is what a division by time holds beside the tested key.
+func splitBase(key string) [][2]string {
+	if key == "max" {
+		return [][2]string{{"time", "5m"}}
+	}
+	return [][2]string{{"time", "5m"}, {"max", "2"}}
 }
 
 // aheadPlaces are the mappings reached through what is written ahead of what runs it.
@@ -155,7 +168,7 @@ func keyPath(object, key string) string { return keyPrefixes()[object] + key }
 func keyPrefixes() map[string]string {
 	return map[string]string{
 		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "supersede": "supersede.", "defaults": "defaults.",
-		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].", "output": "steps.s.outputs.d.",
+		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].", "output": "steps.s.outputs.d.", "split": "steps.s.split.",
 		"container": "containers.db.", "ready": "containers.db.ready.", "ready_http": "containers.db.ready.http.", "workspace": "workspace.",
 		"station": "station.", "cache": "steps.s.cache[0].", "cache_key": "steps.s.cache[0].key.",
 		"cache_version": "steps.s.cache[0].key.versions[0].", "reports": "steps.s.reports.", "reports_tests": "steps.s.reports.tests.",

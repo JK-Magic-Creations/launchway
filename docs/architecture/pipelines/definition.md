@@ -156,7 +156,7 @@ An image reference names its registry and carries a tag or a digest: `registry.e
 | `station` | Its own Station and workspace for this step. | the pipeline's |
 | `uses`, `with`, `change`, `add` | Replace the step by a template or a custom step from a library, and adapt a template as at the top level. | none |
 | `interpreter` | The language of `run`, for example `python3`, from a documented list of supported interpreters; a documented way adds any language. | `sh -e` |
-| `split` | `split: { into: 8, tests: "tests/**/test_*.py" }` runs the step as members that each get their share of the test files, balanced by recorded duration, in `LAUNCHWAY_SPLIT_LIST`, `LAUNCHWAY_SPLIT_INDEX` and `LAUNCHWAY_SPLIT_COUNT`. | none |
+| `split`, `list` | `split: 8` with `list: go list ./...` runs the step as parts that each get their share of what the list names, dealt by the times of earlier runs; `split: { time: 5m, max: 12 }` makes as many parts as that takes. Built, [here](../../reference/pipeline-file.md#split). | none |
 | `kind` | One of the [step kinds](#step-kinds). | plain step |
 
 A **service container** runs beside a step that uses it, started fresh for each: `image`, `command`, `env`, `cpu`, `memory`, and readiness by `run`, `tcp` or `http` with `every` and `within`. A step's commands start when every service it uses is ready. Built; see [Services](execution.md#services).

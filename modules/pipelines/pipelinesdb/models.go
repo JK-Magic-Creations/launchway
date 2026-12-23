@@ -329,6 +329,26 @@ type PipelinesSecretGrant struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=how long the items of a divided step take
+type PipelinesSplitTime struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational; note=the name of the step in the file
+	Step string
+	// class=operational; note=the same for the same item in every run: a digest of its line in the list
+	ItemKey string
+	// class=operational; note=the mean of the runs, where a new run counts for a quarter
+	MeanMs int64
+	// class=operational; note=how many runs timed it
+	Runs int32
+	// class=operational; note=when a run timed it last
+	SeenAt time.Time
+}
+
 // class=operational; about=the tries of the steps of a Flight, each with its status and how it ended
 type PipelinesStepAttempt struct {
 	// class=operational
@@ -385,6 +405,32 @@ type PipelinesStepAttempt struct {
 	MayRunUntilAt *time.Time
 	// class=operational; note=the pool of Stations the attempt was queued for
 	PoolID *uuid.UUID
+}
+
+// class=operational; about=which part of a divided step got which items in a Flight
+type PipelinesStepSplit struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational
+	FlightID uuid.UUID
+	// class=operational; note=the name of the step in the file, without the number of a part
+	Step string
+	// class=operational; note=how many parts there are
+	Parts int32
+	// class=operational; note=how many items the list named
+	Items int32
+	// class=operational; note=the same for the same items: a digest of their names in order, which the list of every part must give
+	ItemsKey string
+	// class=operational; note=time when earlier runs said how long an item takes, else name
+	DealtBy string
+	// class=operational; note=for each part its items and how long they should take
+	Dealt []byte
+	// class=operational
+	CreatedAt time.Time
 }
 
 // class=secret; about=the tests of the step attempts that did not simply pass
@@ -473,4 +519,6 @@ type PipelinesTestReport struct {
 	Problems []byte
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=the same for the same items: a digest of those of the part the tests ran in, none for a step that is not divided
+	ItemsKey *string
 }
