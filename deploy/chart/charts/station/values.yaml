@@ -92,7 +92,8 @@ executor:
     forbiddenNamespaces: []
     # Rules for that namespace, rendered into it (needs global.networkPolicy.enabled). What the chart guarantees: every pod there is
     # denied everything inbound; outbound is DNS to the cluster's DNS and what egress names, and nothing else; every rule it renders
-    # has the link-local addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254/128: the cloud's metadata service) taken out of its
+    # has the link-local addresses (169.254.0.0/16, fe80::/10, fd00:ec2::254/128, fd00:ec2::23/128 and
+    # fd20:ce::254/128: the cloud's metadata services) taken out of its
     # except; a rule with a prefix shorter than /8 (IPv6: /16) is refused unless it carries an except. What it cannot guarantee: a
     # wide rule such as 0.0.0.0/0 also reaches the nodes, the API server, the pods, the services and the database unless YOU list their
     # networks in its except. The chart does not know them. Name the places a step needs where you can (a registry, a Git host).

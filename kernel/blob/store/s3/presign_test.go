@@ -2,6 +2,7 @@ package s3
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -9,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob/store/storetest"
@@ -52,7 +56,7 @@ func (w *world) presign(t *testing.T, req store.PresignRequest) store.Presigned 
 	if req.Expires == 0 {
 		req.Expires = 5 * time.Minute
 	}
-	p, err := w.store.Presign(req)
+	p, err := w.store.Presign(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +173,7 @@ func TestPresignRefusesWhatIsNotOneObject(t *testing.T) {
 		"part zero":       {Op: store.PutPart, Key: "a/b", UploadID: "u", Part: 0, Size: 1, SHA256: sum, Expires: d, At: at},
 		"no upload":       {Op: store.PutPart, Key: "a/b", Part: 1, Size: 1, SHA256: sum, Expires: d, At: at},
 	} {
-		if _, err := w.store.Presign(req); err == nil {
+		if _, err := w.store.Presign(t.Context(), req); err == nil {
 			t.Errorf("%s: a URL was made", name)
 		}
 	}
@@ -183,5 +187,25 @@ func TestPresignedHeadersSayWhatToSend(t *testing.T) {
 	}
 	if !p.ExpiresAt.Equal(w.clk.Now().Add(5 * time.Minute)) {
 		t.Errorf("expires at %v", p.ExpiresAt)
+	}
+}
+
+// A signed URL never lives longer than the keys that signed it.
+func TestASignedURLEndsWithItsKeys(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	client, err := httpclient.New(time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := New(Config{Endpoint: "https://s3.example.test", Bucket: "bucket", Client: client, Clock: clock.NewFake(at),
+		Source: func(context.Context) (Credentials, error) {
+			return Credentials{AccessKeyID: "id", SecretAccessKey: "secret", SessionToken: "token", Expires: at.Add(10 * time.Minute)}, nil
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := st.Presign(t.Context(), store.PresignRequest{Op: store.GetObject, Key: "o/k", Expires: time.Hour, At: at})
+	if err != nil || !signed.ExpiresAt.Equal(at.Add(10*time.Minute)) || !strings.Contains(signed.URL, "X-Amz-Expires=600&") {
+		t.Errorf("signed %s until %s, %v", signed.URL, signed.ExpiresAt, err)
 	}
 }

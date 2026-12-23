@@ -34,7 +34,7 @@ func NewFake(kind string) *Fake {
 func (f *Fake) Kind() string { return f.kind }
 
 // Presign makes a URL that says what it is for; it is no more than a description.
-func (f *Fake) Presign(req store.PresignRequest) (store.Presigned, error) {
+func (f *Fake) Presign(_ context.Context, req store.PresignRequest) (store.Presigned, error) {
 	if req.Expires <= 0 {
 		return store.Presigned{}, fmt.Errorf("remote fake: expiry %v is not positive", req.Expires)
 	}

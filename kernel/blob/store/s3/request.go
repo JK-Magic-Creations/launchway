@@ -31,6 +31,8 @@ type request struct {
 	errorIn200 bool
 	// stream returns a successful answer with its body unread (GetObject).
 	stream bool
+	// creds are what the request was signed with, kept out of every message.
+	creds sigv4.Credentials
 }
 
 // answer is what a successful request got: the status and headers, and either the small body read in full, or, for a streamed
@@ -47,7 +49,12 @@ type answer struct {
 // unless r.stream is set. A failure is an *Error when the store answered, and an error that is store.ErrTemporary when it did
 // not.
 func (s *Store) do(ctx context.Context, r request) (*answer, error) {
-	req, err := s.newRequest(ctx, r)
+	signer, err := s.signer(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("s3 %s: %w", r.op, err)
+	}
+	r.creds = signer.Creds
+	req, err := s.newRequest(ctx, r, signer)
 	if err != nil {
 		return nil, err
 	}
@@ -60,7 +67,7 @@ func (s *Store) do(ctx context.Context, r request) (*answer, error) {
 		if cause := ctx.Err(); cause != nil {
 			return nil, fmt.Errorf("s3 %s: %w", r.op, cause)
 		}
-		return nil, fmt.Errorf("s3 %s: no answer from %s: %w: %w", r.op, s.host, store.ErrTemporary, redactedError{err, s.secrets()})
+		return nil, fmt.Errorf("s3 %s: no answer from %s: %w: %w", r.op, s.host, store.ErrTemporary, redactedError{err, r.secrets()})
 	}
 	if resp.StatusCode/100 == 2 {
 		if r.stream {
@@ -80,7 +87,7 @@ func (s *Store) readAnswer(r request, resp *http.Response) (*answer, error) {
 	body, err := readLimited(resp.Body)
 	err = errors.Join(err, resp.Body.Close())
 	if err != nil {
-		return nil, fmt.Errorf("s3 %s: reading the answer: %w: %w", r.op, store.ErrTemporary, redactedError{err, s.secrets()})
+		return nil, fmt.Errorf("s3 %s: reading the answer: %w: %w", r.op, store.ErrTemporary, redactedError{err, r.secrets()})
 	}
 	if r.errorIn200 && isErrorDocument(body) {
 		return nil, s.newError(r, resp, body)
@@ -89,7 +96,7 @@ func (s *Store) readAnswer(r request, resp *http.Response) (*answer, error) {
 }
 
 // newRequest builds and signs the request.
-func (s *Store) newRequest(ctx context.Context, r request) (*http.Request, error) {
+func (s *Store) newRequest(ctx context.Context, r request, signer sigv4.Signer) (*http.Request, error) {
 	u, err := s.objectURL(r.key, r.query)
 	if err != nil {
 		return nil, fmt.Errorf("s3 %s: %w", r.op, err)
@@ -119,7 +126,7 @@ func (s *Store) newRequest(ctx context.Context, r request) (*http.Request, error
 		req.Header[name] = append([]string(nil), vs...)
 	}
 	req.Header.Set("X-Amz-Content-Sha256", payloadHash)
-	s.signer.Sign(req, payloadHash, s.clock.Now())
+	signer.Sign(req, payloadHash, s.clock.Now())
 	req.Header.Set("User-Agent", "launchway-blob")
 	return req, nil
 }
@@ -147,9 +154,8 @@ func (s *Store) objectURL(key, query string) (*url.URL, error) {
 }
 
 // secrets are the values that must never appear in a message.
-func (s *Store) secrets() []string {
-	c := s.signer.Creds
-	return []string{c.SecretAccessKey, c.SessionToken, c.AccessKeyID}
+func (r request) secrets() []string {
+	return []string{r.creds.SecretAccessKey, r.creds.SessionToken, r.creds.AccessKeyID}
 }
 
 // redactedError is an error whose text has the secrets taken out, should a store or a proxy ever echo them back.
@@ -231,7 +237,7 @@ func (s *Store) newError(r request, resp *http.Response, body []byte) *Error {
 	if err := xml.Unmarshal(body, &doc); err != nil {
 		doc.Code, doc.Message, doc.RequestID = "", "", "" // not an error document: it is named by its status below
 	}
-	secrets := s.secrets()
+	secrets := r.secrets()
 	e := &Error{
 		Op:         r.op,
 		Key:        s.prefix + r.key,

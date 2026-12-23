@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -58,6 +59,10 @@ type Config struct {
 	// seconds, at most a minute).
 	StopGrace time.Duration
 	Poll      time.Duration
+	// GuardProgram, when set, is the Station's own program, a static one: each step then shares the network of a holder
+	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, steps have the runtime's
+	// default network as it is. The program is read here and made into the holders' image.
+	GuardProgram string
 	// Log receives what the executor cannot tell its caller, such as a step that could not be asked to end; nil logs nothing.
 	Log *slog.Logger
 }
@@ -110,6 +115,10 @@ type Executor struct {
 
 	mu      sync.Mutex
 	running map[*stepRun]struct{}
+
+	// guardImage is the id of the holders' image once it is made (guard.go).
+	guardMu    sync.Mutex
+	guardImage string
 }
 
 // stepRun is a step while it runs: the cancel of its own context, which ends at the step's deadline or a Cancel, and the reason Cancel
@@ -209,7 +218,25 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	defer e.untrack(st)
 	endWatch := e.watchStop(rctx, s, st)
 	defer endWatch()
-	id, cerr := e.create(ctx, s)
+	network := "bridge"
+	var held holder
+	if e.cfg.GuardProgram != "" {
+		var gerr error
+		held, gerr = e.guard(rctx, s)
+		if held.id != "" {
+			// Deferred before the step's own removal, so it runs after it. How the step ended does not depend on this either.
+			defer func() {
+				if rerr := e.remove(ctx, held.id); rerr != nil {
+					e.cfg.Log.Warn("the holder of a step was not removed", "container", held.id, "error", rerr)
+				}
+			}()
+		}
+		if gerr != nil {
+			return out, gerr
+		}
+		network = "container:" + held.id
+	}
+	id, cerr := e.create(ctx, s, network)
 	if cerr != nil {
 		return out, cerr
 	}
@@ -235,6 +262,12 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	}()
 	if serr := e.start(ctx, id); serr != nil {
 		return out, serr
+	}
+	if held.id != "" {
+		// The step is in the holder's network only while the holder that set it up runs; the step is removed, running or not, on return.
+		if gerr := e.stillGuarding(ctx, held); gerr != nil {
+			return out, fmt.Errorf("%w: %w", agent.ErrBegun, gerr)
+		}
 	}
 	// A step stopped while it was being started is stopped as a running one is (outcome): asked to end, then killed after the grace. Its
 	// output is attached, so it may have run, and said so, before the start was answered.
@@ -485,25 +518,16 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 	if !filepath.IsAbs(workspaces) {
 		return 0, fmt.Errorf("%w: the directory of the workspaces is an absolute path", ErrStep)
 	}
-	filters, err := json.Marshal(map[string][]string{"label": {labelWorkspace}})
+	list, err := e.labelled(ctx, labelWorkspace)
 	if err != nil {
-		return 0, err
-	}
-	var list []struct {
-		ID     string            `json:"Id"`
-		Labels map[string]string `json:"Labels"`
-	}
-	if err := e.call(ctx, http.MethodGet, "/containers/json", url.Values{"all": {"1"}, "filters": {string(filters)}}, nil, &list); err != nil {
 		return 0, err
 	}
 	under := filepath.Clean(workspaces) + string(filepath.Separator)
 	removed := 0
 	var errs []error
-	for _, c := range list {
-		if !strings.HasPrefix(c.Labels[labelWorkspace], under) {
-			continue
-		}
-		if err := e.remove(ctx, c.ID); err != nil && !isStatus(err, http.StatusNotFound) {
+	ours := slices.DeleteFunc(list, func(c listed) bool { return !strings.HasPrefix(c.Labels[labelWorkspace], under) })
+	for _, id := range guardsLast(ours) {
+		if err := e.remove(ctx, id); err != nil && !isStatus(err, http.StatusNotFound) {
 			errs = append(errs, err)
 			continue
 		}
@@ -549,12 +573,7 @@ func (e *Executor) EndLeft(ctx context.Context, workspaces string) error {
 	if err != nil {
 		return err
 	}
-	var ids []string
-	for _, c := range list {
-		if filepath.Dir(c.Labels[labelWorkspace]) == filepath.Clean(workspaces) {
-			ids = append(ids, c.ID)
-		}
-	}
+	ids := guardsLast(slices.DeleteFunc(list, func(c listed) bool { return filepath.Dir(c.Labels[labelWorkspace]) != filepath.Clean(workspaces) }))
 	if len(ids) > 0 {
 		e.cfg.Log.Warn("ending the containers of steps that an earlier run of the Station left", "containers", len(ids))
 	}
@@ -585,11 +604,7 @@ func (e *Executor) containersOf(ctx context.Context, s agent.Step) ([]string, er
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(list))
-	for _, c := range list {
-		ids = append(ids, c.ID)
-	}
-	return ids, nil
+	return guardsLast(list), nil
 }
 
 // listed is a container in the runtime's list.
@@ -661,7 +676,7 @@ type logConfig struct {
 }
 
 // create makes the step's container: the workspace as its only bind mount, the sandbox flags, the limits and the script.
-func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
+func (e *Executor) create(ctx context.Context, s agent.Step, network string) (string, error) {
 	type hostConfig struct {
 		Binds          []string          `json:"Binds"`
 		Memory         int64             `json:"Memory"`
@@ -701,7 +716,7 @@ func (e *Executor) create(ctx context.Context, s agent.Step) (string, error) {
 			// old executor disabled the label for the same reason. It is the one sandbox setting that is not a restriction.
 			SecurityOpt:    []string{"no-new-privileges", "label=disable"},
 			ReadonlyRootfs: true,
-			NetworkMode:    "bridge",
+			NetworkMode:    network,
 			Tmpfs:          map[string]string{"/tmp": tmpfs},
 			// The runtime keeps no copy of the output: it comes through the attached stream alone (attach). A copy would be the raw
 			// output, secrets not yet masked, in the machine's journal or in a file with no limit.
@@ -903,6 +918,9 @@ func (e *Executor) call(ctx context.Context, method, path string, query url.Valu
 	return closeErr
 }
 
+// tarBody is a request body that is an archive, sent as it is.
+type tarBody []byte
+
 // open makes a request to the runtime and returns its answer when it is a success. The caller closes the body. A failure is the
 // runtime's message, read from its answer.
 func (e *Executor) open(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
@@ -916,7 +934,10 @@ func openWith(ctx context.Context, client *httpclient.Client, method, path strin
 		target += "?" + query.Encode()
 	}
 	var rd io.Reader
-	if body != nil {
+	contentType := "application/json"
+	if archive, ok := body.(tarBody); ok {
+		rd, contentType = bytes.NewReader(archive), "application/x-tar"
+	} else if body != nil {
 		raw, err := json.Marshal(body)
 		if err != nil {
 			return nil, err
@@ -928,7 +949,7 @@ func openWith(ctx context.Context, client *httpclient.Client, method, path strin
 		return nil, fmt.Errorf("container: %s %s: %w", method, path, err)
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := client.Do(ctx, req)
 	if err != nil {

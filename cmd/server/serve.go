@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
@@ -107,6 +108,8 @@ var (
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.
 type wiring struct {
+	// aws is the AWS identity the environment gives, for -blob-s3-role.
+	aws           awsauth.Config
 	authenticator api.Authenticator
 	authorizer    api.UnitAuthorizer
 	// ready, when set, receives the address the server listens on, once it does.
@@ -267,6 +270,7 @@ func run(ctx, base context.Context, args []string, out, errOut io.Writer, w wiri
 		return fail(errOut, "server: will not start", err)
 	}
 	a.more.extra = w.extraModules
+	a.more.store.identity = w.aws
 	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
 	if err = serve(ctx, base, log, a, w, out); err != nil {
 		return fail(errOut, "server: stopped", err)
@@ -797,7 +801,7 @@ func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	stores, err := openStores(a.more.store, clk)
+	stores, err := openStores(a.more.store, log, clk)
 	if err != nil {
 		return nil, nil, nil, err
 	}

@@ -23201,7 +23201,7 @@ components:
           type: string
           format: uuid
         problems:
-          description: The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise.
+          description: The problems of a definition that could not be planned, at most a hundred, with line and column; or why a Station could not read the repository (code credential_refused, no_repository or unreachable), or that the log of a step was not kept (log_not_kept). Absent otherwise.
           type: array
           items:
             $ref: '#/components/schemas/FlightProblem'

@@ -107,12 +107,12 @@
 
 {{/* The egress rules of the step namespace as the operator wrote them, made safe, as JSON. The addresses a step must never reach are the
      cloud metadata services and the link-local ranges: 169.254.0.0/16 (the common metadata address 169.254.169.254), 168.63.129.16 and
-     100.100.100.200 (two other clouds'), fd00:ec2::254 and fe80::/10. For each of them, a network of the operator's that contains it has
+     100.100.100.200 (two other clouds'), fd00:ec2::254, fd00:ec2::23, fd20:ce::254 and fe80::/10. For each of them, a network of the operator's that contains it has
      it put in its except, whatever the operator wrote, and a network inside it is refused. A prefix shorter than /8 (IPv6: /16) is refused
      unless the rule carries an except. What the operator's except must still hold (the nodes, the API server, the pods, the services,
      the database) the chart cannot know. */}}
 {{- define "station.stepEgress" -}}
-{{- $metadata := list (dict "address" "169.254.0.0" "bits" 16) (dict "address" "168.63.129.16" "bits" 32) (dict "address" "100.100.100.200" "bits" 32) (dict "address" "fd00:ec2::254" "bits" 128) (dict "address" "fe80::" "bits" 10) -}}
+{{- $metadata := list (dict "address" "169.254.0.0" "bits" 16) (dict "address" "168.63.129.16" "bits" 32) (dict "address" "100.100.100.200" "bits" 32) (dict "address" "fd00:ec2::254" "bits" 128) (dict "address" "fd00:ec2::23" "bits" 128) (dict "address" "fd20:ce::254" "bits" 128) (dict "address" "fe80::" "bits" 10) -}}
 {{- $out := list -}}
 {{- range $rule := .Values.executor.kubernetes.stepNetwork.egress -}}
 {{- $peers := list -}}

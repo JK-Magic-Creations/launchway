@@ -84,7 +84,7 @@ func (s *Service) IssueUpload(ctx context.Context, scope tenancy.Scope, id uuid.
 	if err != nil {
 		return Grant{}, err
 	}
-	signed, err := signer.Presign(req)
+	signed, err := signer.Presign(ctx, req)
 	if err != nil {
 		return Grant{}, fmt.Errorf("signing the URL: %w", err)
 	}
@@ -146,7 +146,7 @@ func (s *Service) IssueDownload(ctx context.Context, scope tenancy.Scope, id uui
 		if gerr != nil {
 			return gerr
 		}
-		signed, serr := signer.Presign(store.PresignRequest{Op: store.GetObject, Key: r.StoreKey, Size: r.Size, Expires: life, At: s.now()})
+		signed, serr := signer.Presign(ctx, store.PresignRequest{Op: store.GetObject, Key: r.StoreKey, Size: r.Size, Expires: life, At: s.now()})
 		if serr != nil {
 			return fmt.Errorf("signing the URL: %w", serr)
 		}

@@ -3,7 +3,8 @@
   "title": "Launchway chart values",
   "type": "object",
   "properties": {
-    "edgeProxy": {"type": "object", "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}, "image": {"type": "string"}, "replicas": {"type": "integer", "minimum": 2}, "port": {"type": "integer", "minimum": 1024, "maximum": 65535}, "readyPort": {"type": "integer", "minimum": 1024, "maximum": 65535}, "serverCertificate": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string"}, "certKey": {"type": "string", "minLength": 1}, "keyKey": {"type": "string", "minLength": 1}}}, "clientAuthority": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string"}, "key": {"type": "string", "minLength": 1}}}, "from": {"type": "array", "items": {"oneOf": [{"$ref": "#/definitions/peer"}, {"type": "object", "additionalProperties": false, "required": ["entity"], "properties": {"entity": {"const": "ingress"}}}]}}, "clientName": {"type": "string"}, "drainSeconds": {"type": "integer", "minimum": 0, "maximum": 3600}, "publicService": {"type": "object", "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}, "annotations": {"type": "object"}, "sourceNetworks": {"type": "array", "items": {"type": "string", "pattern": "^[0-9a-fA-F.:]+/([1-9][0-9]*)$"}}}}, "tlsRoute": {"type": "object", "additionalProperties": false, "properties": {"apiVersion": {"type": "string"}, "parentRefs": {"type": "array", "items": {"type": "object"}}}}, "maxConnections": {"type": "integer", "minimum": 0}, "socketBuffer": {"type": "integer", "minimum": 0, "maximum": 1048576}, "maxUpstream": {"type": "integer", "minimum": 8192}, "maxHeapBytes": {"type": "integer", "minimum": 134217728}, "idleTimeout": {"type": "string", "pattern": "^[0-9]+s$"}, "resources": {"type": "object"}}},
+    "serviceAccount": {"type": "object", "additionalProperties": false, "properties": {"annotations": {"type": "object", "additionalProperties": {"type": "string"}}}},
+    "edgeProxy": {"type": "object", "additionalProperties": false, "properties": {"enabled": {"type": "boolean"}, "image": {"type": "string"}, "replicas": {"type": "integer", "minimum": 2}, "port": {"type": "integer", "minimum": 1024, "maximum": 65535}, "readyPort": {"type": "integer", "minimum": 1024, "maximum": 65535}, "serverCertificate": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string"}, "certKey": {"type": "string", "minLength": 1}, "keyKey": {"type": "string", "minLength": 1}}}, "clientAuthority": {"type": "object", "additionalProperties": false, "properties": {"name": {"type": "string"}, "key": {"type": "string", "minLength": 1}}}, "from": {"type": "array", "items": {"type": "object"}}, "tlsRoute": {"type": "object", "additionalProperties": false, "properties": {"apiVersion": {"type": "string"}, "parentRefs": {"type": "array", "items": {"type": "object"}}}}, "maxConnections": {"type": "integer", "minimum": 1}, "idleTimeout": {"type": "string", "pattern": "^[0-9]+s$"}, "resources": {"type": "object"}}},
     "publicOrigin": {
       "type": "string",
       "pattern": "^https://[A-Za-z0-9.-]+(:[0-9]+)?$",
@@ -242,6 +243,12 @@
         "s3": {
           "type": "object",
           "properties": {
+            "useRole": {
+              "type": "boolean"
+            },
+            "instanceProfile": {
+              "type": "boolean"
+            },
             "endpoint": {
               "type": "string"
             },
