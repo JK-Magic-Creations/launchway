@@ -38,7 +38,7 @@ var (
 	viewer    = uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62")
 )
 
-// callers makes the caller of a request from its bearer token. Each has made a passkey assertion at the time the clock of the server
+// callers makes the caller of a request from its bearer token: a person in a browser, as a protected change needs one. Each has made a passkey assertion at the time the clock of the server
 // stands at, but the token "stale", which is the owner whose last assertion is long ago.
 type callers struct{ now time.Time }
 
@@ -56,7 +56,7 @@ func (c callers) Authenticate(_ context.Context, r *http.Request) (api.Principal
 	case "stale":
 		at = c.now.Add(-time.Hour)
 	}
-	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaToken, AuthTime: at}, nil
+	return api.Principal{ID: id, Kind: entry.ActorPerson, Via: entry.ViaSession, AuthTime: at}, nil
 }
 
 type roles struct{ byCaller map[uuid.UUID][]string }

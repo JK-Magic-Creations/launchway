@@ -184,6 +184,27 @@ func (q *Queries) EraseQuotaLocks(ctx context.Context, orgID uuid.UUID) (int64, 
 	return result.RowsAffected(), nil
 }
 
+const eraseRemovedKeys = `-- name: EraseRemovedKeys :execrows
+DELETE FROM toggles.removed_keys
+WHERE toggles.removed_keys.org_id = $1::uuid AND toggles.removed_keys.id IN (
+    SELECT k.id FROM toggles.removed_keys k WHERE k.org_id = $1::uuid ORDER BY k.id LIMIT $2::int
+)
+`
+
+type EraseRemovedKeysParams struct {
+	OrgID uuid.UUID
+	Batch int32
+}
+
+// A batch of an Organization's removed keys, for its deletion.
+func (q *Queries) EraseRemovedKeys(ctx context.Context, arg EraseRemovedKeysParams) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseRemovedKeys, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const eraseStates = `-- name: EraseStates :execrows
 DELETE FROM toggles.states
 WHERE toggles.states.org_id = $1::uuid AND toggles.states.id IN (
@@ -400,6 +421,50 @@ func (q *Queries) InsertToggle(ctx context.Context, arg InsertToggleParams) (Tog
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const keepRemovedKey = `-- name: KeepRemovedKey :execrows
+INSERT INTO toggles.removed_keys (org_id, id, project_id, key) VALUES ($1, $2, $3, $4)
+ON CONFLICT (org_id, project_id, key) DO NOTHING
+`
+
+type KeepRemovedKeyParams struct {
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+	ProjectID uuid.UUID
+	Key       string
+}
+
+// Keeps that a toggle of the Project with the key was removed; a row that is there already is left as it is.
+func (q *Queries) KeepRemovedKey(ctx context.Context, arg KeepRemovedKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, keepRemovedKey,
+		arg.OrgID,
+		arg.ID,
+		arg.ProjectID,
+		arg.Key,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const keyWasRemoved = `-- name: KeyWasRemoved :one
+SELECT EXISTS (SELECT 1 FROM toggles.removed_keys WHERE org_id = $1 AND project_id = $2 AND key = $3::text)
+`
+
+type KeyWasRemovedParams struct {
+	OrgID     uuid.UUID
+	ProjectID uuid.UUID
+	Key       string
+}
+
+// Whether a toggle of the Project with the key was ever removed.
+func (q *Queries) KeyWasRemoved(ctx context.Context, arg KeyWasRemovedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, keyWasRemoved, arg.OrgID, arg.ProjectID, arg.Key)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listProjectToggles = `-- name: ListProjectToggles :many

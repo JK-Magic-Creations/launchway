@@ -490,7 +490,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `startProviderStepUp` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `startStationObject` | route of a Station, which signs its own requests |
 | `suspendOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
-| `togglesRemoveToggle` | only a signed-in person may call it: Removing a toggle frees its key, and a new toggle of that key changes what production serves. |
+| `togglesRemoveToggle` | only a signed-in person may call it: Removing a toggle is a protected change: it frees its key, and it takes toggles.protect and a passkey, which a token does not carry. |
 | `togglesSetProtectedState` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `turnOffIdentityConnection` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `turnOnIdentityConnection` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |

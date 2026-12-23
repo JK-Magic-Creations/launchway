@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// A developer's token, over the API or through the tools, cannot swap the toggle behind a key for another: it may archive a toggle that is
-// off, it may not remove it, so the key stays taken and production serves what it served.
+// A developer's token, over the API or through the tools, cannot swap the toggle behind a key for another: it may archive a kill switch,
+// which answers its safe value as before (toggles_protect_test.go holds what else it may not), it may not remove it, so the key stays taken.
 func TestATokenCannotRemoveAToggleAndMakeItsKeyAgain(t *testing.T) {
 	w := newGitTokenWorld(t)
 	developer := []string{"Authorization", "Bearer " + w.mint(t, w.acme, "developer").Text}
@@ -31,7 +31,7 @@ func TestATokenCannotRemoveAToggleAndMakeItsKeyAgain(t *testing.T) {
 		t.Fatalf("no Project: %v", projects)
 	}
 	base := "/v1/organizations/acme/toggles/projects/" + text(obj(items[0])["id"]) + "/toggles"
-	const made = `{"key":"new-payments","type":"boolean"}`
+	const made = `{"key":"new-payments","type":"boolean","kind":"kill","safe_value":false}`
 	call(201, "make the toggle", "POST", base, made, "Idempotency-Key", "make-new-payments-1")
 	_, tag := call(200, "read it", "GET", base+"/new-payments", "")
 	call(200, "archive it", "POST", base+"/new-payments/archive", "{}", "If-Match", tag)
@@ -51,7 +51,7 @@ func TestATokenCannotRemoveAToggleAndMakeItsKeyAgain(t *testing.T) {
 	if again["code"] != "already_exists" {
 		t.Errorf("the key made again: %v", again)
 	}
-	if kept, _ := call(200, "the toggle is as it was", "GET", base+"/new-payments", ""); kept["kind"] != "release" || !yes(kept["archived"]) {
+	if kept, _ := call(200, "the toggle is as it was", "GET", base+"/new-payments", ""); yes(kept["safe_value"]) || !yes(kept["archived"]) {
 		t.Errorf("the toggle: %v", kept)
 	}
 }

@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-167 tables and 1734 columns.
+168 tables and 1738 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 14 |
-| operational | 1673 |
+| operational | 1677 |
 | public | 6 |
 
 ## Tables
@@ -193,6 +193,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `registry.repositories` | operational | the image repositories of an Organization |
 | `registry.tags` | operational | the tags of each repository |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
+| `toggles.removed_keys` | operational | the keys of the toggles that were removed, so that making one again is a protected change |
 | `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column |
 | `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
 | `vault.entries` | operational | the named secrets of an Organization: where each value is kept and what it is for, never the value |
@@ -1895,6 +1896,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |
+| `toggles.removed_keys` | `org_id` | operational | clear | - | - | - |
+| `toggles.removed_keys` | `id` | operational | clear | - | - | - |
+| `toggles.removed_keys` | `project_id` | operational | clear | - | - | the Project the removed toggle belonged to |
+| `toggles.removed_keys` | `key` | operational | clear | - | - | the key the removed toggle had |
 | `toggles.states` | `org_id` | operational | clear | - | - | - |
 | `toggles.states` | `id` | operational | clear | - | - | - |
 | `toggles.states` | `toggle_id` | operational | clear | - | - | - |
