@@ -791,3 +791,41 @@ func TestAnotherDefaultBranchNeedsAPasskey(t *testing.T) {
 	expect(t, "open it", open("X-Test-Fresh", "yes"), 200, "default_branch_push", "open")
 	expect(t, "another name for it", change(`{"name":"billing"}`), 200, "name", "billing")
 }
+
+// The lookup of a repository says when its default branch was last made another, and only then: a new name, or the same branch again, is none.
+func TestTheLookupOfARepositorySaysWhenItsDefaultBranchWasSet(t *testing.T) {
+	w := newWorld(t)
+	r := w.mustCreate(t, w.a, "payments")
+	set := func() string {
+		t.Helper()
+		var at string
+		if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+			found, _, err := w.h.LookupRepo(ctx, u, r.ID)
+			at = found.Attributes[git.AttributeDefaultBranchSet]
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	change := func(c git.Change) {
+		t.Helper()
+		var err error
+		if r, err = w.change(t, w.a, r, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	change(git.Change{Archived: ptr(true)})
+	if at := set(); at != "" {
+		t.Errorf("a branch that never changed was set at %q", at)
+	}
+	change(git.Change{Archived: ptr(false), DefaultBranch: ptr("trunk")})
+	first := set()
+	if at, err := time.Parse(time.RFC3339Nano, first); err != nil || !at.After(r.CreatedAt) {
+		t.Errorf("the branch was set at %q, %v", first, err)
+	}
+	change(git.Change{DefaultBranch: ptr("trunk"), Archived: ptr(true)})
+	if at := set(); at != first {
+		t.Errorf("another change moved the time: %q, was %q", at, first)
+	}
+}

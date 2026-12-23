@@ -122,6 +122,8 @@ const (
 	WithheldUnlinked = "unlinked"
 	// WithheldRef: the ref of the Flight is not one the secrets may be used on.
 	WithheldRef = "ref_not_allowed"
+	// WithheldLateRef: the ref of the Flight, or where the pipeline reads from, was allowed after what the Flight runs was asked for.
+	WithheldLateRef = "allowed_after_start"
 )
 
 // secretRefPatterns are the patterns on full ref names that a pipeline's secrets may be used on: the default branch of the repository the
@@ -143,18 +145,45 @@ func mayUseSecretsOn(pr pipelinesdb.PipelinesPipeline, gitDefault, full string) 
 
 // secretsWithheldFor says why a Flight may not be given its pipeline's secrets, or nothing when it may: the pipeline is linked to a
 // repository the Git module knows, the Flight's full ref is known, is not a commit, and matches a pattern. The patterns are matched on the
-// whole name, so a tag named main never matches the rule for the branch main.
-func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.PipelinesFlight, gitDefault string) string {
+// whole name, so a tag named main never matches the rule for the branch main. What was allowed must have been so before what the Flight runs was
+// asked for, as a grant must (askedAt).
+func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.PipelinesFlight, branch defaultBranch) string {
 	full := fullRefOf(fl)
 	switch {
 	case fl.SecretsWithheld != nil:
 		return *fl.SecretsWithheld // decided when the Flight was started as a repeat of another
-	case pr.RepositoryID == nil || gitDefault == "":
+	case pr.RepositoryID == nil || branch.name == "":
 		return WithheldUnlinked
-	case full == "" || refKindOf(fl) == RefCommit || !mayUseSecretsOn(pr, gitDefault, full):
+	case full == "" || refKindOf(fl) == RefCommit || !mayUseSecretsOn(pr, branch.name, full):
 		return WithheldRef
+	case !allowedBefore(pr, branch, full, askedAt(fl)):
+		return WithheldLateRef
 	}
 	return ""
+}
+
+// defaultBranch is the default branch of the repository a pipeline is linked to, as the Git module says it: its name, empty when the pipeline is
+// linked to none, and when it was last made the default one, the zero time when it always was.
+type defaultBranch struct {
+	name  string
+	setAt time.Time
+}
+
+// allowedBefore says whether a full ref was allowed for the secrets of a pipeline before a time: the pipeline read from where it reads now, and
+// one of the patterns that match the ref was there. A pattern whose time is not kept was there from the start. A time that cannot be read is
+// no yes.
+func allowedBefore(pr pipelinesdb.PipelinesPipeline, branch defaultBranch, full string, at time.Time) bool {
+	if pr.SourceSetAt != nil && !pr.SourceSetAt.Before(at) {
+		return false
+	}
+	if full == "refs/heads/"+branch.name && branch.setAt.Before(at) {
+		return true
+	}
+	since := map[string]time.Time{}
+	if len(pr.SecretRefsSince) > 0 && json.Unmarshal(pr.SecretRefsSince, &since) != nil {
+		return false
+	}
+	return slices.ContainsFunc(pr.SecretRefs, func(p string) bool { return since[p].Before(at) && anyMatch([]string{p}, full) })
 }
 
 // The decisions a trigger records.

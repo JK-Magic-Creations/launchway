@@ -710,7 +710,7 @@ func (q *Queries) GetFlightByNumber(ctx context.Context, arg GetFlightByNumberPa
 }
 
 const getPipelineByID = `-- name: GetPipelineByID :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2
 `
 
 type GetPipelineByIDParams struct {
@@ -744,6 +744,8 @@ func (q *Queries) GetPipelineByID(ctx context.Context, arg GetPipelineByIDParams
 		&i.RepositoryID,
 		&i.SecretRefs,
 		&i.PurgingAt,
+		&i.SecretRefsSince,
+		&i.SourceSetAt,
 	)
 	return i, err
 }
@@ -1484,7 +1486,7 @@ func (q *Queries) ListFlights(ctx context.Context, arg ListFlightsParams) ([]Pip
 }
 
 const livePipelinesOfRepository = `-- name: LivePipelinesOfRepository :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines
 WHERE org_id = $1 AND repository_id = $2 AND state = 'live' AND NOT is_archived
 ORDER BY created_at, id
 LIMIT $3::int
@@ -1528,6 +1530,8 @@ func (q *Queries) LivePipelinesOfRepository(ctx context.Context, arg LivePipelin
 			&i.RepositoryID,
 			&i.SecretRefs,
 			&i.PurgingAt,
+			&i.SecretRefsSince,
+			&i.SourceSetAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1599,7 +1603,7 @@ func (q *Queries) LockFlight(ctx context.Context, arg LockFlightParams) (Pipelin
 }
 
 const lockLiveShared = `-- name: LockLiveShared :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR SHARE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'live' FOR SHARE
 `
 
 type LockLiveSharedParams struct {
@@ -1634,6 +1638,8 @@ func (q *Queries) LockLiveShared(ctx context.Context, arg LockLiveSharedParams) 
 		&i.RepositoryID,
 		&i.SecretRefs,
 		&i.PurgingAt,
+		&i.SecretRefsSince,
+		&i.SourceSetAt,
 	)
 	return i, err
 }

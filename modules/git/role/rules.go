@@ -117,7 +117,7 @@ func (s *Server) standing(c *call) func(context.Context) error {
 	if still == nil && judge == nil {
 		return nil
 	}
-	last := s.clock.Now()
+	turns := 0 // since it was last judged
 	return func(ctx context.Context) error {
 		if still != nil {
 			if err := still(ctx); err != nil {
@@ -125,13 +125,13 @@ func (s *Server) standing(c *call) func(context.Context) error {
 			}
 		}
 		p := c.judged.Load()
-		if p == nil || judge == nil || s.clock.Now().Sub(last) < judgeEvery {
+		if turns++; p == nil || judge == nil || turns < int(judgeEvery/accessEvery) {
 			return nil
 		}
 		if _, err := s.planPush(ctx, judge, *p); err != nil {
-			return err // last stays, so that a judgement that did not come is asked for again at the next turn
+			return err // turns stays, so that a judgement that did not come is asked for again at the next turn
 		}
-		last = s.clock.Now()
+		turns = 0
 		return nil
 	}
 }

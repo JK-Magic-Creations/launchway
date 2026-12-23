@@ -168,6 +168,7 @@ func TestWhatHoldsAMergeBackIsSaid(t *testing.T) {
 			expect(t, "review", s.review(t, "bob", "approve", tipSource, ""), 201)
 			s.pushAs(t, ann, "topic", tipSource, hex("a"))
 		}, "waiting approvals", "it needs 1 approval that counts, and has 0"},
+		"an archived repository": {func(t *testing.T, s mergeServer) { s.archive(t) }, "blocked archived", "is archived"},
 		"conflicts": {func(_ *testing.T, s mergeServer) {
 			s.fb.mergeErr = &gitview.NoMerge{Why: gitview.Conflicts, Files: []string{"a.txt"}, Detail: "it has conflicts in a.txt"}
 		}, "blocked conflicts", "conflicts in a.txt"},
@@ -316,6 +317,23 @@ func TestAMergeIsJudgedAgainRightBeforeGitIsAsked(t *testing.T) {
 	if n := len(s.intents(t)); n != 0 {
 		t.Errorf("%d merges are left to record", n)
 	}
+}
+
+// A repository that is archived while the merge is put together takes no merge.
+func TestARepositoryArchivedDuringAMergeTakesNone(t *testing.T) {
+	s := newMergeServer(t)
+	s.fb.preparing = func(context.Context) { s.archive(t) }
+	expect(t, "merge", s.merge(t, "cy", ofHead(tipSource, "")), 409, "detail~", "archived")
+	s.published(t, 0)
+	if n := len(s.intents(t)); n != 0 {
+		t.Errorf("%d merges are left to record", n)
+	}
+}
+
+func (s mergeServer) archive(t *testing.T) {
+	t.Helper()
+	repo := s.w.as(t, "cy", "GET", "/repositories/payments", "")
+	expect(t, "archive", s.w.call(t, "PATCH", "/repositories/payments", `{"archived":true}`, "Authorization", "Bearer cy", "If-Match", repo.etag, "Idempotency-Key", key()), 200, "archived", "true")
 }
 
 func (s mergeServer) intents(t *testing.T) (out []gitdb.GitCommitIntent) {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,11 +14,13 @@ import (
 )
 
 // A pull request goes its whole way over the API and a real repository: a developer opens it and may not merge it into the default branch, a
-// maintainer approves the commit, the developer merges it, and the branch is gone.
+// maintainer approves the commit, the developer merges it, and the branch is gone. The last time all of it is asked of a server with no disk,
+// which has its cell's Git server put the merge together and publish it.
 func TestAPullRequestIsReviewedMergedAndItsBranchDeleted(t *testing.T) {
-	for _, method := range []string{"merge", "squash", "rebase"} {
-		t.Run(method, func(t *testing.T) {
-			w := newGitTokenWorld(t)
+	for name, method := range map[string]string{"merge": "merge", "squash": "squash", "rebase": "rebase", "through a cell peer": "squash"} {
+		t.Run(name, func(t *testing.T) {
+			peers := freeAddress(t)
+			w := newGitTokenWorldWith(t, publicGitURL, "-git-peer-listen", peers)
 			w.repository(t, "payments", gitmodule.Private)
 			local, _ := w.local(t)
 			remote := w.url("acme", "payments")
@@ -26,6 +29,11 @@ func TestAPullRequestIsReviewedMergedAndItsBranchDeleted(t *testing.T) {
 			w.must(t, local, "", "checkout", "-q", "-b", "topic")
 			head := w.commit(t, local, "Add a budget", map[string]string{"budget.txt": "one\n"})
 			w.must(t, local, dev.token, "push", remote, "HEAD:refs/heads/topic")
+
+			if name == "through a cell peer" {
+				bare := w.ordinaryServer(t, wiring{}, io.Discard, "-git-role-address", peers)
+				w.base, w.client = bare.base, bare.client
+			}
 
 			call := func(who *teammate, verb, path, body string, want int) map[string]any {
 				t.Helper()

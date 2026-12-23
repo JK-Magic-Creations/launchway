@@ -17,6 +17,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 )
 
 // scriptDisk is a disk the test tells what to answer, and that keeps what it was asked.
@@ -137,6 +138,19 @@ func (w *jobWorld) fails(t *testing.T, handler func(context.Context, uuid.UUID, 
 
 func diskPayload(repo uuid.UUID, wanted string) string {
 	return fmt.Sprintf(`{"repository":%q,"wanted":%q,"branch":"main"}`, repo, wanted)
+}
+
+// waited is how many rows say that the repository is not there yet.
+func (w *jobWorld) waited(t *testing.T, repo uuid.UUID) (n int) {
+	t.Helper()
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
+		rows, err := gitdb.New(u.Tx()).StorageOf(ctx, gitdb.StorageOfParams{OrgID: u.Organization(), Ids: []uuid.UUID{repo}})
+		n = len(rows)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func (w *jobWorld) count(kind string) int {
@@ -274,6 +288,9 @@ func TestTheReconcilerQueuesWhatTheDiskLacksReportsWhatHasNoRecordAndPages(t *te
 func TestTheHeadOnDiskFollowsTheDefaultBranchOfTheRecord(t *testing.T) {
 	w := newJobWorld(t)
 	repo := w.mustCreate(t, w.a, "shop")
+	if herr, uerr := w.run(t, w.h.DiskSync, 1, diskPayload(repo.ID, git.WantPresent)); herr != nil || uerr != nil || w.waited(t, repo.ID) != 0 {
+		t.Fatalf("make it on disk: %v %v", herr, uerr)
+	}
 	change := func(c git.Change) int {
 		before := len(w.queue.kinds())
 		if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) (err error) {
@@ -289,6 +306,9 @@ func TestTheHeadOnDiskFollowsTheDefaultBranchOfTheRecord(t *testing.T) {
 	}
 	if n := change(git.Change{DefaultBranch: ptr("dev")}) + change(git.Change{DefaultBranch: ptr("next")}); n != 2 {
 		t.Errorf("two changes of the default branch queued %d jobs", n)
+	}
+	if n := w.waited(t, repo.ID); n != 0 {
+		t.Error("the repository is held for one that is still being made while its HEAD follows")
 	}
 	head := diskPayload(repo.ID, git.WantHead)
 	for range 2 {

@@ -230,7 +230,7 @@ func (w wiring) hooks(ids *access.Service) (api.Authenticator, api.UnitAuthorize
 // serves; nil for every other use of the set, which keeps no repositories on disk. cloneBase and sshAddress are where people reach the
 // server's Git over HTTPS and over SSH, empty when the server was not told.
 func modules(disk *git.DiskLink, cloneBase, sshAddress string) []module.Module {
-	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, SecretsReach: pipelines.SecretsReach, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{Covered: coveredRefs(disk)}, toggles.Module{}, vault.Module{}}
+	return []module.Module{delivery.Module{}, devices.Module{}, git.Module{Disk: disk, SecretsReach: pipelines.SecretsReach, Config: git.Config{CloneBase: cloneBase, MirrorSourceURL: cloneBase, SSHAddress: sshAddress}}, inventory.Module{}, ping.Module{}, pipelines.Module{}, toggles.Module{}, vault.Module{}}
 }
 
 // sourcesOf are the modules' migrations as the data layer's runner takes them: one source for each module that has tables, named
@@ -770,6 +770,15 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 				hosting.Peer = g.peer
 			}
 			mods[i] = hosting
+		}
+		if runs, ok := mods[i].(pipelines.Module); ok {
+			switch {
+			case g.disk != nil:
+				runs.Covered = coveredRefs(g.disk.Browser)
+			case g.peer != nil:
+				runs.Covered = coveredRefs(func() (git.Browser, bool) { return g.peer, true })
+			}
+			mods[i] = runs
 		}
 	}
 	set, err := module.Load(mods...)

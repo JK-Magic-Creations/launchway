@@ -2,7 +2,6 @@ package keystore_test
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
 
@@ -75,12 +74,7 @@ func TestRotatingThePeerKeyTwiceEndsTheFirstSecret(t *testing.T) {
 	}
 	first := derived(t, a, door)[0]
 	for want := uint32(2); want <= 3; want++ {
-		if want > 2 {
-			if _, err := a.RotatePeerKey(t.Context(), door, door, false); !errors.Is(err, crypt.ErrRestartFirst) {
-				t.Errorf("a second rotation that was not told the servers restarted: %v", err)
-			}
-		}
-		made, err := a.RotatePeerKey(t.Context(), door, door, want > 2)
+		made, err := a.RotatePeerKey(t.Context(), door, door)
 		if err != nil || made != want {
 			t.Fatalf("rotated to %d: %v", made, err)
 		}

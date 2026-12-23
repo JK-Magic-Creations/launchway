@@ -95,9 +95,8 @@ flowchart LR
 |---|---|---|
 | A force push to the default branch is refused. | The default branch refuses force pushes and deletion with no setup. | Push a new commit instead ([GIT-2, GIT-3](../architecture/git/index.md#invariants)). |
 | A push to the default branch is refused, and the words name maintainers and Owners. | Your role is Developer, or you push with a deploy key. | Push another branch and open a pull request, or ask an Owner to open the default branch of this repository ([the default branch](../architecture/git/transport.md#the-default-branch)). |
-| A push of anything but a branch (`refs/heads/`), a tag (`refs/tags/`) or a note (`refs/notes/`), such as `refs/pull/` | Git answers `deny updating a hidden ref` for each such ref, after a line that names the three that are taken, and writes the rest of the push; with `--atomic` the whole push is refused with a sentence that says so. |
 | "This repository is archived and takes no pushes." | The repository is archived: it can be read and cloned, not written. | Take it out of the archive, then push. A push that is running when the repository is archived is stopped. |
-| A tag push is refused. | Tags cannot be moved once pushed, and only branches, tags and notes are accepted. | Push a new tag ([GIT-4, GIT-5](../architecture/git/index.md#invariants)). |
+| A tag push is refused. | Tags cannot be moved once pushed, and only branches and tags are accepted. | Push a new tag ([GIT-4, GIT-5](../architecture/git/index.md#invariants)). |
 | A pipeline or agent push is refused by a rule. | Automated credentials cannot push past a rule. | Open a pull request ([GIT-6](../architecture/git/index.md#invariants)). |
 | Merge is refused although checks passed. | The head moved after the checks ran. | Let the checks run on the new head ([GIT-21](../architecture/git/review.md#invariants)). |
 | A clone or push answers "This repository is not on the Git server". | It is still being made, or its making failed. | Read the repository: `storage` says which, and `storage_detail` why. For `failed`, press **Try again** or run `launchway git prepare-repository NAME`. |

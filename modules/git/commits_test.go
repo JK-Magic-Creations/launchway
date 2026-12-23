@@ -51,8 +51,11 @@ func (f *fakeBrowser) PrepareWrite(ctx context.Context, c gitview.Caller, w gitv
 	return f.prepared, f.prepareErr
 }
 
-func (f *fakeBrowser) PrepareMerge(_ context.Context, c gitview.Caller, m gitview.Merge) (gitview.Prepared, error) {
+func (f *fakeBrowser) PrepareMerge(ctx context.Context, c gitview.Caller, m gitview.Merge) (gitview.Prepared, error) {
 	f.note("merge", c, func() { f.lastMerge = m })
+	if f.preparing != nil {
+		f.preparing(ctx)
+	}
 	return f.merged, f.mergeErr
 }
 

@@ -195,7 +195,7 @@ type diskTask struct {
 }
 
 // wantDisk enqueues, in the unit's transaction, the job that makes the repository of the record on disk (wantPresent) or removes
-// it (wantAbsent). It does nothing when the repository's Git server is one the customer runs; a repository on the platform's server
+// it (wantAbsent), or has its HEAD follow the record (wantHead). It does nothing when the repository's Git server is one the customer runs; a repository on the platform's server
 // with no disk to keep it is refused (the unit that made the record is ended with it), so a record of the platform's server always has a
 // directory or a job that makes it. A removal is never refused: the job waits for a server that has the disk.
 func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, repo uuid.UUID, wanted, branch string) error {
@@ -215,8 +215,8 @@ func (h *Hosting) wantDisk(ctx context.Context, u *work.Unit, server Server, rep
 	if link, ok := h.disk.(*DiskLink); ok && !link.Ready() {
 		return ErrStorageNotVerified
 	}
-	if err := h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch}); err != nil {
-		return err
+	if err := h.enqueueDisk(ctx, u, diskTask{Repository: repo.String(), Wanted: wanted, Branch: branch}); err != nil || wanted == wantHead {
+		return err // a repository whose HEAD follows the record is there, and goes on being served
 	}
 	// Looked at again later, in case a server of an earlier release, which ends no wait, takes the job: one such look waits at a time.
 	if _, err := h.jobs.EnqueueFor(ctx, u, KindReconcile, reconcileTask{Waiting: true}, jobs.Delay(waitLook), jobs.DedupKey(waitLookKey)); err != nil {

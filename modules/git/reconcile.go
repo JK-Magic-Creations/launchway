@@ -163,11 +163,9 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 			return err
 		}
 	}
-	orphans, ids := 0, ""
-	if after == uuid.Nil {
-		if orphans, ids, err = h.orphans(ctx, u); err != nil {
-			return err
-		}
+	orphans, ids, err := h.orphans(ctx, u, after)
+	if err != nil {
+		return err
 	}
 	if missing == 0 && unreadable == 0 && orphans == 0 {
 		return nil
@@ -177,8 +175,12 @@ func (h *Hosting) reconcilePage(ctx context.Context, u *work.Unit, after uuid.UU
 	}})
 }
 
-// orphans counts the directories of the Organization (the first orphanScan of them) whose record is gone, and names the first few.
-func (h *Hosting) orphans(ctx context.Context, u *work.Unit) (int, string, error) {
+// orphans counts the directories of the Organization (the first orphanScan of them) whose record is gone, and names the first few. They are looked
+// for with the first page of the records alone.
+func (h *Hosting) orphans(ctx context.Context, u *work.Unit, after uuid.UUID) (int, string, error) {
+	if after != uuid.Nil {
+		return 0, "", nil
+	}
 	listed, err := h.disk.List(u.Organization(), orphanScan)
 	if err != nil {
 		if errors.Is(err, ErrDiskNotReady) {

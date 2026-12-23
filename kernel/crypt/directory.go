@@ -86,10 +86,8 @@ func (s *Service) provisionDirectory(ctx context.Context, p Purpose, read, write
 
 // RotatePeerKey makes the next version of the installation's peer key and retires the current one, and returns the new version (1 if
 // there was no key). Servers read the key when they start, so a rotation takes effect on each at its next start; they go on accepting
-// the version before the newest, so a secret that was taken is refused everywhere only after two rotations, each followed by a restart. A server
-// that has not restarted since the rotation before holds neither of the two newest after another one, so a key that was rotated
-// before is rotated again only when restarted says every server has started since (ErrRestartFirst).
-func (s *Service) RotatePeerKey(ctx context.Context, read, write GlobalDoor, restarted bool) (uint32, error) {
+// the version before the newest, so a secret that was taken is refused everywhere only after two rotations, each followed by a restart.
+func (s *Service) RotatePeerKey(ctx context.Context, read, write GlobalDoor) (uint32, error) {
 	if s.dir == nil {
 		return 0, ErrNotConfigured
 	}
@@ -108,9 +106,6 @@ func (s *Service) RotatePeerKey(ctx context.Context, read, write GlobalDoor, res
 		if r.Purpose == PurposePeer {
 			newest = max(newest, r.Version)
 		}
-	}
-	if newest > 1 && !restarted {
-		return 0, ErrRestartFirst
 	}
 	pk, err := s.prepare(ctx, DirectoryID(), PurposePeer, newest+1)
 	if err != nil {

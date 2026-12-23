@@ -20,8 +20,8 @@ import (
 // DiskLink.SetBrowser). Each read runs Git under bounds of time, output and concurrency.
 type Browser interface {
 	Refs(ctx context.Context, c gitview.Caller, q gitview.RefQuery) (gitview.RefPage, error)
-	// Covered counts the branches and tags for which covers answers true, and names at most limit of them.
-	Covered(ctx context.Context, c gitview.Caller, covers func(ref string) bool, limit int) (gitview.CoveredRefs, error)
+	// Names are every branch and tag, by full name, each with the commit it ends at.
+	Names(ctx context.Context, c gitview.Caller) ([]gitview.RefAt, error)
 	Commits(ctx context.Context, c gitview.Caller, q gitview.CommitQuery) (gitview.CommitPage, error)
 	Commit(ctx context.Context, c gitview.Caller, rev, path string) (gitview.Commit, error)
 	Raw(ctx context.Context, c gitview.Caller, rev, path string) ([]byte, error)
@@ -69,13 +69,18 @@ func (h *Hosting) browser() (Browser, error) {
 }
 
 // Covered counts the branches and tags of a repository for which covers answers true, for the server's wiring: another part asks what a
-// pattern it was given comes to. The Organization is the caller, for the share of the reads it may take.
-func (l *DiskLink) Covered(ctx context.Context, org, repo uuid.UUID, covers func(ref string) bool, limit int) (gitview.CoveredRefs, error) {
-	b := l.browse.b.Load()
-	if b == nil {
+// pattern it was given comes to. source gives the Git of this server, or of the one that has the repositories. The Organization is the
+// caller, for the share of the reads it may take.
+func Covered(ctx context.Context, source func() (Browser, bool), org, repo uuid.UUID, covers func(ref string) bool, limit int) (gitview.CoveredRefs, error) {
+	b, ok := source()
+	if !ok {
 		return gitview.CoveredRefs{}, gitview.ErrNotReady
 	}
-	return (*b).Covered(ctx, gitview.Caller{Key: org.String(), Organization: org, Repository: repo}, covers, limit)
+	names, err := b.Names(ctx, gitview.Caller{Key: org.String(), Organization: org, Repository: repo})
+	if err != nil {
+		return gitview.CoveredRefs{}, err
+	}
+	return gitview.Cover(names, covers, limit), nil
 }
 
 // browseProblem turns the errors of a read into the API's.

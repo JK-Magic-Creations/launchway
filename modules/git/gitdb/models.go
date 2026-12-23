@@ -465,6 +465,8 @@ type GitRepository struct {
 	UpdatedAt time.Time
 	// class=operational; note=when the purge of a repository of the trash began, which is erased a batch at a time and removed after the last
 	PurgingAt *time.Time
+	// class=operational; note=when the default branch was last made another one, empty when it has not been
+	DefaultBranchSetAt *time.Time
 	// class=operational; note=when an Owner let everyone who may push move the default branch, not set while only maintainers and Owners may
 	DefaultPushOpenedAt *time.Time
 }

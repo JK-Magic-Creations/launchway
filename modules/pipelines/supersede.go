@@ -240,8 +240,8 @@ func (f *Flights) replacesOn(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 		return true, nil
 	}
 	branch, _, _, err := f.linkAndGrants(ctx, u, pr)
-	if branch == "" {
-		branch = pr.DefaultBranch
+	if branch.name == "" {
+		branch.name = pr.DefaultBranch
 	}
-	return fl.Ref != branch, err
+	return fl.Ref != branch.name, err
 }

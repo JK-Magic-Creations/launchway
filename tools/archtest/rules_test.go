@@ -195,7 +195,6 @@ func TestTheHomesOfTheDoorsOutOfTheWallArePinned(t *testing.T) {
 		"actor-context":               {"kernel/api/internal/door", "kernel/jobs/operate", "kernel/access/internal/actor", "internal/testlib/actortest"},
 		"actor-queued":                {"kernel/access/internal/notice"},
 		"cell-caller":                 {"kernel/records/entry"},
-		"peer-client":                 {"kernel/cellpeer", "kernel/httpclient"},
 		"cell-walk":                   {"kernel/tenancy/internal/core", "cmd/server"},
 		"records-kinds":               {"kernel/records"},
 		"org-door":                    {"kernel/tenancy", "kernel/api/internal/door", "kernel/jobs/operate", "kernel/work", "kernel/blob", "kernel/crypt", "internal/testlib", "internal/testlib/wall", "internal/testlib/worktest", "internal/testlib/recordtest"},

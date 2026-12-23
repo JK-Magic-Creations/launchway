@@ -134,8 +134,11 @@ func (h *Hosting) agreed(ctx context.Context, u *work.Unit, read reviewsRead) (b
 	return false, nil
 }
 
-// branchBlocker is the reason a branch gives: that only maintainers and Owners move it, or one of its rules.
+// branchBlocker is the reason a branch gives: that its repository is archived, that only maintainers and Owners move it, or one of its rules.
 func branchBlocker(refused *api.RefusedPush, target string) pulls.Blocker {
+	if refused.Message == archivedPush {
+		return pulls.Blocker{Code: pulls.BlockArchived, Text: "the repository is archived and takes no change; take it out of the archive first"}
+	}
 	if refused.Record != nil {
 		if kind := refused.Record.Facts["forbade"]; kind == kindDefaultBranch || kind == kindSecretRef {
 			return pulls.Blocker{Code: pulls.BlockPermission, Text: fmt.Sprintf("only maintainers and Owners move %s; one of them merges it, or approves this commit, which you may then merge. The approval of the author or of the one who pushed last is not enough", target)}

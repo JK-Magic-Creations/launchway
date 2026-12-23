@@ -123,6 +123,29 @@ type CoveredRefs struct {
 // RefAt is a full ref and the commit it ends at.
 type RefAt struct{ Ref, Commit string }
 
+// Cover counts the refs for which covers answers true, and names the first of them, at most limit.
+func Cover(refs []RefAt, covers func(ref string) bool, limit int) CoveredRefs {
+	var out CoveredRefs
+	for _, r := range refs {
+		branch := strings.HasPrefix(r.Ref, "refs/heads/")
+		if branch {
+			out.AllBranches++
+		}
+		if !covers(r.Ref) {
+			continue
+		}
+		if branch {
+			out.Branches++
+		} else {
+			out.Tags++
+		}
+		if len(out.First) < limit {
+			out.First = append(out.First, r)
+		}
+	}
+	return out
+}
+
 // RefQuery asks for a page of refs.
 type RefQuery struct {
 	// Kind is "branch" or "tag".

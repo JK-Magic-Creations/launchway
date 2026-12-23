@@ -32,6 +32,8 @@ const (
 	// BlockPermission is a branch only maintainers and Owners move, and none of them approved this commit.
 	BlockPermission Code = "permission"
 	BlockBranchRule Code = "branch_rule"
+	// BlockArchived is a repository that takes no change.
+	BlockArchived Code = "archived"
 )
 
 // Blocker is one reason, in words, and whose turn it is.

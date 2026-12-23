@@ -377,6 +377,7 @@ paths:
                 name: payments
                 visibility: private
                 default_branch: main
+                default_branch_push: restricted
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 archived: false
                 created_at: "2026-01-02T03:04:05Z"
@@ -5927,7 +5928,7 @@ components:
       properties:
         code:
           type: string
-          enum: [draft, wip, conflicts, method, nothing_to_merge, unrelated, source_gone, target_gone, source_moved, checking, changes_requested, approvals, permission, branch_rule]
+          enum: [draft, wip, conflicts, method, nothing_to_merge, unrelated, source_gone, target_gone, source_moved, checking, changes_requested, approvals, permission, branch_rule, archived]
           description: The reason.
         text:
           type: string

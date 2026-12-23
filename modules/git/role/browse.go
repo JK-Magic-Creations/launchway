@@ -340,16 +340,15 @@ func (s *Server) Refs(ctx context.Context, c gitview.Caller, q gitview.RefQuery)
 	return page, err
 }
 
-// Covered counts the branches and tags for which covers answers true, and names at most limit of them with their commits, by name.
-func (s *Server) Covered(ctx context.Context, c gitview.Caller, covers func(ref string) bool, limit int) (gitview.CoveredRefs, error) {
-	var out gitview.CoveredRefs
+// Names are every branch and tag by full name. The commit of a tag with a message of its own is what the tag points to.
+func (s *Server) Names(ctx context.Context, c gitview.Caller) ([]gitview.RefAt, error) {
+	var out []gitview.RefAt
 	err := s.read(ctx, c, func(ctx context.Context, r reader) error {
-		// The commit of a tag with a message of its own is what the tag points to.
 		raw, err := r.run(ctx, "", "for-each-ref", "--format=%(refname) %(objectname) %(*objectname)", "--", headBranch, tagRefs)
 		if err != nil {
 			return err
 		}
-		out = coveredIn(string(raw), covers, limit)
+		out = namesIn(string(raw))
 		return nil
 	})
 	return out, err
@@ -357,28 +356,12 @@ func (s *Server) Covered(ctx context.Context, c gitview.Caller, covers func(ref 
 
 const tagRefs = "refs/tags/"
 
-// coveredIn reads the lines of for-each-ref: the full ref, its object and, for a tag with a message, what that points to.
-func coveredIn(lines string, covers func(ref string) bool, limit int) gitview.CoveredRefs {
-	var out gitview.CoveredRefs
+// namesIn reads the lines of for-each-ref: the full ref, its object and, for a tag with a message, what that points to.
+func namesIn(lines string) []gitview.RefAt {
+	var out []gitview.RefAt
 	for line := range strings.Lines(lines) {
-		f := strings.Fields(line)
-		if len(f) < 2 {
-			continue
-		}
-		branch := strings.HasPrefix(f[0], headBranch)
-		if branch {
-			out.AllBranches++
-		}
-		if !covers(f[0]) {
-			continue
-		}
-		if branch {
-			out.Branches++
-		} else {
-			out.Tags++
-		}
-		if len(out.First) < limit {
-			out.First = append(out.First, gitview.RefAt{Ref: f[0], Commit: f[len(f)-1]})
+		if f := strings.Fields(line); len(f) >= 2 {
+			out = append(out, gitview.RefAt{Ref: f[0], Commit: f[len(f)-1]})
 		}
 	}
 	return out

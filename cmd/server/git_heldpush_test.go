@@ -66,18 +66,23 @@ type heldWorld struct {
 	sshAddr   string
 	host      ssh.PublicKey
 	dev, lead *teammate
-	keys      map[*teammate]ssh.Signer
+	// guest is a developer whose role is taken away. bare is another server of the cell, with no disk, which asks this one for its Git.
+	guest *teammate
+	bare  *running
+	keys  map[*teammate]ssh.Signer
 }
 
 func newHeldWorld(t *testing.T) *heldWorld {
 	t.Helper()
-	home, addr := t.TempDir(), freeAddress(t)
+	home, addr, peers := t.TempDir(), freeAddress(t), freeAddress(t)
 	hostFile := filepath.Join(home, "host_key")
 	w := &heldWorld{sshAddr: addr, keys: map[*teammate]ssh.Signer{}}
-	w.gitTokenWorld = newGitTokenWorldWith(t, publicGitURL, "-git-ssh-listen", addr, "-git-ssh-host-key-file", hostFile, "-git-ssh-generate-host-key")
+	w.gitTokenWorld = newGitTokenWorldWith(t, publicGitURL, "-git-peer-listen", peers, "-git-ssh-listen", addr, "-git-ssh-host-key-file", hostFile, "-git-ssh-generate-host-key")
+	w.bare = w.ordinaryServer(t, wiring{}, io.Discard, "-git-role-address", peers)
 	w.host = signerOf(t, hostFile).PublicKey()
 	w.dev, w.lead = w.joins(t, "Dana Example", access.RoleDeveloper), w.joins(t, "Morgan Example", access.RoleMaintainer)
-	for name, m := range map[string]*teammate{"dana": w.dev, "morgan": w.lead} {
+	w.guest = w.joins(t, "Robin Example", access.RoleDeveloper)
+	for name, m := range map[string]*teammate{"dana": w.dev, "morgan": w.lead, "robin": w.guest} {
 		file, pub := ownerKey(t, home, name)
 		m.stepUp(t, w.r)
 		if status, body := w.r.browse(m.cookies, "POST", "/v1/access/member/ssh-keys", map[string]string{"name": "laptop", "public_key": pub}); status != http.StatusCreated {
@@ -188,6 +193,14 @@ func (w *heldWorld) hold(t *testing.T, door string, by *teammate, name string, b
 	return p
 }
 
+// atBare does what an Owner does in the browser at the server with no disk.
+func (w *heldWorld) atBare(do func()) {
+	here := w.r
+	w.r = w.bare
+	defer func() { w.r = here }()
+	do()
+}
+
 func (w *heldWorld) role(t *testing.T, m *teammate, role string) {
 	t.Helper()
 	w.session.stepUp(t, w.r)
@@ -211,8 +224,9 @@ func (w *heldWorld) change(t *testing.T, method, name, more, body string) {
 }
 
 // A push is held to what its sender may do and to the rules as they are when it ends, not when it began: whoever keeps the end of a pack back
-// while a role, the default branch, its setting or a rule changes gains nothing, over either door. The push is ended in the words of the
-// refusal while its client still says nothing, no ref moves, and the refusal is on the trail once.
+// while a role, the default branch, its setting or a rule changes, or the repository is archived, gains nothing, over either door and
+// whichever server of the cell the change is made at. The push is ended in the words of the refusal while its client still says nothing, no
+// ref moves, and the refusal of a rule is on the trail once.
 func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 	w := newHeldWorld(t)
 	cases := []struct {
@@ -220,20 +234,29 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 		by               *teammate
 		tokenEnds        bool // the change ends the token of the push with it, which is no judgement of the push
 		before, change   func(t *testing.T, name string)
+		untold           bool // the push is ended without an entry of a refusal
 	}{
 		{"the maintainer is made a developer", "main", "it is the default branch", w.lead, true,
-			nil, func(t *testing.T, _ string) { w.role(t, w.lead, access.RoleDeveloper) }},
+			nil, func(t *testing.T, _ string) { w.role(t, w.lead, access.RoleDeveloper) }, false},
 		{"the branch becomes the default one", "topic", "it is the default branch", w.dev, false,
 			nil, func(t *testing.T, name string) {
 				w.change(t, http.MethodPatch, name, "", `{"default_branch":"topic"}`)
-			}},
+			}, false},
 		{"an Owner restricts the default branch", "main", "it is the default branch", w.dev, false,
 			func(t *testing.T, name string) { w.setDefaultPush(t, w.session, name, "open") },
-			func(t *testing.T, name string) { w.setDefaultPush(t, w.session, name, "restricted") }},
+			func(t *testing.T, name string) { w.setDefaultPush(t, w.session, name, "restricted") }, false},
 		{"a rule of refs is made", "topic", "pushed to directly", w.dev, false,
 			nil, func(t *testing.T, name string) {
 				w.change(t, http.MethodPost, name, "/ref-rules", string(wholeRule(`{"pattern":"refs/heads/topic"}`)))
-			}},
+			}, false},
+		{"the repository is archived", "topic", "This repository is archived", w.dev, false,
+			nil, func(t *testing.T, name string) { w.change(t, http.MethodPatch, name, "", `{"archived":true}`) }, true},
+		{"the repository is archived at a server with no disk", "topic", "This repository is archived", w.dev, false,
+			nil, func(t *testing.T, name string) {
+				w.atBare(func() { w.change(t, http.MethodPatch, name, "", `{"archived":true}`) })
+			}, true},
+		{"the developer is made a viewer at a server with no disk", "topic", "Your access to this repository has ended", w.guest, false,
+			nil, func(t *testing.T, _ string) { w.atBare(func() { w.role(t, w.guest, access.RoleViewer) }) }, true},
 	}
 	refusals := 0
 	for _, door := range []string{"HTTPS", "SSH"} {
@@ -241,6 +264,7 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 			t.Run(door+", "+c.what, func(t *testing.T) {
 				name := fmt.Sprintf("%s-%d", strings.ToLower(door), i)
 				w.role(t, w.lead, access.RoleMaintainer)
+				w.role(t, w.guest, access.RoleDeveloper)
 				local, first := w.seeded(t, name)
 				if c.before != nil {
 					c.before(t, name)
@@ -259,7 +283,7 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 				if at := w.remoteRef(t, local, name, "refs/heads/"+c.ref); !strings.HasPrefix(at, first) {
 					t.Errorf("%s moved to %q", c.ref, at)
 				}
-				if judged {
+				if judged && !c.untold {
 					refusals++
 				}
 				if n := len(w.auditEntries(t, string(gitmodule.KindPushRefused), refusals)); n != refusals {
