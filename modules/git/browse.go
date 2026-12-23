@@ -192,7 +192,7 @@ func (h *Hosting) listCommits(ctx context.Context, call *api.OrgCall, _ api.None
 	}
 	got, err := b.Commits(ctx, c, gitview.CommitQuery{Rev: rev, Path: path, Skip: skip, Limit: page.Limit})
 	if err != nil {
-		return CommitPageBody{}, browseProblem(err)
+		return CommitPageBody{}, browseProblem(missingRef(ctx, b, c, r, err))
 	}
 	out := CommitPageBody{Items: entriesOf(got.Items)}
 	if got.More {
@@ -223,7 +223,7 @@ func (h *Hosting) listTree(ctx context.Context, call *api.OrgCall, _ api.None) (
 	q.Path, _ = call.Query("path")
 	out, err := b.Tree(ctx, c, q)
 	out.Entries = orEmpty(out.Entries)
-	return out, browseProblem(err)
+	return out, browseProblem(missingRef(ctx, b, c, r, err))
 }
 
 func (h *Hosting) getBlob(ctx context.Context, call *api.OrgCall, _ api.None) (gitview.Blob, error) {
@@ -233,7 +233,7 @@ func (h *Hosting) getBlob(ctx context.Context, call *api.OrgCall, _ api.None) (g
 	}
 	path, _ := call.Query("path")
 	out, err := b.Blob(ctx, c, queryOr(call, "ref", defaultRev(r)), path)
-	return out, browseProblem(err)
+	return out, browseProblem(missingRef(ctx, b, c, r, err))
 }
 
 // getRaw gives a file's bytes as a download: an attachment of the type that is never shown, so that what a repository holds is never
@@ -248,7 +248,7 @@ func (h *Hosting) getRaw(ctx context.Context, call *api.OrgCall, _ api.None) (ap
 	return api.File{Open: func(ctx context.Context, _ api.ByteRange) (io.ReadCloser, api.FileInfo, error) {
 		data, err := b.Raw(ctx, c, rev, path)
 		if err != nil {
-			return nil, api.FileInfo{}, browseProblem(err)
+			return nil, api.FileInfo{}, browseProblem(missingRef(ctx, b, c, r, err))
 		}
 		size := int64(len(data))
 		info := api.FileInfo{Media: "application/octet-stream", Name: downloadName(path), Total: size, Length: size}
@@ -289,7 +289,7 @@ func (h *Hosting) compare(ctx context.Context, call *api.OrgCall, _ api.None) (g
 	q.Path, _ = call.Query("path")
 	out, err := b.Compare(ctx, c, q)
 	out.Commits, out.Files = entriesOf(out.Commits), orEmpty(out.Files)
-	return out, browseProblem(err)
+	return out, browseProblem(missingRef(ctx, b, c, r, err))
 }
 
 func (h *Hosting) blame(ctx context.Context, call *api.OrgCall, _ api.None) (gitview.Blame, error) {
@@ -303,7 +303,7 @@ func (h *Hosting) blame(ctx context.Context, call *api.OrgCall, _ api.None) (git
 	q.To, _ = call.QueryInt("to")
 	out, err := b.Blame(ctx, c, q)
 	out.Lines, out.Commits = orEmpty(out.Lines), orEmpty(out.Commits)
-	return out, browseProblem(err)
+	return out, browseProblem(missingRef(ctx, b, c, r, err))
 }
 
 // defaultRev is the default branch as the full name of its ref: a branch may be named "@", or as a commit id is, and the short name would be
