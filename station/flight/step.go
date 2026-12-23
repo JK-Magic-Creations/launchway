@@ -113,22 +113,24 @@ func (h *StepHandler) Recover(ctx context.Context) error {
 		return err
 	}
 	// Nothing of an earlier run runs any more. Its checkouts are customers' code and its step logs what their steps wrote, and
-	// a step this Station does not get again would leave its own for good.
-	if err := removeOfItems(h.Workspaces, ""); err != nil {
+	// a step this Station does not get again would leave its own for good. Those of a step that ended and whose result waits
+	// for the server stay: Deliver sends from them, and removes them.
+	if err := removeOfItems(h.Workspaces, "", h.isKept); err != nil {
 		h.logger().Warn("workspaces of an earlier run of the program were not removed: remove them by hand", "error", err)
 	}
 	// A Station also asks this as it stops; the logs of its own steps stay until it starts again.
 	if h.worked.Load() {
 		return nil
 	}
-	if err := removeOfItems(h.logDir, ".log"); err != nil {
+	if err := removeOfItems(h.logDir, logSuffix, h.isKept); err != nil {
 		h.logger().Warn("step logs of an earlier run of the program were not removed: remove them by hand", "error", err)
 	}
 	return nil
 }
 
-// removeOfItems removes everything in dir that is named after an item with the suffix. What else is in dir stays.
-func removeOfItems(dir, suffix string) error {
+// removeOfItems removes everything in dir that is named after an item with the suffix, but for the items isHeld says are
+// still needed. What else is in dir stays.
+func removeOfItems(dir, suffix string, isHeld func(uuid.UUID) bool) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -139,7 +141,7 @@ func removeOfItems(dir, suffix string) error {
 	var failed []error
 	for _, e := range entries {
 		name, found := strings.CutSuffix(e.Name(), suffix)
-		if id, perr := uuid.Parse(name); !found || perr != nil || id.String() != name {
+		if id, perr := uuid.Parse(name); !found || perr != nil || id.String() != name || isHeld(id) {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
