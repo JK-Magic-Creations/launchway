@@ -645,12 +645,14 @@ WHERE n.kind_name = ANY (@allowed::text[])
 LIMIT @most::int;
 
 -- name: UnfilledEdges :many
--- A batch of edges with no far ids, with the kinds of the nodes at their ends (an end that has no span has an empty kind).
-SELECT e.id, e.kind_name,
+-- A batch of edges with no far ids at or after a position of their index, with the kinds of the nodes at their ends (an end that
+-- has no span has an empty kind). The position is told as text, since a span that still holds ends at infinity.
+SELECT e.id, e.kind_name, e.from_id, e.ended_at::text AS ended, e.to_id,
     coalesce((SELECT a.kind_name FROM kernel.graph_nodes AS a WHERE a.org_id = @org_id AND a.node_id = e.from_id ORDER BY a.ended_at DESC LIMIT 1), '')::text AS from_kind,
     coalesce((SELECT b.kind_name FROM kernel.graph_nodes AS b WHERE b.org_id = @org_id AND b.node_id = e.to_id ORDER BY b.ended_at DESC LIMIT 1), '')::text AS to_kind
 FROM kernel.graph_edges AS e
 WHERE e.org_id = @org_id AND e.out_far_id IS NULL
+    AND (e.from_id, e.ended_at, e.to_id) >= (@after_from::uuid, CAST(@after_ended::text AS timestamptz), @after_to::uuid)
 ORDER BY e.from_id, e.ended_at, e.to_id
 LIMIT @most::int;
 

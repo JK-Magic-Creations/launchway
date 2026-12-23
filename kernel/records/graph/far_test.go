@@ -45,10 +45,11 @@ func (w *world) setFar(ids, far []uuid.UUID) {
 
 func (w *world) fillAll() (filled int) {
 	w.t.Helper()
+	var after graph.FillPosition
 	for {
 		n := 0
 		w.change(func(ctx context.Context, tx tenancy.Tx) (err error) {
-			n, err = w.g.FillFarIDs(ctx, tx, w.a)
+			n, after, err = w.g.FillFarIDs(ctx, tx, w.a, after)
 			return err
 		})
 		if n == 0 {

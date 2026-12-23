@@ -14,6 +14,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs/operate"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -219,13 +220,27 @@ func TestTheLookFillsBatchAfterBatchUntilNoneAreLeft(t *testing.T) {
 	for _, o := range w.orgs {
 		left[o.Organization().ID()] = 5
 	}
-	r.fill = func(_ context.Context, tx tenancy.Tx, scope tenancy.Scope) (int, error) {
+	clk := clock.NewFake(time.Now())
+	r.clock = clk
+	r.fill = func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after graph.FillPosition) (int, graph.FillPosition, error) {
+		// Each batch takes most of what a look may be silent for: the record must never be found older than that.
+		var seen projects.Sweep
+		if err := admin.Housekeep(ctx, w.cell, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			seen, _, err = w.places.LockSweep(ctx, tx, resweepName)
+			return err
+		}); err != nil {
+			t.Error(err)
+		}
+		if silent := clk.Now().Sub(seen.SeenAt); silent > resweepGap {
+			t.Errorf("the record of the look is %v old in the middle of a fill", silent)
+		}
+		clk.Advance(2 * time.Minute)
 		id := scope.Organization().ID()
 		n := min(2, left[id])
 		left[id] -= n
 		batches[id]++
 		inOne[tx]++
-		return n, nil
+		return n, after, nil
 	}
 	if err := r.run(t.Context(), operate.Lease{}); err != nil {
 		t.Fatal(err)

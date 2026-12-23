@@ -2567,30 +2567,44 @@ func (q *Queries) ReopenEdgesAtTheCap(ctx context.Context, arg ReopenEdgesAtTheC
 }
 
 const unfilledEdges = `-- name: UnfilledEdges :many
-SELECT e.id, e.kind_name,
+SELECT e.id, e.kind_name, e.from_id, e.ended_at::text AS ended, e.to_id,
     coalesce((SELECT a.kind_name FROM kernel.graph_nodes AS a WHERE a.org_id = $1 AND a.node_id = e.from_id ORDER BY a.ended_at DESC LIMIT 1), '')::text AS from_kind,
     coalesce((SELECT b.kind_name FROM kernel.graph_nodes AS b WHERE b.org_id = $1 AND b.node_id = e.to_id ORDER BY b.ended_at DESC LIMIT 1), '')::text AS to_kind
 FROM kernel.graph_edges AS e
 WHERE e.org_id = $1 AND e.out_far_id IS NULL
+    AND (e.from_id, e.ended_at, e.to_id) >= ($2::uuid, CAST($3::text AS timestamptz), $4::uuid)
 ORDER BY e.from_id, e.ended_at, e.to_id
-LIMIT $2::int
+LIMIT $5::int
 `
 
 type UnfilledEdgesParams struct {
-	OrgID uuid.UUID
-	Most  int32
+	OrgID      uuid.UUID
+	AfterFrom  uuid.UUID
+	AfterEnded string
+	AfterTo    uuid.UUID
+	Most       int32
 }
 
 type UnfilledEdgesRow struct {
 	ID       uuid.UUID
 	KindName string
+	FromID   uuid.UUID
+	Ended    string
+	ToID     uuid.UUID
 	FromKind string
 	ToKind   string
 }
 
-// A batch of edges with no far ids, with the kinds of the nodes at their ends (an end that has no span has an empty kind).
+// A batch of edges with no far ids at or after a position of their index, with the kinds of the nodes at their ends (an end that
+// has no span has an empty kind). The position is told as text, since a span that still holds ends at infinity.
 func (q *Queries) UnfilledEdges(ctx context.Context, arg UnfilledEdgesParams) ([]UnfilledEdgesRow, error) {
-	rows, err := q.db.Query(ctx, unfilledEdges, arg.OrgID, arg.Most)
+	rows, err := q.db.Query(ctx, unfilledEdges,
+		arg.OrgID,
+		arg.AfterFrom,
+		arg.AfterEnded,
+		arg.AfterTo,
+		arg.Most,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -2601,6 +2615,9 @@ func (q *Queries) UnfilledEdges(ctx context.Context, arg UnfilledEdgesParams) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.KindName,
+			&i.FromID,
+			&i.Ended,
+			&i.ToID,
 			&i.FromKind,
 			&i.ToKind,
 		); err != nil {
