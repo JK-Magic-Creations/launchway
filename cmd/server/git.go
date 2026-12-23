@@ -213,6 +213,9 @@ func openGitStorage(ctx context.Context, log *slog.Logger, clk clock.Clock, g gi
 	for _, w := range storage.Warnings() {
 		log.Warn("the storage of the Git repositories", "warning", w)
 	}
+	if err = storage.CheckRestored(); err != nil {
+		return nil, errors.Join(err, storage.Close())
+	}
 	if g.pool != nil {
 		if err = verifyGitRoot(ctx, g.pool, storage, g.holderOrDefault(), clk, g.presenceOf(storage)); err != nil {
 			return nil, errors.Join(err, storage.Close())

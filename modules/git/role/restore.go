@@ -11,12 +11,15 @@ import (
 	"os"
 	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // This file is the restore of a whole disk from bundles, one repository at a time, so that it can be stopped by a failure or a crash
 // and run again. The disk says that a restore is being made on it: a file under the storage root, written when the restore begins on a
 // disk that holds no repository and taken away when every repository is there. The file has a line for each repository that was put
-// back, compared with its entry and flushed to disk.
+// back, compared with its entry and flushed to disk. While that file is there the disk is neither adopted nor served (CheckRestored):
+// a repository a stopped run had only just made is there and empty, and would be taken for one with nothing in it.
 
 // restoreProgressName is the file, under the storage root, of a restore that is not finished.
 const restoreProgressName = ".restore-progress"
@@ -26,6 +29,11 @@ var (
 	ErrHoldsRepositories = errors.New("role: the Git disk to restore into holds repositories already")
 	// ErrNotHalfRestored is a repository on the disk that holds refs other than the entry's, which no stopped restore leaves.
 	ErrNotHalfRestored = errors.New("role: the repository holds other refs than the manifest names, so it is not replaced")
+	// ErrRestoreUnfinished is a disk that was to be served or adopted while a restore on it is not finished.
+	ErrRestoreUnfinished = errors.New("role: the Git disk holds a restore that is not finished: run `server git-restore` again to finish it, " +
+		"or give it up with `server git-restore -git-root DIR -give-up`")
+	// ErrNoRestore is a restore given up on a disk that has none unfinished.
+	ErrNoRestore = errors.New("role: the Git disk holds no unfinished restore")
 )
 
 // Restore is the restore of one disk.
@@ -39,21 +47,15 @@ func (s *Storage) BeginRestore() (_ *Restore, err error) {
 	if err = s.checkRoots(); err != nil {
 		return nil, err
 	}
-	r := &Restore{s: s, done: map[string]bool{}}
-	f, err := s.dirs.Open(restoreProgressName)
+	r := &Restore{s: s}
+	r.done, err = s.restoreRecord()
 	if err == nil {
-		text, rerr := io.ReadAll(f)
-		if err = errors.Join(rerr, f.Close()); err != nil {
-			return nil, err
-		}
-		for _, line := range strings.Split(string(text), "\n") {
-			r.done[line] = true
-		}
 		return r, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
+	r.done = map[string]bool{}
 	held, err := s.Repositories()
 	if err != nil {
 		return nil, err
@@ -62,6 +64,67 @@ func (s *Storage) BeginRestore() (_ *Restore, err error) {
 		return nil, ErrHoldsRepositories
 	}
 	return r, r.note("")
+}
+
+// restoreRecord is the lines of the file of an unfinished restore; fs.ErrNotExist when there is none.
+func (s *Storage) restoreRecord() (map[string]bool, error) {
+	f, err := s.dirs.Open(restoreProgressName)
+	if err != nil {
+		return nil, err
+	}
+	text, rerr := io.ReadAll(f)
+	if err = errors.Join(rerr, f.Close()); err != nil {
+		return nil, err
+	}
+	lines := map[string]bool{}
+	for _, line := range strings.Split(string(text), "\n") {
+		lines[line] = true
+	}
+	return lines, nil
+}
+
+// CheckRestored refuses a disk with a restore that is not finished (ErrRestoreUnfinished).
+func (s *Storage) CheckRestored() error {
+	switch _, err := s.dirs.Lstat(restoreProgressName); {
+	case err == nil:
+		return ErrRestoreUnfinished
+	case !errors.Is(err, fs.ErrNotExist):
+		return err
+	}
+	return nil
+}
+
+// GiveUpRestore ends an unfinished restore as it stands, on the operator's word, so the disk can be adopted and served. It returns the
+// repositories that are on the disk and were not written down as restored: each is served as it is, empty or not.
+func (s *Storage) GiveUpRestore() ([][2]uuid.UUID, error) {
+	lines, err := s.restoreRecord()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, ErrNoRestore
+	}
+	if err != nil {
+		return nil, err
+	}
+	restored := map[string]bool{}
+	for line := range lines {
+		// A line is the Organization, the repository and the state.
+		if i := strings.LastIndexByte(line, ' '); i >= 0 {
+			restored[line[:i]] = true
+		}
+	}
+	held, err := s.Repositories()
+	if err != nil {
+		return nil, err
+	}
+	held = slices.DeleteFunc(held, func(id [2]uuid.UUID) bool { return restored[id[0].String()+" "+id[1].String()] })
+	return held, s.endRestore()
+}
+
+// endRestore takes the file of the restore away.
+func (s *Storage) endRestore() error {
+	if err := s.dirs.Remove(restoreProgressName); err != nil {
+		return err
+	}
+	return s.syncPath(".")
 }
 
 // note adds a line to the file of the restore and flushes it, with the name of the file.
@@ -191,8 +254,5 @@ func (r *Restore) Finish(entries int) error {
 	if len(held) != entries {
 		return fmt.Errorf("role: the restored disk holds %d repositories and the manifest names %d", len(held), entries)
 	}
-	if err = r.s.dirs.Remove(restoreProgressName); err != nil {
-		return err
-	}
-	return r.s.syncPath(".")
+	return r.s.endRestore()
 }

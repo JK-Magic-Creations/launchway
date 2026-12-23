@@ -104,7 +104,7 @@ var (
 	errUsage            = errors.New("usage: server [-listen addr] [-cell name] [-trusted-proxies cidr,...]... [-check] [-probe-listen addr] [-drain duration] -database-url-file file " +
 		"-erase-database-url-file file -erase-login name -cursor-key-file file -keyring-file file -key-ref ref -public-origin url -web-dir dir " +
 		"-web-headers-file file (-blob-dir dir | -blob-s3-endpoint url -blob-s3-bucket name -blob-s3-credentials-file file) | server migrate ... | " +
-		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir -git-bundle-dir dir [-git-binary path] | server contract | server setup-code [host flags] | server rotate-peer-key [host flags] | server rewrap-keys [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
+		"server database-script ... | server backup-mac -key-file file -file file | server git-restore -git-root dir (-git-bundle-dir dir | -give-up) [-git-binary path] | server contract | server setup-code [host flags] | server rotate-peer-key [host flags] | server rewrap-keys [host flags] | server recovery-code -operator id -reason text [host flags] | server owner-token [host flags] | server create-organization [host flags]")
 )
 
 // wiring is what a test puts in place of the defaults: the identity part authenticates and authorizes unless it says otherwise.

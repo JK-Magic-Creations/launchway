@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"io"
 	"log/slog"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
@@ -254,5 +256,61 @@ func TestGitRestoreMovesNothingItCannotReplace(t *testing.T) {
 	}
 	if got := removedRepositories(t, root); len(got) != 0 {
 		t.Errorf("moved aside: %v", got)
+	}
+}
+
+// A disk with a restore that is not finished may hold a repository that is there and empty. Neither storage-adopt nor the server takes
+// it for the disk, until the restore is finished or the operator gives it up by name.
+func TestAnUnfinishedRestoreIsNeitherAdoptedNorServed(t *testing.T) {
+	appURL := testlib.DatabaseURL(t)
+	pool, err := data.Open(t.Context(), data.Config{URL: appURL, Name: "launchway-restore-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if err = startRoot(t, pool, privateRoot(t), ""); err != nil {
+		t.Fatal(err)
+	}
+	_, root, e := stoppedRestore(t)
+	adoption := []string{"-trust-database", "-i-have-verified", "restored from the bundles"}
+	const unfinished = "a restore that is not finished"
+	if code, text := adopt(t, appURL, root, adoption...); code == 0 || !strings.Contains(text, unfinished) {
+		t.Errorf("an adopt: exit %d, %q", code, text)
+	}
+	if err = startRoot(t, pool, root, ""); err == nil || !strings.Contains(err.Error(), unfinished) {
+		t.Errorf("a start: %v", err)
+	}
+	var out, errOut bytes.Buffer
+	if code := gitRestore(t.Context(), []string{"-git-root", root, "-give-up", "-git-binary", testlib.NeedTool(t, "git")}, &out, &errOut); code != 0 {
+		t.Fatalf("give up: exit %d: %s", code, errOut.String())
+	}
+	// The two that were restored are written down, so neither is named.
+	if strings.Contains(out.String(), e[0].Repository.String()) {
+		t.Errorf("said %q", out.String())
+	}
+	if code, text := adopt(t, appURL, root, adoption...); code != 0 {
+		t.Fatalf("an adopt after giving up: exit %d, %q", code, text)
+	}
+	if err = startRoot(t, pool, root, ""); err != nil {
+		t.Errorf("a start after giving up: %v", err)
+	}
+}
+
+// Giving up names the repositories that are there and were not written down as restored, since they are served as they are; and there is
+// nothing to give up on a disk with no unfinished restore.
+func TestGivingUpARestoreNamesWhatWasNotRestored(t *testing.T) {
+	_, root, e := stoppedRestore(t)
+	forgetRestored(t, root, e[0])
+	giveUp := func() (int, string, string) {
+		var out, errOut bytes.Buffer
+		code := gitRestore(t.Context(), []string{"-git-root", root, "-give-up", "-git-binary", testlib.NeedTool(t, "git")}, &out, &errOut)
+		return code, out.String(), errOut.String()
+	}
+	code, out, complained := giveUp()
+	if code != 0 || !strings.Contains(out, e[0].Repository.String()) || strings.Contains(out, e[1].Repository.String()) {
+		t.Fatalf("exit %d: %q %q", code, out, complained)
+	}
+	if code, _, complained = giveUp(); code == 0 || !strings.Contains(complained, "no unfinished restore") {
+		t.Errorf("a second time: exit %d, %q", code, complained)
 	}
 }

@@ -16,14 +16,19 @@ import (
 // git-restore makes the Git disk of a server from the bundles its schedule wrote (-git-bundle-dir): every repository of the manifest is
 // made as the server makes any, from its bundle, and then read back and compared ref by ref with what the manifest says. The disk it
 // writes into must hold no repository, or be one that an earlier run of it did not finish. A repository that cannot be restored is
-// named at the end, and the others are restored; the same command run again finishes what is left. It runs from the server's own program because only that program runs Git as the server does.
+// named at the end, and the others are restored; the same command run again finishes what is left. Until it has, the disk is neither
+// adopted nor served; -give-up ends it as it stands instead. It runs from the server's own program because only that program runs Git
+// as the server does.
 //
-//	server git-restore -git-root dir -git-bundle-dir dir [-git-binary path]
+//	server git-restore -git-root dir (-git-bundle-dir dir | -give-up) [-git-binary path]
 
 // errGitRestoreUsage: the command line of git-restore is not one the server reads.
-var errGitRestoreUsage = errors.New("usage: server git-restore -git-root dir -git-bundle-dir dir [-git-binary path]")
+var errGitRestoreUsage = errors.New("usage: server git-restore -git-root dir (-git-bundle-dir dir | -give-up) [-git-binary path]")
 
-type gitRestoreArgs struct{ root, bundles, binary string }
+type gitRestoreArgs struct {
+	root, bundles, binary string
+	giveUp                bool
+}
 
 func parseGitRestore(args []string) (gitRestoreArgs, error) {
 	fs := flag.NewFlagSet("server git-restore", flag.ContinueOnError)
@@ -32,7 +37,10 @@ func parseGitRestore(args []string) (gitRestoreArgs, error) {
 	fs.StringVar(&a.root, "git-root", "", "the absolute, empty directory the repositories are made in")
 	fs.StringVar(&a.bundles, "git-bundle-dir", "", "the absolute directory that holds the manifest and the bundles")
 	fs.StringVar(&a.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !filepath.IsAbs(a.root) || !filepath.IsAbs(a.bundles) {
+	fs.BoolVar(&a.giveUp, "give-up", false, "end an unfinished restore as it stands, so the disk can be adopted and served")
+	err := fs.Parse(args)
+	// Either the bundles to restore from or -give-up, never both.
+	if err != nil || fs.NArg() != 0 || !filepath.IsAbs(a.root) || a.giveUp == (a.bundles != "") || (!a.giveUp && !filepath.IsAbs(a.bundles)) {
 		return gitRestoreArgs{}, errGitRestoreUsage
 	}
 	return a, nil
@@ -45,12 +53,14 @@ func gitRestore(ctx context.Context, args []string, out, errOut io.Writer) int {
 	if err != nil {
 		return fail(errOut, "server: git-restore", err)
 	}
+	if a.giveUp {
+		return giveUpRestore(ctx, a, out, errOut)
+	}
 	m, err := readBundleManifest(a.bundles)
 	if err != nil {
 		return fail(errOut, "server: git-restore", err)
 	}
-	clk := clock.Real()
-	storage, err := role.NewStorage(ctx, a.root, a.binary, gitRunner{clk: clk}, role.WithRetention(clk, role.DefaultRetention))
+	storage, err := openRestoreStorage(ctx, a)
 	if err != nil {
 		return fail(errOut, "server: git-restore", err)
 	}
@@ -68,6 +78,33 @@ func gitRestore(ctx context.Context, args []string, out, errOut io.Writer) int {
 	_, werr := fmt.Fprintf(out, "restored %d repositories (%d refs; %d from an earlier run's entry)\n", restored, refCount(m), m.Carried())
 	if werr != nil {
 		return fail(errOut, "server: git-restore", werr)
+	}
+	return 0
+}
+
+// openRestoreStorage opens the disk with a clock, so a repository moved aside is dated the day it was.
+func openRestoreStorage(ctx context.Context, a gitRestoreArgs) (*role.Storage, error) {
+	clk := clock.Real()
+	return role.NewStorage(ctx, a.root, a.binary, gitRunner{clk: clk}, role.WithRetention(clk, role.DefaultRetention))
+}
+
+// giveUpRestore ends an unfinished restore and names what on the disk was not restored.
+func giveUpRestore(ctx context.Context, a gitRestoreArgs, out, errOut io.Writer) int {
+	storage, err := openRestoreStorage(ctx, a)
+	if err != nil {
+		return fail(errOut, "server: git-restore", err)
+	}
+	unrecorded, err := storage.GiveUpRestore()
+	if err = errors.Join(err, storage.Close()); err != nil {
+		return fail(errOut, "server: git-restore", err)
+	}
+	for _, id := range unrecorded {
+		if _, err = fmt.Fprintf(out, "repository %s of Organization %s was not recorded as restored and is served as it is\n", id[1], id[0]); err != nil {
+			return fail(errOut, "server: git-restore", err)
+		}
+	}
+	if _, err = fmt.Fprintf(out, "gave up the restore; %d repositories were not recorded as restored\n", len(unrecorded)); err != nil {
+		return fail(errOut, "server: git-restore", err)
 	}
 	return 0
 }
