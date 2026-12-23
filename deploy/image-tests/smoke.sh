@@ -5,12 +5,14 @@
 #   - the liveness and the readiness answers are 200 (readiness includes the "files" check of what the program reads at run time),
 #   - the Git role starts on an empty volume, as a new installation has it, and makes its storage root,
 #   - the Git role clones and pushes a scratch repository through its transport, and a second clone sees the push,
-#     and the push did not wait: the job that makes the repository's directory went to the Git role at once (PUSH_WAIT_MS, 3000).
+#     and the push did not wait: the job that makes the repository's directory went to the Git role at once (PUSH_WAIT_MS, 3000),
+#   - with -t, the Station image runs its git and its git-lfs as its own user, and a clone gets a large file by the commands the Station
+#     uses for `large_files: true`.
 # It contacts nothing but localhost: rootless podman, containers on the host's loopback, no image is pulled (--pull=never), the database
 # is the PostgreSQL image you already hold, and every secret is made here and thrown away. It needs podman, git (2.55.1 or newer), curl and
 # openssl or head/od for random bytes. Usage:
 #
-#   deploy/image-tests/smoke.sh -s SERVER_IMAGE -g GIT_IMAGE [-p POSTGRES_IMAGE] [-k]
+#   deploy/image-tests/smoke.sh -s SERVER_IMAGE -g GIT_IMAGE [-t STATION_IMAGE] [-p POSTGRES_IMAGE] [-k]
 #
 # -k keeps the work directory and the containers on a failure, for looking. Exit 0 when every check passed, 1 when one failed, 2 when the
 # test could not be set up (a missing tool or image).
@@ -19,23 +21,48 @@ set -u
 # now_ms is the time in milliseconds (GNU date).
 now_ms() { echo $(($(date +%s%N) / 1000000)); }
 
-server_image='' git_image='' pg_image=docker.io/library/postgres:17.12-alpine keep=0
-while getopts s:g:p:k opt; do
+server_image='' git_image='' station_image='' pg_image=docker.io/library/postgres:17.12-alpine keep=0
+while getopts s:g:t:p:k opt; do
 	case $opt in
 	s) server_image=$OPTARG ;;
 	g) git_image=$OPTARG ;;
+	t) station_image=$OPTARG ;;
 	p) pg_image=$OPTARG ;;
 	k) keep=1 ;;
-	*) echo "usage: smoke.sh -s SERVER_IMAGE -g GIT_IMAGE [-p POSTGRES_IMAGE] [-k]" >&2; exit 2 ;;
+	*) echo "usage: smoke.sh -s SERVER_IMAGE -g GIT_IMAGE [-t STATION_IMAGE] [-p POSTGRES_IMAGE] [-k]" >&2; exit 2 ;;
 	esac
 done
 [ -n "$server_image" ] && [ -n "$git_image" ] || { echo "smoke.sh: -s and -g are required" >&2; exit 2; }
 for tool in podman git curl; do
 	command -v "$tool" >/dev/null 2>&1 || { echo "smoke.sh: $tool is not installed" >&2; exit 2; }
 done
-for image in "$server_image" "$git_image" "$pg_image"; do
+for image in "$server_image" "$git_image" "$pg_image" ${station_image:+"$station_image"}; do
 	podman image exists "$image" || { echo "smoke.sh: the image $image is not here, and this test pulls nothing" >&2; exit 2; }
 done
+
+# The Station image, first: it needs no server. A large file goes from one repository to a clone of it inside the image, as the image's user,
+# with nothing but what the image holds, under the PATH the Station gives git. The clone has the pointer until git-lfs brings the file.
+if [ -n "$station_image" ]; then
+	# shellcheck disable=SC2016
+	large='set -eu
+		export HOME=/tmp PATH=/usr/bin:/bin GIT_CONFIG_NOSYSTEM=1 GIT_LFS_SKIP_SMUDGE=1
+		git lfs version
+		git init -q -b main /tmp/from && cd /tmp/from
+		git lfs install --local >/dev/null && git lfs track "*.bin" >/dev/null
+		echo "the large file" >big.bin
+		git add . && git -c user.name=Smoke -c user.email=smoke@example.invalid commit -q -m first
+		git clone -q file:///tmp/from /tmp/to && cd /tmp/to
+		read -r line <big.bin; [ "$line" = "version https://git-lfs.github.com/spec/v1" ] || { echo "the clone holds no pointer: $line"; exit 1; }
+		git lfs install --local --skip-repo >/dev/null && git lfs pull
+		read -r line <big.bin; [ "$line" = "the large file" ] || { echo "git lfs pull did not bring the file: $line"; exit 1; }'
+	if said=$(podman run --rm --pull=never --network none --read-only --tmpfs /tmp --cap-drop=all --security-opt no-new-privileges --entrypoint /bin/sh "$station_image" -c "$large" 2>&1); then
+		echo "ok   the Station image brings the large files of a clone ($(echo "$said" | head -1))"
+	else
+		printf '%s\n' "$said" | tail -5 >&2
+		echo "FAIL the Station image does not bring the large files of a clone" >&2
+		exit 1
+	fi
+fi
 
 # The user the images run as, read from the image, so a rebuilt image with another user is tested as that one.
 user=$(podman image inspect --format '{{.Config.User}}' "$server_image")
