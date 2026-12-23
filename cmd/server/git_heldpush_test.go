@@ -266,6 +266,7 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 	w := newHeldWorld(t)
 	refusals := 0
 	for _, door := range []string{"HTTPS", "SSH"} {
+		w.forced(t, door) // first: the token of the maintainer ends with the role that is taken away below
 		for i, c := range w.cases() {
 			t.Run(door+", "+c.what, func(t *testing.T) {
 				name := fmt.Sprintf("%s-%d", strings.ToLower(door), i)
@@ -297,7 +298,6 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 				}
 			})
 		}
-		w.forced(t, door)
 		t.Run(door+", nothing changes", func(t *testing.T) {
 			name := strings.ToLower(door) + "-calm"
 			local, first := w.seeded(t, name)
@@ -320,7 +320,7 @@ func TestAPushThatIsHeldBackIsJudgedByWhatIsTrueWhenItEnds(t *testing.T) {
 func (w *heldWorld) forced(t *testing.T, door string) {
 	for i, c := range []heldCase{
 		{what: "a rule forbids forced pushes", by: w.dev, change: func(t *testing.T, name string) {
-			w.change(t, http.MethodPost, name, "/ref-rules", string(wholeRule(`{"pattern":"refs/heads/topic","allow_direct":true}`)))
+			w.change(t, http.MethodPost, name, "/ref-rules", string(wholeRule(`{"pattern":"refs/heads/top*","allow_direct":true}`)))
 		}},
 		{what: "the branch becomes the default one of one who may move it", by: w.lead, change: func(t *testing.T, name string) {
 			w.change(t, http.MethodPatch, name, "", `{"default_branch":"topic"}`)
@@ -330,6 +330,8 @@ func (w *heldWorld) forced(t *testing.T, door string) {
 			name := fmt.Sprintf("%s-forced-%d", strings.ToLower(door), i)
 			w.role(t, w.lead, access.RoleMaintainer)
 			local, first := w.seeded(t, name)
+			// No branch is forced unless a rule lets it be.
+			w.change(t, http.MethodPost, name, "/ref-rules", string(wholeRule(`{"pattern":"refs/heads/topic","allow_direct":true,"allow_force":true}`)))
 			w.must(t, local, "", "commit", "-q", "--amend", "--allow-empty", "-m", "Rewritten")
 			p := w.hold(t, door, c.by, name, w.request(t, local, "refs/heads/topic", first))
 			c.change(t, name)

@@ -56,7 +56,7 @@ func TestTheAccessWatchForgivesAnAnswerThatDoesNotComeForAWhileOnly(t *testing.T
 			asks := 0
 			asked := make(chan struct{})
 			pacer, clk := wait.NewFakePacer(), clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
-			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), clk, pacer, accessWatch, func(context.Context) error {
+			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), clk, pacer, accessWatch(), func(context.Context) error {
 				asks++
 				defer func() {
 					select {
@@ -109,7 +109,7 @@ func TestAPushIsNotEndedByAJudgementThatIsSlow(t *testing.T) {
 			asked := make(chan time.Duration, 1)
 			pacer, clk := wait.NewFakePacer(), clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 			start := time.Now()
-			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), clk, pacer, rulesWatch, func(ask context.Context) error {
+			stop := watchAccess(ctx, cancel, slog.New(slog.DiscardHandler), clk, pacer, rulesWatch(), func(ask context.Context) error {
 				until, _ := ask.Deadline()
 				asked <- until.Sub(start)
 				return c.answer

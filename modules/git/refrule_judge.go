@@ -33,13 +33,14 @@ type serverMove struct {
 
 // judgeMoves is judgePush for a push, or for the move of a merge. An archived repository takes neither.
 func (h *Hosting) judgeMoves(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange, merge serverMove) (api.RefPlan, error) {
-	if err := refuseArchived(ctx, u, repo); err != nil {
-		return api.RefPlan{}, err
+	err := refuseArchived(ctx, u, repo)
+	if err == nil {
+		err = agentNames(u, repo, changes)
 	}
-	if err := agentNames(u, repo, changes); err != nil {
-		return api.RefPlan{}, err
+	var rules []refrule.Rule
+	if err == nil {
+		rules, err = h.judgedRules(ctx, u, repo)
 	}
-	rules, err := h.judgedRules(ctx, u, repo)
 	if err != nil {
 		return api.RefPlan{}, err
 	}

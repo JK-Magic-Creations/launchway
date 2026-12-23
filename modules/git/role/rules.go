@@ -150,8 +150,8 @@ func (s *Server) standing(c *call) func(context.Context) error {
 // time, so that a judgement that is slow to come holds the question of access up no more than it ends the push. It returns the function that
 // stops both.
 func (s *Server) watchCall(ctx context.Context, cancel context.CancelCauseFunc, c *call) (stop func()) {
-	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, accessWatch, c.still)
-	stopRules := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, rulesWatch, s.standing(c))
+	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, accessWatch(), c.still)
+	stopRules := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, rulesWatch(), s.standing(c))
 	return func() {
 		stopRules()
 		stopAccess()

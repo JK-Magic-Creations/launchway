@@ -224,10 +224,13 @@ type watched struct {
 	unread               error
 }
 
-var (
-	accessWatch = watched{name: "git access watch", every: accessEvery, timeout: accessTimeout, kept: accessKept, unread: ErrAccessEnded}
-	rulesWatch  = watched{name: "git rules watch", every: judgeEvery, timeout: judgeTimeout, kept: judgeKept, unread: &Refusal{Message: msgRulesUnread}}
-)
+func accessWatch() watched {
+	return watched{name: "git access watch", every: accessEvery, timeout: accessTimeout, kept: accessKept, unread: ErrAccessEnded}
+}
+
+func rulesWatch() watched {
+	return watched{name: "git rules watch", every: judgeEvery, timeout: judgeTimeout, kept: judgeKept, unread: &Refusal{Message: msgRulesUnread}}
+}
 
 // watchAccess ends a transfer, by cancelling its context with ErrAccessEnded, once its caller may no longer make it: a member who was
 // removed, a token that was revoked. A *Refusal, which is what a push that would no longer be allowed is answered with, ends it as itself.

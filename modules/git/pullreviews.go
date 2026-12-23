@@ -534,6 +534,9 @@ func (h *Hosting) standing(ctx context.Context, u *work.Unit, repo Repository, r
 	return out, nil
 }
 
+// bringersAtOnce is of how many reviewers one read says whether they brought the head commit.
+const bringersAtOnce = 100
+
 // readReviews reads what the reviewers of a pull request say now, held to the rules of its target branch. It fails when a rule or the right of a
 // reviewer cannot be read: an approval is never taken to count because the question could not be asked.
 func (h *Hosting) readReviews(ctx context.Context, u *work.Unit, repo uuid.UUID, row gitdb.GitPullRequest) (reviewsRead, error) {
@@ -556,9 +559,12 @@ func (h *Hosting) readReviews(ctx context.Context, u *work.Unit, repo uuid.UUID,
 	for _, g := range given {
 		people = append(people, g.Actor)
 	}
-	out.change.Brought, err = q.PullHeadBringers(ctx, gitdb.PullHeadBringersParams{OrgID: org, PullRequestID: row.ID, Head: row.Head, People: people, Cap: int32(len(people))})
-	if err != nil {
-		return reviewsRead{}, err
+	for some := range slices.Chunk(people, bringersAtOnce) {
+		brought, berr := q.PullHeadBringers(ctx, gitdb.PullHeadBringersParams{OrgID: org, PullRequestID: row.ID, Head: row.Head, People: some, Cap: bringersAtOnce})
+		if berr != nil {
+			return reviewsRead{}, berr
+		}
+		out.change.Brought = append(out.change.Brought, brought...)
 	}
 	for _, g := range ofBranch(given, row.TargetBranch) {
 		out.given = append(out.given, pulls.Given{ID: g.ID, By: pulls.Party{Kind: g.ActorKind, ID: g.Actor}, Verdict: pulls.Verdict(g.Verdict), Head: g.Head, Seq: int64(g.Seq)})

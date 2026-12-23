@@ -117,9 +117,11 @@ func TestMaintenanceClearsLeftOversAndPacksOneRepositoryAtATime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	before := time.Now().Add(-leftOverAge - time.Hour)
-	if err = os.Chtimes(old, before, before); err != nil {
-		t.Fatal(err)
+	now := h.storage.clk.Now()
+	for name, at := range map[string]time.Time{old: now.Add(-leftOverAge - time.Hour), fresh: now.Add(time.Hour - leftOverAge)} {
+		if err = os.Chtimes(name, at, at); err != nil {
+			t.Fatal(err)
+		}
 	}
 	mine, _ := h.storage.startMaintaining(repoKey{org: org, repo: other})
 	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); !mine || !errors.Is(err, gitview.ErrMaintainLater) {

@@ -823,18 +823,7 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 	if err != nil {
 		return nil, fmt.Errorf("git: the record of a commit names no commit: %q", t.Intent)
 	}
-	held, stays := false, false
-	b, err := h.browser()
-	if err == nil {
-		budget, cancel := context.WithTimeout(ctx, branchReadBudget)
-		defer cancel()
-		who := gitview.Caller{Key: "commit-settle/" + org.String(), Organization: org, Repository: repository}
-		if held, err = b.Holds(budget, who, t.Branch, t.Commit); err == nil && held && t.Source != "" {
-			var tip string
-			tip, err = branchTip(budget, b, who, t.Source)
-			stays = tip != ""
-		}
-	}
+	held, stays, err := h.becameOf(ctx, gitview.Caller{Key: "commit-settle/" + org.String(), Organization: org, Repository: repository}, t)
 	if cerr := ctx.Err(); cerr != nil {
 		return nil, cerr
 	}
@@ -859,6 +848,21 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 		_, err := h.settled(ctx, u, id, t)
 		return err
 	}, nil
+}
+
+// becameOf reads what became of a commit: whether its branch holds it, and of a merge whether its source branch is still there.
+func (h *Hosting) becameOf(ctx context.Context, who gitview.Caller, t commitTask) (held, stays bool, err error) {
+	b, err := h.browser()
+	if err != nil {
+		return false, false, err
+	}
+	budget, cancel := context.WithTimeout(ctx, branchReadBudget)
+	defer cancel()
+	if held, err = b.Holds(budget, who, t.Branch, t.Commit); err != nil || !held || t.Source == "" {
+		return held, false, err
+	}
+	tip, err := branchTip(budget, b, who, t.Source)
+	return held, tip != "", err
 }
 
 // settled ends the job of a commit that is recorded, or whose intent is gone, and says whether it did. A recorded intent is removed once none of
