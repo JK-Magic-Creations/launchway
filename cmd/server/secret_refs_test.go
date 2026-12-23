@@ -81,3 +81,31 @@ func TestNamingRefsForSecretsTakesThemFromDevelopers(t *testing.T) {
 	w.commitMore(t, local, "third")
 	w.must(t, local, dev.token, "push", remote, "HEAD:refs/heads/live")
 }
+
+// The entry of a ref the secrets are given names that ref and its commit, also when the name holds a space Git allows: it is not the branch the
+// name begins like.
+func TestTheEntryOfARefForSecretsNamesABranchWithASpaceExactly(t *testing.T) {
+	const branch = "refs/heads/main\u00a0x"
+	w := gitTokenWorldWired(t, publicGitURL, wiring{memoryOff: true})
+	w.repository(t, "payments", gitmodule.Private)
+	local, first := w.local(t)
+	remote := w.url("acme", "payments")
+	w.must(t, local, w.owner.Text, "push", remote, "HEAD:"+branch)
+	second := w.commitMore(t, local, "second")
+	w.must(t, local, w.owner.Text, "push", remote, "HEAD:refs/heads/main")
+	w.makePipelines(t, "payments", "build")
+	if cover := w.secretRefs(t, "build", "refs/heads/*"); num(cover["branches"]) != 2 || num(cover["all_branches"]) != 2 {
+		t.Errorf("what the refs cover: %v", cover)
+	}
+	got := map[string]string{}
+	for _, e := range w.auditEntries(t, string(pipelines.KindSecretRefCovered), 2) {
+		facts := map[string]string{}
+		for _, f := range e.Facts {
+			facts[f.Name] = f.Value
+		}
+		got[facts["ref"]] = facts["commit"]
+	}
+	if got[branch] != first || got["refs/heads/main"] != second {
+		t.Errorf("the entries of the refs: %q, want %s at %s and main at %s", got, branch, first, second)
+	}
+}

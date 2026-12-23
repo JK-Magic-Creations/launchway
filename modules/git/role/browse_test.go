@@ -808,7 +808,7 @@ func TestAFileIsReadAsItIsUpToTheBoundOfADownload(t *testing.T) {
 // message of its own, the commit it points to.
 func TestTheRefsAPatternCoversAreCountedAndTheFirstNamed(t *testing.T) {
 	a, b, c := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
-	lines := "refs/heads/live " + a + " \nrefs/heads/main " + b + " \nrefs/tags/v1 " + c + " " + a + "\nrefs/tags/v2 " + b + " \n"
+	lines := a + "  refs/heads/live\n" + b + "  refs/heads/main\n" + c + " " + a + " refs/tags/v1\n" + b + "  refs/tags/v2\n"
 	got := gitview.Cover(namesIn(lines), func(ref string) bool { return ref != "refs/heads/main" }, 2)
 	want := gitview.CoveredRefs{Branches: 1, AllBranches: 2, Tags: 2, First: []gitview.RefAt{{Ref: "refs/heads/live", Commit: a}, {Ref: "refs/tags/v1", Commit: a}}}
 	if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {

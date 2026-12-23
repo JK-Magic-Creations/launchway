@@ -2,11 +2,13 @@ package git_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -428,6 +430,33 @@ func TestACommitWhoseRequestEndedIsRecordedByTheJobForTheOneWhoMadeIt(t *testing
 	}
 	if n := len(w.intents(t)); n != 0 {
 		t.Errorf("%d commits are left to record", n)
+	}
+}
+
+// realHolds is the fake Git of a commitWorld whose branches are those of a real one.
+type realHolds struct {
+	*fakeBrowser
+	real git.Writer
+}
+
+func (r realHolds) Holds(ctx context.Context, c gitview.Caller, ref, commit string) (bool, error) {
+	return r.real.Holds(ctx, c, ref, commit)
+}
+
+// A commit whose record failed is recorded by the job also when somebody pushed after it, whatever space the name of the branch holds.
+func TestACommitThatWasPushedAfterIsRecordedOnABranchWithASpaceThatIsNotASCII(t *testing.T) {
+	for _, branch := range []string{"topic", "topic\u00a0x", "topic\u3000x"} {
+		w := newCommitWorld(t)
+		srv, r := realGit(t, w.w.scope.Organization().ID(), w.repo, gitProcess{})
+		w.h.SetBrowserForTest(realHolds{w.fb, srv})
+		made := r.commit(t, "made here")
+		r.run(t, "update-ref", "refs/heads/"+branch, r.commit(t, "pushed after", made))
+		w.fb.prepared.Ref, w.fb.prepared.Commit, w.fb.publishErr = "refs/heads/"+branch, made, gitview.ErrUnknown
+		expect(t, "the commit", w.save(t, strings.Replace(saving, `"topic"`, strconv.Quote(branch), 1)), 503)
+		w.settle(t)
+		if got := w.entries(t, git.KindPushRefUpdated); len(got) != 1 || got[0]["new"] != made || got[0]["ref_1"] != base64.RawURLEncoding.EncodeToString([]byte("refs/heads/"+branch)) {
+			t.Errorf("the entries of the commit on %q: %v", branch, got)
+		}
 	}
 }
 

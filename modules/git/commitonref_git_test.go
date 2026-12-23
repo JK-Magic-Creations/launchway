@@ -35,7 +35,7 @@ func (closedDoor) Authorize(context.Context, role.Access) (role.Decision, error)
 	return role.Decision{}, nil
 }
 
-// realRepository is the repository of a judgeWorld on the disk of a real Git server, which the module reads through.
+// realRepository is a repository, that of a judgeWorld when w is set, on the disk of a real Git server, which the module reads through.
 type realRepository struct {
 	w        *judgeWorld
 	git, dir string
@@ -44,28 +44,35 @@ type realRepository struct {
 func newRealRepository(t *testing.T) *realRepository {
 	t.Helper()
 	w := newJudgeWorld(t)
+	srv, r := realGit(t, w.scope.Organization().ID(), w.repo, gitProcess{})
+	w.h.SetBrowserForTest(srv)
+	r.w = w
+	return r
+}
+
+// realGit makes the repository of an Organization on the disk of a real Git server, whose Git runner runs.
+func realGit(t *testing.T, org, repo uuid.UUID, runner role.Runner) (*role.Server, *realRepository) {
+	t.Helper()
 	binary, root := testlib.NeedTool(t, "git"), filepath.Join(t.TempDir(), "storage")
 	if err := os.Mkdir(root, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	storage, err := role.NewStorage(t.Context(), root, binary, gitProcess{})
+	storage, err := role.NewStorage(t.Context(), root, binary, runner)
 	if err != nil {
 		t.Fatal(err)
 	}
-	org := w.scope.Organization().ID()
-	if err = storage.Create(t.Context(), org, w.repo, "trunk"); err != nil {
+	if err = storage.Create(t.Context(), org, repo, "trunk"); err != nil {
 		t.Fatal(err)
 	}
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: closedDoor{}, Clock: clock.NewFake(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)), Context: t.Context()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.h.SetBrowserForTest(srv)
-	dirs, err := filepath.Glob(filepath.Join(root, "repositories", org.String(), "*", w.repo.String()+".git"))
+	dirs, err := filepath.Glob(filepath.Join(root, "repositories", org.String(), "*", repo.String()+".git"))
 	if err != nil || len(dirs) != 1 {
 		t.Fatalf("the repository on disk: %v %v", dirs, err)
 	}
-	return &realRepository{w: w, git: binary, dir: dirs[0]}
+	return srv, &realRepository{git: binary, dir: dirs[0]}
 }
 
 // run runs Git on the repository as its administrator would, and gives what it said.
