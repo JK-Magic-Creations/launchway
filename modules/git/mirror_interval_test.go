@@ -3,7 +3,9 @@ package git_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"runtime"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -142,4 +144,36 @@ func (w *mirrorWorld) intervalDue(t *testing.T, id uuid.UUID) time.Time {
 		return err
 	})
 	return at
+}
+
+// The job of the interval is the mirror's only one, so it outlives an outage of many failures and not only the queue's usual five.
+func TestTheJobOfAMirrorsIntervalIsNotLostAfterFiveFailures(t *testing.T) {
+	w := newMirrorWorld(t)
+	var tries atomic.Int32
+	queue, start := w.queue(t, map[string]jobs.Handler{git.KindMirrorInterval: func(context.Context, *work.Unit, []byte) error {
+		tries.Add(1)
+		return errors.New("the database is away")
+	}})
+	w.h.SetJobs(queue.Units())
+	start()
+	s := w.settings()
+	s.IntervalSecs = 60
+	w.create(t, s)
+	w.pushNow(t)
+	for i := range int32(8) {
+		// Longer than the interval and than the queue's longest wait between tries.
+		w.clk.Advance(11 * time.Minute)
+		until(t, "the next try", func() bool {
+			var scheduled int64
+			w.do(t, func(ctx context.Context, u *work.Unit) error {
+				st, err := queue.Stats(ctx, u.Tx(), w.scope)
+				if st.Failed > 0 {
+					t.Fatalf("the job is failed after %d tries", tries.Load())
+				}
+				scheduled = st.Scheduled
+				return err
+			})
+			return tries.Load() > i && scheduled == 1
+		})
+	}
 }

@@ -693,13 +693,19 @@ func (h *Hosting) keepSchedule(ctx context.Context, u *work.Unit, set gitdb.GitP
 	return h.queueInterval(ctx, u, set.ID, u.Now().Add(interval))
 }
 
+// mirrorIntervalAttempts is how often the job of a mirror's interval is tried. A mirror has only that one job, so one that gives up
+// ends its repeats until somebody pushes or changes the mirror: the queue's usual five tries are over in half a minute. The queue
+// waits at most ten minutes between tries, at least five of them, so a thousand last three and a half days or more, longer than an
+// outage nobody sees over a weekend, and a job that can never work still ends and is listed as failed.
+const mirrorIntervalAttempts = 1000
+
 // queueInterval makes at the moment the interval of a mirror is next due, and queues the job of that moment.
 func (h *Hosting) queueInterval(ctx context.Context, u *work.Unit, id uuid.UUID, at time.Time) error {
 	at = at.Truncate(time.Microsecond) // the database keeps microseconds, and the job compares what it reads with what it names
 	if err := gitdb.New(u.Tx()).SetMirrorSchedule(ctx, gitdb.SetMirrorScheduleParams{OrgID: u.Organization(), ID: id, DueAt: at}); err != nil {
 		return err
 	}
-	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorInterval, mirrorTask{Mirror: id.String(), Due: at.UnixMicro()}, jobs.Delay(at.Sub(u.Now())))
+	_, err := h.jobs.EnqueueFor(ctx, u, KindMirrorInterval, mirrorTask{Mirror: id.String(), Due: at.UnixMicro()}, jobs.Delay(at.Sub(u.Now())), jobs.MaxAttempts(mirrorIntervalAttempts))
 	return err
 }
 
