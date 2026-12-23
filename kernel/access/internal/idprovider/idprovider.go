@@ -65,12 +65,6 @@ const (
 	discoveryLife = 10 * time.Minute
 	failureLife   = 5 * time.Second
 	discoveries   = 256
-	// places is how many steps may be waiting for providers at once on one server, placesOrganization how many of one Organization's and
-	// placesConnection how many of one connection's. They are counted by who waits and never by the issuer or its host, which anyone can
-	// type: an Organization that connects another's issuer, or many issuers, fills its own places and no one else's.
-	places             = 64
-	placesOrganization = 8
-	placesConnection   = 4
 )
 
 // Problem is why a provider could not be used: its Reason is one of a closed list and its text is written here, so nothing a provider
@@ -145,6 +139,8 @@ type Client struct {
 	kept    map[source]kept
 	waiting map[uuid.UUID]int
 	total   int
+	seated  map[seat]bool
+	left    chan struct{}
 }
 
 type privateHost struct {
@@ -179,7 +175,7 @@ type document struct {
 
 // New makes a client.
 func New(cfg Config) (*Client, error) {
-	c := &Client{clock: cfg.Clock, log: cfg.Log, private: map[string]privateHost{}, kept: map[source]kept{}, waiting: map[uuid.UUID]int{}}
+	c := &Client{clock: cfg.Clock, log: cfg.Log, private: map[string]privateHost{}, kept: map[source]kept{}, waiting: map[uuid.UUID]int{}, seated: map[seat]bool{}, left: make(chan struct{})}
 	if c.log == nil {
 		c.log = slog.Default()
 	}
@@ -234,6 +230,9 @@ type Party struct {
 	Issuer, ClientID, Secret string
 	// Return is the exact address the provider sends the browser back to.
 	Return string
+	// From is the client address of the caller the step is for, as the API read it (api.Call.ClientAddress); empty for a step that
+	// is for no caller's address.
+	From string
 }
 
 // Ask is what one sign-in carries.
@@ -291,8 +290,19 @@ func (c *Client) Address(ctx context.Context, p Party, a Ask) (string, error) {
 
 // Exchange trades the code for an ID token and verifies it.
 func (c *Client) Exchange(ctx context.Context, p Party, a Answer) (Proof, error) {
+	place, err := c.Hold(ctx, p)
+	if err != nil {
+		return Proof{}, err
+	}
+	defer place.Free()
+	return place.Exchange(ctx, p, a)
+}
+
+// Exchange is Client.Exchange in a place held already, for the party of the connection it was held for.
+func (h *Place) Exchange(ctx context.Context, p Party, a Answer) (Proof, error) {
+	c := h.c
 	var out Proof
-	err := c.step(ctx, p, func(ctx context.Context, r reach) error {
+	err := c.run(ctx, p, func(ctx context.Context, r reach) error {
 		doc, err := c.discover(ctx, r)
 		if err != nil {
 			return err
@@ -546,12 +556,18 @@ func unreachable(err error) error {
 	return errUnreachable()
 }
 
-// step runs one step within stepTime, in one of the places of the connection.
+// step runs one step in one of the places of the connection.
 func (c *Client) step(ctx context.Context, p Party, fn func(context.Context, reach) error) error {
-	if !c.enter(p) {
-		return problem(ReasonBusy, "Too many sign-ins are waiting for this provider. Try again.")
+	place, err := c.Hold(ctx, p)
+	if err != nil {
+		return err
 	}
-	defer c.leave(p)
+	defer place.Free()
+	return c.run(ctx, p, fn)
+}
+
+// run runs a step that holds its place, within stepTime.
+func (c *Client) run(ctx context.Context, p Party, fn func(context.Context, reach) error) error {
 	ctx, cancel := context.WithTimeout(ctx, stepTime)
 	defer cancel()
 	err := fn(ctx, c.reach(p))
@@ -561,27 +577,4 @@ func (c *Client) step(ctx context.Context, p Party, fn func(context.Context, rea
 			"reason", why.Reason, "issuer", p.Issuer, "organization", p.Organization, "connection", p.Connection)
 	}
 	return err
-}
-
-func (c *Client) enter(p Party) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.total >= places || c.waiting[p.Organization] >= placesOrganization || c.waiting[p.Connection] >= placesConnection {
-		return false
-	}
-	c.total++
-	c.waiting[p.Organization]++
-	c.waiting[p.Connection]++
-	return true
-}
-
-func (c *Client) leave(p Party) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.total--
-	for _, id := range []uuid.UUID{p.Organization, p.Connection} {
-		if c.waiting[id]--; c.waiting[id] == 0 {
-			delete(c.waiting, id)
-		}
-	}
 }

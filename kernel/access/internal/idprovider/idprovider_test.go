@@ -353,7 +353,10 @@ func TestAFailureIsRememberedForSeconds(t *testing.T) {
 // fill takes places for the party until there is none, and says how many it got.
 func (r *rig) fill(p Party) int {
 	n := 0
-	for r.c.enter(p) {
+	for {
+		if entered, _ := r.c.enter(p); !entered {
+			break
+		}
 		n++
 	}
 	return n
@@ -402,5 +405,52 @@ func TestNoErrorCarriesWhatTheProviderSaid(t *testing.T) {
 	}
 	if u, perr := url.Parse(r.party.Issuer); perr != nil || u.Scheme != "https" {
 		t.Error("the test provider is not on https")
+	}
+}
+
+// One client address holds one of a connection's places, so the others are left for everyone else.
+func TestOneAddressHoldsOneOfAConnectionsPlaces(t *testing.T) {
+	r := newRig(t, inside())
+	mine := r.party
+	mine.From = "192.0.2.1"
+	if n := r.fill(mine); n != 1 {
+		t.Errorf("one address has %d places", n)
+	}
+	theirs := r.party
+	theirs.From = "192.0.2.2"
+	if err := r.c.Check(t.Context(), theirs); err != nil {
+		t.Errorf("another address: %v", err)
+	}
+	elsewhere := mine
+	elsewhere.Connection = uuid.New()
+	if n := r.fill(elsewhere); n != 1 {
+		t.Errorf("the address at another connection has %d places", n)
+	}
+}
+
+// A step waits for a place that is given back, and gives up when none is.
+func TestAStepWaitsForAPlace(t *testing.T) {
+	r := newRig(t, inside())
+	held, err := r.c.Hold(t.Context(), r.party)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := r.fill(r.party); n != placesConnection-1 {
+		t.Errorf("%d more places", n)
+	}
+	got := make(chan error, 1)
+	go func() { got <- r.c.Check(t.Context(), r.party) }()
+	held.Free()
+	held.Free()
+	if err = <-got; err != nil {
+		t.Errorf("a place that was given back: %v", err)
+	}
+	if n := r.fill(r.party); n != 1 {
+		t.Errorf("freeing twice gave back %d places", n)
+	}
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err = r.c.Hold(gone, r.party); reasonOf(err) != ReasonBusy {
+		t.Errorf("no place for a caller who left: %v", err)
 	}
 }

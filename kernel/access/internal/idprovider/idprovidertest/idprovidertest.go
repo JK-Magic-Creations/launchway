@@ -5,6 +5,7 @@
 package idprovidertest
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -67,6 +68,7 @@ const (
 	RedirectedKeys        Fault = "redirected-keys"
 	RedirectedToken       Fault = "redirected-token"
 	SlowToken             Fault = "slow-token"
+	SlowUnknownCode       Fault = "slow-unknown-code"
 	Down                  Fault = "down"
 	PlainChallengeAllowed Fault = "no-s256"
 )
@@ -98,13 +100,15 @@ type Provider struct {
 	seen   map[string]int
 	last   url.Values
 	free   chan struct{}
+	held   chan struct{}
+	holds  chan struct{}
 }
 
 type grant struct{ redirect, challenge, nonce, person string }
 
 // New starts a provider whose clock is now, which signs in the subject "sub-alex".
 func New(now func() time.Time) (*Provider, error) {
-	p := &Provider{now: now, person: "sub-alex", codes: map[string]grant{}, seen: map[string]int{}, free: make(chan struct{})}
+	p := &Provider{now: now, person: "sub-alex", codes: map[string]grant{}, seen: map[string]int{}, free: make(chan struct{}), held: make(chan struct{}), holds: make(chan struct{}, 64)}
 	var err error
 	for _, k := range []struct {
 		to   **rsa.PrivateKey
@@ -139,6 +143,12 @@ func (p *Provider) Close() {
 func (p *Provider) Roots() []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: p.srv.Certificate().Raw})
 }
+
+// Holds carries one value for each exchange that SlowUnknownCode begins to hold.
+func (p *Provider) Holds() <-chan struct{} { return p.holds }
+
+// Release answers the exchanges that SlowUnknownCode holds, and holds no more.
+func (p *Provider) Release() { close(p.held) }
 
 // SignInAs chooses the subject of the next sign-ins.
 func (p *Provider) SignInAs(subject string) {
@@ -346,6 +356,7 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 	delete(p.codes, code) // a code is used at most once, even when the exchange fails
 	useEC := p.useEC
 	p.mu.Unlock()
+	p.hold(r.Context(), fault, found)
 	sum := sha256.Sum256([]byte(r.PostFormValue("code_verifier")))
 	if !found || r.PostFormValue("redirect_uri") != g.redirect || base64.RawURLEncoding.EncodeToString(sum[:]) != g.challenge {
 		refuse(w, "invalid_grant")
@@ -364,6 +375,23 @@ func (p *Provider) token(w http.ResponseWriter, r *http.Request) {
 		out["padding"] = padding()
 	}
 	reply(w, http.StatusOK, out)
+}
+
+// hold does what SlowUnknownCode asks of the exchange of a code the provider never gave: it tells Holds and keeps it until
+// Release, the provider's end or the client's giving up.
+func (p *Provider) hold(ctx context.Context, fault Fault, issued bool) {
+	if issued || fault != SlowUnknownCode {
+		return
+	}
+	select {
+	case p.holds <- struct{}{}:
+	default:
+	}
+	select {
+	case <-p.held:
+	case <-p.free:
+	case <-ctx.Done():
+	}
 }
 
 // claims are the claims of an ID token: the groups and the address are there so a test can prove they are kept nowhere.

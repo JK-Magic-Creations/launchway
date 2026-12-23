@@ -395,7 +395,7 @@ func TestAFirstPasskeyNeedsTheConnectionOn(t *testing.T) {
 	if _, err = s.svc.StartMemberPasskey(t.Context(), m); !errors.Is(err, access.ErrRefused) {
 		t.Errorf("a passkey on the word of a connection that is off: %v", err)
 	}
-	if _, err = s.svc.StartIdentityLink(t.Context(), m, m.Provider, "/account"); !errors.Is(err, access.ErrRefused) {
+	if _, err = s.svc.StartIdentityLink(t.Context(), "192.0.2.90", m, m.Provider, "/account"); !errors.Is(err, access.ErrRefused) {
 		t.Errorf("a link on the word of a connection that is off: %v", err)
 	}
 }

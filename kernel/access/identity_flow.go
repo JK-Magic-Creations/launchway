@@ -46,6 +46,8 @@ type trip struct {
 	kind                                 string
 	org, connection, session, invitation uuid.UUID
 	returnTo                             string
+	// from is the client address the trip was started from, which holds one place with the provider at a time.
+	from string
 }
 
 // takenTrip is a trip that was used: once, by the browser that started it, with the connection it goes through.
@@ -141,6 +143,7 @@ func (s *Service) startTrip(ctx context.Context, t trip) (ProviderTrip, error) {
 	if err != nil {
 		return ProviderTrip{}, gone(err)
 	}
+	party.From = t.from
 	address, err := s.providers.Address(ctx, party, idprovider.Ask{State: stateText(t.org, id), Nonce: nonce, Verifier: pkce, Fresh: t.fresh()})
 	return ProviderTrip{Cookie: cookie, Address: address}, err
 }
@@ -358,12 +361,12 @@ func (s *Service) orgOrNone(ctx context.Context, slug string) (uuid.UUID, error)
 }
 
 // StartProviderSignIn starts a sign-in to the Organization with the slug through one of its connections.
-func (s *Service) StartProviderSignIn(ctx context.Context, slug string, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
+func (s *Service) StartProviderSignIn(ctx context.Context, address, slug string, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
 	org, err := s.orgOrNone(ctx, slug)
 	if err != nil {
 		return ProviderTrip{}, err
 	}
-	return s.startAudited(ctx, "provider_sign_in_start", trip{kind: tripSignIn, org: org, connection: connection, returnTo: returnTo})
+	return s.startAudited(ctx, "provider_sign_in_start", trip{kind: tripSignIn, org: org, connection: connection, returnTo: returnTo, from: address})
 }
 
 // startAudited starts a trip and counts a refusal in the installation's trail.
@@ -377,16 +380,16 @@ func (s *Service) startAudited(ctx context.Context, step string, t trip) (Provid
 
 // StartIdentityLink starts the link of an account at a provider to the caller. An account is a way in like a passkey, and is added on the
 // same proof.
-func (s *Service) StartIdentityLink(ctx context.Context, m Member, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
+func (s *Service) StartIdentityLink(ctx context.Context, address string, m Member, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
 	if err := s.checkWayIn(ctx, m); err != nil {
 		return ProviderTrip{}, err
 	}
-	return s.startAudited(ctx, "provider_link_start", trip{kind: tripLink, org: m.Org, connection: connection, session: m.Session, returnTo: returnTo})
+	return s.startAudited(ctx, "provider_link_start", trip{kind: tripLink, org: m.Org, connection: connection, session: m.Session, returnTo: returnTo, from: address})
 }
 
 // StartProviderStepUp starts a proof of who the caller is again, at a provider they have a linked account at.
-func (s *Service) StartProviderStepUp(ctx context.Context, m Member, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
-	return s.startAudited(ctx, "provider_step_up_start", trip{kind: tripStepUp, org: m.Org, connection: connection, session: m.Session, returnTo: returnTo})
+func (s *Service) StartProviderStepUp(ctx context.Context, address string, m Member, connection uuid.UUID, returnTo string) (ProviderTrip, error) {
+	return s.startAudited(ctx, "provider_step_up_start", trip{kind: tripStepUp, org: m.Org, connection: connection, session: m.Session, returnTo: returnTo, from: address})
 }
 
 // StartProviderAcceptance checks an invitation's text, as StartAcceptance does, and starts its acceptance with an account at a
@@ -396,29 +399,57 @@ func (s *Service) StartProviderAcceptance(ctx context.Context, address, invitati
 	if err != nil {
 		return ProviderTrip{}, err
 	}
-	return s.startAudited(ctx, "provider_invitation_start", trip{kind: tripAccept, org: inv.org, connection: connection, invitation: inv.id, returnTo: returnTo})
+	return s.startAudited(ctx, "provider_invitation_start", trip{kind: tripAccept, org: inv.org, connection: connection, invitation: inv.id, returnTo: returnTo, from: address})
 }
 
-// FinishProviderTrip ends the trip the browser's cookie and the state name: it uses the trip, trades the
+// FinishProviderTrip ends the trip the browser's cookie and the state name: it takes a place for the provider, uses the trip, trades the
 // code for the provider's proof with no transaction open, and does what the trip was for. A trip is single-use, as a passkey's
-// ceremony is, so ends are not slowed by address. old is the token of a person's session the browser already holds.
-func (s *Service) FinishProviderTrip(ctx context.Context, cookie string, back ProviderReturn, old string) (ProviderDone, error) {
-	done, err := s.finishTrip(ctx, cookie, back, old)
+// ceremony is, so ends are not slowed by address; address is the client's, which holds one of the connection's places at a time. old is
+// the token of a person's session the browser already holds.
+func (s *Service) FinishProviderTrip(ctx context.Context, address, cookie string, back ProviderReturn, old string) (ProviderDone, error) {
+	done, err := s.finishTrip(ctx, address, cookie, back, old)
 	if isRefusal(err) || errors.Is(err, ErrNotFresh) {
 		s.refuse(ctx, "provider_finish")
 	}
 	return done, err
 }
 
-func (s *Service) finishTrip(ctx context.Context, cookie string, back ProviderReturn, old string) (ProviderDone, error) {
+// placeForReturn takes the place a return's code is traded in, before the trip is used, so that a person told that there is none still
+// has their trip. Only a connection that is there has places: an id somebody made up takes none. A return with no code needs none.
+func (s *Service) placeForReturn(ctx context.Context, address string, back ProviderReturn) (*idprovider.Place, error) {
+	if back.Error != "" || back.Code == "" {
+		return nil, nil
+	}
+	var party idprovider.Party
+	err := s.door.Org(ctx, back.Organization, true, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+		var perr error
+		party, _, perr = s.partyIn(ctx, tx, scope, back.Connection, false)
+		return perr
+	})
+	if err != nil {
+		return nil, gone(err)
+	}
+	party.From = address
+	return s.providers.Hold(ctx, party)
+}
+
+func (s *Service) finishTrip(ctx context.Context, address, cookie string, back ProviderReturn, old string) (ProviderDone, error) {
+	place, err := s.placeForReturn(ctx, address, back)
+	if err != nil {
+		return ProviderDone{}, err
+	}
+	if place != nil {
+		defer place.Free()
+	}
 	t, err := s.takeTrip(ctx, cookie, back)
 	if err != nil {
 		return ProviderDone{}, err
 	}
-	if back.Error != "" || back.Code == "" {
+	if place == nil {
 		return ProviderDone{}, errRefused
 	}
-	proof, err := s.providers.Exchange(ctx, t.party, idprovider.Answer{Code: back.Code, Issuer: back.Issuer, Nonce: t.nonce, Verifier: t.verifier})
+	proof, err := place.Exchange(ctx, t.party, idprovider.Answer{Code: back.Code, Issuer: back.Issuer, Nonce: t.nonce, Verifier: t.verifier})
+	place.Free() // the provider has answered: what follows is this server's own work
 	if errors.Is(err, idprovider.ErrRefused) {
 		return ProviderDone{}, errors.Join(errRefused, err)
 	}
