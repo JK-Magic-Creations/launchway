@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -175,20 +176,27 @@ func TestAPipelineIsMadeInItsRepositorysProjectAndGoesWhereThatGoes(t *testing.T
 		return `{"name":"` + name + `","repository_url":"` + publicGitURL + `/acme/service.git"` + rest + `}`
 	}
 
-	// Naming a Project takes project.place; with none the pipeline is where its repository is.
+	// Naming a Project takes project.place; with none the pipeline is where its repository is, linked by its id or by its address on
+	// this server. One of a repository elsewhere is in no repository's Project.
 	p.expect(403, "POST", pipelinesOfAcme, maker, body("refused", `,"project":"`+payments+`"`))
 	p.expect(201, "POST", pipelinesOfAcme, maker, body("build", `,"repository_id":"`+repository+`"`))
 	p.expect(201, "POST", pipelinesOfAcme, developer, body("nightly", ""))
-	if got := p.held(payments, steward); got != "service build" && got != "build service" {
+	p.expect(201, "POST", pipelinesOfAcme, developer, `{"name":"elsewhere","repository_url":"https://git.example.com/acme/service.git"}`)
+	held := func(project string) string {
+		names := strings.Fields(p.held(project, steward))
+		slices.Sort(names)
+		return strings.Join(names, " ")
+	}
+	if got := held(payments); got != "build nightly service" {
 		t.Errorf("the Project holds %q", got)
 	}
 
-	// The repository moves and its pipeline goes with it.
+	// The repository moves and its pipelines go with it.
 	p.expect(200, "POST", projectsOfAcme+"/"+payments+"/resources/move", steward, `{"resources":["`+repository+`"],"to":"`+ledger+`"}`)
-	if got := p.held(ledger, steward); got != "service build" && got != "build service" {
+	if got := held(ledger); got != "build nightly service" {
 		t.Errorf("after the move the Project holds %q", got)
 	}
-	if got := p.held(payments, steward); got != "" {
+	if got := held(payments); got != "" {
 		t.Errorf("after the move the Project left holds %q", got)
 	}
 }
