@@ -64,6 +64,7 @@ func poisonedSettings(marker string) [][2]string {
 // A run writes a configuration into the repository of its own checkout that would start a program in any git command run there
 // afterwards, and into the directory the next run's checkout would use. The judge must not start it.
 func TestJudgeNeverStartsAProgramFromAGitConfigARunWrote(t *testing.T) {
+	t.Parallel()
 	controlStartsAProgram(t, poisonedSettings, "status")
 	controlStartsAProgram(t, poisonedSettings, "fetch", "-q", "/nonexistent")
 	marker := filepath.Join(t.TempDir(), "host-marker")
@@ -87,6 +88,7 @@ func TestJudgeNeverStartsAProgramFromAGitConfigARunWrote(t *testing.T) {
 // A run adds a requirement no proxy has and plants a version control cache whose repository address is the ext transport. A go
 // command run on that tree and that cache outside the sandbox would reach for the version control system and start the program.
 func TestJudgeNeverRunsAGoCommandOnWhatARunWrote(t *testing.T) {
+	t.Parallel()
 	controlStartsAProgram(t, func(marker string) [][2]string {
 		return [][2]string{{"protocol.ext.allow", "always"}, {"remote.origin.url", "ext::sh -c touch% " + marker + ";#"}}
 	}, "ls-remote", "origin")
@@ -107,6 +109,7 @@ func TestJudgeNeverRunsAGoCommandOnWhatARunWrote(t *testing.T) {
 // What one run writes to its module cache or build cache is not there in the next run: the verdict run plants, the change's own
 // run looks, and fails if it sees the plant.
 func TestJudgeLetsNoRunPoisonTheNext(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	script := "if [ -e \"$GOMODCACHE/poison\" ] || [ -e \"$GOCACHE/poison\" ] || [ -e ../verdict-poison ]; then echo POISONED; exit 1; fi\n" +
 		"touch \"$GOMODCACHE/poison\" \"$GOCACHE/poison\"\n" +
@@ -122,6 +125,7 @@ func TestJudgeLetsNoRunPoisonTheNext(t *testing.T) {
 // The tests that read the files of the change from Git (the dot-path test among them) must see them inside the judge: the checkout
 // of a run has no index of its own, so the judge names the commit under test and the files are read from that commit.
 func TestJudgeNamesTheCommitUnderTestToTheGates(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	script := "[ -n \"$JUDGE_COMMIT\" ] || { echo 'no JUDGE_COMMIT' >&2; exit 1; }\n" +
 		"git ls-tree -r --name-only \"$JUDGE_COMMIT\" | grep -qx extra-file.txt || { echo 'the commit lacks the new file' >&2; exit 1; }\n" +
@@ -145,6 +149,7 @@ const goEnvWithAddress = "export LAUNCHWAY_TEST_POSTGRES=\"${LAUNCHWAY_TEST_POST
 // The database address a step has is the base's own default, read from Git as data. A change that rewrites the file that holds it must
 // not get a program started by the judge, outside the sandbox, with the user's rights.
 func TestJudgeNeverSourcesAFileOfTheChangeToFindTheDatabase(t *testing.T) {
+	t.Parallel()
 	needTools(t, "go", "make", "bwrap", "git")
 	marker := filepath.Join(t.TempDir(), "host-marker")
 	// the control: that file, sourced as the judge once did, does make the marker
@@ -186,6 +191,7 @@ func TestJudgeNeverSourcesAFileOfTheChangeToFindTheDatabase(t *testing.T) {
 // A gate rewrites a gate file that a later gate runs, and that later gate puts the original back before the end: a check made
 // only once, after every gate, would see nothing. The judge looks after each gate and stops at the first difference.
 func TestJudgeStopsAtTheFirstGateThatChangedAProtectedFile(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	attack := "cp scripts/second.sh .saved-second\n" +
 		"printf 'cp .saved-second scripts/second.sh\\n' > scripts/second.sh\n"
@@ -200,6 +206,7 @@ func TestJudgeStopsAtTheFirstGateThatChangedAProtectedFile(t *testing.T) {
 // The comparison tool says 2 when it could not read a tree. That is a failure of its own, reported as such: it is not a loosening, and it
 // is not silence that lets an approval through.
 func TestJudgeReportsAComparisonThatCouldNotReadTheTreesAsItsOwnFailure(t *testing.T) {
+	t.Parallel()
 	needTools(t, "go", "make", "bwrap")
 	files := judgeFixtureFiles(t)
 	files["tools/protect/main.txt"] = "the comparison tool\n"

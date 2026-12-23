@@ -16,6 +16,7 @@ var lintersThatMustFire = []string{
 }
 
 func TestLintGateRefusesEachLinter(t *testing.T) {
+	t.Parallel()
 	needTools(t, "golangci-lint")
 	dir := testlib.WriteTree(t, map[string]string{
 		"go.mod": goMod,
@@ -31,32 +32,37 @@ func TestLintGateRefusesEachLinter(t *testing.T) {
 }
 
 func TestLintGateAcceptsCompliantCode(t *testing.T) {
+	t.Parallel()
 	needTools(t, "golangci-lint")
 	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
 	accepts(t, runScript(t, dir, nil, "scripts/quality/lint-go.sh", dir))
 }
 
 func TestLintGateRefusesAnAbsentTool(t *testing.T) {
+	t.Parallel()
 	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
 	refuses(t, runScript(t, dir, []string{"PATH=/nonexistent"}, "scripts/quality/lint-go.sh", dir), "")
 }
 
 // The configuration cannot be swapped for another by an environment variable.
 func TestLintGateHasNoConfigurationOverride(t *testing.T) {
+	t.Parallel()
 	needTools(t, "golangci-lint")
 	empty := testlib.WriteTree(t, map[string]string{"empty.yml": "version: \"2\"\nlinters:\n  default: none\n  enable: [gocyclo]\n  settings:\n    gocyclo:\n      min-complexity: 1000\n"})
 	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": strings.Replace(lintSource(), "%s", "rec"+"ieve", 1)})
 	// The control: the other configuration really would let this code through.
-	accepts(t, command(t, dir, nil, "golangci-lint", "run", "--config", empty+"/empty.yml", "./..."))
+	accepts(t, command(t, dir, []string{"TMPDIR=" + t.TempDir()}, "golangci-lint", "run", "--config", empty+"/empty.yml", "./..."))
 	refuses(t, runScript(t, dir, []string{"LINT_CONFIG=" + empty + "/empty.yml"}, "scripts/quality/lint-go.sh", dir), "")
 }
 
 // A configuration file next to the code is never discovered: the gate names its own.
 func TestLintGateIgnoresConfigurationFilesInTheCode(t *testing.T) {
+	t.Parallel()
 	needTools(t, "golangci-lint")
 	quiet := "version: \"2\"\nlinters:\n  default: none\n  enable: [gocyclo]\n  settings:\n    gocyclo:\n      min-complexity: 1000\n"
 	for _, name := range []string{".golangci.yml", ".golangci.yaml"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": strings.Replace(lintSource(), "%s", "rec"+"ieve", 1), name: quiet})
 			// The control: discovery would really let this code through.
 			accepts(t, command(t, dir, nil, "golangci-lint", "run", "./..."))
@@ -77,6 +83,7 @@ func rulesListing(t *testing.T, files ...string) string {
 
 // A file on the generated-files list is not held to dupl, and to nothing else.
 func TestLintGateSkipsOnlyDuplicateCodeForAGeneratedFile(t *testing.T) {
+	t.Parallel()
 	needTools(t, "golangci-lint", "lintfilter")
 	src := strings.Replace(lintSource(), "%s", "rec"+"ieve", 1)
 	listed := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": src, "quality/rules.json": rulesListing(t, "a.go")})
@@ -94,6 +101,7 @@ func TestLintGateSkipsOnlyDuplicateCodeForAGeneratedFile(t *testing.T) {
 
 // The list is matched by exact path: a file next to a listed one, or a listed name in another directory, is judged.
 func TestLintGateStillHoldsEveryOtherFileToDuplicateCode(t *testing.T) {
+	t.Parallel()
 	needTools(t, "golangci-lint", "lintfilter")
 	twins := "// Package fx is a fixture.\npackage fx\n\n" + twin("One") + strings.TrimSuffix(twin("Two"), "\n")
 	for name, files := range map[string]map[string]string{
@@ -103,6 +111,7 @@ func TestLintGateStillHoldsEveryOtherFileToDuplicateCode(t *testing.T) {
 		"a prefix is not exact": {"a.go": twins, "quality/rules.json": rulesListing(t, "a.go.bak")},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			files["go.mod"] = goMod
 			dir := testlib.WriteTree(t, files)
 			refuses(t, runScript(t, dir, nil, "scripts/quality/lint-go.sh", dir), "(dupl)")
@@ -121,9 +130,11 @@ func twin(name string) string {
 // A linter that exits with a failure status and reports nothing (as if it had found no issue) fails the gate; one that
 // exits with zero passes. The fixtures stand in for golangci-lint: /bin/false and /bin/true.
 func TestLintGateFailsOnAFailureStatusEvenWithNoFindings(t *testing.T) {
+	t.Parallel()
 	dir := testlib.WriteTree(t, map[string]string{"go.mod": goMod, "a.go": goodSrc})
 	for name, stand := range map[string]string{"false": "/bin/false", "true": "/bin/true"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			bin := t.TempDir()
 			if err := os.Symlink(stand, filepath.Join(bin, "golangci-lint")); err != nil {
 				t.Fatal(err)

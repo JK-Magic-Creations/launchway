@@ -50,7 +50,7 @@ Each gate is a target of the same name, in this order.
 | `vet` | `scripts/quality/go-hygiene.sh vet` | Anything `go vet` reports. |
 | `tidy` | `scripts/quality/go-hygiene.sh tidy` | A `go.mod` or `go.sum` that `go mod tidy` would change. |
 | `generated` | `scripts/quality/generated.sh`, `web/gates/generated.ts`, then `walltable -check` | Committed code that differs from what `sqlc`, the web client generator or `walltable` generates. |
-| `arch` | `go test -count=1 -race -cover ./tools/archtest ./tools/migcheck`, then `covercheck` | A broken rule of [Rules](rules.md), a migration or query that breaks the data conventions, drift between the pipeline and the `Makefile`. |
+| `arch` | `go test -count=1 -race -cover -exec 'env GOMAXPROCS=1' ./tools/archtest ./tools/migcheck`, then `covercheck` | A broken rule of [Rules](rules.md), a migration or query that breaks the data conventions, drift between the pipeline and the `Makefile`. |
 | `lint` | `scripts/quality/lint-go.sh` | A finding of `golangci-lint` under `.golangci.yml`. |
 | `lint-shell` | `scripts/quality/lint-shell.sh` | A finding of `shellcheck` at style severity in any script. |
 | `docs` | `doccheck .`, then `scripts/quality/spell.sh` | A broken relative link or anchor in Markdown; a [quoted name](../gates.md#quoted-names) that is not there; a misspelling. |
@@ -60,7 +60,7 @@ Each gate is a target of the same name, in this order.
 | `judge-e2e` (daily) | `scripts/ci/judge-e2e.sh` | A judge that gives another exit status than expected on one of six changes. Run by `make daily`. |
 | `real-store` (daily) | `scripts/ci/real-store.sh` | A real S3-compatible service, named by `LAUNCHWAY_TEST_S3`, that breaks a rule of the blob store. Without one it prints that it did not run and shows as skipped. Run by `make daily`. |
 | `judge-go-e2e` (daily) | `tools/judge/e2e` | A test of the judge in Go with the real `bwrap` and the pinned PostgreSQL server (`LAUNCHWAY_JUDGE_POSTGRES` names the image's files) that fails: the sandbox, the server, a killed judge, a scenario that ends with another status than expected, a status that differs from `judge.sh` on a fixture where the two must agree, or a full gate list that does not pass. Run by `make daily`. |
-| `test` | `go test -count=1 -race -cover` over every package except `tools/archtest` and `tools/migcheck`, then `covercheck` | A failing test; a package below the coverage floor. |
+| `test` | `go test -count=1 -race -cover` over every package except `tools/archtest` and `tools/migcheck` (the packages whose tests load Go types run on one processor, `-exec 'env GOMAXPROCS=1'`, because of a race in `go/types`), then `covercheck` | A failing test; a package below the coverage floor. |
 
 ## Pinned tools
 

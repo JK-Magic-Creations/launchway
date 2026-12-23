@@ -1,4 +1,4 @@
-package core
+package archtest
 
 import (
 	"go/ast"

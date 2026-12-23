@@ -58,11 +58,14 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
 # of the same run could have written. The stamp is keyed by the content of tools/ and by the toolchain, so it is rebuilt when either changes
 # (a tool built by another Go finds that Go's library, which go-licenses needs, in a place that is not this toolchain's).
-GATE_TOOLS := doccheck covercheck lintfilter protect walltable inventory
+GATE_TOOLS := doccheck covercheck lintfilter protect walltable inventory shardtest
 GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
 GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)-$(GOTOOLCHAIN)
+# The programs have one path whatever the key, so the stamps of other keys go before a build: one left behind would say that
+# a program built from other content is this one.
 $(GATE_STAMP):
 	@mkdir -p $(STAMPS) $(TOOLBIN)
+	@rm -f $(STAMPS)/gate-tools-*
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
@@ -160,7 +163,7 @@ warm: tools
 	go build ./...
 	go vet ./...
 	go test -timeout $(GO_TEST_TIMEOUT) -race -cover -vet=off -count=1 -run '^$$' $(TEST_PACKAGES)
-	go test -timeout $(GO_TEST_TIMEOUT) -race -vet=off -count=1 -run '^$$' ./tools/archtest
+	go test -timeout $(GO_TEST_TIMEOUT) -race -vet=off -count=1 $(ONE_CHECKER) -run '^$$' ./tools/archtest
 
 # The step image carries the pinned tools (deploy/images/kernel-ci/Containerfile), each with a stamp that names its version and the
 # toolchain it was built with. A tool that is there with exactly this version and toolchain is copied after its checksum (recorded when
@@ -263,9 +266,13 @@ data-inventory: $(GATE_STAMP)
 # These two packages run here and nowhere else (the test gate leaves them out), under the same coverage floor.
 ARCH_PACKAGES := ./tools/archtest ./tools/migcheck
 ARCH_REPORT := $(CURDIR)/bin/coverage-arch.txt
+# go/types has a data race between Checker.isComplete and Named.unpack when packages that share imported types are checked side
+# by side (https://go.dev/issue/81122, open in go1.27.5). The package loader takes the number of its checkers from GOMAXPROCS
+# when it is initialised, so the test binaries of the arch gate, and nothing that builds them, run on one.
+ONE_CHECKER := -exec 'env GOMAXPROCS=1'
 arch: $(GATE_STAMP)
 	@mkdir -p bin
-	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
+	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(ONE_CHECKER) $(ARCH_PACKAGES) > $(ARCH_REPORT) 2>&1 || { cat $(ARCH_REPORT); exit 1; }
 	@cat $(ARCH_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(ARCH_REPORT)
 
@@ -341,6 +348,16 @@ COVERAGE_REPORT := $(CURDIR)/bin/coverage.txt
 # which writes nothing to the fuzz cache); `make fuzz-crypt` is the open-ended run, outside the gates: FUZZ_LONG=10m make fuzz-crypt.
 FUZZ_LONG ?= 5m
 TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tools/migcheck$$' -e '/tools/judge/e2e$$')
+# A package whose tests take long runs split into shards side by side (scripts/ci/shard-test.sh): the same tests, the same race
+# detector, the same coverage. TEST_SHARDS is the number of processes; each takes its own memory and one test at a time.
+SHARDED := ./cmd/server
+# A number, not one worked out from the machine: a container reads the processors of its host, not its own share. The pipeline's
+# test step runs with this one (3 processors, 8 GiB; a shard is one process of a few hundred megabytes); set another for a run.
+TEST_SHARDS ?= 4
+SHARD_REPORT := $(CURDIR)/bin/coverage-shards.txt
+# These load several packages with their types (ONE_CHECKER says why that needs one processor).
+ONE_CHECKER_PACKAGES := ./internal/testlib/wall/example ./tools/walltable ./tools/walltable/gen
+UNSHARDED_PACKAGES = $(filter-out github.com/jk-magic-creations/launchway-kernel/cmd/server $(patsubst ./%,github.com/jk-magic-creations/launchway-kernel/%,$(ONE_CHECKER_PACKAGES)),$(TEST_PACKAGES))
 # Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
 FUZZTIME ?= 30s
 fuzz:
@@ -381,7 +398,12 @@ fuzz-webauthn: tools
 
 test: tools
 	@mkdir -p bin
-	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
+	@export $(PG); \
+	sh scripts/ci/shard-test.sh $(SHARDED) $(TEST_SHARDS) $(GO_TEST_TIMEOUT) tools/shardtest/cmd-server-times.txt > $(SHARD_REPORT) 2>&1 & shards=$$!; \
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(UNSHARDED_PACKAGES) > $(COVERAGE_REPORT) 2>&1; rest=$$?; \
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(ONE_CHECKER) $(ONE_CHECKER_PACKAGES) >> $(COVERAGE_REPORT) 2>&1 || rest=1; \
+	wait $$shards; sharded=$$?; cat $(SHARD_REPORT) >> $(COVERAGE_REPORT); \
+	[ $$rest -eq 0 ] && [ $$sharded -eq 0 ] || { cat $(COVERAGE_REPORT); exit 1; }
 	@cat $(COVERAGE_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(COVERAGE_REPORT)
 	@# The tests of memory and allocation of the expression package do not run under the race detector (it allocates more), so

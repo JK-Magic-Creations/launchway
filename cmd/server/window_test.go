@@ -37,6 +37,7 @@ func followedByExpanding(files []data.Migration) bool {
 // would refuse the new build, and nothing else would see it. A removing migration followed by a migration that is not one in its
 // source is refused as behind the build (data.ErrBehind), by design: such a build needs the removing run first.
 func TestTheBuildStartsWhileEachRemovingMigrationIsHeld(t *testing.T) {
+	t.Parallel()
 	sources := moduleSources(t)
 	files, err := data.Load(append([]data.Source{data.KernelSource()}, sources...)...)
 	if err != nil {
@@ -49,6 +50,7 @@ func TestTheBuildStartsWhileEachRemovingMigrationIsHeld(t *testing.T) {
 		}
 		removing++
 		t.Run(m.Source+"/"+m.File(), func(t *testing.T) {
+			t.Parallel() // a database of its own for every file: they were most of the minutes of this package
 			url := testlib.DatabaseURLBefore(t, m.Source, m.Version, sources...)
 			if res := heldBack(t, url, files); len(res.Done) != 0 || len(res.Held) == 0 || res.Held[0].Version != m.Version || res.Held[0].Source != m.Source {
 				t.Fatalf("the run before the rollout applied %d files and held back %d, the first of them %+v", len(res.Done), len(res.Held), res.Held)

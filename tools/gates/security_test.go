@@ -33,6 +33,7 @@ func moduleWithText(t *testing.T, requirement string) string {
 }
 
 func TestVulnerabilityGateRefusesAKnownVulnerability(t *testing.T) {
+	t.Parallel()
 	needTools(t, "govulncheck")
 	bad := testlib.WriteTree(t, map[string]string{"go.mod": vulnerableModule, "a.go": usesText})
 	runIn(t, bad, "go", "mod", "download", "golang.org/x/text")
@@ -54,6 +55,7 @@ func licenceScriptWith(t *testing.T, permitted string) string {
 }
 
 func TestLicenceGateRefusesAForbiddenLicence(t *testing.T) {
+	t.Parallel()
 	needTools(t, "go-licenses")
 	dir := moduleWithText(t, goMod)
 	accepts(t, runScript(t, dir, nil, "scripts/security/licenses.sh", dir))
@@ -63,12 +65,14 @@ func TestLicenceGateRefusesAForbiddenLicence(t *testing.T) {
 }
 
 func TestLicenceGateHasNoEnvironmentOverride(t *testing.T) {
+	t.Parallel()
 	needTools(t, "go-licenses")
 	dir := moduleWithText(t, goMod)
 	refuses(t, command(t, dir, []string{"ALLOWED_LICENSES=MIT,BSD-3-Clause"}, "sh", licenceScriptWith(t, `"MIT"`), dir), "golang.org/x/text")
 }
 
 func TestLicenceGateRefusesAnEmptyList(t *testing.T) {
+	t.Parallel()
 	needTools(t, "go-licenses")
 	dir := moduleWithText(t, goMod)
 	refuses(t, command(t, dir, nil, "sh", licenceScriptWith(t, ""), dir), "no permitted licences")
@@ -77,6 +81,7 @@ func TestLicenceGateRefusesAnEmptyList(t *testing.T) {
 const fakeToken = "ghp_" + "kT4mZ9qLx2VbN7rWc3YdE8fHj5sA1uP6oQ0i"
 
 func TestSecretGateRefusesASecretInHistory(t *testing.T) {
+	t.Parallel()
 	needTools(t, "gitleaks")
 	clean := gitRepo(t, map[string]string{"a.txt": "nothing here\n"})
 	accepts(t, runScript(t, clean, nil, "scripts/security/secrets.sh", clean))
@@ -92,6 +97,7 @@ func TestSecretGateRefusesASecretInHistory(t *testing.T) {
 
 // Nothing in the scanned repository can switch the scan off: not a configuration file, not an ignore file, not a comment.
 func TestSecretGateIgnoresEverythingTheRepositoryMightSayAboutItself(t *testing.T) {
+	t.Parallel()
 	needTools(t, "gitleaks")
 	leaked := "token = " + fakeToken + "\n"
 	cases := map[string]map[string]string{
@@ -100,11 +106,13 @@ func TestSecretGateIgnoresEverythingTheRepositoryMightSayAboutItself(t *testing.
 	}
 	for name, files := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			repo := gitRepo(t, files)
 			refuses(t, runScript(t, repo, nil, "scripts/security/secrets.sh", repo), "")
 		})
 	}
 	t.Run("an ignore file", func(t *testing.T) {
+		t.Parallel()
 		repo := gitRepo(t, map[string]string{"config.txt": leaked})
 		commit := strings.TrimSpace(command(t, repo, nil, "git", "rev-parse", "HEAD").output)
 		fingerprint := commit + ":config.txt:github-pat:1"
@@ -118,6 +126,7 @@ func TestSecretGateIgnoresEverythingTheRepositoryMightSayAboutItself(t *testing.
 // A secret that only exists on another branch is still in the history: the scan covers every ref, not just
 // the checked-out one.
 func TestSecretGateScansEveryBranch(t *testing.T) {
+	t.Parallel()
 	needTools(t, "gitleaks")
 	repo := gitRepo(t, map[string]string{"a.txt": "nothing here\n"})
 	runIn(t, repo, "git", "checkout", "-q", "-b", "side")
@@ -131,6 +140,7 @@ func TestSecretGateScansEveryBranch(t *testing.T) {
 }
 
 func TestSecretGateRefusesAShallowCheckout(t *testing.T) {
+	t.Parallel()
 	needTools(t, "gitleaks")
 	full := gitRepo(t, map[string]string{"a.txt": "one\n"})
 	runIn(t, full, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "two")
@@ -152,6 +162,7 @@ func gitRepo(t *testing.T, files map[string]string) string {
 // A repository path is not a credential value, and nothing else changes: the generic rule read the path of a query directory as a key
 // when it followed a word like api on the same line, whatever order the directories were listed in.
 func TestSecretGateDoesNotTakeARepositoryPathForACredential(t *testing.T) {
+	t.Parallel()
 	needTools(t, "gitleaks")
 	const first, second = `"kernel/api/queries", "kernel/api/internal/apidb"`, `"billing/orders/invoices/refunds"`
 	lines := map[string]string{
@@ -161,6 +172,7 @@ func TestSecretGateDoesNotTakeARepositoryPathForACredential(t *testing.T) {
 	}
 	for name, line := range lines {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			// The default rules alone do flag the line (so the test proves the allowance, not an absent finding), the repository's do not.
 			if name != "a path before them" {
 				plain := filepath.Join(t.TempDir(), "plain.toml")
@@ -176,6 +188,7 @@ func TestSecretGateDoesNotTakeARepositoryPathForACredential(t *testing.T) {
 
 // The allowance is a value shape, not a place: a real-looking key on the same kind of line, and a path with a random segment, are caught.
 func TestSecretGateStillCatchesWhatLooksLikeACredential(t *testing.T) {
+	t.Parallel()
 	needTools(t, "gitleaks")
 	// The random parts are put together here, so that no line of this file holds one whole.
 	key := strings.Join([]string{"kJ8dLq2Zx9", "PvB3nM7rTa", "Wc5Y"}, "")
@@ -187,6 +200,7 @@ func TestSecretGateStillCatchesWhatLooksLikeACredential(t *testing.T) {
 		"a path with a long random part": "api = \"billing/orders/" + key + "\"\n",
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			repo := gitRepo(t, map[string]string{"rules.txt": line})
 			refuses(t, runScript(t, repo, nil, "scripts/security/secrets.sh", repo), "leaks found")
 		})

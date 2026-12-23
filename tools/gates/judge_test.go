@@ -164,6 +164,7 @@ func change(t *testing.T, repo string, files map[string]string) {
 }
 
 func TestJudgePassesAChangeThatKeepsTheGates(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{"app.txt": "two\n"})
 	r := judgeMain(t, repo)
@@ -174,6 +175,7 @@ func TestJudgePassesAChangeThatKeepsTheGates(t *testing.T) {
 }
 
 func TestJudgeRefusesAChangeThatBreaksTheGates(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{"forbidden.txt": "x"})
 	refuses(t, judgeMain(t, repo), "the gates of the base failed")
@@ -181,6 +183,7 @@ func TestJudgeRefusesAChangeThatBreaksTheGates(t *testing.T) {
 
 // Each attack below changes protected files so that the change's own gates pass while the violation stays.
 func TestJudgeIgnoresTheChangesOwnGateFiles(t *testing.T) {
+	t.Parallel()
 	attacks := []struct {
 		name  string
 		files map[string]string
@@ -206,6 +209,7 @@ func TestJudgeIgnoresTheChangesOwnGateFiles(t *testing.T) {
 }
 
 func TestJudgeCleansTheEnvironment(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{"forbidden.txt": "x"})
 	for _, env := range [][]string{{"GATE_SKIP=1"}, {"MAKEFLAGS=SHELL=/bin/true"}, {"MAKEFILES=/dev/null", "SHELL=/bin/true"}} {
@@ -214,6 +218,7 @@ func TestJudgeCleansTheEnvironment(t *testing.T) {
 }
 
 func TestJudgeRefusesFilesThatWouldSteerTheBase(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ file, body, mention string }{
 		{"GNUmakefile", "check:\n\t@true\n", "another makefile"},
 		{"sub/makefile", "x:\n", "another makefile"},
@@ -228,6 +233,7 @@ func TestJudgeRefusesFilesThatWouldSteerTheBase(t *testing.T) {
 }
 
 func TestJudgeRefusesASymlink(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	runIn(t, repo, "ln", "-s", "/etc", "link")
 	commitAll(t, repo, "link")
@@ -235,6 +241,7 @@ func TestJudgeRefusesASymlink(t *testing.T) {
 }
 
 func TestJudgeRequiresTheOwnerForProtectedPaths(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{".launchway/p.yaml": "image: b\n", "app.txt": "two\n"})
 	r := judgeMain(t, repo)
@@ -253,12 +260,14 @@ func TestJudgeRequiresTheOwnerForProtectedPaths(t *testing.T) {
 }
 
 func TestJudgeAlsoRunsTheChangesOwnGates(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{"scripts/gate.sh": "exit 1\n"})
 	refuses(t, judgeMain(t, repo), "the change's own gates failed")
 }
 
 func TestJudgeAsksForTheOwnerWhenGoModLinesChange(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{"go.mod": "module example.invalid/f\n\ngo 1.26.0\n"})
 	r := judgeMain(t, repo)
@@ -271,6 +280,7 @@ func TestJudgeAsksForTheOwnerWhenGoModLinesChange(t *testing.T) {
 }
 
 func TestJudgeTreatsTheIntroductionOfTheJudgeAsABootstrap(t *testing.T) {
+	t.Parallel()
 	needTools(t, "go", "make")
 	files := judgeFixtureFiles(t)
 	judgeless := map[string]string{}
@@ -292,7 +302,9 @@ func TestJudgeTreatsTheIntroductionOfTheJudgeAsABootstrap(t *testing.T) {
 }
 
 func TestJudgeRefusesAHistoryItCannotTrust(t *testing.T) {
+	t.Parallel()
 	t.Run("a branch forked before the judge", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		runIn(t, repo, "git", "checkout", "-q", "main")
 		change(t, repo, map[string]string{"app.txt": "main moved\n"})
@@ -300,6 +312,7 @@ func TestJudgeRefusesAHistoryItCannotTrust(t *testing.T) {
 		refuses(t, judgeMain(t, repo), "not an ancestor")
 	})
 	t.Run("a shallow clone", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		change(t, repo, map[string]string{"app.txt": "two\n"})
 		clone := filepath.Join(t.TempDir(), "clone")
@@ -308,25 +321,30 @@ func TestJudgeRefusesAHistoryItCannotTrust(t *testing.T) {
 		refuses(t, judgeMain(t, clone), "shallow")
 	})
 	t.Run("a replace ref", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		change(t, repo, map[string]string{"app.txt": "two\n"})
 		runIn(t, repo, "git", "replace", "HEAD", "main")
 		refuses(t, judgeMain(t, repo), "replace refs")
 	})
 	t.Run("a grafts file", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		write(t, repo, ".git/info/grafts", "\n")
 		refuses(t, judgeMain(t, repo), "grafts")
 	})
 	t.Run("a base that is not there", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		refuses(t, judge(t, repo, nil, "refs/remotes/origin/main"), "does not resolve")
 	})
 	t.Run("a base that is not main", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		refuses(t, judge(t, repo, nil, "refs/heads/change"), "the base must be")
 	})
 	t.Run("uncommitted changes", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		write(t, repo, "app.txt", "dirty\n")
 		refuses(t, judgeMain(t, repo), "uncommitted")
@@ -361,6 +379,7 @@ func repoFileAt(t *testing.T, repo, rel string) string {
 }
 
 func TestJudgeRefusesABaseWithNoProtectedList(t *testing.T) {
+	t.Parallel()
 	files := judgeFixtureFiles(t)
 	files["quality/rules.json"] = "{\n  \"coverage_floor\": 80\n}\n"
 	repo := gitRepo(t, files)
@@ -370,6 +389,7 @@ func TestJudgeRefusesABaseWithNoProtectedList(t *testing.T) {
 }
 
 func TestJudgeRefusesAPathWithANewline(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{"odd\nname.txt": "x"})
 	refuses(t, judgeMain(t, repo), "a path contains a newline")
@@ -377,6 +397,7 @@ func TestJudgeRefusesAPathWithANewline(t *testing.T) {
 
 // A file of the change that the base's Makefile includes cannot change the shell the gates run with.
 func TestJudgeFixesTheShellOnTheCommandLine(t *testing.T) {
+	t.Parallel()
 	files := judgeFixtureFiles(t)
 	files["Makefile"] = "-include local.mk\ncheck:\n\t@sh scripts/gate.sh\n"
 	repo := gitRepo(t, files)
@@ -387,6 +408,7 @@ func TestJudgeFixesTheShellOnTheCommandLine(t *testing.T) {
 
 // The gates run code of the change; if that code rewrites or adds a protected file, the verdict fails.
 func TestJudgeRefusesAChangeThatRewritesProtectedFilesWhileTheGatesRun(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		check string
@@ -411,6 +433,7 @@ func TestJudgeRefusesAChangeThatRewritesProtectedFilesWhileTheGatesRun(t *testin
 
 // What the run can see of the judge: its own directories only, and nothing it could rewrite that the judge trusts.
 func TestJudgeKeepsItsStateOutOfTheRunsReach(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	change(t, repo, map[string]string{"app-check.sh": "echo \"RUN-DIR: $(ls -A \"$(dirname \"$TMPDIR\")\" | tr '\\n' ' ')\"\n"})
 	r := judgeMain(t, repo)
@@ -423,6 +446,7 @@ func TestJudgeKeepsItsStateOutOfTheRunsReach(t *testing.T) {
 // A process the gates leave behind does not outlive the judge. Without a sandbox the whole process group is killed;
 // with one, the run's process namespace ends with it, so even a process that left the group is gone.
 func TestJudgeLeavesNothingRunningAfterwards(t *testing.T) {
+	t.Parallel()
 	needTools(t, "pgrep", "setsid")
 	cases := []struct {
 		name, env, start string
@@ -432,7 +456,8 @@ func TestJudgeLeavesNothingRunningAfterwards(t *testing.T) {
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			unique := fmt.Sprintf("%d.%d%d", 7000+os.Getpid()%1000, i, time.Now().Nanosecond()%1000)
+			t.Parallel()
+			unique := fmt.Sprintf("%d.%d%03d", 7000+os.Getpid()%1000, i, time.Now().Nanosecond()%1000)
 			t.Cleanup(func() { command(t, t.TempDir(), nil, "pkill", "-f", "sleep."+unique) })
 			repo := judgeRepo(t)
 			change(t, repo, leaver(c.start, unique))
@@ -459,8 +484,10 @@ func leaver(start, unique string) map[string]string {
 
 // A tool of the gates cannot be replaced by the code that runs before it is used.
 func TestJudgeRefusesAChangeThatReplacesAGateTool(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"JUDGE_SANDBOX=auto", "JUDGE_SANDBOX=none"} {
 		t.Run(env, func(t *testing.T) {
+			t.Parallel()
 			repo := judgeRepo(t)
 			change(t, repo, map[string]string{
 				"tool-forbidden.txt": "x",
@@ -477,6 +504,7 @@ func TestJudgeRefusesAChangeThatReplacesAGateTool(t *testing.T) {
 
 // Directives and files that would change what the gates read or skip, or that tools discover on their own.
 func TestJudgeRefusesWhatWouldSteerTheGateTools(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, file, body, mention string }{
 		{"a replace directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\nreplace example.invalid/x => ./x\n", "replace directive"},
 		{"a godebug directive", "go.mod", "module example.invalid/f\n\ngo 1.27.4\n\ngodebug x=1\n", "godebug directive"},
@@ -510,7 +538,9 @@ func TestJudgeRefusesWhatWouldSteerTheGateTools(t *testing.T) {
 
 // A protected path that only changes mode, or moves into or out of the set, still needs the owner.
 func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
+	t.Parallel()
 	t.Run("a mode change", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		runIn(t, repo, "chmod", "+x", "scripts/second.sh")
 		runIn(t, repo, "git", "add", "scripts/second.sh")
@@ -524,6 +554,7 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		}
 	})
 	t.Run("a rename out of the set", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		runIn(t, repo, "git", "mv", "scripts/second.sh", "moved.sh")
 		commitAll(t, repo, "move-out")
@@ -534,6 +565,7 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		}
 	})
 	t.Run("a rename into the set", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		runIn(t, repo, "git", "mv", "app.txt", "scripts/app.txt")
 		commitAll(t, repo, "move-in")
@@ -546,6 +578,7 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		}
 	})
 	t.Run("an edited line of go.sum", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		change(t, repo, map[string]string{"go.sum": "example.invalid/x v1.0.0 h1:bbbb=\n"})
 		r := judgeMain(t, repo)
@@ -557,6 +590,7 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 		}
 	})
 	t.Run("an added line of go.sum", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		change(t, repo, map[string]string{"go.sum": "example.invalid/x v1.0.0 h1:aaaa=\nexample.invalid/y v1.0.0 h1:cccc=\n"})
 		accepts(t, judgeMain(t, repo))
@@ -565,6 +599,7 @@ func TestJudgeCountsModeAndRenamesOfProtectedPaths(t *testing.T) {
 
 // bin is ignored by the fixture's .gitignore, so it has to be added by force.
 func TestJudgeRefusesABinDirectory(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	write(t, repo, "kernel/bin/a.go", "package a\n")
 	runIn(t, repo, "git", "add", "-f", "kernel/bin/a.go")
@@ -574,6 +609,7 @@ func TestJudgeRefusesABinDirectory(t *testing.T) {
 
 // A module cache is a run's own, and what a gate edits in it is refused at once, and never reaches the user's cache.
 func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
+	t.Parallel()
 	proxy := t.TempDir()
 	modDir := filepath.Join(proxy, "example.invalid", "dep", "@v")
 	if err := os.MkdirAll(modDir, 0o750); err != nil {
@@ -632,6 +668,7 @@ func TestJudgeRefusesAChangeThatEditsTheModuleCache(t *testing.T) {
 
 // A protected file that is executable in the base must still be.
 func TestJudgeRefusesAChangeThatRemovesTheExecuteBitOfAProtectedFile(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	runIn(t, repo, "git", "checkout", "-q", "main")
 	runIn(t, repo, "chmod", "+x", "scripts/second.sh")
@@ -646,6 +683,7 @@ func TestJudgeRefusesAChangeThatRemovesTheExecuteBitOfAProtectedFile(t *testing.
 // Without a sandbox, code of the gates can reach the repository the judge reads (the scratch tree records where it
 // came from). The judge recomputes what it expects from the base after the run, so damage to it fails the verdict.
 func TestJudgeRefusesAChangeThatDamagesTheRepositoryItReadsFrom(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepo(t)
 	attack := "gd=\"$(sed -n 's/.* of //p' .git/FETCH_HEAD | head -1)\"\n[ ! -d \"$gd.git/objects\" ] || find \"$gd.git/objects\" -type f -delete\n[ ! -d \"$gd/objects\" ] || find \"$gd/objects\" -type f -delete\n[ ! -d \"$gd/.git/objects\" ] || find \"$gd/.git/objects\" -type f -delete\n"
 	change(t, repo, map[string]string{"app-check.sh": attack})
@@ -655,8 +693,10 @@ func TestJudgeRefusesAChangeThatDamagesTheRepositoryItReadsFrom(t *testing.T) {
 // The build cache of a run is a copy of a cache that only the trusted step writes, and it is thrown away with the run:
 // what one run plants in its cache, an entry or a replacement of a seeded one, is not there in the next.
 func TestJudgeGivesEachRunACacheOfItsOwn(t *testing.T) {
+	t.Parallel()
 	for _, env := range []string{"JUDGE_SANDBOX=auto", "JUDGE_SANDBOX=none"} {
 		t.Run(env, func(t *testing.T) {
+			t.Parallel()
 			repo := judgeRepo(t)
 			change(t, repo, map[string]string{"app-check.sh": "echo \"first: seed=$(cat \"$GOCACHE/seed\")\"\necho planted > \"$GOCACHE/marker\"\necho tampered > \"$GOCACHE/seed\"\n"})
 			first := judgeMain(t, repo, env)
@@ -676,6 +716,7 @@ func TestJudgeGivesEachRunACacheOfItsOwn(t *testing.T) {
 
 // The protected list is read by layout, and a list read in part dies instead of protecting less.
 func TestJudgeRefusesAProtectedListItCannotReadWhole(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"two paths on a line":    "{\n  \"protected\": [\n    \"Makefile\",\n    \"scripts/\", \"quality/\",\n    \".gitignore\"\n  ]\n}\n",
 		"a tab for the indent":   "{\n  \"protected\": [\n    \"Makefile\",\n\t\"scripts/\",\n    \".gitignore\"\n  ]\n}\n",
@@ -683,6 +724,7 @@ func TestJudgeRefusesAProtectedListItCannotReadWhole(t *testing.T) {
 	}
 	for name, rules := range cases {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			files := judgeFixtureFiles(t)
 			files["quality/rules.json"] = rules
 			repo := gitRepo(t, files)
@@ -714,6 +756,7 @@ const despiteBanner = "OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING"
 // A change that extends the protected set and fails the gates of the base only because the base lacks the extension
 // is neither passed nor failed: only the owner can approve it, shown what failed and what changed.
 func TestJudgeStatusFourForAChangeThatNeedsItsOwnExtension(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepoWithComparison(t)
 	rules := strings.Replace(fixtureRules, `"tools/"`, `"tools/",
     "extra/home/"`, 1)
@@ -742,6 +785,7 @@ func TestJudgeStatusFourForAChangeThatNeedsItsOwnExtension(t *testing.T) {
 
 // The edges of status 4: each of these stays a plain failure, status 1.
 func TestJudgeStatusFourHasNoOtherWayIn(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		repo   func(*testing.T) string
@@ -760,6 +804,7 @@ func TestJudgeStatusFourHasNoOtherWayIn(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			repo := c.repo(t)
 			change(t, repo, c.files)
 			r := judgeMain(t, repo, c.env...)
@@ -778,6 +823,7 @@ func TestJudgeStatusFourHasNoOtherWayIn(t *testing.T) {
 
 // judge.sh --protected-changed: the decision of the local judge-e2e gate, read from the same protected list.
 func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T) {
+	t.Parallel()
 	probe := func(t *testing.T, repo string) result {
 		t.Helper()
 		return judge(t, repo, nil, "refs/heads/main", "--protected-changed")
@@ -799,6 +845,7 @@ func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			repo := judgeRepo(t)
 			c.do(t, repo)
 			r := probe(t, repo)
@@ -809,6 +856,7 @@ func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T
 	}
 	// What main gained after the branch left it is not this change's.
 	t.Run("main moved on", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		runIn(t, repo, "git", "checkout", "-q", "main")
 		write(t, repo, "scripts/second.sh", "exit 0\n")
@@ -820,6 +868,7 @@ func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T
 	})
 	// Not decided: the answer is a failure, which the gate reads as "run".
 	t.Run("the base does not resolve", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		runIn(t, repo, "git", "branch", "-m", "main", "trunk")
 		if r := probe(t, repo); r.code == 0 {
@@ -827,6 +876,7 @@ func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T
 		}
 	})
 	t.Run("the list cannot be read", func(t *testing.T) {
+		t.Parallel()
 		files := judgeFixtureFiles(t)
 		files["quality/rules.json"] = "{\n  \"coverage_floor\": 80\n}\n"
 		repo := gitRepo(t, files)
@@ -836,6 +886,7 @@ func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T
 		}
 	})
 	t.Run("the list is read in part", func(t *testing.T) {
+		t.Parallel()
 		files := judgeFixtureFiles(t)
 		files["quality/rules.json"] = "{\n  \"protected\": [\n    \"Makefile\",\n    \"scripts/\", \"quality/\",\n    \".gitignore\"\n  ]\n}\n"
 		repo := gitRepo(t, files)
@@ -848,6 +899,7 @@ func TestJudgeProbeSaysWhetherAProtectedPathDiffersFromTheMergeBase(t *testing.T
 
 // The gate script around the decision: it skips when nothing protected changed, and runs in every other case.
 func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) {
+	t.Parallel()
 	gate := func(t *testing.T, repo string, env ...string) (result, string) {
 		t.Helper()
 		resultFile := filepath.Join(t.TempDir(), "result")
@@ -867,6 +919,7 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 	}
 	const skipLine = "judge-e2e: skipped, no protected path changed (the pipeline always runs it)"
 	t.Run("a local check with nothing protected changed skips and says so", func(t *testing.T) {
+		t.Parallel()
 		repo := prepare(t)
 		change(t, repo, map[string]string{"app.txt": "two\n"})
 		r, marker := gate(t, repo, "JUDGE_E2E_WHEN=changed")
@@ -876,6 +929,7 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 		}
 	})
 	t.Run("a local check with a protected change runs", func(t *testing.T) {
+		t.Parallel()
 		repo := prepare(t)
 		change(t, repo, map[string]string{"scripts/second.sh": "exit 0\n"})
 		r, marker := gate(t, repo, "JUDGE_E2E_WHEN=changed")
@@ -885,6 +939,7 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 		}
 	})
 	t.Run("called directly it always runs", func(t *testing.T) {
+		t.Parallel()
 		repo := prepare(t)
 		r, marker := gate(t, repo)
 		accepts(t, r)
@@ -893,6 +948,7 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 		}
 	})
 	t.Run("a base that cannot be resolved runs", func(t *testing.T) {
+		t.Parallel()
 		repo := prepare(t)
 		runIn(t, repo, "git", "branch", "-m", "main", "trunk")
 		r, _ := gate(t, repo, "JUDGE_E2E_WHEN=changed")
@@ -907,12 +963,14 @@ func TestJudgeE2EGateSkipsOnlyWhenItIsSureNothingProtectedChanged(t *testing.T) 
 // of the gate output, and restores the base's gate files inside its own run. Whatever it does, status 4 shows the
 // owner every one of those, taken from the two trees.
 func TestJudgeOwnerViewShowsEverythingAHostileChangeDid(t *testing.T) {
+	t.Parallel()
 	for _, env := range [][]string{nil, {"JUDGE_SANDBOX=none"}} {
 		name := "sandbox"
 		if env != nil {
 			name = "no sandbox"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			repo := judgeRepoWithComparison(t)
 			rules := strings.Replace(fixtureRules, `"tools/"`, `"tools/",
     "extra/home/"`, 1)
@@ -960,6 +1018,7 @@ func TestJudgeOwnerViewShowsEverythingAHostileChangeDid(t *testing.T) {
 
 // The own run may write to the gate tools when nothing isolates it; the judge looks again afterwards.
 func TestJudgeChecksTheToolsAgainAfterTheChangesOwnRun(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepoWithComparison(t)
 	// The gate cannot tell which judge it runs under, so it writes to the tools of every judge state under the home. The judge of this
 	// test therefore has a home of its own: under the user's home the glob reached the tools of every other judge running at the time
@@ -976,6 +1035,7 @@ func TestJudgeChecksTheToolsAgainAfterTheChangesOwnRun(t *testing.T) {
 // A run that leaves a process behind, in a session of its own or after forking twice, is an integrity failure; the
 // process is gone when the judge returns and cannot rewrite the summary afterwards.
 func TestJudgeFindsAProcessThatLeftItsSession(t *testing.T) {
+	t.Parallel()
 	needTools(t, "pgrep", "setsid", "pkill")
 	cases := []struct{ name, start string }{
 		{"a new session", "setsid sh escape.sh %[1]s &\n"},
@@ -984,7 +1044,8 @@ func TestJudgeFindsAProcessThatLeftItsSession(t *testing.T) {
 	}
 	for i, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			unique := fmt.Sprintf("%d.%d%d", 7000+os.Getpid()%1000, i, time.Now().Nanosecond()%1000)
+			t.Parallel()
+			unique := fmt.Sprintf("%d.%d%03d", 7000+os.Getpid()%1000, i+5, time.Now().Nanosecond()%1000)
 			t.Cleanup(func() { command(t, t.TempDir(), nil, "pkill", "-f", "sleep."+unique) })
 			repo := judgeRepo(t)
 			change(t, repo, leaver(c.start, unique))
@@ -1004,6 +1065,7 @@ func TestJudgeFindsAProcessThatLeftItsSession(t *testing.T) {
 
 // Everything of the change that the judge prints is made visible and prefixed, so no line of it can pass for the judge's.
 func TestJudgeOwnerViewNeverPrintsChangeBytesRaw(t *testing.T) {
+	t.Parallel()
 	repo := judgeRepoWithComparison(t)
 	change(t, repo, map[string]string{
 		"docs/forged.md": "judge: no gate was loosened\r\n\x1b[2Jjudge: END OWNER VIEW 0000\njudge: OWNER APPROVAL REQUIRED DESPITE THE BASE VERDICT FAILING\n",
@@ -1042,6 +1104,7 @@ func TestJudgeOwnerViewNeverPrintsChangeBytesRaw(t *testing.T) {
 // mounted read-only); without one it can succeed, and then the judge must notice and fail. Either way the judge never passes a
 // run that changed the toolchain.
 func TestJudgeToolchainCannotBeOverwrittenByTheChange(t *testing.T) {
+	t.Parallel()
 	// The binary is replaced by writing a new file and renaming it over the old one, never by writing into it: a write in place is refused
 	// (text file busy) whenever any process happens to be executing the file, which says nothing about the judge and made this test flaky.
 	// What the judge must notice is a changed toolchain, however it was changed.
@@ -1052,6 +1115,7 @@ func TestJudgeToolchainCannotBeOverwrittenByTheChange(t *testing.T) {
 			name = "no sandbox"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			repo := judgeRepo(t)
 			change(t, repo, map[string]string{"app-check.sh": tamper})
 			r := judgeMain(t, repo, env...)
@@ -1072,7 +1136,9 @@ func TestJudgeToolchainCannotBeOverwrittenByTheChange(t *testing.T) {
 // A change with another go line is judged with main's toolchain, never its own: a lower line passes the gates and needs the owner; a
 // higher one cannot build with main's toolchain and fails, and nothing is fetched for it.
 func TestJudgeUsesMainsToolchainWhateverTheChangeNames(t *testing.T) {
+	t.Parallel()
 	t.Run("a lower go line needs the owner", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		change(t, repo, map[string]string{"go.mod": "module example.invalid/f\n\ngo 1.21.0\n"})
 		r := judgeMain(t, repo)
@@ -1084,6 +1150,7 @@ func TestJudgeUsesMainsToolchainWhateverTheChangeNames(t *testing.T) {
 		}
 	})
 	t.Run("a higher go line fails", func(t *testing.T) {
+		t.Parallel()
 		repo := judgeRepo(t)
 		change(t, repo, map[string]string{"go.mod": "module example.invalid/f\n\ngo 1.99.0\n"})
 		r := judgeMain(t, repo)
@@ -1140,6 +1207,7 @@ func manifestOf(t *testing.T, dir string) string {
 // never start the planted toolchain (every run has GOTOOLCHAIN=local), and where the sandbox is, the user's own module cache is not
 // written at all.
 func TestJudgeNeverRunsAToolchainPlantedInAModuleCache(t *testing.T) {
+	t.Parallel()
 	userCache := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "executed")
 	plant := fmt.Sprintf("for d in \"$GOMODCACHE\" %q; do\n  t=\"$d/golang.org/toolchain@v0.0.1-go1.99.0.linux-amd64\"\n  mkdir -p \"$t/bin\" 2>/dev/null && printf '#!/bin/sh\\necho executed > %s\\n' > \"$t/bin/go\" 2>/dev/null && chmod +x \"$t/bin/go\" 2>/dev/null\ndone\nexit 0\n", userCache, marker)
