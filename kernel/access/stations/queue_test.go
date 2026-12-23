@@ -169,10 +169,10 @@ func seedTokens(tokens map[uuid.UUID]uuid.UUID) func(context.Context, *tokendb.Q
 }
 
 // seedDelegation puts a delegation of the token and one use of it.
-func seedDelegation(ctx context.Context, q *tokendb.Queries, org, token, maker uuid.UUID, tag string) error {
+func seedDelegation(ctx context.Context, q *tokendb.Queries, org, tokenID, maker uuid.UUID, tag string) error {
 	delegation := uuid.New()
 	if err := q.InsertDelegation(ctx, tokendb.InsertDelegationParams{
-		OrgID: org, ID: delegation, TokenID: token, MakerID: maker, IsEverything: true, Areas: []string{}, Secrets: []byte("[]"), Networks: []byte("[]"),
+		OrgID: org, ID: delegation, TokenID: tokenID, MakerID: maker, IsEverything: true, Areas: []string{}, Secrets: []byte("[]"), Networks: []byte("[]"),
 		Now: wallStart, ExpiresAt: wallStart.Add(time.Hour),
 	}); err != nil {
 		return err

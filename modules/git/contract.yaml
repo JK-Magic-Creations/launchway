@@ -455,6 +455,7 @@ paths:
   /v1/organizations/{organization}/git/repositories/{repository}/default-branch-push:
     put:
       operationId: gitSetDefaultBranchPush
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Set who may push to the default branch
       description: "Opens the default branch of a live repository to everyone who may push, or restricts it to maintainers and Owners again, when If-Match holds the ETag of the version that was read. Every repository is made restricted. The secrets of a repository's pipelines are given to runs of its default branch, so whoever may push there can use them: the change needs a permission of its own (git.default_branch), held by Owners, and a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough), and is recorded on the repository. It is restricted again when another branch becomes the default one. The rules of its refs hold besides, and so do the refs that a pipeline names for its secrets. Send an Idempotency-Key to make a retry safe."
       tags: [git]
@@ -3043,6 +3044,7 @@ paths:
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/merge:
     put:
       operationId: gitMergePullRequest
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Merge a pull request
       description: "Merges a pull request at the commit that was read: head names it, and when the pull request is at another commit by then nothing is merged (conflict), so nobody merges code they did not see. merge makes a commit with both histories, squash one commit with the changes of all, and rebase the commits again on the target, each with its author, its date and its message. The commit of a merge or a squash is by the one who merges, and a squash names the authors of the commits. A draft, a title that says work in progress, conflicts, a request for changes, too few approvals and every rule of the target branch hold it back, and the answer says which; a rule that takes no direct push takes a merge. Only maintainers and Owners move the default branch and the refs that may use secrets: anyone else merges into them once one of those approved this very commit, who is neither its author nor anyone who pushed it. The results of pipelines are not looked at yet (checks_judged is false). A push that reaches the target meanwhile is never lost: nothing is merged, and the merge can be sent again. delete_branch removes the source branch in the same move, unless it is the default branch, a rule keeps it or another pull request needs it: branch_kept then says why, and the merge is made. An agent may not merge. A second request for a pull request that is merged is refused (conflict) and changes nothing, so it takes no Idempotency-Key."
       tags: [git]
@@ -3179,6 +3181,7 @@ paths:
           $ref: "#/components/responses/NotFound"
     post:
       operationId: gitReviewPullRequest
+      x-launchway-delegation: {person: "always a person"}
       summary: Review a pull request
       description: "Approves a pull request, asks for changes or comments, at the commit that was read: head names it, and when the pull request is at another commit by then the review is refused (conflict), so no one approves code they did not see. Only a person approves or asks for changes; an agent or a service account comments, and its review is marked as one. A later decision of the same reviewer takes the place of the earlier one, and a comment leaves it. Whether an approval counts, by the rules of the target branch, is in gitGetPullReviewStanding."
       tags: [git]
@@ -3237,6 +3240,7 @@ paths:
   /v1/organizations/{organization}/git/repositories/{repository}/pulls/{number}/reviews/{review}/dismiss:
     post:
       operationId: gitDismissPullReview
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Dismiss a review
       description: "Takes the weight from a review: it is still listed, with who dismissed it and the reason, and counts for nothing. A reviewer may take back their own; for the review of someone else it takes a maintainer (git.admin), so the author of a change cannot clear the way for it."
       tags: [git]
@@ -3415,6 +3419,7 @@ paths:
           $ref: "#/components/responses/Unprocessable"
     delete:
       operationId: gitUnaskPullReviewer
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Take back the asking of a review
       description: "Takes a member off the list of those asked for a review. A review they gave stays. Someone who is not asked stays so, and nothing changes."
       tags: [git]
@@ -3803,6 +3808,7 @@ paths:
           $ref: "#/components/responses/Unprocessable"
     delete:
       operationId: gitDeletePullComment
+      x-launchway-delegation: {person: "a person until the delay with notice exists"}
       summary: Delete a comment
       description: "Removes the words of a comment for good; that there was one, and whose, stays in the thread. Its writer or a maintainer (git.admin) may."
       tags: [git]
