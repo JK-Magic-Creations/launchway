@@ -3,6 +3,8 @@ package pipelines
 import (
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 )
 
@@ -11,7 +13,7 @@ import (
 func TestARunOfAPullRequestTakesTheDefaultsOnly(t *testing.T) {
 	region, needed := "eu", definition.Input{Name: "token", Type: "string", From: "token", Required: true}
 	def := &definition.Definition{Inputs: []definition.Input{{Name: "region", Type: "string", From: "region", Default: &region}, needed}}
-	values, problems, err := (&Flights{}).resolveInputs(t.Context(), nil, []byte(`{"region":"us","token":"x"}`), def, true)
+	values, problems, err := (&Flights{}).resolveInputs(t.Context(), nil, uuid.Nil, []byte(`{"region":"us","token":"x"}`), def, true)
 	if err != nil {
 		t.Fatal(err)
 	}

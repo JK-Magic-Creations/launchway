@@ -3,24 +3,27 @@ package module
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
-// Variable is a variable of an Organization as a module reads it.
+// Variable is a variable as a module reads it.
 type Variable struct {
 	Value  string
 	Locked bool
 }
 
-// OrganizationVariables reads the Organization's values of the names given, those for every environment; a name with none is left
-// out. A server with no register of Projects has none.
-func (k *Kit) OrganizationVariables(ctx context.Context, u *work.Unit, names ...string) (map[string]Variable, error) {
+// VariablesFor reads the values the names have for a resource of the module: of its Project over the Organization's, unless the
+// Organization locked its own, those for every environment. A name with none is left out. A server with no register of Projects
+// has none.
+func (k *Kit) VariablesFor(ctx context.Context, u *work.Unit, kind string, id uuid.UUID, names ...string) (map[string]Variable, error) {
 	out := map[string]Variable{}
 	if k.variables == nil || len(names) == 0 {
 		return out, nil
 	}
-	values, locked, err := k.variables.OrganizationVariables(ctx, u, names...)
+	values, locked, err := k.variables.VariablesFor(ctx, u, kind, id, names...)
 	if err != nil {
 		return nil, err
 	}

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
@@ -15,7 +17,7 @@ const asksInputs = "defaults: {image: 'registry.example/tool:1'}\ninputs:\n  reg
 
 type someVariables map[string]module.Variable
 
-func (v someVariables) OrganizationVariables(context.Context, *work.Unit, ...string) (map[string]module.Variable, error) {
+func (v someVariables) VariablesFor(context.Context, *work.Unit, string, uuid.UUID, ...string) (map[string]module.Variable, error) {
 	return v, nil
 }
 

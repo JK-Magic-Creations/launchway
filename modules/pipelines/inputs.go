@@ -21,9 +21,9 @@ import (
 // CauseInputsRefused is the cause of a Flight that failed because an input has no value it may take; its problems say which and why.
 const CauseInputsRefused = "inputs_refused"
 
-// variableReader reads the variables of the unit's Organization by name.
+// variableReader reads by name the variables a resource of the module has: its Project's over the Organization's.
 type variableReader interface {
-	OrganizationVariables(ctx context.Context, u *work.Unit, names ...string) (map[string]module.Variable, error)
+	VariablesFor(ctx context.Context, u *work.Unit, kind string, id uuid.UUID, names ...string) (map[string]module.Variable, error)
 }
 
 // WithVariables makes the Flights read the variables that inputs name. Without it no input finds one.
@@ -51,7 +51,7 @@ func checkGiven(given map[string]string) error {
 }
 
 // resolveInputs gives the declared inputs of a Flight their values, or says why some cannot have one.
-func (f *Flights) resolveInputs(ctx context.Context, u *work.Unit, raw []byte, def *definition.Definition, defaultsOnly bool) ([]definition.InputValue, []definition.Problem, error) {
+func (f *Flights) resolveInputs(ctx context.Context, u *work.Unit, pipeline uuid.UUID, raw []byte, def *definition.Definition, defaultsOnly bool) ([]definition.InputValue, []definition.Problem, error) {
 	if defaultsOnly {
 		values, problems := defaults(def.Inputs)
 		return values, problems, nil
@@ -70,7 +70,7 @@ func (f *Flights) resolveInputs(ctx context.Context, u *work.Unit, raw []byte, d
 	}
 	variables := map[string]definition.VariableValue{}
 	if len(names) > 0 && f.variables != nil {
-		found, err := f.variables.OrganizationVariables(ctx, u, names...)
+		found, err := f.variables.VariablesFor(ctx, u, resourcePipeline, pipeline, names...)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -142,7 +142,7 @@ func (f *Flights) giveInputs(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 	if row.Resolved != nil || len(def.Inputs) == 0 && row.Given == nil {
 		return nil, nil
 	}
-	values, refused, err := f.resolveInputs(ctx, u, row.Given, def, eventOf(fl) == eventForPull)
+	values, refused, err := f.resolveInputs(ctx, u, fl.PipelineID, row.Given, def, eventOf(fl) == eventForPull)
 	if err != nil || len(refused) > 0 {
 		return refused, err
 	}
