@@ -85,6 +85,10 @@ func (w *judgeWorld) judge(t *testing.T, who uuid.UUID, changes ...api.RefChange
 	}); e != nil {
 		t.Fatal(e)
 	}
+	var r *api.RefusedPush
+	if errors.As(err, &r) && r.Record != nil { // as the server does: a refusal that cannot be recorded is answered as an error of the server
+		w.do(t, who, false, func(ctx context.Context, u *work.Unit) error { return u.Record(ctx, *r.Record) })
+	}
 	return plan, err
 }
 
