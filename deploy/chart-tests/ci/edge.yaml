@@ -18,10 +18,6 @@ networkPolicy:
   egress:
     database:
       - {cidr: 192.0.2.10/32}
-ingress:
-  enabled: true
-  className: nginx
-  tls: {secretName: launchway-tls}
 server:
   trustedProxies: [[198.51.100.0/24]]
 backup:

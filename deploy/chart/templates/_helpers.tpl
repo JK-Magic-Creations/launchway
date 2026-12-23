@@ -145,6 +145,12 @@ imagePullSecrets:
 {{- range $v.server.trustedProxies }}
 - {{ printf "-trusted-proxies=%s" (join "," .) | quote }}
 {{- end }}
+{{- with $v.server.proxyHeaders.client }}
+- {{ printf "-proxy-client-header=%s" . | quote }}
+{{- end }}
+{{- with $v.server.proxyHeaders.relayed }}
+- {{ printf "-proxy-relayed-header=%s" . | quote }}
+{{- end }}
 {{- if $v.server.databaseMaxConnections }}
 - {{ printf "-database-max-connections=%d" (int $v.server.databaseMaxConnections) | quote }}
 {{- end }}
@@ -181,6 +187,7 @@ imagePullSecrets:
 {{- end }}
 {{- end }}
 {{- if .git }}
+- {{ printf "-git-peer-listen=0.0.0.0:%d" (int $v.git.peerPort) | quote }}
 - {{ printf "-git-listen=0.0.0.0:%d" (int $v.ports.git) | quote }}
 - "-git-root=/var/lib/launchway/git/root"
 {{- if $v.backup.enabled }}
@@ -193,6 +200,8 @@ imagePullSecrets:
 - {{ printf "-git-ssh-listen=0.0.0.0:%d" (int $v.git.ssh.containerPort) | quote }}
 - "-git-ssh-host-key-file=/run/keys/ssh-host-key"
 {{- end }}
+{{- else if $v.git.enabled }}
+- {{ printf "-git-role-address=%s-git-peer:%d" (include "launchway.fullname" .root) (int $v.git.peerPort) | quote }}
 {{- end }}
 {{- end -}}
 
@@ -312,6 +321,9 @@ containers:
       {{- if $git }}
       - name: git
         containerPort: {{ $v.ports.git }}
+        protocol: TCP
+      - name: peer
+        containerPort: {{ $v.git.peerPort }}
         protocol: TCP
       {{- if $v.git.ssh.enabled }}
       - name: ssh

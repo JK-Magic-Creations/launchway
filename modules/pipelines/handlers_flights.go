@@ -229,6 +229,8 @@ func flightProblem(err error) error {
 		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrNoLog):
 		return api.NewError("not_found", "The step has no log.")
+	case errors.Is(err, ErrNoOutput):
+		return api.NewError("not_found", "There is no such output for this step: it is not one of its inputs, or it is no longer kept.")
 	case errors.Is(err, ErrNoArtifact):
 		return api.NewError("not_found", "There is no such artifact.")
 	case errors.Is(err, ErrNotHeld), errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):

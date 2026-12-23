@@ -39,6 +39,9 @@ type Operation struct {
 	BytesAnswer bool
 	// Stream is set for a long-lived streaming operation (x-launchway-stream); nil for an ordinary request and response.
 	Stream *StreamSpec
+	// Wait is set for an operation whose answer may say the thing is not there yet (x-launchway-wait): a command line reads the answer's
+	// Location again until it no longer does.
+	Wait *WaitSpec
 	// Ceremony names the step of a passkey ceremony the operation is (x-launchway-ceremony): one of CeremonySteps, the only
 	// operations that change something and need no authentication. It is "" for every other operation. Only the identity part's
 	// fragment may declare one.
@@ -383,4 +386,9 @@ func readStream(n node) *StreamSpec {
 		WriteTimeoutMS: number("write-timeout-ms"), BufferEvents: number("buffer-events"), MaxEventBytes: number("max-event-bytes"),
 		ReconnectMS: number("reconnect-ms"),
 	}
+}
+
+// WaitSpec is what an operation's answer is waited for by: while the answer's string field Field is While, the thing is not there yet.
+type WaitSpec struct {
+	Field, While string
 }

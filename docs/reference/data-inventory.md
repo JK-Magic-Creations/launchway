@@ -57,6 +57,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `git.push_mirrors` | operational | the places outside this server that every push to a repository is copied to |
 | `git.ref_rules` | operational | the rules of the refs of a repository and of the Organization, by pattern of full ref names |
 | `git.repositories` | operational | the repositories of an Organization that the platform hosts |
+| `git.repository_storage` | operational | repositories not yet made on disk by the platform Git server, removed once made |
 | `git.servers` | operational | the Git servers that hold the data of the repositories of an Organization |
 | `inventory.field_definitions` | operational | the custom fields an Organization defines for the records of a level |
 | `inventory.field_values` | operational | the values of custom fields on Products and Projects, in the canonical text of their type |
@@ -162,6 +163,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
 | `pipelines.grant_counts` | operational | how many grants each Organization holds against its limit |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
+| `pipelines.outputs` | operational | the files and directories a step attempt handed to the steps that need it, each one stored object |
 | `pipelines.pipelines` | operational | the pipelines of an Organization: where each one reads its definition from |
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
@@ -1505,6 +1507,19 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.org_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.org_counts` | `held` | operational | clear | - | - | the pipelines held, the trash included until each is removed for good |
+| `pipelines.outputs` | `org_id` | operational | clear | - | - | - |
+| `pipelines.outputs` | `id` | operational | clear | - | - | - |
+| `pipelines.outputs` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.outputs` | `attempt_id` | operational | clear | - | - | the attempt that wrote the output, or that shows it for a step taken over from an earlier Flight |
+| `pipelines.outputs` | `step` | operational | clear | - | - | the name of the step, as the attempt names it |
+| `pipelines.outputs` | `name` | operational | clear | - | - | the name the definition gave the output |
+| `pipelines.outputs` | `type` | operational | clear | - | - | file or directory |
+| `pipelines.outputs` | `path` | operational | clear | - | - | where it is in the workspace, of the step that wrote it and of each that needs it |
+| `pipelines.outputs` | `object_id` | operational | clear | - | - | the stored object that holds the files |
+| `pipelines.outputs` | `files` | operational | clear | - | - | how many files and links the output holds, as the Station counted them |
+| `pipelines.outputs` | `bytes` | operational | clear | - | - | how many bytes the stored object holds, as the blob part counted them |
+| `pipelines.outputs` | `sha256` | operational | clear | - | - | the SHA-256 of the stored object, which the Station that fetches it checks |
+| `pipelines.outputs` | `created_at` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `org_id` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `id` | operational | clear | - | - | - |
 | `pipelines.pipelines` | `name` | operational | clear | - | - | a slug of the Organization: letters, digits, dot, dash and underscore |

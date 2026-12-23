@@ -55,7 +55,7 @@ func TestKeysAreClosed(t *testing.T) {
 		{"unknown top key", "pipeline: a\n‹stepz: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n",
 			[]want{{code: CodeUnknownKey, path: "stepz", msg: `did you mean "steps"?`}}},
 		{"unknown step key with a near name", step("‹colour: blue\nimage: " + okImage + "\nrun: x"),
-			[]want{{code: CodeUnknownKey, path: "steps.s.colour", msg: "the keys of a step are artifacts, description, env, if_disconnected, image, kind, needs, on_failure, retry, run, secrets, timeout, when"}}},
+			[]want{{code: CodeUnknownKey, path: "steps.s.colour", msg: "the keys of a step are artifacts, description, env, if_disconnected, image, kind, needs, on_failure, outputs, retry, run, secrets, timeout, when"}}},
 		{"a slip of the keys", step("image: " + okImage + "\nrun: x\n‹timout: 5m"),
 			[]want{{code: CodeUnknownKey, path: "steps.s.timout", msg: `did you mean "timeout"?`}}},
 		{"hyphen for underscore", "pipeline: a\non:\n  push:\n    branches: [main]\n    ‹paths-ignore: [docs/**]\nsteps: { s: { image: " + okImage + ", run: x } }\n",
@@ -536,7 +536,6 @@ func TestTheAcceptedKeysOfLaterSlicesAreReserved(t *testing.T) {
 	for _, c := range []struct{ body, path string }{
 		{"interpreter: python3", "steps.s.interpreter"},
 		{"split: { into: 8, tests: \"t/**\" }", "steps.s.split"},
-		{"outputs: { dist: { type: directory, path: dist } }", "steps.s.outputs"},
 		{"change: { a: skip }", "steps.s.change"},
 		{"add: {}", "steps.s.add"},
 		{"include: []", "steps.s.include"},

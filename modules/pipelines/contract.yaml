@@ -1920,6 +1920,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: Launchway-Station-Runs
+          in: header
+          required: false
+          description: What this Station runs of what was added to a step after the first release, as words with commas between them (outputs). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it.
+          schema:
+            type: string
+            maxLength: 256
+          example: outputs
       requestBody:
         required: true
         content:
@@ -1961,6 +1969,81 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+  /v1/organizations/{organization}/flight-work/{item}/inputs/{input}:
+    get:
+      operationId: pipelinesReadInput
+      summary: Read the files a step needs
+      description: "Gives a Station an output of a step that the step it holds needs, as the tar file that was stored, or the part of it a Range header names. The Station names the item and the fence it holds it under. It is given only what the work of the item lists as inputs: outputs of the same Flight, of a step that this one names in needs, for as long as it holds the item. Everything else, an output of another Flight, of a step that is not needed, or one that is no longer kept, is not found, and none of these is told apart from the others. The digest to check it with is in the work of the item."
+      tags: [pipelines]
+      x-launchway-class: bytes
+      x-launchway-scope: organization
+      x-launchway-auth: required
+      x-launchway-credential: station
+      x-launchway-permission: stations.work
+      x-launchway-idempotency: none
+      x-launchway-concurrency: none
+      x-launchway-safety: read
+      x-launchway-answer: bytes
+      x-launchway-error-codes: [conflict, not_found, range_not_satisfiable, organization_suspended]
+      parameters:
+        - $ref: "#/components/parameters/Organization"
+        - name: item
+          in: path
+          required: true
+          description: The id of the queue's item.
+          schema:
+            type: string
+            format: uuid
+        - name: input
+          in: path
+          required: true
+          description: The id of the output, as the inputs of the item's work name it.
+          schema:
+            type: string
+            format: uuid
+        - name: fence
+          in: query
+          required: true
+          description: The fence of the Station's claim.
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+            maximum: 9007199254740991
+        - name: Range
+          in: header
+          required: false
+          description: One range of bytes of the file, as bytes=first-last, bytes=first- or bytes=-count.
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: The output, as a tar file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: A part of the output, with Content-Range.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "416":
+          $ref: "#/components/responses/RangeNotSatisfiable"
   /v1/organizations/{organization}/flight-work/{item}/step-result:
     put:
       operationId: pipelinesFinishStep
@@ -1975,7 +2058,7 @@ paths:
       x-launchway-idempotency: none
       x-launchway-concurrency: none
       x-launchway-safety: change
-      x-launchway-records: [pipelines.step_finished, pipelines.step_queued, pipelines.flight_finished, access.station_item.finished]
+      x-launchway-records: [pipelines.step_finished, pipelines.output_kept, pipelines.step_queued, pipelines.flight_finished, access.station_item.finished]
       x-launchway-error-codes: [conflict, unprocessable, not_found, organization_suspended]
       parameters:
         - $ref: "#/components/parameters/Organization"
@@ -2728,6 +2811,65 @@ components:
                 items:
                   type: string
                   maxLength: 512
+        outputs:
+          type: array
+          description: What the step hands to the steps that need it. A step that ends well without one of them has failed.
+          maxItems: 10
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, type, path]
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              type:
+                type: string
+                enum: [file, directory]
+              path:
+                type: string
+                description: Where it is in the workspace.
+                maxLength: 1024
+        inputs:
+          type: array
+          description: What the steps this one needs handed on, to be put in the workspace before the commands run. Each is read with its id (pipelinesReadInput) and checked against its digest.
+          maxItems: 10000
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, step, name, type, path, files, bytes, sha256]
+            properties:
+              id:
+                type: string
+                format: uuid
+              step:
+                type: string
+                description: The step that wrote it.
+                maxLength: 100
+              name:
+                type: string
+                maxLength: 64
+              type:
+                type: string
+                enum: [file, directory]
+              path:
+                type: string
+                description: Where it is in the workspace.
+                maxLength: 1024
+              files:
+                type: integer
+                minimum: 0
+                description: How many files and links it holds.
+              bytes:
+                type: integer
+                format: int64
+                minimum: 0
+                maximum: 9007199254740991
+                description: How many bytes the stored tar file holds.
+              sha256:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+                description: The SHA-256 of the stored tar file.
     StepResult:
       type: object
       description: What a Station reports of the step it held.
@@ -2746,8 +2888,8 @@ components:
           description: How the step ended.
         code:
           type: string
-          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other, credential_refused, unreachable, canceled]
-          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop.
+          enum: [ok, script_exit, timeout, could_not_run, refused, secret_unavailable, other, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable]
+          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had.
         exit_code:
           type: integer
           minimum: 0
@@ -2763,6 +2905,31 @@ components:
           description: The artifacts the Station wrote for the step, each by the name the definition gave it. An artifact the definition does not name, or that was not written, is not kept.
           items:
             $ref: "#/components/schemas/ArtifactResult"
+        outputs:
+          type: array
+          maxItems: 10
+          description: The outputs the Station wrote for a step that succeeded, by the name the definition gave each.
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, files, sha256]
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              files:
+                type: integer
+                minimum: 0
+                maximum: 2147483647
+                description: How many files and links it holds.
+              sha256:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+                description: The SHA-256 of the tar file as sent.
+        output:
+          type: string
+          maxLength: 64
+          description: The output a step failed for, with the codes output_missing, output_too_large, output_unusable and output_not_kept.
         log_unfinished:
           type: boolean
           description: The server did not take all of the step's log within the Station's limit, so the log is not kept; the Flight says so in its problems.

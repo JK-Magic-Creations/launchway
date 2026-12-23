@@ -9,7 +9,9 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
@@ -29,8 +31,11 @@ type serverMove struct {
 	agreed bool
 }
 
-// judgeMoves is judgePush for a push, or for the move of a merge.
+// judgeMoves is judgePush for a push, or for the move of a merge. An archived repository takes neither.
 func (h *Hosting) judgeMoves(ctx context.Context, u *work.Unit, repo uuid.UUID, changes []api.RefChange, merge serverMove) (api.RefPlan, error) {
+	if err := refuseArchived(ctx, u, repo); err != nil {
+		return api.RefPlan{}, err
+	}
 	rules, err := h.judgedRules(ctx, u, repo)
 	if err != nil {
 		return api.RefPlan{}, err
@@ -70,6 +75,23 @@ func (h *Hosting) judgeMoves(ctx context.Context, u *work.Unit, repo uuid.UUID, 
 			Record: refusalEntry(repo, first, len(lines))}
 	}
 	return plan, nil
+}
+
+// archivedPush is what a push to an archived repository is told.
+const archivedPush = "This repository is archived and takes no pushes, so nothing was changed. Take it out of the archive to push to it."
+
+// refuseArchived refuses the push of an archived repository. The door has found that the caller may push, so they are told why.
+func refuseArchived(ctx context.Context, u *work.Unit, repo uuid.UUID) error {
+	row, err := gitdb.New(u.Tx()).LiveByID(ctx, gitdb.LiveByIDParams{OrgID: u.Organization(), ID: repo})
+	switch {
+	case tenancy.IsNoRows(err):
+		return nil // gone: the rules find that below, and the transport has its own answer
+	case err != nil:
+		return err
+	case row.IsArchived:
+		return &api.RefusedPush{Message: archivedPush}
+	}
+	return nil
 }
 
 // judgedRules are the rules of the repository, ready to judge with. A rule that is not readable is an error, as rules that cannot be read

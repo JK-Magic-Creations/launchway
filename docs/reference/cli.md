@@ -176,6 +176,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git list-tree <repository>` | `gitListTree` | List a directory of a repository | `git.read` |
 | `git mark-pull-file-viewed <repository> <number>` | `gitMarkPullFileViewed` | Mark a file of a pull request as viewed | `git.read` |
 | `git open-pull-request <repository>` | `gitOpenPullRequest` | Open a pull request | `git.pull_write` |
+| `git prepare-repository <repository>` | `gitPrepareRepository` | Make a repository that was not made | `git.create` |
 | `git register-server` | `gitRegisterServer` | Register a Git server | `git.servers` |
 | `git release-old-name <repository>` | `gitReleaseOldName` | Release an old name of a repository | `git.admin` |
 | `git reopen-pull-request <repository> <number>` | `gitReopenPullRequest` | Reopen a pull request | `git.pull_write` |
@@ -387,6 +388,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `pipelinesHeldPlan` | route of a Station, which signs its own requests |
 | `pipelinesHeldStep` | route of a Station, which signs its own requests |
 | `pipelinesPurgePipeline` | the route does not take a bearer token |
+| `pipelinesReadInput` | route of a Station, which signs its own requests |
 | `pipelinesSetCredential` | the route does not take a bearer token |
 | `pipelinesSetSecretRefs` | the route does not take a bearer token |
 | `readInvitation` | open route: it needs no credential and is not an operation of a signed-in caller |

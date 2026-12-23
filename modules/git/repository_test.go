@@ -669,8 +669,9 @@ func TestARepositoryOnThePlatformGitServerIsRefusedWhenTheModuleKeepsNoDisk(t *t
 func TestACreatedRepositoryLeavesTheJobThatMakesItsDirectory(t *testing.T) {
 	w := newWorld(t)
 	w.mustCreate(t, w.a, "shop")
-	if got := w.queue.kinds(); fmt.Sprint(got) != fmt.Sprint([]string{git.KindDiskSync}) {
-		t.Fatalf("a creation queued %v, want one disk job", got)
+	// Beside it, the later look at the repositories that are waited for (a server of an earlier release ends no wait).
+	if got := w.queue.kinds(); fmt.Sprint(got) != fmt.Sprint([]string{git.KindDiskSync, git.KindReconcile}) {
+		t.Fatalf("a creation queued %v, want the disk job and the look", got)
 	}
 }
 

@@ -378,7 +378,9 @@ func (s *Server) refuseTransfer(w http.ResponseWriter, c *call, outcome Outcome,
 // The answers that must not differ. An anonymous caller is given the first for a private repository and for one that does not
 // exist, and for a write to a public one; a signed-in caller is given the second for a repository that is not theirs to see.
 const (
-	msgSignIn      = "Authentication is required to use this repository. Sign in, and check the repository address."
+	msgSignIn = "Authentication is required to use this repository. Sign in, and check the repository address."
+	// msgNotMade is told only to a caller who may read the repository: it is not on this server.
+	msgNotMade     = "This repository is not on the Git server: it is being made, or its making failed. Try again in a moment."
 	msgNotFound    = "Repository not found. Check the address, and that your account may read the repository."
 	msgAccessEnded = "Your access to this repository has ended, so the transfer was stopped."
 )
@@ -606,7 +608,10 @@ func (s *Server) startEnded(ctx context.Context, w http.ResponseWriter, c *call)
 // none in the answer.
 func (s *Server) unservable(w http.ResponseWriter, c *call, err error) {
 	if errors.Is(err, ErrNotFound) {
-		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
+		// The request was authorized against the repository's record, so it is one the platform keeps: the disk does not have it
+		// (yet). A 404 would send the caller to check the name and the permission.
+		w.Header().Set("Retry-After", "5")
+		s.refuse(w, c, OutcomeBusy, http.StatusServiceUnavailable, msgNotMade)
 		return
 	}
 	if errors.Is(err, ErrImportBusy) {

@@ -43,6 +43,15 @@ func (l *DiskLink) SetBrowser(b Browser) error {
 	return nil
 }
 
+// Browser is the Browser the link was given, once it was: what a server with the disk answers its cell peers with.
+func (l *DiskLink) Browser() (Browser, bool) {
+	b := l.browse.b.Load()
+	if b == nil {
+		return nil, false
+	}
+	return *b, true
+}
+
 // browser is the Browser of the module's disk, or an error that says there is none yet.
 func (h *Hosting) browser() (Browser, error) {
 	if h.browse != nil {
@@ -75,6 +84,10 @@ func browseProblem(err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, gitview.ErrNoRepository):
+		// The caller found the live record and may read it, so the repository is one the platform keeps: the disk does not have it
+		// (yet). It is never answered as not found, which would send the caller to check the name and the permission.
+		return api.NewError("unavailable", "The repository is not on the Git server: it is being made, or its making failed. Try again in a moment.").WithRetryAfter(5)
 	case errors.As(err, &r) && errors.Is(err, gitview.ErrNotFound):
 		return api.NewError("not_found", r.Detail+".")
 	case errors.Is(err, gitview.ErrNotFound):
@@ -85,6 +98,8 @@ func browseProblem(err error) error {
 		return api.NewError("unprocessable", "The answer is larger than a read may give: ask for less, or for a narrower path.")
 	case errors.Is(err, gitview.ErrBusy):
 		return api.NewError("unavailable", "The server is busy with other reads. Try again in a moment.").WithRetryAfter(5)
+	case errors.Is(err, gitview.ErrUnreachable):
+		return api.NewError("unavailable", "The Git server cannot be reached. Try again in a moment.").WithRetryAfter(5)
 	case errors.Is(err, gitview.ErrNotReady):
 		return api.NewError("unavailable", "The Git storage is not ready. Try again in a moment.").WithRetryAfter(30)
 	}

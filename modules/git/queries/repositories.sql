@@ -201,3 +201,28 @@ DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
 UPDATE git.repositories SET default_push_opened_at = @default_push_opened_at, version = version + 1, updated_at = now()
 WHERE org_id = @org_id AND id = @id AND state = 'live' AND version = @version
 RETURNING *;
+
+-- name: StorageWanted :exec
+-- The repository is asked to be made: preparing from now, whatever it was.
+INSERT INTO git.repository_storage (org_id, id, state, reason, since)
+VALUES (@org_id, @repository_id::uuid, 'preparing', '', @at)
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', since = EXCLUDED.since;
+
+-- name: StorageFailed :exec
+UPDATE git.repository_storage SET state = 'failed', reason = @reason, since = @at
+WHERE org_id = @org_id AND id = @repository_id::uuid;
+
+-- name: StorageMade :exec
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = @repository_id::uuid;
+
+-- name: StorageOf :many
+-- The rows of the repositories named: one with no row is made.
+SELECT id AS repository_id, state, reason, since FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageMadeOf :exec
+-- The rows of the repositories named that are on disk after all.
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageWaiting :many
+-- A page of the repositories that are waited for, by id.
+SELECT id FROM git.repository_storage WHERE org_id = @org_id AND id > @after::uuid ORDER BY id LIMIT @page_size;

@@ -2,6 +2,8 @@ package crypt
 
 import (
 	"context"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"strings"
 
 	"github.com/google/uuid"
@@ -33,6 +35,8 @@ type DirectoryKeyStore interface {
 	// Insert adds a key as the active one of its purpose and version, and says whether it did: false means another caller made
 	// that version first.
 	Insert(ctx context.Context, tx tenancy.Tx, rec KeyRecord) (bool, error)
+	// Retire makes the active key of the purpose a retired one, if there is one.
+	Retire(ctx context.Context, tx tenancy.Tx, p Purpose) error
 }
 
 // GlobalDoor runs fn in a transaction bound to no Organization; the identity part hands one to ProvisionDirectory, since this part
@@ -42,6 +46,15 @@ type GlobalDoor func(ctx context.Context, fn func(ctx context.Context, tx tenanc
 // ProvisionDirectory makes the directory's data key, if it has none. It is safe to call again and from many servers at once. It
 // reads in one transaction (read), wraps the new key with no transaction open, and stores it in a second (write).
 func (s *Service) ProvisionDirectory(ctx context.Context, read, write GlobalDoor) error {
+	return s.provisionDirectory(ctx, PurposeData, read, write)
+}
+
+// ProvisionPeerKey is ProvisionDirectory for the installation's peer key (PurposePeer).
+func (s *Service) ProvisionPeerKey(ctx context.Context, read, write GlobalDoor) error {
+	return s.provisionDirectory(ctx, PurposePeer, read, write)
+}
+
+func (s *Service) provisionDirectory(ctx context.Context, p Purpose, read, write GlobalDoor) error {
 	if s.dir == nil {
 		return ErrNotConfigured
 	}
@@ -53,11 +66,13 @@ func (s *Service) ProvisionDirectory(ctx context.Context, read, write GlobalDoor
 		return err
 	}
 	for _, r := range recs {
-		if r.Purpose == PurposeData {
+		if r.Purpose == p {
+			// Another server may have made it since this one read the keys into memory.
+			s.cache.expire(DirectoryID())
 			return nil
 		}
 	}
-	pk, err := s.prepare(ctx, DirectoryID(), PurposeData, 1)
+	pk, err := s.prepare(ctx, DirectoryID(), p, 1)
 	if err != nil {
 		return err
 	}
@@ -67,6 +82,96 @@ func (s *Service) ProvisionDirectory(ctx context.Context, read, write GlobalDoor
 	})
 	s.cache.expire(DirectoryID())
 	return err
+}
+
+// RotatePeerKey makes the next version of the installation's peer key and retires the current one, and returns the new version (1 if
+// there was no key). Servers read the key when they start, so a rotation takes effect on each at its next start; they go on accepting
+// the version before the newest, so a secret that was taken is refused everywhere only after two rotations, each followed by a restart. A server
+// that has not restarted since the rotation before holds neither of the two newest after another one, so a key that was rotated
+// before is rotated again only when restarted says every server has started since (ErrRestartFirst).
+func (s *Service) RotatePeerKey(ctx context.Context, read, write GlobalDoor, restarted bool) (uint32, error) {
+	if s.dir == nil {
+		return 0, ErrNotConfigured
+	}
+	var recs []KeyRecord
+	if err := read(ctx, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		recs, err = s.dir.List(ctx, tx)
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	if len(recs) >= MaxKeys {
+		return 0, ErrTooLarge
+	}
+	var newest uint32
+	for _, r := range recs {
+		if r.Purpose == PurposePeer {
+			newest = max(newest, r.Version)
+		}
+	}
+	if newest > 1 && !restarted {
+		return 0, ErrRestartFirst
+	}
+	pk, err := s.prepare(ctx, DirectoryID(), PurposePeer, newest+1)
+	if err != nil {
+		return 0, err
+	}
+	err = write(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if rerr := s.dir.Retire(ctx, tx, PurposePeer); rerr != nil {
+			return rerr
+		}
+		made, ierr := s.dir.Insert(ctx, tx, pk.record())
+		if ierr == nil && !made {
+			return ErrConflict
+		}
+		return ierr
+	})
+	s.cache.expire(DirectoryID())
+	if err != nil {
+		return 0, err
+	}
+	return newest + 1, nil
+}
+
+// Derived is a secret made from one version of the installation's peer key (DirectoryDerived).
+type Derived struct {
+	Version uint32
+	Secret  [32]byte
+}
+
+// DirectoryDerived gives one secret for label from each of the two newest versions of the installation's peer key, newest first:
+// the current one, which a caller uses, and the one before it, which it still accepts while the servers change over. The key itself
+// is never given out, and no other purpose's key can be asked for: a secret made from the key that seals values would be a second
+// use of it.
+func (s *Service) DirectoryDerived(ctx context.Context, tx tenancy.Tx, label string) ([]Derived, error) {
+	if s.dir == nil {
+		return nil, ErrNotConfigured
+	}
+	if label == "" {
+		return nil, ErrInvalid
+	}
+	e, err := s.entry(ctx, tx, DirectoryID())
+	if err != nil {
+		return nil, err
+	}
+	var out []Derived
+	for v := e.active[PurposePeer]; v >= 1 && len(out) < 2; v-- {
+		key, kerr := s.keyOfVersion(ctx, tx, DirectoryID(), PurposePeer, v)
+		if kerr != nil {
+			return nil, kerr
+		}
+		derived, derr := hkdf.Key(sha256.New, key[:], nil, "launchway/crypt/v1/derived\x00"+label, len(Derived{}.Secret))
+		clear(key[:])
+		if derr != nil {
+			return nil, derr
+		}
+		out = append(out, Derived{Version: v, Secret: [32]byte(derived)})
+		clear(derived)
+	}
+	if len(out) == 0 {
+		return nil, ErrNoKey
+	}
+	return out, nil
 }
 
 // SealDirectory seals plaintext for one column of one row of a table of the directory, under the directory's active data key. tx

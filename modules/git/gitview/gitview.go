@@ -40,6 +40,9 @@ var (
 	ErrCommandFailed = errors.New("gitview: a Git command of the read failed")
 	// ErrNotReady is a server whose Git storage is not there yet.
 	ErrNotReady = errors.New("gitview: the Git storage is not ready")
+	// ErrUnreachable is a server that keeps no repositories and could not ask the one that does. It is an ErrNotReady: the same
+	// request works once that server answers.
+	ErrUnreachable = errors.New("gitview: the Git server cannot be reached")
 )
 
 // NoRepository is ErrNoRepository with the sentence to show.

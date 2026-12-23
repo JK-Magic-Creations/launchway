@@ -250,6 +250,10 @@ func (e *Executor) ended(ctx context.Context, output *spawn.Task, out agent.Outc
 	drained, cancel := context.WithTimeout(ctx, drainWait)
 	defer cancel()
 	switch err := output.Wait(drained); {
+	case ctx.Err() != nil:
+		// The copy ends without an error when its caller goes (attach), so what it left out is not known: this is not the end of a whole output,
+		// after which the start of a secret that is held back would be written.
+		return agent.Outcome{}, fmt.Errorf("%w: %w", agent.ErrBegun, ctx.Err())
 	case err != nil && out.OOM:
 		return agent.Outcome{}, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	case err != nil:

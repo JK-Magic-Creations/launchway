@@ -66,7 +66,7 @@ $(GATE_STAMP):
 	$(foreach t,$(GATE_TOOLS),GOWORK=off go build -o $(TOOLBIN)/$(t) ./tools/$(t) &&) true
 	@touch $@
 
-.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check backup-test $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
+.PHONY: openbao-test test-runtime help check check-browser prepush daily judge judge-go tools web-tools toolchain warm gates generate data-inventory kernel-ci-image server-image station-image edge-image fuzz timing bench-jobs bench-api fuzz-crypt fuzz-webauthn chart-check backup-test $(GATES) $(BROWSER_GATES) $(DAILY_GATES)
 
 # The image the pipeline's steps run in: the pinned Go image, the pinned gate tools and the pinned packages. Scan it, push it to the
 # installation's own registry. The pipeline does not use this image yet.
@@ -99,6 +99,12 @@ station-image:
 	git archive --format=tar HEAD > bin/station-image.tar
 	tar -x -f bin/station-image.tar -C bin/station-image
 	podman build --format oci -f bin/station-image/deploy/images/station/Containerfile -t $(STATION_IMAGE) bin/station-image
+
+# The image of the edge proxy (the chart's edgeProxy): two published images and nothing of this tree, so its build context is
+# its own directory. Build it again whenever either digest moves, scan it and push it, as the other images.
+EDGE_IMAGE ?= localhost/launchway-edge:dev
+edge-image:
+	podman build -f deploy/images/edge/Containerfile -t $(EDGE_IMAGE) deploy/images/edge
 
 help:
 	@echo "make backup-test  the backup, restore and restore-drill scripts against a real PostgreSQL in the image the jobs run in (needs Podman or Docker); not part of make check"

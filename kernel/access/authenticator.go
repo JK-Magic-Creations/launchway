@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationkey"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -17,6 +18,20 @@ import (
 // ErrBusy means the server could not check the session now (the feed is not fresh and every place to read the database is taken).
 // The API answers it 503 with Retry-After: 1.
 var ErrBusy = errors.New("access: the session could not be checked now")
+
+// Signer is the API's RequestSigner: the Station, or replica of a role server, whose signature the request carries. Nothing is
+// verified.
+func (*Service) Signer(r *http.Request) (string, bool) {
+	token, ok := stationAssertion(r)
+	if !ok {
+		return "", false
+	}
+	_, _, signer, err := stationkey.Peek(token)
+	if err != nil {
+		return "", false
+	}
+	return signer.String(), true
+}
 
 // Authenticate is the API's Authenticator. A route accepts one kind of credential, which the contract declares: an operator's
 // route reads only the operator's session cookie (SessionCookie), a person's route only the person's (PersonCookie), and a

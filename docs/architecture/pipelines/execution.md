@@ -185,6 +185,32 @@ Logs and artifacts live 90 days (the kinds `pipelines-log` and `pipelines-artifa
 
 Not built for logs and artifacts: the server does not yet read an artifact's tar file to check it against the list of files the Station sent, nor the listing against what is stored; a log that is still running is not kept as a partial log when the Station is lost; no upload deadline is enforced, so an artifact whose upload never ends keeps its row; the sweep of expired artifact rows (the object expires, the row stays listed as `expired`) does not exist; an object a Station commits after its step finished is not let go of by the removal of the pipeline; a waiting read of a growing log has no limit per caller; the grants of a purged pipeline are removed in the unit that starts the removal, not paged inside the job; and the generator of the table of calls the wall tests walk refuses a module with no query methods instead of making an empty table.
 
+### Files between steps
+
+An output is a file or a directory that a step hands to the steps that need it. The rules a person sees are in [the pipeline file](../../reference/pipeline-file.md#an-output-outputsname); this is how it works.
+
+```mermaid
+sequenceDiagram
+  participant A as Station in the office
+  participant S as Server
+  participant B as Station in a cloud
+  A->>A: run build, pack dist, SHA-256
+  A->>S: output-1, in parts, then the result with the SHA-256
+  S->>S: build succeeded, deploy is queued
+  B->>S: claim deploy, read its work (inputs: dist, size, SHA-256)
+  B->>S: read dist, 8 MiB at a time
+  B->>B: check the SHA-256, unpack, run deploy
+```
+
+- **The two Stations never speak to each other.** Each only opens connections to the server, so a Station in a private network needs no open port, and neither needs to know that the other exists. The bytes pass through the server into its blob store, encrypted under the Organization's keys, as the kind `pipelines-output`.
+- **Who may read one.** The read (`pipelinesReadInput`) is for a Station, about an item it holds, under the fence it holds it, while the lease lasts and the attempt runs. The server then takes the step of that item, the steps it names in `needs`, and the latest attempt of each in the same Flight. Every other output is not found. So a Station cannot use the item of one step to read the files of another, and a Flight for a change from outside cannot reach the files of another Flight.
+- **The result decides.** The Station sends the outputs before the result. The server turns a success into a failure when the output of a declared name is not there, was not ended, or passes the limits, whatever the Station said. The ledger holds an entry for each output with its size and its digest (`pipelines.output_kept`).
+- **Unpacking.** The Station writes through `os.Root`, only under the output's own path. It refuses a name or a link that leads out, a device, a hard link, and more files or bytes than the server said. A refusal means that the step does not run.
+- **A repeat** shows the outputs of the steps it takes over, as rows of its own over the same stored object. It is refused when one of the objects is gone.
+- **An older Station** does not say that it hands files on (the header `Launchway-Station-Runs`). It is given commands that say so and fail, never a step without its files.
+
+Not built: outputs that are values, a transfer straight between a Station and the object store, and the sharing of equal files between outputs.
+
 ### Caches
 
 A cache entry is keyed by the author's key, the image identity, the tool versions and the platform. Scopes are the default branch, the ref and the pull request; a Flight reads its own scope then the default, and writes only its own (STN-11). Entries have generations, a maximum age (visible default seven days since last use), a quota with eviction of the least recently used, and never change a step's outcome.

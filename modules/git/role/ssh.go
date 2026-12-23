@@ -182,8 +182,8 @@ func (s *Server) sshEndedEarly(c *call, say func(string, ...any)) bool {
 // sshUnservable answers a repository that cannot be served, as unservable does.
 func (s *Server) sshUnservable(c *call, say func(string, ...any), err error) {
 	if errors.Is(err, ErrNotFound) {
-		c.outcome = OutcomeNotFound
-		say("%s", msgNotFound)
+		c.outcome = OutcomeBusy
+		say("%s", msgNotMade)
 		return
 	}
 	s.log.Error("opening a repository", "organization", c.req.org, "repository", c.req.repo, "error", err)
@@ -552,6 +552,7 @@ func (s *Server) sshReceive(ctx context.Context, r SSHRequest, c *call, l *lease
 	var stderr bytes.Buffer
 	head := io.MultiReader(bytes.NewReader(req.encode()), in)
 	proc := s.packProcess(c, l, "", s.limits.MaxPushBytes, req.updates, head, pushOut, &stderr)
+	note(s.log, "tell which refs are taken", tellRefused(pushOut, req.sideband, req.updates))
 	runErr := s.storage.git.runner.Run(runCtx, proc)
 	res := rep.result(req.updates)
 	c.push = res.State
@@ -579,6 +580,11 @@ func (s *Server) sshAllowPush(ctx context.Context, c *call, say func(string, ...
 	if !req.reportStatus {
 		c.outcome = OutcomeBadRequest
 		say("This push did not ask the server for the status of each ref, which the server needs to report how Git answered each command. Update your Git client.")
+		return false
+	}
+	if why := atomicRefused(req); why != "" {
+		c.outcome = OutcomeRefused
+		say("%s", why)
 		return false
 	}
 	if s.gate == nil && c.judge == nil {

@@ -328,7 +328,7 @@ func (h *Hosting) changeRead(ctx context.Context, call *api.OrgCall, change func
 		return RepositoryBody{}, problem(err)
 	}
 	call.SetETag(etagOf(r))
-	return h.liveBody(call.Unit.Slug(), r), nil
+	return h.live(ctx, call.Unit, r)
 }
 
 // mayNameDefault refuses a change that names another branch as the default one by a caller who may not push to it: the branch named would

@@ -99,6 +99,14 @@ func (Directory) List(ctx context.Context, tx tenancy.Tx) ([]crypt.KeyRecord, er
 	return out, nil
 }
 
+// Retire retires the active key of the purpose.
+func (Directory) Retire(ctx context.Context, tx tenancy.Tx, p crypt.Purpose) error {
+	if err := keysdb.New(tx).RetireDirectoryKey(ctx, string(p)); err != nil {
+		return fmt.Errorf("crypt: retire a key of the directory: %w", err)
+	}
+	return nil
+}
+
 // Insert adds an active key of the directory, and says whether it was added.
 func (Directory) Insert(ctx context.Context, tx tenancy.Tx, rec crypt.KeyRecord) (bool, error) {
 	n, err := keysdb.New(tx).InsertDirectoryKey(ctx, keysdb.InsertDirectoryKeyParams{ID: rec.ID, Purpose: string(rec.Purpose), Version: rec.Version, KekRef: string(rec.Ref), KeyWrapped: rec.Wrapped})

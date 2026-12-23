@@ -64,6 +64,8 @@ type Command struct {
 	BodyExample any
 	// IdempotencyRequired says the operation refuses a request with no Idempotency-Key.
 	IdempotencyRequired bool
+	// Wait is set for a command whose answer may say the thing is not there yet; the command line waits for it unless --no-wait is given.
+	Wait *contract.WaitSpec
 	// Idempotency is "none", "optional" or "required": what the operation says of an Idempotency-Key.
 	Idempotency string
 	// NeedsIfMatch says the operation is an update that needs the ETag of what it changes (If-Match).
@@ -331,7 +333,7 @@ func successIsEvents(op contract.Operation) bool {
 
 func makeCommand(doc *contract.Document, op contract.Operation, area string, texts map[string]string) Command {
 	c := Command{Area: area, Verb: verbOf(area, op.ID), Operation: op, IdempotencyRequired: op.Idempotency == "required",
-		Idempotency: op.Idempotency, NeedsIfMatch: op.Concurrency == "etag", Safety: op.Safety}
+		Idempotency: op.Idempotency, NeedsIfMatch: op.Concurrency == "etag", Safety: op.Safety, Wait: op.Wait}
 	for _, other := range doc.Operations() {
 		if other.Path == op.Path && other.Method == http.MethodGet && other.ID != op.ID {
 			c.HasReader = true
@@ -388,7 +390,7 @@ func (c *Command) takeBody(doc *contract.Document, op contract.Operation) {
 // reserved are the names of the flags every command has, which an operation's own flag may not take.
 func reserved() []string {
 	return []string{"help", "org", "server", "profile", "token-file", "output", "columns", "body", "debug", "allow-http", "yes", "o",
-		"idempotency-key", "if-match", "fetch-etag", "all", "max-pages"}
+		"idempotency-key", "if-match", "fetch-etag", "all", "max-pages", "no-wait"}
 }
 
 // nameFlags gives every flag a name no other flag and no global flag has: a flag that would take a taken name is prefixed by where it

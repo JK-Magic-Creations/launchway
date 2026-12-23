@@ -40,6 +40,15 @@ const (
 	CodeRefused      = "refused"
 	CodeSecretAbsent = "secret_unavailable"
 	CodeOther        = "other"
+	// CodeOutputMissing: the step ended with 0 and did not write an output its definition names. CodeOutputTooLarge: an output is over a limit.
+	// CodeOutputUnusable: it holds what cannot be handed on, such as a link that leads out of it, or a file that could not be read or changed
+	// while it was. CodeOutputNotKept: the output did not reach the server.
+	CodeOutputMissing  = "output_missing"
+	CodeOutputTooLarge = "output_too_large"
+	CodeOutputUnusable = "output_unusable"
+	CodeOutputNotKept  = "output_not_kept"
+	// CodeInputUnavailable: the Station could not fetch an output of a step this one needs, or it was not what was stored. Nothing ran.
+	CodeInputUnavailable = "input_unavailable"
 	// CodeCanceled: the Station stopped the step because the server told it to. It is accepted only for a Flight that was canceled.
 	CodeCanceled = "canceled"
 )
@@ -77,6 +86,9 @@ type StepWork struct {
 	Secrets        map[string]keys.SecretRef
 	TimeoutSeconds int
 	Artifacts      []definition.Artifact
+	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
+	Outputs []definition.Output
+	Inputs  []StepOutput
 }
 
 // StepResult is what a Station reports of a step item.
@@ -88,6 +100,9 @@ type StepResult struct {
 	ImageDigest string
 	// Artifacts are the artifacts the Station says it wrote, by the name the definition gave: the files in each.
 	Artifacts []ArtifactResult
+	// Outputs are the outputs the Station wrote. Output names the one a step failed for, with the codes of an output or an input.
+	Outputs []OutputResult
+	Output  string
 	// LogUnfinished says the Station could not end the step's log, so none of it is kept.
 	LogUnfinished bool
 }
@@ -100,9 +115,10 @@ func (r StepResult) check() error {
 		}
 	case stations.OutcomeFailed:
 		switch r.Code {
-		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable, CodeCanceled:
+		case CodeScriptExit, CodeTimeout, CodeCouldNotRun, CodeRefused, CodeSecretAbsent, CodeOther, CodeAccessRefused, CodeUnreachable, CodeCanceled,
+			CodeOutputMissing, CodeOutputTooLarge, CodeOutputUnusable, CodeOutputNotKept, CodeInputUnavailable:
 		default:
-			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled or other")
+			return refuse(ErrInvalid, "the code of a step that failed is script_exit, timeout, could_not_run, refused, secret_unavailable, credential_refused, unreachable, canceled, output_missing, output_too_large, output_unusable, output_not_kept, input_unavailable or other")
 		}
 		if r.ImageDigest != "" && !digestPattern.MatchString(r.ImageDigest) {
 			return refuse(ErrInvalid, "the digest of an image is sha256: and 64 hexadecimal digits")
@@ -150,20 +166,40 @@ func loadStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, err
 	if s.attempt, err = db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject}); err != nil {
 		return s, notFound(err)
 	}
+	return s, s.readRest(ctx, u)
+}
+
+// readStep is loadStep for a unit that only reads: nothing is held, so what it says may change before the unit ends.
+func readStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, error) {
+	db := pipelinesdb.New(u.Tx())
+	var s stepOf
+	var err error
+	if s.attempt, err = db.GetStepAttempt(ctx, pipelinesdb.GetStepAttemptParams{OrgID: u.Organization(), ID: subject}); err != nil {
+		return s, notFound(err)
+	}
+	if s.flight, err = db.GetFlight(ctx, pipelinesdb.GetFlightParams{OrgID: u.Organization(), ID: s.attempt.FlightID}); err != nil {
+		return s, notFound(err)
+	}
+	return s, s.readRest(ctx, u)
+}
+
+// readRest reads the definition and the pipeline of the Flight.
+func (s *stepOf) readRest(ctx context.Context, u *work.Unit) error {
+	db := pipelinesdb.New(u.Tx())
 	if s.flight.DefinitionID == nil {
-		return s, ErrNoFlight
+		return ErrNoFlight
 	}
 	row, err := db.GetDefinition(ctx, pipelinesdb.GetDefinitionParams{OrgID: u.Organization(), ID: *s.flight.DefinitionID})
 	if err != nil {
-		return s, fmt.Errorf("the definition of a Flight: %w", err)
+		return fmt.Errorf("the definition of a Flight: %w", err)
 	}
 	if s.def, err = definition.Decode(row.Body); err != nil {
-		return s, fmt.Errorf("the definition of a Flight: %w", err)
+		return fmt.Errorf("the definition of a Flight: %w", err)
 	}
 	if s.pipe, err = db.GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: s.flight.PipelineID}); err != nil {
-		return s, notFound(err)
+		return notFound(err)
 	}
-	return s, nil
+	return nil
 }
 
 // HeldStep is a Station's read of a step item it holds under the fence. The read moves the attempt to running, records the Station
@@ -241,6 +277,9 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 			return StepWork{}, err
 		}
 	}
+	if err == nil {
+		out.Inputs, err = inputsOf(ctx, u, s)
+	}
 	if err != nil || out.SecretsWithheld == "" {
 		return out, err
 	}
@@ -316,7 +355,7 @@ func stepWorkOf(s stepOf, gitDefault string, grants []Grant, org string) (StepWo
 	out := StepWork{
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
 		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe, gitDefault),
-		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts,
+		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts, Outputs: step.Outputs,
 	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, gitDefault, grants, step.Secrets)
@@ -363,6 +402,10 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err = s.takes(item, u.Actor().Ref, in); err != nil {
 		return false, err
 	}
+	in, outs, err := f.takeOutputs(ctx, u, s, item, in)
+	if err != nil {
+		return false, err
+	}
 	v := verdict{}
 	if in.Outcome == stations.OutcomeFailed {
 		v = judge(s.flight, s.step(), s.attempt.Attempt, in.Code, u.Now(), time.Time{})
@@ -371,7 +414,7 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if err != nil || !ended {
 		return false, err
 	}
-	if err = f.keepBytes(ctx, u, s, item, in); err != nil {
+	if err = f.keepBytes(ctx, u, s, item, in, outs); err != nil {
 		return false, err
 	}
 	if err = f.recordFinished(ctx, u, s, in, status, v); err != nil {

@@ -650,8 +650,19 @@ func TestAnOnDiskRepositoryThatIsGoneBeforeStartIsRefusedWithoutRunningGit(t *te
 		t.Fatal(err)
 	}
 	status, body := transportRequest(t, w.handler(t), http.MethodGet, host+"/acme/open/info/refs?service=git-upload-pack", "", nil)
-	if status != http.StatusNotFound || !strings.Contains(body, "Repository not found") || w.runner.runs.Load() != 0 {
+	// The record says it is there, so whoever may read it is told to try again: it may still be being made.
+	if status != http.StatusServiceUnavailable || !strings.Contains(body, "being made") || w.runner.runs.Load() != 0 {
 		t.Fatalf("the missing on-disk repository answered %d %q, %d runs", status, body, w.runner.runs.Load())
+	}
+	// Whoever may not read it is told nothing of that.
+	closed := w.create(t, "closed", gitmodule.Private)
+	if err := w.storage.Delete(t.Context(), w.scope.Organization().ID(), closed.ID); err != nil {
+		t.Fatal(err)
+	}
+	status, body = transportRequest(t, w.handler(t), http.MethodGet, host+"/acme/closed/info/refs?service=git-upload-pack", "", nil)
+	never, neverBody := transportRequest(t, w.handler(t), http.MethodGet, host+"/acme/never-made/info/refs?service=git-upload-pack", "", nil)
+	if status == http.StatusServiceUnavailable || status != never || body != neverBody {
+		t.Errorf("a private repository that is not on disk answered %d %q, one that never was %d %q", status, body, never, neverBody)
 	}
 }
 

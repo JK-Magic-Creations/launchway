@@ -1,9 +1,11 @@
 {{/* Traffic rules, written once and rendered for the one authority the installation chose: standard NetworkPolicy, or Cilium's
-     CiliumNetworkPolicy. A peer is {cidr, except} or {namespace, podLabels}; a port is {port, protocol}. */}}
+     CiliumNetworkPolicy. A peer is {cidr, except} or {namespace, podLabels},
+     and for Cilium's rules {entity: ingress}, the identity of traffic that comes through Cilium's own gateway; a port is {port, protocol}. */}}
 
 {{- define "launchway.k8sPeers" -}}
 {{- range . }}
-{{- if .cidr }}
+{{- if .entity }}{{ fail "a peer {entity: ...} is understood by Cilium's rules only (global.networkPolicy.provider: cilium)" }}
+{{- else if .cidr }}
 - ipBlock:
     cidr: {{ .cidr | quote }}
     {{- with .except }}
@@ -37,7 +39,10 @@
 {{- $dir := .dir -}}
 {{- $ports := .ports -}}
 {{- range .peers }}
-{{- if .cidr }}
+{{- if .entity }}
+- {{ $dir }}Entities:
+    - {{ .entity | quote }}
+{{- else if .cidr }}
 - {{ $dir }}CIDRSet:
     - cidr: {{ .cidr | quote }}
       {{- with .except }}
