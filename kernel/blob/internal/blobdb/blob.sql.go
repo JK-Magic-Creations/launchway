@@ -559,6 +559,35 @@ func (q *Queries) DeleteSessionParts(ctx context.Context, arg DeleteSessionParts
 	return result.RowsAffected(), nil
 }
 
+const endGrowing = `-- name: EndGrowing :execrows
+UPDATE kernel.blob_growing SET state = 'committed', committed_at = $1, lease_token = lease_token + 1
+WHERE org_id = $2 AND id = $3 AND state = 'growing' AND holder_name = $4 AND holder_id = $5
+`
+
+type EndGrowingParams struct {
+	Now        *time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+	HolderName string
+	HolderID   uuid.UUID
+}
+
+// Ends the growth of an object whose writer is gone at what is durable, for the record that holds it. The writer's lease is taken from it, so that
+// its own commit, which may come late, is refused like its appends.
+func (q *Queries) EndGrowing(ctx context.Context, arg EndGrowingParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endGrowing,
+		arg.Now,
+		arg.OrgID,
+		arg.ID,
+		arg.HolderName,
+		arg.HolderID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const eraseGrowing = `-- name: EraseGrowing :execrows
 DELETE FROM kernel.blob_growing WHERE org_id = $1 AND id = $2
 `

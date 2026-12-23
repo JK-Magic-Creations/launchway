@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-150 tables and 1563 columns.
+150 tables and 1564 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1507 |
+| operational | 1508 |
 | public | 6 |
 
 ## Tables
@@ -1649,6 +1649,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `after_failure` | operational | clear | - | - | what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight) |
 | `pipelines.step_attempts` | `may_run_until_at` | operational | clear | - | - | until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again |
 | `pipelines.step_attempts` | `pool_id` | operational | clear | - | - | the pool of Stations the attempt was queued for |
+| `pipelines.step_attempts` | `log_cut_at` | operational | clear | - | - | when the server ended the log because its Station was lost, so that its end may be missing, and none for a log its Station ended |
 | `pipelines.step_splits` | `org_id` | operational | clear | - | - | - |
 | `pipelines.step_splits` | `id` | operational | clear | - | - | - |
 | `pipelines.step_splits` | `pipeline_id` | operational | clear | - | - | - |

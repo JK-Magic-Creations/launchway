@@ -54,15 +54,18 @@ func (x *ObjectUnits) owns(ctx context.Context, u *work.Unit, item uuid.UUID) (w
 }
 
 // WrittenIn lists the objects Stations wrote for an item of the unit's module under one fence, by name; a fence of zero is the fence the
-// item is held under now, or was finished under. An object of any other fence is not in it: what a Station wrote after it lost its hold
-// is never read here. The list is bounded (ObjectsConfig.ListLimit).
+// item is held under now, or was finished under. The fence of an item that was lost or canceled has moved on from its holder's, so that nothing is
+// written any more; zero is then the last fence a Station wrote under. An object of any other fence is not in it: what a Station wrote after it lost
+// its hold is never read here. The list is bounded (ObjectsConfig.ListLimit).
 func (x *ObjectUnits) WrittenIn(ctx context.Context, u *work.Unit, item uuid.UUID, fence int64) ([]WrittenObject, error) {
 	k, row, _, err := x.owns(ctx, u, item)
 	if err != nil {
 		return nil, err
 	}
 	if fence == 0 {
-		fence = row.Fence
+		if fence, err = lastFence(ctx, k, row); err != nil {
+			return nil, err
+		}
 	}
 	rows, err := itemdb.New(k.Tx).ListObjectsOfFence(ctx, itemdb.ListObjectsOfFenceParams{OrgID: k.Scope.Organization().ID(), ItemID: item, Fence: fence, RowLimit: clamp32(x.o.cfg.ListLimit)})
 	if err != nil {
@@ -73,6 +76,14 @@ func (x *ObjectUnits) WrittenIn(ctx context.Context, u *work.Unit, item uuid.UUI
 		out = append(out, WrittenObject{Name: r.Name, ID: r.ID, Growing: r.IsGrowing, Fence: fence})
 	}
 	return out, nil
+}
+
+// lastFence is the fence whose writes count for an item: the one it has, or for one that ended without its holder the last one that wrote.
+func lastFence(ctx context.Context, k work.Kernel, row itemdb.GetItemRow) (int64, error) {
+	if row.State != "failed" || row.StationID != nil {
+		return row.Fence, nil
+	}
+	return itemdb.New(k.Tx).LastFenceWritten(ctx, itemdb.LastFenceWrittenParams{OrgID: k.Scope.Organization().ID(), ItemID: row.ID})
 }
 
 // DiscardOthersIn lets go of every object of an item of the unit's module that was written under a fence other than keep, in the unit's

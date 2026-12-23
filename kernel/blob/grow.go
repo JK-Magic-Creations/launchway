@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -617,6 +618,35 @@ func committedAlready(g blobdb.KernelBlobGrowing, token, size int64) error {
 		return ErrFenced
 	}
 	return &OffsetError{Received: g.PlainSize}
+}
+
+// endGrowing ends a growing object of a module without its writer (see Units.EndIn).
+func (s *Service) endGrowing(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, module string, id uuid.UUID, h Holder) (Growing, error) {
+	org, q, now := scope.Organization().ID(), blobdb.New(tx), s.now()
+	if err := s.gate(ctx, q, org); err != nil {
+		return Growing{}, err
+	}
+	g, err := q.GetGrowing(ctx, blobdb.GetGrowingParams{OrgID: org, ID: id})
+	if err != nil {
+		return Growing{}, notFound(err)
+	}
+	if !strings.HasPrefix(g.KindName, module+"-") || h.Name != module || g.HolderName != h.Name || g.HolderID != h.ID {
+		return Growing{}, ErrNotFound
+	}
+	n, err := q.EndGrowing(ctx, blobdb.EndGrowingParams{OrgID: org, ID: id, HolderName: h.Name, HolderID: h.ID, Now: &now})
+	if err != nil {
+		return Growing{}, err
+	}
+	if n == 0 {
+		return s.stateIn(ctx, q, org, id) // it was ended before, or given up
+	}
+	if g, err = q.GetGrowing(ctx, blobdb.GetGrowingParams{OrgID: org, ID: id}); err != nil {
+		return Growing{}, notFound(err)
+	}
+	if err = s.enqueue(ctx, tx, scope, jobCompose, idPayload{ID: id}, dedup("blob.compose:"+id.String())); err != nil {
+		return Growing{}, err
+	}
+	return growingOf(g), s.record(ctx, tx, scope, event{kind: KindGrowingCommitted, object: id, blobKind: g.KindName, store: g.Store, size: g.PlainSize, parts: int(g.Segments)})
 }
 
 // AbandonGrowing gives a growing object up, for the holder of the lease: it takes no more appends, its parts are removed and its room

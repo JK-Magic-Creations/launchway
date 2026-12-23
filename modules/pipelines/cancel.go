@@ -605,7 +605,7 @@ func (f *Flights) cancelStep(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 		return err // it had ended
 	}
 	if r.ItemID != nil {
-		if err := errors.Join(f.dropItem(ctx, u, *r.ItemID), f.letGoOf(ctx, u, *r.ItemID)); err != nil {
+		if err := errors.Join(f.dropItem(ctx, u, *r.ItemID), f.keepLost(ctx, u, stepOf{attempt: r, flight: fl})); err != nil {
 			return err
 		}
 	}

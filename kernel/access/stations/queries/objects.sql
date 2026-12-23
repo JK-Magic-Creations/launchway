@@ -23,3 +23,7 @@ DELETE FROM kernel.station_objects WHERE org_id = @org_id AND item_id = ANY(@ite
 -- Every object an item has, under any fence, oldest fence first: the module lets go of those of the fences it did not accept.
 SELECT name, id, fence, is_growing FROM kernel.station_objects
 WHERE org_id = @org_id AND item_id = @item_id ORDER BY fence, name LIMIT @row_limit;
+
+-- name: LastFenceWritten :one
+-- The newest fence anything was written under for an item, zero when nothing was.
+SELECT COALESCE(max(fence), 0)::bigint FROM kernel.station_objects WHERE org_id = @org_id AND item_id = @item_id;

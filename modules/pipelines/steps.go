@@ -589,7 +589,7 @@ func (f *Flights) endAttempt(ctx context.Context, u *work.Unit, s stepOf, item u
 	}
 	switch {
 	case tenancy.IsNoRows(err) && flight.StepStatus(s.attempt.Status).Final():
-		return "", false, f.letGoOf(ctx, u, item)
+		return "", false, f.letGoOf(ctx, u, item, s.attempt)
 	case tenancy.IsNoRows(err):
 		return "", false, refuse(ErrNotHeld, "a step that was never read cannot have succeeded")
 	}

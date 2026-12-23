@@ -249,6 +249,31 @@ func TestTheModuleReadsWhatWasWrittenUnderTheFenceItAsksFor(t *testing.T) {
 	}
 }
 
+// What the holder of an item wrote is still read after the item was lost, whose fence has moved on: under the fence it was written.
+func TestTheModuleReadsWhatTheHolderOfALostItemWrote(t *testing.T) {
+	f := newObjectsFixture(t)
+	st, item, got := f.held()
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		return f.units().BeginIn(ctx, u, st, item, got.Fence, 0)
+	})
+	if _, err := f.objects.Append(f.t.Context(), f.mustPlan(st, item, got.Fence, "log"), 0, bytes.NewReader([]byte("abc")), 3, ""); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.drop(st, stations.Dropped{}); n != 1 {
+		t.Fatalf("%d items were lost, want one", n)
+	}
+	if _, err := f.plan(st, item, got.Fence, "log"); !errors.Is(err, stations.ErrFence) {
+		t.Fatalf("the holder still writes: %v", err)
+	}
+	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
+		written, err := f.objects.Units().WrittenIn(ctx, u, item, 0)
+		if err != nil || len(written) != 1 || written[0].Name != "log" || written[0].Fence != got.Fence {
+			t.Errorf("what the module reads of the lost item: %+v, %v", written, err)
+		}
+		return nil
+	})
+}
+
 // The module lets go of the objects of every fence but the one it accepts, as the holder of the item's record: the one that a record
 // holds is unlinked, and the one nothing holds changes nothing.
 func TestTheModuleLetsGoOfTheOtherFences(t *testing.T) {

@@ -441,6 +441,8 @@ type PipelinesStepAttempt struct {
 	MayRunUntilAt *time.Time
 	// class=operational; note=the pool of Stations the attempt was queued for
 	PoolID *uuid.UUID
+	// class=operational; note=when the server ended the log because its Station was lost, so that its end may be missing, and none for a log its Station ended
+	LogCutAt *time.Time
 }
 
 // class=operational; about=which part of a divided step got which items in a Flight

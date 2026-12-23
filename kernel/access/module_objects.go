@@ -100,7 +100,7 @@ func objectAnswer(err error) error {
 		return api.NewError("unavailable", "Another part of the object was being made. Send the part again.").WithRetryAfter(1)
 	case errors.Is(err, stations.ErrNotAnObject), errors.Is(err, blob.ErrNotFound):
 		return api.NewError("not_found", "There is no such object.")
-	case errors.Is(err, blob.ErrFenced), errors.Is(err, blob.ErrNotGrowing), errors.Is(err, stations.ErrObjectKind):
+	case errors.Is(err, blob.ErrFenced), errors.Is(err, blob.ErrNotGrowing), errors.Is(err, blob.ErrSessionClosed), errors.Is(err, stations.ErrObjectKind):
 		return api.NewError("conflict", "The object cannot take this write now.")
 	case errors.Is(err, stations.ErrTooBig), errors.Is(err, stations.ErrNoObject), errors.Is(err, blob.ErrIntegrity),
 		errors.Is(err, blob.ErrInvalid), errors.Is(err, blob.ErrIncomplete), errors.Is(err, blob.ErrQuotaExceeded):

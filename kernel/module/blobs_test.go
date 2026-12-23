@@ -21,6 +21,7 @@ import (
 type kernelParts struct {
 	read       uuid.UUID
 	unlinkedID uuid.UUID
+	endedID    uuid.UUID
 	holder     blob.Holder
 	written    uuid.UUID
 	fence      int64
@@ -41,6 +42,11 @@ func (k *kernelParts) ReadIn(_ context.Context, u *work.Unit, id uuid.UUID) (blo
 func (k *kernelParts) UnlinkIn(_ context.Context, _ *work.Unit, id uuid.UUID, h blob.Holder) error {
 	k.unlinkedID, k.holder = id, h
 	return k.unlinkErr
+}
+
+func (k *kernelParts) EndIn(_ context.Context, _ *work.Unit, id uuid.UUID, h blob.Holder) (blob.Growing, error) {
+	k.endedID, k.holder = id, h
+	return blob.Growing{Size: 7, Final: true}, k.unlinkErr
 }
 
 func (k *kernelParts) WrittenIn(_ context.Context, _ *work.Unit, item uuid.UUID, fence int64) ([]stations.WrittenObject, error) {
@@ -82,6 +88,23 @@ func TestAModuleLetsGoOfAnObjectAsItsOwnRecord(t *testing.T) {
 	if parts.unlinkedID != object || parts.holder != (blob.Holder{Name: "notes", ID: record}) {
 		t.Errorf("the object let go of: %v by %+v, want it let go of by the module's own record", parts.unlinkedID, parts.holder)
 	}
+}
+
+// A module ends an object a lost Station was writing for its own record, and meets a platform hold as the hold of the Organization.
+func TestAModuleEndsAnObjectOfItsOwnRecordAsItIs(t *testing.T) {
+	parts, run := blobsRun(t)
+	object, record := uuid.New(), uuid.New()
+	run(func(ctx context.Context, u *work.Unit, blobs *module.Blobs) error {
+		g, err := blobs.EndAsIs(ctx, u, object, record)
+		if err != nil || g.Size != 7 || parts.endedID != object || parts.holder != (blob.Holder{Name: "notes", ID: record}) {
+			t.Errorf("ended %v of %+v: %+v, %v", parts.endedID, parts.holder, g, err)
+		}
+		parts.unlinkErr = blob.ErrSuspended
+		if _, err = blobs.EndAsIs(ctx, u, object, record); !errors.Is(err, tenancy.ErrSuspended) {
+			t.Errorf("under a hold: %v", err)
+		}
+		return nil
+	})
 }
 
 // An Organization with a platform hold refuses the release of an object with the blob part's error, which a job meets as the hold of its
