@@ -301,11 +301,11 @@ func TestTripsAreSweptAndGoWithTheirConnection(t *testing.T) {
 		return n
 	}
 	b := newBrowser("192.0.2.65")
-	back := w.signInTrip(s, b, c)
+	again := w.signInTrip(s, b, c)
 	if n := count(); n != 1 {
 		t.Fatalf("%d trips, want the link's alone: one under way keeps nothing", n)
 	}
-	must(t, s.finish(b, back), 200)
+	must(t, s.finish(b, again), 200)
 	if n := count(); n != 2 {
 		t.Fatalf("%d trips, want the link's and the sign-in's", n)
 	}
