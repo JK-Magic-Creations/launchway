@@ -178,6 +178,17 @@ func (w *cloneWorld) hosted(t *testing.T, name, definition string) (repositoryID
 // station joins a new pool of acme with a code the Owner issues in the browser, and returns the Station's client.
 func (w *cloneWorld) station(t *testing.T, pool string) (*client.Client, string) {
 	t.Helper()
+	cfg, pool := w.joinStation(t, pool)
+	cl, err := client.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cl, pool
+}
+
+// joinStation joins a Station to the pool, making the pool when none is given, and returns what a client of it is made with.
+func (w *cloneWorld) joinStation(t *testing.T, pool string) (client.Config, string) {
+	t.Helper()
 	w.session.stepUp(t, w.r)
 	if pool == "" {
 		status, made := w.callAs(t, w.owner.Text, "POST", "/v1/organizations/acme/station-pools", `{"name":"builders"}`, "make-the-pool-1")
@@ -207,11 +218,7 @@ func (w *cloneWorld) station(t *testing.T, pool string) (*client.Client, string)
 	if err != nil {
 		t.Fatalf("join: %v", err)
 	}
-	cl, err := client.New(client.Config{Server: w.base, Organization: "acme", Clock: clk, Key: key, OrganizationID: joined.OrganizationID, Station: joined.Station, KeyVersion: joined.KeyVersion})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cl, pool
+	return client.Config{Server: w.base, Organization: "acme", Clock: clk, Key: key, OrganizationID: joined.OrganizationID, Station: joined.Station, KeyVersion: joined.KeyVersion}, pool
 }
 
 func decodeInto(t *testing.T, raw []byte, out any) {

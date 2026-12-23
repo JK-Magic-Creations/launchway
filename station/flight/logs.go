@@ -323,7 +323,8 @@ func addLines(path string, lines ...string) (err error) {
 }
 
 // resume takes up the log an earlier run of the program was sending: it asks the server how much it has, and goes on from there with note as the
-// last line. A log the server has whole is only ended.
+// last line, or with no line when note is empty. A log the server has whole is only
+// ended.
 func (l *logStream) resume(ctx context.Context, note string) error {
 	info, err := os.Stat(l.path)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && info.Size() == 0) {
@@ -348,7 +349,7 @@ func (l *logStream) resume(ctx context.Context, note string) error {
 }
 
 func (l *logStream) noteStart(note string) error {
-	if l.stopped {
+	if l.stopped || note == "" {
 		return nil
 	}
 	return addLines(l.path, note)

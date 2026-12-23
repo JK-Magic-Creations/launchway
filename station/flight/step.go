@@ -59,6 +59,9 @@ type StepHandler struct {
 
 	mu       sync.Mutex
 	prepared map[uuid.UUID]*prepared
+	// live are the items whose steps run here, and busy those whose kept result is being sent; both are read and set under mu.
+	live map[string]bool
+	busy map[string]chan struct{}
 	// worked says this run of the program has taken up a step: the logs in logDir are then not all of an earlier run.
 	worked atomic.Bool
 }
@@ -72,7 +75,7 @@ type prepared struct {
 // NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
 // logs.
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
-	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]*prepared{}}
+	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]*prepared{}, live: map[string]bool{}, busy: map[string]chan struct{}{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
 	h.inner.Waiting = func(w agent.Work, why error) {
 		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
@@ -177,6 +180,16 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	c, err := callerOf(h.Caller, w)
 	if err != nil {
 		return agent.Result{}, err
+	}
+	if err = h.begins(ctx, w.Item); err != nil {
+		return agent.Result{}, err
+	}
+	defer h.ends(w.Item)
+	if h.isKept(w.Item) { // the server gave the item again, under a higher fence: what was kept of it is void, and nothing of it is used again
+		h.logger().Warn("the server gave a step again whose result was still kept; that result is removed", "item", w.Item.String())
+		if err = h.forget(w.Item, true); err != nil {
+			return agent.Result{Release: true}, err
+		}
 	}
 	var work stepWork
 	if err = readWork(ctx, c, w, "step", &work); err != nil {

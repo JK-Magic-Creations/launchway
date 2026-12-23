@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -197,12 +198,23 @@ func (k *keeping) note(what string) {
 	k.order = append(k.order, what)
 }
 
+func (k *keeping) said() []string {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return slices.Clone(k.order)
+}
+
 func (k *keeping) Recover(context.Context) error { k.note("recover"); return nil }
 func (k *keeping) Deliver(context.Context, Work) error {
 	k.note("deliver")
 	return nil
 }
-func (k *keeping) Kept() bool { return k.kept }
+func (k *keeping) Kept() []KeptItem {
+	if !k.kept {
+		return nil
+	}
+	return []KeptItem{{Item: uuid.UUID{1}, Fence: 1}}
+}
 
 // orderedServer notes what the server is told in the order of the handler's own notes.
 type orderedServer struct {
@@ -216,7 +228,7 @@ func (o orderedServer) DropEarlier(ctx context.Context, own bool) error {
 }
 
 // What an earlier run finished is delivered before the server is told that nothing of that run is left, since it takes no result after that. A
-// Station that stops with a result it could not send does not call its work lost.
+// Station with a result it could not send does not call its work lost, neither while it runs nor when it stops.
 func TestWhatAnEarlierRunFinishedIsDeliveredFirst(t *testing.T) {
 	for name, kept := range map[string]bool{"all was sent": false, "a result waits": true} {
 		t.Run(name, func(t *testing.T) {
@@ -228,20 +240,24 @@ func TestWhatAnEarlierRunFinishedIsDeliveredFirst(t *testing.T) {
 				return Result{Started: true}, ctx.Err()
 			}}
 			srv := orderedServer{&fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}, k}
-			a := newAgent(t, srv, clk, Config{Grace: time.Millisecond})
+			a := newAgent(t, srv, clk, Config{Grace: time.Millisecond, Wait: func(ctx context.Context, _ string, _ time.Duration) error {
+				<-ctx.Done() // the next try to send does not come
+				return ctx.Err()
+			}})
 			a.Register("test.step", k)
 			done := runAgent(t.Context(), a)
 			<-begun
+			until(t, "the delivery", func() bool { return slices.Contains(k.said(), "deliver") })
 			a.Stop()
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
-			want := "recover deliver tell"
-			if !kept {
-				want += " recover tell"
-			}
-			if got := strings.Join(k.order, " "); got != want {
+			got := strings.Join(k.order, " ")
+			if want := "recover deliver tell recover tell"; !kept && got != want {
 				t.Errorf("the order was %s, want %s", got, want)
+			}
+			if kept && (!strings.HasPrefix(got, "recover deliver") || strings.Contains(got, "tell")) {
+				t.Errorf("the order was %s, want the result tried and the server told nothing", got)
 			}
 		})
 	}

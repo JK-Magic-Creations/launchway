@@ -110,12 +110,19 @@ type Recoverer interface {
 	Recover(ctx context.Context) error
 }
 
-// Deliverer is a handler that keeps the result of finished work on the Station's disk until the server took it. After Recover, and before the
-// server is told that nothing of an earlier run is left, the agent calls Deliver on each registered handler that is one, with a Work that names no
-// item: it sends what was kept, each under the fence it was held under. Kept says whether anything waits for that.
+// Deliverer is a handler that keeps the result of finished work on the Station's disk until the server took it. After Recover, and for as long as
+// anything is kept, the agent calls Deliver on each registered handler that is one, with a Work that names no item: it sends what was kept, each
+// under the fence it was held under, and removes what the server took, refused for good or what is too old. One call runs at a time. Kept is what
+// waits for that: the agent renews the leases of those items meanwhile, and tells the server that an earlier run ended once nothing is kept.
 type Deliverer interface {
 	Deliver(ctx context.Context, w Work) error
-	Kept() bool
+	Kept() []KeptItem
+}
+
+// KeptItem is an item whose result waits on the disk, with the fence it was held under; both are zero for a file that names none.
+type KeptItem struct {
+	Item  uuid.UUID
+	Fence int64
 }
 
 // Config is what the loop runs with. Only Server, Clock and Slots are needed; the rest default as their comments say.
@@ -221,6 +228,8 @@ type run struct {
 	pulse pulse
 	// dropped is set when an item was left to its lease as the program stopped.
 	dropped atomic.Bool
+	// delivery sends what an earlier run kept, beside the claims; nil when nothing was kept.
+	delivery *spawn.Task
 }
 
 // Stop asks a running loop to end: it stops claiming at once, gives running handlers the grace period and hands back what they
@@ -258,6 +267,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		r.fail(err)
 	}
 	r.drain(ctx)
+	r.endDelivery(ctx)
 	r.sayStopped(ctx)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -287,11 +297,8 @@ func (r *run) fail(err error) {
 func (r *run) claims() error {
 	ctx := r.stopCtx
 	r.recover()
-	r.deliver()
-	if !ended(ctx) {
-		if err := r.sayStarted(ctx); err != nil {
-			return err
-		}
+	if err := r.startDelivery(ctx); err != nil {
+		return err
 	}
 	attempt := 0
 	for ctx.Err() == nil {
@@ -305,6 +312,9 @@ func (r *run) claims() error {
 			continue
 		}
 		r.pulse.beat(r.now(), asksForWork)
+		if attempt > 0 && r.delivery != nil {
+			r.holdKept(ctx) // the claim would otherwise take back what is kept, when its lease ended while the server did not answer
+		}
 		claimed, err := r.a.cfg.Server.Claim(ctx, free, claimWait)
 		r.pulse.beat(r.now(), hasAnswer)
 		if err != nil {
@@ -343,41 +353,6 @@ func (r *run) recover() {
 	}
 }
 
-// deliver has the results sent that an earlier run of the program kept, while the server still counts their items as this Station's.
-func (r *run) deliver() {
-	for kind, h := range r.a.handlers {
-		d, ok := h.(Deliverer)
-		if !ok || ended(r.stopCtx) {
-			continue
-		}
-		w := Work{Kind: kind, Client: r.a.cfg.Client, Retry: r.again, Stopping: r.stopCtx.Done(), Clock: r.a.cfg.Clock}
-		if err := d.Deliver(r.stopCtx, w); err != nil && !ended(r.stopCtx) {
-			r.a.cfg.Log.Warn("what an earlier run of the program finished was not all sent", "kind", kind, "error", err)
-		}
-	}
-}
-
-// sayStarted tells the server, before the first claim, that nothing runs of what an earlier run of the program held: those items are lost now and
-// not when their leases end. It is tried again until the server answers. A server that does not know the call finds them lost by their leases.
-func (r *run) sayStarted(ctx context.Context) error {
-	for attempt := 1; ; attempt++ {
-		err := r.a.cfg.Server.DropEarlier(ctx, false)
-		switch {
-		case err == nil, ended(ctx):
-			return nil
-		case errors.Is(err, client.ErrRefused):
-			return err
-		case !client.MayTryAgain(err):
-			r.a.cfg.Log.Warn("the server did not take the word that an earlier run ended; what it held is lost when its leases end", "error", err)
-			return nil
-		}
-		r.a.cfg.Log.Warn("the server did not answer; trying again before work is claimed", "error", err, "attempt", attempt)
-		if !r.pause("the server to answer", r.backoff(attempt)) {
-			return nil
-		}
-	}
-}
-
 // sayStopped tells the server, once the program stops and nothing it held runs any more, that it works on none of it. It is said once: a server
 // that cannot be reached finds the items lost when their leases end, or hears it when the program starts again.
 func (r *run) sayStopped(ctx context.Context) {
@@ -390,7 +365,7 @@ func (r *run) sayStopped(ctx context.Context) {
 	dctx, cancel := context.WithTimeout(ctx, hardStopWait)
 	defer cancel()
 	for kind, h := range r.a.handlers {
-		if d, is := h.(Deliverer); is && d.Kept() {
+		if d, is := h.(Deliverer); is && len(d.Kept()) > 0 {
 			return // the server would call that work lost, and its result is sent when the program starts again
 		}
 		if rec, is := h.(Recoverer); is {

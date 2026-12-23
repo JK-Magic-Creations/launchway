@@ -47,8 +47,8 @@ func TestAResultTheServerCouldNotTakeIsDeliveredAtTheNextStart(t *testing.T) {
 				if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock, Retry: pastLimit}); err != nil {
 					t.Fatal(err)
 				}
-				if !h.Kept() || len(leftIn(t, disk[0])) != 1 || len(leftIn(t, disk[1])) != 2 {
-					t.Fatalf("kept %v, left %v", h.Kept(), onDisk(t, disk))
+				if !hasKept(h) || len(leftIn(t, disk[0])) != 1 || len(leftIn(t, disk[1])) != 2 {
+					t.Fatalf("kept %v, left %v", hasKept(h), onDisk(t, disk))
 				}
 				r.m.failure, objs.failFor = nil, nil
 				h = r.startedAgain(disk, objs, io.Discard)
@@ -56,7 +56,7 @@ func TestAResultTheServerCouldNotTakeIsDeliveredAtTheNextStart(t *testing.T) {
 					t.Fatal(err)
 				}
 				r.wantDelivered(1, whole.lastResult(), objs, want)
-				if h.Kept() || len(onDisk(t, disk)) != 0 {
+				if hasKept(h) || len(onDisk(t, disk)) != 0 {
 					t.Errorf("left %v", onDisk(t, disk))
 				}
 			})
@@ -71,7 +71,7 @@ func TestAClockThatIsADayAheadLosesNothing(t *testing.T) {
 	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt.Add(2 * keptFor)), Retry: pastLimit}); err != nil {
 		t.Fatal(err)
 	}
-	if got := r.lastResult(); got.Outcome != outcomeSucceeded || len(got.Outputs) == 0 || h.Kept() || len(onDisk(t, disk)) != 0 {
+	if got := r.lastResult(); got.Outcome != outcomeSucceeded || len(got.Outputs) == 0 || hasKept(h) || len(onDisk(t, disk)) != 0 {
 		t.Errorf("%+v; left %v", got, onDisk(t, disk))
 	}
 }
@@ -95,14 +95,14 @@ func TestAKeptResultWithNoEndTimeIsAgedFromItsFile(t *testing.T) {
 		if err = h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt.Add(at)), Retry: pastLimit}); err != nil {
 			t.Fatal(err)
 		}
-		if !h.Kept() || len(leftIn(t, disk[0])) != 1 {
+		if !hasKept(h) || len(leftIn(t, disk[0])) != 1 {
 			t.Fatalf("after %s: left %v", at, onDisk(t, disk))
 		}
 	}
 	if err = h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt.Add(keptFor)), Retry: pastLimit}); err != nil {
 		t.Fatal(err)
 	}
-	if h.Kept() || len(onDisk(t, disk)) != 0 {
+	if hasKept(h) || len(onDisk(t, disk)) != 0 {
 		t.Errorf("a day after its file was written: left %v", onDisk(t, disk))
 	}
 }
@@ -130,11 +130,11 @@ func TestAKeptFileUnderAnotherNameRemovesOnlyItself(t *testing.T) {
 			t.Errorf("%s stays: %v", name, err)
 		}
 	}
-	if !h.Kept() || len(leftIn(t, disk[0])) != 1 {
+	if !hasKept(h) || len(leftIn(t, disk[0])) != 1 {
 		t.Fatalf("the item's own went with them: %v", onDisk(t, disk))
 	}
 	r.m.failure, objs.failFor = nil, nil
-	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || h.Kept() {
-		t.Errorf("%v, kept %v: %v", err, h.Kept(), leftIn(t, disk[1]))
+	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || hasKept(h) {
+		t.Errorf("%v, kept %v: %v", err, hasKept(h), leftIn(t, disk[1]))
 	}
 }
