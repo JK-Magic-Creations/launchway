@@ -55,6 +55,15 @@ make check
 | `make generate` | Rewrites the generated query code, the web client of the contract and the call tables. |
 | `make help` | Lists the targets. |
 
+Two sets of tests need something a gate's machine may not have, so they have targets of their own and are not part of `make check`. Both fail, never skip, when what they need is missing.
+
+| Command | Runs | Needs |
+|---|---|---|
+| `make test-runtime` | The tests of steps in containers, against a real runtime, among them that a step reaches neither the cloud metadata service nor another step. | Rootless Podman or Docker, and PostgreSQL. |
+| `make test-kubernetes` | The tests of steps in pods. | A cluster made for them, named in `LAUNCHWAY_TEST_KUBECONFIG`. |
+
+`vet` reads the files of these tests (build tag `runtime`) under `station/` and `cmd/`, and `lint` those under `station/`.
+
 ## The gates in order
 
 The list is `GATES` in the `Makefile`. The quick gates come first and the tests last.

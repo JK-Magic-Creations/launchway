@@ -187,8 +187,8 @@ func TestOlderImagesOfTheHoldersAreRemoved(t *testing.T) {
 	}
 }
 
-// Only a runtime's refusal, or a holder that ended and said why, shows that no holder can run here: that is what may switch the guard off
-// (--block-metadata auto). A passing fault leaves it on.
+// Only a runtime's refusal, or a holder that ended and said why, shows that no holder can run here: that is what keeps a Station from
+// starting (--block-metadata). A passing fault does not.
 func TestOnlyARefusalOrAHolderThatSaidWhyMeansItCannotGuard(t *testing.T) {
 	broken, silent := []byte{1, 0, 0}, []byte{}
 	for name, c := range map[string]struct {

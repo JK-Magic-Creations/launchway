@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -43,28 +44,40 @@ func (e *Executor) most() agent.Most {
 	return agent.Most{MemoryBytes: e.cfg.MaxMemoryBytes, CPUMillis: int64(e.cfg.MaxCPUs * 1000), ServicesMemoryBytes: e.cfg.ServicesMemoryBytes}
 }
 
-// beside is what runs beside a step's container: the holder that guards its network, if one does, and the containers of its services. All
-// share one network, the holder's when there is one and else the first service's, which the step joins: what listens on localhost in one is
-// there for all. The services are made with the step's label, so what removes the step's containers removes them.
+// beside is what runs beside a step's container: the step's network (network.go), the holder that guards it, if one does, and the containers of
+// its services. All share one network namespace, the holder's when there is one and else the first service's, which the step joins: what
+// listens on localhost in one is there for all. The services are made with the step's label, so what removes the step's containers removes them.
 type beside struct {
 	e     *Executor
 	held  holder
+	net   string
 	names []string
 	ids   map[string]string
 }
 
-// fence makes the holder of the step's network, when the Station guards it, and gives how to remove it, which is to be called whatever it
+// fence makes the step's network, and its holder when the Station guards it, and gives how to remove them, which is to be called whatever it
 // returns. It comes before any other container of the step.
 func (b *beside) fence(ctx, sctx context.Context, s agent.Step) (release func(), err error) {
+	b.net = newNetworkName()
 	release = func() {
+		defer func() {
+			// By name, so that a network the runtime made without answering goes too.
+			if rerr := b.e.removeNetwork(ctx, b.net); rerr != nil {
+				b.e.cfg.Log.Warn("the network of a step was not removed", "network", b.net, "error", rerr)
+			}
+		}()
 		if id := b.held.id; id != "" {
 			if rerr := b.e.remove(ctx, id); rerr != nil {
 				b.e.cfg.Log.Warn("the holder of a step was not removed", "container", id, "error", rerr)
 			}
 		}
 	}
+	// Under ctx: a Cancel must not cut off the request that makes the network, which the runtime could then finish after the removal.
+	if err = b.e.makeNetwork(ctx, b.net, s.Workspace); err != nil {
+		return release, fmt.Errorf("%w: %w", ErrNetwork, err)
+	}
 	if b.e.cfg.GuardProgram != "" {
-		b.held, err = b.e.guard(sctx, s)
+		b.held, err = b.e.guard(sctx, s, b.net)
 	}
 	return release, err
 }
@@ -77,14 +90,14 @@ func (b *beside) guarded(ctx context.Context) error {
 	return b.e.stillGuarding(ctx, b.held)
 }
 
-// network is what the next container of the step joins: the holder's network, else that of the first service, or one of its own when there
-// is neither.
+// network is what the next container of the step joins: the holder's namespace, else that of the first service, or the step's network itself
+// when there is neither.
 func (b *beside) network() string {
 	if b.held.id != "" {
 		return "container:" + b.held.id
 	}
 	if len(b.names) == 0 {
-		return "bridge"
+		return b.net
 	}
 	return "container:" + b.ids[b.names[0]]
 }

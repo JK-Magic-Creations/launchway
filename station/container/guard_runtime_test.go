@@ -14,13 +14,21 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
 
-// A step that shares its holder's network has no way to the metadata addresses, as root, cannot take the route away, and still resolves
-// names. LAUNCHWAY_TEST_STATION_BINARY is a static build of cmd/station.
-func TestRealStepCannotReachTheMetadataService(t *testing.T) {
+// stationBinary is the static build of cmd/station that the tests which run the Station's program in a container are given. `make
+// test-runtime` builds it.
+func stationBinary(t *testing.T) string {
+	t.Helper()
 	program := os.Getenv("LAUNCHWAY_TEST_STATION_BINARY")
 	if program == "" {
-		t.Skip("LAUNCHWAY_TEST_STATION_BINARY is not set")
+		t.Fatal("no Station program: name a static build of cmd/station in LAUNCHWAY_TEST_STATION_BINARY (make test-runtime does)")
 	}
+	return program
+}
+
+// A step that shares its holder's network has no way to the metadata addresses, as root, cannot take the route away, and still resolves
+// names.
+func TestRealStepCannotReachTheMetadataService(t *testing.T) {
+	program := stationBinary(t)
 	rt, sock := runtimeSocket(t)
 	image := localAlpine(t)
 	script := []string{
@@ -42,8 +50,8 @@ func TestRealStepCannotReachTheMetadataService(t *testing.T) {
 		workspace := t.TempDir()
 		began := time.Now()
 		for range 5 {
-			if _, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, agent.Step{Image: image, Commands: []string{"true"}, Workspace: workspace}); err != nil {
-				t.Fatal(err)
+			if _, rerr := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, agent.Step{Image: image, Commands: []string{"true"}, Workspace: workspace}); rerr != nil {
+				t.Fatal(rerr)
 			}
 		}
 		took[guarded] = time.Since(began) / 5
@@ -66,10 +74,7 @@ func TestRealStepCannotReachTheMetadataService(t *testing.T) {
 // The services of a guarded step are behind the holder from their first moment: one that listens only when it has no way to the metadata
 // addresses is ready, and the step, on the same network, finds it on localhost and has no way either.
 func TestRealServiceOfAGuardedStepCannotReachTheMetadataService(t *testing.T) {
-	program := os.Getenv("LAUNCHWAY_TEST_STATION_BINARY")
-	if program == "" {
-		t.Skip("LAUNCHWAY_TEST_STATION_BINARY is not set")
-	}
+	program := stationBinary(t)
 	rt, sock := runtimeSocket(t)
 	e, err := container.New(container.Config{Runtime: rt, Socket: sock, MemoryBytes: 64 << 20, CPUs: 1, MaxTimeout: time.Minute, GuardProgram: program, Log: slog.New(slog.DiscardHandler)})
 	if err != nil {

@@ -223,7 +223,7 @@ func podIsEnded(t *testing.T, answer, ends error) {
 	claimed := time.Now()
 	go func() { done <- a.Run(t.Context()) }()
 	awaitReal(t, "the step to begin", claimed.Add(lease/2*time.Second), func() bool {
-		log, err := os.ReadFile(filepath.Join(dir, "logs", srv.item.Item.String()+".log"))
+		log, err := os.ReadFile(filepath.Clean(filepath.Join(dir, "logs", srv.item.Item.String()+".log")))
 		return err == nil && strings.Contains(string(log), "began")
 	})
 	if n := podsOf(t, e); n != 1 {
@@ -245,7 +245,10 @@ func TestRealPodsOfAnEarlierRunAreEnded(t *testing.T) {
 	old := realExecutor(t, time.Minute, io.Discard)
 	go func() {
 		defer close(ended)
-		_, _ = old.Run(t.Context(), &firstOutput{then: func() { close(began) }}, io.Discard, s)
+		// How the step that is taken from under it ends is not what is tested here.
+		if _, err := old.Run(t.Context(), &firstOutput{then: func() { close(began) }}, io.Discard, s); err != nil {
+			t.Log(err)
+		}
 	}()
 	select {
 	case <-began:

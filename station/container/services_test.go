@@ -56,7 +56,7 @@ func TestAStepsServicesShareItsNetworkAndNothingElse(t *testing.T) {
 // checkBeside checks the networks and sizes of two services and their step, and that a service has no more rights than it needs.
 func checkBeside(t *testing.T, db, queue, step map[string]any) {
 	t.Helper()
-	if db["NetworkMode"] != "bridge" || queue["NetworkMode"] != "container:c1" || step["NetworkMode"] != "container:c1" {
+	if !ownNetwork(db["NetworkMode"]) || queue["NetworkMode"] != "container:c1" || step["NetworkMode"] != "container:c1" {
 		t.Errorf("networks %v, %v, %v: want the first one's for all", db["NetworkMode"], queue["NetworkMode"], step["NetworkMode"])
 	}
 	if db["Memory"] != float64(128<<20) || db["NanoCpus"] != float64(250_000_000) || queue["Memory"] != float64(512<<20) || queue["NanoCpus"] != float64(500_000_000) {

@@ -450,6 +450,12 @@ func executorArgs(t *testing.T) []string {
 // emptyRuntime is the socket of a container runtime that has no containers, which a Station asks before it claims anything.
 func emptyRuntime(t *testing.T) string {
 	t.Helper()
+	return runtimeSaying(t, "[]")
+}
+
+// runtimeSaying is the socket of a container runtime that gives one answer to every request.
+func runtimeSaying(t *testing.T, answer string) string {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "rt") // short: a socket's path has a limit that a test's own directory can pass
 	if err != nil {
 		t.Fatal(err)
@@ -466,7 +472,7 @@ func emptyRuntime(t *testing.T) string {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if _, err := io.WriteString(w, "[]"); err != nil {
+		if _, err := io.WriteString(w, answer); err != nil {
 			t.Error(err)
 		}
 	}))
@@ -477,6 +483,21 @@ func emptyRuntime(t *testing.T) string {
 	srv.Start()
 	t.Cleanup(srv.Close)
 	return socket
+}
+
+// Podman behind Docker's socket is not taken for Docker, nor changed over to: the Station does not start and says what to set.
+func TestAStationSetToDockerDoesNotStartOnPodman(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	server := serverAt(t, fakeServer{org: uuid.New(), station: uuid.New(), pool: uuid.New()})
+	if code, errs := runWith(t, "join", "--state-dir", dir, "--server", server, "--organization", "acme", "--join-code-file", joinCodeFile(t)); code != exitOK {
+		t.Fatalf("join: exit %d, %q", code, errs)
+	}
+	socket := runtimeSaying(t, `{"Components":[{"Name":"Podman Engine","Version":"5.3.2"},{"Name":"Conmon"}]}`)
+	code, errs := runWith(t, "run", "--state-dir", dir, "--executor", "container", "--runtime", "docker", "--socket", socket,
+		"--work-dir", t.TempDir(), "--git", testGit, "--no-secrets", "--block-metadata", "off")
+	if code != exitFailed || !strings.Contains(errs, "start the Station with --runtime podman") {
+		t.Errorf("exit %d, %q", code, errs)
+	}
 }
 
 // testGit is the git program the tests give a Station.
