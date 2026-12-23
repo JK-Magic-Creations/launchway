@@ -385,6 +385,12 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if reason := refusalOf(in, by, pool); reason != "" {
 		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
 	}
+	if reason, perr := f.ownPoolRefusal(ctx, u, row, EventPush, nil); perr != nil || reason != "" {
+		if perr != nil {
+			return perr
+		}
+		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	}
 	if reason, rerr := f.holdsOff(ctx, u, row, in); rerr != nil || reason != "" {
 		if rerr != nil {
 			return rerr

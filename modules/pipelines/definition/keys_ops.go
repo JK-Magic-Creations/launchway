@@ -1,5 +1,7 @@
 package definition
 
+import "github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
+
 // The keys that say how and where a step runs: services, resources, retry, station, and the pipeline's
 // supersede and workspace. They follow the production grammar (plan 20, ruling 5): a service is defined once by
 // name, and a step names the ones it starts.
@@ -104,9 +106,11 @@ func resourcesObject() object {
 
 func stationObject() object {
 	return object{id: "station", title: "station", keys: []keySpec{
-		{name: "pool", doc: "One pool of Stations that serves the Project.", shape: func(Limits) map[string]any { return stringShape(poolNamePattern, 63) }, example: "build"},
+		{name: "pool", doc: "One pool of Stations of the Organization. It must be the pipeline's own pool, or one that lists the pipeline or its repository among those it serves.", shape: func(Limits) map[string]any { return stringShape(stationrule.PoolPattern, stationrule.MaxPool) }, example: "build"},
 		{name: "labels", doc: "Labels a Station must all have. At most 16.",
-			shape: func(Limits) map[string]any { return textList(stringShape(poolNamePattern, 63), maxLabels) }, example: "[arm64]"},
+			shape: func(Limits) map[string]any {
+				return textList(stringShape(stationrule.LabelPattern, stationrule.MaxLabel), maxLabels)
+			}, example: "[arm64]"},
 	}}
 }
 

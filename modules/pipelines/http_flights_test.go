@@ -42,6 +42,7 @@ type flightServer struct {
 	cell  *wall.Cell
 	// sealer seals the messages of tests as the server does.
 	sealer pipelines.MessageSealer
+	fix    *stationsfix.Fixture
 }
 
 // The caller "reader" holds pipelines.read only; any other token of callers holds what the contract's roles give, here with the right to run.
@@ -98,7 +99,7 @@ func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, autho
 	}
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	return &flightServer{server: &server{ts: ts}, pool: pool, scope: scope, cell: cell, sealer: crypttest.Sealer(t, keys, [2]string{"pipelines.test_failures", "message_sealed"}),
+	return &flightServer{server: &server{ts: ts}, pool: pool, scope: scope, cell: cell, fix: fix, sealer: crypttest.Sealer(t, keys, [2]string{"pipelines.test_failures", "message_sealed"}),
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clock.NewFake(fixedNow)}}
 }
 

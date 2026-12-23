@@ -135,16 +135,7 @@ func (m *moreArgs) validate() error {
 	if m.webDir == "" || m.headersFile == "" {
 		return errNoWeb
 	}
-	s3 := m.store.endpoint != "" || m.store.bucket != "" || m.store.credentialsFile != "" || m.store.role
-	switch {
-	case m.store.instance && !m.store.role:
-		return errNoStore
-	case m.store.dir != "" && s3:
-		return errTwoStores
-	case m.store.dir == "" && (m.store.endpoint == "" || m.store.bucket == "" || (m.store.credentialsFile == "") != m.store.role):
-		return errNoStore
-	}
-	for _, part := range []func() error{m.validateRenewal, m.projects.validate, m.mcp.validate, m.git.validate} {
+	for _, part := range []func() error{m.store.oneStore, m.validateRenewal, m.projects.validate, m.mcp.validate, m.git.validate} {
 		if err := part(); err != nil {
 			return err
 		}
@@ -154,6 +145,20 @@ func (m *moreArgs) validate() error {
 		return fmt.Errorf("the networks of the object store: %w", err)
 	}
 	m.store.allowed = allowed
+	return nil
+}
+
+// oneStore refuses a command line that names no object store, two of them, or half of one.
+func (a storeArgs) oneStore() error {
+	s3 := a.endpoint != "" || a.bucket != "" || a.credentialsFile != "" || a.role
+	switch {
+	case a.instance && !a.role:
+		return errNoStore
+	case a.dir != "" && s3:
+		return errTwoStores
+	case a.dir == "" && (a.endpoint == "" || a.bucket == "" || (a.credentialsFile == "") != a.role):
+		return errNoStore
+	}
 	return nil
 }
 

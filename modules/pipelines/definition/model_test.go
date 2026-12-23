@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -78,7 +79,7 @@ func TestDecodeRefusesWhatItDoesNotUnderstand(t *testing.T) {
 		text string
 		is   error
 	}{
-		{"a newer version", strings.Replace(string(good), `"schema": 1`, `"schema": 4`, 1), ErrNewerSchema},
+		{"a newer version", strings.Replace(string(good), `"schema": 1`, fmt.Sprintf(`"schema": %d`, SchemaVersion+1), 1), ErrNewerSchema},
 		{"an unknown field", strings.Replace(string(good), `"schema": 1,`, `"schema": 1, "extra": true,`, 1), nil},
 		{"no version", strings.Replace(string(good), `"schema": 1`, `"schema": 0`, 1), nil},
 		{"text after the end", string(good) + "{}", nil},
@@ -114,12 +115,12 @@ func TestOtherToolsWordsGetAPointer(t *testing.T) {
 		{"allow_failure", step("image: " + okImage + "\nrun: x\nallow_failure: true"), "on_failure: continue"},
 		{"continue-on-error", step("image: " + okImage + "\nrun: x\ncontinue-on-error: true"), "on_failure: continue"},
 		{"retries", step("image: " + okImage + "\nrun: x\nretries: 2"), "retry: 2"},
-		{"runs-on", step("image: " + okImage + "\nrun: x\nruns-on: x"), "called station"},
+		{"runs-on", step("image: " + okImage + "\nrun: x\nruns-on: x"), "chosen with station"},
 		{"timeout-minutes", step("image: " + okImage + "\nrun: x\ntimeout-minutes: 5"), "timeout: 10m"},
 		{"shell", step("image: " + okImage + "\nrun: x\nshell: bash"), "interpreter: python3"},
 		{"working-directory", step("image: " + okImage + "\nrun: x\nworking-directory: a"), "start run with cd"},
 		{"top-level env", "pipeline: a\nenv: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n", "defaults: { env:"},
-		{"runner", "pipeline: a\nrunner: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n", "called station"},
+		{"runner", "pipeline: a\nrunner: {}\nsteps: { s: { image: " + okImage + ", run: x } }\n", "chosen with station"},
 		{"include", "pipeline: a\ninclude: x.yaml\nsteps: { s: { image: " + okImage + ", run: x } }\n", "cannot include another"},
 		{"a secret value", step("image: " + okImage + "\nrun: x\nsecrets: { T: { store: a, key: b, password: c } }"), "never written in the file"},
 	}

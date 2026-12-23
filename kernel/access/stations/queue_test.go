@@ -119,6 +119,10 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 				p.PublicKey = make([]byte, 32)
 			case *stationdb.TakeClaimAssertionParams:
 				p.ExpiresAt = wallStart.Add(time.Hour)
+			case *stationdb.PoolPresenceParams:
+				p.PoolID, p.SeenSince, p.Now, p.RowLimit = pools[p.OrgID], wallStart.Add(-time.Hour), wallStart, 100
+			case *stationdb.SetPoolServesParams:
+				p.ID = pools[p.OrgID]
 			case *stationdb.ListPoolsParams:
 				p.RowLimit = 100
 			case *stationdb.ListStationsParams:
@@ -153,13 +157,8 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 			})
 		},
 		Tune: func(_ string, params any) {
+			tuneTokenReads(params)
 			switch p := params.(type) {
-			case *tokendb.CountLiveHolderAuthsOfRoleParams:
-				p.Now = wallStart
-			case *tokendb.ListBranchAuthsParams: // from the start, so that the seeded row of the own Organization is in reach
-				p.After, p.Now = uuid.Nil, wallStart
-			case *tokendb.ListBranchServiceAccountsParams:
-				p.After = uuid.Nil
 			case *tokendb.InsertServiceAccountParams:
 				p.Kind, p.Name, p.Role = "service", "probe", "developer"
 			case *tokendb.InsertAuthParams:
@@ -168,25 +167,37 @@ func TestTheWallSuitePassesTheTokenQueries(t *testing.T) {
 				p.VerifierSealed, p.Now, p.ExpiresAt = crypttest.Envelope(), wallStart, wallStart.Add(time.Hour)
 			case *tokendb.RevokeAuthParams:
 				p.Reason, p.Now = "revoked", wallStart
-			case *tokendb.DisableServiceAccountParams:
-				p.Now = wallStart
-			case *tokendb.CountLiveHolderAuthsParams:
-				p.Now = wallStart
 			case *tokendb.InsertServiceAccountOnceParams:
 				p.Kind, p.Name, p.Role, p.Now = "service", "probe-once", "developer", wallStart
 			case *tokendb.SetAuthUseAddressParams:
 				p.ID, p.UsedAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, crypttest.Envelope()
 			case *tokendb.UpsertAuthUseParams:
 				p.ID, p.UsedAt, p.Uses, p.HourAt, p.LastAddrSealed = tokens[p.OrgID], wallStart, 1, wallStart.Truncate(time.Hour), crypttest.Envelope()
-			case *tokendb.EndConnectionAuthsParams:
-				p.Now = wallStart
-			case *tokendb.EndMakerConnectionAuthsParams:
-				p.Now = wallStart
 			case *tokendb.EndHolderAuthsParams:
 				p.Reason, p.HolderKind, p.Now = "revoked", "member", wallStart
 			}
 		},
 	})
+}
+
+// tuneTokenReads gives the queries that count, list or end by time the suite's time, and the lists their start.
+func tuneTokenReads(params any) {
+	switch p := params.(type) {
+	case *tokendb.ListBranchAuthsParams: // from the start, so that the seeded row of the own Organization is in reach
+		p.After, p.Now = uuid.Nil, wallStart
+	case *tokendb.ListBranchServiceAccountsParams:
+		p.After = uuid.Nil
+	case *tokendb.CountLiveHolderAuthsOfRoleParams:
+		p.Now = wallStart
+	case *tokendb.DisableServiceAccountParams:
+		p.Now = wallStart
+	case *tokendb.CountLiveHolderAuthsParams:
+		p.Now = wallStart
+	case *tokendb.EndConnectionAuthsParams:
+		p.Now = wallStart
+	case *tokendb.EndMakerConnectionAuthsParams:
+		p.Now = wallStart
+	}
 }
 
 // The call tables are kept by hand in a test file; this test fails when a query is added to a package and left out of its table.

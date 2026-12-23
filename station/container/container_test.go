@@ -92,7 +92,11 @@ type fakeEngine struct {
 	untagged []string
 	// imports are the archives of the holders' images; guardRestarts makes a holder look started again once a step has started,
 	// guardStays refuses its removal, and guardImageGone answers the next holder's creation with no such image.
-	imports                                   [][]byte
+	imports [][]byte
+	// guardOut, when set, is what the attach to a holder gives, byte for byte; guardHangs keeps a holder silent and running, and
+	// guardUnseen fails the look at one.
+	guardOut                                  *[]byte
+	guardHangs, guardUnseen                   bool
 	guardRestarts, guardStays, guardImageGone bool
 	stepStarted                               bool
 }
@@ -243,6 +247,10 @@ func (f *fakeEngine) inspect(w http.ResponseWriter, c *fakeContainer) {
 	default:
 	}
 	if c.labels["launchway.station.guard"] != "" {
+		if f.guardUnseen {
+			http.Error(w, "the runtime is restarting", http.StatusInternalServerError)
+			return
+		}
 		state = map[string]any{"Running": true, "StartedAt": "first"}
 		if f.guardRestarts && f.stepStarted {
 			state["StartedAt"] = "second"
@@ -294,7 +302,14 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	if labels["launchway.station.guard"] != "" {
 		var heard bytes.Buffer
 		frame(f.t, &heard, 1, cmp.Or(f.guardSays, container.GuardReady+"\n"))
-		c.out, c.cut, c.exit, c.hang, c.later = heard.Bytes(), false, 0, false, false
+		// A holder that does not say it is ready has ended, so its stream ends.
+		c.out, c.cut, c.exit, c.hang, c.later = heard.Bytes(), f.guardSays != "" || f.guardOut != nil, 0, false, false
+		if f.guardOut != nil {
+			c.out = *f.guardOut
+		}
+		if f.guardHangs {
+			c.out, c.cut, c.hang = nil, false, true
+		}
 	}
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
