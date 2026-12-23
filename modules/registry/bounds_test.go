@@ -1,6 +1,7 @@
 package registry_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/modules/registry"
 )
 
@@ -30,18 +32,17 @@ func TestManyLargeManifestsAtOnceTakeABoundedAmountOfMemory(t *testing.T) {
 	runtime.GC()
 	var before runtime.MemStats
 	runtime.ReadMemStats(&before)
-	peak, done, watched := before.HeapAlloc, make(chan struct{}), make(chan struct{})
+	peak, watched := before.HeapAlloc, make(chan struct{})
+	watching, stop := context.WithCancel(t.Context())
+	defer stop()
 	go func() {
 		defer close(watched)
 		var now runtime.MemStats
-		for {
-			select {
-			case <-done:
-				return
-			case <-time.After(time.Millisecond):
-				runtime.ReadMemStats(&now)
-				peak = max(peak, now.HeapAlloc)
-			}
+		if ended := wait.Every(watching, time.Millisecond, func(context.Context) {
+			runtime.ReadMemStats(&now)
+			peak = max(peak, now.HeapAlloc)
+		}); watching.Err() == nil {
+			t.Error("the watch of the memory ended by itself: ", ended)
 		}
 	}()
 	var sent sync.WaitGroup
@@ -55,7 +56,7 @@ func TestManyLargeManifestsAtOnceTakeABoundedAmountOfMemory(t *testing.T) {
 		}()
 	}
 	sent.Wait()
-	close(done)
+	stop()
 	<-watched
 	close(answers)
 	got := map[int]int{}

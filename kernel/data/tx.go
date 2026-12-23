@@ -13,7 +13,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -399,8 +398,9 @@ func (h *handle) take(ctx context.Context, network net.Conn) error {
 func hangUp(ctx context.Context, network net.Conn) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), goodbyeLimit)
 	defer cancel()
-	goodbye, err := (&pgproto3.Terminate{}).Encode(nil)
-	if until, bounded := ctx.Deadline(); err == nil && bounded {
+	goodbye := []byte{'X', 0, 0, 0, 4} // the protocol's Terminate: its letter and its length
+	var err error
+	if until, bounded := ctx.Deadline(); bounded {
 		err = network.SetWriteDeadline(until)
 	}
 	if err == nil {
@@ -414,7 +414,19 @@ func hangUp(ctx context.Context, network net.Conn) error {
 
 // errTaken is what a result says that was ended because its connection was taken: never that there was no row, or that the rows had come to
 // their end.
-var errTaken = fmt.Errorf("data: the transaction was given up on and its connection closed: %w", pgx.ErrTxClosed)
+const errTaken takenError = "data: the transaction was given up on and its connection closed: tx is closed"
+
+type takenError string
+
+func (e takenError) Error() string { return string(e) }
+func (takenError) Unwrap() error   { return pgx.ErrTxClosed }
+
+// endedError is errTaken for a result that the driver then failed to end. Why is said in its text and is not unwrapped to: a row
+// that was ended here may say there was none, and no caller may take it for that.
+type endedError struct{ why error }
+
+func (e endedError) Error() string { return errTaken.Error() + " (" + e.why.Error() + ")" }
+func (endedError) Unwrap() error   { return errTaken }
 
 // result is what a statement gives to its caller to read and to end. Its calls into the driver hold mu, so that take, which comes from another
 // goroutine, comes between two of them and never beside one.
@@ -446,7 +458,7 @@ func (r *result) take() {
 	}
 	r.taken = errTaken
 	if err := r.drop(); err != nil {
-		r.taken = fmt.Errorf("%w (%s)", errTaken, err.Error()) // as text: a row that was ended here may say there was none
+		r.taken = endedError{err}
 	}
 	r.finish()
 }

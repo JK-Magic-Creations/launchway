@@ -153,9 +153,6 @@ func (h *Hosting) commitFiles(ctx context.Context, call *api.OrgCall, in CommitF
 	return out, err
 }
 
-// letGoTime is how long the Git server is given to let a held pack go.
-const letGoTime = 5 * time.Second
-
 // letGo lets the pack of a prepared write that is not going to be published go, where the Git server holds it. One it does not hear of
 // is removed by its age.
 func (h *Hosting) letGo(ctx context.Context, b Writer, c gitview.Caller, p gitview.Prepared) {
@@ -163,7 +160,7 @@ func (h *Hosting) letGo(ctx context.Context, b Writer, c gitview.Caller, p gitvi
 		return
 	}
 	p.Abandon = true
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), letGoTime)
+	ctx, cancel := tenancy.Cleanup(ctx)
 	defer cancel()
 	if _, err := b.PublishWrite(ctx, c, p); err != nil && h.log != nil {
 		h.log.DebugContext(ctx, "a prepared pack was not let go", "repository", c.Repository, "error", err)

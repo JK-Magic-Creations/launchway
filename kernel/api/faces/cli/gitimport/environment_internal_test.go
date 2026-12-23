@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 )
 
 // fakeGit puts a script named git first on the search path.
@@ -73,12 +75,14 @@ func TestAnInterruptEndsGitAndItsChildren(t *testing.T) {
 	}()
 	child := waitForPID(t, dir, "pid")
 	interrupt()
+	ending, over := context.WithTimeout(t.Context(), 20*time.Second)
+	defer over()
 	select {
 	case err := <-done:
 		if err == nil {
 			t.Error("an interrupted run succeeded")
 		}
-	case <-time.After(20 * time.Second):
+	case <-ending.Done():
 		t.Fatal("Git was not ended")
 	}
 	// A process that was killed may still be there, waiting to be collected.
@@ -89,22 +93,22 @@ func TestAnInterruptEndsGitAndItsChildren(t *testing.T) {
 
 func waitForPID(t *testing.T, dir, name string) int {
 	t.Helper()
-	end := time.After(20 * time.Second)
-	for {
-		raw, err := fs.ReadFile(os.DirFS(dir), name)
-		if err == nil {
-			pid, perr := strconv.Atoi(strings.TrimSpace(string(raw)))
-			if perr != nil {
-				t.Fatal(perr)
-			}
-			return pid
+	ctx, stop := context.WithTimeout(t.Context(), 20*time.Second)
+	defer stop()
+	var raw []byte
+	err := errors.New("it was not looked for")
+	if ended := wait.Every(ctx, 20*time.Millisecond, func(context.Context) {
+		if raw, err = fs.ReadFile(os.DirFS(dir), name); err == nil {
+			stop()
 		}
-		select {
-		case <-end:
-			t.Fatal("Git did not start:", err)
-		case <-time.After(20 * time.Millisecond):
-		}
+	}); err != nil {
+		t.Fatal("Git did not start: ", err, ended)
 	}
+	pid, perr := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	return pid
 }
 
 // What Git says is shown without the token and without a proxy's password.

@@ -18,7 +18,8 @@ import (
 //   - What the Organization may still take is split over SliceCount rows (the slices). A request takes what it needs from the
 //     slices it can lock without waiting (SKIP LOCKED), in one statement, all or nothing, and records where it took from on its
 //     session. Taking is the only thing that writes a slice on the request path. No request waits for a lock: one that finds
-//     every slice locked holds nothing, looks again a few times after a short pause, and then says ErrBusy.
+//     every slice locked holds no slice, looks again a few times after a short pause (508 ms in all at the longest), and then
+//     says ErrBusy.
 //   - Every other movement (a commit settling its reservation, an abandoned upload giving it back, a removed object giving its
 //     size back) only inserts a row of changes. The fold, a job, adds the rows up and applies them: the credits to a slice, the
 //     rest to the one row of totals, which only the fold writes.
@@ -26,8 +27,8 @@ import (
 //     the transaction that inserts the session; a commit moves held to used by a change row). The fold also notices when
 //     the limit itself changed (the sum no longer adds up) and adds or takes the difference.
 
-// The waits of a reservation that finds every slice held: the first, doubled each time until the last. A request waits about a
-// quarter of a second at most, and half as much again for the jitter, before it is told ErrBusy.
+// The waits of a reservation that finds every slice held: the first, doubled each time until the last, each spread between itself
+// and twice itself. A request waits 508 ms in all at the longest before it is told ErrBusy.
 const (
 	firstSliceWait = 2 * time.Millisecond
 	lastSliceWait  = 128 * time.Millisecond
@@ -113,10 +114,8 @@ func (s *Service) reserveFor(ctx context.Context, q *blobdb.Queries, scope tenan
 		// Every slice was held by another request, so this one holds no lock and may look again: a reservation is held for the
 		// length of a short transaction, and clients that move many things at once are not to be refused for that.
 		if !rows[0].Fits && rows[0].Seen == 0 && wait <= lastSliceWait {
-			select {
-			case <-ctx.Done():
-				return reservation{}, ctx.Err()
-			case <-time.After(kernelwait.Jitter(2 * wait)):
+			if err = kernelwait.For(ctx, "a quota slice held by another request", kernelwait.Jitter(2*wait)); err != nil {
+				return reservation{}, err
 			}
 			continue
 		}

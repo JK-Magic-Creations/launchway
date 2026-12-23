@@ -24,10 +24,7 @@ func (e *tooLargeError) Unwrap() error { return e.err }
 
 // refusedForSize says a push was refused for how much it sends: by the server's limit, or by a proxy's on the way.
 func refusedForSize(err error) bool {
-	if err == nil {
-		return false
-	}
-	said := err.Error()
+	said := saidByGit(err)
 	return slices.ContainsFunc([]string{"HTTP 413", "error: 413", "a single push may be", "names more refs than"}, func(sign string) bool {
 		return strings.Contains(said, sign)
 	})
@@ -145,7 +142,7 @@ func (i *importer) tooLarge(repo repository, e *tooLargeError) int {
 // sshHint says what to do about a source that ssh could not sign in to without asking.
 func sshHint(source string, err error) string {
 	ssh := strings.HasPrefix(source, "ssh://") || !strings.Contains(source, "://") && strings.Contains(source, ":")
-	said := err.Error()
+	said := saidByGit(err)
 	if !ssh || !slices.ContainsFunc([]string{"Host key verification failed", "Permission denied", "Could not read from remote repository"}, func(sign string) bool {
 		return strings.Contains(said, sign)
 	}) {

@@ -18,11 +18,7 @@ func TestPlacesAreGivenInTurn(t *testing.T) {
 	one, two, third := uuid.New(), uuid.New(), uuid.New()
 	take := func(what string, org uuid.UUID, want bool) func() {
 		t.Helper()
-		leave, ok := places.Enter(org)
-		if ok != want {
-			t.Errorf("%s: %v, want %v", what, ok, want)
-		}
-		return leave
+		return takePlace(t, places, what, org, want)
 	}
 	first := take("a place is free", one, true)
 	second := take("and another", two, true)
@@ -42,4 +38,14 @@ func TestPlacesAreGivenInTurn(t *testing.T) {
 	clk.Advance(gitview.TurnKept + time.Second)
 	take("a turn that was not asked for again lapses", two, true)()
 	keep()
+}
+
+// takePlace asks for a place for the Organization and holds the answer to want.
+func takePlace(t *testing.T, places *gitview.Places, what string, org uuid.UUID, want bool) func() {
+	t.Helper()
+	leave, ok := places.Enter(org)
+	if ok != want {
+		t.Errorf("%s: %v, want %v", what, ok, want)
+	}
+	return leave
 }

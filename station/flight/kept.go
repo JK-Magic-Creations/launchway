@@ -101,25 +101,6 @@ func (h *StepHandler) keep(k *keptResult) {
 	}
 }
 
-// dropExpired removes what is kept of the steps that ended longer ago than keptFor. A file that cannot be read is Deliver's.
-func (h *StepHandler) dropExpired() {
-	names, err := filepath.Glob(filepath.Join(h.logDir, "*"+keptSuffix))
-	if err != nil {
-		h.logger().Warn("the kept results could not be listed", "error", err)
-		return
-	}
-	for _, name := range names {
-		k, rerr := readKept(h.logDir, filepath.Base(name))
-		if rerr != nil || !k.isExpired(h.Clock.Now()) {
-			continue
-		}
-		h.logger().Warn("a kept result is too old to be sent, and is removed with what is left of its step", "item", k.Item.String(), "flight", k.Flight, "step", k.Step, "ended_at", k.EndedAt)
-		if err = h.forget(k.Item, true); err != nil {
-			h.logger().Warn("what was kept of a step could not be removed", "error", err)
-		}
-	}
-}
-
 // forgetUnreadable removes a kept result that cannot be read and, when its name is an item's, that item's checkout and log: nothing
 // will ever send them.
 func (h *StepHandler) forgetUnreadable(name string) error {
@@ -158,14 +139,29 @@ func removeFile(path string) error {
 
 // Kept says whether a result waits on this Station's disk for the server to take it. It makes the handler a Deliverer.
 func (h *StepHandler) Kept() bool {
-	names, err := filepath.Glob(filepath.Join(h.logDir, "*"+keptSuffix))
+	names, err := h.keptNames()
 	return err == nil && len(names) > 0
+}
+
+// keptNames are the files of the kept results.
+func (h *StepHandler) keptNames() ([]string, error) {
+	entries, err := os.ReadDir(h.logDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	var names []string
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), keptSuffix) {
+			names = append(names, filepath.Join(h.logDir, e.Name()))
+		}
+	}
+	return names, err
 }
 
 // Deliver sends the results an earlier run of the program kept, and tries for as long as the server cannot be reached. It makes the handler a
 // Deliverer. A result the server does not take any more is said in the Station's log and removed. An error is the end of ctx.
 func (h *StepHandler) Deliver(ctx context.Context, w agent.Work) error {
-	names, err := filepath.Glob(filepath.Join(h.logDir, "*"+keptSuffix))
+	names, err := h.keptNames()
 	if err != nil {
 		return err
 	}
@@ -173,6 +169,11 @@ func (h *StepHandler) Deliver(ctx context.Context, w agent.Work) error {
 		k, rerr := readKept(h.logDir, filepath.Base(name))
 		if rerr != nil {
 			h.logger().Warn("a kept result could not be read; the step it is of is lost", "file", filepath.Base(name), "error", errors.Join(rerr, h.forgetUnreadable(name)))
+			continue
+		}
+		if k.isExpired(w.Clock.Now()) {
+			h.logger().Warn("a kept result is too old to be sent, and is removed with what is left of its step", "item", k.Item.String(), "flight", k.Flight, "step", k.Step,
+				"ended_at", k.EndedAt, "error", h.forget(k.Item, true))
 			continue
 		}
 		h.deliver(ctx, w, k)

@@ -20,7 +20,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/pattern"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -45,8 +44,6 @@ type StepHandler struct {
 	// Pacer is the beat the log of a running step is looked at on (default wait.Real()). Log is the Station's own log.
 	Pacer wait.Pacer
 	Log   *slog.Logger
-	// Clock is what the age of a kept result is told by at a start (default clock.Real()).
-	Clock clock.Clock
 	// LogMax is the most of a step's log the Station sends (default DefaultLogMax); Artifacts are the bounds of the sets of files it packs
 	// (the defaults are DefaultArtifactFiles, DefaultArtifactFileBytes and DefaultArtifactBytes).
 	LogMax int64
@@ -75,7 +72,7 @@ type prepared struct {
 // NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
 // logs.
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
-	h := &StepHandler{Clock: clock.Real(), Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]*prepared{}}
+	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]*prepared{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
 	h.inner.Waiting = func(w agent.Work, why error) {
 		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
@@ -117,8 +114,7 @@ func (h *StepHandler) Recover(ctx context.Context) error {
 	}
 	// Nothing of an earlier run runs any more. Its checkouts are customers' code and its step logs what their steps wrote, and
 	// a step this Station does not get again would leave its own for good. Those of a step that ended and whose result waits
-	// for the server stay, for at most keptFor: Deliver sends from them, and removes them.
-	h.dropExpired()
+	// for the server stay: Deliver, which comes next, sends from them and removes them.
 	if err := removeOfItems(h.Workspaces, "", h.isKept); err != nil {
 		h.logger().Warn("workspaces of an earlier run of the program were not removed: remove them by hand", "error", err)
 	}

@@ -13,11 +13,7 @@ func TestOneCredentialHasAtMostHalfOfItsOrganizationsRoomForManifests(t *testing
 	first, second := sender{"acme", uuid.New()}, sender{"acme", uuid.New()}
 	enter := func(who sender, n int64, want bool) func() {
 		t.Helper()
-		leave, ok := r.enter(who, n)
-		if ok != want {
-			t.Errorf("room for %d: %v, not %v", n, ok, want)
-		}
-		return leave
+		return enterRoom(t, r, who, n, want)
 	}
 	leave := enter(first, manifestRoomPerCredential, true)
 	enter(first, 1, false)
@@ -26,4 +22,14 @@ func TestOneCredentialHasAtMostHalfOfItsOrganizationsRoomForManifests(t *testing
 	enter(sender{"globex", first.credential}, manifestRoomPerCredential, true)
 	leave()
 	enter(first, manifestRoomPerCredential, true)
+}
+
+// enterRoom asks for room for n and holds the answer to want.
+func enterRoom(t *testing.T, r *room, who sender, n int64, want bool) func() {
+	t.Helper()
+	leave, ok := r.enter(who, n)
+	if ok != want {
+		t.Errorf("room for %d: %v, not %v", n, ok, want)
+	}
+	return leave
 }

@@ -79,7 +79,7 @@ func rewrapReport(ref string, installation, organizations int, left []string, fa
 			said += "Still under another key: " + strings.Join(left, "; ") + ". Run the command with -cell for each cell named.\n"
 		}
 		if failed != nil {
-			said += failed.Error() + "\n"
+			said = fmt.Sprintf("%s%v\n", said, failed)
 		}
 		return said, 1
 	case installation+organizations > 0:

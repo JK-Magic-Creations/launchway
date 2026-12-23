@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -161,7 +162,13 @@ func TestAReservationNeverWaitsForOneAnotherRequestHolds(t *testing.T) {
 		})
 	})
 	<-held
-	_, during := w.Svc.CreateSession(ctx, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1, Holder: newHolder()})
+	// The request looks again for a short time only: it is answered long before the deadline, which is under the lock timeout.
+	bounded, stop := context.WithTimeout(ctx, 3*time.Second)
+	defer stop()
+	_, during := w.Svc.CreateSession(bounded, w.A, blob.SessionParams{Kind: blob.KindSource, PlainSize: 1, Holder: newHolder()})
+	if longest := blob.LongestSliceWait(); longest != 508*time.Millisecond {
+		t.Errorf("a request waits %s for a slice at the longest", longest)
+	}
 	close(release)
 	if err := holder.Wait(ctx); !errors.Is(err, errBackOut) {
 		t.Fatalf("the holding transaction was not rolled back: %v", err)

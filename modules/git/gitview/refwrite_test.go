@@ -3,6 +3,7 @@ package gitview_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -72,7 +73,7 @@ func TestARefusalSaysItsSentence(t *testing.T) {
 
 // Places are bounded for the server and for each Organization, and a place given back twice is one place.
 func TestPlacesAreBoundedForTheServerAndForEachOrganization(t *testing.T) {
-	p := gitview.NewPlaces(2, 1, clock.Real())
+	p := gitview.NewPlaces(2, 1, clock.NewFake(time.Unix(1_800_000_000, 0)))
 	a, b, c := uuid.New(), uuid.New(), uuid.New()
 	first, ok := p.Enter(a)
 	if !ok {

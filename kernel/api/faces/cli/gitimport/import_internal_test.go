@@ -373,7 +373,7 @@ func TestTheCopyNeedsRoomAndACacheFolder(t *testing.T) {
 }
 
 func TestASourceSSHCannotSignInToSaysWhatToDo(t *testing.T) {
-	failed := errors.New("exit status 128: Host key verification failed")
+	failed := &gitError{err: errors.New("exit status 128"), said: "exit status 128: Host key verification failed"}
 	for source, hinted := range map[string]bool{"git@example.invalid:a/b.git": true, "ssh://git@example.invalid/a": true, "https://example.invalid/a.git": false} {
 		if got := sshHint(source, failed); strings.Contains(got, "ssh-add") != hinted {
 			t.Errorf("%s: %q", source, got)

@@ -144,6 +144,18 @@ func times(dir *os.Root, ran []shard.Ran) error {
 	return dir.WriteFile("times", []byte(b.String()), 0o600)
 }
 
+// shardPlans are the files that say what each shard ran, in the order of their names.
+func shardPlans(dir fs.FS) ([]string, error) {
+	entries, err := fs.ReadDir(dir, ".")
+	var plans []string
+	for _, e := range entries {
+		if name := e.Name(); strings.HasPrefix(name, "shard-") && strings.HasSuffix(name, ".run") {
+			plans = append(plans, name)
+		}
+	}
+	return plans, err
+}
+
 func judge(path, pkg, seconds string, out *sink.Sink) (code int, err error) {
 	dir, err := os.OpenRoot(path)
 	if err != nil {
@@ -154,7 +166,7 @@ func judge(path, pkg, seconds string, out *sink.Sink) (code int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	plans, err := fs.Glob(dir.FS(), "shard-*.run")
+	plans, err := shardPlans(dir.FS())
 	if err != nil || len(plans) == 0 {
 		return 0, fmt.Errorf("there is no shard: %w", err)
 	}

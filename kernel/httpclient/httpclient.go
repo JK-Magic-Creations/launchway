@@ -66,6 +66,7 @@ type Guard func(addr netip.Addr) error
 type Option func(*settings) error
 
 type settings struct {
+	expect    time.Duration
 	allowed   []Range
 	guards    []Guard
 	redirects int
@@ -106,6 +107,18 @@ func WithGuard(g Guard) Option {
 			return fmt.Errorf("%w: a nil guard", ErrBadOption)
 		}
 		s.guards = append(s.guards, g)
+		return nil
+	}
+}
+
+// WithExpectContinue holds the body of a request that says "Expect: 100-continue" back until the server asks for it, for as long
+// as wait; after that it is sent all the same. Without it such a body is sent at once.
+func WithExpectContinue(wait time.Duration) Option {
+	return func(s *settings) error {
+		if wait <= 0 {
+			return fmt.Errorf("%w: a wait for the server's asking that is not a time", ErrBadOption)
+		}
+		s.expect = wait
 		return nil
 	}
 }
@@ -247,6 +260,7 @@ func New(timeout time.Duration, opts ...Option) (*Client, error) {
 		IdleConnTimeout:       90 * time.Second,
 		MaxIdleConns:          100,
 		ForceAttemptHTTP2:     true,
+		ExpectContinueTimeout: s.expect,
 	}
 	if s.roots != nil {
 		transport.TLSClientConfig = &tls.Config{RootCAs: s.roots}

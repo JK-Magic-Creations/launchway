@@ -168,7 +168,6 @@ func (r *rig) startedAgain(disk []string, objs *fakeObjects, said io.Writer) *St
 	h := NewStepHandler(r.e, r.g, callerOfModule(r.m), disk[0], disk[1])
 	h.Objects = func(agent.Work) Objects { return objs }
 	h.Log = slog.New(slog.NewTextHandler(said, nil))
-	h.Clock = clock.NewFake(endedAt)
 	if err := h.Recover(r.t.Context()); err != nil {
 		r.t.Fatal(err)
 	}
@@ -358,16 +357,16 @@ func TestTheLogOfAResultTheServerDidNotTakeStaysUntilItIsOld(t *testing.T) {
 	}
 }
 
-// No checkout stays for longer than keptFor: a start removes what is older, and a Station that cannot reach its server gives it up.
+// No checkout stays for longer than keptFor: a start removes what is older without sending it, and a Station that cannot reach its server gives it up.
 func TestAKeptResultIsNotKeptForEver(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 0)
-	h := NewStepHandler(r.e, r.g, callerOfModule(r.m), disk[0], disk[1])
-	h.Clock = clock.NewFake(endedAt.Add(keptFor))
-	if err := h.Recover(t.Context()); err != nil {
+	h := r.startedAgain(disk, objs, io.Discard)
+	before := len(r.m.calls)
+	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt.Add(keptFor))}); err != nil {
 		t.Fatal(err)
 	}
-	if left := onDisk(t, disk); len(left) != 0 || h.Kept() {
-		t.Errorf("a start a day later leaves %v", left)
+	if left := onDisk(t, disk); len(left) != 0 || h.Kept() || len(r.m.calls) != before {
+		t.Errorf("a start a day later leaves %v, after %d calls", left, len(r.m.calls)-before)
 	}
 
 	r, objs, w, disk = endedRun(t, 1, 0)

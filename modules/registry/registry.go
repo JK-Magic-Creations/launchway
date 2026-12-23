@@ -14,7 +14,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/registry/registrydb"
@@ -164,7 +163,10 @@ func kinds() []entry.Spec {
 
 // Start binds the module's door, its operations and its jobs.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), graph: kit.Graph(), jobs: kit.Jobs(), log: kit.Logger(), manifests: newRoom()}
+	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), jobs: kit.Jobs(), log: kit.Logger(), manifests: newRoom()}
+	if g := kit.Graph(); g != nil {
+		h.graph = g
+	}
 	return errors.Join(
 		kit.Protocol(h.decl()),
 		kit.Job(JobCollect, h.collect, jobs.KindOptions{}),
@@ -173,11 +175,16 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	)
 }
 
+// graphWriter is where the nodes of the repositories in the software graph are kept.
+type graphWriter interface {
+	WriteIn(ctx context.Context, u *work.Unit, b module.GraphBatch) (module.GraphResult, error)
+}
+
 // registry is the module as it runs: the parts of the kernel it stands on. Between requests it keeps only the count of the
 // memory that manifests being pushed have taken.
 type registry struct {
 	manifests *room
-	graph     *graph.Units
+	graph     graphWriter
 	blobs     *module.Blobs
 	sealer    sealed
 	settings  *module.Settings

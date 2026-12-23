@@ -669,6 +669,15 @@ func OwnerHandle(t testing.TB, appURL string) data.DBTX {
 	return pool
 }
 
+// RunAsOwner runs the statement a test read from a file of its own, as the owner of the database.
+func RunAsOwner(t testing.TB, appURL, statement string) {
+	t.Helper()
+	AsOwner(t, appURL, func(ctx context.Context, tx data.DBTX) error {
+		_, err := tx.Exec(ctx, statement)
+		return err
+	})
+}
+
 // AsOwner runs fn in one transaction as the owner login on the database of appURL and commits it when fn returns nil: for the
 // tests that must write what the application cannot (rows in a month of their choosing, say). fn binds the transaction to an
 // Organization itself when the table is walled.

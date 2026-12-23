@@ -5,9 +5,6 @@ package main
 import (
 	"context"
 	"io"
-	"net/http/httptest"
-	"net/http/httputil"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +14,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient/httpclienttest"
 )
 
 // What people and pipelines use against the registry: docker, podman, crane and helm, each as it is, against two servers on one
@@ -33,7 +31,7 @@ func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 			t.Logf("the second server's log:\n%s", secondLogs.String())
 		}
 	})
-	one, two := behindTLS(t, w.base), behindTLS(t, second.base)
+	one, two := httpclienttest.BehindTLS(t, w.base), httpclienttest.BehindTLS(t, second.base)
 	token := w.mint(t, w.acme, access.RoleOwner).Text
 	home := t.TempDir()
 	dockerConfig, authFile := filepath.Join(home, "docker"), filepath.Join(home, "auth.json")
@@ -124,22 +122,6 @@ func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 	if sent != got {
 		t.Error("the chart pulled is not the chart pushed")
 	}
-}
-
-// behindTLS puts a proxy that ends TLS in front of the server at base and answers its host and port.
-func behindTLS(t *testing.T, base string) string {
-	t.Helper()
-	to, err := url.Parse(base)
-	if err != nil {
-		t.Fatal(err)
-	}
-	front := httptest.NewTLSServer(&httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
-		p.SetURL(to)
-		p.Out.Host = p.In.Host
-		p.Out.Header.Set("X-Forwarded-Proto", "https")
-	}})
-	t.Cleanup(front.Close)
-	return front.Listener.Addr().String()
 }
 
 func readFile(t *testing.T, path string) string {

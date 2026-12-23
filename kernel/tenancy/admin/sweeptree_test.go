@@ -1,10 +1,8 @@
 package admin_test
 
 import (
-	"context"
 	"io/fs"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +12,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/projectsfix"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
 )
 
@@ -56,19 +53,11 @@ func TestTheSweepWorksUntilTheMigrationOfTheBatchHasRun(t *testing.T) {
 	c, url := wall.NewCellAt(t)
 	gone := wall.NewOrganization(t, c, "gone").Organization()
 	projectsfix.WriteTree(t, url, gone.ID(), projectsfix.Tree{Tops: 20, Children: 100}, time.Now())
-	before, err := fs.ReadFile(os.DirFS(testlib.Root(t)), "kernel/data/migrations/0004_sweep_batch.sql")
+	old, err := fs.ReadFile(os.DirFS("testdata"), "sweep_batch_before.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, body, found := strings.Cut(string(before), "CREATE FUNCTION kernel.sweep_batch")
-	if !found {
-		t.Fatal("the migration of the batch does not make it")
-	}
-	old := "CREATE OR REPLACE FUNCTION kernel.sweep_batch" + body
-	testlib.AsOwner(t, url, func(ctx context.Context, tx data.DBTX) error {
-		_, xerr := tx.Exec(ctx, old)
-		return xerr
-	})
+	testlib.RunAsOwner(t, url, string(old))
 	op := actortest.Operator(t.Context(), uuid.New(), uuid.New())
 	if _, err := c.BeginDeletion(op, gone.ID()); err != nil {
 		t.Fatal(err)

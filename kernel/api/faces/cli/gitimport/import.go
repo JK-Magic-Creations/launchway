@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -139,9 +140,24 @@ func workFolder(env func(string) (string, bool)) (dir string, release func() err
 	return dir, release, nil
 }
 
+// importFolders are the folders of runs in the cache.
+func importFolders(cache string) ([]string, error) {
+	entries, err := os.ReadDir(cache)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	var folders []string
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "import-") {
+			folders = append(folders, filepath.Join(cache, e.Name()))
+		}
+	}
+	return folders, err
+}
+
 // removeLeft removes the folders of earlier runs that no run holds.
 func removeLeft(cache string) error {
-	left, err := filepath.Glob(filepath.Join(cache, "import-*"))
+	left, err := importFolders(cache)
 	if err != nil {
 		return err
 	}
@@ -430,12 +446,30 @@ func (i *importer) signedIn(address string) []string {
 		"GIT_CONFIG_KEY_2=http.followRedirects", "GIT_CONFIG_VALUE_2=false")
 }
 
+// gitError is a command of Git that failed. said is how it ended and what Git said, without the secrets.
+type gitError struct {
+	err  error
+	said string
+}
+
+func (e *gitError) Error() string { return e.said }
+func (e *gitError) Unwrap() error { return e.err }
+
+// saidByGit is what Git said of a command that failed, and nothing for any other error.
+func saidByGit(err error) string {
+	var failed *gitError
+	if errors.As(err, &failed) {
+		return failed.said
+	}
+	return ""
+}
+
 // git runs one command and returns what it printed; a failure carries what Git said.
 func (i *importer) git(ctx context.Context, env []string, args ...string) (string, error) {
 	var out, said bytes.Buffer
 	err := i.runner.Run(ctx, Command{Args: args, Env: env, Stdout: &out, Stderr: &said, Timeout: gitTime})
 	if err != nil {
-		err = fmt.Errorf("%w: %s", err, strings.TrimSpace(withoutSecrets(said.String(), i.s.Token(), env)))
+		err = &gitError{err: err, said: err.Error() + ": " + strings.TrimSpace(withoutSecrets(said.String(), i.s.Token(), env))}
 	}
 	return out.String(), err
 }
