@@ -67,7 +67,7 @@ func (s *Service) IssueOwnerToken(ctx context.Context, org uuid.UUID, reason str
 		// The Owners are locked before they are counted and before the tokens are, as a change of roles locks them (ChangeRole): two
 		// commands at once, and a command and a change of roles, are made one after the other, and the member that gets the token is
 		// the one Owner the Organization has when it is made, not when the command began.
-		owners, lerr := memberdb.New(tx).LockOwners(ctx, org)
+		owners, lerr := lockOwners(ctx, memberdb.New(tx), org)
 		if lerr != nil {
 			return lerr
 		}

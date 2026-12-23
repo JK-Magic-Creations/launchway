@@ -26,10 +26,19 @@ const (
 	permissionConnections = "identity_connections.manage"
 )
 
-// The order of the locks a change takes, everywhere in this part: the Owners, the member, the person, the connection the session came
+// The order of the locks a change takes, everywhere in this part: the turn at the Owners, the Owners, the member, the person, the connection the session came
 // through, the session. A change that locks the Owners takes its caller's member alone from the start (FOR UPDATE), as it may be the member it
 // removes: whoever shares a row and then wants it alone waits for all who share it, and one of them may be waiting for the session. A
 // sign-in that replaces the browser's session, which may be another person's, takes that person before its own (lockCookiePerson).
+
+// lockOwners locks the Owners of the Organization for the rest of the transaction and answers their ids. Every place that does so goes
+// through here, so that all take the turn before the rows (LockOwnersTurn).
+func lockOwners(ctx context.Context, q *memberdb.Queries, org uuid.UUID) ([]uuid.UUID, error) {
+	if err := q.LockOwnersTurn(ctx, org); err != nil {
+		return nil, err
+	}
+	return q.LockOwners(ctx, org)
+}
 
 // HoldCaller is the API's CallerHolder: it reads what a person or a service account may do in the transaction of the change, not from
 // memory, and holds it until the transaction ends, with the session the call came with. A removal, a demotion, a disabling or the end of
@@ -87,7 +96,7 @@ func heldRole(ctx context.Context, tx tenancy.Tx, k memberKey, owners bool) (str
 	} else {
 		q := memberdb.New(tx)
 		if owners {
-			if _, err := q.LockOwners(ctx, k.org); err != nil {
+			if _, err := lockOwners(ctx, q, k.org); err != nil {
 				return "", err
 			}
 			row, err := q.LockMemberExclusive(ctx, memberdb.LockMemberExclusiveParams{OrgID: k.org, ID: k.member})

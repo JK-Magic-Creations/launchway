@@ -593,6 +593,18 @@ func (q *Queries) LockOwners(ctx context.Context, orgID uuid.UUID) ([]uuid.UUID,
 	return items, nil
 }
 
+const lockOwnersTurn = `-- name: LockOwnersTurn :exec
+SELECT pg_advisory_xact_lock(hashtextextended('launchway.owners:' || $1::uuid::text, 0))
+`
+
+// Waits until no other transaction is locking or holding the Owners of the Organization, and holds that turn until the transaction
+// ends. Taken before LockOwners, and before any row: a transaction locks the Owners again later, when there may be one more, and without
+// this it would wait for another that locked the new one first and waits for one of the old (a deadlock).
+func (q *Queries) LockOwnersTurn(ctx context.Context, orgID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockOwnersTurn, orgID)
+	return err
+}
+
 const markFormerName = `-- name: MarkFormerName :exec
 UPDATE kernel.member_names SET left_at = $1::timestamptz WHERE org_id = $2 AND id = $3
 `

@@ -137,7 +137,7 @@ func (s *Service) AddIdentityConnection(ctx context.Context, tx tenancy.Tx, scop
 	}
 	org, q := scope.Organization().ID(), memberdb.New(tx)
 	// The Owners' lock puts two additions one after the other, so the count holds.
-	if _, err = q.LockOwners(ctx, org); err != nil {
+	if _, err = lockOwners(ctx, q, org); err != nil {
 		return IdentityConnection{}, err
 	}
 	have, err := s.ListIdentityConnections(ctx, tx, org)
@@ -203,7 +203,7 @@ func connectionProblem(err error) error {
 // first, so two at once see each other.
 func (s *Service) lockConnection(ctx context.Context, tx tenancy.Tx, org, id uuid.UUID) ([]uuid.UUID, IdentityConnection, error) {
 	q := memberdb.New(tx)
-	owners, err := q.LockOwners(ctx, org)
+	owners, err := lockOwners(ctx, q, org)
 	if err != nil {
 		return nil, IdentityConnection{}, err
 	}
