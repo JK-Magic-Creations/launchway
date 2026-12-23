@@ -684,8 +684,9 @@ func TestReadsHaveAShareOfTheirOwnAndNeverTakeTheWholeServer(t *testing.T) {
 	}
 }
 
+// The command that is held is the one that lists the refs: a read of one ref by its name asks for-each-ref too, with more of it.
 func TestOneCallerHasAShareOfTheReads(t *testing.T) {
-	slow := &slowRunner{marker: "for-each-ref", release: make(chan struct{}), started: make(chan struct{})}
+	slow := &slowRunner{marker: "--format=%(refname)", release: make(chan struct{}), started: make(chan struct{})}
 	hs := newHistory(t, func(c *Config) {
 		c.Limits.Browse.MaxConcurrent = 4
 		c.Limits.Browse.MaxPerCaller = 1
