@@ -307,8 +307,8 @@ func (s *Service) checkRoleBody(ctx context.Context, r *http.Request, who api.Pr
 		return api.ErrUnauthenticated
 	}
 	now := s.clock.Now()
-	if !s.roleReplays.take(replica.String(), strconv.Itoa(int(c.KeyVersion))+"/"+c.ID, stationkey.KeepUntil(c, s.assertionLimits()), now) {
-		return api.ErrUnauthenticated
+	if err := s.roleReplays.admit(replica.String(), strconv.Itoa(int(c.KeyVersion))+"/"+c.ID, stationkey.KeepUntil(c, s.assertionLimits()), now); err != nil {
+		return err
 	}
 	s.noteRoleSeen(ctx, replica, now)
 	return nil

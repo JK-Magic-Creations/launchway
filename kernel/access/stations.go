@@ -20,7 +20,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,9 +44,10 @@ type StationLimits struct {
 	// clock may be from the server's (default 2 minutes).
 	AssertionLife, MaxSkew time.Duration
 	// ReplayMemory is how many assertion ids a server remembers to refuse a second use (default 1,048,576). A server whose memory is
-	// full of ids that have not yet expired refuses new assertions until one expires: it never forgets one early.
+	// full of ids that have not yet expired takes no new assertion until one expires (it answers that it cannot now): it never forgets
+	// one early.
 	ReplayMemory int
-	// ReplayShare is how many of those one Station or one replica may hold (default 65,536): one that reaches it is refused alone.
+	// ReplayShare is how many of those one Station or one replica may hold (default 65,536): one that reaches it is turned away alone.
 	ReplayShare int
 	// MaxLabels is the most labels a join code gives (default 32).
 	MaxLabels int
@@ -125,65 +125,6 @@ var (
 	// ErrPoolExists: the Organization has a pool of that name.
 	ErrPoolExists = errors.New("access: a pool of that name exists")
 )
-
-// replays remembers the ids of the assertions a server accepted, until they expire, to accept each once. The memory is bounded as a
-// whole and for each principal (a Station or a replica): one that fills its own share is refused alone, and the others are served.
-// A server keeps one for each kind of credential, so one kind never uses the room of the other. A full memory never forgets an id
-// that is still accepted: it refuses.
-type replays struct {
-	mu    sync.Mutex
-	seen  map[string]replay
-	per   map[string]int
-	max   int
-	share int
-}
-
-type replay struct {
-	until time.Time
-	owner string
-}
-
-func newReplays(limit, share int) *replays {
-	return &replays{seen: map[string]replay{}, per: map[string]int{}, max: limit, share: min(max(share, 1), limit)}
-}
-
-// take says whether the id is new for the principal, and remembers it until until. A principal at its share, or a memory at its
-// limit, first forgets the ids that expired; still full, it refuses.
-func (r *replays) take(owner, id string, until, now time.Time) bool {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	key := owner + "/" + id
-	if _, ok := r.seen[key]; ok {
-		return false
-	}
-	if r.per[owner] >= r.share {
-		r.forget(now, owner)
-		if r.per[owner] >= r.share {
-			return false
-		}
-	}
-	if len(r.seen) >= r.max {
-		r.forget(now, "")
-		if len(r.seen) >= r.max {
-			return false
-		}
-	}
-	r.seen[key] = replay{until: until, owner: owner}
-	r.per[owner]++
-	return true
-}
-
-// forget drops the ids that expired: those of one principal, or all of them when owner is empty.
-func (r *replays) forget(now time.Time, owner string) {
-	for k, v := range r.seen {
-		if (owner == "" || v.owner == owner) && !v.until.After(now) {
-			delete(r.seen, k)
-			if r.per[v.owner]--; r.per[v.owner] <= 0 {
-				delete(r.per, v.owner)
-			}
-		}
-	}
-}
 
 // Pool is a pool of Stations.
 type Pool struct {
@@ -917,8 +858,8 @@ func (s *Service) checkStationBody(ctx context.Context, r *http.Request, who api
 		return api.ErrUnauthenticated
 	}
 	// This server's memory costs nothing, so it is asked first: a request it has seen never reaches the database.
-	if !s.replays.take(station.String(), c.ID, stationkey.KeepUntil(c, s.assertionLimits()), s.clock.Now()) {
-		return api.ErrUnauthenticated
+	if err := s.replays.admit(station.String(), c.ID, stationkey.KeepUntil(c, s.assertionLimits()), s.clock.Now()); err != nil {
+		return err
 	}
 	if sharedReplayGate(api.OperationID(ctx)) {
 		if s.beforeAdmission != nil {
