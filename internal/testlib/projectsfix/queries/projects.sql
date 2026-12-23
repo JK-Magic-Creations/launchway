@@ -56,3 +56,8 @@ SELECT count(*)::int FROM kernel.project_aliases WHERE org_id = @org_id::uuid;
 -- name: ProjectShape :one
 -- The depth of a Project and the number of its ancestors, for the tests of the writers.
 SELECT depth, cardinality(ancestors)::int AS ancestors FROM kernel.projects WHERE org_id = @org_id::uuid AND id = @id::uuid;
+
+-- name: TieProjects :exec
+-- Makes two Projects each other's parent: rows that refer to each other in a circle, which no product statement writes.
+UPDATE kernel.projects SET parent_id = CASE WHEN id = @first::uuid THEN @second::uuid ELSE @first::uuid END
+WHERE org_id = @org_id AND id IN (@first::uuid, @second::uuid);

@@ -18,7 +18,12 @@ SELECT
     k.conname::text AS name,
     k.confdeltype::text AS on_delete,
     -- Checked at the end of its transaction unless the transaction asks otherwise.
-    k.condeferred::boolean AS is_deferred
+    k.condeferred::boolean AS is_deferred,
+    -- The key pairs the Organization column of the one table with that of the other, so a row can only refer to a row of its own.
+    EXISTS (SELECT 1 FROM unnest(k.conkey) WITH ORDINALITY AS c(attnum, n)
+        JOIN unnest(k.confkey) WITH ORDINALITY AS p(attnum, n) ON p.n = c.n
+        JOIN pg_catalog.pg_attribute ca ON ca.attrelid = k.conrelid AND ca.attnum = c.attnum AND ca.attname = 'org_id'
+        JOIN pg_catalog.pg_attribute pa ON pa.attrelid = k.confrelid AND pa.attnum = p.attnum AND pa.attname = 'org_id')::boolean AS is_paired
 FROM pg_catalog.pg_constraint k
 JOIN pg_catalog.pg_class c ON c.oid = k.conrelid
 JOIN pg_catalog.pg_namespace cn ON cn.oid = c.relnamespace
@@ -36,6 +41,7 @@ type ListForeignKeysRow struct {
 	Name         string
 	OnDelete     string
 	IsDeferred   bool
+	IsPaired     bool
 }
 
 // Every foreign key outside the system schemas, between the tables as ListTables names them (the copies a partitioned table gives its
@@ -57,6 +63,7 @@ func (q *Queries) ListForeignKeys(ctx context.Context) ([]ListForeignKeysRow, er
 			&i.Name,
 			&i.OnDelete,
 			&i.IsDeferred,
+			&i.IsPaired,
 		); err != nil {
 			return nil, err
 		}

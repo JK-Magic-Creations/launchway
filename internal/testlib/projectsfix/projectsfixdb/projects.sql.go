@@ -203,3 +203,20 @@ func (q *Queries) SeedTopProjects(ctx context.Context, arg SeedTopProjectsParams
 	)
 	return err
 }
+
+const tieProjects = `-- name: TieProjects :exec
+UPDATE kernel.projects SET parent_id = CASE WHEN id = $1::uuid THEN $2::uuid ELSE $1::uuid END
+WHERE org_id = $3 AND id IN ($1::uuid, $2::uuid)
+`
+
+type TieProjectsParams struct {
+	First  uuid.UUID
+	Second uuid.UUID
+	OrgID  uuid.UUID
+}
+
+// Makes two Projects each other's parent: rows that refer to each other in a circle, which no product statement writes.
+func (q *Queries) TieProjects(ctx context.Context, arg TieProjectsParams) error {
+	_, err := q.db.Exec(ctx, tieProjects, arg.First, arg.Second, arg.OrgID)
+	return err
+}

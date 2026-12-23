@@ -17,6 +17,8 @@ type foreignKey struct {
 	// deferred is true when the key is checked at the end of the transaction (DEFERRABLE INITIALLY DEFERRED, and not ON DELETE
 	// RESTRICT, which PostgreSQL never puts off).
 	cascades, deferred bool
+	// paired is true when the key holds a row to a row of its own Organization.
+	paired bool
 }
 
 // sweepStep is what the sweep empties at one time: one table, or the tables of a circle of deferred keys, which only one
@@ -24,8 +26,11 @@ type foreignKey struct {
 type sweepStep struct {
 	tables []Table
 	// whole is true when the rows go in one statement for each table, not in batches: a table that refers to itself, whose rows a
-	// batch could leave referring to rows it removed.
+	// batch could leave referring to rows it removed, or a circle of tables. A single table that refers to itself loses the rows
+	// nobody refers to in batches first, so only rows that refer to each other in a circle are left for the one statement.
 	whole bool
+	// selfReferring is true when the step is one table that has a key to itself.
+	selfReferring bool
 }
 
 // foreignKeys reads the foreign keys from the catalogue.
@@ -35,7 +40,7 @@ func (c *Cell) foreignKeys(ctx context.Context) ([]foreignKey, error) {
 		rows, err := tenancydb.New(tx).ListForeignKeys(ctx)
 		for _, r := range rows {
 			out = append(out, foreignKey{name: r.Name, child: r.ChildSchema + "." + r.ChildTable, parent: r.ParentSchema + "." + r.ParentTable,
-				cascades: r.OnDelete == "c", deferred: r.IsDeferred && r.OnDelete != "r"})
+				cascades: r.OnDelete == "c", deferred: r.IsDeferred && r.OnDelete != "r", paired: r.IsPaired})
 		}
 		return err
 	})
@@ -188,6 +193,7 @@ func (g *keyGraph) steps() []sweepStep {
 					step.tables, step.whole, done[i] = append(step.tables, g.tables[i]), step.whole || g.whole[i], true
 				}
 			}
+			step.selfReferring = step.whole && len(step.tables) == 1
 			step.whole = step.whole || len(step.tables) > 1
 			out = append(out, step)
 			break
