@@ -385,17 +385,22 @@ func TestAStartEndsAStoppingFlightWhoseStationsAreSilent(t *testing.T) {
 	w.wantCanceled(t, f.ID, pipelines.CauseCanceled, allCanceled)
 }
 
-// What a silent Station wrote of its step's log is let go of with the step.
-func TestAStepThatEndsWithoutItsStationKeepsNothingItWrote(t *testing.T) {
+// A step that is canceled while its Station is silent keeps the log as far as it came, and nothing else the Station wrote.
+func TestAStepThatEndsWithoutItsStationKeepsItsLogAndNothingElse(t *testing.T) {
 	b := newBytesWorld(t, "payments")
-	b.store.put(b.held.item, b.held.fence, "log", newObject("half a log", true))
+	log := b.store.put(b.held.item, b.held.fence, "log", newObject("half a log", false))
+	other := b.store.put(b.held.item, b.held.fence, "artifact-1", newObject("a tar file", true))
+	b.store.current[b.held.item] = b.held.fence
 	b.mustCancel(t, b.flight.ID, "")
 	b.clk.Advance(2 * time.Minute)
 	b.runSilent(t)
-	if !slices.Equal(b.store.discarded, []int64{0}) {
-		t.Errorf("what the store let go of by fence: %v, want everything", b.store.discarded)
+	if !slices.Equal(b.store.discarded, []int64{b.held.fence}) || !slices.Contains(b.store.released, other) || slices.Contains(b.store.released, log) {
+		t.Errorf("the store let go of all but fence %v, and %v", b.store.discarded, b.store.released)
 	}
-	if s := b.stepsOf(t, b.flight.ID)["build"]; s.Status != flight.StepCanceled || s.HasLog {
+	if s := b.stepsOf(t, b.flight.ID)["build"]; s.Status != flight.StepCanceled || !s.HasLog || s.Artifacts != 0 {
 		t.Errorf("the step: %+v", s)
+	}
+	if got, err := b.askText(t, 0, 0, 0); err != nil || got.Text != "half a log"+lostNote {
+		t.Errorf("its log: %+v, %v", got, err)
 	}
 }

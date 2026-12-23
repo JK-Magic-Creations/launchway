@@ -126,7 +126,7 @@ sequenceDiagram
 
    The file is shown as it is in the repository. A password typed into it is seen by everyone who may see the pipeline (`pipelines.read`), so name a secret there and never write one. The text stays until the pipeline is removed, also when its repository on this server was deleted. A file without `steps` is no pipeline file and is not kept. When the pipeline names a credential, another definition path takes `pipelines.credentials` and a passkey of the last five minutes, since the credential would read that file.
 
-   After you change the repository, the file or the default branch of a pipeline, the file of before is not shown any more: start a Flight, or ask for a read, to see the new one.
+   After you change the repository, the file or the default branch of a pipeline, the file of before is not shown any more: start a Flight, or ask for a read, to see the new one. The same holds for a Flight that ran before the server kept where a file came from.
 
 6. **Stop it, or run it again.** A cancel takes a reason, which everyone who opens the Flight can read. Steps with `when: always` still clean up, for at most 15 minutes; the answer says until when, and a second cancel stops them too. A Flight that ended runs again whole, from the steps that failed, or from the ones you name; `plan-rerun` says first what would run and what would be taken over. A [divided step](../reference/pipeline-file.md#split) runs again whole by its name (`test`) or one part of it (`test.3`), with the same items as before; `--divide-again` deals them anew. `list-flight-splits` shows its parts, with the slowest named, and `list-split-items` what one of them had to do.
 

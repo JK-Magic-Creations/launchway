@@ -184,8 +184,9 @@ func TestAFileThatWasNotReadSaysWhy(t *testing.T) {
 	}
 }
 
-// A Flight planned before texts were kept shows its normalized definition, marked as that, with the same graph.
-func TestAFlightOfAnEarlierVersionShowsItsNormalizedDefinition(t *testing.T) {
+// A Flight that an earlier version of the server planned does not say which repository its file came from, and who may read the pipeline now may have
+// no right to that one: nothing of its definition is shown, and the answer says what to do.
+func TestTheFileOfAFlightOfAnEarlierVersionIsNotShown(t *testing.T) {
 	w := newFlightWorld(t)
 	p := w.pipeline(t, w.a, "payments")
 	res := definition.Parse([]byte(commented), definition.Options{File: definition.DefaultPath, Key: "pipeline"})
@@ -209,12 +210,10 @@ func TestAFlightOfAnEarlierVersionShowsItsNormalizedDefinition(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := w.fileOf(t, w.a, "payments", "", 0)
-	if err != nil || got.Form != pipelines.FormNormalized || got.ReadAt != nil || !strings.HasPrefix(got.Text, "{\n") || p.ID != got.Pipeline.ID {
-		t.Fatalf("the file of an earlier Flight: %+v, %v", got, err)
-	}
-	if checked, cerr := got.Checked(t.Context()); cerr != nil || !checked.Valid || checked.Name != "shop" || len(checked.Stages) != 3 {
-		t.Errorf("its graph: %+v, %v", checked, cerr)
+	for name, number := range map[string]int64{"the newest": 0, "by its number": 1} {
+		if got, ferr := w.fileOf(t, w.a, "payments", "", number); !refusedWith(ferr, pipelines.ErrNoFile, "start a Flight or ask for a read") || got.Text != "" || got.Flight != nil {
+			t.Errorf("%s: %+v, %v", name, got, ferr)
+		}
 	}
 }
 
