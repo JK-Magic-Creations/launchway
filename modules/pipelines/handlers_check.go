@@ -78,6 +78,11 @@ func checkedBody(ctx context.Context, check checker, in CheckBody, pools []defin
 	if err != nil {
 		return CheckedBody{}, err
 	}
+	return checkedBodyOf(checked, pools), nil
+}
+
+// checkedBodyOf is what a check found: in the file itself, and in the pools it names.
+func checkedBodyOf(checked Checked, pools []definition.Problem) CheckedBody {
 	out := CheckedBody{Valid: checked.Valid && len(pools) == 0, Name: checked.Name, Problems: problemsOf(slices.Concat(checked.Problems, pools))}
 	if out.Valid {
 		g := &GraphBody{StartsOn: nonNil(checked.StartsOn), Steps: make([]GraphStepBody, 0, len(checked.Steps)), Stages: checked.Stages}
@@ -86,5 +91,5 @@ func checkedBody(ctx context.Context, check checker, in CheckBody, pools []defin
 		}
 		out.Graph = g
 	}
-	return out, nil
+	return out
 }

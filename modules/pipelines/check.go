@@ -72,11 +72,17 @@ func Check(ctx context.Context, text, path, pipeline string) (Checked, error) {
 		return Checked{}, err
 	}
 	out.Valid, out.Name = true, res.Definition.Name
-	if res.Definition.On.Push != nil {
-		out.StartsOn = append(out.StartsOn, "push")
-	}
+	out.StartsOn = startsOn(res.Definition)
 	out.Steps, out.Stages = graphOf(p)
 	return out, nil
+}
+
+// startsOn is what starts a Flight of a definition by itself.
+func startsOn(def *definition.Definition) []string {
+	if def.On.Push != nil {
+		return []string{"push"}
+	}
+	return nil
 }
 
 // graphOf is the steps of a plan with what each needs and the stage it is in, and the names of the steps of each stage.
