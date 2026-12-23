@@ -39,7 +39,7 @@ func replacesOlder(fl pipelinesdb.PipelinesFlight, def *definition.Definition) b
 		return false
 	}
 	if def.Supersede == nil {
-		return fl.Pull != nil // the merge of an older change is what nobody will ever have
+		return isForPull(fl) // the merge of an older change is what nobody will ever have
 	}
 	return *def.Supersede
 }
@@ -151,7 +151,7 @@ func (f *Flights) waitsForOlder(ctx context.Context, u *work.Unit, fl pipelinesd
 }
 
 func hasOpenOlder(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (bool, error) {
-	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PullLane: pullOf(fl).lane(), PushOrder: fl.TriggerPushOrder.Int64, Now: u.Now()})
+	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now()})
 }
 
 // startAfterOlder starts the steps of a Flight that waited for older ones if those have ended, and says whether it still waits for one.

@@ -418,7 +418,7 @@ func (f *Flights) secretsOfRerun(ctx context.Context, u *work.Unit, pr pipelines
 	}
 	ref := fullRefOf(r.first)
 	switch {
-	case r.first.Pull != nil:
+	case isForPull(r.first):
 		return WithheldPull, nil
 	case pr.RepositoryID == nil || f.records.lookups == nil:
 		return WithheldUnlinked, nil
@@ -492,6 +492,11 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err != nil {
 		return Flight{}, notFound(err)
 	}
+	if isForPull(fl) {
+		if err = pipelinesdb.New(u.Tx()).CopyFlightPull(ctx, pipelinesdb.CopyFlightPullParams{OrgID: u.Organization(), FlightID: fl.ID, FirstID: r.first.ID}); err != nil {
+			return Flight{}, err
+		}
+	}
 	if err = f.watch(ctx, u, JobDeadline, fl.ID, fl.DeadlineAt); err != nil {
 		return Flight{}, err
 	}
@@ -504,7 +509,7 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 		return Flight{}, err
 	}
 	if r.ReadsDefinition {
-		return fromFlightRow(fl), nil
+		return flightOf(ctx, u, fl)
 	}
 	p, err := plan.Manual(r.def)
 	if err != nil {

@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/metrics"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/mask"
 	"github.com/jk-magic-creations/launchway-kernel/station/reports/testresults"
 )
 
@@ -203,6 +205,7 @@ func TestTheReportsReadAreBounded(t *testing.T) {
 	}{
 		"files":            {ReportLimits{Files: 2, FileBytes: 1 << 20, TotalBytes: 1 << 20}, three, 2, "More than 2 files match"},
 		"all together":     {ReportLimits{Files: 9, FileBytes: 1 << 20, TotalBytes: 2 * one}, three, 2, "--reports-total-mib"},
+		"what is left":     {ReportLimits{Files: 9, FileBytes: 1 << 20, TotalBytes: 2*one + 10}, three, 2, ""},
 		"at the limit":     {ReportLimits{Files: 3, FileBytes: one, TotalBytes: 3 * one}, three, 3, ""},
 		"one file, a part": {ReportLimits{Files: 9, FileBytes: int64(len(begun)), TotalBytes: 1 << 20}, map[string]string{"reports/a.xml": begun + fakeValue[len(fakeValue)-1:] + "</failure></testcase></testsuite>"}, 1, ""},
 	} {
@@ -230,6 +233,21 @@ func TestTheReportsReadAreBounded(t *testing.T) {
 				t.Errorf("a part of the secret left the Station: %s", text)
 			}
 		})
+	}
+}
+
+// A value that begins where a file was cut is hidden with what there is of it; in a whole file the same letters are no value.
+func TestTheStartOfASecretAtACutIsHidden(t *testing.T) {
+	m, err := mask.New(fakeValue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := fakeValue[:len(fakeValue)-1]
+	for _, cut := range []bool{true, false} {
+		got, err := io.ReadAll(newMasked(strings.NewReader("a text "+start), m, cut))
+		if err != nil || !strings.HasPrefix(string(got), "a text ") || strings.Contains(string(got), start) == cut {
+			t.Errorf("cut %t: %q, %v", cut, got, err)
+		}
 	}
 }
 
@@ -297,5 +315,58 @@ func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
 				t.Errorf("the list: %q", list)
 			}
 		})
+	}
+}
+
+// A report of full size with a secret in it is hidden on its way to the reader, and the Station takes no more memory for it than for a small one.
+func TestAReportOfFullSizeIsHiddenAsItIsRead(t *testing.T) {
+	size := DefaultReportLimits().FileBytes
+	piece := strings.Repeat("a line of a report\n", 500) + fakeValue + "\n"
+	r := newRig(t, func(w *stepWork) {
+		w.Reports.Tests = []string{"big.xml"}
+		w.Ref, w.RefKind, w.Event = "refs/heads/main", "branch", "push"
+		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy", Refs: []string{"refs/heads/main"}}}
+	}, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
+		f, err := os.Create(filepath.Join(s.Workspace, "big.xml"))
+		if err != nil {
+			return agent.Outcome{}, err
+		}
+		for n := int64(0); err == nil && n < size; n += int64(len(piece)) {
+			_, err = f.WriteString(piece)
+		}
+		return agent.Outcome{}, errors.Join(err, f.Close())
+	})
+	held := func() float64 {
+		s := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+		metrics.Read(s)
+		return float64(s[0].Value.Uint64())
+	}
+	var read, hidden int64
+	var most float64
+	r.withObjects(newFakeObjects()).h.ReadReport = func(_ context.Context, in io.Reader, o ReportSize, _ func(testresults.Case) error) (ReportSummary, error) {
+		before, buf, kept := held(), make([]byte, 64<<10), ""
+		for {
+			n, err := in.Read(buf)
+			text := kept + string(buf[:n])
+			if strings.Contains(text, fakeValue) {
+				t.Fatal("the reader was given the secret")
+			}
+			read, hidden, most = read+int64(n), hidden+int64(strings.Count(string(buf[:n]), "***")), max(most, held()-before)
+			kept = text[max(0, len(text)-len(fakeValue)):]
+			if err != nil {
+				if !o.Cut || !errors.Is(err, io.EOF) {
+					t.Errorf("%+v, %v", o, err)
+				}
+				return ReportSummary{}, nil
+			}
+		}
+	}
+	w := work(t, 7)
+	w.Secrets = r.layer()
+	if _, report, err := r.handle(w); err != nil || report.Tests == nil || report.Tests.Files != 1 {
+		t.Fatalf("%+v, %v", report.Tests, err)
+	}
+	if read < size/2 || hidden < size/int64(len(piece))-1 || most > 16<<20 {
+		t.Errorf("%d bytes read, %d values hidden, %.0f MiB of memory at most", read, hidden, most/(1<<20))
 	}
 }

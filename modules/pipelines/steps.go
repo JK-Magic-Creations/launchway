@@ -163,6 +163,7 @@ func (r StepResult) check() error {
 type stepOf struct {
 	attempt pipelinesdb.PipelinesStepAttempt
 	flight  pipelinesdb.PipelinesFlight
+	pull    *PullTrigger // the pull request the Flight is for, nil for none
 	def     *definition.Definition
 	pipe    pipelinesdb.PipelinesPipeline
 }
@@ -210,7 +211,7 @@ func readStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, err
 	return s, s.readRest(ctx, u)
 }
 
-// readRest reads the definition and the pipeline of the Flight.
+// readRest reads the definition, the pipeline and the pull request of the Flight.
 func (s *stepOf) readRest(ctx context.Context, u *work.Unit) error {
 	db := pipelinesdb.New(u.Tx())
 	if s.flight.DefinitionID == nil {
@@ -219,6 +220,9 @@ func (s *stepOf) readRest(ctx context.Context, u *work.Unit) error {
 	row, err := db.GetDefinition(ctx, pipelinesdb.GetDefinitionParams{OrgID: u.Organization(), ID: *s.flight.DefinitionID})
 	if err != nil {
 		return fmt.Errorf("the definition of a Flight: %w", err)
+	}
+	if s.pull, err = pullOf(ctx, u, s.flight); err != nil {
+		return err
 	}
 	if s.def, err = definition.Decode(row.Body); err != nil {
 		return fmt.Errorf("the definition of a Flight: %w", err)

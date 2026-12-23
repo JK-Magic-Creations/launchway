@@ -213,7 +213,10 @@ func TestTheCheckSaysThatPullRequestsStartIt(t *testing.T) {
 // A pool that takes only what pull requests start is asked with that event: it runs the pull request's Flight and none of a push, and one that
 // takes pushes only is the other way round.
 func TestAPoolTakesPullRequestsByTheirOwnEvent(t *testing.T) {
-	for event, want := range map[string][]string{pipelines.EventPullRequest: {pipelines.EventPullRequest}, pipelines.EventPush: {pipelines.EventPush}} {
+	for event, says := range map[string]string{
+		pipelines.EventPullRequest: "takes no work of a push start (it takes pull_request)",
+		pipelines.EventPush:        "takes no work of a pull_request start (it takes push)",
+	} {
 		t.Run(event, func(t *testing.T) {
 			w := newFlightWorld(t)
 			repo := w.repository("repo")
@@ -229,8 +232,11 @@ func TestAPoolTakesPullRequestsByTheirOwnEvent(t *testing.T) {
 			for _, f := range w.flightsOf(t, "p") {
 				got = append(got, f.Event)
 			}
-			if !slices.Equal(got, want) {
+			if !slices.Equal(got, []string{event}) {
 				t.Errorf("a pool for %s runs Flights of %v", event, got)
+			}
+			if rows := w.entriesOf(pipelines.KindTriggerDecided); len(rows) != 1 || !strings.Contains(string(rows[0].Facts), says) {
+				t.Errorf("why the other start made no Flight: %s, want %q in it", rows, says)
 			}
 		})
 	}

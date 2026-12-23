@@ -25,36 +25,42 @@ func TestTheWallSuitePassesThePipelinesModule(t *testing.T) {
 		Migrations: wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir},
 		New:        func(tx tenancy.Tx) *pipelinesdb.Queries { return pipelinesdb.New(tx) },
 		Calls:      pipelinesdbcalls.Calls(),
-		Seed: func(ctx context.Context, q *pipelinesdb.Queries, org uuid.UUID, tag string) error {
-			if _, err := q.ReserveSlot(ctx, pipelinesdb.ReserveSlotParams{OrgID: org, ID: uuid.New(), Most: 100}); err != nil {
-				return err
-			}
-			if _, err := q.ReserveGrantSlot(ctx, pipelinesdb.ReserveGrantSlotParams{OrgID: org, ID: uuid.New(), Most: 100}); err != nil {
-				return err
-			}
-			for _, name := range []string{tag + "-one", tag + "-two"} {
-				p, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
-					OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), RepositoryUrl: "https://git.example.com/" + name + ".git",
-					DefaultBranch: "main", DefinitionPath: ".launchway/pipeline.yaml", Settings: []byte("{}"),
-				})
-				if err != nil {
-					return err
-				}
-				if err = seedFlight(ctx, q, org, p.ID, tag+"-"+name); err != nil {
-					return err
-				}
-				if _, err = q.InsertGrant(ctx, pipelinesdb.InsertGrantParams{OrgID: org, ID: uuid.New(), Store: "vault", KeyPattern: tag + "-" + name,
-					Use: "secret", DefinitionPaths: []string{}, TargetKind: "pipeline", TargetID: p.ID, GrantedByKind: "person", GrantedBy: uuid.New()}); err != nil {
-					return err
-				}
-				if _, err = q.InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, EventID: uuid.New()}); err != nil {
-					return err
-				}
-			}
-			return nil
-		},
-		Tune: tuned,
+		Seed:       seedOrganization,
+		Tune:       tuned,
 	})
+}
+
+// seedOrganization writes rows of an Organization in every table of the module.
+func seedOrganization(ctx context.Context, q *pipelinesdb.Queries, org uuid.UUID, tag string) error {
+	if _, err := q.ReserveSlot(ctx, pipelinesdb.ReserveSlotParams{OrgID: org, ID: uuid.New(), Most: 100}); err != nil {
+		return err
+	}
+	if _, err := q.ReserveGrantSlot(ctx, pipelinesdb.ReserveGrantSlotParams{OrgID: org, ID: uuid.New(), Most: 100}); err != nil {
+		return err
+	}
+	for _, name := range []string{tag + "-one", tag + "-two"} {
+		p, err := q.CreatePipeline(ctx, pipelinesdb.CreatePipelineParams{
+			OrgID: org, ID: uuid.New(), Name: name, NameKey: []byte(name), RepositoryUrl: "https://git.example.com/" + name + ".git",
+			DefaultBranch: "main", DefinitionPath: ".launchway/pipeline.yaml", Settings: []byte("{}"),
+		})
+		if err != nil {
+			return err
+		}
+		if err = seedFlight(ctx, q, org, p.ID, tag+"-"+name); err != nil {
+			return err
+		}
+		if _, err = q.InsertGrant(ctx, pipelinesdb.InsertGrantParams{OrgID: org, ID: uuid.New(), Store: "vault", KeyPattern: tag + "-" + name,
+			Use: "secret", DefinitionPaths: []string{}, TargetKind: "pipeline", TargetID: p.ID, GrantedByKind: "person", GrantedBy: uuid.New()}); err != nil {
+			return err
+		}
+		if _, err = q.KeepDefinitionFile(ctx, pipelinesdb.KeepDefinitionFileParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, Sha256: sha256Of(name), Body: []byte(name)}); err != nil {
+			return err
+		}
+		if _, err = q.InsertPushSkip(ctx, pipelinesdb.InsertPushSkipParams{OrgID: org, ID: uuid.New(), PipelineID: p.ID, EventID: uuid.New()}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // tuned sets the values the tables' checks hold a row to; the suite's own values are not ones a pipeline can have.
@@ -69,8 +75,12 @@ func tuned(_ string, params any) {
 		p.CredentialStore, p.CredentialKey, p.CredentialField = nil, nil, nil
 	case *pipelinesdb.InsertFlightParams:
 		p.Number, p.Ref, p.StartedByKind = 1, "main", "person"
+	case *pipelinesdb.InsertFlightPullParams:
+		p.Number, p.Head, p.Base, p.Target = 1, strings.Repeat("a", 40), strings.Repeat("b", 40), "main"
 	case *pipelinesdb.KeepDefinitionParams:
 		p.Sha256, p.Body, p.SchemaVersion = bytes.Repeat([]byte{7}, 32), []byte("{}"), 1
+	case *pipelinesdb.KeepDefinitionFileParams:
+		p.Sha256, p.Body = bytes.Repeat([]byte{7}, 32), []byte("steps: {}")
 	case *pipelinesdb.InsertGrantParams:
 		p.Store, p.KeyPattern, p.Field, p.Use, p.DefinitionPaths, p.TargetKind, p.GrantedByKind = "vault", "tuned", "", "secret", []string{}, "pipeline", "person"
 	case *pipelinesdb.InsertStepAttemptParams:
@@ -99,6 +109,11 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 		StartedBy: uuid.New(), DeadlineAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
+		return err
+	}
+	if err = q.InsertFlightPull(ctx, pipelinesdb.InsertFlightPullParams{
+		OrgID: org, FlightID: f.ID, Number: 1, Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), Target: tag, TestOrder: 1,
+	}); err != nil {
 		return err
 	}
 	if _, err = q.KeepDefinition(ctx, pipelinesdb.KeepDefinitionParams{

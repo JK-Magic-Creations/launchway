@@ -99,22 +99,21 @@ func (f *Flights) OnPull(ctx context.Context, u *work.Unit, raw []byte) error {
 		Push: body.ID, Order: ev.Order, PushedAt: ev.RecordedAt, Pull: &PullTrigger{Number: ev.Number, Head: ev.Head, Base: ev.Base, Into: ev.Into, Order: ev.Order}})
 }
 
-// lane is what newer Flights replace older ones in: those of one pull request, and apart from them those of its proposed definition. None for a push.
-func (p *PullTrigger) lane() *string {
-	if p == nil {
-		return nil
-	}
-	lane := strconv.FormatInt(p.Number, 10)
-	if p.Proposed {
-		lane += "/proposed"
-	}
-	return &lane
-}
+// The lanes of the Flights that wait for their definition, in each of which a newer one replaces the older. A push has the kind of its ref.
+const (
+	lanePull     = "pull_request"
+	laneProposed = "proposed"
+)
 
-// keptPull is a pull request as the row of its Flight holds it.
-type keptPull struct {
-	PullTrigger
-	Lane *string `json:"lane"`
+// lane is the lane of the Flight a push or a pull request starts.
+func (in pushStart) lane() string {
+	switch {
+	case in.Pull == nil:
+		return in.Kind
+	case in.Pull.Proposed:
+		return laneProposed
+	}
+	return lanePull
 }
 
 // withProposed is the start of a pipeline for an event, and for a pull request that changes the pipeline's definition, or may, the one that runs
@@ -129,24 +128,60 @@ func withProposed(start pushStart, path string) []pushStart {
 	return []pushStart{start, own}
 }
 
-// column is the pull request as the row of the Flight it starts holds it, none for a push.
-func (p *PullTrigger) column() ([]byte, error) {
+// forPull makes the Flight that was just inserted one for the pull request, before anything reads it.
+func forPull(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, p *PullTrigger) (pipelinesdb.PipelinesFlight, error) {
 	if p == nil {
-		return nil, nil
+		return fl, nil
 	}
-	return json.Marshal(keptPull{PullTrigger: *p, Lane: p.lane()})
+	db := pipelinesdb.New(u.Tx())
+	if err := db.InsertFlightPull(ctx, pipelinesdb.InsertFlightPullParams{OrgID: u.Organization(), FlightID: fl.ID, Number: p.Number, Head: p.Head, Base: p.Base, Target: p.Into,
+		TestOrder: p.Order, IsProposed: p.Proposed}); err != nil {
+		return fl, err
+	}
+	return db.SetFlightForPull(ctx, pipelinesdb.SetFlightForPullParams{OrgID: u.Organization(), ID: fl.ID, Event: EventPullRequest, SecretsWithheld: WithheldPull})
 }
 
-// pullOf is the pull request a Flight is for, nil when it is for none. A row that cannot be read is still of a pull request, of none that is known.
-func pullOf(fl pipelinesdb.PipelinesFlight) *PullTrigger {
-	if fl.Pull == nil {
-		return nil
+// isForPull says whether a Flight is for a pull request. Which one it is, is read with pullOf.
+func isForPull(fl pipelinesdb.PipelinesFlight) bool { return deref(fl.Event) == EventPullRequest }
+
+// pullOf is the pull request a Flight is for, nil when it is for none.
+func pullOf(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (*PullTrigger, error) {
+	all, err := pullsOf(ctx, u, fl)
+	return all[fl.ID], err
+}
+
+// pullsOf are the pull requests of those of the Flights that are for one, by the id of the Flight. It asks for nothing when none is.
+func pullsOf(ctx context.Context, u *work.Unit, of ...pipelinesdb.PipelinesFlight) (map[uuid.UUID]*PullTrigger, error) {
+	var ids []uuid.UUID
+	for _, fl := range of {
+		if isForPull(fl) {
+			ids = append(ids, fl.ID)
+		}
 	}
-	var kept keptPull
-	if json.Unmarshal(fl.Pull, &kept) != nil {
-		return &PullTrigger{}
+	if len(ids) == 0 {
+		return nil, nil
 	}
-	return &kept.PullTrigger
+	rows, err := pipelinesdb.New(u.Tx()).PullsOfFlights(ctx, pipelinesdb.PullsOfFlightsParams{OrgID: u.Organization(), FlightIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	if len(rows) != len(ids) {
+		return nil, fmt.Errorf("%d Flights are for a pull request and %d of them say which", len(ids), len(rows))
+	}
+	out := make(map[uuid.UUID]*PullTrigger, len(rows))
+	for _, r := range rows {
+		out[r.FlightID] = &PullTrigger{Number: r.Number, Head: r.Head, Base: r.Base, Into: r.Target, Order: r.TestOrder, Proposed: r.IsProposed}
+	}
+	return out, nil
+}
+
+// flightOf is a Flight as the module gives it, with the pull request it is for.
+func flightOf(ctx context.Context, u *work.Unit, r pipelinesdb.PipelinesFlight) (Flight, error) {
+	p, err := pullOf(ctx, u, r)
+	if err != nil {
+		return Flight{}, err
+	}
+	return fromFlightRow(r, p), nil
 }
 
 // definitionOf says in words whose definition runs.

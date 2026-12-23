@@ -98,10 +98,14 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 	if err != nil {
 		return notFound(err)
 	}
-	if p := pullOf(fl); p != nil && code == CodeNoFile {
+	p, err := pullOf(ctx, u, fl)
+	if err != nil {
+		return err
+	}
+	if p != nil && code == CodeNoFile {
 		return f.withoutFile(ctx, u, fl, pr, *p)
 	}
-	if _, asked, _ := wants(fl, &definition.Definition{}); asked {
+	if _, asked, _ := wants(fl, p, &definition.Definition{}); asked {
 		last, lerr := pipelinesdb.New(u.Tx()).LastDefinitionOf(ctx, pipelinesdb.LastDefinitionOfParams{OrgID: u.Organization(), PipelineID: fl.PipelineID})
 		if lerr != nil && !tenancy.IsNoRows(lerr) {
 			return lerr
@@ -111,7 +115,7 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 			if derr != nil {
 				return derr
 			}
-			if wanted, _, _ := wants(fl, def); !wanted {
+			if wanted, _, _ := wants(fl, p, def); !wanted {
 				_, err = f.decideTrigger(ctx, u, fl, pr, def, PlanResult{})
 				return err
 			}

@@ -66,9 +66,9 @@ func (f *Flights) WithReports(r reporter) *Flights {
 // reportPull tells the Git module what a Flight for a pull request came to, in the unit that starts or ends it: a merge that is decided at the
 // same time sees it or comes before it. A Flight for none is told to nobody. When the Flight has ended, each of its steps is told too.
 func (f *Flights) reportPull(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, state string) error {
-	p := pullOf(fl)
-	if p == nil {
-		return nil
+	p, err := pullOf(ctx, u, fl)
+	if err != nil || p == nil {
+		return err
 	}
 	if f.reports == nil {
 		return ErrNoReports
@@ -149,8 +149,8 @@ func (f *Flights) withoutFile(ctx context.Context, u *work.Unit, fl pipelinesdb.
 
 // reportLeftOut tells the Git module of a Flight for a pull request that only the paths of its definition left out: the check does not apply, where
 // any other reason takes it back.
-func (f *Flights) reportLeftOut(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, def *definition.Definition) error {
-	p, on := pullOf(fl), def.On.PullRequest
+func (f *Flights) reportLeftOut(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, p *PullTrigger, def *definition.Definition) error {
+	on := def.On.PullRequest
 	if p == nil || on == nil {
 		return nil
 	}

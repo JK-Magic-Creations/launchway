@@ -208,7 +208,10 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		}
 		return PlanWork{Refused: true}, f.refusePlan(ctx, u, item, fence, fl.ID, why)
 	}
-	out := PlanWork{RepositoryURL: pr.RepositoryUrl, Ref: planRef(fl), DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
+	out := PlanWork{RepositoryURL: pr.RepositoryUrl, DefinitionPath: pr.DefinitionPath, FlightRef: fullRefOf(fl), RefKind: refKindOf(fl), Event: eventOf(fl)}
+	if out.Ref, err = planRef(ctx, u, fl); err != nil {
+		return PlanWork{}, err
+	}
 	branch, grants, stale, err := f.linkAndGrants(ctx, u, pr)
 	if err != nil {
 		return PlanWork{}, err
@@ -292,7 +295,11 @@ func (f *Flights) FinishPlan(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	if fl.DefinitionID != nil {
 		return false, ErrNotHeld // planned already, by another item: a second result is a conflict, not a second set of steps
 	}
-	if err = in.checkAgainst(planRef(fl)); err != nil {
+	ref, err := planRef(ctx, u, fl)
+	if err != nil {
+		return false, err
+	}
+	if err = in.checkAgainst(ref); err != nil {
 		return false, err
 	}
 	if in.Outcome == stations.OutcomeFailed {
@@ -311,6 +318,9 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
 		return notFound(err)
+	}
+	if err = keepFile(ctx, u, fl, in.Definition); err != nil {
+		return err
 	}
 	key, ok := definition.PathKey(pr.DefinitionPath)
 	if !ok {
@@ -347,26 +357,27 @@ func (f *Flights) planRead(ctx context.Context, u *work.Unit, fl pipelinesdb.Pip
 // planRef is the ref a Station reads the definition at: the commit a push moved the ref to when the Flight was started by a push, the commit
 // of the Flight it repeats, the target's commit for a pull request (whatever the change does to the file, which has a Flight of its own), and otherwise the ref the Flight was
 // asked to run at.
-func planRef(fl pipelinesdb.PipelinesFlight) string {
-	if p := pullOf(fl); p != nil {
-		if p.Proposed {
-			return p.Head
-		}
-		return p.Base
+func planRef(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (string, error) {
+	p, err := pullOf(ctx, u, fl)
+	switch {
+	case err != nil:
+		return "", err
+	case p != nil && p.Proposed:
+		return p.Head, nil
+	case p != nil:
+		return p.Base, nil
+	case fl.RerunOf != nil && fl.Revision != nil:
+		return *fl.Revision, nil
+	case fl.TriggerCommit != nil:
+		return *fl.TriggerCommit, nil
 	}
-	if fl.RerunOf != nil && fl.Revision != nil {
-		return *fl.Revision
-	}
-	if fl.TriggerCommit != nil {
-		return *fl.TriggerCommit
-	}
-	return fl.Ref
+	return fl.Ref, nil
 }
 
 // forTrigger gives a result the kind of ref a push moved, or that the repeated Flight ran for: the Station read a commit, and the Flight
 // runs for the branch or the tag. For a pull request it read the target's commit, and the Flight runs at the merge.
 func forTrigger(fl pipelinesdb.PipelinesFlight, in PlanResult) PlanResult {
-	if fl.Pull != nil {
+	if isForPull(fl) {
 		in.Commit = commitOf(fl)
 	}
 	if fl.RerunOf != nil && fl.RefKind != nil {
@@ -379,9 +390,9 @@ func forTrigger(fl pipelinesdb.PipelinesFlight, in PlanResult) PlanResult {
 }
 
 // wants says whether the definition wants what started a Flight, or started the one it repeats, and why in words. asked is false when a person
-// or a program asked for the Flight: there is nothing to decide.
-func wants(fl pipelinesdb.PipelinesFlight, def *definition.Definition) (wanted, asked bool, reason string) {
-	if p := pullOf(fl); p != nil {
+// or a program asked for the Flight: there is nothing to decide. p is the pull request the Flight is for, nil for none.
+func wants(fl pipelinesdb.PipelinesFlight, p *PullTrigger, def *definition.Definition) (wanted, asked bool, reason string) {
+	if p != nil {
 		wanted, reason = decidePull(def.On.PullRequest, *p, fl.TriggerChanged, fl.TriggerChanged != nil)
 		return wanted, true, reason
 	}
@@ -409,7 +420,11 @@ func pushedKind(fl pipelinesdb.PipelinesFlight) (kind string, ok bool) {
 // no push started is always planned. A repeat that reads the definition because the first Flight ended before it had one is held to it as the
 // first would have been: its steps are told that they run for a push. What the push changed is not known then, which matches any paths filter.
 func (f *Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, in PlanResult) (bool, error) {
-	wanted, asked, reason := wants(fl, def)
+	pull, err := pullOf(ctx, u, fl)
+	if err != nil {
+		return false, err
+	}
+	wanted, asked, reason := wants(fl, pull, def)
 	if !asked {
 		return true, nil
 	}
@@ -417,7 +432,7 @@ func (f *Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesd
 	if !wanted {
 		decision = DecisionSkipped
 	}
-	if err := u.Record(ctx, entry.Entry{Kind: KindTriggerDecided, Target: flightTarget(fl.ID), Facts: map[string]any{
+	if err = u.Record(ctx, entry.Entry{Kind: KindTriggerDecided, Target: flightTarget(fl.ID), Facts: map[string]any{
 		"pipeline": pr.ID, "flight": fl.ID, "ref": truncate(fl.Ref, refBound), "decision": decision, "reason": truncate(reason, 200),
 	}}); err != nil {
 		return false, err
@@ -425,10 +440,10 @@ func (f *Flights) decideTrigger(ctx context.Context, u *work.Unit, fl pipelinesd
 	if wanted {
 		return true, nil
 	}
-	if err := f.endFlight(ctx, u, fl, flight.Canceled, CauseNotTriggered, nil, in.Commit, in.RefKind); err != nil {
+	if err = f.endFlight(ctx, u, fl, flight.Canceled, CauseNotTriggered, nil, in.Commit, in.RefKind); err != nil {
 		return false, err
 	}
-	return false, f.reportLeftOut(ctx, u, fl, def)
+	return false, f.reportLeftOut(ctx, u, fl, pull, def)
 }
 
 // unreadable is the problem a Flight keeps of a definition the Station could not read.

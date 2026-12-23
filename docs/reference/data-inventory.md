@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-148 tables and 1547 columns.
+150 tables and 1562 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 23 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1491 |
+| operational | 1506 |
 | public | 6 |
 
 ## Tables
@@ -161,8 +161,10 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `ping.echoes` | operational | the echoes an Organization asked the ping module for, without their messages |
 | `ping.station_echoes` | operational | the echoes an Organization queued for the Stations of a pool, with how each ended |
 | `pipelines.artifacts` | operational | the named sets of files a step attempt kept, each one stored object with the list of its files |
+| `pipelines.definition_files` | operational | the definition files Stations read, each text kept once for a pipeline |
 | `pipelines.definitions` | operational | the definitions Flights were planned from, each kept once |
 | `pipelines.flight_counters` | operational | the number the next Flight of each pipeline takes |
+| `pipelines.flight_pulls` | operational | the pull request each Flight of one is for |
 | `pipelines.flights` | operational | the Flights of a pipeline: one run at a ref, its status and why it waits |
 | `pipelines.grant_counts` | operational | how many grants each Organization holds against its limit |
 | `pipelines.org_counts` | operational | how many pipelines each Organization holds against its limit |
@@ -1502,6 +1504,12 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.artifacts` | `bytes` | operational | clear | - | - | how many bytes the stored object holds, as the blob part counted them |
 | `pipelines.artifacts` | `manifest` | operational | clear | - | - | the paths, sizes, SHA-256 and modes of the files, as the Station listed them |
 | `pipelines.artifacts` | `created_at` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `org_id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.definition_files` | `sha256` | operational | clear | - | - | the SHA-256 of the text |
+| `pipelines.definition_files` | `body` | operational | clear | - | - | the text as it is in the repository: its steps and the names of its secrets, which hold their values elsewhere |
+| `pipelines.definition_files` | `created_at` | operational | clear | - | - | when a Station read this text first |
 | `pipelines.definitions` | `org_id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `id` | operational | clear | - | - | - |
 | `pipelines.definitions` | `sha256` | operational | clear | - | - | the SHA-256 of the canonical JSON of the definition |
@@ -1512,6 +1520,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flight_counters` | `id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `pipeline_id` | operational | clear | - | - | - |
 | `pipelines.flight_counters` | `next_number` | operational | clear | - | - | the number of the next Flight, one more than the last one taken |
+| `pipelines.flight_pulls` | `org_id` | operational | clear | - | - | - |
+| `pipelines.flight_pulls` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.flight_pulls` | `number` | operational | clear | - | - | the number of the pull request in its repository |
+| `pipelines.flight_pulls` | `head` | operational | clear | - | - | the commit of the pull request that was merged with its target to be tested |
+| `pipelines.flight_pulls` | `base` | operational | clear | - | - | the commit of the target branch it was merged with |
+| `pipelines.flight_pulls` | `target` | operational | clear | - | - | the name of the target branch |
+| `pipelines.flight_pulls` | `test_order` | operational | clear | - | - | which merge to test of the pull request the Flight is of, a later one is higher |
+| `pipelines.flight_pulls` | `is_proposed` | operational | clear | - | - | the definition is the one the pull request brings and not that of the target branch, so nothing rests on how the Flight ends |
 | `pipelines.flights` | `org_id` | operational | clear | - | - | - |
 | `pipelines.flights` | `id` | operational | clear | - | - | - |
 | `pipelines.flights` | `pipeline_id` | operational | clear | - | - | - |
@@ -1557,7 +1573,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `clean_up_ends_at` | operational | clear | - | - | until when the steps of a canceled Flight that run always may run, none for one that was not canceled |
 | `pipelines.flights` | `read_source` | operational | clear | - | - | where the definition was read from: address, repository link, file and default branch |
 | `pipelines.flights` | `read_repository` | operational | clear | - | - | the hosted repository whose own address the definition was read from |
-| `pipelines.flights` | `pull` | operational | clear | - | - | the pull request the Flight is for: its number, commits, target branch and order, and whether the definition is its own |
+| `pipelines.flights` | `file_id` | operational | clear | - | - | the text of the definition file the Station read for the Flight, none before that and in the rows of an earlier build |
+| `pipelines.flights` | `file_read_at` | operational | clear | - | - | when the Station had read it. A Flight that repeats another has the time of that one |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |

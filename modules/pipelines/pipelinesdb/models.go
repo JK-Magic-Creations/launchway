@@ -57,6 +57,22 @@ type PipelinesDefinition struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=the definition files Stations read, each text kept once for a pipeline
+type PipelinesDefinitionFile struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	PipelineID uuid.UUID
+	// class=operational; note=the SHA-256 of the text
+	Sha256 []byte
+	// class=operational; note=the text as it is in the repository: its steps and the names of its secrets, which hold their values elsewhere
+	Body []byte
+	// class=operational; note=when a Station read this text first
+	CreatedAt time.Time
+}
+
 // class=operational; about=the Flights of a pipeline: one run at a ref, its status and why it waits
 type PipelinesFlight struct {
 	// class=operational
@@ -149,8 +165,10 @@ type PipelinesFlight struct {
 	ReadSource *string
 	// class=operational; note=the hosted repository whose own address the definition was read from
 	ReadRepository *uuid.UUID
-	// class=operational; note=the pull request the Flight is for: its number, commits, target branch and order, and whether the definition is its own
-	Pull []byte
+	// class=operational; note=the text of the definition file the Station read for the Flight, none before that and in the rows of an earlier build
+	FileID *uuid.UUID
+	// class=operational; note=when the Station had read it. A Flight that repeats another has the time of that one
+	FileReadAt *time.Time
 }
 
 // class=operational; about=the number the next Flight of each pipeline takes
@@ -163,6 +181,26 @@ type PipelinesFlightCounter struct {
 	PipelineID uuid.UUID
 	// class=operational; note=the number of the next Flight, one more than the last one taken
 	NextNumber int64
+}
+
+// class=operational; about=the pull request each Flight of one is for
+type PipelinesFlightPull struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	FlightID uuid.UUID
+	// class=operational; note=the number of the pull request in its repository
+	Number int64
+	// class=operational; note=the commit of the pull request that was merged with its target to be tested
+	Head string
+	// class=operational; note=the commit of the target branch it was merged with
+	Base string
+	// class=operational; note=the name of the target branch
+	Target string
+	// class=operational; note=which merge to test of the pull request the Flight is of, a later one is higher
+	TestOrder int64
+	// class=operational; note=the definition is the one the pull request brings and not that of the target branch, so nothing rests on how the Flight ends
+	IsProposed bool
 }
 
 // class=operational; about=how many grants each Organization holds against its limit

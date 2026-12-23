@@ -139,6 +139,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesRevokeSecretGrant", h.revokeSecretGrant),
 		api.HandleOrg(r, "pipelinesListFlights", h.listFlights),
 		api.HandleOrg(r, "pipelinesGetFlight", h.getFlight),
+		api.HandleOrg(r, "pipelinesGetPipelineFile", h.getPipelineFile),
 		api.HandleOrg(r, "pipelinesGetFlightByNumber", h.getFlightByNumber),
 		api.HandleOrg(r, "pipelinesValidateDefinition", h.validateDefinition),
 		api.HandleOrg(r, "pipelinesListFlightSteps", h.listFlightSteps),
@@ -198,16 +199,22 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q, org := pipelinesdb.New(tx), e.Organization()
 		// What hangs on a pipeline goes first, a batch of one kind at a time, so a pipeline's removal never cascades over more rows than a
-		// batch: the attempts, the Flights, the definitions the Flights named, the Flight numbers, then the pipelines.
+		// batch: the attempts, the pull requests of the Flights, the Flights, the definitions the Flights named, the Flight numbers, then the pipelines.
 		for _, erase := range []func() (int64, error){
 			func() (int64, error) {
 				return q.EraseAttempts(ctx, pipelinesdb.EraseAttemptsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseFlightPulls(ctx, pipelinesdb.EraseFlightPullsParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
 				return q.EraseFlights(ctx, pipelinesdb.EraseFlightsParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
 				return q.EraseDefinitions(ctx, pipelinesdb.EraseDefinitionsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseDefinitionFiles(ctx, pipelinesdb.EraseDefinitionFilesParams{OrgID: org, Batch: filesPage})
 			},
 			func() (int64, error) {
 				return q.EraseFlightCounters(ctx, pipelinesdb.EraseFlightCountersParams{OrgID: org, Batch: eraseBatch})

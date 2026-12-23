@@ -33,7 +33,7 @@ func variablesOfRun(s stepOf) map[string]string {
 	case RefTag:
 		out["LAUNCHWAY_TAG"] = s.flight.Ref
 	}
-	if p := pullOf(s.flight); p != nil {
+	if p := s.pull; p != nil {
 		out["LAUNCHWAY_PULL_REQUEST"], out["LAUNCHWAY_PULL_REQUEST_INTO"], out["LAUNCHWAY_PULL_REQUEST_HEAD"] = strconv.FormatInt(p.Number, 10), p.Into, p.Head
 	}
 	return out
