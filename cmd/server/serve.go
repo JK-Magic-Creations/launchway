@@ -151,6 +151,8 @@ type wiring struct {
 	// memoryOff, when set, has the identity part answer every question from the database (access.Config.MemoryOff), as it does while its
 	// feed is stale: a test's.
 	memoryOff bool
+	// stationLimits, when set, replaces the settings of the Stations' identity (access.DefaultStationLimits): a test's.
+	stationLimits access.StationLimits
 	// gitRunner runs Git for the Git transport; main supplies it (gitRunner), a test a fake one.
 	gitRunner role.Runner
 }
@@ -693,7 +695,7 @@ func people(ctx context.Context, log *slog.Logger, clk clock.Clock, a serveArgs,
 	if err != nil {
 		return nil, nil, fmt.Errorf("the contract: %w", err)
 	}
-	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: held, queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff})
+	ids, err := startIdentity(ctx, log, clk, a, cell, keys, identityParts{rec: rec, orgs: api.CellOrganizations(cell), permissions: held, queue: sp.queue, objects: sp.objects, waiters: sp.waiters, jobs: sweeps, roleEntries: a.more.roleEntries, repositories: gitRepositories{}, providerOptions: w.providerOptions, memoryOff: w.memoryOff, stationLimits: w.stationLimits})
 	if err != nil {
 		return nil, nil, err
 	}
