@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
-	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/toggles/eval"
 	"github.com/jk-magic-creations/launchway-kernel/modules/toggles/togglesdb"
@@ -63,14 +62,15 @@ func (r *Records) making(ctx context.Context, u *work.Unit, t Toggle, step Prote
 // protected change.
 const protectedRoute = "togglesSetProtectedState"
 
-// stepOf is the protected step of a call. It holds the caller to what protectedRoute holds them to: no token (and so no tool and no
-// delegation), the permission toggles.protect, as the server answered it for that operation (api.May), and the step-up of that
-// operation (api.SteppedUp). What it answers says who can make the change and where, since a command line prints it as it is.
+// stepOf is the protected step of a call. It holds the caller to what protectedRoute holds them to: a person who is signed in (and so
+// no token, no tool and no delegation), the permission toggles.protect, as the server answered it for that operation (api.May), and
+// the step-up of that operation (api.SteppedUp). What it answers says who can make the change and where, since a command line prints
+// it as it is.
 func stepOf(call *api.OrgCall) ProtectedStep {
 	const who = "This change can alter what a production-like environment answers. A maintainer or an owner makes it (they hold toggles.protect), signed in to Launchway in a browser with a passkey used in the last five minutes"
 	const where = "; no token, command or tool can. There is no page for toggles yet, so it is sent to the API from that browser session."
 	return func() error {
-		if call.Principal.Via == entry.ViaToken {
+		if !call.Unit.Actor().InPerson() {
 			return api.NewError("sign_in_required", "This operation needs a signed-in person: an API token cannot call it. "+who+where)
 		}
 		if !api.May(call.Call, protectedRoute) {
