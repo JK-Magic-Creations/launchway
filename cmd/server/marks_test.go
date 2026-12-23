@@ -104,18 +104,18 @@ func TestTheDecisionsAreTheOnesTheRulingNames(t *testing.T) {
 	want := []string{
 		"addDeployKey", "addIdentityConnection", "addMemberSSHKey", "beginOrganizationDeletion", "changeMemberRole", "confirmInstallationRoleReplica", "confirmRoleReplica",
 		"createInstallationRoleServer", "createOrganization", "createPersonalToken", "createRoleServer", "createServiceAccount",
-		"createServiceAccountToken", "deliveryArchiveEnvironment", "deliveryCreateEnvironment", "deliveryDeleteEnvironment", "deliveryLiftFreeze", "deliveryOrderEnvironments", "deliveryProtectEnvironment", "deliverySetDefaults", "deliverySetEnvironmentTier", "deliveryUpdateTier", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
+		"createServiceAccountToken", "deliveryArchiveEnvironment", "deliveryCreateEnvironment", "deliveryDeleteEnvironment", "deliveryDeleteTier", "deliveryLiftFreeze", "deliveryOrderEnvironments", "deliveryProtectEnvironment", "deliverySetDefaults", "deliverySetEnvironmentTier", "deliveryUpdateTier", "devicesCreateAssignment", "devicesCreateProfile", "devicesCreateProfileVersion",
 		"devicesRetireAssignment", "devicesRetireProfile", "devicesRetireProfileVersion", "devicesUpdateAssignment",
-		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "gitCreateOrgRefRule", "gitCreateRefRule", "gitCreateRepository",
+		"devicesUpdateProfile", "finishMemberPasskey", "finishOperatorPasskey", "forgetFormerMember", "gitCreateMirror", "gitCreateOrgRefRule", "gitCreateRefRule", "gitCreateRepository",
 		"gitDeleteOrgRefRule", "gitDeleteRefRule", "gitGetMirrorPush", "gitPurgeRepository",
-		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "issueInstallationRoleJoinCode",
+		"gitRestoreRepository", "gitSetRepositoryVisibility", "gitUpdateMirror", "gitUpdateOrgRefRule", "gitUpdateRefRule", "gitUpdateRepository", "inviteMember", "issueInstallationRoleJoinCode",
 		"issueRoleJoinCode", "issueStationJoinCode", "pipelinesCreateSecretGrant", "pipelinesPurgePipeline", "pipelinesSetCredential",
-		"pipelinesSetSecretRefs", "registryDeleteRepository", "reissueOwnerInvitation",
+		"pipelinesSetSecretRefs", "registryDeleteRepository", "reissueInvitation", "reissueOwnerInvitation",
 		"rejectInstallationRoleReplica", "rejectPendingInstallationRoleReplicas", "rejectPendingRoleReplicas", "rejectRoleReplica",
-		"removeIdentityConnection", "removeMemberIdentity", "removeMemberPasskey", "removeOperatorPasskey", "replaceIdentityConnectionCredentials", "resumeOrganization", "revokeInstallationRoleReplica",
+		"removeIdentityConnection", "removeMember", "removeMemberIdentity", "removeMemberPasskey", "removeOperatorPasskey", "replaceIdentityConnectionCredentials", "resumeOrganization", "revokeInstallationRoleReplica",
 		"revokeInstallationRoleServer", "revokeMemberSession", "revokeOperatorSession", "revokeRoleReplica", "revokeRoleServer",
 		"revokeStation", "rotateRoleKey", "rotateStationKey", "suspendOrganization", "togglesSetProtectedState", "turnOffIdentityConnection", "turnOnIdentityConnection", "updateProjectSettings", "vaultChangeEntry", "vaultCreateEntry", "vaultRemoveEntry",
-		"voidInstallationRoleJoinCode", "voidRoleJoinCode",
+		"voidInstallationRoleJoinCode", "voidRoleJoinCode", "withdrawInvitation",
 	}
 	var got []string
 	for _, op := range builtDocument(t).Operations() {

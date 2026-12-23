@@ -27,7 +27,7 @@ const IdempotencyTTL = 24 * time.Hour
 func (p *pipe) newCall() *Call {
 	c := &Call{
 		RequestID: p.rq.id, Principal: p.principal, op: p.rt.op, values: p.values,
-		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr, may: p.may,
+		codec: p.s.codec, clk: p.s.cfg.Clock, filter: filterOf(p.query), org: p.values["org"], address: p.rq.addr, reading: p.rq.reading, rule: p.s.network.Describe(), may: p.may, holds: p.holds,
 	}
 	// Only a caller the server authenticated is given the installation: the lint refuses a route that changes something and needs no
 	// authentication, and this holds even for one that slipped by.
@@ -46,6 +46,7 @@ func (p *pipe) newCall() *Call {
 // something the door ends the call in it with one entry of the ledger when the end of the handler's unit of work found a change.
 func (p *pipe) execute(ctx context.Context) *response {
 	call := p.newCall()
+	ctx = p.withProof(ctx)
 	if p.rt.op.NoUnit {
 		return p.unitless(ctx, call)
 	}
@@ -65,6 +66,9 @@ func (p *pipe) execute(ctx context.Context) *response {
 	}
 	var out *response
 	err := door.Org(ctx, p.scope, p.rt.op.Safe(), p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, tx tenancy.Tx, u *work.Unit) (bool, error) {
+		if herr := p.holdCaller(ctx, tx); herr != nil {
+			return false, herr
+		}
 		oc := &OrgCall{Call: call, Unit: u, scope: p.scope}
 		var rerr error
 		if key, has := p.values["header:idempotency-key"]; has && p.rt.op.Idempotency != "none" {
@@ -80,9 +84,39 @@ func (p *pipe) execute(ctx context.Context) *response {
 	if err != nil {
 		// A claim that waited for a concurrent request with the same key and ran out of lock time is a busy server like any other
 		// lock timeout (unavailable, retry); it is never reported as an answer about the key, which cannot be known.
+		err = p.refusedPush(ctx, err)
+		p.refusedTool(err)
 		return p.s.problem(p.rq, asProblem(err, true))
 	}
 	return out
+}
+
+// refusedPush answers a push that an operation made and the rules of the refs refused: with the words of the refusal, and with its entry in the
+// ledger, written outside the unit that was undone. The entries of a caller are bounded as the denials are: the first of a minute one by one,
+// and the rest counted. An entry that cannot be written fails the request, as it does in the unit.
+func (p *pipe) refusedPush(ctx context.Context, err error) error {
+	var refused *RefusedPush
+	if !errors.As(err, &refused) {
+		return err
+	}
+	if refused.Record != nil {
+		if rerr := p.s.denials.refused(ctx, p.scope, *p.caller(), *refused.Record); rerr != nil {
+			return rerr
+		}
+	}
+	return NewError("unprocessable", refused.Message)
+}
+
+// refusedTool records the refusal of a call through the tools endpoint that the operation itself made, as the door records its own: what an
+// agent tries again and again shows in the Organization's ledger, the first of a minute one by one and the rest counted.
+func (p *pipe) refusedTool(err error) {
+	if !p.mcp {
+		return
+	}
+	var e *Error
+	if errors.Is(err, ErrDenied) || errors.As(err, &e) && (e.Code() == "forbidden" || e.Code() == "step_up_required") {
+		p.s.denials.offer(denial{scope: p.scope, caller: *p.caller(), at: p.s.cfg.Clock.Now()})
+	}
 }
 
 // afterUnit runs what the handler left for after its unit (Later, or the opener of a File): the unit has ended and committed, so the
@@ -145,6 +179,9 @@ func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, 
 			return &response{status: o.status, file: o}, nil
 		}}, nil
 	}
+	if call.refuses() {
+		return &response{later: func(context.Context) (*response, error) { return nil, call.refusal }}, nil
+	}
 	if call.later != nil {
 		return &response{later: func(ctx context.Context) (*response, error) {
 			after, aerr := call.later(ctx)
@@ -154,8 +191,65 @@ func (p *pipe) invoke(ctx context.Context, oc *OrgCall, call *Call) (*response, 
 			return p.success(call, after)
 		}}, nil
 	}
+	if call.away != nil {
+		if op := p.rt.op; op.Safe() || op.Scope != "organization" || op.Idempotency != "none" {
+			return nil, internal().WithCause(fmt.Errorf("%s records after its unit, which only a change in an Organization that takes no idempotency key may", op.ID))
+		}
+		return &response{later: func(ctx context.Context) (*response, error) { return p.secondUnit(ctx, call) }}, nil
+	}
 	return p.success(call, value)
 }
+
+// laterUnits is Server.laterUnit for a server with the life given.
+func laterUnits(life context.Context) func(run func(ctx context.Context) error) error {
+	return func(run func(ctx context.Context) error) error {
+		ctx, stop := context.WithTimeout(life, LaterUnitTime)
+		defer stop()
+		return run(ctx)
+	}
+}
+
+// secondUnit runs the two steps of LaterUnit: away with no transaction open, and record in a unit of its own that has the life of the
+// server and not of the request, so the caller's leaving does not end it.
+func (p *pipe) secondUnit(ctx context.Context, call *Call) (*response, error) {
+	away, record := call.away, call.record
+	call.away, call.record = nil, nil
+	// The first unit held the session of the caller, and lets go of it when it commits. A sign-out that waited for it is answered then, and
+	// nothing more may come of the session: the work outside does not start.
+	if e := p.credentialStands(ctx); e != nil {
+		return nil, e
+	}
+	if err := away(ctx); err != nil {
+		return nil, err
+	}
+	var out *response
+	err := p.s.laterUnit(func(ctx context.Context) error {
+		return door.Org(ctx, p.scope, false, p.s.cfg.Recorder, p.unit(), p.caller(), func(ctx context.Context, _ tenancy.Tx, u *work.Unit) (bool, error) {
+			// A run of record starts with nothing of what was left before it. Nothing runs record twice today: this door asks for no rerun.
+			call.later, call.away, call.record, call.refusal = nil, nil, nil, nil
+			value, err := record(ctx, &OrgCall{Call: call, Unit: u, scope: p.scope})
+			if err == nil && (call.away != nil || call.later != nil) {
+				err = internal().WithCause(fmt.Errorf("the second unit of %s left work for later", p.rt.op.ID))
+			}
+			if err != nil {
+				return false, err
+			}
+			if call.refuses() {
+				return false, nil
+			}
+			out, err = p.success(call, value)
+			return false, err
+		})
+	})
+	if err != nil {
+		p.s.cfg.Logger.Error("a change was made and its record was not written; the job of the operation records it", "operation", p.rt.op.ID, "request", p.rq.id, "error", err)
+		return nil, err
+	}
+	return out, call.refusal
+}
+
+// refuses says whether the unit is kept and the answer is an error (KeepAndRefuse).
+func (c *Call) refuses() bool { return c.refusal != nil }
 
 func (p *pipe) success(call *Call, value any) (*response, error) {
 	op := p.rt.op

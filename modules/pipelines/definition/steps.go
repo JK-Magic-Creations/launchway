@@ -53,6 +53,7 @@ func (p *parser) parseSteps(d *Definition, n *yaml.Node, def defaultsRead) {
 	}
 	p.checkNeeds(ok)
 	p.checkKinds(ok)
+	p.checkOutputs(ok)
 	for _, r := range ok {
 		d.Steps = append(d.Steps, r.step)
 	}
@@ -231,6 +232,8 @@ func (p *parser) stepField(r *stepRead, f *stepFields, key string, val *yaml.Nod
 		f.secretsNode = val
 	case "artifacts":
 		r.step.Artifacts = p.parseArtifacts(val, kp)
+	case "outputs":
+		r.step.Outputs = p.parseOutputs(val, kp)
 	default:
 		p.operationField(r, f, key, val)
 	}
@@ -244,6 +247,8 @@ func (p *parser) operationField(r *stepRead, f *stepFields, key string, val *yam
 		f.retry = p.parseRetry(val, kp)
 	case "on_failure":
 		r.step.OnFailure = p.parseOnFailure(val, kp)
+	case "if_disconnected":
+		r.step.IfDisconnected = p.parseIfDisconnected(val, kp)
 	case "resources":
 		r.step.Resources = p.parseResources(val, kp)
 	case "station":

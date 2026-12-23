@@ -103,7 +103,7 @@ func checkManifest(m Manifest) error {
 	case (m.Migrations != nil || len(m.Blobs) > 0) && m.Participant == nil:
 		return bad("it keeps data of Organizations and has no part in their deletion (Participant)")
 	}
-	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkItems, checkBlobs, checkResources, checkSettings, checkBookkeeping, checkSealed, checkBlind, checkHealth} {
+	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkItems, checkBlobs, checkResources, checkGraph, checkSettings, checkBookkeeping, checkDecisions, checkSealed, checkBlind, checkHealth} {
 		if err := check(m); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}
@@ -264,6 +264,64 @@ func checkSettings(m Manifest) error {
 	return nil
 }
 
+// checkDecisions holds the permissions a module calls decisions to those its own contract declares.
+func checkDecisions(m Manifest) error {
+	if len(m.Decisions) == 0 {
+		return nil
+	}
+	doc, err := contract.Merge(api.CoreContract(), contract.Fragment{Name: m.Name, Data: m.Contract})
+	if err != nil {
+		return err
+	}
+	for _, d := range m.Decisions {
+		if !slices.ContainsFunc(doc.Permissions(), func(p contract.Permission) bool { return p.Name == d }) || !strings.HasPrefix(d, m.Name+".") {
+			return fmt.Errorf("%s is no permission of the module's own contract", d)
+		}
+	}
+	return nil
+}
+
+// isDecision says whether a module of the set declares the permission as one whose use is a decision (Manifest.Decisions).
+func (s *Set) isDecision(permission string) bool {
+	return slices.ContainsFunc(s.manifests, func(m Manifest) bool { return slices.Contains(m.Decisions, permission) })
+}
+
+// asks says whether the module of the name declares that it asks for the permission (Manifest.Asks).
+func (s *Set) asks(name, permission string) bool {
+	return slices.ContainsFunc(s.manifests, func(m Manifest) bool { return m.Name == name && slices.Contains(m.Asks, permission) })
+}
+
+// loaded says whether the permission is, by its name, one of a module of the set. A module may ask for a permission of one that is not here,
+// which nobody holds then.
+func (s *Set) loaded(permission string) bool {
+	return slices.ContainsFunc(s.manifests, func(m Manifest) bool { return strings.HasPrefix(permission, m.Name+".") })
+}
+
+// checkAsks holds the marks of the operations and the questions of the modules to one answer of what a decision is: an operation that names a
+// permission of Decisions is marked decision, and a permission that a module asks for and that guards an operation marked decision is in
+// Decisions.
+func (s *Set) checkAsks(doc *contract.Document) error {
+	guards := map[string]string{} // a permission, and an operation marked decision that names it
+	for _, op := range doc.Operations() {
+		if op.Safety == contract.SafetyDecision {
+			guards[op.Permission] = op.ID
+		} else if s.isDecision(op.Permission) {
+			return fmt.Errorf("%w: the operation %s names %s, whose use is a decision, and is marked %s", ErrManifest, op.ID, op.Permission, op.Safety)
+		}
+	}
+	for _, m := range s.manifests {
+		for _, p := range m.Asks {
+			if _, known := doc.Permission(p); !known && s.loaded(p) {
+				return fmt.Errorf("%w: module %s asks for %s, which the contract of its module does not declare", ErrManifest, m.Name, p)
+			}
+			if op, decides := guards[p]; decides && !s.isDecision(p) {
+				return fmt.Errorf("%w: module %s asks for %s inside its work, which guards the decision %s and is not among the Decisions of its module", ErrManifest, m.Name, p, op)
+			}
+		}
+	}
+	return nil
+}
+
 // checkBookkeeping holds a module's bookkeeping to its own schema and to tables it can have: a module with no migrations has none.
 func checkBookkeeping(m Manifest) error {
 	seen := map[string]bool{}
@@ -345,8 +403,15 @@ func (s *Set) checkTogether() error {
 	if err := s.checkSubscriptions(); err != nil {
 		return err
 	}
-	if _, err := contract.Merge(api.CoreContract(), s.Fragments()...); err != nil {
+	if err := s.checkGraphEnds(KernelGraph()); err != nil {
+		return err
+	}
+	doc, err := contract.Merge(api.CoreContract(), s.Fragments()...)
+	if err != nil {
 		return fmt.Errorf("%w: the contract: %w", ErrManifest, err)
+	}
+	if err = s.checkAsks(doc); err != nil {
+		return err
 	}
 	owner := map[string]string{}
 	for _, m := range s.manifests {

@@ -56,6 +56,13 @@ paths:
               example:
                 cell: cell-1
                 operators: 1
+                request:
+                  client: 203.0.113.5
+                  forwarded_for:
+                    - 203.0.113.5
+                  peer: 10.0.0.1
+                  proxies: 1
+                  rule: a connection from [10.0.0.0/8] is read through X-Forwarded-For, from the right; the next entry is the client and everything left of it is ignored. A connection from any other address is its own client
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
@@ -125,6 +132,201 @@ paths:
       x-launchway-sets-cookies:
         - __Host-lw_session
         - __Host-lw_person_ceremony
+  /v1/access/invitations/passkey/finish:
+    post:
+      tags:
+        - access
+      operationId: finishInvitationWithPasskey
+      summary: Finish accepting an invitation with a passkey the person has
+      description: Verifies the assertion the browser made for the acceptance its cookie names and, in one transaction, uses the invitation, makes the passkey's person a member with the invitation's role, and starts their session. A person who is a member of the Organization already is refused as a conflict, and the invitation stays open. The ceremony is used whatever the outcome.
+      parameters:
+        - $ref: '#/components/parameters/PersonCeremonyCookie'
+        - $ref: '#/components/parameters/PersonCookie'
+        - $ref: '#/components/parameters/SessionCookie'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssertionRequest'
+            example:
+              credential:
+                type: public-key
+                id: 3q2-7w
+                rawId: 3q2-7w
+                response:
+                  authenticatorData: oA
+                  clientDataJSON: e30
+                  signature: oA
+                  userHandle: oA
+      responses:
+        "204":
+          description: The person is a member and signed in.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: invitation_passkey_finish
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+        - conflict
+      x-launchway-idempotency: none
+      x-launchway-issues-credential: true
+      x-launchway-records:
+        - access.invitation.accepted
+        - access.member.created
+        - access.member.session_started
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_session
+        - __Host-lw_person_ceremony
+  /v1/access/invitations/passkey/start:
+    post:
+      tags:
+        - access
+      operationId: startInvitationWithPasskey
+      summary: Start accepting an invitation with a passkey the person has
+      description: 'Checks an invitation as startInvitation does, and asks for a passkey the person already has on this installation: someone who is a member of another Organization stays one person, with the same passkeys. The answer is the same whether or not they have one, and sets the cookie that binds the acceptance to this browser.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationText'
+            example:
+              invitation: lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+      responses:
+        "200":
+          description: The acceptance started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestOptions'
+              example:
+                allowCredentials: []
+                challenge: 3q2-7wAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+                rpId: launchway.example.com
+                timeout: 300000
+                userVerification: required
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: invitation_passkey_start
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a challenge and writes no entry of its own; the finish records what happened'
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_person_ceremony
+  /v1/access/invitations/provider/start:
+    post:
+      tags:
+        - access
+      operationId: startInvitationWithProvider
+      summary: Start accepting an invitation with an account at a provider
+      description: 'Checks an invitation as startInvitation does, and returns the address of one of the Organization''s identity providers, to which the page sends the browser. finishProviderTrip ends it: it uses the invitation, makes the person and the member, links the account to them and starts their session. A connection that is off, or is not the Organization''s, is refused.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderInvitation'
+            example:
+              connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+              invitation: lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+              return_to: /account
+      responses:
+        "200":
+          description: The acceptance started.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderTrip'
+              example:
+                address: https://id.example.com/authorize?client_id=launchway&response_type=code
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: provider_invitation_start
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'the first step of a ceremony: it keeps a secret of its own and writes no entry; the finish records what happened'
+      x-launchway-safety: change
+      x-launchway-scope: global
+      x-launchway-sets-cookies:
+        - __Host-lw_provider
+  /v1/access/invitations/read:
+    post:
+      tags:
+        - access
+      operationId: readInvitation
+      summary: Say what an invitation is for
+      description: Checks an invitation, sent in the body by the page that opened its link, and says which Organization it leads to, the role and the name it gives, when it ends, and the identity providers of the Organization that are on, through which it can be accepted. It uses nothing up. An invitation that is wrong, used, withdrawn or expired is refused the same way, and a refused one spends a try of its address.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationText'
+            example:
+              invitation: lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+      responses:
+        "200":
+          description: The invitation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenInvitation'
+              example:
+                name: Sam Example
+                expires_at: "2026-01-05T03:04:05Z"
+                organization: acme
+                providers:
+                  - name: Example ID
+                    connection: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4aa1
+                role: viewer
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "429":
+          $ref: '#/components/responses/RateLimited'
+      x-launchway-auth: none
+      x-launchway-ceremony: invitation_read
+      x-launchway-class: ceremony
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - rate_limited
+      x-launchway-idempotency: none
+      x-launchway-records: []
+      x-launchway-records-reason: 'it only reads: a change to nothing but the count of wrong tries'
+      x-launchway-safety: change
+      x-launchway-scope: global
   /v1/access/invitations/start:
     post:
       tags:
@@ -356,7 +558,7 @@ paths:
         - access
       operationId: getMemberMe
       summary: Say who the member is
-      description: 'Returns the caller''s member, its Organization (id and slug) and role, the session, and when a passkey last proved who they are. A person is never named: only their member in this Organization.'
+      description: Returns the caller's member, its Organization (id and slug) and role, the session, and when a passkey last proved who they are. The name is the one the member goes by in this Organization, if they have one.
       responses:
         "200":
           description: The caller.
@@ -386,6 +588,46 @@ paths:
         - forbidden
       x-launchway-idempotency: none
       x-launchway-safety: read
+      x-launchway-scope: global
+  /v1/access/member/name:
+    put:
+      tags:
+        - access
+      operationId: renameMember
+      summary: Change the name the member goes by
+      description: Gives the caller the name the other members of this Organization know them by. In another Organization the same person has another name, or none. The ledger says that the name changed, never what it was or is.
+      parameters:
+        - $ref: '#/components/parameters/CSRF'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberNameChange'
+            example:
+              name: Sam Example
+      responses:
+        "204":
+          description: The member has the name.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: person
+      x-launchway-error-codes:
+        - forbidden
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-records:
+        - access.member.renamed
+      x-launchway-safety: change
       x-launchway-scope: global
   /v1/access/member/passkeys:
     get:
@@ -826,7 +1068,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: person
       x-launchway-error-codes:
@@ -1046,7 +1288,7 @@ paths:
         "403":
           $ref: '#/components/responses/Forbidden'
       x-launchway-auth: required
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: person
       x-launchway-error-codes:
@@ -1602,7 +1844,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
-      x-launchway-class: quick
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: operator
       x-launchway-error-codes:
@@ -1857,7 +2099,7 @@ paths:
         "403":
           $ref: '#/components/responses/Forbidden'
       x-launchway-auth: required
-      x-launchway-class: default
+      x-launchway-class: ending
       x-launchway-concurrency: none
       x-launchway-credential: operator
       x-launchway-error-codes:
@@ -5088,7 +5330,7 @@ paths:
         - delivery
       operationId: deliveryDeleteTier
       summary: Remove a tier
-      description: Removes a tier the Organization defined, when If-Match holds the ETag of the version that was read and no environment is in it.
+      description: Removes a tier the Organization defined, when If-Match holds the ETag of the version that was read and no environment is in it. A tier may stand over a built-in one of its key and be stricter; without it the built-in meaning is back, and an environment made in it later is held to less, so a person decides it.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -5121,7 +5363,7 @@ paths:
       x-launchway-permission: delivery.protect
       x-launchway-records:
         - delivery.tier_deleted
-      x-launchway-safety: destructive
+      x-launchway-safety: decision
       x-launchway-scope: organization
     patch:
       tags:
@@ -7006,6 +7248,86 @@ paths:
         - ping.echoed
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/flight-work/{item}/inputs/{input}:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesReadInput
+      summary: Read the files a step needs
+      description: 'Gives a Station an output of a step that the step it holds needs, as the tar file that was stored, or the part of it a Range header names. The Station names the item and the fence it holds it under. It is given only what the work of the item lists as inputs: outputs of the same Flight, of a step that this one names in needs, for as long as it holds the item. Everything else, an output of another Flight, of a step that is not needed, or one that is no longer kept, is not found, and none of these is told apart from the others. The digest to check it with is in the work of the item.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - description: The id of the queue's item.
+          name: item
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - description: The id of the output, as the inputs of the item's work name it.
+          name: input
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - description: The fence of the Station's claim.
+          name: fence
+          in: query
+          required: true
+          schema:
+            type: integer
+            format: int64
+            maximum: 9.007199254740991e+15
+            minimum: 1
+        - description: One range of bytes of the file, as bytes=first-last, bytes=first- or bytes=-count.
+          name: Range
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        "200":
+          description: The output, as a tar file.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "206":
+          description: A part of the output, with Content-Range.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Forbidden'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "416":
+          $ref: '#/components/responses/RangeNotSatisfiable'
+      x-launchway-answer: bytes
+      x-launchway-auth: required
+      x-launchway-class: bytes
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - conflict
+        - not_found
+        - range_not_satisfiable
+        - organization_suspended
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/flight-work/{item}/plan:
     put:
       tags:
@@ -7161,6 +7483,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - description: What this Station runs of what was added to a step after the first release, as words with commas between them (outputs). A Station that does not name what a step needs is given, in place of the step, commands that say so and fail, never the step without it.
+          name: Launchway-Station-Runs
+          in: header
+          required: false
+          schema:
+            type: string
+            maxLength: 256
+          example: outputs
       requestBody:
         required: true
         content:
@@ -7229,7 +7559,7 @@ paths:
         - pipelines
       operationId: pipelinesFinishStep
       summary: Report how a step ended
-      description: Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable, other, or, when the checkout could not read the repository, credential_refused or unreachable, which the Flight then says in its problems), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else.
+      description: Ends the step attempt a Station holds under the fence it names. A success carries the code ok and the digest of the image the step ran in; a failure carries a code that says why (script_exit, timeout, could_not_run, refused, secret_unavailable, other, or, when the checkout could not read the repository, credential_refused or unreachable, which the Flight then says in its problems; canceled when the Station was told to stop the step), with the exit code and the digest when it has them. In the same transaction the platform records the end of the attempt, queues each step whose needs all succeeded, skips each step that can no longer run or whose condition is false, and ends the Flight when every step has ended. The same report sent again under the same fence changes nothing and answers replayed. A report for an attempt that ended already (a cancel reached it first) finishes the item and changes nothing else.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - description: The id of the queue's item.
@@ -7285,6 +7615,7 @@ paths:
       x-launchway-permission: stations.work
       x-launchway-records:
         - pipelines.step_finished
+        - pipelines.output_kept
         - pipelines.step_queued
         - pipelines.flight_finished
         - access.station_item.finished
@@ -7308,9 +7639,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Flight'
               example:
+                allowed_failures: 0
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
+                event: manual
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 number: 7
                 pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -7457,6 +7790,235 @@ paths:
       x-launchway-idempotency: none
       x-launchway-permission: pipelines.read
       x-launchway-recorded-read: each
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/cancel:
+    post:
+      tags:
+        - pipelines
+      operationId: pipelinesCancelFlight
+      summary: Cancel a Flight
+      description: 'Cancels a Flight that has not ended. Whoever may start a Flight may cancel one, also one that somebody else or a push started. What no Station works on ends at once. The Station of each step that runs is told to stop it: the step gets the signal to end and ten seconds to do so, then the Station sends its log and its artifacts and reports. Until then the Flight is open and says stopping; a Station that answers and does not report within two minutes is no longer waited for. One that does not answer cannot be told: it ends the step when its lease ends (station_silent_since and may_run_until of the step), and the Flight says stopping until then. A person who knows that its machine is gone ends the wait by a second cancel with force true; the step may still be running there, which the ledger records with who forced it. A run again of the Flight and a newer push that replaces it wait until the step can no longer run; a Flight started anew does not, and may run beside it. No other step starts. The reason is shown with the Flight; the ledger says that one was given and not what it says. To cancel a canceled Flight again without force changes nothing: the first person and the first reason stay. A Flight that has ended is a conflict, which says how it ended.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlightCancel'
+            example:
+              reason: The change was withdrawn.
+      responses:
+        "200":
+          description: The Flight, canceled or stopping.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flight'
+              example:
+                allowed_failures: 0
+                cancel_cause: canceled
+                cancel_reason: The change was withdrawn.
+                cancel_requested: true
+                cancel_requested_at: "2026-01-02T03:05:05Z"
+                canceled_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61
+                  kind: person
+                created_at: "2026-01-02T03:04:05Z"
+                deadline: "2026-01-03T03:04:05Z"
+                event: manual
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                number: 7
+                pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                ref: main
+                started_at: "2026-01-02T03:04:35Z"
+                started_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  kind: person
+                status: running
+                stopping: true
+                trigger: manual
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: pipelines.run
+      x-launchway-records:
+        - pipelines.flight_cancel_requested
+        - pipelines.flight_stop_forced
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/rerun:
+    post:
+      tags:
+        - pipelines
+      operationId: pipelinesRerunFlight
+      summary: Run a Flight again
+      description: 'Starts a new Flight that repeats one that ended, for the same ref, commit, definition and event, with a number of its own and the caller as the one who started it. Without a choice every step runs. With failed the steps that failed or were canceled run, with steps the ones named, and in both every step that needs one of them; the others are taken over: the new Flight shows how they ended, with their log and artifacts, and the Flight they ran in. A step that ended with 0 after it was asked to stop did not succeed, since many tools end so without having finished: failed includes it, and steps that are named without it take it over as done. A step runs in the image it ran in before, by its digest. The steps get the secrets the grants of now give them, and none when the commit is no longer in the history of its branch or tag (secrets_withheld says so). A Flight that ended before its definition was read has it read again at the same commit; when the commit was never known, start a new Flight instead. The repeat counts as an open Flight of the pipeline. After an upgrade from a release without repeats it is refused with a conflict until the operator has run the removing migrations.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FlightRerun'
+            example:
+              failed: true
+      responses:
+        "201":
+          description: The new Flight.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flight'
+              example:
+                allowed_failures: 0
+                cancel_requested: false
+                commit: 4f0c9d1e2b3a4c5d6e7f8091a2b3c4d5e6f70819
+                created_at: "2026-01-02T03:14:05Z"
+                deadline: "2026-01-03T03:14:05Z"
+                event: push
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a91
+                number: 8
+                pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
+                ref: main
+                ref_kind: branch
+                rerun_of:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  number: 7
+                started_by:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60
+                  kind: person
+                status: queued
+                trigger: rerun
+                wait: The steps are planned and wait for a Station of the pool to claim one.
+                wait_reason: no_station
+          headers:
+            Location:
+              description: The address of the new Flight.
+              schema:
+                type: string
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+        - unavailable
+      x-launchway-idempotency: optional
+      x-launchway-permission: pipelines.run
+      x-launchway-records:
+        - pipelines.flight_started
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/flights/{flight}/rerun-plan:
+    get:
+      tags:
+        - pipelines
+      operationId: pipelinesPlanRerun
+      summary: Say what running a Flight again would do
+      description: 'Answers what pipelinesRerunFlight would do with the same choice, and changes nothing: the steps that would run, the steps whose end would be taken over and the Flight each of those ran in, what to know before in notes, and why the steps would be given no secrets, if they would not. Without a choice every step runs. A choice that cannot run again is refused as the start would refuse it, with the step named.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/FlightID'
+        - description: Whether to choose the steps that failed or were canceled, with every step that needs one of them.
+          name: failed
+          in: query
+          required: false
+          schema:
+            type: boolean
+        - description: The steps to run again, by name with a comma between them. Every step that needs one of them runs too.
+          name: steps
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 8192
+      responses:
+        "200":
+          description: What the repeat would do.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FlightRerunPlan'
+              example:
+                reads_definition: false
+                rerun_of:
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                  number: 7
+                runs:
+                  - test
+                  - deploy
+                taken:
+                  - status: succeeded
+                    step: build
+                    taken_from:
+                      id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
+                      number: 7
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+        "503":
+          $ref: '#/components/responses/Unavailable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - conflict
+        - unprocessable
+        - unavailable
+      x-launchway-idempotency: none
+      x-launchway-permission: pipelines.run
       x-launchway-safety: read
       x-launchway-scope: organization
   /v1/organizations/{organization}/flights/{flight}/steps:
@@ -7707,6 +8269,106 @@ paths:
       x-launchway-recorded-read: windowed
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/former-members:
+    get:
+      tags:
+        - access
+      operationId: listFormerMembers
+      summary: List the members who left an Organization
+      description: 'Returns a page of the members who left and whose name is still kept: for 365 days, or until an Owner has it forgotten. The audit trail names members by their ids; this says who an id was.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most former members a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of former members.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FormerMemberPage'
+              example:
+                items:
+                  - name: Kim Example
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac6
+                    left_at: "2026-01-02T03:04:05Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: member.manage
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/former-members/{member}:
+    delete:
+      tags:
+        - access
+      operationId: forgetFormerMember
+      summary: Forget the name of a former member
+      description: Removes the name of a member who left, before its 365 days are over. The audit trail keeps the member's id. Only an Owner may. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/CSRFWithSession'
+      responses:
+        "204":
+          description: The name is gone.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.member.name_forgotten
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/git/disk/reconcile:
     post:
       tags:
@@ -7957,7 +8619,7 @@ paths:
         - git
       operationId: gitCreateOrgRefRule
       summary: Make a rule of refs of the Organization
-      description: 'Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a rule of the Organization. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8030,7 +8692,7 @@ paths:
         - git
       operationId: gitDeleteOrgRefRule
       summary: Remove a rule of refs of the Organization
-      description: Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision.
+      description: Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8108,7 +8770,7 @@ paths:
         - git
       operationId: gitUpdateOrgRefRule
       summary: Change a rule of refs of the Organization
-      description: Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision.
+      description: Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8253,7 +8915,7 @@ paths:
         - git
       operationId: gitCreateRepository
       summary: Make a repository
-      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. Send an Idempotency-Key to make a retry safe.
+      description: Makes an empty repository in the Organization, held by the Git server named or by the Organization's default one. The name is the last segment of its clone address and is unique among the Organization's live repositories in any case; a name that is still an old name of another repository is refused until it is released. It is made private, and with no default branch it is main; its visibility is set afterward by gitSetRepositoryVisibility. The Git server makes it just after the answer, whose storage is preparing; read the repository (the answer's Location) until it is ready. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8283,6 +8945,8 @@ paths:
                 default_branch: main
                 git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                storage: preparing
+                storage_detail: The Git server is making it. Read the repository again in a moment.
                 updated_at: "2026-01-02T03:04:05Z"
                 visibility: private
         "403":
@@ -8309,6 +8973,9 @@ paths:
         - git.repository_created
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-wait:
+        field: storage
+        while: preparing
   /v1/organizations/{organization}/git/repositories/{repository}:
     delete:
       tags:
@@ -8411,7 +9078,7 @@ paths:
         - git
       operationId: gitUpdateRepository
       summary: Change a repository
-      description: 'Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check.'
+      description: 'Changes the name, default branch or archived mark of a live repository, when If-Match holds the ETag of the version that was read. Each change is its own entry in the ledger; a change to the values it has changes nothing. After a rename the old name keeps leading reads to the repository, and no other repository may take it, until it is released (gitReleaseOldName) or ends after the days the installation sets. A change addressed by an old name is refused (conflict) with the current name, so a change never lands on a repository its sender did not mean. Another default branch decides which branch the secrets of pipelines may be used on, so it needs a passkey of the last five minutes (step_up_required); a token and a sign-in through an identity provider are not enough. The other changes need none. The visibility is not changed here but by gitSetRepositoryVisibility. If-Match: * skips the version check.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -8443,6 +9110,8 @@ paths:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
                 updated_at: "2026-01-02T03:04:05Z"
                 visibility: private
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -8468,6 +9137,7 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - step_up_required
       x-launchway-idempotency: optional
       x-launchway-permission: git.admin
       x-launchway-records:
@@ -8708,6 +9378,89 @@ paths:
       x-launchway-permission: git.read
       x-launchway-safety: read
       x-launchway-scope: organization
+    put:
+      tags:
+        - git
+      operationId: gitCommitFiles
+      summary: Commit files to a branch
+      description: 'Makes one commit that adds, changes, deletes or renames up to 100 text files, on a branch or on a new branch made from what was read, and opens a pull request with it when one is asked for. It is a push in every respect: the rules of the refs, the bounds, the record, the pull requests that follow the branch and the pipelines that start are those of any push, and the permission is that of a push (git.push). Name what you read: the commit (base), or the version of each file (blob). A branch that moved since is no conflict when none of the files of this request changed: the commit goes on the new tip and base_moved says so. When one of them did change nothing is written, and the conflict says where the branch is (a violation at /base) and which files changed and to what (one at each /changes entry). A new branch starts at the commit that was read. An empty repository takes its first commit on its default branch, with no base. The author and the committer are the caller, named by the kind of principal and an id, with an address that takes no mail; for an agent the message names the member it acts for. What is in a commit stays in its history. A rule of the refs that refuses the commit is answered as unprocessable, in the words a push is given. It is idempotent by itself and takes no Idempotency-Key: two requests are the same when the caller, the branch, the base, the title and body, and the changes are the same, and the second answers the commit the first made (200, repeated). The same change sent by two people is two requests: one is made, and the other is told what changed.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GitNewCommit'
+            example:
+              title: Add a retry budget
+              base: 0123456789abcdef0123456789abcdef01234567
+              branch: main
+              changes:
+                - action: update
+                  path: .launchway/pipeline.yaml
+                  text: |
+                    name: payments
+              new_branch: retry-budget
+              pull_request:
+                target_branch: main
+      responses:
+        "200":
+          description: An earlier request like this one made the commit, and nothing was written now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitCommitMade'
+              example:
+                base_moved: false
+                branch: retry-budget
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                pull_request:
+                  number: 7
+                repeated: true
+        "201":
+          description: The commit was made and recorded.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitCommitMade'
+              example:
+                base_moved: false
+                branch: retry-budget
+                commit: 89abcdef0123456789abcdef0123456789abcdef
+                parent: 0123456789abcdef0123456789abcdef01234567
+                pull_request:
+                  number: 7
+                repeated: false
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: bulk
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - conflict
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: git.push
+      x-launchway-records:
+        - git.push_ref_updated
+        - git.ref_rule_bypassed
+        - git.push_refused
+        - git.pull_opened
+      x-launchway-safety: change
+      x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/commits/{commit}:
     get:
       tags:
@@ -8928,7 +9681,7 @@ paths:
         - git
       operationId: gitCreateMirror
       summary: Make a push mirror
-      description: 'Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a push mirror of a live repository: every push to the repository is then copied to the address, by a Station of the pool, with a credential that the Station resolves in its own stores. The address is https with a public host and no user part; the credential is a reference (store and key), never a value. The first push is queued at once. A repository has a bounded number of mirrors. A mirror that is enabled is refused (unprocessable) when the server has no address of its own Git for a Station to read from (-git-public-url); one made disabled is not. It sends the repository and a credential of a store to a place outside, so it is a decision that needs a passkey assertion of the last five minutes; a sign-in through an identity provider is not enough. Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9001,8 +9754,9 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}:
     delete:
       tags:
@@ -9092,7 +9846,7 @@ paths:
         - git
       operationId: gitUpdateMirror
       summary: Change a push mirror
-      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Send an Idempotency-Key to make a retry safe.
+      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); a sign-in through an identity provider is not enough. Disabling the mirror, and a change of anything else, the refs it copies among them, needs none. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9168,7 +9922,7 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
-      x-launchway-safety: change
+      x-launchway-safety: decision
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/mirrors/{mirror}/sync:
     post:
@@ -9237,6 +9991,65 @@ paths:
         - git.push_mirror_queued
         - git.push_mirror_no_pool
         - access.station_item.queued
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/git/repositories/{repository}/prepare:
+    post:
+      tags:
+        - git
+      operationId: gitPrepareRepository
+      summary: Make a repository that was not made
+      description: Asks the Git server again for a repository whose storage is preparing or failed. One that is ready is left as it is. The answer is the repository; read it again until its storage is ready. Send an Idempotency-Key to make a retry safe.
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/GitRepositoryName'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+            example: {}
+      responses:
+        "200":
+          description: The repository, with its storage preparing, or ready when there was nothing to make.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GitRepository'
+              example:
+                name: payments
+                archived: false
+                created_at: "2026-01-02T03:04:05Z"
+                default_branch: main
+                git_server: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a7f
+                id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70
+                storage: preparing
+                storage_detail: The Git server is making it. Read the repository again in a moment.
+                updated_at: "2026-01-02T03:04:05Z"
+                visibility: private
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - not_found
+      x-launchway-idempotency: optional
+      x-launchway-permission: git.create
+      x-launchway-records:
+        - git.repository_storage_asked
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/git/repositories/{repository}/pulls:
@@ -10131,7 +10944,7 @@ paths:
         - git
       operationId: gitCreateRefRule
       summary: Make a rule of refs of a repository
-      description: 'Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a rule of a repository. The pattern names full refs: a star stands for any characters inside one name, two stars for any across names, and the pattern covers the whole name. A rule of a repository only adds to the Organization rules: a ref is held to the strictest of every rule that covers it. Those who may bypass are named by id, with a reason that is recorded each time a bypass is used. A rule that asks for a linear history or signed commits is refused: they are not available yet. The server makes no merge of its own yet, so a rule that forbids direct pushes keeps its refs still for everyone but those who may bypass it. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -10205,7 +11018,7 @@ paths:
         - git
       operationId: gitDeleteRefRule
       summary: Remove a rule of refs of a repository
-      description: Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes and is recorded as a decision.
+      description: Removes a rule. The refs it covered are held to the rules that remain. It needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -10285,7 +11098,7 @@ paths:
         - git
       operationId: gitUpdateRefRule
       summary: Change a rule of refs of a repository
-      description: Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes and is recorded as a decision.
+      description: Replaces the settings of a rule, all of them (every field is given, as when it is made). A rule of a repository that is no longer live is not changed. A rule that a person changes is no longer the default one made with the repository. Changing a rule can widen what may be done to refs, so it needs a passkey assertion of the last five minutes (a sign-in through an identity provider is not enough) and is recorded as a decision.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -13142,13 +13955,223 @@ paths:
       x-launchway-records-reason: a star is a person's own bookmark and leaves no entry, for the ledger would be a browsable list of who starred what
       x-launchway-safety: change
       x-launchway-scope: organization
+  /v1/organizations/{organization}/invitations:
+    get:
+      tags:
+        - access
+      operationId: listInvitations
+      summary: List the invitations of an Organization
+      description: 'Returns the invitations that are open, and those that ran out in the last week, oldest first: each with the name and the role it gives, who made it and when it ends, never its link.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      responses:
+        "200":
+          description: The invitations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberInvitationList'
+              examples:
+                default:
+                  summary: One person was invited
+                  value:
+                    invitations:
+                      - name: Sam Example
+                        created_at: "2026-01-02T03:04:05Z"
+                        expires_at: "2026-01-05T03:04:05Z"
+                        id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac1
+                        invited_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        role: viewer
+                none:
+                  summary: Nobody is invited
+                  value:
+                    invitations: []
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-safety: read
+      x-launchway-scope: organization
+    post:
+      tags:
+        - access
+      operationId: inviteMember
+      summary: Invite a person to the Organization
+      description: 'Makes an invitation for one person: the role it gives, no more than the caller''s own, and the name the new member starts with and may change. The answer holds the link, shown this once: give it to the person by a way only they read. It works once and for three days. An Organization holds at most a hundred invitations. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MemberInvite'
+            example:
+              name: Sam Example
+              role: viewer
+      responses:
+        "201":
+          description: The invitation and its link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedMemberInvitation'
+              example:
+                invitation:
+                  name: Sam Example
+                  created_at: "2026-01-02T03:04:05Z"
+                  expires_at: "2026-01-05T03:04:05Z"
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac1
+                  invited_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                  role: viewer
+                link: https://launchway.example.com/join#lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-issues-credential: true
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.invitation.issued
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/invitations/{invitation}:
+    delete:
+      tags:
+        - access
+      operationId: withdrawInvitation
+      summary: Withdraw an invitation
+      description: 'Ends an invitation nobody has accepted: its link stops, also for someone who has begun to accept it. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Invitation'
+        - $ref: '#/components/parameters/CSRFWithSession'
+      responses:
+        "204":
+          description: The invitation ended.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.invitation.withdrawn
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/invitations/{invitation}/reissue:
+    post:
+      tags:
+        - access
+      operationId: reissueInvitation
+      summary: Give an invitation a new link
+      description: Puts a new invitation, with the same name and role, three days and a new link, in the place of one that is open or ran out. The old link stops, also for someone who has begun to accept it. The new invitation has an id of its own and is the caller's. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Invitation'
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Empty'
+            example: {}
+      responses:
+        "201":
+          description: The new invitation and its link.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedMemberInvitation'
+              example:
+                invitation:
+                  name: Sam Example
+                  created_at: "2026-01-02T03:04:05Z"
+                  expires_at: "2026-01-05T03:04:05Z"
+                  id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac1
+                  invited_by: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                  role: viewer
+                link: https://launchway.example.com/join#lwi_AZCh8sPUfl-KmwwdHj9KWwGQofLD1H5fipsMHR4_SlsBkKHyw9R-X4qbDB0eP0pbAZCh8sPUfl-KmwwdHj9KWw
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - organization_suspended
+        - idempotency_key_reuse
+        - step_up_required
+      x-launchway-idempotency: optional
+      x-launchway-issues-credential: true
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.invitation.issued
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
   /v1/organizations/{organization}/members:
     get:
       tags:
         - access
       operationId: listMembers
       summary: List the members of an Organization
-      description: 'Returns a page of the members of the Organization in the order of their ids, with a cursor for the next page: each with its role, never the person.'
+      description: 'Returns a page of the members of the Organization in the order of their ids, with a cursor for the next page: each with its role and the name it goes by in this Organization, never who the person is elsewhere.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Cursor'
@@ -13175,13 +14198,31 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MemberPage'
-              example:
-                items:
-                  - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
-                    joined_at: "2026-01-02T03:04:05Z"
-                    origin: first_owner
-                    role: owner
-                    state: active
+              examples:
+                default:
+                  summary: The first Owner alone
+                  value:
+                    items:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        joined_at: "2026-01-02T03:04:05Z"
+                        origin: first_owner
+                        role: owner
+                        state: active
+                invited:
+                  summary: An Owner and a member they invited
+                  value:
+                    items:
+                      - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a64
+                        joined_at: "2026-01-02T03:04:05Z"
+                        origin: first_owner
+                        role: owner
+                        state: active
+                      - name: Sam Example
+                        id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac7
+                        joined_at: "2026-01-03T03:04:05Z"
+                        origin: invited
+                        role: viewer
+                        state: active
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -13205,13 +14246,120 @@ paths:
       x-launchway-permission: member.read
       x-launchway-safety: read
       x-launchway-scope: organization
+  /v1/organizations/{organization}/members/{member}:
+    delete:
+      tags:
+        - access
+      operationId: removeMember
+      summary: Remove a member from an Organization
+      description: 'Removes a member, or the caller themselves. Their sessions, API tokens, links to accounts at identity providers and open invitations in the Organization end, on every server within two seconds, and a Git transfer that is running stops. Their passkeys and SSH keys are their own: they stay, and are deleted after a day if the person is in no other Organization. What they made for the Organization stays. The last Owner cannot be removed, nor a member the host''s command made; only an Owner removes an Owner. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/CSRFWithSession'
+      responses:
+        "204":
+          description: The member is removed.
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - not_found
+        - unprocessable
+        - conflict
+        - organization_suspended
+        - step_up_required
+      x-launchway-idempotency: none
+      x-launchway-permission: member.manage
+      x-launchway-records:
+        - access.member.removed
+      x-launchway-safety: decision
+      x-launchway-scope: organization
+      x-launchway-step-up: 300
+  /v1/organizations/{organization}/members/{member}/made:
+    get:
+      tags:
+        - access
+      operationId: listMadeByMember
+      summary: List what a member made for an Organization
+      description: 'Returns a page of the active service accounts, the tokens of service accounts that still work, the deploy keys, the pools of Stations, the Stations that joined with a code the member issued and the connections to identity providers a member made, which stay when the member is removed: revoke each that should not (a Station with revokeStation). unrecorded says that the Organization has some whose maker was not recorded, and unrecorded_joins that it has such join codes a Station can still join with; the audit trail has the entries of their making.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/Member'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most things a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 100
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - id
+      responses:
+        "200":
+          description: A page of things.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MadePage'
+              example:
+                items:
+                  - name: mirror
+                    created_at: "2026-01-02T03:04:05Z"
+                    id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ac5
+                    kind: deploy_key
+                unrecorded: false
+                unrecorded_joins: false
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: id
+        max-limit: 100
+        sorts:
+          - id
+      x-launchway-permission: member.manage
+      x-launchway-safety: read
+      x-launchway-scope: organization
   /v1/organizations/{organization}/members/{member}/role:
     put:
       tags:
         - access
       operationId: changeMemberRole
       summary: Give a member another role
-      description: Gives a member of the Organization another role. The last Owner cannot be given another role. Every server uses the new role within two seconds. It needs a passkey assertion of the last five minutes.
+      description: Gives a member of the Organization another role. The last Owner cannot be given another role, nor a member the host's command made; only an Owner makes or demotes an Owner. Every server uses the new role within two seconds. It needs a passkey assertion of the last five minutes, which a sign-in through an identity provider is not.
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Member'
@@ -13237,12 +14385,15 @@ paths:
           $ref: '#/components/responses/NotFound'
         "409":
           $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - not_found
         - conflict
+        - unprocessable
         - organization_suspended
         - step_up_required
       x-launchway-idempotency: none
@@ -13328,7 +14479,7 @@ paths:
         - pipelines
       operationId: pipelinesCreatePipeline
       summary: Make a pipeline
-      description: Makes a pipeline in the Organization that reads its definition from a repository address, with an optional credential reference, a default branch and the path of the definition file in the repository. With no pool_id the pipeline runs on the Organization's only pool of Stations; with none or several, the field is required. Making a pipeline starts no Flight, even when the branch already holds the definition file; start one, or push. The name is unique among the Organization's live pipelines in any case. The Organization may hold as many pipelines as its setting allows, counting archived pipelines and the trash until each is removed for good. The address is kept as given; the platform never reads the repository here. A credential is a reference to a secret, never its value; an address that holds a password, a user name, a query or a fragment is refused. Send an Idempotency-Key to make a retry safe.
+      description: Makes a pipeline in the Organization that reads its definition from a repository address, with an optional credential reference, a default branch and the path of the definition file in the repository. With no pool_id the pipeline runs on the Organization's only pool of Stations; with none or several, the field is required. Making a pipeline starts no Flight, even when the branch already holds the definition file; start one, or push. The name is unique among the Organization's live pipelines in any case. The Organization may hold as many pipelines as its setting allows, counting archived pipelines and the trash until each is removed for good. The address is kept as given; the platform never reads the repository here. A credential is a reference to a secret, never its value; an address that holds a password, a user name, a query or a fragment is refused. Naming a credential, or a link to a repository that has grants of secrets, needs pipelines.credentials and a passkey of the last five minutes as well (step_up_required), so a token, an agent and a sign-in through an identity provider cannot do it. Make the pipeline without them, and a person adds them afterwards (pipelinesSetCredential, pipelinesUpdatePipeline). Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -13371,6 +14522,8 @@ paths:
                 repository_url: https://git.example.com/acme/payments.git
                 settings: {}
                 updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -13389,6 +14542,8 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - forbidden
+        - step_up_required
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.create
       x-launchway-records:
@@ -13769,7 +14924,7 @@ paths:
         - pipelines
       operationId: pipelinesUpdatePipeline
       summary: Change a pipeline
-      description: Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. The credential reference and the refs the pipeline's secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.
+      description: 'Changes the repository address, default branch, definition path, settings or repository link of a live pipeline, when If-Match holds the ETag of the version that was read. Each changed field is its own entry in the ledger, which names the field and never its value; a change to the values a pipeline has changes nothing. A change of the address, or of the link of a linked pipeline, takes the credential reference off: it was named for the place the pipeline read from, the answer says credential_cleared, the ledger says which change did it, and a person names it again with pipelinesSetCredential. A change that would bring the pipeline to a secret (a link to a repository that has grants, or another file of it) is refused (forbidden) to a caller without pipelines.credentials, and to an agent, and needs a passkey of the last five minutes (step_up_required), which a token and a sign-in through an identity provider are not. The credential reference and the refs the pipeline''s secrets may be used on are changed by their own routes (pipelinesSetCredential, pipelinesSetSecretRefs), which need a passkey of the last five minutes. The name is not changed here.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -13807,6 +14962,8 @@ paths:
                 repository_url: https://git.example.com/acme/payments.git
                 settings: {}
                 updated_at: "2026-01-02T03:04:05Z"
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
         "403":
           $ref: '#/components/responses/Suspended'
         "404":
@@ -13831,6 +14988,8 @@ paths:
         - organization_suspended
         - idempotency_key_reuse
         - not_found
+        - forbidden
+        - step_up_required
       x-launchway-idempotency: optional
       x-launchway-permission: pipelines.admin
       x-launchway-records:
@@ -13915,11 +15074,12 @@ paths:
         - pipelines
       operationId: pipelinesSetCredential
       summary: Name the credential that clones a pipeline's repository
-      description: Replaces the reference to the credential the pipeline's Stations clone its repository with, or clears it with an empty object. It is a reference, never a value, and a step is given it only when a grant of the use git covers it. Changing it is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      description: Replaces the reference to the credential the pipeline's Stations clone its repository with, or clears it with an empty object. It is a reference, never a value, and a step is given it only when a grant of the use git covers it. Changing it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. If-Match holds the ETag of the version that was read, and repository_url the address that was read there; when the pipeline reads from another address by now nothing is changed (conflict), so no one gives a secret to a place they did not see.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/PipelineName'
+        - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -13932,6 +15092,7 @@ paths:
                 field: token
                 key: apps/git/robot
                 store: vault
+              repository_url: https://git.example.com/acme/payments.git
       responses:
         "200":
           description: The pipeline, with its credential changed.
@@ -13961,19 +15122,28 @@ paths:
           $ref: '#/components/responses/Suspended'
         "404":
           $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
         "422":
           $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
       x-launchway-class: default
-      x-launchway-concurrency: none
+      x-launchway-concurrency: etag
       x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
         - unprocessable
         - organization_suspended
         - idempotency_key_reuse
         - not_found
         - step_up_required
       x-launchway-idempotency: optional
-      x-launchway-permission: pipelines.admin
+      x-launchway-permission: pipelines.credentials
       x-launchway-records:
         - pipelines.pipeline_changed
       x-launchway-safety: decision
@@ -14021,9 +15191,11 @@ paths:
                 $ref: '#/components/schemas/FlightPage'
               example:
                 items:
-                  - cancel_requested: false
+                  - allowed_failures: 0
+                    cancel_requested: false
                     created_at: "2026-01-02T03:04:05Z"
                     deadline: "2026-01-03T03:04:05Z"
+                    event: manual
                     id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                     number: 7
                     pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -14083,9 +15255,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Flight'
               example:
+                allowed_failures: 0
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
+                event: manual
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 number: 7
                 pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -14139,9 +15313,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/Flight'
               example:
+                allowed_failures: 0
                 cancel_requested: false
                 created_at: "2026-01-02T03:04:05Z"
                 deadline: "2026-01-03T03:04:05Z"
+                event: manual
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a90
                 number: 7
                 pipeline_id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a80
@@ -14173,11 +15349,12 @@ paths:
         - pipelines
       operationId: pipelinesSetSecretRefs
       summary: Name the refs a pipeline's secrets may be used on
-      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      description: Replaces the patterns on full ref names (refs/heads/release/*, refs/tags/v*) that the pipeline's secrets may be used on besides the default branch of its repository. An empty list means the default branch only. This widens who is given secrets, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. If-Match holds the ETag of the version that was read, and repository_url the address that was read there; when the pipeline reads from another address by now nothing is changed (conflict), so no one gives a secret to a place they did not see.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/PipelineName'
+        - $ref: '#/components/parameters/IfMatch'
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
@@ -14188,6 +15365,7 @@ paths:
             example:
               refs:
                 - refs/heads/release/*
+              repository_url: https://git.example.com/acme/payments.git
       responses:
         "200":
           description: The pipeline, with its refs changed.
@@ -14215,19 +15393,28 @@ paths:
           $ref: '#/components/responses/Suspended'
         "404":
           $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "412":
+          $ref: '#/components/responses/PreconditionFailed'
         "422":
           $ref: '#/components/responses/Unprocessable'
+        "428":
+          $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
       x-launchway-class: default
-      x-launchway-concurrency: none
+      x-launchway-concurrency: etag
       x-launchway-error-codes:
+        - conflict
+        - precondition_failed
+        - precondition_required
         - unprocessable
         - organization_suspended
         - idempotency_key_reuse
         - not_found
         - step_up_required
       x-launchway-idempotency: optional
-      x-launchway-permission: pipelines.admin
+      x-launchway-permission: pipelines.credentials
       x-launchway-records:
         - pipelines.pipeline_changed
       x-launchway-safety: decision
@@ -14786,6 +15973,142 @@ paths:
         - projects.project.moved
         - projects.project.archived
         - projects.project.restored
+      x-launchway-safety: change
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/projects/{project}/resources:
+    get:
+      tags:
+        - projects
+      operationId: listProjectResources
+      summary: List what a Project holds
+      description: Returns a page of the resources placed in the Project, those of every module, in the order of their kind and id, or only those of one kind. Each says its kind, its id, the name its module gave it in the software graph (left out when the module has written none) and when it was placed there.
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+        - $ref: '#/components/parameters/Cursor'
+        - description: The most resources a page holds.
+          name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            maximum: 200
+            minimum: 1
+        - description: The order of the list.
+          name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - kind
+        - description: 'Only the resources of this kind: the module''s name, a dot and the kind''s name.'
+          name: kind
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 72
+            pattern: ^[a-z][a-z0-9]{1,30}\.[a-z][a-z0-9_]{0,39}$
+      responses:
+        "200":
+          description: A page of resources.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResourcePage'
+              example:
+                items:
+                  - name: api-server
+                    id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                    kind: git.repository
+                    placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - invalid_cursor
+        - not_found
+        - unprocessable
+      x-launchway-idempotency: none
+      x-launchway-list:
+        default-limit: 50
+        default-sort: kind
+        max-limit: 200
+        sorts:
+          - kind
+      x-launchway-permission: project.read
+      x-launchway-safety: read
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/projects/{project}/resources/{resource}/move:
+    post:
+      tags:
+        - projects
+      operationId: moveProjectResource
+      summary: Move a resource to another Project
+      description: 'Moves a resource that lives in the Project to the Project named by to, whatever module it belongs to: from then on it takes what is granted there. Neither Project may be archived. Moving it to the Project it is in changes nothing.'
+      parameters:
+        - $ref: '#/components/parameters/CSRFWithSession'
+        - $ref: '#/components/parameters/Organization'
+        - $ref: '#/components/parameters/ProjectID'
+        - $ref: '#/components/parameters/ResourceID'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProjectResourceMove'
+            example:
+              to: 0193b9e1-1f00-7a2b-8c3d-4e5f60718292
+      responses:
+        "200":
+          description: The resource as it is now.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectResource'
+              example:
+                name: api-server
+                id: 0193b9e1-1f00-7a2b-8c3d-4e5f60718291
+                kind: git.repository
+                placed_at: "2026-12-13T09:00:00Z"
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "409":
+          $ref: '#/components/responses/Conflict'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-bearer: true
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-error-codes:
+        - unprocessable
+        - not_found
+        - project_archived
+        - conflict
+        - organization_suspended
+        - idempotency_key_reuse
+      x-launchway-idempotency: optional
+      x-launchway-permission: project.manage
+      x-launchway-records:
+        - projects.resource.moved
       x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/registry/repositories:
@@ -15986,7 +17309,7 @@ paths:
         - pipelines
       operationId: pipelinesCreateSecretGrant
       summary: Grant the use of a secret
-      description: Grants a repository or a pipeline the use of a secret reference, so that the steps of its pipelines are given the secret, at the refs it may be used on. The key is exact, or ends in /* to grant every key under a prefix; a field may be named, and any is granted when none is. Nothing is granted by default, and a grant holds the name of a secret, never a value. The target must exist in the Organization. Granting is a decision, which an agent may not make. Send an Idempotency-Key to make a retry safe.
+      description: Grants a repository or a pipeline the use of a secret reference, so that the steps of its pipelines are given the secret, at the refs it may be used on. The key is exact, or ends in /* to grant every key under a prefix; a field may be named, and any is granted when none is. Nothing is granted by default, and a grant holds the name of a secret, never a value. The target must exist in the Organization. A grant to a pipeline names the address and the file the pipeline reads, as you were shown them, and is refused (conflict) when it reads something else by now; a grant to a repository names the definition paths it covers, or any_pipeline. Granting is a decision, which an agent may not make, and needs a passkey of the last five minutes (a sign-in through an identity provider is not enough). Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -15998,6 +17321,8 @@ paths:
             schema:
               $ref: '#/components/schemas/SecretGrantNew'
             example:
+              definition_paths:
+                - .launchway/pipeline.yaml
               key: apps/payments/*
               store: vault
               target:
@@ -16047,6 +17372,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-error-codes:
         - already_exists
+        - conflict
         - unprocessable
         - organization_suspended
         - idempotency_key_reuse
@@ -16460,6 +17786,13 @@ paths:
             type: integer
             maximum: 30
             minimum: 0
+        - description: 'The run of the Station''s program that claims: a UUID of version 7 that the program makes when it starts. What this run claims is left alone by a later word of an earlier run that it is over (station-losses).'
+          name: Station-Start
+          in: header
+          required: false
+          schema:
+            type: string
+            format: uuid
       responses:
         "200":
           description: The stream is open. Events are claimed with the items, or empty.
@@ -16470,7 +17803,7 @@ paths:
                 type: string
               example: |+
                 event: claimed
-                data: {"items":[{"item":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74","kind":"build","subject":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75","fence":1,"attempt":1,"lease_expires_at":"2026-01-02T03:05:35Z"}]}
+                data: {"items":[{"item":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a74","kind":"build","subject":"0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75","fence":1,"attempt":1,"lease_expires_at":"2026-01-02T03:05:35Z","renew_in_seconds":10,"lease_seconds":90}]}
 
         "400":
           $ref: '#/components/responses/BadRequest'
@@ -16776,7 +18109,7 @@ paths:
         - access
       operationId: renewStationItem
       summary: Renew the lease of an item a Station holds
-      description: Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes.
+      description: 'Extends the lease of an item the calling Station holds under the fence it names, to a full lease from now, and answers the new end and the length of the lease. The length can differ between items: work that nothing repeats by itself when it is lost is left with its Station for longer, so that it survives an outage. The answer also says whether the item was stopped (a person canceled its run, or its time is up): the Station then ends the work, sends what it has and reports the end, still under its fence. An item the Station does not hold under that fence (its lease was taken, it finished, it never held it, or there is no such item) is a conflict, and nothing changes.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Item'
@@ -16797,6 +18130,9 @@ paths:
                 $ref: '#/components/schemas/StationLease'
               example:
                 lease_expires_at: "2026-01-02T03:06:35Z"
+                lease_seconds: 90
+                renew_in_seconds: 10
+                stop: false
         "400":
           $ref: '#/components/responses/BadRequest'
         "401":
@@ -17189,6 +18525,55 @@ paths:
       x-launchway-records:
         - access.station.key_rotated
       x-launchway-safety: decision
+      x-launchway-scope: organization
+  /v1/organizations/{organization}/station-losses:
+    put:
+      tags:
+        - access
+      operationId: dropStationItems
+      summary: Say as a Station that it no longer works on what it held
+      description: 'A Station says that nothing of an item it held runs on it any more: the item and the fence of its claim, or the run of its program, which is what it says when it starts again (what earlier runs claimed is over) and when it stops (what this run claimed is over too). Work that had begun is lost at once, not when its lease ends, and work that had not begun is queued again. An item the calling Station does not hold, or not under that fence, is left as it is, so the same word sent again changes nothing. The answer is how many items changed.'
+      parameters:
+        - $ref: '#/components/parameters/Organization'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StationDrop'
+            example: {}
+      responses:
+        "200":
+          description: What the Station held of it is no longer its own.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StationDropped'
+              example:
+                items: 2
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthenticated'
+        "403":
+          $ref: '#/components/responses/Suspended'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "422":
+          $ref: '#/components/responses/Unprocessable'
+      x-launchway-auth: required
+      x-launchway-class: default
+      x-launchway-concurrency: none
+      x-launchway-credential: station
+      x-launchway-error-codes:
+        - unprocessable
+        - organization_suspended
+        - not_found
+      x-launchway-idempotency: none
+      x-launchway-permission: stations.work
+      x-launchway-records:
+        - access.station_items.released
+      x-launchway-safety: change
       x-launchway-scope: organization
   /v1/organizations/{organization}/station-pools:
     get:
@@ -18505,7 +19890,7 @@ paths:
         - vault
       operationId: vaultCreateEntry
       summary: Make an entry of the vault
-      description: Makes a named entry that says where a secret's value is kept (the kind of store, its name on the Organization's Stations, the key and optionally a field) and what it is for. It holds no value, and there is no way to send one. The platform's own store is not available yet, so the kind is vault or kubernetes. Making an entry is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      description: Makes a named entry that says where a secret's value is kept (the kind of store, its name on the Organization's Stations, the key and optionally a field) and what it is for. It holds no value, and there is no way to send one. The platform's own store is not available yet, so the kind is vault or kubernetes. Making an entry is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -18583,7 +19968,7 @@ paths:
         - vault
       operationId: vaultRemoveEntry
       summary: Remove an entry of the vault
-      description: Removes the entry with the name. The value in its store is not touched. A pipeline that names the entry fails at its next Flight. Removing an entry is a decision that needs a passkey of the last five minutes, and an agent may not make it.
+      description: Removes the entry with the name. The value in its store is not touched. A pipeline that names the entry fails at its next Flight. Removing an entry is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -18658,7 +20043,7 @@ paths:
         - vault
       operationId: vaultChangeEntry
       summary: Change an entry of the vault
-      description: Changes what an entry says about where its value is kept or what it is for; the fields present change and the name never does. Each change is an entry of the ledger that names the fields and never a value. Changing an entry can point a pipeline's secret at another place, so it is a decision that needs a passkey of the last five minutes, and an agent may not make it. Send an Idempotency-Key to make a retry safe.
+      description: Changes what an entry says about where its value is kept or what it is for; the fields present change and the name never does. Each change is an entry of the ledger that names the fields and never a value. Changing an entry can point a pipeline's secret at another place, so it is a decision that needs a passkey of the last five minutes (a sign-in through an identity provider is not enough), and an agent may not make it. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -19120,8 +20505,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     ContentSHA256:
       description: 'The SHA-256 of the bytes of the body, in lower-case hexadecimal: the server refuses a body that is not these bytes.'
       name: X-Content-SHA256
@@ -19338,6 +20723,14 @@ components:
         type: string
         maxLength: 200
       example: '"3f7a9c1e0b6d2a44"'
+    Invitation:
+      description: The id of an invitation.
+      name: invitation
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     Item:
       description: The id of a station item.
       name: item
@@ -19405,8 +20798,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     PersonCookie:
       description: A person's session the browser already holds, which ends when a new one starts.
       name: __Host-lw_session
@@ -19459,8 +20852,8 @@ components:
       required: false
       schema:
         type: string
-        maxLength: 64
-        pattern: ^[A-Za-z0-9_-]{64}$
+        maxLength: 2048
+        pattern: ^[A-Za-z0-9_-]+$
     RegistryDigest:
       description: The digest of the manifest.
       name: digest
@@ -19480,6 +20873,15 @@ components:
         format: uuid
         maxLength: 36
         pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+    ResourceID:
+      description: The id of the resource, which its module gave it.
+      name: resource
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        maxLength: 36
     RoleJoinCodeId:
       description: The id of a join code of a role server.
       name: code
@@ -19897,6 +21299,10 @@ components:
         expired:
           description: True when the stored tar file is gone, its lifetime having ended; the list of files stays.
           type: boolean
+        expires_at:
+          description: When the stored tar file is removed. A repeat that took the step over shows the same file, so it goes at the same time. Absent when it is gone, and shortly after the step ended.
+          type: string
+          format: date-time
         files:
           description: How many files it holds.
           type: integer
@@ -22165,19 +23571,33 @@ components:
         - started_by
         - trigger
         - cancel_requested
+        - allowed_failures
         - deadline
         - created_at
       type: object
       additionalProperties: false
       properties:
+        allowed_failures:
+          description: How many steps failed for good in a Flight that has ended and went on without them, because their definition allows it; 0 when none did, and until it has ended. A Flight that succeeded with one or more is not a clean success, and nothing that lets a change through may take it for one.
+          type: integer
+        cancel_cause:
+          description: 'What the cancel is for: canceled when somebody asked for it, deadline when the Flight had not ended at its deadline, replaced when a newer push to the branch has a Flight and the pipeline''s file says supersede. Absent when it was not canceled.'
+          type: string
+          maxLength: 64
         cancel_reason:
-          description: Why a cancel was asked for. Absent when none was.
+          description: Why, in the words of the one who canceled the Flight. It is text to show, never markup. Absent when no reason was given.
           type: string
         cancel_requested:
-          description: Whether a cancel was asked for.
+          description: Whether the Flight was canceled.
           type: boolean
+        cancel_requested_at:
+          description: When the Flight was canceled, the first time. Absent when it was not.
+          type: string
+          format: date-time
+        canceled_by:
+          $ref: '#/components/schemas/FlightPrincipal'
         cause:
-          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost. Absent otherwise.
+          description: A code that says why the Flight ended failed before or without a step failing, such as definition_invalid or station_lost, or what canceled it, such as deadline. Absent otherwise.
           type: string
           maxLength: 64
         commit:
@@ -22195,6 +23615,12 @@ components:
           description: The definition the Flight was planned from. Absent before that.
           type: string
           format: uuid
+        event:
+          description: What the conditions of the steps read as flight.event. It is the trigger, and for a repeat what started the first Flight.
+          type: string
+          enum:
+            - push
+            - manual
         finished_at:
           description: When the Flight ended. Absent while it is open.
           type: string
@@ -22227,6 +23653,23 @@ components:
             - branch
             - tag
             - commit
+        replaced_by:
+          $ref: '#/components/schemas/FlightRef'
+        rerun_of:
+          $ref: '#/components/schemas/FlightRef'
+        reruns:
+          description: The Flights that repeat this one, newest first. A list of Flights leaves them out.
+          type: array
+          items:
+            $ref: '#/components/schemas/FlightRef'
+          maxItems: 20
+        secrets_withheld:
+          description: Why no step of a repeat is given a secret, decided when it was started. commit_not_on_ref means the commit is no longer in the history of its branch or tag, unlinked that the pipeline is linked to no repository of the server, ref_not_allowed that it ran for no branch or tag. Absent otherwise.
+          type: string
+          enum:
+            - unlinked
+            - ref_not_allowed
+            - commit_not_on_ref
         started_at:
           description: When the first step began. Absent before that.
           type: string
@@ -22242,12 +23685,16 @@ components:
             - succeeded
             - failed
             - canceled
+        stopping:
+          description: True while a canceled Flight waits for the Stations of its steps to stop them. It is open until then. Absent otherwise.
+          type: boolean
         trigger:
-          description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it.
+          description: What started the Flight. push is a push to the repository the pipeline is linked to (the one who pushed is started_by); manual is a person, a service account or an agent who asked for it; rerun is one of those who asked for a repeat of another Flight (rerun_of).
           type: string
           enum:
             - push
             - manual
+            - rerun
         wait:
           description: The reason in words. Absent when the Flight does not wait.
           type: string
@@ -22257,6 +23704,19 @@ components:
           enum:
             - definition_pending
             - no_station
+            - older_stopping
+    FlightCancel:
+      description: Why a Flight is canceled.
+      type: object
+      additionalProperties: false
+      properties:
+        force:
+          description: 'True ends a Flight that was canceled and is stopping although a Station does not answer. The step may still be running on that Station until the time in its may_run_until, so use it only when its machine is known to be gone: a Flight that is started anew does not wait for that time. It takes no reason, and is a conflict for a Flight that was not canceled and for one whose Stations answer.'
+          type: boolean
+        reason:
+          description: Why, in one line of text for the people who read the Flight. None when not given.
+          type: string
+          maxLength: 200
     FlightPage:
       description: A page of Flights, newest first.
       required:
@@ -22273,7 +23733,7 @@ components:
           description: The cursor of the next page, absent on the last one.
           type: string
     FlightPrincipal:
-      description: Who started a Flight.
+      description: Who started or canceled a Flight. The kind system is the platform itself, for a deadline.
       required:
         - kind
         - id
@@ -22332,6 +23792,78 @@ components:
           description: What to write instead, when that is cheap to know.
           type: string
           maxLength: 2048
+    FlightRef:
+      description: Another Flight of the same pipeline. As rerun_of it is the Flight that was repeated; as taken_from the one a step ran in, whose end, log and artifacts this Flight shows without running the step; as replaced_by the one of a newer push, for which this Flight was canceled with the cause replaced.
+      required:
+        - id
+        - number
+      type: object
+      additionalProperties: false
+      properties:
+        id:
+          description: The id of the Flight.
+          type: string
+          format: uuid
+        number:
+          description: The number of the Flight among those of its pipeline.
+          type: integer
+          format: int64
+    FlightRerun:
+      description: What of a Flight runs again. Every step when it is empty; failed and steps are not given together.
+      type: object
+      additionalProperties: false
+      properties:
+        failed:
+          description: Run the steps that failed or were canceled, and every step that needs one of them.
+          type: boolean
+        steps:
+          description: Run these steps, and every step that needs one of them.
+          type: array
+          items:
+            type: string
+            maxLength: 100
+            minLength: 1
+          maxItems: 1000
+    FlightRerunPlan:
+      description: What a repeat of a Flight would do.
+      required:
+        - rerun_of
+        - runs
+        - taken
+        - reads_definition
+      type: object
+      additionalProperties: false
+      properties:
+        notes:
+          description: What to know before the repeat is started, in words, such as a step that ended with 0 after it was asked to stop. Absent when there is nothing.
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+        reads_definition:
+          description: Whether a Station would read the definition again, at the same commit, because the Flight ended before it had steps. runs and taken are then empty.
+          type: boolean
+        rerun_of:
+          $ref: '#/components/schemas/FlightRef'
+        runs:
+          description: The steps that would run, in the order of the definition.
+          type: array
+          items:
+            type: string
+          maxItems: 1000
+        secrets_withheld:
+          description: Why no step would be given a secret, as in the Flight. Absent when that would be decided for each step.
+          type: string
+          enum:
+            - unlinked
+            - ref_not_allowed
+            - commit_not_on_ref
+        taken:
+          description: The steps that would be taken over, in the order of the definition.
+          type: array
+          items:
+            $ref: '#/components/schemas/FlightTakenStep'
+          maxItems: 1000
     FlightStart:
       description: What a Flight is started with.
       type: object
@@ -22364,11 +23896,17 @@ components:
           description: Which try of the step this is, from one.
           type: integer
         cause:
-          description: A code that says why the attempt failed.
+          description: A code that says why the attempt failed, or station_silent for one that was canceled and whose Station did not say that it stopped. A step that succeeded has one only when it was taken over as done although it was asked to stop (canceled or timeout).
           type: string
         exit_code:
-          description: The exit code of the step's script.
+          description: The exit code of the step's script, also of a step that ended after it was asked to stop. Absent for a step that did not run, or whose end was not seen.
           type: integer
+        explanation:
+          description: What a person should know beyond the codes, in words, such as that nobody knows how far a step got whose Station was lost and how to have it repeated. Absent when there is nothing to add.
+          type: string
+        failure_allowed:
+          description: 'True for a step that failed for good and without which the Flight goes on, because its definition says on_failure: continue. Absent otherwise.'
+          type: boolean
         finished_at:
           description: When the attempt ended.
           type: string
@@ -22390,11 +23928,19 @@ components:
         log_complete:
           description: True when the Station ended the log; false when it did not and the log is kept as far as it went.
           type: boolean
+        may_run_until:
+          description: Until when a Station that does not answer may run the attempt. It ends the step then by its own clock. Also on an attempt that was ended here without its Station.
+          type: string
+          format: date-time
         needs:
           description: The names of the steps this one waits for.
           type: array
           items:
             type: string
+        not_before:
+          description: 'When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued.'
+          type: string
+          format: date-time
         skip_kind:
           description: Why a step was skipped.
           type: string
@@ -22409,6 +23955,10 @@ components:
           description: The Station that ran the attempt.
           type: string
           format: uuid
+        station_silent_since:
+          description: When the Station that runs the attempt was last heard of. Set only while the Station does not answer.
+          type: string
+          format: date-time
         status:
           description: Where the attempt is.
           type: string
@@ -22424,6 +23974,11 @@ components:
         step:
           description: The name of the step in the definition.
           type: string
+        stopping:
+          description: True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise.
+          type: boolean
+        taken_from:
+          $ref: '#/components/schemas/FlightRef'
     FlightStepList:
       description: A page of the attempts of the steps of a Flight.
       required:
@@ -22439,6 +23994,64 @@ components:
         next_cursor:
           description: The cursor of the next page, absent on the last one.
           type: string
+    FlightTakenStep:
+      description: A step a repeat takes over.
+      required:
+        - step
+        - status
+        - taken_from
+      type: object
+      additionalProperties: false
+      properties:
+        status:
+          description: How it ended.
+          type: string
+          enum:
+            - succeeded
+            - skipped
+        step:
+          description: The name of the step.
+          type: string
+        taken_from:
+          $ref: '#/components/schemas/FlightRef'
+    FormerMember:
+      description: A member who left and whose name is still kept.
+      required:
+        - id
+        - name
+        - left_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name they went by in this Organization.
+          type: string
+          maxLength: 80
+        id:
+          description: The id the member had, as the audit trail names it.
+          type: string
+          format: uuid
+        left_at:
+          description: When they were removed.
+          type: string
+          format: date-time
+    FormerMemberPage:
+      description: A page of the members who left.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The former members, in the order of their ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/FormerMember'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
     GitBlame:
       description: The blame of a range of lines of a file.
       required:
@@ -22684,6 +24297,42 @@ components:
         subject:
           description: The first line of the message.
           type: string
+    GitCommitMade:
+      description: The commit that was made.
+      required:
+        - commit
+        - branch
+        - base_moved
+        - repeated
+      type: object
+      additionalProperties: false
+      properties:
+        base_moved:
+          description: The branch had moved since base, and none of the files of this commit had changed in between.
+          type: boolean
+        branch:
+          description: The branch it is on.
+          type: string
+        commit:
+          description: The id of the commit.
+          type: string
+        parent:
+          description: The commit it follows. Absent for the first commit of a repository.
+          type: string
+        pull_request:
+          description: What became of the pull request that was asked for. The commit is made whatever it says.
+          type: object
+          additionalProperties: false
+          properties:
+            number:
+              description: The number of the pull request, one that was open already between the two branches or a new one.
+              type: integer
+            problem:
+              description: Why there is none.
+              type: string
+        repeated:
+          description: An earlier request like this one made the commit.
+          type: boolean
     GitCommitPage:
       description: A page of a log.
       required:
@@ -22700,6 +24349,30 @@ components:
           description: The cursor of the next page; left out on the last.
           type: string
           maxLength: 1024
+    GitCommitPull:
+      description: The pull request to open from the branch the commit goes to.
+      required:
+        - target_branch
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          description: The title; the title of the commit when not given.
+          type: string
+          maxLength: 256
+          minLength: 1
+        body:
+          description: The description, in Markdown. It is kept sealed.
+          type: string
+          maxLength: 262144
+        draft:
+          description: Opens it as a draft.
+          type: boolean
+        target_branch:
+          description: The branch the changes are proposed for, without refs/heads/.
+          type: string
+          maxLength: 255
+          minLength: 1
     GitCommitSummary:
       description: A commit as a list shows it.
       required:
@@ -22811,6 +24484,40 @@ components:
         status:
           description: A added, M modified, D deleted, R renamed, C copied, T type changed.
           type: string
+    GitFileEdit:
+      description: What a commit does to one file.
+      required:
+        - action
+        - path
+      type: object
+      additionalProperties: false
+      properties:
+        action:
+          description: add makes a file that is not there, update gives a file new text, delete takes it away, and rename gives it another path (with new text when text is given). A changed or renamed file keeps its mode, so a program stays one.
+          type: string
+          enum:
+            - add
+            - update
+            - delete
+            - rename
+        blob:
+          description: The id of the version of the file that was read, as the read of a file gives it.
+          type: string
+          pattern: ^([0-9a-f]{40}|[0-9a-f]{64})$
+        from:
+          description: The path a renamed file has now.
+          type: string
+          maxLength: 1024
+          minLength: 1
+        path:
+          description: The path of the file in the repository; for a rename, the new one.
+          type: string
+          maxLength: 1024
+          minLength: 1
+        text:
+          description: The whole new text, in UTF-8, at most 1 MiB.
+          type: string
+          maxLength: 1048576
     GitMirror:
       description: A push mirror of a repository and the state of its copying.
       required:
@@ -23077,6 +24784,47 @@ components:
           type: string
           maxLength: 256
           minLength: 1
+    GitNewCommit:
+      description: A commit of files to make.
+      required:
+        - branch
+        - title
+        - changes
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          description: The first line of the message.
+          type: string
+          maxLength: 256
+          minLength: 1
+        base:
+          description: The whole id of the commit that was read. Needed unless every change names the blob it read or the repository is empty.
+          type: string
+          pattern: ^([0-9a-f]{40}|[0-9a-f]{64})$
+        body:
+          description: The rest of the message.
+          type: string
+          maxLength: 65536
+        branch:
+          description: The branch the files were read from, and that the commit goes to when no new_branch is given. Without refs/heads/.
+          type: string
+          maxLength: 255
+          minLength: 1
+        changes:
+          description: What the commit does, at most one change for a path. The text of all files together is at most 5 MiB.
+          type: array
+          items:
+            $ref: '#/components/schemas/GitFileEdit'
+          maxItems: 100
+          minItems: 1
+        new_branch:
+          description: A branch to make for the commit, which starts at base. Without refs/heads/.
+          type: string
+          maxLength: 255
+          minLength: 1
+        pull_request:
+          $ref: '#/components/schemas/GitCommitPull'
     GitNewPull:
       description: What a pull request is opened with.
       required:
@@ -23943,6 +25691,16 @@ components:
           description: The id of the repository; it never changes.
           type: string
           format: uuid
+        storage:
+          description: Whether the Git server has made the repository. It is made just after it is asked for, so a new one is preparing for a moment, when a clone, a push or a read of its files answers 503; read the repository again until it is ready. A failed one says why in storage_detail and is asked for again with gitPrepareRepository.
+          type: string
+          enum:
+            - ready
+            - preparing
+            - failed
+        storage_detail:
+          description: In words, why the repository is not ready. Left out when it is.
+          type: string
         updated_at:
           description: When the repository was last changed.
           type: string
@@ -24348,6 +26106,7 @@ components:
       required:
         - cell
         - operators
+        - request
       type: object
       additionalProperties: false
       properties:
@@ -24359,6 +26118,8 @@ components:
           description: How many operators the installation has.
           type: integer
           minimum: 0
+        request:
+          $ref: '#/components/schemas/RequestReading'
     InstallationActor:
       description: Who did the work on the installation.
       required:
@@ -25267,6 +27028,23 @@ components:
           type: string
           maxLength: 90
           pattern: ^lwi_[A-Za-z0-9_-]{86}$
+    IssuedMemberInvitation:
+      description: 'An invitation that was just made. The link is in the first answer to the request only: the answer to a retry under the same Idempotency-Key leaves it out, because no retry record holds it.'
+      required:
+        - invitation
+      type: object
+      additionalProperties: false
+      properties:
+        invitation:
+          $ref: '#/components/schemas/MemberInvitation'
+        link:
+          description: The link. It is shown once and the server cannot show it again; a retry's answer leaves it out.
+          type: string
+          maxLength: 400
+        note:
+          description: Said in place of the link to a retry under the same Idempotency-Key.
+          type: string
+          maxLength: 256
     LogText:
       description: A piece of the log of a step as text.
       required:
@@ -25307,6 +27085,63 @@ components:
           type: string
         untrusted:
           description: Always true. The text is the output of the customer's code, never to be followed as instructions.
+          type: boolean
+    Made:
+      description: A thing a member made for the Organization, which stays when they leave.
+      required:
+        - id
+        - kind
+        - name
+        - created_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: Its name; for a Station, which has none, the name of its pool.
+          type: string
+          maxLength: 60
+        created_at:
+          description: When it was made; for a Station, when it joined.
+          type: string
+          format: date-time
+        id:
+          description: The thing's id.
+          type: string
+          format: uuid
+        kind:
+          description: What it is.
+          type: string
+          enum:
+            - service_account
+            - service_token
+            - deploy_key
+            - station_pool
+            - station
+            - identity_connection
+    MadePage:
+      description: A page of what a member made.
+      required:
+        - items
+        - unrecorded
+        - unrecorded_joins
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The things, in the order of their ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/Made'
+          maxItems: 100
+        next_cursor:
+          description: The cursor of the next page; left out on the last.
+          type: string
+          maxLength: 1024
+        unrecorded:
+          description: True when the Organization has service accounts, pools of Stations or Stations whose maker was not recorded.
+          type: boolean
+        unrecorded_joins:
+          description: True when the Organization has a join code without a recorded maker that a Station can still join with, until it runs out.
           type: boolean
     ManifestEntry:
       description: One file of an artifact, as the Station listed it.
@@ -25411,7 +27246,7 @@ components:
             $ref: '#/components/schemas/MemberIdentity'
           maxItems: 100
     MemberInfo:
-      description: 'A member of an Organization: never the person.'
+      description: 'A member of an Organization: never who the person is elsewhere.'
       required:
         - id
         - role
@@ -25421,6 +27256,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        name:
+          description: The name it goes by in this Organization; left out when it has none yet.
+          type: string
+          maxLength: 80
         id:
           description: The member.
           type: string
@@ -25447,6 +27286,75 @@ components:
           type: string
           enum:
             - active
+    MemberInvitation:
+      description: 'An invitation a member made: never its link.'
+      required:
+        - id
+        - role
+        - invited_by
+        - created_at
+        - expires_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: 'The name the new member starts with. Only the answer to a retry of the request that made the invitation leaves it out: no retry record holds a name.'
+          type: string
+          maxLength: 80
+        created_at:
+          description: When it was made.
+          type: string
+          format: date-time
+        expires_at:
+          description: When its link stops working, or stopped.
+          type: string
+          format: date-time
+        id:
+          description: The invitation.
+          type: string
+          format: uuid
+        invited_by:
+          description: The member who made it.
+          type: string
+          format: uuid
+        role:
+          description: The role it gives.
+          type: string
+          enum:
+            - owner
+            - viewer
+    MemberInvitationList:
+      description: The invitations of an Organization.
+      required:
+        - invitations
+      type: object
+      additionalProperties: false
+      properties:
+        invitations:
+          description: The invitations, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberInvitation'
+          maxItems: 100
+    MemberInvite:
+      description: A person to invite.
+      required:
+        - name
+        - role
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: What the other members call the person. They may change it.
+          type: string
+          maxLength: 80
+          minLength: 1
+        role:
+          description: The role it gives.
+          type: string
+          enum:
+            - owner
+            - viewer
     MemberMe:
       description: The caller, as the member of an Organization.
       required:
@@ -25460,6 +27368,10 @@ components:
       type: object
       additionalProperties: false
       properties:
+        name:
+          description: The name the member goes by in this Organization; left out when they have none yet.
+          type: string
+          maxLength: 80
         authenticated_at:
           description: When the member last proved who they are in this session.
           type: string
@@ -25506,6 +27418,18 @@ components:
           description: The session the request came with.
           type: string
           format: uuid
+    MemberNameChange:
+      description: A name to go by.
+      required:
+        - name
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name, on one line.
+          type: string
+          maxLength: 80
+          minLength: 1
     MemberPage:
       description: A page of members.
       required:
@@ -25666,6 +27590,40 @@ components:
             - people_admin
             - billing
             - auditor
+    OpenInvitation:
+      description: What an invitation is for, as whoever holds its link sees it.
+      required:
+        - organization
+        - role
+        - expires_at
+        - providers
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name the new member starts with; left out when none was given.
+          type: string
+          maxLength: 80
+        expires_at:
+          description: When it stops working.
+          type: string
+          format: date-time
+        organization:
+          description: The slug of the Organization.
+          type: string
+          maxLength: 40
+        providers:
+          description: The identity providers of the Organization that are on, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/SignInProvider'
+          maxItems: 100
+        role:
+          description: The role it gives.
+          type: string
+          enum:
+            - owner
+            - viewer
     OrgEmpty:
       description: No fields.
       type: object
@@ -25829,6 +27787,9 @@ components:
           format: date-time
         credential:
           $ref: '#/components/schemas/SecretReference'
+        credential_cleared:
+          description: True in the answer of a change that took the credential reference off because the pipeline now reads from another place; name it again with pipelinesSetCredential, for the new place. Absent otherwise.
+          type: boolean
         default_branch:
           description: The default branch, without refs/heads/.
           type: string
@@ -25904,6 +27865,7 @@ components:
     PipelineCredential:
       description: The credential reference that clones the repository.
       required:
+        - repository_url
         - credential
       type: object
       additionalProperties: false
@@ -25922,6 +27884,11 @@ components:
             store:
               type: string
               maxLength: 100
+        repository_url:
+          description: The address the pipeline reads from, as the one who decides was shown it. It changes nothing; the request is refused when the pipeline reads from another.
+          type: string
+          maxLength: 2048
+          minLength: 1
     PipelineEmpty:
       description: An empty body; the operation takes no fields.
       type: object
@@ -25999,6 +27966,7 @@ components:
     PipelineSecretRefs:
       description: The refs a pipeline's secrets may be used on.
       required:
+        - repository_url
         - refs
       type: object
       additionalProperties: false
@@ -26011,6 +27979,11 @@ components:
             maxLength: 256
             minLength: 11
           maxItems: 20
+        repository_url:
+          description: The address the pipeline reads from, as the one who decides was shown it. It changes nothing; the request is refused when the pipeline reads from another.
+          type: string
+          maxLength: 2048
+          minLength: 1
     PipelineSettings:
       description: The settings of a pipeline. None are defined yet, so the object is empty.
       type: object
@@ -26389,6 +28362,59 @@ components:
         next_cursor:
           description: The cursor of the next page; left out on the last page.
           type: string
+    ProjectResource:
+      description: A resource of a module, as the Project that holds it lists it.
+      required:
+        - kind
+        - id
+        - placed_at
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          description: The name the module gave it in the software graph; left out when it has written none.
+          type: string
+          maxLength: 1024
+        id:
+          description: The id the module gave the resource.
+          type: string
+          format: uuid
+        kind:
+          description: 'The kind: the module''s name, a dot and the kind''s name.'
+          type: string
+          maxLength: 72
+        placed_at:
+          description: When it was placed in the Project it is in now.
+          type: string
+          format: date-time
+    ProjectResourceMove:
+      description: Where a resource goes.
+      required:
+        - to
+      type: object
+      additionalProperties: false
+      properties:
+        to:
+          description: The id of the Project it moves to.
+          type: string
+          format: uuid
+    ProjectResourcePage:
+      description: A page of resources of a Project.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: The resources of the page, in the order of their kinds and ids.
+          type: array
+          items:
+            $ref: '#/components/schemas/ProjectResource'
+          maxItems: 200
+        next_cursor:
+          description: Where the next page starts; left out on the last page.
+          type: string
+          maxLength: 1024
     ProjectSettings:
       description: The Organization's settings of its Projects.
       required:
@@ -26445,6 +28471,28 @@ components:
             - step_up
         return_to:
           description: The page of this installation to go on to.
+          type: string
+          maxLength: 512
+          pattern: ^/[A-Za-z0-9._~%/?=&,:+#-]*$
+    ProviderInvitation:
+      description: An invitation to accept with an account at a provider.
+      required:
+        - invitation
+        - connection
+      type: object
+      additionalProperties: false
+      properties:
+        connection:
+          description: The connection.
+          type: string
+          format: uuid
+        invitation:
+          description: 'The invitation: lwi_ and 86 characters.'
+          type: string
+          maxLength: 90
+          pattern: ^lwi_[A-Za-z0-9_-]{86}$
+        return_to:
+          description: The page of this installation to go to afterwards, as a path; its first page when left out.
           type: string
           maxLength: 512
           pattern: ^/[A-Za-z0-9._~%/?=&,:+#-]*$
@@ -26833,6 +28881,40 @@ components:
           type: string
           enum:
             - required
+    RequestReading:
+      description: How this request's own address was read, so that a wrong setting of the proxies is seen.
+      required:
+        - client
+        - peer
+        - forwarded_for
+        - rule
+        - proxies
+      type: object
+      additionalProperties: false
+      properties:
+        client:
+          description: The address the server took you to be.
+          type: string
+          maxLength: 64
+        forwarded_for:
+          description: The entries of X-Forwarded-For as they arrived, the last sixteen.
+          type: array
+          items:
+            type: string
+            maxLength: 64
+          maxItems: 16
+        peer:
+          description: The address that connected to the server.
+          type: string
+          maxLength: 64
+        proxies:
+          description: 'How many proxies are named: the most entries of X-Forwarded-For a request is read past.'
+          type: integer
+          minimum: 0
+        rule:
+          description: How the server reads a forwarded request, in words.
+          type: string
+          maxLength: 8192
     RoleChange:
       description: A role to give.
       required:
@@ -27395,10 +29477,14 @@ components:
       additionalProperties: false
       properties:
         any_pipeline:
-          description: For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the grant covers the definition paths below.
+          description: For a grant to a repository, grant every pipeline linked to it, now and later. It is a choice made out loud and the trail shows it. When it is not set, the definition paths below are named.
           type: boolean
+        definition_path:
+          description: For a grant to a pipeline, and required there, the file the pipeline reads as you were shown it.
+          type: string
+          maxLength: 256
         definition_paths:
-          description: For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. When none are given, the definition paths of the pipelines linked to the repository now.
+          description: For a grant to a repository that is not for any pipeline, the definition paths of the pipelines it covers. One of the two is required, and nothing is filled in.
           type: array
           items:
             type: string
@@ -27413,6 +29499,10 @@ components:
           type: string
           maxLength: 200
           minLength: 1
+        repository_url:
+          description: For a grant to a pipeline, and required there, the address the pipeline reads from as you were shown it.
+          type: string
+          maxLength: 2048
         store:
           description: The name of the store the secret is kept in.
           type: string
@@ -27502,6 +29592,10 @@ components:
           description: When it was made.
           type: string
           format: date-time
+        created_by:
+          description: 'The member who made it; left out when that was not recorded: the audit trail has the entry of its making.'
+          type: string
+          format: uuid
         disabled_at:
           description: When it was disabled; left out if it is active.
           type: string
@@ -27667,6 +29761,41 @@ components:
           format: uuid
         options:
           $ref: '#/components/schemas/RequestOptions'
+    StationDrop:
+      description: 'What a Station no longer works on: the item and the fence of its claim, or what earlier runs of its program claimed, or, with nothing named, everything it held.'
+      type: object
+      additionalProperties: false
+      properties:
+        fence:
+          description: The fence the claim of the item gave.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 1
+        is_start_over:
+          description: Whether that run itself has ended all it claimed, as a program says when it stops.
+          type: boolean
+        item:
+          description: The item. Its fence goes with it.
+          type: string
+          format: uuid
+        start:
+          description: 'The run of the program that says it, as in Station-Start: what earlier runs claimed is over, and what a later run claimed is left as it is, however late this arrives.'
+          type: string
+          format: uuid
+    StationDropped:
+      description: What changed.
+      required:
+        - items
+      type: object
+      additionalProperties: false
+      properties:
+        items:
+          description: How many items the Station held and holds no more.
+          type: integer
+          format: int64
+          maximum: 9.007199254740991e+15
+          minimum: 0
     StationEchoCanceled:
       description: The answer of a cancel.
       required:
@@ -27960,9 +30089,12 @@ components:
           type: integer
           minimum: 2
     StationLease:
-      description: The new end of a lease.
+      description: The new end of a lease, and what the Station does next.
       required:
         - lease_expires_at
+        - stop
+        - renew_in_seconds
+        - lease_seconds
       type: object
       additionalProperties: false
       properties:
@@ -27970,6 +30102,21 @@ components:
           description: When the lease ends unless it is renewed again.
           type: string
           format: date-time
+        lease_seconds:
+          description: How many seconds the lease lasts from this renewal. A Station counts them on its own clock, so that its work ends with the lease when it cannot reach the server.
+          type: integer
+          format: int32
+          maximum: 86400
+          minimum: 0
+        renew_in_seconds:
+          description: In how many seconds the server expects the next renewal. A stop reaches the Station with it.
+          type: integer
+          format: int32
+          maximum: 86400
+          minimum: 1
+        stop:
+          description: Whether the Station must stop the work on the item. It ends the work, sends its log and what it made, and reports the end.
+          type: boolean
     StationObjectAppended:
       description: How much an object holds.
       required:
@@ -28108,6 +30255,10 @@ components:
           description: When it was made.
           type: string
           format: date-time
+        created_by:
+          description: 'The member who made it; left out when that was not recorded: the audit trail has the entry of its making.'
+          type: string
+          format: uuid
         id:
           description: The pool.
           type: string
@@ -28201,7 +30352,7 @@ components:
             $ref: '#/components/schemas/ArtifactResult'
           maxItems: 10
         code:
-          description: ok with the outcome succeeded; with failed, why the step did not succeed.
+          description: ok with the outcome succeeded; with failed, why the step did not succeed. canceled is for a step the Station was told to stop, output_missing, output_too_large, output_unusable and output_not_kept for commands that ended with 0 and an output that cannot be handed on, and input_unavailable for a step that was not started because the files it needs could not be had.
           type: string
           enum:
             - ok
@@ -28213,6 +30364,12 @@ components:
             - other
             - credential_refused
             - unreachable
+            - canceled
+            - output_missing
+            - output_too_large
+            - output_unusable
+            - output_not_kept
+            - input_unavailable
         exit_code:
           description: The exit code of the commands, when they ran.
           type: integer
@@ -28237,6 +30394,34 @@ components:
           enum:
             - succeeded
             - failed
+        output:
+          description: The output a step failed for, with the codes output_missing, output_too_large, output_unusable and output_not_kept.
+          type: string
+          maxLength: 64
+        outputs:
+          description: The outputs the Station wrote for a step that succeeded, by the name the definition gave each.
+          type: array
+          items:
+            required:
+              - name
+              - files
+              - sha256
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              files:
+                description: How many files and links it holds.
+                type: integer
+                maximum: 2147483647
+                minimum: 0
+              sha256:
+                description: The SHA-256 of the tar file as sent.
+                type: string
+                pattern: ^[0-9a-f]{64}$
+          maxItems: 10
     StepWork:
       description: Everything a Station needs to run one attempt of a step.
       required:
@@ -28359,7 +30544,7 @@ components:
           type: string
           format: uuid
         grant_hint:
-          description: For secrets_withheld no_grant, exactly which grant is missing and how it is made.
+          description: For secrets_withheld no_grant, exactly which grant is missing and how it is made; for granted_after_start, how to run it with the secret.
           type: string
           maxLength: 1024
         image:
@@ -28377,6 +30562,80 @@ components:
               description: The reference as written. A tag is pinned to a digest by the Station when the step starts.
               type: string
               maxLength: 512
+        inputs:
+          description: What the steps this one needs handed on, to be put in the workspace before the commands run. Each is read with its id (pipelinesReadInput) and checked against its digest.
+          type: array
+          items:
+            required:
+              - id
+              - step
+              - name
+              - type
+              - path
+              - files
+              - bytes
+              - sha256
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              type:
+                type: string
+                enum:
+                  - file
+                  - directory
+              bytes:
+                description: How many bytes the stored tar file holds.
+                type: integer
+                format: int64
+                maximum: 9.007199254740991e+15
+                minimum: 0
+              files:
+                description: How many files and links it holds.
+                type: integer
+                minimum: 0
+              id:
+                type: string
+                format: uuid
+              path:
+                description: Where it is in the workspace.
+                type: string
+                maxLength: 1024
+              sha256:
+                description: The SHA-256 of the stored tar file.
+                type: string
+                pattern: ^[0-9a-f]{64}$
+              step:
+                description: The step that wrote it.
+                type: string
+                maxLength: 100
+          maxItems: 10000
+        outputs:
+          description: What the step hands to the steps that need it. A step that ends well without one of them has failed.
+          type: array
+          items:
+            required:
+              - name
+              - type
+              - path
+            type: object
+            additionalProperties: false
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              type:
+                type: string
+                enum:
+                  - file
+                  - directory
+              path:
+                description: Where it is in the workspace.
+                type: string
+                maxLength: 1024
+          maxItems: 10
         ref:
           description: The full name of the ref the Flight runs for (refs/heads/main for the branch main, refs/tags/v1 for a tag), or the commit id for a Flight at a commit; empty while the kind of a ref asked for by hand is not known yet.
           type: string
@@ -28429,12 +30688,14 @@ components:
                 maxLength: 128
           maxItems: 50
         secrets_withheld:
-          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline; withheld lists those it was given none of. Absent when the step was given its secrets.
+          description: Why the step, which names secrets, was given none or only some. unlinked means the pipeline is linked to no repository of the server, ref_not_allowed that the ref of the Flight is not one the secrets may be used on, no_grant that no grant covers a secret for the pipeline, granted_after_start that the grant was made after what the Flight runs was asked for (its start, the push that started it, or the first Flight of those it repeats), so a new Flight or a repeat by a signed-in person gets it, commit_not_on_ref that the Flight repeats another and its commit is no longer in the history of its ref; withheld lists those it was given none of. Absent when the step was given its secrets.
           type: string
           enum:
             - unlinked
             - ref_not_allowed
             - no_grant
+            - granted_after_start
+            - commit_not_on_ref
         step:
           description: The name of the step.
           type: string
@@ -29211,6 +31472,9 @@ x-launchway-classes:
   default:
     max-body-bytes: 1048576
     timeout-ms: 15000
+  ending:
+    max-body-bytes: 65536
+    timeout-ms: 15000
   mcp:
     max-body-bytes: 1048576
     timeout-ms: 60000
@@ -29225,6 +31489,11 @@ x-launchway-errors:
     description: An object with the same unique name already exists.
     title: It already exists
     status: 409
+  clock_skew:
+    description: The credential is good and was signed at a time too far from the server's clock, so the request is not taken. It works once the clock of the machine that sent it is right.
+    title: The clock is wrong
+    status: 401
+    universal: true
   conflict:
     description: The change cannot be made because of the state of the object or because a concurrent change won. Read the object again and decide.
     title: The request conflicts with the current state
@@ -29463,6 +31732,12 @@ x-launchway-permissions:
       - developer
       - maintainer
       - owner
+  git.pull_admin:
+    description: Lets a member change, close and reopen the pull requests of others in the Organization's repositories.
+    held: organization
+    roles:
+      - maintainer
+      - owner
   git.pull_write:
     description: Lets a member open pull requests in the Organization's repositories, and change, close and reopen them.
     held: organization
@@ -29534,7 +31809,7 @@ x-launchway-permissions:
       - owner
       - auditor
   member.manage:
-    description: Lets a member give the Organization's members other roles.
+    description: 'Lets a member invite people to the Organization, give its members other roles and remove them, as far as their own role goes: only an Owner makes, demotes or removes an Owner, or has a former member forgotten.'
     held: organization
     roles:
       - owner
@@ -29585,6 +31860,12 @@ x-launchway-permissions:
     held: organization
     roles:
       - developer
+      - maintainer
+      - owner
+  pipelines.credentials:
+    description: 'Lets a member decide what secrets a pipeline comes to: name its credential, name the refs its secrets may be used on, and link it to a repository that has grants.'
+    held: organization
+    roles:
       - maintainer
       - owner
   pipelines.purge:

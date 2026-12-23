@@ -62,6 +62,13 @@ func readyHTTPObject() object {
 	}}
 }
 
+func supersedeObject() object {
+	return object{id: "supersede", title: "supersede", keys: []keySpec{
+		{name: "default_branch", doc: "true: a newer push replaces older ones on the default branch of the repository too.",
+			shape: func(Limits) map[string]any { return map[string]any{"type": "boolean"} }, example: "true"},
+	}}
+}
+
 func workspaceObject() object {
 	return object{id: "workspace", title: "workspace", keys: []keySpec{
 		{name: "exclude", doc: "Paths left out of the workspace that is carried from step to step, relative to the repository's root. A step's own files there stay in that step.",
@@ -75,7 +82,7 @@ func retryObject() object {
 		{name: "wait", doc: "The pause before the first retry, 1s to 1h.", shape: durationShape(), example: "20s"},
 		{name: "backoff", doc: "What the pause is multiplied by for each retry after the first, 1 to 10. Goes with wait.",
 			shape: func(Limits) map[string]any { return wholeShape(1, 10) }, example: "2"},
-		{name: "on", doc: "The causes that are retried: exit, timeout, infrastructure. Default: every cause.",
+		{name: "on", doc: "The causes that are retried: exit, timeout, infrastructure. Default: every cause, but not a step whose Station was lost or whose end was not seen: name the cause for that.",
 			shape: func(Limits) map[string]any {
 				return textList(map[string]any{"enum": []any{"exit", "timeout", "infrastructure"}}, 3)
 			}, example: "[timeout]"},

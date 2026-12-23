@@ -29,10 +29,12 @@ func decls() map[string]graph.Decl {
 		"notes": {
 			Nodes: []graph.NodeKind{
 				{Name: "notes.repository", Explain: "a repository", Props: []graph.Prop{{Name: "branch", Type: graph.PropString, Max: 40}, {Name: "stars", Type: graph.PropInt}}},
+				{Name: "notes.package", Explain: "a package", Evidenced: true, Props: []graph.Prop{{Name: "license", Type: graph.PropString, Max: 40}}},
 				{Name: "notes.image", Explain: "an image by digest", Props: []graph.Prop{{Name: "built_at", Type: graph.PropTime}, {Name: "signed", Type: graph.PropBool}}},
 			},
 			Edges: []graph.EdgeKind{
 				{Name: "notes.builds", Explain: "a repository builds an image", From: []string{"notes.repository"}, To: []string{"notes.image"}, Props: []graph.Prop{{Name: "step", Type: graph.PropString}}},
+				{Name: "notes.uses", Explain: "a repository uses a package", Evidenced: true, From: []string{"notes.repository"}, To: []string{"notes.package"}},
 				{Name: "notes.depends_on", Explain: "a repository depends on another", From: []string{"notes.repository"}, To: []string{"notes.repository"}},
 				{Name: "notes.runs_in", Explain: "an image runs in an environment", From: []string{"notes.image"}, To: []string{"core.environment"}},
 			},
@@ -54,13 +56,13 @@ type world struct {
 	units worktest.Units
 }
 
-func newWorld(t *testing.T, set graph.Settings) *world {
+func newWorld(t *testing.T, set graph.Settings, opts ...func(*world) graph.Option) *world {
 	t.Helper()
-	return newWorldWith(t, set, wall.Pool{})
+	return newWorldWith(t, set, wall.Pool{}, opts...)
 }
 
 // newWorldWith is newWorld on a pool of the size given.
-func newWorldWith(t *testing.T, set graph.Settings, pool wall.Pool) *world {
+func newWorldWith(t *testing.T, set graph.Settings, pool wall.Pool, opts ...func(*world) graph.Option) *world {
 	t.Helper()
 	cell, url := wall.NewCellWith(t, pool)
 	w := &world{t: t, cell: cell, url: url, a: wall.NewOrganization(t, cell, "org-a"), b: wall.NewOrganization(t, cell, "org-b"), door: recordtest.Memory()}
@@ -73,7 +75,11 @@ func newWorldWith(t *testing.T, set graph.Settings, pool wall.Pool) *world {
 	if err := reg.Seal(); err != nil {
 		t.Fatal(err)
 	}
-	g, err := graph.New(reg, set)
+	var options []graph.Option
+	for _, o := range opts {
+		options = append(options, o(w))
+	}
+	g, err := graph.New(reg, set, options...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +110,7 @@ func (w *world) write(scope tenancy.Scope, b graph.Batch) (graph.Result, error) 
 func (w *world) writeIn(ctx context.Context, scope tenancy.Scope, b graph.Batch) (graph.Result, error) {
 	var r graph.Result
 	err := w.units.Do(ctx, scope, false, func(ctx context.Context, u *work.Unit) (err error) {
-		if r, err = w.g.Units().WriteIn(ctx, u, b); err != nil {
+		if r, err = w.g.UnitsFor("notes", nil, nil).WriteIn(ctx, u, b); err != nil {
 			return err
 		}
 		return u.Record(ctx, entry.Entry{Kind: "notes.changed", Target: entry.Ref{Kind: "notes.repository", ID: uuid.New()}, Outcome: entry.Succeeded})
@@ -115,7 +121,7 @@ func (w *world) writeIn(ctx context.Context, scope tenancy.Scope, b graph.Batch)
 // span is a span of the graph's tables as a test sees it, read through Changes: every span begun since the test began.
 type span struct {
 	kind, key, how, writer, request string
-	from, to                        uuid.UUID
+	id, from, to                    uuid.UUID
 	props                           string
 	begun                           time.Time
 	ended                           *time.Time
@@ -144,7 +150,7 @@ func (w *world) spans(scope tenancy.Scope, edges bool) []span {
 				out = append(out, span{kind: n.Kind, key: n.Key, how: string(n.How), writer: n.Writer, request: n.Request, from: n.ID, to: n.ID, props: string(n.Props), begun: n.Begun, ended: n.Ended})
 			case c.Edge != nil && edges:
 				e := c.Edge
-				out = append(out, span{kind: e.Kind, how: string(e.How), writer: e.Writer, request: e.Request, from: e.From, to: e.To, props: string(e.Props), begun: e.Begun, ended: e.Ended})
+				out = append(out, span{id: e.ID, kind: e.Kind, how: string(e.How), writer: e.Writer, request: e.Request, from: e.From, to: e.To, props: string(e.Props), begun: e.Begun, ended: e.Ended})
 			}
 		}
 		if cursor = page.Next; cursor == "" {
@@ -267,7 +273,7 @@ func TestAWriteThatBreaksTheCatalogIsRefusedAndLeavesNothing(t *testing.T) {
 func TestAGraphWriteWithNoEntryDoesNotCommit(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
 	err := w.units.Do(t.Context(), w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.g.Units().WriteIn(ctx, u, twoNodesAndAnEdge("build"))
+		_, err := w.g.UnitsFor("notes", nil, nil).WriteIn(ctx, u, twoNodesAndAnEdge("build"))
 		return err
 	})
 	if !errors.Is(err, work.ErrUnrecorded) {
@@ -319,7 +325,7 @@ func TestASpanBegunAndEndedInOneTransactionLeavesNoHistory(t *testing.T) {
 			{Ends: []graph.EdgeEnd{{Kind: "notes.builds", From: repo("acme/svc"), To: image("sha256:aa")}}},
 			{Removes: []graph.Ref{image("sha256:aa")}},
 		} {
-			if _, err := w.g.Units().WriteIn(ctx, u, b); err != nil {
+			if _, err := w.g.UnitsFor("notes", nil, nil).WriteIn(ctx, u, b); err != nil {
 				return err
 			}
 		}
@@ -371,7 +377,7 @@ func TestRemovingANodeEndsItsEdgesWithinTheSetting(t *testing.T) {
 func TestAReadOnlyUnitWritesNothing(t *testing.T) {
 	w := newWorld(t, graph.Settings{})
 	err := w.units.Do(t.Context(), w.a, true, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.g.Units().WriteIn(ctx, u, twoNodesAndAnEdge("x"))
+		_, err := w.g.UnitsFor("notes", nil, nil).WriteIn(ctx, u, twoNodesAndAnEdge("x"))
 		return err
 	})
 	if !errors.Is(err, graph.ErrReadOnly) {

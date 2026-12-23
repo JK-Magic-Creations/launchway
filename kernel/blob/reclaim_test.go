@@ -41,16 +41,32 @@ func (h *heldCleanup) CompleteUpload(ctx context.Context, key, id string, parts 
 	return h.Store.CompleteUpload(ctx, key, id, parts)
 }
 
+// arm holds the next call of the method.
+func (h *heldCleanup) arm(method string) {
+	h.mu.Lock()
+	h.hold = method
+	h.mu.Unlock()
+}
+
+// armAgain holds the next call of the method apart from any call held before it, which keeps the channels it began with.
+func (h *heldCleanup) armAgain(method string) (reached, let chan struct{}) {
+	reached, let = make(chan struct{}), make(chan struct{})
+	h.mu.Lock()
+	h.hold, h.reached, h.let = method, reached, let
+	h.mu.Unlock()
+	return reached, let
+}
+
 func (h *heldCleanup) wait(method string) {
 	h.mu.Lock()
-	armed := h.hold == method
+	armed, reached, let := h.hold == method, h.reached, h.let
 	if armed {
 		h.hold = ""
 	}
 	h.mu.Unlock()
 	if armed {
-		close(h.reached)
-		<-h.let
+		close(reached)
+		<-let
 	}
 }
 
@@ -126,9 +142,7 @@ func TestADelayedCleanupOfAnEarlierMakingDoesNotDeleteTheObject(t *testing.T) {
 			if err := w.RunErr(w.A, blob.JobExpire, id); err != nil {
 				return err
 			}
-			h.mu.Lock()
-			h.hold = "AbortUpload"
-			h.mu.Unlock()
+			h.arm("AbortUpload")
 			payload, err := json.Marshal(map[string]string{"store": FSStore, "key": h.key, "token": h.token})
 			if err != nil {
 				return err
@@ -149,7 +163,7 @@ func TestADelayedCleanupOfAnEarlierMakingDoesNotDeleteTheObject(t *testing.T) {
 			}
 			w.Clock.Advance(25 * time.Hour)
 			if c.holdAt == "Delete" {
-				held.hold = "Delete"
+				held.arm("Delete")
 			}
 			done := make(chan error, 1)
 			go func() { done <- c.cleanup(w, held, gr.g.ID) }()
@@ -178,7 +192,7 @@ func TestAStalledMakingCannotCommitTheSessionOfALaterOne(t *testing.T) {
 	w := buildWorld(t, worldOptions{WrapFS: func(s store.Store) store.Store { held.Store = s; return held }})
 	w.PlaceAll(w.A, FSStore)
 	gr := grown(w)
-	held.hold = "Stat"
+	held.arm("Stat")
 	stalled := make(chan error, 1)
 	go func() { stalled <- w.RunErr(w.A, blob.JobCompose, gr.g.ID) }()
 	<-held.reached

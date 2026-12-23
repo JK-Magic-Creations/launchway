@@ -1,4 +1,5 @@
 import { Children, type ReactNode } from "react";
+import type { Schemas } from "../api/contract.gen.ts";
 
 /** Name shows a name written by someone else (a file, a branch, a tag, a person) isolated from the text around it, so that a name that
  * holds direction-changing characters cannot reorder its neighbours. */
@@ -25,4 +26,16 @@ export function HiddenNote({ what }: { readonly what: keyof typeof hiddenWords }
  * comes from outside (a ref, a commit, a name from a file) goes in a Name, so that no piece can reorder the ones next to it. */
 export function Listed({ children }: { readonly children: ReactNode }) {
   return <>{Children.toArray(children).flatMap((piece, i) => (i === 0 ? [piece] : [", ", piece]))}</>;
+}
+
+/** LineCounts is how many lines a file gained and lost, each in the color the difference draws such a line in, and with its
+ * sign, so that the color is not all that tells them apart. */
+export function LineCounts({ file }: { readonly file: Schemas["GitFileChange"] }) {
+  return file.binary ? (
+    "Binary file"
+  ) : (
+    <>
+      <span className="lines-added">+{file.additions}</span> <span className="lines-removed">−{file.deletions}</span>
+    </>
+  );
 }

@@ -20,7 +20,7 @@ import (
 // a MAC under the Organization's key over a label of this use, the Organization, the item, the fence, the repository and the Station that
 // holds the item, so it is made again when it is checked: a credential for another item, fence, repository or Station is not this one, and
 // a new fence (the item went to another Station, or was claimed again) makes every older credential worthless with nothing to revoke. When
-// the item finishes, fails, is lost or its lease ends, the credential does not work. It is made by the module that owns the item
+// the item is stopped, finishes, fails, is lost or its lease ends, the credential does not work. It is made by the module that owns the item
 // (Units.MintReadIn) and read by the Git door (Queue.VerifyRead).
 
 // ReadPrefix begins the text of a read credential.
@@ -149,7 +149,7 @@ func padFence(fence int64) string {
 }
 
 // VerifyRead says what a text may read, if it is a live read credential of the scope's Organization: the item is leased to a Station that is
-// not revoked, under the fence the text names, its lease has not ended, and the MAC is the one the key service makes for this item,
+// not revoked, under the fence the text names, it was not stopped, its lease has not ended (readUntil), and the MAC is the one the key service makes for this item,
 // fence, repository and that Station (checked in constant time). Every other case is ErrReadRefused. It writes nothing.
 func (q *Queue) VerifyRead(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, text string) (ReadGrant, error) {
 	t, ok := parseRead(text)
@@ -163,7 +163,7 @@ func (q *Queue) VerifyRead(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 	if err != nil {
 		return ReadGrant{}, err
 	}
-	if row.State != "leased" || row.StationID == nil || row.LeaseExpiresAt == nil || row.StationRevoked || row.Fence != t.fence || !row.LeaseExpiresAt.After(q.clock.Now()) {
+	if row.State != "leased" || row.Stopped || row.StationID == nil || row.LeaseExpiresAt == nil || row.StationRevoked || row.Fence != t.fence || !q.readUntil(*row.LeaseExpiresAt, row.RenewedAt).After(q.clock.Now()) {
 		return ReadGrant{}, ErrReadRefused
 	}
 	same, err := q.keys.CheckMAC(ctx, tx, scope, readLabel, t.mac, macParts(t.org, t.item, t.fence, t.repository, *row.StationID)...)
@@ -173,5 +173,17 @@ func (q *Queue) VerifyRead(ctx context.Context, tx tenancy.Tx, scope tenancy.Sco
 	if !same {
 		return ReadGrant{}, ErrReadRefused
 	}
-	return ReadGrant{Organization: t.org, Item: t.item, Station: *row.StationID, Repository: t.repository, Fence: row.Fence, LeaseExpires: *row.LeaseExpiresAt}, nil
+	return ReadGrant{Organization: t.org, Item: t.item, Station: *row.StationID, Repository: t.repository, Fence: row.Fence, LeaseExpires: q.readUntil(*row.LeaseExpiresAt, row.RenewedAt)}, nil
+}
+
+// readUntil is when a read credential ends: with the lease, and never later than one lease of the common length after the last renewal. A
+// Station that is not heard of may keep its work for longer, and reads nothing meanwhile.
+func (q *Queue) readUntil(expires time.Time, renewed *time.Time) time.Time {
+	if renewed == nil {
+		return expires
+	}
+	if short := renewed.Add(q.limits.Lease); short.Before(expires) {
+		return short
+	}
+	return expires
 }

@@ -3,6 +3,7 @@
 package moduletest
 
 import (
+	"context"
 	"io"
 	"log/slog"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/graph"
 )
 
 // Started is a set of modules that started, with the registry of kinds of job they bound theirs on.
@@ -36,18 +38,33 @@ func Start(t testing.TB, mods ...module.Module) Started {
 // StartWith is Start with the key service the modules are given, for a test whose Organizations are provisioned in it.
 func StartWith(t testing.TB, keys *crypt.Service, mods ...module.Module) Started {
 	t.Helper()
-	set, err := module.Load(mods...)
+	started, err := try(t.Context(), keys, mods)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return started
+}
+
+// Try loads the modules and starts them as the server does, with the software graph of their kinds, and returns the error when
+// either is refused: for a test of what the kernel refuses.
+func Try(ctx context.Context, mods ...module.Module) (Started, error) { return try(ctx, nil, mods) }
+
+func try(ctx context.Context, keys *crypt.Service, mods []module.Module) (Started, error) {
+	set, err := module.Load(mods...)
+	if err != nil {
+		return Started{}, err
 	}
 	reg := operate.NewRegistry()
 	deps := Deps()
 	deps.Jobs, deps.Crypt = jobs.RegistryOf(reg), keys
-	started, err := set.Start(t.Context(), deps)
-	if err != nil {
-		t.Fatal(err)
+	if deps.Graph, err = set.NewGraph(graph.Settings{}); err != nil {
+		return Started{}, err
 	}
-	return Started{Started: started, Set: set, Jobs: reg}
+	started, err := set.Start(ctx, deps)
+	if err != nil {
+		return Started{}, err
+	}
+	return Started{Started: started, Set: set, Jobs: reg}, nil
 }
 
 // NewRegistry is a registry of kinds of job, for a test that starts its modules itself.
@@ -87,6 +104,10 @@ func Queue(t testing.TB, p QueueParts) (*jobs.Queue, func()) {
 		})
 	}
 }
+
+// GraphFor makes the software graph of the kinds the set of modules declares, as the server composes it, for a test that starts a
+// module itself (a test of a module reaches the kernel's types through the helpers, not the graph's own package).
+func GraphFor(set *module.Set) (*graph.Graph, error) { return set.NewGraph(graph.Settings{}) }
 
 // Deps is what the server hands the modules it starts, for a test: a registry of kinds of job of its own, a fake clock that
 // stands at a fixed time, and a logger that writes nowhere.

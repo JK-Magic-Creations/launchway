@@ -71,6 +71,7 @@ func (s *Service) startSession(ctx context.Context, tx tenancy.Tx, operator uuid
 	if err != nil {
 		return started{}, err
 	}
+	s.fallback.good(id) // a new session is read before a stranger's guess
 	out.token = token
 	out.entries = append(out.entries, directory.Entry{Kind: KindSessionStarted, Operator: operator, Facts: map[string]any{"session": id.String()}})
 	return out, nil
@@ -121,7 +122,7 @@ func (s *Service) endAll(ctx context.Context, tx tenancy.Tx, operator, keep uuid
 
 // SignOut ends the caller's session.
 func (s *Service) SignOut(ctx context.Context, operator, session uuid.UUID) error {
-	return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	return s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		if err := s.endOne(ctx, tx, operator, session, endSignedOut); err != nil {
 			return nil, err
 		}
@@ -132,7 +133,7 @@ func (s *Service) SignOut(ctx context.Context, operator, session uuid.UUID) erro
 // Revoke ends a session of the caller, which may be the one it calls from. A session of another operator is ErrNotFound, the
 // same as one that does not exist.
 func (s *Service) Revoke(ctx context.Context, operator, session uuid.UUID) error {
-	return s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	return s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		if err := s.endOne(ctx, tx, operator, session, endRevoked); err != nil {
 			return nil, err
 		}

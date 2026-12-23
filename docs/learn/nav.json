@@ -300,6 +300,10 @@
           "title": "API tokens"
         },
         {
+          "slug": "architecture/access/members",
+          "title": "Members: inviting and removing"
+        },
+        {
           "slug": "architecture/access/identity-providers",
           "title": "Signing in through an identity provider"
         },
@@ -431,6 +435,10 @@
           "title": "Run a Station"
         },
         {
+          "slug": "guide/manage-members",
+          "title": "Invite and remove members"
+        },
+        {
           "slug": "guide/connect-an-identity-provider",
           "title": "Connect an identity provider"
         },
@@ -441,6 +449,10 @@
         {
           "slug": "guide/backup-and-restore",
           "title": "Back up and restore"
+        },
+        {
+          "slug": "guide/cloudflare",
+          "title": "Open an installation through Cloudflare"
         },
         {
           "slug": "guide/library",

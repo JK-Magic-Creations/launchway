@@ -29,6 +29,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/registry"
 )
 
@@ -75,6 +76,11 @@ func (r byRole) Authorize(_ context.Context, req api.AuthzRequest) error {
 		}
 	}
 	return api.ErrDenied
+}
+
+// AuthorizeIn answers as Authorize does: the roles are in memory, so there is nothing to read in the unit.
+func (r byRole) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return r.Authorize(ctx, req)
 }
 
 type world struct {

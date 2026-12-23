@@ -83,11 +83,33 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 		return fmt.Errorf("the git client: %w", err)
 	}
 	a.Register(kindPlan, &flight.PlanHandler{Git: gc, Log: log})
-	steps := flight.NewStepHandler(exec, gc, nil, filepath.Join(f.workDir, "workspaces"), filepath.Join(f.workDir, "logs"))
+	workspaces := filepath.Join(f.workDir, "workspaces")
+	sweep(ctx, exec, workspaces, log)
+	steps := flight.NewStepHandler(exec, gc, nil, workspaces, filepath.Join(f.workDir, "logs"))
 	steps.Log = log
 	a.Register(kindStep, steps)
 	return nil
 }
+
+// sweep removes what a Station that ended without cleaning up left running. A runtime that does not answer yet is told and no more: the
+// steps will say the same.
+func sweep(ctx context.Context, exec agent.Executor, workspaces string, log *slog.Logger) {
+	containers, ok := exec.(*container.Executor)
+	if !ok {
+		return // the Kubernetes executor reaps its own pods
+	}
+	within, cancel := context.WithTimeout(ctx, sweepTime)
+	defer cancel()
+	removed, err := containers.Sweep(within, workspaces)
+	if err != nil {
+		log.Warn("removing the containers an earlier run left", "removed", removed, "error", err)
+	} else if removed > 0 {
+		log.Info("removed the containers an earlier run left", "removed", removed)
+	}
+}
+
+// sweepTime bounds the removal of what an earlier run left.
+const sweepTime = time.Minute
 
 // flagError is the refusal of a flag's value: which flag, and why.
 type flagError struct{ flag, reason string }
@@ -114,7 +136,7 @@ func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clo
 		if f.diskMiB != 0 {
 			return nil, flagError{"--step-disk-mib", "is for --executor kubernetes: a container runtime here has no limit of a step's disk"}
 		}
-		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep})
+		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log})
 	default:
 		cfg, err := f.podConfig()
 		if err != nil {

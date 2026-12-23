@@ -53,6 +53,9 @@ func newWorld(t *testing.T) *world {
 	}
 	deps := moduletest.Deps()
 	deps.Projects = svc.Units()
+	if deps.Graph, err = moduletest.GraphFor(set); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = set.Start(t.Context(), deps); err != nil {
 		t.Fatal(err)
 	}

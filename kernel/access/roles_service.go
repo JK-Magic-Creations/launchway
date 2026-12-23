@@ -109,7 +109,7 @@ func (r roleTx) open(ctx context.Context, col crypt.Column, row uuid.UUID, seale
 func (s *Service) inRole(ctx context.Context, owner uuid.UUID, fn func(ctx context.Context, rt roleTx) ([]roleEntry, error)) error {
 	var err error
 	if owner == uuid.Nil {
-		err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+		err = s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 			entries, ferr := fn(ctx, roleTx{tx: tx, svc: s})
 			if ferr != nil {
 				return nil, ferr
@@ -510,11 +510,15 @@ func (o roleOps) void(ctx context.Context, code uuid.UUID) error {
 // wrong secret: someone who holds a code's id and its server's id, but not its secret, can learn from the time whether the Organization
 // is suspended. What protects the code is its secret of 32 random bytes, which no timing reveals.
 func (s *Service) JoinRole(ctx context.Context, address, code, publicKey, proof, role string, versions []string) (RoleJoined, error) {
-	if !s.roleJoinTries.take(address, s.clock.Now()) {
+	parsed, ok := parseRoleJoinCode(code)
+	of := ""
+	if ok {
+		of = parsed.id.String()
+	}
+	if !s.roleJoinTries.take(address, of, s.clock.Now()) {
 		s.refuse(ctx, "role_join")
 		return RoleJoined{}, errRefused
 	}
-	parsed, ok := parseRoleJoinCode(code)
 	key, kerr := stationkey.DecodeKey(publicKey)
 	if !ok || kerr != nil || !stationkey.VerifyJoinProof(key, code, proof) || !poolName.MatchString(role) || !validRoleVersions(versions) {
 		sameVerifier(verifier(purposeRoleJoin, make([]byte, secretBytes)), s.dummyVerifier)
@@ -529,6 +533,7 @@ func (s *Service) JoinRole(ctx context.Context, address, code, publicKey, proof,
 		var out RoleJoined
 		out, err = s.joinRole(actor.Enrollment(ctx), owner, parsed, key, role, versions)
 		if err == nil {
+			s.roleJoinTries.give(address, of, s.clock.Now())
 			return out, nil
 		}
 	}

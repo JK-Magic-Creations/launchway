@@ -123,3 +123,15 @@ func (q *Queries) StorageRoot(ctx context.Context, arg StorageRootParams) (Stora
 	)
 	return i, err
 }
+
+const storageRootInUse = `-- name: StorageRootInUse :one
+SELECT EXISTS (SELECT 1 FROM kernel.storage_roots WHERE holds = $1 AND has_data)
+`
+
+// Whether any holder of this kind has a root that data was put on.
+func (q *Queries) StorageRootInUse(ctx context.Context, kind string) (bool, error) {
+	row := q.db.QueryRow(ctx, storageRootInUse, kind)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

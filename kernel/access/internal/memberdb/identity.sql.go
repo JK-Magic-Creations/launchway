@@ -345,6 +345,50 @@ func (q *Queries) ListIdentityConnections(ctx context.Context, orgID uuid.UUID) 
 	return items, nil
 }
 
+const listIdentityConnectionsMadeBy = `-- name: ListIdentityConnectionsMadeBy :many
+SELECT id, name, created_at FROM kernel.identity_connections
+WHERE org_id = $1 AND created_by = $2 AND id > $3 ORDER BY id LIMIT $4
+`
+
+type ListIdentityConnectionsMadeByParams struct {
+	OrgID     uuid.UUID
+	CreatedBy uuid.UUID
+	After     uuid.UUID
+	RowLimit  int32
+}
+
+type ListIdentityConnectionsMadeByRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// The connections to identity providers of the Organization a member made, after a connection id, in id order: at most row_limit.
+func (q *Queries) ListIdentityConnectionsMadeBy(ctx context.Context, arg ListIdentityConnectionsMadeByParams) ([]ListIdentityConnectionsMadeByRow, error) {
+	rows, err := q.db.Query(ctx, listIdentityConnectionsMadeBy,
+		arg.OrgID,
+		arg.CreatedBy,
+		arg.After,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIdentityConnectionsMadeByRow{}
+	for rows.Next() {
+		var i ListIdentityConnectionsMadeByRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLinkedMembers = `-- name: ListLinkedMembers :many
 SELECT DISTINCT e.member_id
 FROM kernel.external_identities e
@@ -564,6 +608,49 @@ func (q *Queries) ShareMemberIdentity(ctx context.Context, arg ShareMemberIdenti
 	var i ShareMemberIdentityRow
 	err := row.Scan(&i.ID, &i.LinkedAt)
 	return i, err
+}
+
+const spendIdentityCeremony = `-- name: SpendIdentityCeremony :execrows
+INSERT INTO kernel.identity_ceremonies (org_id, id, kind, connection_id, binding_sealed, exchange_sealed, session_id, invitation_id, return_path, created_at, expires_at, used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (org_id, id) DO NOTHING
+`
+
+type SpendIdentityCeremonyParams struct {
+	OrgID          uuid.UUID
+	ID             uuid.UUID
+	Kind           string
+	ConnectionID   uuid.UUID
+	BindingSealed  crypt.Sealed
+	ExchangeSealed crypt.Sealed
+	SessionID      *uuid.UUID
+	InvitationID   *uuid.UUID
+	ReturnPath     string
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+	UsedAt         *time.Time
+}
+
+// The row of a trip that was held in its cookie, written at its end and already used: no row means it was used before.
+func (q *Queries) SpendIdentityCeremony(ctx context.Context, arg SpendIdentityCeremonyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, spendIdentityCeremony,
+		arg.OrgID,
+		arg.ID,
+		arg.Kind,
+		arg.ConnectionID,
+		arg.BindingSealed,
+		arg.ExchangeSealed,
+		arg.SessionID,
+		arg.InvitationID,
+		arg.ReturnPath,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+		arg.UsedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const sweepIdentityCeremonies = `-- name: SweepIdentityCeremonies :execrows

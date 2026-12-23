@@ -29,28 +29,27 @@ type personCeremony struct {
 type personCeremonyRow struct {
 	id, org, invitation, code uuid.UUID
 	challenge, handle         []byte
+	spend                     spendFunc
 }
 
 // newPersonCeremony starts a person's ceremony in the caller's transaction and returns its id, its challenge and, for one bound
 // to a browser, the cookie's token.
 func (s *Service) newPersonCeremony(ctx context.Context, tx tenancy.Tx, c personCeremony) (uuid.UUID, []byte, string, error) {
-	id, secret, token, err := newToken()
+	id, err := newRowID()
 	if err != nil {
 		return uuid.Nil, nil, "", err
 	}
-	defer clear(secret)
 	challenge, err := newSecret(challengeBytes)
 	if err != nil {
 		return uuid.Nil, nil, "", err
 	}
-	p := accessdb.InsertPersonCeremonyParams{ID: id, Kind: c.kind, Challenge: challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife)}
 	if c.session == uuid.Nil {
-		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.personCeremony, id, verifier(purposeCeremony, secret)); err != nil {
-			return uuid.Nil, nil, "", err
-		}
-	} else {
-		p.SessionID, token = &c.session, ""
+		// Nobody is signed in: the cookie holds the ceremony and no row is written.
+		cookie, cerr := s.carry(id, carried{Kind: c.kind, Challenge: challenge, Handle: c.handle, Org: c.org, Invite: c.invitation, Code: c.code},
+			func(plain []byte) (crypt.Sealed, error) { return s.seal(ctx, tx, s.cols.personCeremony, id, plain) })
+		return id, challenge, cookie, cerr
 	}
+	p := accessdb.InsertPersonCeremonyParams{ID: id, Kind: c.kind, Challenge: challenge, ExpiresAt: s.clock.Now().Add(CeremonyLife), SessionID: &c.session}
 	if c.handle != nil {
 		if p.HandleSealed, err = s.seal(ctx, tx, s.cols.personCeremonyHandle, id, c.handle); err != nil {
 			return uuid.Nil, nil, "", err
@@ -64,12 +63,15 @@ func (s *Service) newPersonCeremony(ctx context.Context, tx tenancy.Tx, c person
 			*v.to = v.id
 		}
 	}
-	return id, challenge, token, accessdb.New(tx).InsertPersonCeremony(ctx, p)
+	return id, challenge, "", accessdb.New(tx).InsertPersonCeremony(ctx, p)
 }
 
 // takePersonCeremony finds the ceremony the browser's cookie (or the session) names, checks its binding, kind and time, and uses
 // it in a transaction of its own: whatever happens after, it is never used again. Any failure is errRefused.
 func (s *Service) takePersonCeremony(ctx context.Context, kind, cookie string, session uuid.UUID, ceremony ...uuid.UUID) (personCeremonyRow, error) {
+	if isCarried(cookie) {
+		return s.openPersonCeremony(ctx, kind, cookie)
+	}
 	var id uuid.UUID
 	var secret []byte
 	if cookie != "" {
@@ -89,6 +91,47 @@ func (s *Service) takePersonCeremony(ctx context.Context, kind, cookie string, s
 	if errors.Is(err, errUsed) {
 		return personCeremonyRow{}, errRefused
 	}
+	return out, err
+}
+
+// openPersonCeremony reads a person's ceremony its cookie holds, as openCeremony reads an operator's.
+func (s *Service) openPersonCeremony(ctx context.Context, kind, cookie string) (personCeremonyRow, error) {
+	var out personCeremonyRow
+	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		id, c, err := s.uncarry(cookie, func(id uuid.UUID, sealed crypt.Sealed) ([]byte, error) {
+			return s.open(ctx, tx, s.cols.personCeremony, id, sealed)
+		})
+		if err != nil {
+			return err
+		}
+		if c.Kind != kind {
+			return errRefused
+		}
+		p := accessdb.SpendPersonCeremonyParams{ID: id, Kind: c.Kind, Challenge: c.Challenge, ExpiresAt: time.UnixMilli(c.Expires)}
+		if p.BindingSealed, err = s.seal(ctx, tx, s.cols.personCeremony, id, verifier(purposeCeremony, []byte(cookie))); err != nil {
+			return err
+		}
+		if c.Handle != nil {
+			if p.HandleSealed, err = s.seal(ctx, tx, s.cols.personCeremonyHandle, id, c.Handle); err != nil {
+				return err
+			}
+		}
+		for _, v := range []struct {
+			id *uuid.UUID
+			to **uuid.UUID
+		}{{&c.Org, &p.OrganizationID}, {&c.Invite, &p.InvitationID}, {&c.Code, &p.CodeID}} {
+			if *v.id != uuid.Nil {
+				*v.to = v.id
+			}
+		}
+		out = personCeremonyRow{id: id, org: c.Org, invitation: c.Invite, code: c.Code, challenge: c.Challenge, handle: c.Handle,
+			spend: func(ctx context.Context, tx tenancy.Tx) error {
+				now := s.clock.Now()
+				p.UsedAt = &now
+				return spent(accessdb.New(tx).SpendPersonCeremony(ctx, p))
+			}}
+		return nil
+	})
 	return out, err
 }
 
@@ -113,7 +156,7 @@ func (s *Service) takeIn(ctx context.Context, tx tenancy.Tx, kind string, id uui
 	if row.Kind != kind || !now.Before(row.ExpiresAt) {
 		return personCeremonyRow{}, errUsed
 	}
-	out := personCeremonyRow{id: row.ID, challenge: row.Challenge, org: valueOf(row.OrganizationID), invitation: valueOf(row.InvitationID), code: valueOf(row.CodeID)}
+	out := personCeremonyRow{id: row.ID, challenge: row.Challenge, org: valueOf(row.OrganizationID), invitation: valueOf(row.InvitationID), code: valueOf(row.CodeID), spend: spentAlready}
 	if !row.HandleSealed.IsZero() {
 		if out.handle, err = s.open(ctx, tx, s.cols.personCeremonyHandle, row.ID, row.HandleSealed); err != nil {
 			return personCeremonyRow{}, err
@@ -179,7 +222,7 @@ func (s *Service) IssuePersonRecoveryCode(ctx context.Context, org, member uuid.
 	if err != nil {
 		return "", err
 	}
-	secret, text, err := newPersonCode(id)
+	secret, text, err := newTypedCode(id)
 	if err != nil {
 		return "", err
 	}
@@ -224,7 +267,11 @@ func (s *Service) IssuePersonRecoveryCode(ctx context.Context, org, member uuid.
 // StartMemberRecovery checks a person's recovery code and starts the registration of the person's new passkey, bound to the
 // browser. A try counts against its address and, when wrong, against the code, which it never voids.
 func (s *Service) StartMemberRecovery(ctx context.Context, address, typed string) (Started, error) {
-	if !s.codeTries.take(address, s.clock.Now()) {
+	of := ""
+	if id, _, ok := parseTypedCode(typed); ok {
+		of = id.String()
+	}
+	if !s.codeTries.take(address, of, s.clock.Now()) {
 		s.refuse(ctx, "member_recovery_start")
 		return Started{}, errRefused
 	}
@@ -248,7 +295,7 @@ func (s *Service) StartMemberRecovery(ctx context.Context, address, typed string
 // back apart from the error, with the entry that records it, so the count commits. A right one starts the registration.
 func (s *Service) recoveryIn(ctx context.Context, tx tenancy.Tx, typed string) (st Started, entries []directory.Entry, refused, err error) {
 	q := accessdb.New(tx)
-	codeID, secret, ok := parsePersonCode(typed)
+	codeID, secret, ok := parseTypedCode(typed)
 	if !ok {
 		return Started{}, nil, nil, errRefused
 	}
@@ -314,10 +361,13 @@ func (s *Service) recoverMember(ctx context.Context, c personCeremonyRow, reg Re
 	}
 	var token string
 	err = s.inOrg(ctx, c.org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		if serr := c.spend(ctx, tx); serr != nil {
+			return ctx, nil, serr
+		}
 		member, st, entries, rerr := s.recoverIn(ctx, tx, c, cred, old)
 		token = st.token
 		return asMember(ctx, member, st.session), entries, rerr
-	})
+	}, sessionStart())
 	return token, gone(err)
 }
 
@@ -334,6 +384,9 @@ func (s *Service) recoverIn(ctx context.Context, tx tenancy.Tx, c personCeremony
 		return uuid.Nil, personStarted{}, nil, errors.Join(errRefused, uerr)
 	}
 	person := row.PersonID
+	if err = lockCookiePerson(ctx, tx, old); err != nil {
+		return uuid.Nil, personStarted{}, nil, err
+	}
 	if _, err = q.LockPerson(ctx, person); err != nil {
 		return uuid.Nil, personStarted{}, nil, errors.Join(errRefused, err)
 	}
@@ -460,7 +513,7 @@ func (s *Service) memberOfCall(ctx context.Context, session uuid.UUID) (Member, 
 
 // SignOutMember ends the caller's session.
 func (s *Service) SignOutMember(ctx context.Context, m Member) error {
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		if err := s.endPersonSession(ctx, tx, m.Person, m.Session, endSignedOut); err != nil {
 			return ctx, nil, err
 		}
@@ -471,7 +524,7 @@ func (s *Service) SignOutMember(ctx context.Context, m Member) error {
 // RevokeMemberSession ends a session of the caller in the same Organization, which may be the one it calls from. A session of
 // another person, or bound to another Organization, is ErrNotFound.
 func (s *Service) RevokeMemberSession(ctx context.Context, m Member, session uuid.UUID) error {
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		row, err := accessdb.New(tx).GetPersonSession(ctx, session)
 		if tenancy.IsNoRows(err) || err == nil && (row.PersonID != m.Person || row.OrganizationID != m.Org) {
 			return ctx, nil, ErrNotFound
@@ -527,6 +580,9 @@ func (s *Service) MemberPasskeys(ctx context.Context, m Member) ([]PasskeyInfo, 
 func (s *Service) StartMemberStepUp(ctx context.Context, m Member) (Started, error) {
 	var out Started
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := s.holdSession(ctx, tx, uuid.Nil, m.Session); err != nil {
+			return err
+		}
 		allow, err := accessdb.New(tx).ListPersonKeyIDs(ctx, m.Person)
 		if err != nil {
 			return err
@@ -550,7 +606,7 @@ func (s *Service) FinishMemberStepUp(ctx context.Context, m Member, ceremony uui
 		return "", err
 	}
 	var token string
-	err = s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	err = s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		if _, aerr := s.assertPerson(ctx, tx, c.challenge, a, m.Person); aerr != nil {
 			return ctx, nil, aerr
 		}
@@ -579,6 +635,9 @@ func (s *Service) StartMemberPasskey(ctx context.Context, m Member) (Started, er
 	}
 	var out Started
 	err := s.door.Touch(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		if err := s.holdSession(ctx, tx, uuid.Nil, m.Session); err != nil {
+			return err
+		}
 		handle, err := s.personHandle(ctx, tx, m.Person)
 		if err != nil {
 			return err
@@ -609,11 +668,9 @@ func (s *Service) FinishMemberPasskey(ctx context.Context, m Member, ceremony uu
 	if err != nil {
 		return err
 	}
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
-		// The person's lock keeps two first passkeys, and a membership that arrives, from passing the check beside each other.
-		if _, lerr := accessdb.New(tx).LockPerson(ctx, m.Person); lerr != nil {
-			return ctx, nil, lerr
-		}
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+		// The person is locked (holdSelf), which keeps two first passkeys, and a membership that arrives, from passing the check beside each
+		// other.
 		if merr := m.mayAddWayIn(ctx, tx); merr != nil {
 			return ctx, nil, merr
 		}
@@ -632,13 +689,8 @@ func (s *Service) RemoveMemberPasskey(ctx context.Context, m Member, passkey uui
 	if err := m.provedByPasskey(); err != nil {
 		return err
 	}
-	return s.inOrg(ctx, m.Org, false, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
+	return s.byMember(ctx, m, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) (context.Context, []entry.Entry, error) {
 		q := accessdb.New(tx)
-		if _, err := q.LockPerson(ctx, m.Person); tenancy.IsNoRows(err) {
-			return ctx, nil, ErrNotFound
-		} else if err != nil {
-			return ctx, nil, err
-		}
 		n, err := q.CountPersonKeys(ctx, m.Person)
 		if err != nil {
 			return ctx, nil, err
@@ -656,8 +708,10 @@ func (s *Service) RemoveMemberPasskey(ctx context.Context, m Member, passkey uui
 	})
 }
 
-// MemberInfo is a member of an Organization as its members see it: no person, no passkey, no name.
+// MemberInfo is a member of an Organization as its members see it: no person and no passkey. The name is the one they go by here, empty
+// for a member who has none yet.
 type MemberInfo struct {
+	Name     string
 	ID       uuid.UUID
 	Role     string
 	State    string
@@ -666,14 +720,18 @@ type MemberInfo struct {
 }
 
 // ListMembers lists the members of the Organization the transaction is bound to, in id order after the id given, at most limit.
-func ListMembers(ctx context.Context, tx tenancy.Tx, org, after uuid.UUID, limit int32) ([]MemberInfo, error) {
-	rows, err := memberdb.New(tx).ListMembers(ctx, memberdb.ListMembersParams{OrgID: org, After: after, RowLimit: limit})
+func (s *Service) ListMembers(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uuid.UUID, limit int32) ([]MemberInfo, error) {
+	rows, err := memberdb.New(tx).ListMembers(ctx, memberdb.ListMembersParams{OrgID: scope.Organization().ID(), After: after, RowLimit: limit})
 	if err != nil {
 		return nil, err
 	}
 	out := make([]MemberInfo, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, MemberInfo{ID: r.ID, Role: r.Role, State: r.State, Origin: r.Origin, JoinedAt: r.JoinedAt})
+		name, oerr := s.openName(ctx, tx, scope, s.cols.memberName, r.ID, r.NameSealed)
+		if oerr != nil {
+			return nil, oerr
+		}
+		out = append(out, MemberInfo{Name: name, ID: r.ID, Role: r.Role, State: r.State, Origin: r.Origin, JoinedAt: r.JoinedAt})
 	}
 	return out, nil
 }
@@ -718,14 +776,26 @@ func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 		return false, err
 	}
 	s.cache.dropMember(memberKey{org: org, member: member})
-	// A token's use is its grant within the member's role as it is, so a promotion widens none; a role that holds less than the old
-	// one ends the member's tokens, which were made under rights the member no longer has.
-	if !s.roleWithin(row.Role, role) {
-		if _, err = s.EndHolderTokens(ctx, tx, scope, TokenHolder{Kind: HolderMember, ID: member}, RevokedRoleChanged); err != nil {
-			return false, err
-		}
+	if err = s.endBeyondRole(ctx, tx, scope, member, row.Role, role); err != nil {
+		return false, err
 	}
 	return true, s.rec.Record(ctx, tx, scope, entry.Entry{Kind: KindMemberRoleChanged, Target: memberRef(member), Facts: map[string]any{"from": row.Role, "to": role}})
+}
+
+// endBeyondRole ends what a member made under rights their new role does not hold: their API tokens, the invitations nobody has
+// accepted and the join codes that are open. A token's use is its grant within the member's role as it is, so a promotion widens none and ends none.
+func (s *Service) endBeyondRole(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member uuid.UUID, from, to string) error {
+	if s.roleWithin(from, to) {
+		return nil
+	}
+	if _, err := s.withdrawInvitationsBy(ctx, tx, scope, member, invitationRoleChanged); err != nil {
+		return err
+	}
+	if _, err := s.voidJoinCodesBy(ctx, tx, scope, member); err != nil {
+		return err
+	}
+	_, err := s.EndHolderTokens(ctx, tx, scope, TokenHolder{Kind: HolderMember, ID: member}, RevokedRoleChanged)
+	return err
 }
 
 // ownersKeepWayIn refuses (ErrLastWayIn) that an Owner gives up the role when none of the others can sign in: one whose only way in
@@ -743,13 +813,28 @@ func ownersKeepWayIn(ctx context.Context, tx tenancy.Tx, org uuid.UUID, owners [
 	return err
 }
 
-// Me is the caller's member: its id, role, Organization and when its session last proved a passkey.
+// Me is the caller's member: its id, name, role, Organization and when its session last proved a passkey.
 func (s *Service) Me(ctx context.Context, m Member) (MemberInfo, error) {
 	role, err := s.roleOf(ctx, m.Org, m.Member)
 	if err != nil {
 		return MemberInfo{}, err
 	}
-	return MemberInfo{ID: m.Member, Role: role, State: "active"}, nil
+	var name string
+	err = s.door.Org(ctx, m.Org, true, func(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope) error {
+		sealed, nerr := memberdb.New(tx).GetMemberName(ctx, memberdb.GetMemberNameParams{OrgID: m.Org, ID: m.Member})
+		if tenancy.IsNoRows(nerr) {
+			return nil
+		}
+		if nerr != nil {
+			return nerr
+		}
+		name, nerr = s.openName(ctx, tx, scope, s.cols.memberName, m.Member, sealed)
+		return nerr
+	})
+	if errors.Is(err, tenancy.ErrNotFound) || errors.Is(err, tenancy.ErrGone) {
+		err = errNotMember
+	}
+	return MemberInfo{Name: name, ID: m.Member, Role: role, State: "active"}, err
 }
 
 // Owners returns the member ids of the Organization's Owners, and nothing else about its members: what an operator needs to issue
@@ -761,7 +846,7 @@ func (s *Service) Owners(ctx context.Context, org uuid.UUID) ([]uuid.UUID, error
 		return nil, err
 	}
 	n := int64(len(owners))
-	err = s.door.Write(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
+	err = s.byOperator(ctx, func(ctx context.Context, tx tenancy.Tx) ([]directory.Entry, error) {
 		if nerr := s.Notify(ctx, tx, Notice{Org: org, Kind: KindOwnersListed, Target: entry.Ref{Kind: "organization", ID: org}, Facts: map[string]any{"owners": n}}); nerr != nil {
 			return nil, nerr
 		}

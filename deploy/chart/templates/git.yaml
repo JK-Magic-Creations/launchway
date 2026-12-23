@@ -89,6 +89,24 @@ spec:
       port: 80
       targetPort: git
       protocol: TCP
+---
+# The server's other pods ask the Git role for what only it has, the repositories: this Service is for them alone. No Ingress or
+# route names it, the network policy admits only the server pods, and the port answers no caller without the cell's key.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-peer
+  labels:
+    {{- include "launchway.labels" (dict "root" . "component" "git") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "launchway.selectorLabels" (dict "root" . "component" "git") | nindent 4 }}
+  ports:
+    - name: peer
+      port: {{ $v.git.peerPort }}
+      targetPort: peer
+      protocol: TCP
 {{- if $v.git.ssh.enabled }}
 {{- $svc := $v.git.ssh.service }}
 ---

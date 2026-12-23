@@ -173,6 +173,21 @@ func TestTheServerImageIsBuiltFromTheCommittedTreeAlone(t *testing.T) {
 	}
 }
 
+// Every image this repository defines has a make target that builds it: one that only its file knows of is built by nobody.
+func TestEveryImageHasAMakeTargetThatBuildsIt(t *testing.T) {
+	files, err := fs.Glob(os.DirFS(testlib.Root(t)), "deploy/images/*/Containerfile")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no image definitions: %v", err)
+	}
+	makefile := string(repoFile(t, "Makefile"))
+	for _, f := range files {
+		// The backup image is built by the test that runs in it (scripts/backup/test.sh, make backup-test).
+		if !strings.Contains(makefile, f) && !strings.Contains(string(repoFile(t, "scripts/backup/test.sh")), f) {
+			t.Errorf("nothing builds %s", f)
+		}
+	}
+}
+
 // copiedPaths are the sources of an image definition's COPY lines that read the build context.
 func copiedPaths(containerfile string) []string {
 	var out []string

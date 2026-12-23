@@ -180,6 +180,8 @@ type Pool struct {
 	ID        uuid.UUID `json:"id"`
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"created_at"`
+	// CreatedBy is the member who made it, nil when that was not recorded.
+	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
 }
 
 // CreatePool makes a pool of the Organization's Stations, recorded in its ledger in the transaction given.
@@ -202,14 +204,14 @@ func (s *Service) CreatePool(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 			return Pool{}, ErrPoolExists
 		}
 	}
-	if err = q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: id, Name: name}); err != nil {
+	if err = q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: id, Name: name, CreatedBy: makerFrom(ctx)}); err != nil {
 		return Pool{}, err
 	}
 	p, err := q.GetPool(ctx, stationdb.GetPoolParams{OrgID: org, ID: id})
 	if err != nil {
 		return Pool{}, err
 	}
-	return Pool{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt}, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
+	return Pool{ID: p.ID, Name: p.Name, CreatedAt: p.CreatedAt, CreatedBy: p.CreatedBy}, s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
 }
 
 // ListPools lists the Organization's pools after a pool id, at most limit.
@@ -220,7 +222,7 @@ func ListPools(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uu
 	}
 	out := make([]Pool, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Pool{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt})
+		out = append(out, Pool{ID: r.ID, Name: r.Name, CreatedAt: r.CreatedAt, CreatedBy: r.CreatedBy})
 	}
 	return out, nil
 }
@@ -260,7 +262,7 @@ func (s *Service) IssueJoinCode(ctx context.Context, tx tenancy.Tx, scope tenanc
 		return JoinCode{}, err
 	}
 	expires := s.clock.Now().Add(life)
-	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires}); err != nil {
+	if err = q.InsertJoinCode(ctx, stationdb.InsertJoinCodeParams{OrgID: org, ID: id, PoolID: pool, VerifierSealed: sealed, Labels: labels, UsesLeft: int32(uses), ExpiresAt: expires, CreatedBy: makerFrom(ctx)}); err != nil {
 		return JoinCode{}, err
 	}
 	code := JoinCode{ID: id, Code: secretText(joinCodePrefix, org, id, secret), ExpiresAt: expires}
@@ -278,7 +280,11 @@ func (s *Service) VoidJoinCode(ctx context.Context, tx tenancy.Tx, scope tenancy
 	if n == 0 {
 		return ErrNotFound
 	}
-	return s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationCodeVoided, Target: entry.Ref{Kind: "station_code", ID: code}, Facts: map[string]any{"code": code}})
+	return s.recordIn(ctx, tx, scope, stationCodeVoided(code))
+}
+
+func stationCodeVoided(code uuid.UUID) entry.Entry {
+	return entry.Entry{Kind: KindStationCodeVoided, Target: entry.Ref{Kind: "station_code", ID: code}, Facts: map[string]any{"code": code}}
 }
 
 func parseJoinCode(text string) (org, id uuid.UUID, secret []byte, ok bool) {
@@ -296,14 +302,18 @@ type Joined struct {
 
 // Join exchanges a join code, the Station's public key and the proof that it holds the private key (stationkey.JoinProof over the
 // code) for an identity in the code's pool. Whatever is wrong (the text, the proof, the Organization, the code, its secret, its
-// uses, its time) it is refused the same way, after the same comparison; each address has CodeTriesFree tries, then one each
-// CodeAddressEvery. The join is recorded in the Organization's ledger in the Station's name.
+// uses, its time) it is refused the same way, after the same comparison; each address has CodeTriesFree tries at one code, then
+// one each CodeAddressEvery. The join is recorded in the Organization's ledger in the Station's name.
 func (s *Service) Join(ctx context.Context, address, code, publicKey, proof string) (Joined, error) {
-	if !s.joinTries.take(address, s.clock.Now()) {
+	org, id, secret, ok := parseJoinCode(code)
+	of := ""
+	if ok {
+		of = id.String()
+	}
+	if !s.joinTries.take(address, of, s.clock.Now()) {
 		s.refuse(ctx, "station_join")
 		return Joined{}, errRefused
 	}
-	org, id, secret, ok := parseJoinCode(code)
 	key, kerr := stationkey.DecodeKey(publicKey)
 	if !ok || kerr != nil || !stationkey.VerifyJoinProof(key, code, proof) {
 		sameVerifier(verifier(purposeStationJoin, make([]byte, secretBytes)), s.dummyVerifier)
@@ -332,6 +342,7 @@ func (s *Service) Join(ctx context.Context, address, code, publicKey, proof stri
 	if err != nil {
 		return Joined{}, err
 	}
+	s.joinTries.give(address, of, s.clock.Now())
 	return out, nil
 }
 
@@ -358,7 +369,7 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 	if n, uerr := q.UseJoinCode(ctx, stationdb.UseJoinCodeParams{OrgID: org, ID: id, Now: now}); uerr != nil || n != 1 {
 		return Joined{}, nil, errors.Join(errRefused, uerr), nil
 	}
-	if err = q.InsertStation(ctx, stationdb.InsertStationParams{OrgID: org, ID: station, PoolID: row.PoolID, JoinCodeID: id, PublicKey: key, Labels: row.Labels, Now: now}); err != nil {
+	if err = q.InsertStation(ctx, stationdb.InsertStationParams{OrgID: org, ID: station, PoolID: row.PoolID, JoinCodeID: id, PublicKey: key, Labels: row.Labels, Now: now, CreatedBy: row.CreatedBy}); err != nil {
 		return Joined{}, nil, nil, err
 	}
 	if s.jobs != nil {
@@ -368,6 +379,7 @@ func (s *Service) joinIn(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope
 			}
 		}
 	}
+	s.stationFallback.good(station) // a new Station is read before a stranger's guess
 	return Joined{Station: station, Organization: org, Pool: row.PoolID, KeyVersion: 1, Labels: row.Labels},
 		[]entry.Entry{{Kind: KindStationJoined, Target: entry.Ref{Kind: "station", ID: station}, Facts: map[string]any{"pool": row.PoolID, "code": id, "labels": int64(len(row.Labels))}}}, nil, nil
 }
@@ -482,6 +494,16 @@ func stationIdempotencyKey(r *http.Request) (key string, ok bool) {
 // readStation reads the Station an assertion names from its Organization, on every request: found is false when the Organization
 // does not have it, and an Organization that is gone is a Station that is not found.
 func (s *Service) readStation(ctx context.Context, org, station uuid.UUID) (row stationdb.GetStationRow, found bool, err error) {
+	release, ok := s.stationFallback.take(ctx, station)
+	if !ok {
+		return row, false, ErrBusy
+	}
+	defer release()
+	defer func() {
+		if found {
+			s.stationFallback.good(station)
+		}
+	}()
 	err = s.door.Org(ctx, org, true, func(ctx context.Context, tx tenancy.Tx, _ tenancy.Scope) error {
 		var gerr error
 		row, gerr = stationdb.New(tx).GetStation(ctx, stationdb.GetStationParams{OrgID: org, ID: station})
@@ -560,7 +582,10 @@ func (s *Service) authenticateStation(ctx context.Context, r *http.Request) (api
 	if !found {
 		return api.Principal{}, api.ErrUnauthenticated
 	}
-	if _, valid := s.verifiedStation(token, row, r); !valid {
+	switch _, verr := s.verifiedStation(token, row, r); {
+	case errors.Is(verr, stationkey.ErrSkew):
+		return api.Principal{}, api.ErrClockSkew
+	case verr != nil:
 		return api.Principal{}, api.ErrUnauthenticated
 	}
 	return api.Principal{ID: station, Kind: entry.ActorStation, Via: entry.ViaStation, TokenRef: stationKeyRef(station, row.KeyVersion), Organization: org.String()}, nil
@@ -572,13 +597,20 @@ func (s *Service) assertionLimits() stationkey.Limits {
 
 // verifiedStation checks an assertion against the Station's row and the request it came with: the signature under the Station's
 // current key, the request's method, path, canonical query and Idempotency-Key, the times, the key version, and that it is not
-// revoked. It does not read the body (CheckStationBody does) and takes nothing from any replay memory.
-func (s *Service) verifiedStation(token string, row stationdb.GetStationRow, r *http.Request) (stationkey.Claims, bool) {
+// revoked. It does not read the body (CheckStationBody does) and takes nothing from any replay memory. The error is
+// stationkey.ErrSkew only when the times are all that is wrong.
+func (s *Service) verifiedStation(token string, row stationdb.GetStationRow, r *http.Request) (stationkey.Claims, error) {
 	audience, queryOK := StationAudience(r)
 	idem, idemOK := stationIdempotencyKey(r)
 	c, err := stationkey.Verify(token, ed25519.PublicKey(row.PublicKey), audience, s.clock.Now(), s.assertionLimits())
-	return c, err == nil && queryOK && idemOK && c.BindsKey(idem) && row.RevokedAt == nil && c.KeyVersion == row.KeyVersion
+	if !queryOK || !idemOK || !c.BindsKey(idem) || row.RevokedAt != nil || c.KeyVersion != row.KeyVersion {
+		return c, errNotTheStation
+	}
+	return c, err
 }
+
+// errNotTheStation means that a request is not one the Station of the row may make: whatever is wrong but the times.
+var errNotTheStation = errors.New("access: the assertion is not of this Station, or not for this request")
 
 // errAdmissionExpired rolls back an admission that came after the end of the assertion's acceptance.
 var errAdmissionExpired = errors.New("access: the assertion's acceptance ended before it was admitted")

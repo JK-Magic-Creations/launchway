@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +48,9 @@ type fakeModule struct {
 	failure map[string]error // the route part that fails, by its last segment
 	// sequence is the answers of a route part, one for each request in turn (nil is an answer that works); after it the part works.
 	sequence map[string][]error
+	// files are the outputs of other steps the module keeps, by id, and partFails how many reads of one are not answered first.
+	files     map[string][]byte
+	partFails int
 }
 
 func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte) ([]byte, error) {
@@ -68,6 +74,22 @@ func (f *fakeModule) Module(_ context.Context, method, tail string, body []byte)
 		return []byte(f.step), nil
 	}
 	return []byte(`{"replayed":false}`), nil
+}
+
+// ModulePart gives a part of the files the test keeps under the last segment of the path.
+func (f *fakeModule) ModulePart(_ context.Context, tail string, fence, first, length int64) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, callRecord{http.MethodGet, tail, fmt.Sprintf("fence %d, %d from %d", fence, length, first)})
+	if f.partFails > 0 {
+		f.partFails--
+		return nil, errors.New("the server did not answer")
+	}
+	data, ok := f.files[tail[strings.LastIndex(tail, "/")+1:]]
+	if !ok {
+		return nil, &client.Error{Status: http.StatusNotFound, Code: "not_found"}
+	}
+	return data[first:min(first+length, int64(len(data)))], nil
 }
 
 func (f *fakeModule) parts() []string {
@@ -109,6 +131,7 @@ type fakeGit struct {
 	ref     git.FileRef
 	fetchEr error
 	cloneEr error
+	cloning func(ctx context.Context) error // when set, what a clone does before it is made
 	sources []git.Source
 	clones  []string
 	co      []git.Checkout
@@ -127,12 +150,17 @@ func (g *fakeGit) FetchFileRef(_ context.Context, src git.Source, _ string, w io
 	return g.ref, nil
 }
 
-func (g *fakeGit) Clone(_ context.Context, src git.Source, dir string, co git.Checkout) (string, error) {
+func (g *fakeGit) Clone(ctx context.Context, src git.Source, dir string, co git.Checkout) (string, error) {
 	g.mu.Lock()
 	g.sources = append(g.sources, src)
 	g.clones = append(g.clones, dir)
 	g.co = append(g.co, co)
 	g.mu.Unlock()
+	if g.cloning != nil {
+		if err := g.cloning(ctx); err != nil {
+			return "", err
+		}
+	}
 	if g.cloneEr != nil {
 		return "", g.cloneEr
 	}
@@ -261,6 +289,7 @@ func (e *fakeExec) Run(_ context.Context, stdout, _ io.Writer, s agent.Step) (ag
 func (*fakeExec) Cancel(string)                                  {}
 func (*fakeExec) Cleanup(context.Context, agent.Step) error      { return nil }
 func (*fakeExec) ForceCleanup(context.Context, agent.Step) error { return nil }
+func (*fakeExec) EndLeft(context.Context, string) error          { return nil }
 
 func stepJSON(t *testing.T, mutate func(*stepWork)) string {
 	t.Helper()
@@ -295,7 +324,7 @@ func newRig(t *testing.T, mutate func(*stepWork), run func(io.Writer, agent.Step
 	if run == nil {
 		r.e.run = func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, nil }
 	}
-	r.dirs.ws, r.dirs.logs = t.TempDir(), t.TempDir()
+	r.dirs.ws, r.dirs.logs = t.TempDir(), filepath.Join(t.TempDir(), "logs") // which a new Station does not have yet
 	r.h = NewStepHandler(r.e, r.g, callerOfModule(r.m), r.dirs.ws, r.dirs.logs)
 	return r
 }
@@ -350,17 +379,23 @@ func TestAStepThatExitsNonZeroIsAScriptExitWithItsStatus(t *testing.T) {
 	}
 }
 
+// What a step that was stopped ended with goes to the server beside why it was stopped; one that never ran has no exit status.
 func TestATimedOutOrKilledStepHasItsOwnCode(t *testing.T) {
 	for name, c := range map[string]struct {
 		o    agent.Outcome
 		code string
+		exit *int
 	}{
-		"timeout": {agent.Outcome{Exit: 137, TimedOut: true}, "timeout"},
-		"oom":     {agent.Outcome{Exit: 137, OOM: true}, "other"},
+		"timeout":                      {agent.Outcome{Exit: 137, TimedOut: true}, "timeout", new(137)},
+		"timeout, ended with 0 after":  {agent.Outcome{TimedOut: true}, "timeout", new(0)},
+		"timeout before it ran":        {agent.Outcome{Exit: agent.NoExit, TimedOut: true}, "timeout", nil},
+		"canceled, ended with 0 after": {agent.Outcome{Canceled: true}, "canceled", new(0)},
+		"canceled before it ran":       {agent.Outcome{Exit: agent.NoExit, Canceled: true}, "canceled", nil},
+		"oom":                          {agent.Outcome{Exit: 137, OOM: true}, "other", nil},
 	} {
 		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) { return c.o, nil })
 		_, sent, err := r.handle(work(t, 1))
-		if err != nil || sent.Outcome != "failed" || sent.Code != c.code || sent.ExitCode != nil {
+		if err != nil || sent.Outcome != "failed" || sent.Code != c.code || !reflect.DeepEqual(sent.ExitCode, c.exit) {
 			t.Errorf("%s: %+v, %v", name, sent, err)
 		}
 	}
@@ -467,6 +502,57 @@ func TestASuccessWithNoDigestIsNotReportedAsOne(t *testing.T) {
 	}
 }
 
+// A step whose commands had begun and whose end nobody saw is not said to be one that could not run, which would be repeated by itself.
+func TestAStepWhoseEndIsUnknownIsNotSaidNotToHaveRun(t *testing.T) {
+	for name, c := range map[string]struct {
+		err  error
+		code string
+	}{
+		"it had begun": {fmt.Errorf("%w: the runtime is gone", agent.ErrBegun), "other"},
+		"it had not":   {errors.New("no such image"), "could_not_run"},
+	} {
+		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) { return agent.Outcome{}, c.err })
+		_, sent, err := r.handle(work(t, 1))
+		if err != nil || sent.Outcome != "failed" || sent.Code != c.code || sent.ExitCode != nil {
+			t.Errorf("%s: %+v, %v", name, sent, err)
+		}
+	}
+}
+
+// A step that was lost while it ran, or by the time its report was due, is not reported. One that is still held is, after the agent heard
+// that nothing of it runs any more.
+func TestAStepThatWasLostIsNotReported(t *testing.T) {
+	lost := make(chan struct{})
+	for name, c := range map[string]struct {
+		during, ended bool
+		parts         int
+	}{"while it ran": {true, true, 1}, "when it ended": {false, false, 1}, "never": {false, true, 2}} {
+		w := work(t, 1)
+		held := make(chan struct{})
+		w.Lost = held
+		if c.during {
+			w.Lost = lost
+		}
+		asked := false
+		w.Ended = func() bool { asked = true; return c.ended }
+		r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+			if c.during {
+				close(lost)
+			}
+			return agent.Outcome{}, nil
+		})
+		objs := newFakeObjects()
+		r.withObjects(objs)
+		res, err := r.h.Handle(t.Context(), w)
+		if ended := len(objs.callsOf("commit")) != 0; ended == c.during {
+			t.Errorf("%s: its log was ended: %v", name, ended)
+		}
+		if got := r.m.parts(); err != nil || res.Started == res.Reported || len(got) != c.parts || asked == c.during {
+			t.Errorf("%s: %+v, %v after the calls %v; asked %v", name, res, err, got, asked)
+		}
+	}
+}
+
 func TestAStepThatTheLeaseEndedInIsNotReported(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
@@ -515,18 +601,18 @@ func (r *retries) retry(ctx context.Context, what string, call func(context.Cont
 	return call(ctx)
 }
 
-func TestTheResultOfAStepAndOfAPlanGoThroughTheAgentsRetry(t *testing.T) {
+func TestTheReadAndTheResultOfAStepAndOfAPlanGoThroughTheAgentsRetry(t *testing.T) {
 	r := newRig(t, nil, nil)
 	var seen retries
 	w := work(t, 1)
 	w.Retry = seen.retry
-	if _, err := r.h.Handle(t.Context(), w); err != nil || len(seen.calls) != 1 || !strings.Contains(seen.calls[0], "step-result") {
+	if _, err := r.h.Handle(t.Context(), w); err != nil || len(seen.calls) != 2 || !strings.Contains(seen.calls[1], "step-result") {
 		t.Fatalf("the step: %v, %v", seen.calls, err)
 	}
 	seen = retries{}
 	w.Retry = seen.retry
 	m := &fakeModule{plan: planJSON}
-	if _, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || len(seen.calls) != 1 || !strings.Contains(seen.calls[0], "plan-result") {
+	if _, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || len(seen.calls) != 2 || !strings.Contains(seen.calls[1], "plan-result") {
 		t.Fatalf("the plan: %v, %v", seen.calls, err)
 	}
 }
@@ -550,6 +636,80 @@ func TestAStepResultThatCouldNotBeSentBeforeTheLeaseEndedIsLeftToTheLease(t *tes
 	res, err := r.h.Handle(ctx, w)
 	if err == nil || !res.Started || res.Reported {
 		t.Fatalf("%+v, %v: want the item left to its lease", res, err)
+	}
+}
+
+// untilTaken is a Retry that makes a call until it works or its context ends, and runs between at each failure.
+func untilTaken(between func(n int)) func(context.Context, string, func(context.Context) error) error {
+	return func(ctx context.Context, _ string, call func(context.Context) error) error {
+		for n := 1; ; n++ {
+			err := call(ctx)
+			if err == nil || ctx.Err() != nil {
+				return err
+			}
+			between(n)
+		}
+	}
+}
+
+// A server that cannot serve the read of a step or a plan now has begun nothing: the read is sent again. Any other failure ends it at once, one
+// without an answer too, because the step may have begun.
+func TestAReadTheServerCannotServeNowIsSentAgain(t *testing.T) {
+	busy, refused, lost := &client.Error{Status: http.StatusServiceUnavailable}, &client.Error{Status: http.StatusConflict}, errors.New("connection reset")
+	for name, c := range map[string]struct {
+		answers []error
+		reads   int
+		want    agent.Result
+	}{
+		"served at last":     {[]error{busy, busy}, 3, agent.Result{Outcome: "succeeded", Code: "ok", Reported: true}},
+		"refused after that": {[]error{busy, refused}, 2, agent.Result{Reported: true}},
+		"lost after that":    {[]error{busy, lost}, 2, agent.Result{Release: true}},
+		"lost":               {[]error{lost}, 1, agent.Result{Release: true}},
+	} {
+		r := newRig(t, nil, nil)
+		r.m.sequence = map[string][]error{"step": c.answers}
+		w := work(t, 1)
+		w.Retry = untilTaken(func(int) {})
+		res, err := r.h.Handle(t.Context(), w)
+		res.Digest = ""
+		reads := len(slices.DeleteFunc(r.m.parts(), func(part string) bool { return part != "step" }))
+		if res != c.want || reads != c.reads || (err == nil) != (c.want.Outcome != "") {
+			t.Errorf("%s: %+v, %v after %d reads, want %+v after %d", name, res, err, reads, c.want, c.reads)
+		}
+	}
+	m := &fakeModule{plan: planJSON, sequence: map[string][]error{"plan": {busy}}}
+	w := work(t, 1)
+	w.Retry = untilTaken(func(int) {})
+	if res, err := (&PlanHandler{Git: &fakeGit{}, Caller: callerOfModule(m)}).Handle(t.Context(), w); err != nil || !res.Reported {
+		t.Errorf("the plan: %+v, %v", res, err)
+	}
+}
+
+// A server that never serves the read, or a Station that stops while it waits, hands the item back.
+func TestAReadTheServerNeverServesHandsTheItemBack(t *testing.T) {
+	r := newRig(t, nil, nil)
+	r.m.failure = map[string]error{"step": &client.Error{Status: http.StatusServiceUnavailable}}
+	w := work(t, 1)
+	stopping := make(chan struct{})
+	w.Stopping = stopping
+	w.Retry = untilTaken(func(n int) {
+		if n == 3 {
+			close(stopping)
+		}
+	})
+	if res, err := r.h.Handle(t.Context(), w); err == nil || res != (agent.Result{Release: true}) || len(r.m.parts()) != 4 {
+		t.Errorf("a Station that stops: %+v, %v after %d reads", res, err, len(r.m.parts()))
+	}
+	w.Stopping = nil
+	w.Retry = func(ctx context.Context, _ string, call func(context.Context) error) error {
+		until, bounded := ctx.Deadline()
+		if left := time.Until(until); !bounded || left > readLimit || left < readLimit-time.Minute {
+			t.Errorf("the read may be sent again for %v, want %v", left, readLimit)
+		}
+		return errors.Join(call(ctx), context.DeadlineExceeded)
+	}
+	if res, err := r.h.Handle(t.Context(), w); err == nil || res != (agent.Result{Release: true}) {
+		t.Errorf("a server that never serves it: %+v, %v", res, err)
 	}
 }
 

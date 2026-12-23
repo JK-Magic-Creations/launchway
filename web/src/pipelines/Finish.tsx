@@ -7,8 +7,14 @@ import { useAction } from "../app/useAction.ts";
 import { Button } from "../kit/Button.tsx";
 import { Card } from "../kit/Card.tsx";
 import { ErrorState } from "../kit/ErrorState.tsx";
-import { navigate } from "../kit/Link.tsx";
+import { Link, warnBeforeLeaving } from "../kit/Link.tsx";
+import { viewAddress } from "../repositories/addresses.ts";
+import { Name } from "../repositories/Name.tsx";
 import { pipelineAddress } from "./addresses.ts";
+import { CommitPanel, type Committed } from "./CommitForm.tsx";
+import { Saved } from "./Saved.tsx";
+import { serverSaving } from "./saving.ts";
+import { shortCommit } from "./words.ts";
 
 type Repository = Schemas["GitRepository"];
 
@@ -17,47 +23,31 @@ type Wanted = {
   readonly repository: Repository;
   readonly name: string;
   readonly path: string;
+  /** The pool that runs it, named when there are several. */
+  readonly pool?: string | undefined;
 };
 
-/** What the repository holds at the path: nothing yet, the text of the page, or another text. */
-type Held = "missing" | "same" | "other";
-
-async function lookFor({ slug, repository, path }: Wanted, text: string, signal: AbortSignal): Promise<Held> {
-  try {
-    const { data } = await memberCall(
-      "gitGetBlob",
-      {
-        path: { organization: slug, repository: repository.name },
-        query: { ref: repository.default_branch, path },
-      },
-      signal,
-    );
-    return data.content === text ? "same" : "other";
-  } catch (err) {
-    if (err instanceof ApiError && err.kind === "not_found") {
-      return "missing";
-    }
-    throw err;
-  }
-}
-
 /** useCreate makes the pipeline, with one key for each pipeline intended, so that a press again after no answer makes no second one. */
-function useCreate({ slug, repository, name, path }: Wanted, address: string) {
-  const key = useRef<string | null>(null);
+function useCreate({ slug, repository, name, path, pool }: Wanted, address: string) {
+  const key = useRef<{ readonly of: string; readonly key: string } | null>(null);
   return async (signal: AbortSignal) => {
-    key.current ??= crypto.randomUUID();
+    const of = `${name}\n${path}\n${pool ?? ""}`;
+    if (key.current?.of !== of) {
+      key.current = { of, key: crypto.randomUUID() };
+    }
     try {
       await memberCall(
         "pipelinesCreatePipeline",
         {
           path: { organization: slug },
-          headers: { ...csrf, "Idempotency-Key": key.current },
+          headers: { ...csrf, "Idempotency-Key": key.current.key },
           body: {
             name,
             repository_url: address,
             repository_id: repository.id,
             definition_path: path,
             default_branch: repository.default_branch,
+            ...(pool === undefined ? {} : { pool_id: pool }),
           },
         },
         signal,
@@ -68,97 +58,184 @@ function useCreate({ slug, repository, name, path }: Wanted, address: string) {
       }
       throw err;
     }
-    navigate(pipelineAddress(name));
   };
 }
+
+const nameTaken = {
+  title: "Another pipeline has this name",
+  advice: "Type another name above, then create the pipeline. The file that is committed is used as it is.",
+};
 
 function NotMade({ error }: { readonly error: unknown }) {
   return error instanceof ApiError && error.kind === "forbidden" ? (
     <ErrorState
       error={error}
       wording={{
-        title: "Your role does not let you make a pipeline",
-        advice: "Making a pipeline needs the pipelines.create permission. Ask an Owner to give you a role that has it.",
+        title: "Your role cannot make a pipeline",
+        advice: "Needs pipelines.create; secrets, pipelines.credentials.",
       }}
     />
   ) : (
-    <Failure error={error} />
+    <Failure error={error} wording={{ already_exists: nameTaken }} />
   );
 }
 
-/** Create looks for the file in the repository and, once it is there, makes the pipeline that reads it. */
-function Create({
-  wanted,
-  address,
-  text,
-}: {
-  readonly wanted: Wanted;
-  readonly address: string;
-  readonly text: string;
-}) {
-  const [held, setHeld] = useState<Held | null>(null);
-  const action = useAction();
-  const create = useCreate(wanted, address);
-  const look = () => action.run(async (signal) => setHeld(await lookFor(wanted, text, signal)));
-  const branch = wanted.repository.default_branch;
-  return (
-    <>
-      <p role="status">
-        {held === null ? "" : null}
-        {held === "missing" ? `The file is not on ${branch} yet.` : null}
-        {held === "same" ? "The file is in the repository." : null}
-        {held === "other"
-          ? "A file is there, and it differs from the text above. The pipeline follows the one in the repository."
-          : null}
-      </p>
-      <p className="panel-links">
-        <Button onClick={() => void look()} busy={action.busy}>
-          Look for the file
-        </Button>
-        {held === "same" || held === "other" ? (
-          <Button onClick={() => void action.run(create)} busy={action.busy}>
-            Create the pipeline
-          </Button>
-        ) : null}
-      </p>
-      {action.error === null ? null : <NotMade error={action.error} />}
-    </>
-  );
-}
+/** Where the file is once the first half is done: a commit this page made, or a file the repository held already. */
+type FileThere = { readonly path: string; readonly committed: Committed | null };
 
-/** Finish says the two steps that make the pipeline while the server cannot commit the file for the page: commit it, then make the
- * pipeline here, or from a terminal. */
-export function Finish({ text, ...wanted }: Wanted & { readonly text: string }) {
-  const { repository, name, path } = wanted;
-  const address = repository.clone_https ?? repository.clone_ssh;
-  const command = [
+/** The command that does the second half, or both, where the page cannot. */
+function commandOf({ repository, name, path }: Wanted): string {
+  return [
     "launchway pipelines create-pipeline",
     `--name ${name}`,
-    `--repository-url ${address ?? "<clone address of the repository>"}`,
+    "--repository-url <clone address of the repository>",
     `--repository-id ${repository.id}`,
     `--definition-path ${path}`,
     `--default-branch ${repository.default_branch}`,
   ].join(" \\\n  ");
-  return (
-    <Card title="Two steps to finish">
-      <ol>
-        <li>
-          Commit the file above to <strong>{repository.name}</strong> on <strong>{repository.default_branch}</strong> as{" "}
-          <code>{path}</code>.
-        </li>
-        <li>
-          Make the pipeline.
-          {address === undefined ? (
-            <p className="muted">The server does not say this repository's address, so make it from a terminal:</p>
-          ) : (
-            <>
-              <Create key={`${repository.id}/${name}`} wanted={wanted} address={address} text={text} />
-              <p className="muted">Or from a terminal:</p>
-            </>
-          )}
-          <pre className="command">{command}</pre>
-        </li>
-      </ol>
+}
+
+/** Done is what stands once the pipeline is made: the commit, the pull request, and why no run started. */
+function Done({ wanted, there }: { readonly wanted: Wanted; readonly there: FileThere }) {
+  const { repository, name } = wanted;
+  const branch = repository.default_branch;
+  const why = (
+    <>
+      <p>
+        The pipeline <Name>{name}</Name> is made.
+      </p>
+      <p>
+        {there.committed === null || there.committed.made.branch === branch
+          ? "No run started: the pipeline did not exist when its file was committed. Start one from its page."
+          : `No run started: the file is not on ${branch} yet. Once the pull request is merged, start a run from the pipeline's page.`}
+      </p>
+      <p className="panel-links">
+        <Link to={pipelineAddress(name)}>Open the pipeline</Link>
+      </p>
+    </>
+  );
+  return there.committed === null ? (
+    <Card title="Added">
+      <div role="status">{why}</div>
     </Card>
+  ) : (
+    <Saved committed={there.committed} repository={repository.name} target={branch}>
+      {why}
+    </Saved>
+  );
+}
+
+/** CreateOnly is the second half alone: offered when the file is in place and the pipeline is not made. */
+function CreateOnly({
+  wanted,
+  there,
+  busy,
+  error,
+  onCreate,
+}: {
+  readonly wanted: Wanted;
+  readonly there: FileThere;
+  readonly busy: boolean;
+  readonly error: unknown;
+  readonly onCreate: () => void;
+}) {
+  const { committed, path } = there;
+  return (
+    <>
+      <p role="status">
+        {committed === null ? (
+          <>
+            <code>{path}</code> is in the repository.
+          </>
+        ) : (
+          <>
+            Done: <code>{path}</code> is committed on <Name>{committed.made.branch}</Name> (
+            <Link
+              to={viewAddress(wanted.repository.name, {
+                tab: "commits",
+                ref: committed.made.branch,
+                commit: committed.made.commit,
+              })}
+            >
+              {shortCommit(committed.made.commit)}
+            </Link>
+            ).
+          </>
+        )}{" "}
+        {error === null ? "" : "The pipeline is not made yet."}
+      </p>
+      {error === null ? null : <NotMade error={error} />}
+      <div className="actions">
+        <Button kind="primary" onClick={onCreate} busy={busy}>
+          Create the pipeline
+        </Button>
+      </div>
+    </>
+  );
+}
+
+/** Finish commits the file and makes the pipeline that reads it, as one button. When the second half fails, what is done is said and
+ * only the rest is offered. */
+function Both({ wanted, address, text }: { readonly wanted: Wanted; readonly address: string; readonly text: string }) {
+  const { slug, repository } = wanted;
+  const saving = serverSaving(slug, repository.name);
+  const [there, setThere] = useState<FileThere | null>(null);
+  const [made, setMade] = useState(false);
+  const action = useAction();
+  // The path of a file that is there is kept, whatever name is typed afterwards.
+  const create = useCreate({ ...wanted, path: there?.path ?? wanted.path }, address);
+  const make = () =>
+    void action.run(async (signal) => {
+      await create(signal);
+      warnBeforeLeaving(null);
+      setMade(true);
+    });
+  // The first half is done: the second follows at once.
+  const found = (committed: Committed | null) => {
+    setThere({ path: wanted.path, committed });
+    make();
+  };
+  if (there !== null && made) {
+    return <Done wanted={wanted} there={there} />;
+  }
+  return (
+    <Card title="Add it">
+      {there === null ? (
+        <CommitPanel
+          saving={saving}
+          branch={repository.default_branch}
+          target={repository.default_branch}
+          path={wanted.path}
+          text={text}
+          message={`${wanted.name}: add the pipeline`}
+          proposed={`pipeline/${wanted.name}`}
+          first="same"
+          label="Commit the file and create the pipeline"
+          read=""
+          takeWords="Use the file that is there"
+          busy={action.busy}
+          onMade={found}
+          onTake={() => found(null)}
+        />
+      ) : (
+        <CreateOnly wanted={wanted} there={there} busy={action.busy} error={action.error} onCreate={make} />
+      )}
+    </Card>
+  );
+}
+
+export function Finish({ text, ...wanted }: Wanted & { readonly text: string }) {
+  const { repository, path } = wanted;
+  const address = repository.clone_https ?? repository.clone_ssh;
+  return address === undefined ? (
+    <Card title="Two steps to finish">
+      <p>
+        The server does not say this repository's address, so the page cannot make the pipeline. Commit the file above
+        to <strong>{repository.name}</strong> as <code>{path}</code>, then make the pipeline from a terminal:
+      </p>
+      <pre className="command">{commandOf(wanted)}</pre>
+    </Card>
+  ) : (
+    <Both key={repository.id} wanted={wanted} address={address} text={text} />
   );
 }

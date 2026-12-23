@@ -68,6 +68,7 @@ func runningPlaces(key string) map[string]placement {
 		"push":         {before: placedHead + "on:\n  push:\n", base: [][2]string{{"branches", "[main]"}}, indent: "    ", after: placedSteps},
 		"pull_request": {before: placedHead + "on:\n  pull_request:\n", indent: "    ", after: placedSteps},
 		"checkout":     {before: placedHead + "checkout:\n", indent: "  ", after: placedSteps},
+		"supersede":    {before: placedHead + "supersede:\n", indent: "  ", after: placedSteps},
 		"defaults":     {before: placedHead + "defaults:\n", indent: "  ", after: placedSteps},
 		"step":         {before: step, base: [][2]string{{"image", okImage}, {"run", "x"}}, indent: "    ", after: placedOther},
 		"when":         {before: placedInStep + "    when:\n", indent: "      ", after: placedOther},
@@ -75,6 +76,7 @@ func runningPlaces(key string) map[string]placement {
 			after: placedOther},
 		"artifact": {before: placedInStep + "    artifacts:\n      - ", base: [][2]string{{"name", "a"}, {"paths", "[x]"}}, indent: "        ",
 			after: placedOther, dash: true},
+		"output": {before: placedInStep + "    outputs:\n      d:\n", base: [][2]string{{"type", "file"}, {"path", "x"}}, indent: "        ", after: placedOther},
 	}
 }
 
@@ -135,8 +137,8 @@ func keyPath(object, key string) string { return keyPrefixes()[object] + key }
 
 func keyPrefixes() map[string]string {
 	return map[string]string{
-		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "defaults": "defaults.",
-		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].",
+		"pipeline": "", "on": "on.", "push": "on.push.", "pull_request": "on.pull_request.", "checkout": "checkout.", "supersede": "supersede.", "defaults": "defaults.",
+		"step": "steps.s.", "when": "steps.s.when.", "secret": "steps.s.secrets.T.", "artifact": "steps.s.artifacts[0].", "output": "steps.s.outputs.d.",
 		"service": "services.db.", "ready": "services.db.ready.", "ready_http": "services.db.ready.http.", "workspace": "workspace.",
 		"station": "station.", "cache": "steps.s.cache[0].", "cache_key": "steps.s.cache[0].key.",
 		"cache_version": "steps.s.cache[0].key.versions[0].", "reports": "steps.s.reports.", "reports_tests": "steps.s.reports.tests.",

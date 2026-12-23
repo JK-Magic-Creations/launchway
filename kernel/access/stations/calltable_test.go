@@ -16,7 +16,7 @@ import (
 // itemCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb.
 func itemCalls() call.Table[itemdb.Queries] {
 	return call.Table[itemdb.Queries]{
-		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "DeleteObjectsOfItems", "EnqueueItem", "FinishItem", "GetItem", "GetItemRead", "GetObject", "InsertObject", "ListObjectsOfFence", "ListObjectsOfItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "SweepFinished", "TouchSeen"},
+		Names: []string{"BeginItem", "CancelItem", "ClaimItems", "DeleteObjectsOfItems", "EnqueueItem", "FinishItem", "GetHolds", "GetItem", "GetItemRead", "GetObject", "InsertObject", "ListObjectsOfFence", "ListObjectsOfItem", "NotifyLost", "ReleaseItem", "ReleaseStationItems", "RenewLease", "StopItem", "SweepFinished", "TouchSeen"},
 		Calls: []call.Call[itemdb.Queries]{
 			{Name: "BeginItem", Run: runBeginItem},
 			{Name: "CancelItem", Run: runCancelItem},
@@ -24,6 +24,7 @@ func itemCalls() call.Table[itemdb.Queries] {
 			{Name: "DeleteObjectsOfItems", Run: runDeleteObjectsOfItems},
 			{Name: "EnqueueItem", Run: runEnqueueItem},
 			{Name: "FinishItem", Run: runFinishItem},
+			{Name: "GetHolds", Run: runGetHolds},
 			{Name: "GetItem", Run: runGetItem},
 			{Name: "GetObject", Run: runGetObject},
 			{Name: "InsertObject", Run: runInsertObject},
@@ -34,6 +35,7 @@ func itemCalls() call.Table[itemdb.Queries] {
 			{Name: "ReleaseItem", Run: runReleaseItem},
 			{Name: "ReleaseStationItems", Run: runReleaseStationItems},
 			{Name: "RenewLease", Run: runRenewLease},
+			{Name: "StopItem", Run: runStopItem},
 			{Name: "SweepFinished", Run: runSweepFinished},
 			{Name: "TouchSeen", Run: runTouchSeen},
 		},
@@ -46,6 +48,32 @@ func runBeginItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune c
 	call.Tune(tune, "BeginItem", &a1)
 	collectitemdbBeginItemParams(&out.Given, a1)
 	r0, err := qr.BeginItem(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runGetHolds(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := itemdb.GetHoldsParams{OrgID: v.OrgID(), Ids: v.IDs(), Topics: v.Texts()}
+	call.Tune(tune, "GetHolds", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	for _, id := range a1.Ids {
+		call.ID(&out.Given, id)
+	}
+	r0, err := qr.GetHolds(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, row itemdb.GetHoldsRow) { call.ID(dst, row.ID) })
+	return out
+}
+
+func runStopItem(ctx context.Context, qr *itemdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := itemdb.StopItemParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "StopItem", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.StopItem(ctx, a1)
 	out.Err = err
 	out.Number, out.HasNumber = r0, true
 	return out

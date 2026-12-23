@@ -58,6 +58,14 @@
       "reason": "the singletons of the cell"
     },
     {
+      "table": "kernel.graph_sweeps",
+      "reason": "how far the look at every Organization has come: about the installation"
+    },
+    {
+      "table": "kernel.peer_keys",
+      "reason": "the identity part"
+    },
+    {
       "table": "kernel.directory_keys",
       "reason": "the identity part"
     },

@@ -53,10 +53,13 @@ Every row names the file and the identifier that define the value. The column "W
 | Body of one part sent by a Station, or of any request of the class `bytes` | 16 MiB, within 120 s | `kernel/api/core.yaml`, `x-launchway-classes` | `main` |
 | Part of a log a Station sends | 1 MiB, at every beat of 2 s and at the step's end | `station/flight/logs.go`, `LogChunk`, `logBeat` | `main` |
 | Log of one step | 100 MiB by default, 1 MiB to 1 GiB, an Organization's own value where it is set | `modules/pipelines/bytes.go`, setting `log_max_bytes` | `main`; refused by the server past it, and the Station says so in the log's last line |
-| One named artifact | 1 GiB by default, 1 MiB to 4 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_bytes` | `main`; refused at the start of the upload |
-| Artifacts of one Flight, all steps and attempts | 4 GiB by default, 1 MiB to 64 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_flight_bytes` | `main`; the first artifacts are kept |
-| Files one artifact lists | 10,000 by default, 1 to 100,000; a manifest of at most 1 MiB; a path of at most 1,024 bytes | `modules/pipelines/bytes.go`, setting `artifact_max_files`, `manifestPathBound`, `maxManifestBytes` | `main` |
+| One named artifact, or one output | 1 GiB by default, 1 MiB to 4 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_bytes` | `main`; refused at the start of the upload. A step whose output is refused has failed. A Station packs at most 1 GiB, whatever the setting |
+| Artifacts and outputs of one Flight, the latest attempt of each step | 4 GiB by default, 1 MiB to 64 GiB | `modules/pipelines/bytes.go`, setting `artifact_max_flight_bytes` | `main`; the first artifacts are kept, and a step whose output would pass it has failed. What earlier attempts of a step sent is stored too and not counted, so a step with `retry: 10` can store up to eleven times its share |
+| Files one artifact, or one output, holds | 10,000 by default, 1 to 100,000; a manifest of at most 1 MiB; a path of at most 1,024 bytes | `modules/pipelines/bytes.go`, setting `artifact_max_files`, `manifestPathBound`, `maxManifestBytes` | `main` |
 | Sets of files one step keeps | 10 | `modules/pipelines/definition/limits.go`, `Artifacts`; `bytes.go`, `artifactSlots` | `main` |
+| Outputs one step hands on | 10 | `modules/pipelines/definition/outputs.go`, `maxOutputs` | `main` |
+| One request for the files of a step before | 8 MiB, sent again while the server does not answer | `station/flight/outputs.go`, `inputPart` | `main` |
+| How long an output is kept | 7 days; a deleted one cannot be taken back | `modules/pipelines/outputs.go`, `outputDays` | `main` |
 | One read of a log | 16 MiB; 64 KiB as text; a wait of at most 20 s | `modules/pipelines/bytes.go`, `MaxLogRead`, `MaxLogText`, `MaxLogWait` | `main` |
 | Objects an item lists under one fence | 100 | `kernel/access/stations/objects.go`, `ObjectsConfig.ListLimit` | `main` |
 | How long a log or an artifact is kept | 90 days; a deleted log can be taken back for 1 hour, an artifact for 7 days | `modules/pipelines/bytes.go`, `blobKinds`; an Organization's placement of the kind says otherwise | `main` |
@@ -118,6 +121,7 @@ Every row names the file and the identifier that define the value. The column "W
 | Time a readiness answer is reused | 2 s | `server.go`, `Config.ReadyCacheFor` | `api` |
 | Shutdown grace | 20 s | `cmd/server/serve.go`, `shutdownGrace` | `api` |
 | Rate of a caller, an Organization, an address | 50, 200 and 100 a second; bursts 100, 400 and 200 | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
+| Rate of ending sessions, of one caller | 1 a second, burst 30, apart from the caller's other requests: a sign-out and the end of a session from another device | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
 | Rate of one API token | 2 a second, burst 120, asked before its holder's; what it allows counts against its holder's too | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
 | Rate of one API token at a protocol door that moves content (the registry) | 20 a second, burst 600, apart from the token's other requests, which it does not spend | `kernel/api/limiter.go`, `DefaultBuckets` | `api` |
 | Rate of refused credentials | 0.5 a second for one address and credential, burst 10; 20 a second for one address, burst 500 | `limiter.go`, `DefaultBuckets` | `api` |
@@ -174,6 +178,29 @@ Each limit has a default (`DefaultLimits`) and a highest value (`MaxLimits`) in 
 | Lifetime of a cached key | 5 min | `service.go`, `DefaultCacheTTL` | `main` |
 | One call to the key service | 10 s | `service.go`, `DefaultProviderTimeout` | `main` |
 | Length of a declaration value in a migration comment | 300 bytes | `tools/migcheck/class.go` | `main` |
+
+### Members
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Life of an invitation | 72 hours | `kernel/access/people.go`, `InvitationLife` | `main` |
+| Invitations of an Organization at once | 100 | `kernel/access/invitations.go`, `MaxInvitations` | `main` |
+| Length of a member's name | 80 characters | `kernel/access/contract.yaml`, `MemberInvite` | `main` |
+| Keeping the name of a member who left | 365 days | `kernel/access/members_sweep.go`, `FormerNameKept` | `main` |
+| Keeping the passkeys and SSH keys of a person in no Organization | 24 hours | `kernel/access/feed.go`, `UnattachedFor` | `main` |
+| Time between two checks of a running Git transfer | 500 ms | `modules/git/role/stream.go`, `accessEvery` | `main` |
+| Time a running Git transfer goes on after the last good answer when none comes | 25 to 30 seconds, drawn for each | `modules/git/role/stream.go`, `accessKept`, `accessSpread` | `main` |
+
+### Software graph
+
+A scope is what one source says about one thing (the manifests of one repository). A run that would pass a limit of its scope is refused and leaves the scope as far as it had come; a new scope past the most an Organization may have is refused. While a run goes on, a scope may hold twice its limit: what the run has said beside what it has not yet replaced.
+
+| Limit | Value | Source | Where |
+|---|---|---|---|
+| Pieces of evidence in one scope | 200,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopeRows` | `graph2` |
+| Bytes of text in the evidence of one scope | 100 MiB | `kernel/records/graph/graph.go`, `Settings.MaxScopeBytes` | `graph2` |
+| Open scopes of one Organization (one dropped, or that only failed, does not count) | 100,000 | `kernel/records/graph/graph.go`, `Settings.MaxScopes` | `graph2` |
+| Spans one edge keeps | 1,000 | `kernel/records/graph/graph.go`, `Settings.MaxEdgeSpans` | `main` |
 
 ### Projects
 

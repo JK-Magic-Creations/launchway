@@ -12,6 +12,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // Principal is who a request was made by, as the identity part verified it. ID is the uuid the identity part gives the caller,
@@ -40,6 +41,9 @@ type Principal struct {
 	// never nil).
 	Repositories *RepositoryScope
 }
+
+// ProvedByPasskey says that the last proof of the caller was no identity provider's word.
+func (p Principal) ProvedByPasskey() bool { return p.Provider == uuid.Nil }
 
 // RepositoryScope is the set of repositories a credential is limited to, by id: a rename of a repository changes no id.
 type RepositoryScope struct{ IDs []uuid.UUID }
@@ -92,6 +96,14 @@ type StationStreamRechecker interface {
 	RecheckStationStream(ctx context.Context, r *http.Request, who Principal) error
 }
 
+// CredentialRechecker is what an Authenticator may add for requests whose body takes its time: once the body is there, the server asks
+// whether the credential the caller was accepted with still holds, before it asks the Authorizer again. It returns ErrUnauthenticated (or
+// wraps it) when the credential ended meanwhile (a session that was signed out of or ended from another device, say); any other error is
+// a failure to ask, as for Authenticate. What holds the credential in the transaction of a change is the CallerHolder's.
+type CredentialRechecker interface {
+	RecheckCredential(ctx context.Context, who Principal) error
+}
+
 // StationBodyChecker is what an Authenticator may add to bind a Station's credential to the body of its request and to admit it: the
 // Authenticator must not read the body, so the server gives it the body once it has been read, for every request of a route that
 // accepts a Station's credential (a stream has none, and is given nil, after the server has established that it has none), after
@@ -102,6 +114,13 @@ type StationStreamRechecker interface {
 // admits nothing beyond Authenticate.
 type StationBodyChecker interface {
 	CheckStationBody(ctx context.Context, r *http.Request, who Principal, body []byte) error
+}
+
+// RequestSigner is what an Authenticator may add for a credential that is made afresh for each request (a Station's signature): who a
+// request says signed it. It is read before anything is verified, so it names nobody for certain; it is only what the refused
+// credentials of such a request are counted under, beside its address.
+type RequestSigner interface {
+	Signer(r *http.Request) (string, bool)
 }
 
 // refuseAll is the authenticator a server has when none is configured: nobody is let in.
@@ -146,6 +165,24 @@ type Authorizer interface {
 	Authorize(ctx context.Context, req AuthzRequest) error
 }
 
+// UnitAuthorizer is an Authorizer that also answers a question asked inside a unit of work, in the unit's own transaction, which is bound to
+// the Organization already: a second connection would be asked for while the unit holds one, and under load the two wait for each other, so
+// the tenancy part refuses it (tenancy.ErrNested). The unit is an argument and is never kept. What wraps the Authorizer that modules ask is
+// one of these too, so a wrapper that forgets the question inside a unit does not build; it never answers it with Authorize.
+type UnitAuthorizer interface {
+	Authorizer
+	// AuthorizeIn decides as Authorize does, inside u, a unit of the request's Organization. A unit that is none or has ended is an error.
+	AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzRequest) error
+}
+
+// CallerHolder is an Authorizer that decides once more in the transaction of a change. The door asks it first in the transaction of every
+// operation inside an Organization that changes something, before the handler and before a stored answer is given again: it reads what
+// the caller may do in that transaction and holds it until the transaction ends, so a removal, a change of role or a disabling that comes
+// beside the change waits for it, and then ends what it made, and one that came before it refuses it (ErrDenied, or ErrUnauthenticated when the credential itself has ended). No handler can forget it.
+type CallerHolder interface {
+	HoldCaller(ctx context.Context, tx tenancy.Tx, req AuthzRequest) error
+}
+
 // PerOperationAuthorizer is what an Authorizer says of itself when its answer depends on more than the permission and the safety of
 // the operation: on the operation's id or method, or on the thing asked about. The tools list groups the tools by permission and
 // safety and asks once for each group, which is right only for an Authorizer that does not read anything else; one that does must
@@ -184,11 +221,16 @@ type RateKey struct {
 	Address    string
 	Failed     bool
 	Credential string
+	// Site is the IPv6 /48 of a request nobody has been identified for, counted beside its Address.
+	Site string
 	// Token is the id of an API token: with it the key counts the requests made with that one token, apart from its holder's.
 	Token string
 	// Transfer says, with Token, that the request is one of a protocol that moves content in many small requests
 	// (ProtocolDecl.Transfers): it is counted apart from the token's other requests, against BucketConfig.Transfer.
 	Transfer bool
+	// Ending says, with a Caller, that the request ends a session (the route class ending): it is counted apart from the caller's others, so
+	// that whoever uses up what a caller may do cannot keep them from ending the session it is done with.
+	Ending bool
 	// Peek asks without spending: the answer is what a request would get, and nothing is counted.
 	Peek bool
 }
@@ -308,17 +350,38 @@ type ReadyCheck struct {
 // Whatever else the safety is (a decision, a word nobody knows, nothing) is refused, so a mark that is missing or wrong narrows and
 // never widens. The refusal is ErrDenied, so the door answers and records it as any other denial. The wrapped Authorizer is asked
 // first: a caller it would refuse is refused for that, not for this. Below every face, so a raw HTTP client is refused too.
-func RefuseAgentDecisions(next Authorizer) Authorizer { return agentRule{next: next} }
+func RefuseAgentDecisions(next UnitAuthorizer) UnitAuthorizer { return agentRule{next: next} }
 
-type agentRule struct{ next Authorizer }
+type agentRule struct{ next UnitAuthorizer }
 
 func (a agentRule) Authorize(ctx context.Context, req AuthzRequest) error {
 	if err := a.next.Authorize(ctx, req); err != nil {
 		return err
 	}
-	driven := req.Principal.Kind == entry.ActorAgent || req.Principal.Via == entry.ViaMCP || req.MCP
+	return refuseDriven(req)
+}
+
+// AuthorizeIn holds a question inside a unit to the same rule.
+func (a agentRule) AuthorizeIn(ctx context.Context, u *work.Unit, req AuthzRequest) error {
+	if err := a.next.AuthorizeIn(ctx, u, req); err != nil {
+		return err
+	}
+	return refuseDriven(req)
+}
+
+// refuseDriven refuses a caller driven by an agent what an agent may not do.
+func refuseDriven(req AuthzRequest) error {
+	driven := req.MCP || entry.Actor{Kind: req.Principal.Kind, Via: req.Principal.Via}.DrivenByAgent()
 	if driven && !slices.Contains(agentSafeties(), req.Safety) {
 		return ErrDenied
+	}
+	return nil
+}
+
+// HoldCaller is the next Authorizer's, when it holds callers.
+func (a agentRule) HoldCaller(ctx context.Context, tx tenancy.Tx, req AuthzRequest) error {
+	if h, ok := a.next.(CallerHolder); ok {
+		return h.HoldCaller(ctx, tx, req)
 	}
 	return nil
 }

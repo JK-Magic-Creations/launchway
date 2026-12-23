@@ -220,10 +220,16 @@ type bytesWorld struct {
 
 func newBytesWorld(t *testing.T, name string) *bytesWorld {
 	t.Helper()
+	return newBytesWorldOf(t, name, bytesDefinition)
+}
+
+// newBytesWorldOf is newBytesWorld with a definition whose one root is a step that keeps artifacts as bytesDefinition's does.
+func newBytesWorldOf(t *testing.T, name, source string) *bytesWorld {
+	t.Helper()
 	w := newFlightWorld(t)
 	store := newStore()
 	w.flights.UseByteStore(store)
-	f := w.planFlight(t, name, bytesDefinition)
+	f := w.planFlight(t, name, source)
 	h := w.take(t)
 	store.current[h.item] = h.fence
 	return &bytesWorld{flightWorld: w, store: store, flight: f, held: h}
@@ -739,8 +745,12 @@ func purgedWorld(t *testing.T, name string) (*bytesWorld, noted, uuid.UUID, pipe
 	b := newBytesWorld(t, name)
 	b.records.WithBytes(b.store, b.queued)
 	n := b.endWithBytes(t)
-	logID := b.stepsOf(t, b.flight.ID)["build"].ID
-	var p pipelines.Pipeline
+	return b, n, b.stepsOf(t, b.flight.ID)["build"].ID, b.trash(t, name)
+}
+
+// trash moves a pipeline to the trash and forgets what the store let go of before.
+func (b *bytesWorld) trash(t *testing.T, name string) (p pipelines.Pipeline) {
+	t.Helper()
 	if err := b.do(t, b.a, false, func(ctx context.Context, u *work.Unit) (err error) {
 		found, err := b.records.Find(ctx, u, name)
 		if err != nil {
@@ -752,7 +762,7 @@ func purgedWorld(t *testing.T, name string) (*bytesWorld, noted, uuid.UUID, pipe
 		t.Fatal(err)
 	}
 	b.store.released = nil
-	return b, n, logID, p
+	return p
 }
 
 func (b *bytesWorld) purge(t *testing.T, p pipelines.Pipeline, confirm string) error {
@@ -764,15 +774,15 @@ func (b *bytesWorld) purge(t *testing.T, p pipelines.Pipeline, confirm string) e
 
 // The module's declarations agree with what the loader checks: every object a Station may write is of a kind the module declares and is
 // bounded by an integer setting of its own, a log grows and an artifact does not, there is a place for every artifact a step may keep, and
-// the kinds live ninety days, a log can be taken back for an hour and an artifact for a week.
+// the kinds live ninety days, an output seven, a log can be taken back for an hour, an artifact for a week and an output never.
 func TestTheModulesDeclarationsOfItsBytesAreComplete(t *testing.T) {
 	set, err := module.Load(pipelines.Module{}, gitStub{})
 	if err != nil {
 		t.Fatalf("the module does not load: %v", err)
 	}
 	writes := set.ItemWrites()[pipelines.KindStepItem]
-	if len(writes) != 1+10 {
-		t.Fatalf("a step item may write %d objects, want the log and %d artifacts", len(writes), 10)
+	if len(writes) != 1+10+10 {
+		t.Fatalf("a step item may write %d objects, want the log, ten artifacts and ten outputs", len(writes))
 	}
 	if w := writes[pipelines.WriteLog]; !w.Growing || w.BlobKind != pipelines.BlobLog || w.MaxBytesSetting != pipelines.SettingLogMaxBytes {
 		t.Errorf("the log is declared as %+v", w)
@@ -781,10 +791,19 @@ func TestTheModulesDeclarationsOfItsBytesAreComplete(t *testing.T) {
 		if w := writes[fmt.Sprintf("artifact-%d", i+1)]; w.Growing || w.BlobKind != pipelines.BlobArtifact || w.MaxBytesSetting != pipelines.SettingArtifactMaxBytes {
 			t.Errorf("the artifact slot %d is declared as %+v", i+1, w)
 		}
+		if w := writes[fmt.Sprintf("output-%d", i+1)]; w.Growing || w.BlobKind != pipelines.BlobOutput || w.MaxBytesSetting != pipelines.SettingArtifactMaxBytes {
+			t.Errorf("the output slot %d is declared as %+v", i+1, w)
+		}
 	}
+	checkLifetimes(t, set)
+}
+
+// checkLifetimes checks how long the kinds of the module's objects live, and for how long each can be taken back.
+func checkLifetimes(t *testing.T, set *module.Set) {
+	t.Helper()
 	for _, k := range set.BlobKinds() {
-		if k.LifetimeDays != 90 || !k.Encrypted {
-			t.Errorf("the kind %s lives %d days, encrypted %v; want 90 days and encrypted", k.Kind, k.LifetimeDays, k.Encrypted)
+		if want := map[string]int{pipelines.BlobLog: 90, pipelines.BlobArtifact: 90, pipelines.BlobOutput: 7}[k.Kind]; k.LifetimeDays != want || !k.Encrypted {
+			t.Errorf("the kind %s lives %d days, encrypted %v; want %d days and encrypted", k.Kind, k.LifetimeDays, k.Encrypted, want)
 		}
 		if want := map[string]int{pipelines.BlobLog: 3600, pipelines.BlobArtifact: 7 * 24 * 3600}[k.Kind]; k.UndoSeconds != want {
 			t.Errorf("the kind %s can be taken back for %d seconds, want %d", k.Kind, k.UndoSeconds, want)

@@ -19,9 +19,10 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AnyChildOf", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DropOldestAliases", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListProjectRange", "ListProjectsAmong", "ListProjectsFiltered", "ListResources", "ListTopProjects", "LockAncestors", "LockProject", "MoveDescendants", "MoveResource", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertSettings"},
+		Names: []string{"AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteProject", "DeleteResource", "DeleteSweep", "DropOldestAliases", "ExistingProjects", "FindAliases", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertResource", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListWaitingSweeps", "LockAncestors", "LockProject", "LockResource", "LockSweep", "MoveDescendants", "MoveResource", "ReopenHookMark", "SaveSweep", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "UpdateProjectPlace", "UpsertHookMark", "UpsertSettings"},
 		Calls: []call.Call[projectsdb.Queries]{
 			{Name: "AnyChildOf", Run: runAnyChildOf},
+			{Name: "AnyProjectChangedSince", Run: runAnyProjectChangedSince},
 			{Name: "AnyResourceIn", Run: runAnyResourceIn},
 			{Name: "ArchivedIn", Run: runArchivedIn},
 			{Name: "CountAliases", Run: runCountAliases},
@@ -31,6 +32,7 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "DeleteProject", Run: runDeleteProject},
 			{Name: "DeleteResource", Run: runDeleteResource},
 			{Name: "DropOldestAliases", Run: runDropOldestAliases},
+			{Name: "ExistingProjects", Run: runExistingProjects},
 			{Name: "FindAliases", Run: runFindAliases},
 			{Name: "GetProject", Run: runGetProject},
 			{Name: "GetProjectByPath", Run: runGetProjectByPath},
@@ -41,20 +43,31 @@ func projectCalls() call.Table[projectsdb.Queries] {
 			{Name: "InsertProject", Run: runInsertProject},
 			{Name: "InsertResource", Run: runInsertResource},
 			{Name: "ListChildProjects", Run: runListChildProjects},
+			{Name: "ListHookMarks", Run: runListHookMarks},
 			{Name: "ListProjectRange", Run: runListProjectRange},
+			{Name: "ListProjectResources", Run: runListProjectResources},
+			{Name: "ListProjectsAfterID", Run: runListProjectsAfterID},
+			{Name: "ListProjectsSinceAfterID", Run: runListProjectsSinceAfterID},
 			{Name: "ListProjectsAmong", Run: runListProjectsAmong},
 			{Name: "ListProjectsFiltered", Run: runListProjectsFiltered},
 			{Name: "ListResources", Run: runListResources},
 			{Name: "ListTopProjects", Run: runListTopProjects},
 			{Name: "LockAncestors", Run: runLockAncestors},
 			{Name: "LockProject", Run: runLockProject},
+			{Name: "LockResource", Run: runLockResource},
 			{Name: "MoveDescendants", Run: runMoveDescendants},
 			{Name: "MoveResource", Run: runMoveResource},
+			{Name: "ReopenHookMark", Run: runReopenHookMark},
+			{Name: "LockSweep", Run: runLockSweep},
+			{Name: "ListWaitingSweeps", Run: runListWaitingSweeps},
+			{Name: "DeleteSweep", Run: runDeleteSweep},
+			{Name: "SaveSweep", Run: runSaveSweep},
 			{Name: "SetProjectState", Run: runSetProjectState},
 			{Name: "SetResourceVisibility", Run: runSetResourceVisibility},
 			{Name: "SubtreeIDs", Run: runSubtreeIDs},
 			{Name: "SubtreeSize", Run: runSubtreeSize},
 			{Name: "UpdateProjectPlace", Run: runUpdateProjectPlace},
+			{Name: "UpsertHookMark", Run: runUpsertHookMark},
 			{Name: "UpsertSettings", Run: runUpsertSettings},
 		},
 	}
@@ -285,6 +298,17 @@ func runListProjectRange(ctx context.Context, qr *projectsdb.Queries, v call.Val
 	return out
 }
 
+func runListProjectResources(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := makeprojectsdbListProjectResourcesParams(v)
+	call.Tune(tune, "ListProjectResources", &a1)
+	collectprojectsdbListProjectResourcesParams(&out.Given, a1)
+	r0, err := qr.ListProjectResources(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, collectprojectsdbListProjectResourcesRow)
+	return out
+}
+
 func runListProjectsAmong(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
 	a1 := projectsdb.ListProjectsAmongParams{OrgID: v.OrgID(), Ids: v.IDs(), After: []byte(nil), RowLimit: int32(100)}
@@ -337,6 +361,84 @@ func runListTopProjects(ctx context.Context, qr *projectsdb.Queries, v call.Valu
 	r0, err := qr.ListTopProjects(ctx, a1)
 	out.Err = err
 	call.Each(&out.Returned, r0, collectprojectsdbListTopProjectsRow)
+	return out
+}
+
+func runListHookMarks(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ListHookMarksParams{OrgID: v.OrgID(), RowLimit: 100}
+	call.Tune(tune, "ListHookMarks", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.ListHookMarks(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.ListHookMarksRow) {
+		call.Text(dst, r.Module)
+		call.ID(dst, r.AfterID)
+		call.Text(dst, strconv.FormatBool(r.IsDone))
+	})
+	return out
+}
+
+func runListProjectsAfterID(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ListProjectsAfterIDParams{OrgID: v.OrgID(), After: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListProjectsAfterID", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.After)
+	r0, err := qr.ListProjectsAfterID(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.ListProjectsAfterIDRow) {
+		call.ID(dst, r.ID)
+		call.IDPtr(dst, r.ParentID)
+		call.Text(dst, r.Name)
+		call.Bytes(dst, r.Path)
+		call.IDs(dst, r.Ancestors)
+		call.Text(dst, r.State)
+	})
+	return out
+}
+
+func runListProjectsSinceAfterID(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ListProjectsSinceAfterIDParams{OrgID: v.OrgID(), Since: callTime(), After: v.ID(), RowLimit: 100}
+	call.Tune(tune, "ListProjectsSinceAfterID", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.After)
+	r0, err := qr.ListProjectsSinceAfterID(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r projectsdb.ListProjectsSinceAfterIDRow) {
+		call.ID(dst, r.ID)
+		call.IDPtr(dst, r.ParentID)
+		call.Text(dst, r.Name)
+		call.Bytes(dst, r.Path)
+		call.IDs(dst, r.Ancestors)
+		call.Text(dst, r.State)
+	})
+	return out
+}
+
+func runLockResource(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.LockResourceParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "LockResource", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.LockResource(ctx, a1)
+	out.Err = err
+	call.ID(&out.Returned, r0.ID)
+	call.Text(&out.Returned, r0.KindName)
+	call.ID(&out.Returned, r0.ProjectID)
+	call.Text(&out.Returned, r0.Visibility)
+	return out
+}
+
+func runUpsertHookMark(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.UpsertHookMarkParams{OrgID: v.OrgID(), ID: v.ID(), Module: "wall", AfterID: v.ID(), Now: callTime()}
+	call.Tune(tune, "UpsertHookMark", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.AfterID)
+	out.Err = qr.UpsertHookMark(ctx, a1)
 	return out
 }
 
@@ -756,6 +858,17 @@ func collectprojectsdbListProjectRangeRow(dst *[]string, v projectsdb.ListProjec
 	call.Text(dst, v.State)
 }
 
+func makeprojectsdbListProjectResourcesParams(v call.Values) projectsdb.ListProjectResourcesParams {
+	var out projectsdb.ListProjectResourcesParams
+	out.OrgID = v.OrgID()
+	out.ProjectID = v.ID()
+	out.AfterKind = v.Text()
+	out.AfterID = v.ID()
+	out.WithPrivate = true
+	out.RowLimit = int32(100)
+	return out
+}
+
 func makeprojectsdbListProjectsFilteredParams(v call.Values) projectsdb.ListProjectsFilteredParams {
 	var out projectsdb.ListProjectsFilteredParams
 	out.OrgID = v.OrgID()
@@ -765,6 +878,20 @@ func makeprojectsdbListProjectsFilteredParams(v call.Values) projectsdb.ListProj
 	out.State = ""
 	out.RowLimit = int32(100)
 	return out
+}
+
+func collectprojectsdbListProjectResourcesParams(dst *[]string, v projectsdb.ListProjectResourcesParams) {
+	call.ID(dst, v.OrgID)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.AfterKind)
+	call.ID(dst, v.AfterID)
+}
+
+func collectprojectsdbListProjectResourcesRow(dst *[]string, v projectsdb.ListProjectResourcesRow) {
+	call.ID(dst, v.ID)
+	call.Text(dst, v.KindName)
+	call.ID(dst, v.ProjectID)
+	call.Text(dst, v.Visibility)
 }
 
 func collectprojectsdbListProjectsFilteredParams(dst *[]string, v projectsdb.ListProjectsFilteredParams) {
@@ -789,6 +916,7 @@ func makeprojectsdbListResourcesParams(v call.Values) projectsdb.ListResourcesPa
 	out.ProjectID = v.ID()
 	out.KindName = v.Text()
 	out.After = v.ID()
+	out.WithPrivate = true
 	out.RowLimit = int32(100)
 	return out
 }
@@ -880,6 +1008,7 @@ func makeprojectsdbMoveResourceParams(v call.Values) projectsdb.MoveResourcePara
 	out.OrgID = v.OrgID()
 	out.ID = v.ID()
 	out.KindName = v.Text()
+	out.FromProjectID = v.ID()
 	return out
 }
 
@@ -888,6 +1017,7 @@ func collectprojectsdbMoveResourceParams(dst *[]string, v projectsdb.MoveResourc
 	call.ID(dst, v.OrgID)
 	call.ID(dst, v.ID)
 	call.Text(dst, v.KindName)
+	call.ID(dst, v.FromProjectID)
 }
 
 func collectprojectsdbSetProjectStateParams(dst *[]string, v projectsdb.SetProjectStateParams) {
@@ -930,6 +1060,8 @@ func collectprojectsdbSubtreeIDsParams(dst *[]string, v projectsdb.SubtreeIDsPar
 func collectprojectsdbSubtreeIDsRow(dst *[]string, v projectsdb.SubtreeIDsRow) {
 	call.ID(dst, v.ID)
 	call.Bytes(dst, v.Path)
+	call.Text(dst, v.Name)
+	call.Text(dst, v.State)
 }
 
 func makeprojectsdbSubtreeSizeParams(v call.Values) projectsdb.SubtreeSizeParams {
@@ -1003,4 +1135,58 @@ func handUpdateProjectPlace(v call.Values) projectsdb.UpdateProjectPlaceParams {
 
 func handUpsertSettings(v call.Values) projectsdb.UpsertSettingsParams {
 	return projectsdb.UpsertSettingsParams{OrgID: v.OrgID(), ID: v.ID(), MaxDepth: 4, Now: callTime(), Version: 1}
+}
+
+func runReopenHookMark(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ReopenHookMarkParams{OrgID: v.OrgID(), Module: "projects_graph", AfterID: v.ID(), IsDone: true, Now: callTime()}
+	call.Tune(tune, "ReopenHookMark", &a1)
+	call.IDs(&out.Given, []uuid.UUID{a1.AfterID})
+	out.Err = qr.ReopenHookMark(ctx, a1)
+	return out
+}
+
+func runAnyProjectChangedSince(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.AnyProjectChangedSinceParams{OrgID: v.OrgID(), Since: callTime()}
+	call.Tune(tune, "AnyProjectChangedSince", &a1)
+	r0, err := qr.AnyProjectChangedSince(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = boolNumber(r0), true
+	return out
+}
+
+func runExistingProjects(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.ExistingProjectsParams{OrgID: v.OrgID(), Ids: []uuid.UUID{v.ID()}}
+	call.Tune(tune, "ExistingProjects", &a1)
+	call.IDs(&out.Given, a1.Ids)
+	r0, err := qr.ExistingProjects(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runLockSweep(ctx context.Context, qr *projectsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	_, out.Err = qr.LockSweep(ctx, "wall")
+	return out
+}
+
+func runSaveSweep(ctx context.Context, qr *projectsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	out.Err = qr.SaveSweep(ctx, projectsdb.SaveSweepParams{ID: uuid.New(), Name: "wall", Build: "wall", BeganAt: callTime(), SeenAt: callTime()})
+	return out
+}
+
+func runListWaitingSweeps(ctx context.Context, qr *projectsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	_, out.Err = qr.ListWaitingSweeps(ctx, projectsdb.ListWaitingSweepsParams{Prefix: "wall/", FromName: "wall/", RowLimit: 100})
+	return out
+}
+
+func runDeleteSweep(ctx context.Context, qr *projectsdb.Queries, _ call.Values, _ call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	out.Err = qr.DeleteSweep(ctx, "wall")
+	return out
 }

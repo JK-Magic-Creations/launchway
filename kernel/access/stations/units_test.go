@@ -135,7 +135,7 @@ func (f *unitFixture) claim(scope tenancy.Scope, station uuid.UUID) stations.Cla
 	var got []stations.Claim
 	f.inOrg(scope, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		got, err = f.q.Claim(ctx, tx, scope, station, 1)
+		got, err = f.q.Claim(ctx, tx, scope, stations.Claimer{Station: station}, 1)
 		return err
 	})
 	if len(got) != 1 {
@@ -249,6 +249,72 @@ func TestCancelInEndsAnItemAndRefusesItsHolder(t *testing.T) {
 		}
 		if _, err := f.units().StateIn(ctx, u, kernel); !errors.Is(err, stations.ErrNotFound) {
 			t.Errorf("read of a kernel kind: %v, want ErrNotFound", err)
+		}
+		return nil
+	})
+}
+
+// StopIn asks the Station that works on an item to stop it: the Station hears of it when it renews, keeps the item under its fence and
+// reports its end, and the item's read credentials are refused from then on. An item no Station works on is left for CancelIn.
+func TestStopInAsksTheStationThatWorksOnAnItemAndLeavesItTheItem(t *testing.T) {
+	f := readWorld(t)
+	st := f.station(f.acme)
+	stop := func(item uuid.UUID) (asked bool) {
+		t.Helper()
+		f.must(f.acme, func(ctx context.Context, u *work.Unit) (err error) {
+			asked, err = f.units().StopIn(ctx, u, item)
+			return err
+		})
+		return asked
+	}
+	renew := func(c stations.Claim) (got stations.Renewal) {
+		t.Helper()
+		f.inOrg(f.acme, func(ctx context.Context, tx tenancy.Tx) (err error) {
+			got, err = f.q.Renew(ctx, tx, f.acme, st, c.Item, c.Fence)
+			return err
+		})
+		return got
+	}
+	item := f.enqueueIn(f.acme, "ping.echo")
+	if stop(item) {
+		t.Error("an item that waits was asked to stop")
+	}
+	claim := f.claim(f.acme, st)
+	if stop(item) || renew(claim).Stop {
+		t.Error("an item that was claimed and not begun was asked to stop")
+	}
+	cred, err := f.mint(st, item, claim.Fence, uuid.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		return f.units().BeginIn(ctx, u, st, item, claim.Fence, 0)
+	})
+	if renew(claim).Stop {
+		t.Error("the Station was asked to stop before anyone asked for it")
+	}
+	for range 2 { // to ask again changes nothing
+		if !stop(item) {
+			t.Error("the item a Station works on was not asked to stop")
+		}
+	}
+	if got := renew(claim); !got.Stop || !got.LeaseExpires.Equal(f.clk.Now().Add(stations.Defaults().Lease)) {
+		t.Errorf("the renewal after the stop: %+v", got)
+	}
+	if _, err = f.verify(f.acme, cred.Text); !errors.Is(err, stations.ErrReadRefused) {
+		t.Errorf("the read credential of a stopped item: %v, want a refusal", err)
+	}
+	f.mustStation(f.acme, st, func(ctx context.Context, u *work.Unit) error {
+		_, ferr := f.units().FinishIn(ctx, u, st, item, claim.Fence, stations.OutcomeFailed, stations.CodeCanceled)
+		return ferr
+	})
+	if stop(item) {
+		t.Error("an item that ended was asked to stop")
+	}
+	kernel := f.kernelEnqueue(f.acme, "test.step")
+	f.must(f.acme, func(ctx context.Context, u *work.Unit) error {
+		if _, serr := f.units().StopIn(ctx, u, kernel); !errors.Is(serr, stations.ErrNotFound) {
+			t.Errorf("a stop of a kernel kind: %v, want ErrNotFound", serr)
 		}
 		return nil
 	})

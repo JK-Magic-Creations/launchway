@@ -21,6 +21,10 @@ x-launchway-permissions:
     description: "Lets a member look at what there is."
     held: organization
     roles: [owner]
+  ask.more:
+    description: "Lets a member be shown more of what there is."
+    held: organization
+    roles: [owner]
 paths:
   /v1/organizations/{organization}/ask:
     get:
@@ -119,6 +123,8 @@ components:
 type askModule struct {
 	// asks, when set, replaces what is declared.
 	asks func(*api.Registry) error
+	// holds, when set, is the permission the look's Other says the caller holds.
+	holds string
 }
 
 type asked struct {
@@ -137,12 +143,18 @@ func answerAsked(_ context.Context, call *api.OrgCall, _ api.None) (asked, error
 	return asked{Act: api.May(call.Call, "askAct"), Look: api.May(call.Call, "askLook"), Other: api.May(call.Call, "createThing")}, nil
 }
 
+func (m askModule) answerHeld(ctx context.Context, call *api.OrgCall, in api.None) (asked, error) {
+	out, err := answerAsked(ctx, call, in)
+	out.Other = out.Other || api.Holds(call.Call, m.holds)
+	return out, err
+}
+
 func (m askModule) Register(r *api.Registry) error {
 	declare := m.asks
 	if declare == nil {
 		declare = func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "askAct", "askLook") }
 	}
-	return errors.Join(api.HandleOrg(r, "askLook", answerAsked), api.HandleOrg(r, "askAct", answerAsked), declare(r))
+	return errors.Join(api.HandleOrg(r, "askLook", m.answerHeld), api.HandleOrg(r, "askAct", answerAsked), declare(r))
 }
 
 // sessionOr is the bearer authenticator, but a request with X-Session came in with a session, not a token.
@@ -219,15 +231,75 @@ func TestAnOperationIsToldWhatItsCallerCouldDo(t *testing.T) {
 // or asked by an operation that has no handler.
 func TestAQuestionThatCannotBeAnsweredIsRefusedWhenTheServerIsMade(t *testing.T) {
 	for name, declare := range map[string]func(*api.Registry) error{
-		"nothing asked":                   func(r *api.Registry) error { return api.AlsoAsks(r, "askLook") },
-		"asked before bound":              func(r *api.Registry) error { return api.AlsoAsks(r, "askNothing", "askAct") },
-		"an unknown operation":            func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "askNothing") },
-		"an operation of no Organization": func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "getLiveness") },
+		"nothing asked":                          func(r *api.Registry) error { return api.AlsoAsks(r, "askLook") },
+		"asked before bound":                     func(r *api.Registry) error { return api.AlsoAsks(r, "askNothing", "askAct") },
+		"an unknown operation":                   func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "askNothing") },
+		"an operation of no Organization":        func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "getLiveness") },
+		"no permission asked":                    func(r *api.Registry) error { return api.AlsoHolds(r, "askLook") },
+		"a permission of an operation not bound": func(r *api.Registry) error { return api.AlsoHolds(r, "askNothing", "ask.more") },
+		"a permission not in the catalogue":      func(r *api.Registry) error { return api.AlsoHolds(r, "askLook", "ask.nothing") },
 	} {
 		cfg := baseConfig(askModule{asks: declare})
 		cfg.Organizations = (&world{}).orgsOrNil()
 		if _, err := api.NewServer(t.Context(), cfg); err == nil {
 			t.Errorf("%s: the server was made", name)
 		}
+	}
+}
+
+// lacking refuses one permission, or fails on it.
+type lacking struct {
+	api.Authorizer
+	permission string
+	err        error
+}
+
+func (l *lacking) Authorize(ctx context.Context, req api.AuthzRequest) error {
+	if req.Permission == l.permission && l.err != nil {
+		return l.err
+	}
+	return l.Authorizer.Authorize(ctx, req)
+}
+
+// A permission the operation asks about is answered before its unit opens: held, not held, or the request refused when the rights
+// cannot be read. It is answered in a suspended Organization too, since the question is about the read that is served.
+func TestAnOperationIsToldWhichPermissionsItsCallerHolds(t *testing.T) {
+	held := func(r *api.Registry) error { return api.AlsoHolds(r, "askLook", "ask.more") }
+	lack := &lacking{permission: "ask.more"}
+	w := newWorld(t, options{modules: []api.Module{askModule{asks: held, holds: "ask.more"}}, tweak: func(w *world, cfg *api.Config) {
+		lack.Authorizer = w.authz
+		cfg.Authorizer = lack
+	}})
+	look := func() (int, asked) {
+		r := w.do(http.MethodGet, "/v1/organizations/acme/ask", "alice", "")
+		var got asked
+		if r.status == http.StatusOK {
+			if err := json.Unmarshal(r.body, &got); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r.status, got
+	}
+	if status, got := look(); status != 200 || got != (asked{Other: true}) {
+		t.Errorf("a caller who holds it: %d %+v", status, got)
+	}
+	lack.err = api.ErrDenied
+	if status, got := look(); status != 200 || got != (asked{}) {
+		t.Errorf("a caller who does not: %d %+v", status, got)
+	}
+	lack.err = errors.New("the rights cannot be read")
+	if status, _ := look(); status != 503 {
+		t.Errorf("an Authorizer that cannot answer: %d, want 503", status)
+	}
+	lack.err = nil
+	org, err := w.orgs.Organization(t.Context(), "acme")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = w.cell.Suspend(t.Context(), org.ID()); err != nil {
+		t.Fatal(err)
+	}
+	if status, got := look(); status != 200 || got != (asked{Other: true}) {
+		t.Errorf("a suspended Organization: %d %+v", status, got)
 	}
 }

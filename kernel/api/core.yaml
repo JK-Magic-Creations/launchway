@@ -31,6 +31,9 @@ x-launchway-classes:
   ceremony:
     max-body-bytes: 65536
     timeout-ms: 10000
+  ending:
+    max-body-bytes: 65536
+    timeout-ms: 15000
   mcp:
     max-body-bytes: 1048576
     timeout-ms: 60000
@@ -72,6 +75,14 @@ x-launchway-errors:
     title: Authentication is required
     description: >-
       No credential was sent, or the credential was not accepted.
+    universal: true
+
+  clock_skew:
+    status: 401
+    title: The clock is wrong
+    description: >-
+      The credential is good and was signed at a time too far from the server's clock, so the request is not taken. It works once the clock of the
+      machine that sent it is right.
     universal: true
 
   step_up_required:

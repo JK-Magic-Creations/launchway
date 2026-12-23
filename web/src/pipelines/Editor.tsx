@@ -25,7 +25,7 @@ import {
 } from "./outline.ts";
 import { Picture, type Place } from "./Picture.tsx";
 import { readRunway, tooLong } from "./runway.ts";
-import { type FileAt, type FileSave, SaveBar } from "./SaveBar.tsx";
+import { type FileAt, SaveBar, type SaveTarget } from "./SaveBar.tsx";
 import { type StepEdits, StepPanel } from "./StepPanel.tsx";
 import { useChecked, type Validate } from "./useChecked.ts";
 import { useHistory } from "./useHistory.ts";
@@ -169,6 +169,18 @@ function useDrawn(text: string, fallback: string) {
     last.current = read.definition;
   }
   return { definition: last.current, refused: read.ok ? null : read.message, long: long !== null };
+}
+
+/** How the definition is shown. It is kept in the address, so that the editor drawn again after a save shows it the same way. */
+function useView(asked: string | null): readonly [View, (v: View) => void] {
+  const [view, setView] = useState<View>(views.find((v) => v.id === asked)?.id ?? "runway");
+  const show = (v: View) => {
+    setView(v);
+    const query = new URLSearchParams(window.location.search);
+    query.set("view", v);
+    window.history.replaceState(null, "", `${window.location.pathname}?${query.toString()}`);
+  };
+  return [view, show];
 }
 
 function useLeaveWarning(dirty: boolean) {
@@ -448,17 +460,32 @@ export type EditorProps = {
   readonly number?: number | undefined;
   /** Hears the text as it stands. */
   readonly onText?: ((text: string) => void) | undefined;
-  /** Commits the file. Without it nothing on the page says it saves. */
-  readonly save?: FileSave | undefined;
+  /** Commits the file. Without it nothing on the page saves. */
+  readonly save?: SaveTarget | undefined;
+  /** Why this file cannot be saved from the page, where a person would expect to. */
+  readonly noSave?: string | undefined;
+  /** Hears whether there are changes that are not saved. */
+  readonly onUnsaved?: ((unsaved: boolean) => void) | undefined;
 };
 
 /** Editor is the definition of one pipeline, as a runway, as the file, or as both at once. The file's text is the one thing edited: the
  * runway, a chip, the panel and the file itself each change its lines in place, so comments and order stay as written, and every other
  * view reads it again. A file the runway cannot show keeps the last runway it could, and is edited as text, with the line and why.
  * The server checks each text. One history serves them all: Ctrl Z undoes the last change wherever it was made. */
-export function Editor({ name, at, initial, fallback, validate, number, save, onText }: EditorProps) {
+export function Editor({
+  name,
+  at,
+  initial,
+  fallback,
+  validate,
+  number,
+  save,
+  noSave,
+  onText,
+  onUnsaved,
+}: EditorProps) {
   const asked = useQuery().get("view");
-  const [view, setView] = useState<View>(views.find((v) => v.id === asked)?.id ?? "runway");
+  const [view, setView] = useView(asked);
   const history = useHistory(initial);
   const { text } = history;
   const [saved, setSaved] = useState(initial);
@@ -478,6 +505,10 @@ export function Editor({ name, at, initial, fallback, validate, number, save, on
   const dirty = text !== saved;
   useLeaveWarning(dirty);
   useEffect(() => onText?.(text), [onText, text]);
+  useEffect(() => {
+    onUnsaved?.(dirty);
+    return () => onUnsaved?.(false);
+  }, [onUnsaved, dirty]);
 
   const checked = useChecked(validate, text);
   const drawn = useDrawn(text, fallback);
@@ -578,11 +609,7 @@ export function Editor({ name, at, initial, fallback, validate, number, save, on
           />
         }
       />
-      {save === undefined ? (
-        <p className="muted">
-          Saving from this page is not possible yet: copy or download the file and commit it as <code>{at.path}</code>.
-        </p>
-      ) : null}
+      {noSave === undefined ? null : <p className="muted">{noSave}</p>}
       {dirty ? (
         <SaveBar
           name={name}
@@ -592,10 +619,8 @@ export function Editor({ name, at, initial, fallback, validate, number, save, on
           before={before}
           after={outline}
           save={save}
-          onSaved={(t) => {
-            setSaved(t);
-            setSaid("Saved.");
-          }}
+          refused={checked.state === "done" && !checked.answer.valid}
+          onSaved={setSaved}
           onDiscard={() => {
             history.reset(saved);
             setSelected(null);

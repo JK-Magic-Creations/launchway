@@ -39,6 +39,8 @@ func (Module) Manifest() module.Manifest {
 		Explain:    "Keeps the tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them.",
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
+		Decisions:  []string{PermissionProtect},
+		Asks:       []string{PermissionProtect},
 		Records:    kinds(),
 		Signals: []module.SignalKind{{
 			Kind:    SignalEnvironmentChanged,

@@ -18,6 +18,8 @@ func TestOperationalKeysAreChecked(t *testing.T) {
 		want []want
 	}{
 		{"supersede as text", withTop("supersede: ‹yes\n", ""), []want{{code: CodeType, path: "supersede", msg: "must be true or false"}}},
+		{"supersede with an unknown key", withTop("supersede: { ‹tags: true }\n", ""), []want{{code: CodeUnknownKey, path: "supersede.tags", msg: "not a key of supersede"}}},
+		{"supersede of the default branch as text", withTop("supersede: { default_branch: ‹always }\n", ""), []want{{code: CodeType, path: "supersede.default_branch", msg: "must be true or false"}}},
 		{"workspace excludes everything", withTop("workspace:\n  exclude: ‹[\"**\"]\n", ""), []want{{code: CodeValue, path: "workspace.exclude", msg: "leaves out the whole workspace"}}},
 		{"workspace path leaves the workspace", withTop("workspace:\n  exclude: [‹../x]\n", ""), []want{{code: CodeValue, path: "workspace.exclude[0]", msg: "leaves the workspace"}}},
 		{"workspace unknown key", withTop("workspace:\n  ‹include: [a]\n", ""), []want{{code: CodeUnknownKey, path: "workspace.include", msg: "not a key of workspace"}}},
@@ -106,12 +108,25 @@ services:
 		t.Fatalf("got %v", r.Problems)
 	}
 	d := r.Definition
-	if d.Schema != 2 || d.Supersede == nil || !*d.Supersede || !slices.Equal(d.Workspace.Exclude, []string{"backend/dist", "web/node_modules"}) ||
+	if d.Schema != heldSchema || d.Supersede == nil || !*d.Supersede || d.SupersedeDefaultBranch || !slices.Equal(d.Workspace.Exclude, []string{"backend/dist", "web/node_modules"}) ||
 		d.Station.Pool != "build" || !slices.Equal(d.Station.Labels, []string{"a", "b"}) {
 		t.Errorf("top level: %+v", d)
 	}
 	serviceIsNormalized(t, d.Services["db"])
 	stepOperationsAreNormalized(t, d.Steps[0], d.Steps[1])
+}
+
+// supersede is accepted in a file that runs, by any server that reads version 1: true, false, or true for the default branch too.
+func TestSupersedeIsReadInItsThreeForms(t *testing.T) {
+	for text, want := range map[string][2]bool{"true": {true, false}, "false": {false, false}, "{ default_branch: true }": {true, true}, "{ default_branch: false }": {true, false}} {
+		r := Parse([]byte(withTop("supersede: "+text+"\n", "")), Options{File: DefaultPath})
+		if r.Err() != nil || r.Definition == nil || r.Definition.Schema != 1 || r.Definition.Supersede == nil {
+			t.Fatalf("supersede: %s: %+v, %v", text, r.Definition, r.Problems)
+		}
+		if got := [2]bool{*r.Definition.Supersede, r.Definition.SupersedeDefaultBranch}; got != want {
+			t.Errorf("supersede: %s: %v, want %v", text, got, want)
+		}
+	}
 }
 
 func serviceIsNormalized(t *testing.T, db Service) {
@@ -152,23 +167,27 @@ func TestADefinitionWithoutTheNewKeysStaysSchemaOne(t *testing.T) {
 	}
 }
 
-// A file needs version 2 of the format when it uses any one of the keys that version added, and only then.
+// A file needs a later version of the format when it uses any one of the keys that version added, and only then: version 2 for what runs
+// since, and one that no reader knows for what does not run yet.
 func TestEachNewKeyAloneRaisesTheSchema(t *testing.T) {
-	for name, src := range map[string]string{
-		"supersede":      withTop("supersede: false\n", ""),
-		"workspace":      withTop("workspace: { exclude: [a] }\n", ""),
-		"services":       withTop("services: { db: { image: "+okImage+" } }\n", ""),
-		"station":        withTop("station: { pool: p }\n", ""),
-		"resources":      withTop("", "    resources: { cpu: 1 }\n"),
-		"retry":          withTop("", "    retry: 1\n"),
-		"on_failure":     withTop("", "    on_failure: continue\n"),
-		"step station":   withTop("", "    station: { pool: p }\n"),
-		"defaults retry": withTop("defaults: { retry: 1 }\n", ""),
+	for name, c := range map[string]struct {
+		src  string
+		want int
+	}{
+		"workspace":      {withTop("workspace: { exclude: [a] }\n", ""), heldSchema},
+		"services":       {withTop("services: { db: { image: "+okImage+" } }\n", ""), heldSchema},
+		"station":        {withTop("station: { pool: p }\n", ""), heldSchema},
+		"resources":      {withTop("", "    resources: { cpu: 1 }\n"), heldSchema},
+		"step station":   {withTop("", "    station: { pool: p }\n"), heldSchema},
+		"retry":          {withTop("", "    retry: 1\n"), 2},
+		"on_failure":     {withTop("", "    on_failure: continue\n"), 2},
+		"defaults retry": {withTop("defaults: { retry: 1 }\n", ""), 2},
+		"both kinds":     {withTop("", "    retry: 1\n    resources: { cpu: 1 }\n"), heldSchema},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := openText(src)
-			if r.Definition == nil || r.Definition.Schema != 2 {
-				t.Fatalf("got %+v %v", r.Definition, r.Problems)
+			r := openText(c.src)
+			if r.Definition == nil || r.Definition.Schema != c.want {
+				t.Fatalf("got %+v %v, want version %d", r.Definition, r.Problems, c.want)
 			}
 		})
 	}

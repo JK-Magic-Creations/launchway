@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,7 +32,47 @@ type fakeServer struct {
 	// finishErr gives the error of each finish in turn; nil once the list is used up.
 	finishErr []error
 	releases  []uuid.UUID
-	renews    int
+	// releaseErr is the error of each release.
+	releaseErr error
+	renews     int
+	// drops are the calls of Drop and DropEarlier, and dropErr their errors in turn.
+	drops   []dropCall
+	dropErr []error
+	// lease is the answer of each renewal.
+	lease client.Lease
+}
+
+type dropCall struct {
+	item  uuid.UUID
+	fence int64
+	// earlier is the word about earlier runs of the program, and own the one that this run is over too.
+	earlier, own bool
+}
+
+func (f *fakeServer) Drop(_ context.Context, item uuid.UUID, fence int64) error {
+	return f.said(dropCall{item: item, fence: fence})
+}
+
+func (f *fakeServer) DropEarlier(_ context.Context, own bool) error {
+	return f.said(dropCall{earlier: true, own: own})
+}
+
+func (f *fakeServer) said(d dropCall) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.drops = append(f.drops, d)
+	if len(f.dropErr) > 0 {
+		err := f.dropErr[0]
+		f.dropErr = f.dropErr[1:]
+		return err
+	}
+	return nil
+}
+
+func (f *fakeServer) dropped() []dropCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.drops)
 }
 
 type finishCall struct {
@@ -60,11 +101,11 @@ func (f *fakeServer) Claim(ctx context.Context, _, _ int) ([]client.Item, error)
 	return nil, ctx.Err()
 }
 
-func (f *fakeServer) Renew(_ context.Context, _ uuid.UUID, _ int64) (time.Time, error) {
+func (f *fakeServer) Renew(_ context.Context, _ uuid.UUID, _ int64) (client.Lease, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.renews++
-	return time.Time{}, f.renewErr
+	return f.lease, f.renewErr
 }
 
 func (f *fakeServer) Finish(_ context.Context, item uuid.UUID, fence int64, outcome, code string) (bool, error) {
@@ -83,7 +124,7 @@ func (f *fakeServer) Release(_ context.Context, item uuid.UUID, _ int64) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.releases = append(f.releases, item)
-	return nil
+	return f.releaseErr
 }
 
 func (f *fakeServer) counts() (renews, finishes, releases int) {
@@ -108,6 +149,27 @@ func until(t *testing.T, what string, cond func() bool) {
 		}
 		runtime.Gosched()
 	}
+}
+
+// notedPacer is a FakePacer that keeps the period of the rhythm that began last.
+type notedPacer struct {
+	*wait.FakePacer
+	mu     sync.Mutex
+	period time.Duration
+}
+
+func (p *notedPacer) Beat(period time.Duration) wait.Beat {
+	b := p.FakePacer.Beat(period)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.period = period
+	return b
+}
+
+func (p *notedPacer) last() time.Duration {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.period
 }
 
 // waits records the waits of the loop and returns at once.
@@ -135,7 +197,7 @@ func item(clk clock.Clock, kind string) client.Item {
 }
 
 // newAgent makes an agent with the fake server, a fake clock and pacer, and no real waits.
-func newAgent(t *testing.T, srv *fakeServer, clk clock.Clock, cfg Config) *Agent {
+func newAgent(t *testing.T, srv Server, clk clock.Clock, cfg Config) *Agent {
 	t.Helper()
 	cfg.Server, cfg.Clock = srv, clk
 	if cfg.Slots == 0 {
@@ -210,6 +272,86 @@ func TestTheLeaseIsRenewedAtAThirdOfItsLength(t *testing.T) {
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The server says how often it wants a renewal, with the claim and in each answer; one that asks for less often than a third of the lease is
+// not followed.
+func TestTheLeaseIsRenewedAsOftenAsTheServerAsks(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	it := item(clk, "test.step")
+	it.RenewInSeconds = 10
+	srv := &fakeServer{script: [][]client.Item{{it}}, lease: client.Lease{RenewInSeconds: 20}}
+	pacer := &notedPacer{FakePacer: wait.NewFakePacer()}
+	a := newAgent(t, srv, clk, Config{Pacer: pacer})
+	a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
+		<-ctx.Done()
+		return Result{}, ctx.Err()
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	renewed := func(after time.Duration, want int, next int) {
+		t.Helper()
+		until(t, "a renewal every "+after.String(), func() bool { return pacer.last() == after && pacer.Beats() == 1 })
+		srv.mu.Lock()
+		srv.lease.RenewInSeconds = next
+		srv.mu.Unlock()
+		pacer.Advance(after - time.Second)
+		if r, _, _ := srv.counts(); r != want-1 {
+			t.Errorf("%d renewals a second before %s, want %d", r, after, want-1)
+		}
+		pacer.Advance(time.Second)
+		until(t, "a renewal", func() bool { r, _, _ := srv.counts(); return r == want })
+	}
+	renewed(10*time.Second, 1, 10)
+	renewed(10*time.Second, 2, 20)
+	renewed(20*time.Second, 3, 5) // the server asked for another time in its answer
+	renewed(5*time.Second, 4, 5)
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		seconds int
+		want    time.Duration
+	}{{0, 30 * time.Second}, {20, 20 * time.Second}, {3600, 30 * time.Second}, {1, time.Second}} {
+		if got := (&keeper{lease: 90 * time.Second}).period(c.seconds); got != c.want {
+			t.Errorf("a server that asks for %d seconds: every %s, want %s", c.seconds, got, c.want)
+		}
+	}
+}
+
+// A stop that the server asks for reaches the handler of that item alone, whose context goes on, so that it can report.
+func TestAHandlerHearsThatItsItemWasStopped(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	it := item(clk, "test.step")
+	srv := &fakeServer{script: [][]client.Item{{it}}, lease: client.Lease{Stop: true}}
+	pacer := wait.NewFakePacer()
+	a := newAgent(t, srv, clk, Config{Pacer: pacer})
+	a.Register("test.step", handle(func(ctx context.Context, w Work) (Result, error) {
+		if w.IsStopped() {
+			t.Error("the item was stopped before the server said so")
+		}
+		select {
+		case <-w.Stopped:
+			return Result{Outcome: "failed", Code: CodeCanceled}, ctx.Err()
+		case <-ctx.Done():
+			return Result{}, ctx.Err()
+		}
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "the renewal rhythm to start", func() bool { return pacer.Beats() == 1 })
+	pacer.Advance(30 * time.Second)
+	until(t, "the finish", func() bool { _, f, _ := srv.counts(); return f == 1 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.finishes[0]; got.code != CodeCanceled {
+		t.Errorf("the item ended with %+v", got)
 	}
 }
 
@@ -806,7 +948,7 @@ func TestAnItemWhoseWorkBeganIsNotHandedBackWhenTheProgramStops(t *testing.T) {
 			cancel()
 			runErr = <-done
 			synctest.Wait()
-			decided = lines.has("left to its lease") || lines.has("item handed back")
+			decided = lines.has("the item is given up") || lines.has("left to its lease") || lines.has("item handed back")
 			_, _, handedBack = srv.counts()
 		})
 		if runErr != nil {

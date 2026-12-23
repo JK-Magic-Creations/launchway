@@ -253,3 +253,22 @@ func KernelSchemaOf(recorded []int32) (KernelSchema, error) { return data.Kernel
 
 // WallTrigger is data.WallTrigger.
 type WallTrigger = data.WallTrigger
+
+// HoldToIndexesBriefly is HoldToIndexes inside a savepoint that its second result rolls back: see data.HoldToIndexesBriefly.
+func HoldToIndexesBriefly(ctx context.Context, tx Tx, timeout time.Duration) (time.Time, func(context.Context) error, error) {
+	return data.HoldToIndexesBriefly(ctx, tx, timeout)
+}
+
+// Lend runs a call with the transaction lent to it for that call alone: see data.Lend.
+func Lend(ctx context.Context, tx Tx, timeout time.Duration, call func(context.Context, Tx) error) error {
+	return data.Lend(ctx, tx, timeout, call)
+}
+
+// Cleanup is the context of a clean-up that runs when the caller's context has ended: see data.Cleanup.
+func Cleanup(ctx context.Context) (context.Context, context.CancelFunc) { return data.Cleanup(ctx) }
+
+// ErrLentClosed is data.ErrLentClosed.
+const ErrLentClosed = data.ErrLentClosed
+
+// StatementTimedOut says whether a statement was ended by the statement timeout: see data.StatementTimedOut.
+func StatementTimedOut(err error) bool { return data.StatementTimedOut(err) }

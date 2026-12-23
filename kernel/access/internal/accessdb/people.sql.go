@@ -115,6 +115,23 @@ func (q *Queries) CountSSHKeys(ctx context.Context, personID uuid.UUID) (int64, 
 	return count, err
 }
 
+const deleteMembership = `-- name: DeleteMembership :one
+DELETE FROM kernel.memberships WHERE organization_id = $1 AND member_id = $2 RETURNING person_id
+`
+
+type DeleteMembershipParams struct {
+	OrganizationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// Unties a person from the member they are in an Organization, and says who they are.
+func (q *Queries) DeleteMembership(ctx context.Context, arg DeleteMembershipParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, deleteMembership, arg.OrganizationID, arg.MemberID)
+	var person_id uuid.UUID
+	err := row.Scan(&person_id)
+	return person_id, err
+}
+
 const deleteOrganizationMemberships = `-- name: DeleteOrganizationMemberships :many
 DELETE FROM kernel.memberships
 WHERE (person_id, organization_id) IN (SELECT m.person_id, m.organization_id FROM kernel.memberships m WHERE m.organization_id = $1 LIMIT $2)
@@ -271,9 +288,29 @@ func (q *Queries) DeleteSSHKey(ctx context.Context, arg DeleteSSHKeyParams) (str
 	return key_sha256, err
 }
 
+const endMemberSessions = `-- name: EndMemberSessions :execrows
+UPDATE kernel.person_sessions SET ended_at = $1::timestamptz, end_reason = 'revoked'
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.person_id = $2 AND s.organization_id = $3 AND s.ended_at IS NULL ORDER BY s.id FOR UPDATE)
+`
+
+type EndMemberSessionsParams struct {
+	Now            time.Time
+	PersonID       uuid.UUID
+	OrganizationID uuid.UUID
+}
+
+// Ends every session of a person that is bound to one Organization: they are removed from it.
+func (q *Queries) EndMemberSessions(ctx context.Context, arg EndMemberSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endMemberSessions, arg.Now, arg.PersonID, arg.OrganizationID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const endOrganizationSessions = `-- name: EndOrganizationSessions :execrows
 UPDATE kernel.person_sessions SET ended_at = $1::timestamptz, end_reason = 'organization_gone'
-WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.organization_id = $2 AND s.ended_at IS NULL LIMIT $3)
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.organization_id = $2 AND s.ended_at IS NULL ORDER BY s.id LIMIT $3 FOR UPDATE)
 `
 
 type EndOrganizationSessionsParams struct {
@@ -293,7 +330,7 @@ func (q *Queries) EndOrganizationSessions(ctx context.Context, arg EndOrganizati
 
 const endPersonSession = `-- name: EndPersonSession :execrows
 UPDATE kernel.person_sessions SET ended_at = $1::timestamptz, end_reason = $2::text
-WHERE id = $3 AND person_id = $4 AND ended_at IS NULL
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.id = $3 AND s.person_id = $4 AND s.ended_at IS NULL FOR UPDATE)
 `
 
 type EndPersonSessionParams struct {
@@ -304,6 +341,7 @@ type EndPersonSessionParams struct {
 }
 
 // Ends a session of the person; a session that has ended, or is another person's, is not found.
+// The row is taken FOR UPDATE, as by everything that ends a session: a change the session is making is waited for (HoldPersonSession).
 func (q *Queries) EndPersonSession(ctx context.Context, arg EndPersonSessionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, endPersonSession,
 		arg.Now,
@@ -319,7 +357,7 @@ func (q *Queries) EndPersonSession(ctx context.Context, arg EndPersonSessionPara
 
 const endPersonSessions = `-- name: EndPersonSessions :many
 UPDATE kernel.person_sessions SET ended_at = $1::timestamptz, end_reason = $2::text
-WHERE person_id = $3 AND ended_at IS NULL AND id <> $4
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE s.person_id = $3 AND s.ended_at IS NULL AND s.id <> $4 ORDER BY s.id FOR UPDATE)
 RETURNING organization_id
 `
 
@@ -330,7 +368,8 @@ type EndPersonSessionsParams struct {
 	Keep     uuid.UUID
 }
 
-// Ends every session of a person but one (the nil id keeps none), and returns the Organization of each.
+// Ends every session of a person but one (the nil id keeps none), and returns the Organization of each. Whatever ends several sessions
+// locks them in the order of their ids.
 func (q *Queries) EndPersonSessions(ctx context.Context, arg EndPersonSessionsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, endPersonSessions,
 		arg.Now,
@@ -606,6 +645,27 @@ func (q *Queries) GetSSHKeyPerson(ctx context.Context, id uuid.UUID) (uuid.UUID,
 	var person_id uuid.UUID
 	err := row.Scan(&person_id)
 	return person_id, err
+}
+
+const holdPersonSession = `-- name: HoldPersonSession :one
+SELECT s.id FROM kernel.person_sessions s
+WHERE s.id = $1 AND s.ended_at IS NULL AND s.expires_at > $2
+  AND EXISTS (SELECT 1 FROM kernel.people p WHERE p.id = s.person_id AND p.state = 'active')
+FOR KEY SHARE
+`
+
+type HoldPersonSessionParams struct {
+	ID  uuid.UUID
+	Now time.Time
+}
+
+// The session a change is made with, while it stands, held until the end of the transaction (FOR KEY SHARE): what ends a session takes the
+// row FOR UPDATE and waits; the note that it was used does not. No row: it ended or expired, or its person may not sign in.
+func (q *Queries) HoldPersonSession(ctx context.Context, arg HoldPersonSessionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, holdPersonSession, arg.ID, arg.Now)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const insertMembership = `-- name: InsertMembership :exec
@@ -1224,11 +1284,50 @@ func (q *Queries) SeePersonSession(ctx context.Context, arg SeePersonSessionPara
 	return err
 }
 
-const sweepPersonCeremonies = `-- name: SweepPersonCeremonies :execrows
-DELETE FROM kernel.person_ceremonies WHERE expires_at < now() - make_interval(secs => 3600)
+const spendPersonCeremony = `-- name: SpendPersonCeremony :execrows
+INSERT INTO kernel.person_ceremonies (id, kind, challenge, binding_sealed, handle_sealed, organization_id, invitation_id, code_id, expires_at, used_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT (id) DO NOTHING
 `
 
-// Removes the ceremonies of people that expired an hour ago or more.
+type SpendPersonCeremonyParams struct {
+	ID             uuid.UUID
+	Kind           string
+	Challenge      []byte
+	BindingSealed  crypt.Sealed
+	HandleSealed   crypt.Sealed
+	OrganizationID *uuid.UUID
+	InvitationID   *uuid.UUID
+	CodeID         *uuid.UUID
+	ExpiresAt      time.Time
+	UsedAt         *time.Time
+}
+
+// The row of a person's ceremony that was held in its cookie, written at its end and already used: no row means it was used before.
+func (q *Queries) SpendPersonCeremony(ctx context.Context, arg SpendPersonCeremonyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, spendPersonCeremony,
+		arg.ID,
+		arg.Kind,
+		arg.Challenge,
+		arg.BindingSealed,
+		arg.HandleSealed,
+		arg.OrganizationID,
+		arg.InvitationID,
+		arg.CodeID,
+		arg.ExpiresAt,
+		arg.UsedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const sweepPersonCeremonies = `-- name: SweepPersonCeremonies :execrows
+DELETE FROM kernel.person_ceremonies WHERE expires_at < now() - interval '1 hour'
+`
+
+// Removes the ceremonies of people that have expired.
 func (q *Queries) SweepPersonCeremonies(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, sweepPersonCeremonies)
 	if err != nil {
@@ -1264,7 +1363,8 @@ func (q *Queries) SweepPersonFeed(ctx context.Context) (int64, error) {
 }
 
 const sweepPersonSessions = `-- name: SweepPersonSessions :execrows
-DELETE FROM kernel.person_sessions WHERE coalesce(ended_at, expires_at) < now() - make_interval(secs => 86400)
+DELETE FROM kernel.person_sessions
+WHERE id IN (SELECT s.id FROM kernel.person_sessions s WHERE coalesce(s.ended_at, s.expires_at) < now() - make_interval(secs => 86400) ORDER BY s.id FOR UPDATE SKIP LOCKED)
 `
 
 // Removes the sessions of people that ended or expired a day ago or more.

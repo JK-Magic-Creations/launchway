@@ -89,8 +89,8 @@ func TestTheWallSuitePassesTheStationsTables(t *testing.T) {
 		New:    func(tx tenancy.Tx) *stationdb.Queries { return stationdb.New(tx) },
 		Calls:  stationCalls(),
 		Seed: func(ctx context.Context, q *stationdb.Queries, org uuid.UUID, tag string) error {
-			pool, code := uuid.New(), uuid.New()
-			if err := q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: pool, Name: "pool-" + tag}); err != nil {
+			pool, code, maker := uuid.New(), uuid.New(), uuid.New()
+			if err := q.InsertPool(ctx, stationdb.InsertPoolParams{OrgID: org, ID: pool, Name: "pool-" + tag, CreatedBy: &maker}); err != nil {
 				return err
 			}
 			pools[org] = pool
@@ -362,7 +362,7 @@ func (f *fixture) claim(st uuid.UUID, want int) []stations.Claim {
 	var claims []stations.Claim
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		claims, err = f.q.Claim(ctx, tx, f.scope, st, want)
+		claims, err = f.q.Claim(ctx, tx, f.scope, stations.Claimer{Station: st}, want)
 		return err
 	})
 	return claims
@@ -397,9 +397,9 @@ func TestARenewalNeverShortensALease(t *testing.T) {
 	claim := f.claim(st, 1)[0]
 	f.clk.Set(wallStart.Add(-time.Hour))
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
-		until, err := f.q.Renew(ctx, tx, f.scope, st, claim.Item, claim.Fence)
-		if err == nil && !until.Equal(claim.LeaseExpires) {
-			t.Errorf("a renewal by a clock an hour behind answered %v, want the lease as it was, %v", until, claim.LeaseExpires)
+		got, err := f.q.Renew(ctx, tx, f.scope, st, claim.Item, claim.Fence)
+		if err == nil && !got.LeaseExpires.Equal(claim.LeaseExpires) {
+			t.Errorf("a renewal by a clock an hour behind answered %v, want the lease as it was, %v", got.LeaseExpires, claim.LeaseExpires)
 		}
 		return err
 	})
@@ -425,9 +425,9 @@ func TestTheQueueClaimsRenewsAndHandsBack(t *testing.T) {
 	}
 	f.clk.Advance(time.Minute)
 	f.do(func(ctx context.Context, tx tenancy.Tx) error {
-		until, err := f.q.Renew(ctx, tx, f.scope, st, item, claims[0].Fence)
-		if err == nil && !until.Equal(f.clk.Now().Add(stations.Defaults().Lease)) {
-			t.Errorf("renewed to %v", until)
+		got, err := f.q.Renew(ctx, tx, f.scope, st, item, claims[0].Fence)
+		if err == nil && (!got.LeaseExpires.Equal(f.clk.Now().Add(stations.Defaults().Lease)) || got.Stop) {
+			t.Errorf("renewed to %+v", got)
 		}
 		return err
 	})
@@ -515,7 +515,7 @@ func (f *fixture) claimFor(q *stations.Queue, st uuid.UUID) func(context.Context
 		var got []stations.Claim
 		err := wall.InOrg(ctx, f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 			var err error
-			got, err = q.Claim(ctx, tx, f.scope, st, 1)
+			got, err = q.Claim(ctx, tx, f.scope, stations.Claimer{Station: st}, 1)
 			return err
 		})
 		return got, err
@@ -633,7 +633,7 @@ func TestOnlyClaimsRenewalsAndTheTimeSeenGoUnrecorded(t *testing.T) {
 		return err
 	})
 	claim := func(ctx context.Context, tx tenancy.Tx) error {
-		got, err := f.q.Claim(ctx, tx, f.scope, st, 1)
+		got, err := f.q.Claim(ctx, tx, f.scope, stations.Claimer{Station: st}, 1)
 		if len(got) == 1 {
 			fence = got[0].Fence
 		}
@@ -667,4 +667,19 @@ func TestOnlyClaimsRenewalsAndTheTimeSeenGoUnrecorded(t *testing.T) {
 		_, err := f.q.Sweep(ctx, tx, f.scope)
 		return err
 	})
+}
+
+// A Station is asked for a renewal often enough to hear of a stop soon, and never so rarely that two that fail lose the lease.
+func TestTheTimeBetweenRenewalsIsWithinAThirdOfTheLease(t *testing.T) {
+	for _, c := range []struct{ lease, every, want time.Duration }{
+		{0, 0, 10 * time.Second}, {0, 20 * time.Second, 20 * time.Second}, {0, time.Hour, 30 * time.Second}, {15 * time.Second, 0, 5 * time.Second},
+	} {
+		q, err := stations.New(stations.Config{Clock: clock.NewFake(wallStart), Recorder: &recorder{}, Limits: stations.Limits{Lease: c.lease, RenewEvery: c.every}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := q.Limits().RenewEvery; got != c.want {
+			t.Errorf("a lease of %s and a renewal every %s: %s, want %s", c.lease, c.every, got, c.want)
+		}
+	}
 }

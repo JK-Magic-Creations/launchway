@@ -39,11 +39,11 @@ func (s *Service) issue(ctx context.Context, purpose string, operator uuid.UUID,
 	if err := s.Provision(ctx); err != nil {
 		return "", err
 	}
-	secret, text, err := newCode()
+	id, err := newRowID()
 	if err != nil {
 		return "", err
 	}
-	id, err := newRowID()
+	secret, text, err := newTypedCode(id)
 	if err != nil {
 		return "", err
 	}
@@ -114,12 +114,17 @@ type redeemed struct {
 func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (redeemed, []directory.Entry, error) {
 	q := accessdb.New(tx)
 	now := s.clock.Now()
+	codeID, secret, ok := parseTypedCode(typed)
 	row, err := q.GetLiveCode(ctx)
 	if tenancy.IsNoRows(err) {
 		return redeemed{}, nil, errRefused
 	}
 	if err != nil {
 		return redeemed{}, nil, err
+	}
+	if !ok || codeID != row.ID {
+		// Not a try of this code: it spends nothing of the code's, so junk from anywhere cannot keep the holder from using it.
+		return redeemed{}, nil, errRefused
 	}
 	if int64(row.Attempts) >= triesAllowed(row.ExpiresAt.Add(-CodeLife), now) {
 		// The cell has compared all the tries it may by now: this one is not compared, the code stays live, and the refusal is
@@ -130,12 +135,7 @@ func (s *Service) checkCode(ctx context.Context, tx tenancy.Tx, typed string) (r
 	if err != nil {
 		return redeemed{}, nil, err
 	}
-	secret, ok := parseCode(typed)
-	if !ok {
-		secret = make([]byte, codeBytes)
-	}
-	match := sameVerifier(verifier(purposeCode, secret), plain) && ok
-	if !match {
+	if !sameVerifier(verifier(purposeCode, secret), plain) {
 		if err = q.CountAttempt(ctx, row.ID); err != nil {
 			return redeemed{}, nil, err
 		}

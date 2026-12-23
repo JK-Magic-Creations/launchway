@@ -68,6 +68,10 @@ func (h roles) Authorize(_ context.Context, req api.AuthzRequest) error {
 	return api.ErrDenied
 }
 
+func (h roles) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return h.Authorize(ctx, req)
+}
+
 // The owner holds every permission of the contract, a developer reads and manages, and a viewer only reads.
 var contractRoles = roles{byCaller: map[uuid.UUID][]string{
 	owner:     {"toggles.read", "toggles.manage", "toggles.protect"},
@@ -174,6 +178,9 @@ func newServer(t *testing.T) *server {
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	deps := moduletest.Deps()
 	deps.Authorizer, deps.Organizations, deps.Projects, deps.Crypt = contractRoles, api.CellOrganizations(cell), places.Units(), keys
+	if deps.Graph, err = moduletest.GraphFor(set); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)

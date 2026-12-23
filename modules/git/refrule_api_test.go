@@ -214,3 +214,21 @@ func mustJSON(t *testing.T, v any) []byte {
 	}
 	return b
 }
+
+// The word of an identity provider makes, changes and removes no rule, and the answer says how to go on without a passkey.
+func TestTheWordOfAProviderChangesNoRule(t *testing.T) {
+	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
+	made := w.call(t, "POST", "/repositories/payments/ref-rules", whole(`{"pattern":"refs/heads/x"}`), "Idempotency-Key", key(), "X-Test-Fresh", "yes")
+	expect(t, "make a rule", made, 201)
+	path := "/repositories/payments/ref-rules/" + fmt.Sprint(made.body["id"])
+	for what, c := range map[string]struct{ method, path, body string }{
+		"make":   {"POST", "/repositories/payments/ref-rules", whole(`{"pattern":"refs/heads/y"}`)},
+		"change": {"PUT", path, whole(`{"pattern":"refs/heads/x","allow_force":true}`)},
+		"remove": {"DELETE", path, ""},
+	} {
+		got := w.call(t, c.method, c.path, c.body, "Idempotency-Key", key(), "X-Test-Fresh", "yes", "X-Test-Provider", "yes")
+		expect(t, what+" by the word of a provider", got, 401, "code", "step_up_required", "detail~", "add one first")
+	}
+	expect(t, "the rule is as it was", w.call(t, "GET", path, ""), 200, "allow_force", "false")
+}

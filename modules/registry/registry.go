@@ -28,6 +28,9 @@ var migrations embed.FS
 // Name is the module's name: its migration source, its database schema and the prefix of its kinds.
 const Name = "registry"
 
+// repositoryExplain says what a repository is, in the register of Projects and in the software graph.
+const repositoryExplain = "An image repository: its manifests, tags and blobs."
+
 // ResourceRepository is the kind of resource a repository is in the register of Projects.
 const ResourceRepository = "repository"
 
@@ -98,7 +101,8 @@ func (Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Records:    kinds(),
-		Resources:  []projects.KindDecl{{Name: ResourceRepository, Explain: "An image repository: its manifests, tags and blobs."}},
+		Resources:  []projects.KindDecl{{Name: ResourceRepository, Explain: repositoryExplain}},
+		Graph:      module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: projects.FullKind(Name, ResourceRepository), Explain: repositoryExplain}}},
 		Jobs: []module.JobKind{
 			{Kind: JobCollect, Explain: "Lets go of the blobs and manifests of an Organization that nothing refers to, after a grace."},
 			{Kind: JobPurge, Explain: "Removes what the deleted repositories of an Organization held, a batch at a time."},

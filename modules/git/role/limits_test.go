@@ -359,7 +359,7 @@ func TestNegativeLimitsAreRefusedAndZeroTakesTheDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := Limits{AdvertiseTimeout: time.Minute, IdleTimeout: 5 * time.Minute, MaxDuration: 6 * time.Hour, MaxPushBytes: 2 << 30,
-		MaxFetchBytes: 32 << 20, MaxCommandBytes: 8 << 20, MaxConcurrent: 32, MaxPerCaller: 16, QueueWait: 30 * time.Second,
+		MaxFetchBytes: 32 << 20, MaxCommandBytes: 8 << 20, MaxConcurrent: 32, MaxPerCaller: 16, MaxAnonymous: 16, MaxPerAnonymous: 4, AnonymousMaxDuration: 30 * time.Minute, QueueWait: 30 * time.Second,
 		MaxPending: 128, RatePerCaller: 50, RateBurst: 200, HeaderTimeout: 20 * time.Second,
 		MaxChangedPaths: 1000, MaxChangedBytes: 32 << 10, ChangedPathsTimeout: 10 * time.Second,
 		Browse: BrowseLimits{Timeout: 10 * time.Second, Total: 10 * time.Second, MaxAnswer: 4 << 20, MaxOutput: 8 << 20, MaxConcurrent: 8, MaxPerCaller: 6, MaxPerOrg: 6, MaxPending: 32, QueueWait: time.Second, MaxBlob: 512 << 10,

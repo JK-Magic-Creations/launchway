@@ -8,6 +8,8 @@ package records_test
 import (
 	"context"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall/call"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb"
 )
@@ -15,12 +17,31 @@ import (
 // recordsCalls is every query of github.com/jk-magic-creations/launchway-kernel/kernel/records/internal/recordsdb.
 func recordsCalls() call.Table[recordsdb.Queries] {
 	return call.Table[recordsdb.Queries]{
-		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "MissingNodes", "MonthsEnd", "ValidIndexes"},
+		Names: []string{"ChangeEdgesBegunHere", "ChangeNodesBegunHere", "DeleteEdgesBegunHere", "DeleteNodesBegunHere", "EdgesNotAsGiven", "EdgeAtTheCap", "EndChangedEdges", "EndChangedNodes", "EndEdges", "EndNodes", "GetEntry", "GetPrivate", "GraphEdgesBegun", "GraphEdgesEnded", "GraphFrontierIn", "GraphFrontierOut", "GraphInEndedAfter", "GraphInHolding", "GraphProjectsHolding", "GraphNodeAt", "GraphNodeHolding", "GraphNodesBegun", "GraphNodesEnded", "GraphNodesHolding", "GraphOutEndedAfter", "GraphOutHolding", "InsertEdges", "InsertEntry", "InsertNodes", "ListEntries", "ListEntriesOfActor", "ListEntriesOfKind", "ListEntriesOfRequest", "ListEntriesOfTarget", "LiveEdgeIDs", "LiveEdgesFrom", "LiveEdgesTo", "LockNodes", "MissingNodes", "MonthsEnd", "NodesNotAsGiven", "RecreatedNodes", "ReopenEdges", "ValidIndexes", "OpenScope", "LockScope", "ReadScope", "SaveScope", "ListScopesOfSource", "ListEvidenceRange", "InsertEvidence", "UpdateEvidence", "DeleteEvidence", "LockSubjects", "AddSubjects", "ScopeSaysNodes", "DropSubjects", "NodesStillSaidAbout", "ReopenEdgesAtTheCap", "CountScopes", "ForgetEmptyScopes"},
 		Calls: []call.Call[recordsdb.Queries]{
+			{Name: "OpenScope", Run: runOpenScope},
+			{Name: "LockScope", Run: runLockScope},
+			{Name: "ReadScope", Run: runReadScope},
+			{Name: "SaveScope", Run: runSaveScope},
+			{Name: "ListScopesOfSource", Run: runListScopesOfSource},
+			{Name: "ListEvidenceRange", Run: runListEvidenceRange},
+			{Name: "InsertEvidence", Run: runInsertEvidence},
+			{Name: "UpdateEvidence", Run: runUpdateEvidence},
+			{Name: "DeleteEvidence", Run: runDeleteEvidence},
+			{Name: "LockSubjects", Run: runLockSubjects},
+			{Name: "AddSubjects", Run: runAddSubjects},
+			{Name: "ScopeSaysNodes", Run: runScopeSaysNodes},
+			{Name: "DropSubjects", Run: runDropSubjects},
+			{Name: "NodesStillSaidAbout", Run: runNodesStillSaidAbout},
+			{Name: "ReopenEdgesAtTheCap", Run: runReopenEdgesAtTheCap},
+			{Name: "CountScopes", Run: runCountScopes},
+			{Name: "ForgetEmptyScopes", Run: runForgetEmptyScopes},
 			{Name: "ChangeEdgesBegunHere", Run: runChangeEdgesBegunHere},
 			{Name: "ChangeNodesBegunHere", Run: runChangeNodesBegunHere},
 			{Name: "DeleteEdgesBegunHere", Run: runDeleteEdgesBegunHere},
 			{Name: "DeleteNodesBegunHere", Run: runDeleteNodesBegunHere},
+			{Name: "EdgesNotAsGiven", Run: runEdgesNotAsGiven},
+			{Name: "EdgeAtTheCap", Run: runEdgeAtTheCap},
 			{Name: "EndChangedEdges", Run: runEndChangedEdges},
 			{Name: "EndChangedNodes", Run: runEndChangedNodes},
 			{Name: "EndEdges", Run: runEndEdges},
@@ -33,10 +54,12 @@ func recordsCalls() call.Table[recordsdb.Queries] {
 			{Name: "GraphFrontierOut", Run: runGraphFrontierOut},
 			{Name: "GraphInEndedAfter", Run: runGraphInEndedAfter},
 			{Name: "GraphInHolding", Run: runGraphInHolding},
+			{Name: "GraphProjectsHolding", Run: runGraphProjectsHolding},
 			{Name: "GraphNodeAt", Run: runGraphNodeAt},
 			{Name: "GraphNodeHolding", Run: runGraphNodeHolding},
 			{Name: "GraphNodesBegun", Run: runGraphNodesBegun},
 			{Name: "GraphNodesEnded", Run: runGraphNodesEnded},
+			{Name: "GraphNodesHolding", Run: runGraphNodesHolding},
 			{Name: "GraphOutEndedAfter", Run: runGraphOutEndedAfter},
 			{Name: "GraphOutHolding", Run: runGraphOutHolding},
 			{Name: "InsertEdges", Run: runInsertEdges},
@@ -50,8 +73,12 @@ func recordsCalls() call.Table[recordsdb.Queries] {
 			{Name: "LiveEdgeIDs", Run: runLiveEdgeIDs},
 			{Name: "LiveEdgesFrom", Run: runLiveEdgesFrom},
 			{Name: "LiveEdgesTo", Run: runLiveEdgesTo},
+			{Name: "LockNodes", Run: runLockNodes},
 			{Name: "MissingNodes", Run: runMissingNodes},
 			{Name: "MonthsEnd", Run: runMonthsEnd},
+			{Name: "NodesNotAsGiven", Run: runNodesNotAsGiven},
+			{Name: "RecreatedNodes", Run: runRecreatedNodes},
+			{Name: "ReopenEdges", Run: runReopenEdges},
 			{Name: "ValidIndexes", Run: runValidIndexes},
 		},
 	}
@@ -1017,4 +1044,294 @@ func collectrecordsdbMissingNodesParams(dst *[]string, v recordsdb.MissingNodesP
 
 func collectrecordsdbMonthsEndRow(dst *[]string, v recordsdb.MonthsEndRow) {
 	call.Text(dst, v.TableName)
+}
+
+func runEdgeAtTheCap(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.EdgeAtTheCapParams{OrgID: v.OrgID(), Most: 1000} // the arrays are the Tune function's
+	call.Tune(tune, "EdgeAtTheCap", &a1)
+	call.IDs(&out.Given, a1.FromIds)
+	call.Texts(&out.Given, a1.Kinds)
+	call.IDs(&out.Given, a1.ToIds)
+	r0, err := qr.EdgeAtTheCap(ctx, a1)
+	out.Err = err
+	call.Texts(&out.Returned, r0)
+	return out
+}
+
+func runGraphNodesHolding(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.GraphNodesHoldingParams{OrgID: v.OrgID()} // the ids are the Tune function's
+	call.Tune(tune, "GraphNodesHolding", &a1)
+	call.IDs(&out.Given, a1.NodeIds)
+	r0, err := qr.GraphNodesHolding(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.GraphNodesHoldingRow) {
+		call.ID(dst, r.NodeID)
+		call.Text(dst, r.KindName)
+		call.Text(dst, r.Key)
+		call.Text(dst, r.Props)
+	})
+	return out
+}
+
+func runRecreatedNodes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.RecreatedNodesParams{OrgID: v.OrgID()} // the ids are the Tune function's
+	call.Tune(tune, "RecreatedNodes", &a1)
+	call.IDs(&out.Given, a1.NodeIds)
+	r0, err := qr.RecreatedNodes(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runReopenEdges(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ReopenEdgesParams{OrgID: v.OrgID(), GapSeconds: 60} // the arrays are the Tune function's
+	call.Tune(tune, "ReopenEdges", &a1)
+	call.IDs(&out.Given, a1.FromIds)
+	call.Texts(&out.Given, a1.Kinds)
+	call.IDs(&out.Given, a1.ToIds)
+	call.Texts(&out.Given, a1.Hows)
+	r0, err := qr.ReopenEdges(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runLockNodes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.LockNodesParams{OrgID: v.OrgID()} // the ids are the Tune function's
+	call.Tune(tune, "LockNodes", &a1)
+	call.IDs(&out.Given, a1.NodeIds)
+	r0, err := qr.LockNodes(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runNodesNotAsGiven(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.NodesNotAsGivenParams{OrgID: v.OrgID()} // the arrays are the Tune function's
+	call.Tune(tune, "NodesNotAsGiven", &a1)
+	call.IDs(&out.Given, a1.NodeIds)
+	call.Texts(&out.Given, a1.Hows)
+	r0, err := qr.NodesNotAsGiven(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.NodesNotAsGivenRow) {
+		call.IDs(dst, []uuid.UUID{r.NodeID})
+	})
+	return out
+}
+
+func runEdgesNotAsGiven(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.EdgesNotAsGivenParams{OrgID: v.OrgID()} // the arrays are the Tune function's
+	call.Tune(tune, "EdgesNotAsGiven", &a1)
+	call.IDs(&out.Given, a1.FromIds)
+	call.Texts(&out.Given, a1.Kinds)
+	call.IDs(&out.Given, a1.ToIds)
+	call.Texts(&out.Given, a1.Hows)
+	r0, err := qr.EdgesNotAsGiven(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = int64(len(r0)), true
+	return out
+}
+
+func runGraphProjectsHolding(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.GraphProjectsHoldingParams{OrgID: v.OrgID(), AfterID: uuid.Nil, PageSize: 100}
+	call.Tune(tune, "GraphProjectsHolding", &a1)
+	r0, err := qr.GraphProjectsHolding(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.GraphProjectsHoldingRow) {
+		call.IDs(dst, []uuid.UUID{r.NodeID})
+		call.Texts(dst, []string{r.Key})
+	})
+	return out
+}
+
+func runOpenScope(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.OpenScopeParams{OrgID: v.OrgID()} // the rest is the Tune function's
+	call.Tune(tune, "OpenScope", &a1)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.OpenScope(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runLockScope(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.LockScopeParams{OrgID: v.OrgID()}
+	call.Tune(tune, "LockScope", &a1)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.LockScope(ctx, a1)
+	if out.Err = err; err == nil {
+		call.Texts(&out.Returned, []string{r0.RunCommit, r0.Failure})
+	}
+	return out
+}
+
+func runReadScope(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ReadScopeParams{OrgID: v.OrgID()}
+	call.Tune(tune, "ReadScope", &a1)
+	call.ID(&out.Given, a1.ID)
+	r0, err := qr.ReadScope(ctx, a1)
+	out.Err = err
+	if err == nil {
+		call.Text(&out.Returned, r0.DoneCommit)
+	}
+	return out
+}
+
+func runSaveScope(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.SaveScopeParams{OrgID: v.OrgID()}
+	call.Tune(tune, "SaveScope", &a1)
+	call.ID(&out.Given, a1.ID)
+	call.Text(&out.Given, a1.RunCommit)
+	out.Err = qr.SaveScope(ctx, a1)
+	return out
+}
+
+func runListScopesOfSource(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ListScopesOfSourceParams{OrgID: v.OrgID()}
+	call.Tune(tune, "ListScopesOfSource", &a1)
+	r0, err := qr.ListScopesOfSource(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.ListScopesOfSourceRow) {
+		call.IDs(dst, []uuid.UUID{r.ID})
+		call.Texts(dst, []string{r.AboutKey})
+	})
+	return out
+}
+
+func runListEvidenceRange(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ListEvidenceRangeParams{OrgID: v.OrgID()}
+	call.Tune(tune, "ListEvidenceRange", &a1)
+	call.ID(&out.Given, a1.ScopeID)
+	r0, err := qr.ListEvidenceRange(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.ListEvidenceRangeRow) {
+		call.IDs(dst, []uuid.UUID{r.ID, r.SubjectID})
+		call.Texts(dst, []string{r.File, r.Key, r.Props})
+	})
+	return out
+}
+
+func runInsertEvidence(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.InsertEvidenceParams{OrgID: v.OrgID()}
+	call.Tune(tune, "InsertEvidence", &a1)
+	call.ID(&out.Given, a1.ScopeID)
+	call.IDs(&out.Given, a1.Ids)
+	call.Texts(&out.Given, a1.Keys)
+	r0, err := qr.InsertEvidence(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+// byIDs runs a statement that takes ids and answers how many rows it touched.
+func byIDs(ids []uuid.UUID, run func() (int64, error)) call.Outcome {
+	var out call.Outcome
+	call.IDs(&out.Given, ids)
+	out.Number, out.Err = run()
+	out.HasNumber = true
+	return out
+}
+
+func runUpdateEvidence(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := recordsdb.UpdateEvidenceParams{OrgID: v.OrgID()}
+	call.Tune(tune, "UpdateEvidence", &a1)
+	return byIDs(a1.Ids, func() (int64, error) { return qr.UpdateEvidence(ctx, a1) })
+}
+
+func runDeleteEvidence(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := recordsdb.DeleteEvidenceParams{OrgID: v.OrgID()}
+	call.Tune(tune, "DeleteEvidence", &a1)
+	return byIDs(a1.Ids, func() (int64, error) { return qr.DeleteEvidence(ctx, a1) })
+}
+
+func runLockSubjects(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := recordsdb.LockSubjectsParams{OrgID: v.OrgID()}
+	call.Tune(tune, "LockSubjects", &a1)
+	return byIDs(a1.SubjectIds, func() (int64, error) { return qr.LockSubjects(ctx, a1) })
+}
+
+func runDropSubjects(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	a1 := recordsdb.DropSubjectsParams{OrgID: v.OrgID()}
+	call.Tune(tune, "DropSubjects", &a1)
+	return byIDs(a1.SubjectIds, func() (int64, error) { return qr.DropSubjects(ctx, a1) })
+}
+
+func runAddSubjects(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.AddSubjectsParams{OrgID: v.OrgID()}
+	call.Tune(tune, "AddSubjects", &a1)
+	call.IDs(&out.Given, a1.SubjectIds)
+	r0, err := qr.AddSubjects(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, r recordsdb.AddSubjectsRow) { call.IDs(dst, []uuid.UUID{r.SubjectID}) })
+	return out
+}
+
+func runScopeSaysNodes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ScopeSaysNodesParams{OrgID: v.OrgID()}
+	call.Tune(tune, "ScopeSaysNodes", &a1)
+	call.ID(&out.Given, a1.ScopeID)
+	call.IDs(&out.Given, a1.SubjectIds)
+	r0, err := qr.ScopeSaysNodes(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runNodesStillSaidAbout(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.NodesStillSaidAboutParams{OrgID: v.OrgID()}
+	call.Tune(tune, "NodesStillSaidAbout", &a1)
+	call.IDs(&out.Given, a1.NodeIds)
+	r0, err := qr.NodesStillSaidAbout(ctx, a1)
+	out.Err = err
+	call.IDs(&out.Returned, r0)
+	return out
+}
+
+func runReopenEdgesAtTheCap(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ReopenEdgesAtTheCapParams{OrgID: v.OrgID()}
+	call.Tune(tune, "ReopenEdgesAtTheCap", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.ReopenEdgesAtTheCap(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
+}
+
+func runForgetEmptyScopes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.ForgetEmptyScopesParams{OrgID: v.OrgID(), Most: 10}
+	call.Tune(tune, "ForgetEmptyScopes", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	out.Err = qr.ForgetEmptyScopes(ctx, a1)
+	return out
+}
+
+func runCountScopes(ctx context.Context, qr *recordsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := recordsdb.CountScopesParams{OrgID: v.OrgID(), Bound: 100}
+	call.Tune(tune, "CountScopes", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	r0, err := qr.CountScopes(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
+	return out
 }

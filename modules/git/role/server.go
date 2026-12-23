@@ -92,12 +92,17 @@ type Server struct {
 	slots         *limiter
 	// reads is the share of the slots the read operations may take, and lasts holds what is known of the last commit of the entries of
 	// a directory.
-	reads     *limiter
-	orgReads  *limiter
-	lasts     *lastCache
-	requests  activity
-	callbacks activity
-	audits    activity
+	reads    *limiter
+	orgReads *limiter
+	// writes bounds the commits the server makes of files, by Organization: how many are put together at once is how much of the staging
+	// directory they can take.
+	writes *limiter
+	// prepareTime is how long a commit of files may take to be put together.
+	prepareTime time.Duration
+	lasts       *lastCache
+	requests    activity
+	callbacks   activity
+	audits      activity
 }
 
 // NewServer makes a Server.
@@ -116,7 +121,7 @@ func NewServer(c Config) (*Server, error) {
 		c.AuditContext = c.Context
 	}
 	s := &Server{pushes: make(chan *pushJob), life: c.Context, stopped: c.Context.Done(), auditLife: c.AuditContext, noticeTimeout: notifyTimeout, storage: c.Storage, auth: c.Authorizer, notify: c.Notifier, gate: c.Gate, observe: c.Observer, clock: c.Clock,
-		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock), reads: newReadLimiter(limits, c.Clock), orgReads: newOrgLimiter(limits, c.Clock), lasts: newLastCache()}
+		pacer: c.Pacer, log: c.Logger, limits: limits, realm: c.Realm, network: c.Network, slots: newLimiter(limits, c.Clock), reads: newReadLimiter(limits, c.Clock), orgReads: newOrgLimiter(limits, c.Clock), writes: newWriteLimiter(c.Clock), prepareTime: prepareTime, lasts: newLastCache()}
 	for range limits.MaxConcurrent {
 		s.workers = append(s.workers, spawn.Go(c.Context, "git push worker", func(ctx context.Context) error { return s.worker(ctx) }))
 	}
@@ -173,6 +178,7 @@ type call struct {
 	// denyForce is the judge's plan for the push of this request: Git runs with the refusal of non-fast-forward updates.
 	denyForce bool
 	startBy   time.Time
+	still     func(context.Context) error
 	version   int64
 	// access is the request as it was first put to the Authorizer, before a decision replaced its provisional ids. A stale
 	// decision is put again with it before Git starts.
@@ -271,7 +277,7 @@ func (s *Server) finish(w *respWriter, c *call, start time.Time) {
 	svc := strings.TrimPrefix(c.req.service, "git-")
 	s.observe.Observe(Observation{Transport: TransportHTTPS, Service: svc, Advertise: c.req.advertise, Outcome: c.outcome,
 		Status: w.status, Duration: s.clock.Since(start), BytesIn: c.in.Load(), BytesOut: c.out.Load(),
-		Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Verdict: c.verdict, Push: c.push})
+		Organization: c.req.org, Repository: c.req.repo, Caller: c.caller, Verdict: c.verdict, Push: c.push, Client: c.client})
 }
 
 // ConfigureHTTP sets the limits of an http.Server that serves this Server: how long a client may take to send its headers and how
@@ -367,8 +373,11 @@ func (s *Server) refuseTransfer(w http.ResponseWriter, c *call, outcome Outcome,
 // The answers that must not differ. An anonymous caller is given the first for a private repository and for one that does not
 // exist, and for a write to a public one; a signed-in caller is given the second for a repository that is not theirs to see.
 const (
-	msgSignIn   = "Authentication is required to use this repository. Sign in, and check the repository address."
-	msgNotFound = "Repository not found. Check the address, and that your account may read the repository."
+	msgSignIn = "Authentication is required to use this repository. Sign in, and check the repository address."
+	// msgNotMade is told only to a caller who may read the repository: it is not on this server.
+	msgNotMade     = "This repository is not on the Git server: it is being made, or its making failed. Try again in a moment."
+	msgNotFound    = "Repository not found. Check the address, and that your account may read the repository."
+	msgAccessEnded = "Your access to this repository has ended, so the transfer was stopped."
 )
 
 // serve is the life of one request: it is screened, counted, authorized, opened, given a slot and served, and each step that
@@ -393,6 +402,7 @@ func (s *Server) serve(w *respWriter, r *http.Request, c *call) {
 	if !s.authorize(w, r, c) || !s.rateAllowed(w, c, "caller "+c.caller) {
 		return
 	}
+	s.boundAnonymous(c)
 	lease, ok := s.lease(w, c)
 	if !ok {
 		return
@@ -465,6 +475,20 @@ func (s *Server) bindContext(parent context.Context, c *call, total time.Duratio
 		}
 	}
 	return ctx
+}
+
+// boundAnonymous gives a request of a caller with no sign-in the shorter total time.
+func (s *Server) boundAnonymous(c *call) {
+	if c.caller != "" || c.req.advertise || s.limits.AnonymousMaxDuration >= s.limits.MaxDuration {
+		return
+	}
+	whole := c.cancel
+	s.bindContext(c.ctx, c, s.limits.AnonymousMaxDuration)
+	short := c.cancel
+	c.cancel = func() {
+		short()
+		whole()
+	}
 }
 
 // rateAllowed counts a request against the rate of one caller, which is an address before anyone is asked and the caller after.
@@ -579,7 +603,10 @@ func (s *Server) startEnded(ctx context.Context, w http.ResponseWriter, c *call)
 // none in the answer.
 func (s *Server) unservable(w http.ResponseWriter, c *call, err error) {
 	if errors.Is(err, ErrNotFound) {
-		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
+		// The request was authorized against the repository's record, so it is one the platform keeps: the disk does not have it
+		// (yet). A 404 would send the caller to check the name and the permission.
+		w.Header().Set("Retry-After", "5")
+		s.refuse(w, c, OutcomeBusy, http.StatusServiceUnavailable, msgNotMade)
 		return
 	}
 	if errors.Is(err, ErrImportBusy) {
@@ -679,7 +706,7 @@ func (s *Server) applyDecision(c *call, decision Decision) Decision {
 	if decision.Organization != uuid.Nil && decision.Repository != uuid.Nil {
 		c.req.org, c.req.repo = decision.Organization, decision.Repository
 	}
-	c.caller, c.verdict, c.notify, c.judge, c.startBy, c.version = decision.Caller, decision.Verdict, decision.Notify, decision.Judge, decision.StartBy, decision.RepositoryVersion
+	c.caller, c.verdict, c.notify, c.judge, c.startBy, c.still, c.version = decision.Caller, decision.Verdict, decision.Notify, decision.Judge, decision.StartBy, decision.Still, decision.RepositoryVersion
 	return decision
 }
 
@@ -763,11 +790,13 @@ func (s *Server) answerNotAllowed(w http.ResponseWriter, c *call, d Decision) {
 // takeSlot waits for one of the server's Git processes, within the caller's share, and answers when there is none. The wait ends
 // when the request's time does, and when the repository is deleted.
 func (s *Server) takeSlot(w *respWriter, c *call, l *lease) (func(), bool) {
-	key := c.caller
-	if key == "" {
-		key = "anonymous " + addressKey(c.client)
+	var release func()
+	var err error
+	if c.caller == "" {
+		release, err = s.slots.acquireAnonymous(c.ctx, "anonymous "+addressKey(c.client), s.limits.QueueWait, l.gone())
+	} else {
+		release, err = s.slots.acquire(c.ctx, c.caller, s.limits.QueueWait, l.gone())
 	}
-	release, err := s.slots.acquire(c.ctx, key, s.limits.QueueWait, l.gone())
 	switch {
 	case err == nil:
 		return release, true

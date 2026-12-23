@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -31,11 +32,15 @@ import (
 )
 
 // The errors a call answers with. An answer the server gave is an *Error, which matches one of these with errors.Is; a failure to
-// reach the server is any other error.
+// reach the server is any other error, and so is the answer of something in between (*Unreached): a proxy that has no server to pass the
+// request to answers 401, 404, 409 or 503 of its own, which says nothing of the Station or of an item.
 var (
 	// ErrRefused is an answer that the Station's credential is not accepted: it is revoked, its key is not the server's, or its
 	// signature does not hold. A Station that is refused stops; it does not try again.
 	ErrRefused = errors.New("client: the server does not accept the Station's credential")
+	// ErrClock is an answer that the request was made at a time too far from the server's: the machine's clock is wrong. The credential is not
+	// refused, and the request works once the clock is right.
+	ErrClock = errors.New("client: this machine's clock is too far from the server's: set it, by NTP for example")
 	// ErrConflict is an answer that the item is not held under the fence named: its lease ended, it finished, or another Station has it.
 	ErrConflict = errors.New("client: the item is not held under that fence")
 	// ErrNotFound is an answer that the item, the Organization or the pool is not there for the Station.
@@ -55,9 +60,32 @@ var (
 // revokedReason is the reason a stream gives when the Station's credential is no longer accepted.
 const revokedReason = "identity_revoked"
 
+// problemType is how the type of each of the server's problems begins; its code follows.
+const problemType = "urn:launchway:problem:"
+
+// clockCode is the code of the refusal of a request whose times are too far from the server's clock.
+const clockCode = "clock_skew"
+
+// finalCodes are the codes of the server for the statuses that end what a Station does: its credential, an item or a result. The same status
+// with another code, or with none, is not the server's word on that.
+func finalCodes() map[int][]string {
+	return map[int][]string{
+		http.StatusUnauthorized: {"unauthenticated", clockCode},
+		http.StatusNotFound:     {"not_found"},
+		http.StatusConflict:     {"conflict", "already_exists"},
+	}
+}
+
+// Unreached is an answer that is not one of the server's problems, so the server was not reached, or its answer did not come back.
+type Unreached struct{ Status int }
+
+func (e *Unreached) Error() string {
+	return fmt.Sprintf("client: the server was not reached: something on the way answered %d", e.Status)
+}
+
 // Error is an answer of the server that is not a success.
 type Error struct {
-	// Status is the HTTP status and Code the code the problem names ("" when it names none).
+	// Status is the HTTP status and Code the code the problem names.
 	Status int
 	Code   string
 }
@@ -72,6 +100,8 @@ func (e *Error) Error() string {
 // Is matches the sentinel the answer means.
 func (e *Error) Is(target error) bool {
 	switch {
+	case e.Code == clockCode:
+		return target == ErrClock
 	case e.Status == http.StatusUnauthorized || e.Code == revokedReason:
 		return target == ErrRefused
 	case e.Status == http.StatusConflict:
@@ -98,6 +128,8 @@ const (
 	assertionLife = 30 * time.Second
 	// maxAnswer bounds an answer that is read whole.
 	maxAnswer = 1 << 20
+	// maxPart bounds the answer to a request for a part of a file.
+	maxPart = 16 << 20
 	// maxEvent bounds an event of a claim's stream, as the contract does.
 	maxEvent = 64 << 10
 )
@@ -123,7 +155,12 @@ type Config struct {
 	OrganizationID uuid.UUID
 	Station        uuid.UUID
 	KeyVersion     int
+	// Start names this run of the program: an id that is larger than that of every run before (a UUID of version 7). uuid.Nil names none.
+	Start uuid.UUID
 }
+
+// StartHeader is the header of a claim that names the run of the program that makes it.
+const StartHeader = "Station-Start"
 
 // Client is a Station's connection to its server.
 type Client struct {
@@ -136,6 +173,7 @@ type Client struct {
 	orgID   uuid.UUID
 	station uuid.UUID
 	version int
+	start   uuid.UUID
 }
 
 // ValidateServer reads a server address: it must be https, or http for a loopback host, and name a host and no path, query or user.
@@ -190,7 +228,7 @@ func New(cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("client: %w", err)
 	}
-	return &Client{base: base, http: h, clk: cfg.Clock, slug: cfg.Organization, key: cfg.Key, orgID: cfg.OrganizationID, station: cfg.Station, version: cfg.KeyVersion}, nil
+	return &Client{base: base, http: h, clk: cfg.Clock, slug: cfg.Organization, key: cfg.Key, orgID: cfg.OrganizationID, station: cfg.Station, version: cfg.KeyVersion, start: cfg.Start}, nil
 }
 
 // Joined is the identity the server gave a Station that joined.
@@ -232,10 +270,15 @@ type Item struct {
 	Fence          int64     `json:"fence"`
 	Attempt        int       `json:"attempt"`
 	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	// RenewInSeconds is when the server wants the first renewal; a server that does not say gives zero.
+	RenewInSeconds int `json:"renew_in_seconds"`
+	// LeaseSeconds is how long the lease lasts from the claim on; a server that does not say gives zero.
+	LeaseSeconds int `json:"lease_seconds"`
 }
 
 // Claim takes up to limit items of the Station's pool whose labels it has, waiting up to wait seconds when there are none. It
 // returns no items when the wait ended with none.
+// The claim carries the start of the program (Config.Start), so that the word that an earlier run ended never reaches it.
 func (c *Client) Claim(ctx context.Context, limit, wait int) ([]Item, error) {
 	query := url.Values{"limit": {strconv.Itoa(limit)}, "wait": {strconv.Itoa(wait)}}
 	path := c.orgPath("/station-claims")
@@ -254,6 +297,9 @@ func (c *Client) Claim(ctx context.Context, limit, wait int) ([]Item, error) {
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Station "+token)
+	if c.start != uuid.Nil {
+		req.Header.Set(StartHeader, c.start.String())
+	}
 	resp, err := c.http.Do(ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("client: claim: %w", err)
@@ -328,37 +374,50 @@ var ErrModulePath = errors.New("client: a module route is a path under the Organ
 // of an item it holds, and returns the body of a success. tail is the path after the Organization's, starting with a slash. The Station
 // can reach no other path with it: no query, no dot segment, no empty segment and no escaped slash. A refusal of the server is an *Error.
 func (c *Client) Module(ctx context.Context, method, tail string, body []byte) ([]byte, error) {
-	if method != http.MethodGet && method != http.MethodPut && method != http.MethodPost {
+	if method != http.MethodGet && method != http.MethodPut && method != http.MethodPost || !moduleTail(tail) {
 		return nil, ErrModulePath
-	}
-	if !strings.HasPrefix(tail, "/") || strings.ContainsAny(tail, "?#\\%") || len(tail) > 512 {
-		return nil, ErrModulePath
-	}
-	for _, seg := range strings.Split(tail[1:], "/") {
-		if seg == "" || seg == "." || seg == ".." {
-			return nil, ErrModulePath
-		}
 	}
 	return c.call(ctx, method, c.orgPath(tail), "", nil, body)
 }
 
-// Renew extends the lease of an item the Station holds under the fence, and answers the new end of the lease.
-func (c *Client) Renew(ctx context.Context, item uuid.UUID, fence int64) (time.Time, error) {
+// moduleTail says whether a path is one of a module under the Organization.
+func moduleTail(tail string) bool {
+	if !strings.HasPrefix(tail, "/") || strings.ContainsAny(tail, "?#\\%") || len(tail) > 512 {
+		return false
+	}
+	for _, seg := range strings.Split(tail[1:], "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// Lease is the answer to a renewal: when the lease ends now, whether the server asks the Station to stop the work, and when it wants the
+// next renewal (zero from a server that does not say).
+type Lease struct {
+	LeaseExpiresAt time.Time `json:"lease_expires_at"`
+	Stop           bool      `json:"stop"`
+	RenewInSeconds int       `json:"renew_in_seconds"`
+	// LeaseSeconds is how long the lease lasts from the renewal on; a server that does not say gives zero.
+	LeaseSeconds int `json:"lease_seconds"`
+}
+
+// Renew extends the lease of an item the Station holds under the fence.
+func (c *Client) Renew(ctx context.Context, item uuid.UUID, fence int64) (Lease, error) {
 	body, err := json.Marshal(map[string]int64{"fence": fence})
 	if err != nil {
-		return time.Time{}, err
+		return Lease{}, err
 	}
 	raw, err := c.call(ctx, http.MethodPut, c.itemPath(item)+"/lease", "", nil, body)
 	if err != nil {
-		return time.Time{}, err
+		return Lease{}, err
 	}
-	var out struct {
-		LeaseExpiresAt time.Time `json:"lease_expires_at"`
-	}
+	var out Lease
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return time.Time{}, fmt.Errorf("client: the renewal answer: %w", err)
+		return Lease{}, fmt.Errorf("client: the renewal answer: %w", err)
 	}
-	return out.LeaseExpiresAt, nil
+	return out, nil
 }
 
 // Finish ends an item the Station holds under the fence, with its outcome and code. It answers whether the same finish was made
@@ -384,6 +443,30 @@ func (c *Client) Finish(ctx context.Context, item uuid.UUID, fence int64, outcom
 // Release hands an item back under the fence: it is queued again at once.
 func (c *Client) Release(ctx context.Context, item uuid.UUID, fence int64) error {
 	_, err := c.call(ctx, http.MethodDelete, c.itemPath(item)+"/claim", "fence="+strconv.FormatInt(fence, 10), nil, nil)
+	return err
+}
+
+// Drop says that the Station no longer works on an item it held under the fence. The server then calls it lost, if it had begun, and does not
+// wait for the lease to end. What the Station does not hold is left as it is.
+func (c *Client) Drop(ctx context.Context, item uuid.UUID, fence int64) error {
+	return c.drop(ctx, map[string]any{"item": item, "fence": fence})
+}
+
+// DropEarlier says that nothing runs any more of what runs of the program before this one claimed; with its own, nor of what this one did. What
+// a later run claimed is left as it is, however late the word arrives.
+func (c *Client) DropEarlier(ctx context.Context, own bool) error {
+	if c.start == uuid.Nil {
+		return c.drop(ctx, map[string]any{})
+	}
+	return c.drop(ctx, map[string]any{"start": c.start, "is_start_over": own})
+}
+
+func (c *Client) drop(ctx context.Context, in map[string]any) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+	_, err = c.call(ctx, http.MethodPut, c.orgPath("/station-losses"), "", nil, body)
 	return err
 }
 
@@ -466,7 +549,11 @@ func (c *Client) callWithTokenWithin(ctx context.Context, limit time.Duration, m
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, answerOf(resp)
 	}
-	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
+	most := int64(maxAnswer)
+	if headers["Range"] != "" {
+		most = maxPart
+	}
+	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, most))
 	return raw, closeWith(resp, rerr)
 }
 
@@ -510,21 +597,39 @@ func (c *Client) request(ctx context.Context, method, path, rawQuery string, bod
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	req.Header.Set("Launchway-Station-Runs", runs)
 	return req, nil
 }
 
-// answerOf is the error of an answer that is not a success: its status, and the code its problem names. It reads and closes the
-// body; a failure to read or close it is joined to the error, so the answer keeps its type.
+// runs names what this Station runs of what was added to a step after the first release. The server gives a step that needs one of them only
+// to a Station that names it; an older server ignores the header.
+const runs = "outputs"
+
+// answerOf is the error of an answer that is not a success: an *Error when the body is a problem of the server's, and otherwise an *Unreached.
+// It reads and closes the body; a failure to read or close it is joined to the error, so the answer keeps its type.
 func answerOf(resp *http.Response) error {
 	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswer))
-	ans := &Error{Status: resp.StatusCode}
-	var p struct {
-		Code string `json:"code"`
+	var p problem
+	if json.Unmarshal(raw, &p) != nil || !p.isServers(resp.StatusCode) {
+		return closeWith(resp, errors.Join(&Unreached{Status: resp.StatusCode}, rerr))
 	}
-	if json.Unmarshal(raw, &p) == nil {
-		ans.Code = p.Code
+	return closeWith(resp, errors.Join(&Error{Status: resp.StatusCode, Code: p.Code}, rerr))
+}
+
+// problem is what a Station reads of a problem document.
+type problem struct {
+	Type   string `json:"type"`
+	Status int    `json:"status"`
+	Code   string `json:"code"`
+}
+
+// isServers says whether the problem is one the server writes, under the status it came with.
+func (p problem) isServers(status int) bool {
+	if p.Code == "" || p.Type != problemType+p.Code || p.Status != status {
+		return false
 	}
-	return closeWith(resp, errors.Join(ans, rerr))
+	known, isFinal := finalCodes()[status]
+	return !isFinal || slices.Contains(known, p.Code)
 }
 
 // closeWith closes the body of an answer and joins a failure to close it to err.
@@ -535,6 +640,16 @@ func closeWith(resp *http.Response, err error) error {
 // publicOf is the public half of a key: an Ed25519 private key ends with it.
 func publicOf(key ed25519.PrivateKey) ed25519.PublicKey {
 	return ed25519.PublicKey(key[ed25519.SeedSize:])
+}
+
+// MayTryAgain says whether a call that failed can be made again: the server was not reached, or it answered that it is in trouble, is asked too
+// often, or finds the machine's clock wrong. Any other answer of the server is final.
+func MayTryAgain(err error) bool {
+	var answer *Error
+	if errors.As(err, &answer) {
+		return answer.Status >= http.StatusInternalServerError || answer.Status == http.StatusTooManyRequests || answer.Code == clockCode
+	}
+	return isNetwork(err)
 }
 
 // isNetwork says whether an error is a failure to reach the server, rather than an answer of it.

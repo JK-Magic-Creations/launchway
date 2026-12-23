@@ -3,6 +3,8 @@ package blob
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -15,14 +17,21 @@ import (
 //
 //   - What the Organization may still take is split over SliceCount rows (the slices). A request takes what it needs from the
 //     slices it can lock without waiting (SKIP LOCKED), in one statement, all or nothing, and records where it took from on its
-//     session. Taking is the only thing that writes a slice on the request path, and a request that finds every slice locked
-//     says ErrBusy instead of waiting.
+//     session. Taking is the only thing that writes a slice on the request path. No request waits for a lock: one that finds
+//     every slice locked holds nothing, looks again a few times after a short pause, and then says ErrBusy.
 //   - Every other movement (a commit settling its reservation, an abandoned upload giving it back, a removed object giving its
 //     size back) only inserts a row of changes. The fold, a job, adds the rows up and applies them: the credits to a slice, the
 //     rest to the one row of totals, which only the fold writes.
 //   - Free + held + used is the limit at every moment of every transaction (a reservation moves bytes from free to held in
 //     the transaction that inserts the session; a commit moves held to used by a change row). The fold also notices when
 //     the limit itself changed (the sum no longer adds up) and adds or takes the difference.
+
+// The waits of a reservation that finds every slice held: the first, doubled each time until the last. A request waits about a
+// quarter of a second at most, and half as much again for the jitter, before it is told ErrBusy.
+const (
+	firstSliceWait = 2 * time.Millisecond
+	lastSliceWait  = 128 * time.Millisecond
+)
 
 // reservation is what a request took: the slices, and from each how many bytes and objects.
 type reservation struct {
@@ -86,31 +95,43 @@ func (s *Service) reserve(ctx context.Context, q *blobdb.Queries, scope tenancy.
 // reserveFor is reserve for a number of objects: one for an object that starts, none for a step of room a growing object adds.
 func (s *Service) reserveFor(ctx context.Context, q *blobdb.Queries, scope tenancy.Scope, id uuid.UUID, size, objects int64) (reservation, error) {
 	org := scope.Organization().ID()
-	one, err := q.ReserveOneSlice(ctx, blobdb.ReserveOneSliceParams{OrgID: org, Bytes: size, Objects: objects, Start: int32(id[15]) % SliceCount})
-	if err != nil {
-		return reservation{}, err
-	}
-	if len(one) == 1 {
-		return reservation{slices: []int16{one[0]}, bytes: []int64{size}, objects: []int64{objects}}, nil
-	}
-	rows, err := q.ReserveQuota(ctx, blobdb.ReserveQuotaParams{OrgID: org, Bytes: size, Objects: objects})
-	if err != nil {
-		return reservation{}, err
-	}
-	if len(rows) == 0 {
-		return reservation{}, fmt.Errorf("%w: the reservation statement returned nothing", errBadState)
-	}
-	if !rows[0].Fits {
-		return reservation{}, s.refusal(ctx, q, org, size, objects, int(rows[0].Seen))
-	}
-	var r reservation
-	for _, row := range rows {
-		if row.Slice < 0 {
+	for wait := firstSliceWait; ; wait *= 2 {
+		one, err := q.ReserveOneSlice(ctx, blobdb.ReserveOneSliceParams{OrgID: org, Bytes: size, Objects: objects, Start: int32(id[15]) % SliceCount})
+		if err != nil {
+			return reservation{}, err
+		}
+		if len(one) == 1 {
+			return reservation{slices: []int16{one[0]}, bytes: []int64{size}, objects: []int64{objects}}, nil
+		}
+		rows, err := q.ReserveQuota(ctx, blobdb.ReserveQuotaParams{OrgID: org, Bytes: size, Objects: objects})
+		if err != nil {
+			return reservation{}, err
+		}
+		if len(rows) == 0 {
+			return reservation{}, fmt.Errorf("%w: the reservation statement returned nothing", errBadState)
+		}
+		// Every slice was held by another request, so this one holds no lock and may look again: a reservation is held for the
+		// length of a short transaction, and clients that move many things at once are not to be refused for that.
+		if !rows[0].Fits && rows[0].Seen == 0 && wait <= lastSliceWait {
+			select {
+			case <-ctx.Done():
+				return reservation{}, ctx.Err()
+			case <-time.After(wait + rand.N(wait)):
+			}
 			continue
 		}
-		r.slices, r.bytes, r.objects = append(r.slices, row.Slice), append(r.bytes, row.Bytes), append(r.objects, row.Objects)
+		if !rows[0].Fits {
+			return reservation{}, s.refusal(ctx, q, org, size, objects, int(rows[0].Seen))
+		}
+		var r reservation
+		for _, row := range rows {
+			if row.Slice < 0 {
+				continue
+			}
+			r.slices, r.bytes, r.objects = append(r.slices, row.Slice), append(r.bytes, row.Bytes), append(r.objects, row.Objects)
+		}
+		return r, nil
 	}
-	return r, nil
 }
 
 // refusal says why nothing was taken: busy when slices were held by others or when unfolded credits would make it fit, over the

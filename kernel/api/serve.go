@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"sort"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 )
 
@@ -22,6 +24,8 @@ const maxPath = 2048
 
 // reqState is what the server knows about one request while it is served.
 type reqState struct {
+	// reading is how the request's address was read, for the operator who asks.
+	reading forwarded.Reading
 	// id is the server's: it names the request in the answer, the logs, the ledger and the trail.
 	id string
 	// correlation is the X-Request-Id the caller sent, when it is plain: a value of the logs only, never an id of the ledger.
@@ -41,8 +45,12 @@ type reqState struct {
 	hold *slotHold
 	// flight holds what the request is counted against in the caps on requests being served.
 	flight *slotHold
+	// readBy gives the connection the time by which what is left of the request must have arrived.
+	readBy func(time.Time) error
 	// addr is the network address of the client.
 	addr string
+	// client is the client's own address as the server believes it, and peer the proxy it came through; both for the log.
+	client, peer string
 	// rate is the limit the request is nearest to using up, as the limiter said, for the RateLimit headers.
 	rate RateDecision
 }
@@ -108,13 +116,45 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if s.cfg.Web != nil && !apiPath(r.URL.Path) {
-		s.cfg.Web.ServeHTTP(w, r)
+		s.serveWeb(w, r)
 		return
 	}
 	rq := &reqState{id: uuid.NewString(), correlation: correlationID(r), method: r.Method, start: s.cfg.Clock.Now(), hold: &slotHold{}, flight: &slotHold{}}
 	resp := s.respond(w, r, rq)
+	closeEnded(w, r)
 	resp.write(w, rq, s.doc.ResponseHeaders())
 	s.after(r, rq, resp)
+}
+
+// closeEnded closes an HTTP/1 connection whose context has ended with the answer on it: every later request on it would begin
+// ended, and a proxy sends other people's requests there. The connection's context is the parent of the request's, and nothing
+// else ends it here. HTTP/2 has a context for each request.
+func closeEnded(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor == 1 && r.Context().Err() != nil {
+		w.Header().Set("Connection", "close")
+	}
+}
+
+type originKey struct{}
+
+// serveWeb hands a request to the web application, which writes its own log line: the context says where the request came from.
+func (s *Server) serveWeb(w http.ResponseWriter, r *http.Request) {
+	from := s.network.Read(r)
+	s.warnProxies(r)
+	s.cfg.Web.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), originKey{}, from)))
+}
+
+// RequestOrigin is where a request the server handed to Config.Web came from.
+func RequestOrigin(ctx context.Context) (forwarded.Reading, bool) {
+	from, ok := ctx.Value(originKey{}).(forwarded.Reading)
+	return from, ok
+}
+
+// warnProxies says, now and then, that requests do not come the way the proxies named say they should.
+func (s *Server) warnProxies(r *http.Request) {
+	if say := s.watch.Warning(s.network, r, s.cfg.Clock.Now()); say != "" {
+		s.cfg.Logger.LogAttrs(r.Context(), slog.LevelWarn, say)
+	}
 }
 
 // apiPath says a path belongs to the API: /v1 and everything under it.
@@ -124,6 +164,7 @@ func apiPath(p string) bool { return p == "/v1" || strings.HasPrefix(p, "/v1/") 
 func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *response {
 	defer rq.flight.Release()
 	rc := http.NewResponseController(w)
+	rq.readBy = rc.SetReadDeadline
 	rt, values, refusal := s.admit(rc, r, rq)
 	if refusal != nil {
 		return refusal
@@ -131,7 +172,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 	defer rq.hold.Abandon()
 	ctx, cancel := context.WithTimeout(r.Context(), rt.timeout)
 	defer cancel()
-	s.setDeadlines(ctx, rc, rt)
+	s.setDeadlines(ctx, rc, rt, r.ContentLength != 0)
 	var resp *response
 	task := spawn.Go(ctx, "api-request", func(ctx context.Context) error {
 		resp = s.pipeline(ctx, r, rq, values)
@@ -143,6 +184,7 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 	case err == nil && resp.accepted != nil:
 		return s.stream(w, r, rq, resp.accepted)
 	case err == nil && resp.file != nil:
+		closeEnded(w, r)
 		return s.sendFile(w, rq, resp.file)
 	case err == nil:
 		return resp
@@ -161,7 +203,9 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, rq *reqState) *
 // address (nobody is known yet), finds the route, checks the size the client announced and counts the request against the cap on
 // requests being served. A refusal is the answer.
 func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqState) (*route, map[string]string, *response) {
-	rq.addr = s.clientAddress(r)
+	rq.from(s.network.Client(r), forwarded.Peer(r))
+	rq.reading = s.network.Read(r)
+	s.warnProxies(r)
 	if f, inner := innerFactOf(r.Context()); inner {
 		// A request the endpoint made for a tool is counted against the address of the call that made it.
 		rq.addr = f.address
@@ -199,11 +243,110 @@ func (s *Server) admit(rc *http.ResponseController, r *http.Request, rq *reqStat
 	return rt, values, nil
 }
 
+// enterAnonymous counts a request that needs no credential against the cap of all of them and the share of its address.
+func (s *Server) enterAnonymous(rq *reqState) bool {
+	mine, ok := s.anonymous.enter(rq.addr)
+	if !ok {
+		return false
+	}
+	all, ok := s.anonymous.enter("")
+	if !ok {
+		mine()
+		return false
+	}
+	rq.flight.add(mine)
+	rq.flight.add(all)
+	return true
+}
+
+// The longest a request that needs no credential waits for a place to run in.
+const anonymousWait = 100 * time.Millisecond
+
+// takesAnonymousSlot says whether a request of the route runs in the places of those that need no credential: all of them but
+// health, readiness and the contract, which are answered from memory.
+func takesAnonymousSlot(rt *route) bool {
+	switch rt.op.ID {
+	case "getHealth", "getReadiness", "getContract":
+		return false
+	}
+	return rt.op.Auth == "none"
+}
+
+// waitAnonymous is enterAnonymous that waits a moment for a place.
+func (s *Server) waitAnonymous(ctx context.Context, rq *reqState) bool {
+	ctx, cancel := context.WithTimeout(ctx, anonymousWait)
+	defer cancel()
+	for {
+		room := s.anonymous.room()
+		if s.enterAnonymous(rq) {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-room:
+		}
+	}
+}
+
+// holdBody takes in a body about to be read of a request that needs no credential: it gets a short time to arrive, and is
+// dropped when the pool is full and its sender holds most. done gives its place back, and no time: of a body that came whole
+// net/http has taken the time away, and one that did not keeps the short time, so the answer does not wait for the rest of it.
+// The place is given back also when the request ends.
+func (s *Server) holdBody(ctx context.Context, rq *reqState) (done func()) {
+	if rq.readBy == nil {
+		return func() {}
+	}
+	readBy := func(at time.Time) {
+		if err := rq.readBy(at); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			s.cfg.Logger.LogAttrs(ctx, slog.LevelDebug, "read deadline", slog.Any("error", err))
+		}
+	}
+	if dl, ok := deadlineIn(ctx, anonymousBodyTime); ok {
+		readBy(dl)
+	}
+	release := s.bodies.enter(rq.addr, func() { readBy(time.Unix(1, 0)) })
+	rq.flight.add(release)
+	return release
+}
+
+// from notes where a request came from: the address it is counted against, and for the log the client's own and, when a proxy
+// stood between, the proxy's.
+func (rq *reqState) from(client, peer netip.Addr) {
+	rq.addr = addressOfPeer(client)
+	if client.IsValid() {
+		rq.client = client.String()
+	}
+	if peer.IsValid() && peer != client {
+		rq.peer = peer.String()
+	}
+}
+
+// addresses are the log attributes of where the request came from.
+func (rq *reqState) addresses() []slog.Attr {
+	attrs := []slog.Attr{slog.String("client", rq.client)}
+	if rq.peer != "" {
+		attrs = append(attrs, slog.String("peer", rq.peer))
+	}
+	return attrs
+}
+
+// countNobody counts a request of nobody known against its address and then its site. The site is asked only of an address
+// within its own limit, so one network cannot use up its neighbours'. The decision noted for the answer's headers is the
+// address's.
+func (s *Server) countNobody(ctx context.Context, rq *reqState) RateDecision {
+	d := s.cfg.Limiter.Allow(ctx, RateKey{Address: rq.addr})
+	rq.noteRate(d)
+	if site := siteOf(rq.addr); d.Allowed && site != rq.addr {
+		d = s.cfg.Limiter.Allow(ctx, RateKey{Site: site})
+	}
+	return d
+}
+
 // addressRefusal counts a request that is from nobody known against its network address and answers 429 when the address has
 // made too many.
 func (s *Server) addressRefusal(ctx context.Context, rq *reqState) *response {
-	d := s.cfg.Limiter.Allow(ctx, RateKey{Address: rq.addr})
-	rq.noteRate(d)
+	d := s.countNobody(ctx, rq)
 	if d.Allowed {
 		return nil
 	}
@@ -212,13 +355,20 @@ func (s *Server) addressRefusal(ctx context.Context, rq *reqState) *response {
 
 // setDeadlines gives the connection the times of the route: the body must arrive before the answer is due, so a slow client is
 // told it was too slow (408) and not that the server was; an ordinary answer must be written within its class's time and a margin.
-func (s *Server) setDeadlines(ctx context.Context, rc *http.ResponseController, rt *route) {
+//
+// A request with no body is given no time to read. net/http is by then reading the connection to hear whether the client leaves,
+// and a time that passes there ends the context of the connection, not of the request: every later request on it, which may be
+// another person's when a proxy sends them, begins ended. Once a body has been read, net/http takes the time away itself and
+// nothing here gives it back.
+func (s *Server) setDeadlines(ctx context.Context, rc *http.ResponseController, rt *route, body bool) {
 	dl, ok := ctx.Deadline()
 	if !ok {
 		return
 	}
-	if err := rc.SetReadDeadline(dl.Add(-rt.timeout / 4)); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		s.cfg.Logger.LogAttrs(ctx, slog.LevelDebug, "read deadline", slog.Any("error", err))
+	if body {
+		if err := rc.SetReadDeadline(dl.Add(-rt.timeout / 4)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			s.cfg.Logger.LogAttrs(ctx, slog.LevelDebug, "read deadline", slog.Any("error", err))
+		}
 	}
 	if rt.stream != nil {
 		return
@@ -352,6 +502,7 @@ func (s *Server) after(r *http.Request, rq *reqState, resp *response) {
 		slog.Int("status", resp.status), slog.Duration("duration", elapsed), slog.Int64("bytes", max(int64(len(resp.body)), resp.sent)),
 		slog.String("principal", who), slog.String("organization", org),
 	}
+	attrs = append(attrs, rq.addresses()...)
 	attrs = append(attrs, rq.noteAttrs()...)
 	attrs = append(attrs, mcpAttrs(r.Context())...)
 	if resp.problem != nil {

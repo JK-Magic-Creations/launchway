@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in triggers and schedule
 
 # Feature ledger: Triggers and schedules
 
-**In short.** 13 capabilities in this area. Every row is planned: a Flight is started by hand today, and the planner does not yet read triggers. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 15 capabilities in this area. A push starts a Flight today, and so does a person; schedules, webhooks and pull request triggers are not built. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -15,8 +15,8 @@ question: "Which capabilities does the platform specify in triggers and schedule
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| A push starts a Flight, filtered by branch, tag and changed paths | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
-| Every trigger decision records in words why a Flight started or did not | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
+| A push starts a Flight, filtered by branch, tag and changed paths | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Built |
+| Every trigger decision records in words why a Flight started or did not | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Building |
 | Filter on paths changed since the last successful Flight of the same pipeline | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
 | A pull request opened, updated or reopened starts a Flight, and a Flight for a fork gets no secrets | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
 | The state of a Flight is posted back to the commit and to the pull request | - | [Delivery: Status back to Git hosts](../../architecture/pipelines/delivery.md#status-back-to-git-hosts) | Planned |
@@ -37,4 +37,6 @@ question: "Which capabilities does the platform specify in triggers and schedule
 |---|---|---|---|
 | Lanes: a newer push supersedes the waiting and running Flights of the same lane | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
 | A concurrency group queues Flights fairly, by Organization and then by Project | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
-| Re-run a whole Flight, or only its failed steps, against the same commit | - | [Pipelines: Pipelines](../../architecture/pipelines/index.md) | Planned |
+| Re-run a whole Flight, only its failed steps, or steps by name, against the same commit; a plan says first what would run | A Flight of its own; the rest is taken over with its logs and files; secrets only while the commit is on its ref | [Pipelines: Running a Flight again](../../architecture/pipelines/index.md#running-a-flight-again) | Built |
+| Cancel a Flight with a reason, and see who canceled it and why | The Station stops what runs within its renewal time and sends the log there is | [Pipelines: Canceling a Flight](../../architecture/pipelines/index.md#canceling-a-flight) | Built |
+| A newer push to a branch replaces the Flights of older pushes, when the file says `supersede` | Off by default; the default branch only when named; Flights a person started are left alone | [Pipelines: Replacing older Flights](../../architecture/pipelines/index.md#replacing-older-flights) | Built |

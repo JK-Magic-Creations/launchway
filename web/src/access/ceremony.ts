@@ -75,6 +75,22 @@ export function acceptInvitation(invitation: string, step: (s: Step) => void, si
   );
 }
 
+/** acceptWithPasskey accepts an invitation with a passkey the person has already, as from another Organization here, and signs them in as
+ * the member it makes. */
+export function acceptWithPasskey(invitation: string, step: (s: Step) => void, signal?: AbortSignal): Promise<void> {
+  return assertWith(
+    async () => ({
+      options: (await call("startInvitationWithPasskey", { body: { invitation } }, signal)).data,
+      state: null,
+    }),
+    async (credential) => {
+      await call("finishInvitationWithPasskey", { body: { credential } }, signal);
+    },
+    step,
+    signal,
+  );
+}
+
 /** signInMember signs a person in to the Organization with the slug, with a passkey the browser lets them pick. */
 export function signInMember(organization: string, step: (s: Step) => void, signal?: AbortSignal): Promise<void> {
   return assertWith(

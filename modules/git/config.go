@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -176,18 +177,25 @@ type Hosting struct {
 	jobs Queue
 	// recordsOnly lets a repository of the platform's Git server be made with no disk (the tests of the records ask for it).
 	recordsOnly bool
-	log         *slog.Logger
+	// heldByPeer says another server of the cell has the disk and answers this one (Module.Peer).
+	heldByPeer bool
+	log        *slog.Logger
 	// signals sends the signals the module declares (SignalRefUpdated); nil when the server gave the module no queue.
 	signals signalSender
 	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.
 	stations *stations.Units
+	// secretsReach says which refs have runs that a granted secret can reach (Module.SecretsReach).
+	secretsReach SecretsReach
 	// browse is a Browser given directly, which the tests of the read operations use; the server gives one through the DiskLink.
 	browse Browser
 	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.
 	sealer sealerOf
-	// maintainer says whether the actor of a unit holds the permission of a maintainer of repositories (git.admin); nil means nobody does,
+	// maintainer says whether the actor of a unit holds the permission of a maintainer of repositories (git.pull_admin); nil means nobody does,
 	// so a question that cannot be asked is answered no.
 	maintainer func(ctx context.Context, u *work.Unit) (bool, error)
+	// holds says whether an actor holds a permission now in the Organization with the slug. It is asked once the unit of the request is over,
+	// when the question may take a connection of its own. Nil means it cannot be asked.
+	holds func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

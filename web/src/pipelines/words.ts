@@ -9,6 +9,13 @@ export const flightWords: Readonly<Record<Flight["status"], string>> = {
   canceled: "Canceled",
 };
 
+/** stateWords is the state of a run, with the failures its pipeline allowed: a run that passed with one is never shown as a plain success. */
+export function stateWords(f: Pick<Flight, "status" | "allowed_failures">): string {
+  return f.allowed_failures === 0
+    ? flightWords[f.status]
+    : `${flightWords[f.status]}, ${f.allowed_failures} failed (allowed)`;
+}
+
 /** The light of a Flight, beside its state in words. */
 export const flightLights: Readonly<Record<Flight["status"], LightState>> = {
   queued: "waiting",
@@ -37,9 +44,35 @@ const principals: Readonly<Record<Flight["started_by"]["kind"], string>> = {
   operator: "the operator",
 };
 
-/** startedBy says who started a Flight, as far as the server tells: the kind of principal, never a name it does not give. */
+/** startedBy says who started a Flight, as far as the server tells: the kind of principal, never a name it does not give. A
+ * repeat was run again by somebody. */
 export function startedBy(flight: Flight): string {
-  return `Started by ${principals[flight.started_by.kind]}`;
+  return `${flight.trigger === "rerun" ? "Run again" : "Started"} by ${principals[flight.started_by.kind]}`;
+}
+
+/** who names a principal: "you" for the person looking, else its kind. */
+export function who(by: Flight["started_by"], me: string | null): string {
+  return by.id === me ? "you" : principals[by.kind];
+}
+
+const cancelCauses: Readonly<Record<string, string>> = {
+  canceled: "Somebody asked for it",
+  deadline: "It had not ended at its deadline",
+  replaced: "A newer push to the branch has a run",
+};
+
+/** cancelCause says in words what a cancel was for; a cause the page does not know is shown as the server writes it. */
+export function cancelCause(cause: string): string {
+  return cancelCauses[cause] ?? cause;
+}
+
+/** Why the steps of a repeat are given no secret. */
+export function withheldWords(why: NonNullable<Flight["secrets_withheld"]>): string {
+  return {
+    unlinked: "the pipeline is linked to no repository of this server",
+    ref_not_allowed: "the run was for no branch or tag",
+    commit_not_on_ref: "its commit is no longer in the history of its branch or tag",
+  }[why];
 }
 
 /** A step that has ended, or is no longer going to run. */

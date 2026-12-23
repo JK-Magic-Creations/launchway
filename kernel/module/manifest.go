@@ -56,6 +56,20 @@ type Manifest struct {
 	// Resources are the kinds of resource the module places in Projects (a repository, a pipeline): each lives in one Project,
 	// and is placed, moved and removed with Kit.Projects in the module's unit of work.
 	Resources []projects.KindDecl
+	// Graph are the kinds of node and of edge the module owns in the software graph (Kit.Graph): each named with the module's name and
+	// a dot. Every kind of resource the module declares is also a kind of node of the same name. An edge kind may join the module's
+	// kinds and those of the modules it needs, and a kernel part's; GraphAnyResource as an end stands for every kind of resource of
+	// the module and its needs. The module writes and retires only these kinds, in its unit of work.
+	Graph GraphDecl
+	// GraphReads are the shared kinds of the kernel's parts the module reads besides its own and its needs' ("projects.project" and
+	// "projects.holds": which Project holds one of its resources, and the Project's name and path). A name that no kernel part shares
+	// stops the server at start. A module sees a shared kind's shared properties only, and a shared edge only when the node at its
+	// other end is a kind the module reads.
+	GraphReads []string
+	// ProjectHooks, when set, is told in the kernel's own transaction when a Project is made, when the paths of Projects change and
+	// when Projects are deleted (projects.Hooks), so the module can keep what it holds by Project in step. The hooks of the modules
+	// run in the order of the modules' names; an error from one fails the change.
+	ProjectHooks projects.Hooks
 	// Sealed are the columns of the module's own schema that hold sealed values (Kit.Sealer): a secret the module must use again, such
 	// as the key a webhook is signed with, is kept sealed, not hashed. The migration check holds each to the classification: a column
 	// of enc=sealed in a class that may be sealed (secret, personal or customer-content).
@@ -72,6 +86,14 @@ type Manifest struct {
 	// Participant is the module's part in the deletion of an Organization. Required when the module has migrations or kinds of
 	// stored object: what it keeps of an Organization must go when the Organization does.
 	Participant work.Participant
+	// Decisions are the permissions of the module's own contract whose use is a decision whichever operation comes to it. A module that asks
+	// for one inside other work (Kit.Authorize, Kit.AuthorizeFor) is told no for a caller driven by an agent, as the door refuses an agent
+	// the operations that are decisions. Every operation that names one is marked decision, or the modules do not load.
+	Decisions []string
+	// Asks are the permissions the module asks for inside its work (Kit.Authorize, Kit.AuthorizeFor), its own and other modules': it is
+	// answered about no other. One that guards an operation marked decision must be in Decisions, or the modules do not load: else a tool
+	// would come to the decision by way of the question. A permission that guards both, and is asked for what is no decision, is two.
+	Asks []string
 	// Health names the module's health checks, each bound with Kit.Health.
 	Health []string
 }

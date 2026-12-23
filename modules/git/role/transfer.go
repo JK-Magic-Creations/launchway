@@ -40,9 +40,11 @@ func (s *Server) transfer(parent context.Context, w *respWriter, r *http.Request
 func (s *Server) stage(parent context.Context, c *call, l *lease) (context.Context, deadlines, func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
+	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, c.still)
 	stopGuard := guard(ctx, cancel, l.gone(), c.rc, s.clock, s.log)
 	c.stop = func() {
 		stopGuard()
+		stopAccess()
 		stopIdle()
 	}
 	d := deadlines{rc: c.rc, clock: s.clock, idle: s.limits.IdleTimeout, abs: c.abs, touch: touch, log: s.log}
@@ -509,6 +511,8 @@ func (s *Server) allowPush(ctx context.Context, w http.ResponseWriter, r *http.R
 		s.refuse(w, c, OutcomeRefused, http.StatusForbidden, refusal.Message)
 	case errors.Is(context.Cause(ctx), errDeleted):
 		s.refuse(w, c, OutcomeNotFound, http.StatusNotFound, msgNotFound)
+	case errors.Is(context.Cause(ctx), ErrAccessEnded):
+		s.refuse(w, c, OutcomeDenied, http.StatusForbidden, endedMessage(context.Cause(ctx)))
 	case errors.Is(context.Cause(ctx), errIdle):
 		s.refuse(w, c, OutcomeTimeout, http.StatusGatewayTimeout, s.idleMessage())
 	case s.endedEarly(w, r, c):
@@ -536,6 +540,8 @@ func (s *Server) stageProblem(ctx context.Context) (int, Outcome, string, bool) 
 		return http.StatusServiceUnavailable, OutcomeError, "This Git server is stopping. Try again in a minute.", true
 	case errors.Is(cause, errDeleted):
 		return http.StatusNotFound, OutcomeNotFound, msgNotFound, true
+	case errors.Is(cause, ErrAccessEnded):
+		return http.StatusForbidden, OutcomeDenied, endedMessage(cause), true
 	case errors.Is(cause, errIdle):
 		return http.StatusGatewayTimeout, OutcomeTimeout, s.idleMessage(), true
 	}
@@ -658,4 +664,13 @@ func refShown(err error) string {
 		name = append(name[:120], '.', '.', '.')
 	}
 	return "which is " + strconv.Quote(string(name)) + ","
+}
+
+// endedMessage is what a transfer that was stopped is told: the reason that came with the end, or that the caller's access has ended.
+func endedMessage(cause error) string {
+	var why *Refusal
+	if errors.As(cause, &why) {
+		return why.Message
+	}
+	return msgAccessEnded
 }

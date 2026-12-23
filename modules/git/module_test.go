@@ -63,10 +63,16 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 				if err != nil {
 					return err
 				}
+				if err = q.StorageWanted(ctx, gitdb.StorageWantedParams{OrgID: org, RepositoryID: r.ID, At: time.Now()}); err != nil {
+					return err
+				}
 				if err = seedMirror(ctx, q, org, r.ID, strings.HasSuffix(name, "-one")); err != nil {
 					return err
 				}
 				if err = seedPull(ctx, q, org, r.ID, tag); err != nil {
+					return err
+				}
+				if err = q.InsertCommitIntent(ctx, commitIntent(org, r.ID)); err != nil {
 					return err
 				}
 				if err = seedRefRule(ctx, q, org, &r.ID, "refs/heads/"+name); err != nil {
@@ -85,7 +91,7 @@ func TestTheWallSuitePassesTheGitModule(t *testing.T) {
 
 // tuneGitParams gives the wall suite's parameters the values the tables' checks hold a row to; the suite's own are not ones a row can have.
 func tuneGitParams(params any) {
-	if tunePullParams(params) {
+	if tunePullParams(params) || tuneStorageParams(params) {
 		return
 	}
 	// The values the table's checks hold a row to; the suite's own values are not ones a repository can have.
@@ -116,12 +122,37 @@ func tuneGitParams(params any) {
 	}
 }
 
+// tuneStorageParams tunes the arguments of the queries of the repositories that are waited for, and says whether it did.
+func tuneStorageParams(params any) bool {
+	switch p := params.(type) {
+	case *gitdb.StorageWantedParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.StorageFailedParams:
+		p.RepositoryID, p.Reason = anchorRepo(p.OrgID), "tuned"
+	case *gitdb.StorageMadeParams:
+		p.RepositoryID = anchorRepo(p.OrgID)
+	case *gitdb.StorageWaitingParams:
+		p.After = uuid.Nil
+	case *gitdb.StorageMadeOfParams:
+		p.Ids = []uuid.UUID{anchorRepo(p.OrgID)}
+	case *gitdb.StorageOfParams:
+		p.Ids = []uuid.UUID{anchorRepo(p.OrgID)}
+	default:
+		return false
+	}
+	return true
+}
+
 // tunePullParams tunes the arguments of the queries of pull requests, and says whether it did. The attack names the values of the other
 // Organization (its branches, whose names sort first, and its anchor ids, which sort first among its ids), so a control run and an attack
 // run both reach the rows they are about: a claim finds the one pending revision the seed left, a settle finds the claimed one, an advance
 // finds the branch, and an insert has a pull request to belong to.
 func tunePullParams(params any) bool {
 	switch p := params.(type) {
+	case *gitdb.InsertCommitIntentParams:
+		*p = commitIntent(p.OrgID, anchorRepo(p.OrgID))
+	case *gitdb.CommitIntentOfParams:
+		p.Branch, p.NewCommit = "main", orgSha(p.OrgID, "new")
 	case *gitdb.InsertPullRequestParams:
 		p.RepositoryID, p.Number, p.BodySealed = anchorRepo(p.OrgID), 9000, crypttest.Envelope()
 		p.Title, p.SourceBranch, p.TargetBranch, p.Head, p.Base, p.AuthorActorKind = "tuned", "tuned-source", "tuned-target", sha, sha, "person"
@@ -213,7 +244,7 @@ func newServerWorldWith(t *testing.T, mod module.Module, tune ...func(*api.Confi
 	if err := errors.Join(api.DeclareKinds(rec.Registry()), started.Set.DeclareKinds(rec.Registry())); err != nil {
 		t.Fatal(err)
 	}
-	units := wall.Checker(t, cell)
+	units := wall.Checker(t, cell, man.Bookkeeping...)
 	clk := clock.NewFake(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	cfg := api.Config{
 		Modules: started.API(), Units: units, Organizations: api.CellOrganizations(cell), Authenticator: anyone{}, Authorizer: everything{},
@@ -579,6 +610,12 @@ const sha = "0123456789abcdef0123456789abcdef01234567"
 var claimTime = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 
 const pendingSeq = 2
+
+// commitIntent is a commit of files that is not recorded yet, with the values the table holds a row to.
+func commitIntent(org, repo uuid.UUID) gitdb.InsertCommitIntentParams {
+	return gitdb.InsertCommitIntentParams{OrgID: org, ID: uuid.New(), RepositoryID: repo, Branch: "main", OldCommit: orgSha(org, "old"), NewCommit: orgSha(org, "new"),
+		Way: "api", ActorKind: "person", Actor: uuid.New(), Bypassed: []byte("[]"), CreatedAt: time.Now()}
+}
 
 // seedPull gives a repository a pull request with a revision of its own, and the anchor repository also a pending revision that a job has
 // claimed. Every Organization has different branches, titles and commits, so what the attack names of the other's is not the attacker's own;

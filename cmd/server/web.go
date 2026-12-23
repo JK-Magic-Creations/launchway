@@ -24,6 +24,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
@@ -354,6 +355,12 @@ func (s *site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	status, size, err := s.answer(w, r)
 	attrs := []slog.Attr{slog.String("request_id", id), slog.String("method", r.Method), slog.String("path", logPath(r.URL.Path)),
 		slog.Int("status", status), slog.Int("bytes", size), slog.Duration("duration", s.clock.Since(start))}
+	if from, ok := api.RequestOrigin(r.Context()); ok {
+		attrs = append(attrs, slog.String("client", from.Client))
+		if from.Peer != from.Client {
+			attrs = append(attrs, slog.String("peer", from.Peer))
+		}
+	}
 	level := slog.LevelInfo
 	if err = errors.Join(werr, err); err != nil {
 		// The answer did not reach the client whole: it went away, or read too slowly.

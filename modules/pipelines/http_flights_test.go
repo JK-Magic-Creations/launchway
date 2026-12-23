@@ -44,7 +44,7 @@ type flightServer struct {
 
 // The caller "reader" holds pipelines.read only; any other token of callers holds what the contract's roles give, here with the right to run.
 var flightRoles = roles{byCaller: map[uuid.UUID][]string{
-	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.run"},
+	person:     {"pipelines.read", "pipelines.create", "pipelines.admin", "pipelines.credentials", "pipelines.run"},
 	maintainer: {"pipelines.read"},
 }}
 
@@ -53,11 +53,11 @@ func newFlightServer(t *testing.T) *flightServer { return newFlightServerWith(t,
 // newFlightServerWith is newFlightServer with the module as given: one with a store of bytes of its own, say.
 func newFlightServerWith(t *testing.T, mod pipelines.Module) *flightServer {
 	t.Helper()
-	return newFlightServerOn(t, mod, wall.Pool{}, func(tenancy.Scope) api.Authorizer { return flightRoles })
+	return newFlightServerOn(t, mod, wall.Pool{}, func(tenancy.Scope) api.UnitAuthorizer { return flightRoles })
 }
 
 // newFlightServerOn is newFlightServerWith with the pool of connections and the Authorizer as given.
-func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, authorizer func(tenancy.Scope) api.Authorizer) *flightServer {
+func newFlightServerOn(t *testing.T, mod pipelines.Module, size wall.Pool, authorizer func(tenancy.Scope) api.UnitAuthorizer) *flightServer {
 	t.Helper()
 	set, err := module.Load(mod, gitStub{}, identityStub{})
 	if err != nil {
@@ -361,5 +361,43 @@ func TestTheStepsOfAFlightArePagedAndShowWhatTheyHold(t *testing.T) {
 	}
 	if bad, _ := s.send(t, "owner", "GET", path+"?cursor=garbage", ""); bad.status != 400 {
 		t.Errorf("a cursor that is not ours: %d %v", bad.status, bad.body)
+	}
+}
+
+// A Flight is canceled over the wire by a caller who may start one: the answer says who canceled it, when, for what and why. A caller who may
+// only read is told what they are told of a Flight that is not there, a reason of two lines is unprocessable, and the Flight is still open
+// after both. A second cancel answers the first, and the reason of nobody.
+func TestAFlightIsCanceledOverTheWire(t *testing.T) {
+	s := newFlightServer(t)
+	s.pipeline(t, "payments", s.pool)
+	started, _ := s.send(t, "owner", "POST", "/pipelines/payments/flights", `{}`)
+	at := "/flights/" + field(started.body, "id")
+	for _, c := range []struct {
+		token, body string
+		want        int
+	}{{"maintainer", `{}`, 404}, {"owner", `{"reason":"two\nlines"}`, 422}} {
+		if got, _ := s.send(t, c.token, "POST", at+"/cancel", c.body); got.status != c.want {
+			t.Errorf("%s %s: %d %v, want %d", c.token, c.body, got.status, got.body, c.want)
+		}
+	}
+	if got, _ := s.send(t, "owner", "GET", at, ""); field(got.body, "status") != "queued" || fmt.Sprint(got.body["cancel_requested"]) != "false" || got.body["canceled_by"] != nil {
+		t.Fatalf("a refused cancel changed the Flight: %v", got.body)
+	}
+	for _, reason := range []string{"The change was withdrawn.", "another"} {
+		got, _ := s.send(t, "owner", "POST", at+"/cancel", fmt.Sprintf(`{"reason":%q}`, reason))
+		if got.status != 200 || field(got.body, "cancel_requested_at") == "" || got.body["stopping"] != nil {
+			t.Errorf("the cancel: %d %v", got.status, got.body)
+		}
+		for name, want := range map[string]string{
+			"status": "canceled", "cancel_requested": "true", "cancel_reason": "The change was withdrawn.", "cancel_cause": "canceled", "cause": "canceled",
+			"canceled_by": fmt.Sprint(map[string]any{"id": person.String(), "kind": "person"}),
+		} {
+			if have := fmt.Sprint(got.body[name]); have != want {
+				t.Errorf("%s of a canceled Flight: %s, want %s", name, have, want)
+			}
+		}
+	}
+	if got, _ := s.send(t, "owner", "POST", "/flights/"+person.String()+"/cancel", ""); got.status != 404 {
+		t.Errorf("a cancel of no Flight: %d %v", got.status, got.body)
 	}
 }

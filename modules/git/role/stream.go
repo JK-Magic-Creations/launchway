@@ -207,6 +207,58 @@ func watchIdle(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Lo
 	}
 }
 
+// How often a running transfer asks whether its caller may still go on, how long one answer may take, and how long
+// it goes on after the last good answer when none comes, before it is ended as if the answer were no. That end is spread over
+// accessSpread, so that the transfers of a server that has lost its database do not all end, and start again, at one moment.
+const (
+	accessEvery   = 500 * time.Millisecond
+	accessTimeout = time.Second
+	accessKept    = 30 * time.Second
+	accessSpread  = 5 * time.Second
+)
+
+// watchAccess ends a transfer, by cancelling its context with ErrAccessEnded, once its caller may no longer make it: a member who was
+// removed, a token that was revoked. Access is decided before Git starts, and a clone can run for an hour after that. It returns the
+// function that stops the watch.
+func watchAccess(ctx context.Context, cancel context.CancelCauseFunc, log *slog.Logger, clk clock.Clock, pacer wait.Pacer, still func(context.Context) error) (stop func()) {
+	if still == nil {
+		return func() {}
+	}
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	good := clk.Now()
+	kept := accessKept - time.Duration(good.UnixNano())%accessSpread // the moment it began draws its place in the spread
+	task := spawn.Go(watchCtx, "git access watch", func(c context.Context) error {
+		return wait.EveryOn(c, pacer, accessEvery, func(c context.Context) {
+			ask, done := context.WithTimeout(c, accessTimeout)
+			defer done()
+			err := still(ask)
+			switch {
+			case err == nil:
+				good = clk.Now()
+				return
+			case c.Err() != nil:
+				return
+			case !errors.Is(err, ErrAccessEnded):
+				if clk.Now().Sub(good) < kept {
+					return
+				}
+				log.Error("a transfer is ended: whether its caller may go on could not be read", "error", err)
+			}
+			if errors.Is(err, ErrAccessEnded) {
+				cancel(err) // it may say why
+				return
+			}
+			cancel(ErrAccessEnded)
+		})
+	})
+	return func() {
+		stopWatch()
+		if err := task.Wait(ctx); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			log.Error("the access watch of a transfer ended badly", "error", err)
+		}
+	}
+}
+
 // guard ends a request when it should end, and makes sure that what it was blocked on ends with it. When ctx ends, or when gone is
 // closed (the repository was deleted, which cancels the request), it moves the connection's read and write deadlines to the
 // present, so a read of the client's body or a write of the answer that is blocked on a client that has stopped returns at once

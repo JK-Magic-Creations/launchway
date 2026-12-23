@@ -20,6 +20,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
@@ -42,12 +43,47 @@ const (
 type Module struct {
 	Needs   []string
 	Healthy func(ctx context.Context) error
+	// Placing, when set, makes the module also keep a kind of resource that lives in a Project (a note), with a node of the software
+	// graph of the same name: the module then needs the register of Projects and the graph at its start. Start hands it the kit.
+	Placing *Placing
+}
+
+// ResourceNote is the kind of resource the module keeps when it is asked to place notes (Module.Placing).
+const ResourceNote = "note"
+
+// Placing is how a test reaches what the module does with its kit once it has started: it writes the node of a note in the software
+// graph, and places the note in a Project, in the unit of work it is given, as a module does and by the names of the module surface
+// alone.
+type Placing struct{ kit *module.Kit }
+
+// PlaceNote writes the module's node of the note (keyed by its id) and then places the note in the Project, in the unit's
+// transaction: the register refuses a placement whose node was not written first.
+func (p *Placing) PlaceNote(ctx context.Context, u *work.Unit, project, id uuid.UUID, body string) error {
+	if p == nil || p.kit == nil {
+		return errors.New("examplemodule: the module has not started")
+	}
+	node := module.GraphNode{Ref: module.GraphRef{Kind: projects.FullKind(example.Name, ResourceNote), Key: id.String()},
+		Props: map[string]any{"body": body}, How: module.GraphObserved}
+	if _, err := p.kit.Graph().WriteIn(ctx, u, module.GraphBatch{Nodes: []module.GraphNode{node}}); err != nil {
+		return err
+	}
+	_, err := p.kit.Projects().PlaceIn(ctx, u, ResourceNote, id, project, projects.VisibilityOrganization)
+	return err
 }
 
 // Manifest declares every part of the module.
 func (m Module) Manifest() module.Manifest {
 	mig := example.Migrations()
+	var resources []projects.KindDecl
+	var graphKinds module.GraphDecl
+	if m.Placing != nil {
+		resources = []projects.KindDecl{{Name: ResourceNote, Explain: "A note placed in a Project."}}
+		graphKinds = module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: projects.FullKind(example.Name, ResourceNote), Explain: "A note of an Organization, by its id.",
+			Props: []module.GraphProp{{Name: "body", Type: module.GraphString, Max: 200}}}}}
+	}
 	return module.Manifest{
+		Resources:  resources,
+		Graph:      graphKinds,
 		Name:       example.Name,
 		Explain:    "Keeps short notes for an Organization; the example every kernel test of modules uses.",
 		Needs:      m.Needs,
@@ -70,6 +106,9 @@ func (m Module) Manifest() module.Manifest {
 
 // Start binds a handler for every operation, kind of job and health check the manifest declares.
 func (m Module) Start(_ context.Context, kit *module.Kit) error {
+	if m.Placing != nil {
+		m.Placing.kit = kit
+	}
 	healthy := m.Healthy
 	if healthy == nil {
 		healthy = func(context.Context) error { return nil }

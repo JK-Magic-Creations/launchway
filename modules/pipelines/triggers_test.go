@@ -44,8 +44,20 @@ type fakeRepos struct {
 	names map[uuid.UUID]string
 	// branch is the default branch Git says each repository has; "main" for one not named here.
 	branch map[uuid.UUID]string
-	// err is what every look-up fails with, when set.
-	err error
+	// err is what every look-up fails with, when set, and silent what the question about a commit on a ref fails with.
+	err, silent error
+	// gone are the commits a ref holds no more, each as the key of the question; asked are the keys that were asked for.
+	gone  map[string]bool
+	asked []string
+}
+
+func (r *fakeRepos) FindByKey(_ context.Context, _ *work.Unit, kind, key string) (module.Found, bool, error) {
+	if kind != pipelines.LookupCommitOnRef {
+		return module.Found{}, false, errors.New("an unknown lookup")
+	}
+	r.asked = append(r.asked, key)
+	err := errors.Join(r.err, r.silent)
+	return module.Found{}, err == nil && !r.gone[key], err
 }
 
 func (r *fakeRepos) Find(_ context.Context, u *work.Unit, kind string, id uuid.UUID) (module.Found, bool, error) {
@@ -74,6 +86,16 @@ func (a *fakeAuth) Authorize(_ context.Context, _ *work.Unit, permission string)
 type recordedJobs struct {
 	mu   sync.Mutex
 	jobs []queuedJob
+	// deadlines are the jobs that end a Flight at its deadline, which every start queues: kept apart from what a test looks for.
+	deadlines []queuedJob
+	// silent are the jobs that end what a Station did not stop.
+	silent []queuedJob
+	// replaces are the jobs that cancel the Flights of older pushes.
+	replaces []queuedJob
+	// starts are the jobs that start a Flight that waits for older ones.
+	starts []queuedJob
+	// retries are the jobs that end the pause of an attempt.
+	retries []queuedJob
 	// again says the queue delivers a job it ran before once more, as it may.
 	again bool
 }
@@ -89,7 +111,23 @@ func (r *recordedJobs) EnqueueFor(_ context.Context, _ *work.Unit, kind string, 
 	raw, err := json.Marshal(payload)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.jobs = append(r.jobs, queuedJob{kind, raw, len(opts)})
+	list := &r.jobs
+	if kind == pipelines.JobDeadline {
+		list = &r.deadlines
+	}
+	if kind == pipelines.JobSilent {
+		list = &r.silent
+	}
+	if kind == pipelines.JobReplace {
+		list = &r.replaces
+	}
+	if kind == pipelines.JobStartWaiting {
+		list = &r.starts
+	}
+	if kind == pipelines.JobRetry {
+		list = &r.retries
+	}
+	*list = append(*list, queuedJob{kind, raw, len(opts)})
 	return jobs.JobID{}, err
 }
 
@@ -412,6 +450,42 @@ func TestAStepIsToldTheRefItsKindAndTheEventThatStartedTheFlight(t *testing.T) {
 			h := w.take(t)
 			if c.ref != "" && h.work.Ref != c.ref || h.work.RefKind != c.kind || h.work.Event != c.event {
 				t.Errorf("the step work: ref %q kind %q event %q, want kind %q event %q", h.work.Ref, h.work.RefKind, h.work.Event, c.kind, c.event)
+			}
+		})
+	}
+}
+
+// A condition reads what started the Flight: a step for pushes runs after a push and is skipped in a Flight started by hand, and a step
+// for Flights started by hand the other way round, also once the steps before them have ended.
+func TestAConditionReadsTheEventThatStartedTheFlight(t *testing.T) {
+	const source = head + "  first: {run: make}\n  pushed: {run: make, needs: first, when: {if: \"flight.event == 'push'\"}}\n  byhand: {run: make, needs: first, when: {if: \"flight.event == 'manual'\"}}\n" +
+		"on: {push: {}}\n"
+	for event, skipped := range map[string]string{pipelines.EventPush: "byhand", pipelines.EventManual: "pushed"} {
+		t.Run(event, func(t *testing.T) {
+			w := newFlightWorld(t)
+			var f pipelines.Flight
+			if event == pipelines.EventPush {
+				repo := uuid.New()
+				w.linked(t, "p", repo)
+				if err := w.onPush(t, push(t, uuid.New(), repo, "refs/heads/main", pushA, testCommit, nil, false)); err != nil {
+					t.Fatal(err)
+				}
+				f = w.flightsOf(t, "p")[0]
+				item, fence := w.fix.ClaimQueued(t, w.station)
+				in := readResult(fence, source)
+				in.RefKind = pipelines.RefCommit
+				if _, err := w.report(t, item, in); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f = w.planFlight(t, "p", source)
+			}
+			h := w.take(t)
+			w.mustEnd(t, h, okResult(h))
+			for name, s := range w.stepsOf(t, f.ID) {
+				if name != "first" && (s.SkipKind == "condition") != (name == skipped) {
+					t.Errorf("%s: %s %q", name, s.Status, s.SkipKind)
+				}
 			}
 		})
 	}
@@ -789,7 +863,7 @@ func (w *flightWorld) setSecretRefs(t *testing.T, p pipelines.Pipeline, refs []s
 		return
 	}
 	if err := w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error {
-		_, err := w.records.Update(ctx, u, p.ID, p.Version, pipelines.Change{SecretRefs: &refs})
+		_, err := w.records.Update(ctx, u, p.ID, p.Version, pipelines.Change{SecretRefs: &refs, Proof: proved})
 		return err
 	}); err != nil {
 		t.Fatal(err)

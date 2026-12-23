@@ -20,6 +20,8 @@ type Bucket struct {
 type BucketConfig struct {
 	// Caller limits one caller; Organization limits all the callers of one Organization together.
 	Caller, Organization Bucket
+	// Ending limits the requests of one caller that end a session, apart from their other requests.
+	Ending Bucket
 	// Token limits the requests made with one API token, apart from the limit of its holder (Caller).
 	Token Bucket
 	// Transfer limits the requests made with one API token to a protocol that moves content in many small requests (a push of a
@@ -29,6 +31,10 @@ type BucketConfig struct {
 	// credential, one with no credential or one whose credential was refused. A request with a credential that was accepted is
 	// never counted against its address: the callers of one customer often share one.
 	Address Bucket
+	// Site limits the requests of nobody known from one IPv6 /48 together, whose 65,536 /64 networks would otherwise each have
+	// an Address limit of their own. It is several times Address: an office or a mobile carrier can be many people behind one
+	// /48. An IPv4 address has no site.
+	Site Bucket
 	// AuthFailure limits the refused credentials of one address and one credential (a client that keeps sending a bad one),
 	// so a bad client does not lock out the others behind the same address. AuthFailureAddress is the ceiling for all the
 	// refused credentials of one address together, a backstop against guessing with a different credential each time; it is
@@ -37,7 +43,7 @@ type BucketConfig struct {
 	// StreamsPerCaller and StreamsPerOrganization cap the streams open at once for a caller and for all the callers of an
 	// Organization; zero is no cap.
 	StreamsPerCaller, StreamsPerOrganization int
-	// MaxKeys bounds the memory: each kind of key (address, refused credential, refused address, caller, Organization, token) has its
+	// MaxKeys bounds the memory: each kind of key (address, IPv6 site, refused credential, refused address, caller, Organization, token, end of a session) has its
 	// own table of at most MaxKeys keys, so one kind can never take room or time from another. Only a key that owes nothing
 	// (one a request of which would be treated as the first) is ever forgotten; when a table is full of keys that still owe
 	// time, a key it does not know yet is refused for as long as it takes one of them to be free, never longer than its own
@@ -51,7 +57,9 @@ func DefaultBuckets() BucketConfig {
 		Caller: Bucket{PerSecond: 50, Burst: 100}, Organization: Bucket{PerSecond: 200, Burst: 400},
 		Token:       Bucket{PerSecond: 2, Burst: 120},
 		Transfer:    Bucket{PerSecond: 100, Burst: 3000},
+		Ending:      Bucket{PerSecond: 1, Burst: 30},
 		Address:     Bucket{PerSecond: 100, Burst: 200},
+		Site:        Bucket{PerSecond: 500, Burst: 1000},
 		AuthFailure: Bucket{PerSecond: 0.5, Burst: 10}, AuthFailureAddress: Bucket{PerSecond: 20, Burst: 500},
 		MaxKeys: 100000, StreamsPerCaller: 8, StreamsPerOrganization: 64,
 	}
@@ -71,12 +79,14 @@ type kind int
 
 const (
 	kindAddress kind = iota
+	kindSite
 	kindRefused
 	kindRefusedAddress
 	kindCaller
 	kindOrganization
 	kindToken
 	kindTransfer
+	kindEnding
 	kinds
 )
 
@@ -157,7 +167,7 @@ type tokenBucket struct {
 // NewTokenBucket makes the default RateLimiter: a limit for each caller, each Organization and each network address, kept in
 // the memory of this server (GCRA, the same limit as a token bucket in one number per key). It is per server: behind a load
 // balancer a caller may make as many requests as the limit times the number of servers. A clock is passed in so a test can move
-// time without waiting. The memory is bounded: each of the seven kinds of key has a table of at most MaxKeys keys (rounded up
+// time without waiting. The memory is bounded: each of the nine kinds of key has a table of at most MaxKeys keys (rounded up
 // to the 64 shards), and only a key that owes nothing is forgotten, in constant time, so forgetting never gives a burst back.
 func NewTokenBucket(clk clock.Clock, cfg BucketConfig) RateLimiter {
 	if cfg.MaxKeys <= 0 {
@@ -195,10 +205,14 @@ func (b *tokenBucket) bucketOf(key RateKey) (kind, string, Bucket) {
 		return kindAddress, key.Address, b.cfg.Address
 	case key.Token != "" && key.Transfer:
 		return kindTransfer, key.Token, b.cfg.Transfer
+	case key.Site != "":
+		return kindSite, key.Site, b.cfg.Site
 	case key.Token != "":
 		return kindToken, key.Token, b.cfg.Token
 	case key.Organization != "":
 		return kindOrganization, key.Organization, b.cfg.Organization
+	case key.Ending:
+		return kindEnding, key.Caller, b.cfg.Ending
 	}
 	return kindCaller, key.Caller, b.cfg.Caller
 }

@@ -4,9 +4,10 @@ import { useParam, useQuery } from "../app/router.ts";
 import { useAction } from "../app/useAction.ts";
 import { useKeyset } from "../app/useKeyset.ts";
 import { useRead } from "../app/useRead.ts";
+import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
 import { EmptyState } from "../kit/EmptyState.tsx";
-import { Link, navigate } from "../kit/Link.tsx";
+import { Link, navigate, warnBeforeLeaving } from "../kit/Link.tsx";
 import { Loading } from "../kit/Loading.tsx";
 import { Page, Stack } from "../kit/layout.tsx";
 import { Pill } from "../kit/Pill.tsx";
@@ -15,17 +16,20 @@ import { Name } from "../repositories/Name.tsx";
 import { RefPicker } from "../repositories/RefPicker.tsx";
 import type { CodeSource } from "../repositories/source.ts";
 import { pipelineAddress, pipelinesAddress, runAddress } from "./addresses.ts";
-import { DefinitionTab, Elsewhere, type FileRead, textOf } from "./DefinitionTab.tsx";
+import type { Committed } from "./CommitForm.tsx";
 import { sentenceOf } from "./definition.ts";
+import { Elsewhere, type FileRead, textOf } from "./definitionFile.tsx";
+import { LaterDefinitionTab, LaterRunStarted } from "./later.tsx";
 import { type PageReads, pageReads } from "./pageReads.ts";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
 import { Refused } from "./Refused.tsx";
 import { Running, RunsTab, runsPage } from "./RunsTab.tsx";
 import { type Flight, namePattern, type Pipeline, type PipelineSource, refPattern, repositoryToRead } from "./reads.ts";
 import { fallbackName, readRunway } from "./runway.ts";
+import { Saved } from "./Saved.tsx";
 import { StartFailed } from "./StartFailed.tsx";
 import { useStartRun } from "./useStartRun.ts";
-import { flightWords } from "./words.ts";
+import { stateWords } from "./words.ts";
 import "./pipelines.css";
 
 /** useNewest reads the newest runs again now and then while the page is open, so that a run a push started shows, and one that ran
@@ -57,13 +61,13 @@ function useNewest(source: PipelineSource, read: readonly Flight[] | null, onGap
 
 /** hasRef says whether the repository has a branch or a tag of exactly this name: the lists of refs are searched by the name, a few
  * pages of each at most. */
-async function hasRef(code: CodeSource, name: string, signal: AbortSignal): Promise<boolean> {
+async function kindOfRef(code: CodeSource, name: string, signal: AbortSignal): Promise<"branch" | "tag" | null> {
   for (const kind of ["branch", "tag"] as const) {
     let cursor: string | undefined;
     for (let page = 0; page < 3; page += 1) {
       const { items, next } = await code.refs({ kind, q: name, limit: 100 }, cursor, signal);
       if (items.some((r) => r.name === name)) {
-        return true;
+        return kind;
       }
       if (next === undefined) {
         break;
@@ -71,12 +75,12 @@ async function hasRef(code: CodeSource, name: string, signal: AbortSignal): Prom
       cursor = next;
     }
   }
-  return false;
+  return null;
 }
 
 /** What a run starts at: ref is null while the page checks that the repository has the ref the address asks for, and ignored is the
  * ref the address asked for that the page did not use (it is no ref of the repository, or it cannot be checked here). */
-type StartAt = { readonly ref: string | null; readonly ignored: string | null };
+type StartAt = { readonly ref: string | null; readonly ignored: string | null; readonly tag?: boolean };
 
 /** useStartAt decides the ref a run starts at: the default branch, or the ref of the address (?ref=) when the repository has that branch
  * or tag. An address cannot make the page start a run at a ref no one chose from the repository's own list. */
@@ -87,7 +91,7 @@ function useStartAt(code: CodeSource | null, pipeline: Pipeline): StartAt {
   const check = useRead(
     useCallback(
       (signal: AbortSignal) =>
-        wanted === null || code === null ? Promise.resolve(false) : hasRef(code, wanted, signal),
+        wanted === null || code === null ? Promise.resolve(null) : kindOfRef(code, wanted, signal),
       [code, wanted],
     ),
   );
@@ -97,7 +101,9 @@ function useStartAt(code: CodeSource | null, pipeline: Pipeline): StartAt {
   if (wanted !== null && check.state === "loading") {
     return { ref: null, ignored: null };
   }
-  return check.state === "done" && check.value ? { ref: asked, ignored: null } : { ref: home, ignored: asked };
+  return check.state === "done" && check.value !== null
+    ? { ref: asked, ignored: null, tag: check.value === "tag" }
+    : { ref: home, ignored: asked };
 }
 
 /** Start is the one primary action of the page: a run at the default branch, or at a branch or tag the repository has (a pipeline whose
@@ -111,12 +117,15 @@ function Start({
   code,
   at,
   action,
+  unsaved,
 }: {
   readonly source: PipelineSource;
   readonly pipeline: Pipeline;
   readonly code: CodeSource | null;
   readonly at: StartAt;
   readonly action: ReturnType<typeof useAction>;
+  /** The editor holds changes a run would not take: saving them is what the page is for then. */
+  readonly unsaved: boolean;
 }) {
   const { ref } = at;
   const startRun = useStartRun(source);
@@ -138,7 +147,7 @@ function Start({
       {ref === null ? (
         <Loading what="the ref" />
       ) : (
-        <Button kind="primary" onClick={start} busy={action.busy}>
+        <Button kind={unsaved ? "secondary" : "primary"} onClick={start} busy={action.busy}>
           <span>
             Start a run at <Name>{ref}</Name>
           </span>
@@ -161,7 +170,7 @@ function summaryOf(pipeline: Pipeline, repository: string | null, branch: string
 function badgeOf(pipeline: Pipeline, latest: Flight | undefined) {
   return (
     <>
-      {latest === undefined ? null : <Pill>Last run: {flightWords[latest.status].toLowerCase()}</Pill>}
+      {latest === undefined ? null : <Pill>Last run: {stateWords(latest).toLowerCase()}</Pill>}
       {pipeline.archived ? <Pill>Archived</Pill> : null}
     </>
   );
@@ -191,13 +200,96 @@ function useRuns(source: PipelineSource, onAgain: () => void) {
 }
 
 /** The pipeline's file at the ref, when its repository is one that can be read. */
-function useFile(source: PipelineSource, repository: string | null, ref: string | null, path: string) {
+function useFile(source: PipelineSource, repository: string | null, ref: string | null, path: string, round: number) {
   return useRead(
     useCallback(
-      (signal: AbortSignal) =>
-        repository === null || ref === null ? Promise.resolve(null) : source.file(repository, ref, path, signal),
-      [source, repository, ref, path],
+      (signal: AbortSignal) => {
+        void round; // A new round reads the file again.
+        return repository === null || ref === null ? Promise.resolve(null) : source.file(repository, ref, path, signal);
+      },
+      [source, repository, ref, path, round],
     ),
+  );
+}
+
+/** shownAs keeps, in another address of the page, how the definition is shown now: as a runway, as the file or both. */
+function shownAs(address: string): string {
+  const view = new URLSearchParams(window.location.search).get("view");
+  return view === null ? address : `${address}${address.includes("?") ? "&" : "?"}view=${encodeURIComponent(view)}`;
+}
+
+/** useSave is what the page does with its editor's commit: it keeps what was committed, to say it above the tabs, and reads the
+ * file again, at the new branch when the commit made one. */
+function useSave(
+  reads: PageReads,
+  pipeline: Pipeline,
+  repository: string | null,
+  at: StartAt,
+  newest: Flight | undefined,
+) {
+  const [round, setRound] = useState(0);
+  const [done, setDone] = useState<{ readonly committed: Committed; readonly before: number } | null>(null);
+  const saving = useMemo(() => (repository === null ? null : reads.saving(repository)), [reads, repository]);
+  const branch = at.ref ?? pipeline.default_branch;
+  const onSaved = (committed: Committed) => {
+    // The editor is drawn anew from the repository: what it held is in the commit.
+    warnBeforeLeaving(null);
+    setDone({ committed, before: newest?.number ?? 0 });
+    if (committed.made.branch === branch) {
+      setRound((r) => r + 1);
+    } else {
+      navigate(shownAs(pipelineAddress(pipeline.name, committed.made.branch)));
+    }
+  };
+  const onTheirs = () => {
+    warnBeforeLeaving(null);
+    setRound((r) => r + 1);
+  };
+  // A Viewer is offered no way to save (WD-62): the server would refuse it.
+  const may = useMayChange();
+  const can = may && saving !== null && at.ref !== null && at.tag !== true;
+  return {
+    round,
+    done,
+    save: can ? { saving, target: pipeline.default_branch, onSaved, onTheirs } : undefined,
+    noSave:
+      may && at.tag === true
+        ? `${branch} is a tag, and nothing can be committed to a tag. Choose a branch to save a change.`
+        : undefined,
+  };
+}
+
+/** After says what became of the page's last commit. */
+function After({
+  reads,
+  pipeline,
+  repository,
+  saved,
+}: {
+  readonly reads: PageReads;
+  readonly pipeline: Pipeline;
+  readonly repository: string | null;
+  readonly saved: ReturnType<typeof useSave>;
+}) {
+  if (saved.done === null || repository === null) {
+    return null;
+  }
+  const { committed, before } = saved.done;
+  return (
+    <Saved key={committed.made.commit} committed={committed} repository={repository} target={pipeline.default_branch}>
+      {pipeline.archived ? (
+        <p>No run starts: this pipeline is archived.</p>
+      ) : (
+        <LaterRunStarted
+          organization={reads.organization}
+          pipeline={pipeline.name}
+          pipelineId={pipeline.id}
+          source={reads.source}
+          committed={committed}
+          before={before}
+        />
+      )}
+    </Saved>
   );
 }
 
@@ -278,18 +370,20 @@ function Opened({
 }) {
   const { source } = reads;
   const action = useAction();
+  const [unsaved, setUnsaved] = useState(false);
   const repository = pipeline.repository_id === undefined ? null : repositoryToRead(pipeline.repository_url);
   const code = useMemo(() => (repository === null ? null : reads.code(repository)), [reads, repository]);
   const at = useStartAt(code, pipeline);
   const branch = at.ref ?? pipeline.default_branch;
 
   const { list, runs } = useRuns(source, onAgain);
-  const file = useFile(source, repository, at.ref, pipeline.definition_path);
+  const [latest] = runs;
+  const saved = useSave(reads, pipeline, repository, at, latest);
+  const file = useFile(source, repository, at.ref, pipeline.definition_path, saved.round);
   const validate = useMemo(() => reads.validate(pipeline.definition_path), [reads, pipeline.definition_path]);
 
   const asked = useQuery().get("tab");
   const tab = tabOf(asked, repository);
-  const [latest] = runs;
   const open = runs.find((f) => f.status === "running" || f.status === "queued");
   return (
     <Page
@@ -302,7 +396,7 @@ function Opened({
         ? {
             actions: (
               <StartBox branch={branch}>
-                <Start source={source} pipeline={pipeline} code={code} at={at} action={action} />
+                <Start source={source} pipeline={pipeline} code={code} at={at} action={action} unsaved={unsaved} />
               </StartBox>
             ),
           }
@@ -312,6 +406,7 @@ function Opened({
       <Notes pipeline={pipeline} at={at}>
         {open === undefined ? null : <Running key={open.id} source={source} pipeline={pipeline.name} flight={open} />}
       </Notes>
+      {repository === null ? null : <After reads={reads} pipeline={pipeline} repository={repository} saved={saved} />}
       {repository === null && tab === "runs" ? (
         <p className="muted">
           Its file is <code>{pipeline.definition_path}</code> in <Name>{pipeline.repository_url}</Name>
@@ -323,13 +418,16 @@ function Opened({
         <Sections pipeline={pipeline} tab={tab} branch={branch} latest={latest?.number} />
         {tab === "runs" ? <RunsTab name={pipeline.name} list={list} runs={runs} onAgain={onAgain} /> : null}
         {tab === "definition" && repository !== null ? (
-          <DefinitionTab
+          <LaterDefinitionTab
             pipeline={pipeline}
             repository={repository}
             branch={branch}
             read={file}
             validate={validate}
             number={latest?.number}
+            save={saved.save}
+            noSave={saved.noSave}
+            onUnsaved={setUnsaved}
           />
         ) : null}
         {tab === "definition" && repository === null ? (

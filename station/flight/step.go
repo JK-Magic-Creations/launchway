@@ -61,17 +61,35 @@ func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, log
 	h.inner.Waiting = func(w agent.Work, why error) {
 		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)
 	}
+	h.inner.Left = func(w agent.Work, why error) {
+		h.logger().Warn("something of a step that ended was not removed; it is removed when the Station starts again", "item", w.Item.String(), "error", why)
+	}
+	h.inner.Lost = func(w agent.Work, why error) {
+		h.logger().Warn("some of the output of a step is missing from its log", "item", w.Item.String(), "error", why)
+	}
 	return h
 }
 
-// The handlers are the agent's: the step handler also stops what it runs.
+// The handlers are the agent's: the step handler also stops what it runs, all of it or one item's, and what an earlier run left.
 var (
-	_ agent.Stopper = (*StepHandler)(nil)
-	_ agent.Handler = (*StepHandler)(nil)
+	_ agent.Stopper     = (*StepHandler)(nil)
+	_ agent.ItemStopper = (*StepHandler)(nil)
+	_ agent.Recoverer   = (*StepHandler)(nil)
+	_ agent.Handler     = (*StepHandler)(nil)
 )
 
 // StopAll ends the containers of the steps that run, under ctx. It makes the handler a Stopper.
 func (h *StepHandler) StopAll(ctx context.Context) error { return h.inner.StopAll(ctx) }
+
+// StopItem ends the containers of one item's step. It makes the handler an ItemStopper.
+func (h *StepHandler) StopItem(ctx context.Context, item uuid.UUID) error {
+	return h.inner.StopItem(ctx, item)
+}
+
+// Recover ends the containers an earlier run of the program left, and removes the tar files it was killed with. It makes the handler a Recoverer.
+func (h *StepHandler) Recover(ctx context.Context) error {
+	return errors.Join(h.inner.Recover(ctx), removeTars(h.logDir))
+}
 
 // plan gives the inner handler the step this handler prepared for the item.
 func (h *StepHandler) plan(w agent.Work) (agent.Step, error) {
@@ -101,13 +119,21 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		return agent.Result{}, err
 	}
 	var work stepWork
-	if err = call(ctx, c, w.Item, "step", fenceBody{Fence: w.Fence}, &work); err != nil {
+	if err = readWork(ctx, c, w, "step", &work); err != nil {
 		return readFailed(ctx, err)
 	}
+	if w.Began != nil {
+		w.Began(ctx)
+	}
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
+	var step agent.Step
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.
-	defer func() { err = errors.Join(err, os.RemoveAll(workspace)) }()
-	step, failure := h.prepare(ctx, w, work, workspace)
+	defer func() {
+		if rerr := os.RemoveAll(workspace); rerr != nil {
+			err = errors.Join(err, masked(&step, rerr))
+		}
+	}()
+	step, failure := h.prepareUntilStopped(ctx, w, work, workspace)
 	var out stepResult
 	if failure != "" {
 		out = stepResult{Outcome: outcomeFailed, Code: failure}
@@ -116,7 +142,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 		defer h.setPrepared(w.Item, nil)
 		stream := h.startLog(ctx, w)
 		inner, herr := h.inner.Handle(ctx, w)
-		if herr != nil && ctx.Err() != nil {
+		if w.IsLost() || (herr != nil && ctx.Err() != nil) {
 			stream.abandon(ctx)
 			return agent.Result{Started: true}, herr // the lease is lost or the Station is stopping: the server is not told a result
 		}
@@ -124,7 +150,12 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 			h.sayWhy(work, &step, herr)
 		}
 		out = resultOf(inner, herr)
-		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, work.Artifacts)
+		out = h.handOn(ctx, w, stream, workspace, work, &step, out)
+		out.Artifacts, out.LogUnfinished = h.sendBytes(ctx, w, stream, workspace, &step, work.Artifacts)
+	}
+	// Nothing of the step runs any more: from here a lease that cannot be renewed does not end the report. The item may have been lost before.
+	if w.IsLost() || (w.Ended != nil && !w.Ended()) {
+		return agent.Result{Started: true}, nil
 	}
 	out.Fence = w.Fence
 	if err = report(ctx, c, w, "step-result", out); err != nil {
@@ -137,12 +168,18 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 
 // sayWhy says in the Station's log why a step could not run, with the step's secrets masked: the result carries only a code.
 func (h *StepHandler) sayWhy(work stepWork, step *agent.Step, herr error) {
-	// A step with more secrets than the masker takes failed for that reason, which holds none of them.
-	why := herr
-	if masker, err := mask.New(step.Secrets...); err == nil {
-		why = masker.Hide(herr)
+	h.logger().Warn("a step could not run", "flight", work.Flight, "step", work.Step, "error", masked(step, herr))
+}
+
+// masked is an error as it may be written to a log, of the Station or of the step: with the step's secrets hidden. A step chooses the names of
+// its files, so an error that names one can hold a secret. A step with more secrets than the masker takes did not run for that reason, and that
+// reason, which holds none of them, is what is said.
+func masked(step *agent.Step, err error) error {
+	masker, merr := mask.New(step.Secrets...)
+	if merr != nil {
+		return merr
 	}
-	h.logger().Warn("a step could not run", "flight", work.Flight, "step", work.Step, "error", why)
+	return masker.Hide(err)
 }
 
 // logger is the Station's log, or one that says nothing.
@@ -206,7 +243,7 @@ func (r *running) abandon(ctx context.Context) {
 // the server reads what the Station wrote under its fence when it takes the result. A failure of either is the loss of that log or that
 // artifact, said in the Station's log, and never the step's outcome. unfinished says the log could not be ended, which the result says so
 // the person sees why it is missing.
-func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, set []artifactWork) (artifacts []artifactResult, unfinished bool) {
+func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *running, workspace string, step *agent.Step, set []artifactWork) (artifacts []artifactResult, unfinished bool) {
 	if stream.logStream == nil {
 		return nil, false
 	}
@@ -219,8 +256,55 @@ func (h *StepHandler) sendBytes(ctx context.Context, w agent.Work, stream *runni
 	if len(set) == 0 {
 		return nil, unfinished
 	}
-	lim := artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
-	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, lim, log), unfinished
+	return uploadArtifacts(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, set, h.packLimits(), func(name string, why error) {
+		log.Warn("an artifact of the step was not kept", "artifact", name, "error", masked(step, why))
+	}), unfinished
+}
+
+// packLimits are the bounds of one artifact and of one output.
+func (h *StepHandler) packLimits() artifactLimits {
+	return artifactLimits{files: orDefault(h.ArtifactFiles, DefaultArtifactFiles), fileBytes: orDefault(h.ArtifactFileBytes, DefaultArtifactFileBytes), bytes: orDefault(h.ArtifactMax, DefaultArtifactBytes)}
+}
+
+// handOn sends the outputs of a step that ended well. One that cannot be handed on makes the step a failed one, and its log says which and why:
+// the steps that need it would fail for it later and not know the reason. It comes before the log is ended.
+func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, workspace string, work stepWork, step *agent.Step, out stepResult) stepResult {
+	if out.Outcome != outcomeSucceeded || len(work.Outputs) == 0 {
+		return out
+	}
+	code, failed, why := stepOutputNotKept, work.Outputs[0].Name, errors.New("the Station has no way to send it")
+	if stream.logStream != nil {
+		out.Outputs, code, failed, why = sendOutputs(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, work.Outputs, h.packLimits())
+	}
+	if code == "" {
+		return out
+	}
+	why = masked(step, why)
+	h.logger().Warn("an output of the step was not handed on", "item", w.Item.String(), "output", failed, "code", code, "error", why)
+	if err := addNote(filepath.Join(h.logDir, w.Item.String()+".log"), "the step failed: its output "+failed+" was not handed on", why); err != nil {
+		h.logger().Warn("the log of the step does not say why its output was not handed on", "error", err)
+	}
+	out.Outcome, out.Code, out.Output, out.Outputs = outcomeFailed, code, failed, nil
+	return out
+}
+
+// addNote writes a line of the Station's own, with the reason, at the end of the log of a step that has ended, as the lines at its start are written.
+func addNote(file, note string, why error) (err error) {
+	root, err := os.OpenRoot(filepath.Dir(file))
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	f, err := root.OpenFile(filepath.Base(file), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	if _, err = f.WriteString("\n"); err != nil { // the last line of the step may have no end
+		return err
+	}
+	slog.New(slog.NewTextHandler(f, nil)).Error(note, "reason", why)
+	return nil
 }
 
 func orDefault(v, def int64) int64 {
@@ -228,6 +312,17 @@ func orDefault(v, def int64) int64 {
 		return def
 	}
 	return v
+}
+
+// prepareUntilStopped is prepare, ended at once when the server asks for the step to be stopped: nothing of the step runs yet.
+func (h *StepHandler) prepareUntilStopped(ctx context.Context, w agent.Work, work stepWork, workspace string) (agent.Step, string) {
+	stopping, end := agent.UntilStopped(ctx, w)
+	defer end()
+	step, failure := h.prepare(stopping, w, work, workspace)
+	if w.IsStopped() {
+		return agent.Step{}, stepCanceled
+	}
+	return step, failure
 }
 
 // digestPattern is the form of an image digest the module takes.
@@ -269,7 +364,22 @@ func (h *StepHandler) prepare(ctx context.Context, w agent.Work, work stepWork, 
 	if code := h.checkout(ctx, work, workspace, run); code != "" {
 		return agent.Step{}, code
 	}
+	if len(work.Inputs) > 0 {
+		if err := h.fetchInputs(ctx, w, work, workspace); err != nil {
+			h.logger().Warn("a step does not start without the files of the steps it needs", "flight", work.Flight, "step", work.Step, "error", masked(&step, err))
+			return agent.Step{}, stepInputUnavailable
+		}
+	}
 	return step, ""
+}
+
+// fetchInputs puts what the steps before handed on into the workspace.
+func (h *StepHandler) fetchInputs(ctx context.Context, w agent.Work, work stepWork, workspace string) error {
+	c, err := callerOf(h.Caller, w)
+	if err != nil {
+		return err
+	}
+	return placeInputs(ctx, c, limited(w, h.SendLimit), workspace, h.logDir, work.Inputs)
 }
 
 // refAllowed says whether a secret may be used at the ref: the step has a full ref that is not a commit, and one of the secret's patterns
@@ -380,18 +490,25 @@ func (h *StepHandler) checkout(ctx context.Context, work stepWork, workspace str
 // resultOf is the module's result for what the agent's step handler gave: the outcome, the code the module knows, the exit status and the
 // digest of the image.
 func resultOf(r agent.Result, err error) stepResult {
-	if err != nil {
+	if err != nil && !errors.Is(err, agent.ErrBegun) {
 		return stepResult{Outcome: outcomeFailed, Code: stepCouldNotRun}
 	}
 	out := stepResult{}
 	if digestPattern.MatchString(r.Digest) {
 		out.ImageDigest = r.Digest
 	}
+	if err != nil {
+		// The commands had begun and nobody knows how they ended: it is not said that they did not run, which would have them repeated.
+		out.Outcome, out.Code = outcomeFailed, stepOther
+		return out
+	}
 	switch {
 	case r.Outcome == outcomeSucceeded && r.Code == "exit_0" && digestPattern.MatchString(r.Digest):
 		out.Outcome, out.Code = outcomeSucceeded, stepOK
+	case r.Code == agent.CodeCanceled:
+		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepCanceled, r.Exit
 	case r.Code == "timed_out":
-		out.Outcome, out.Code = outcomeFailed, stepTimeout
+		out.Outcome, out.Code, out.ExitCode = outcomeFailed, stepTimeout, r.Exit
 	case strings.HasPrefix(r.Code, "exit_"):
 		n, convErr := strconv.Atoi(strings.TrimPrefix(r.Code, "exit_"))
 		if convErr != nil || n <= 0 || n > 255 {
@@ -405,12 +522,48 @@ func resultOf(r agent.Result, err error) stepResult {
 	return out
 }
 
-// readFailed is the result of a read of the step that failed. A server that answered refused the read, so it knows what it decided and
-// nothing is written; one that could not be reached may not have heard it, and the item is handed back, which the server refuses if the
-// read did arrive and begun the step (the lease then ends it).
+// readLimit is how long the read of an item's work is sent again while the server answers that it cannot serve it now.
+const readLimit = 2 * time.Minute
+
+// readWork reads the work of an item. A server that answers 503 has begun nothing (it waits for its Git server, say, or it is stopping), so the
+// read is sent again through the item's retry, for readLimit and until the Station stops. Every other failure ends the read: one that was not
+// answered may have begun the step.
+func readWork(ctx context.Context, c Caller, w agent.Work, part string, out any) error {
+	read := func(ctx context.Context) error { return call(ctx, c, w.Item, part, fenceBody{Fence: w.Fence}, out) }
+	if w.Retry == nil {
+		return read(ctx)
+	}
+	var last error
+	again := func(ctx context.Context) error {
+		if last = read(ctx); errors.Is(last, client.ErrUnavailable) && !closed(w.Stopping) {
+			return last
+		}
+		return nil
+	}
+	waiting, cancel := context.WithTimeout(ctx, readLimit)
+	defer cancel()
+	if err := w.Retry(waiting, "the work of the item to be read", again); err != nil {
+		return err
+	}
+	return last
+}
+
+// closed says whether a channel that may be nil was closed.
+func closed(c <-chan struct{}) bool {
+	select {
+	case <-c:
+		return true
+	default:
+		return false
+	}
+}
+
+// readFailed is the result of a read of an item's work that failed. A server that refused the read knows what it decided, and nothing is
+// written. One that could not serve it, or could not be reached, gets the item back: it takes it back unless the read did arrive and begun
+// the step, and then hears that nothing of it runs here (agent.handBack).
 func readFailed(ctx context.Context, err error) (agent.Result, error) {
 	var answer *client.Error
-	if errors.As(err, &answer) {
+	if errors.As(err, &answer) && !client.MayTryAgain(err) {
 		return agent.Result{Reported: true}, fmt.Errorf("flight: reading the step work: %w", err)
 	}
 	if ctx.Err() != nil {

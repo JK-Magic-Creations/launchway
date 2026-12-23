@@ -5,6 +5,8 @@ import (
 	"embed"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
@@ -48,6 +50,7 @@ const (
 	KindServerRegistered     entry.Kind = "git.server_registered"
 	KindPushRefUpdated       entry.Kind = "git.push_ref_updated"
 	KindDiskRefused          entry.Kind = "git.disk_removal_refused"
+	KindStorageAsked         entry.Kind = "git.repository_storage_asked"
 	KindDiskGaveUp           entry.Kind = "git.disk_job_gave_up"
 	KindDiskReconciled       entry.Kind = "git.disk_reconciled"
 	KindImported             entry.Kind = "git.repository_imported"
@@ -81,23 +84,27 @@ func kinds() []entry.Spec {
 		{Kind: KindServerRegistered, Explain: "A Git server was registered to hold repositories of the Organization.", Fields: []entry.Field{
 			name, {Name: "run_by", Type: entry.FieldString}, {Name: "state", Type: entry.FieldString}, {Name: "default", Type: entry.FieldBool},
 		}},
-		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update; ref_1 through ref_6 hold the unpadded base64url ref name in order. A push over SSH names the way (way) and the SHA256 fingerprint of the key that signed in (key).", Fields: []entry.Field{
+		{Kind: KindPushRefUpdated, Explain: "A push acknowledged a ref update: ref_1 to ref_6 hold the unpadded base64url ref name; way is SSH's, with its key, or how a commit of files was asked for. A commit a job recorded names who made it (by) and a pull request not opened.", Fields: []entry.Field{
 			{Name: "ref_encoding", Type: entry.FieldString, Max: len(transportRefEncoding)},
 			{Name: "ref_1", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_2", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "ref_3", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_4", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "ref_5", Type: entry.FieldString, Max: transportRefPartBytes}, {Name: "ref_6", Type: entry.FieldString, Max: transportRefPartBytes},
 			{Name: "old", Type: entry.FieldString, Max: 64}, {Name: "new", Type: entry.FieldString, Max: 64},
 			{Name: "way", Type: entry.FieldString, Max: 16}, {Name: "key", Type: entry.FieldString, Max: 64},
+			{Name: "by_kind", Type: entry.FieldString, Max: 32}, {Name: "by", Type: entry.FieldUUID}, {Name: "pull_not_opened", Type: entry.FieldBool},
 		}},
+		{Kind: KindCommitUnsettled, Explain: "A commit of files was given to Git, its request ended before it was recorded, and for a day Git could not be asked whether the branch holds it: the commit, the branch and who made it.",
+			Fields: append(refNameFields(), entry.Field{Name: "old", Type: entry.FieldString, Max: 64}, entry.Field{Name: "new", Type: entry.FieldString, Max: 64},
+				entry.Field{Name: "by_kind", Type: entry.FieldString, Max: 32}, entry.Field{Name: "by", Type: entry.FieldUUID})},
 		{Kind: KindImported, Explain: "A repository was imported onto the disk and proved: every ref on disk equals the ref given, and Git's full check of the repository passed.",
 			Fields: []entry.Field{{Name: "refs", Type: entry.FieldInt}, {Name: "compared", Type: entry.FieldInt},
 				{Name: "pack_bytes", Type: entry.FieldInt}, {Name: "resumed", Type: entry.FieldBool}}},
-		{Kind: KindMirrorCreated, Explain: "A push mirror was made for a repository: where it pushes, the store its credential is in (never the credential) and the pool of Stations that pushes.",
-			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "pool", Type: entry.FieldUUID},
+		{Kind: KindMirrorCreated, Explain: "A push mirror was made for a repository: where it pushes, the store its credential is in and the name it has there (never the credential) and the pool of Stations that pushes.",
+			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "key", Type: entry.FieldString, Max: 256}, {Name: "pool", Type: entry.FieldUUID},
 				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}}},
-		{Kind: KindMirrorChanged, Explain: "The settings of a push mirror were changed.",
-			Fields: []entry.Field{{Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "pool", Type: entry.FieldUUID}, {Name: "enabled", Type: entry.FieldBool},
-				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}}},
+		{Kind: KindMirrorChanged, Explain: "The settings of a push mirror were changed: what they are now, the address and the pool from before, and whether another credential was named (never the credential).",
+			Fields: []entry.Field{{Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "key", Type: entry.FieldString, Max: 256}, {Name: "pool", Type: entry.FieldUUID}, {Name: "enabled", Type: entry.FieldBool},
+				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}, {Name: "old_url", Type: entry.FieldString, Max: 256}, {Name: "old_pool", Type: entry.FieldUUID}, {Name: "credential_changed", Type: entry.FieldBool}}},
 		{Kind: KindMirrorDeleted, Explain: "A push mirror was removed.", Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}}},
 		{Kind: KindMirrorDisabled, Explain: "A push mirror was turned off by the module, with the reason: its repository went to the trash.",
 			Fields: []entry.Field{{Name: "reason", Type: entry.FieldString, Max: 64}}},
@@ -112,6 +119,7 @@ func kinds() []entry.Spec {
 		{Kind: KindMirrorFailed, Explain: "The push of a mirror failed, or was lost; it is tried again after the backoff.",
 			Fields: []entry.Field{{Name: "item", Type: entry.FieldUUID}, {Name: "result_code", Type: entry.FieldString, Max: 64}, {Name: "attempts", Type: entry.FieldInt}, {Name: "next_due_at", Type: entry.FieldTime}}},
 		{Kind: KindDiskRefused, Explain: "A job asked to remove a repository from disk and its record exists, so nothing was removed."},
+		{Kind: KindStorageAsked, Explain: "A person asked the Git server again for a repository it had not made."},
 		{Kind: KindDiskGaveUp, Explain: "A disk job failed its last attempt and gave up; the repository on disk is as it was, and the reconciler or an operator makes it right.",
 			Fields: []entry.Field{{Name: "wanted", Type: entry.FieldString, Max: 16}, {Name: "attempts", Type: entry.FieldInt}}},
 		{Kind: KindDiskReconciled, Explain: "A pass of the disk reconciler found repositories missing on disk (it queued their making) or directories with no record (it removed nothing); orphan_ids holds the first of them.",
@@ -128,6 +136,15 @@ type Module struct {
 	// its storage. With it the module makes and removes the repositories on disk, by jobs, as their records come and go, and erases
 	// an Organization's repositories from disk when the Organization is deleted. Nil keeps records only.
 	Disk *DiskLink
+	// Elsewhere says, on a server with no Disk, whether repositories of the platform's Git server are kept on the disk of another server: the
+	// deletion of an Organization then waits for that server, which alone can remove them. Nil says there is no such server.
+	Elsewhere func(ctx context.Context) (bool, error)
+	// Peer is given to a server with no Disk that can ask the server that has it (peer.Client): the module then reads and commits
+	// through it, and makes a repository by the same job, which the server with the disk runs.
+	Peer Browser
+	// SecretsReach says which refs have runs that a granted secret can reach, which the server gives from the part that keeps the pipelines.
+	// With none, an agent writes only to refs that a rule covers.
+	SecretsReach SecretsReach
 }
 
 // Manifest says what the module brings: its tables, its part of the contract, its kinds of entry and its part in the deletion
@@ -138,9 +155,10 @@ func (m Module) Manifest() module.Manifest {
 		Explain:       "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
 		Migrations:    &module.Migrations{FS: migrations},
 		Contract:      contractYAML,
+		Asks:          []string{PermissionPulls, permissionPush, permissionOpenPull, permissionRunPipelines},
 		Records:       append(kinds(), pullKinds()...),
 		Sealed:        []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}},
-		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}},
+		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
 		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
 		Jobs: []module.JobKind{
@@ -157,12 +175,15 @@ func (m Module) Manifest() module.Manifest {
 				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
 			{Kind: KindPullBranch, Long: true,
 				Explain: "Reads where a branch is after a push to it was followed, with no transaction open, and brings every live pull request that names it there in one statement: pushes can be numbered in another order than Git made them in. One job for a branch and a push, whatever the number of pull requests."},
+			{Kind: KindCommitSettle, Long: true,
+				Explain: "Records a commit of files made through the API whose request ended before it did: it asks Git, with no transaction open, whether the branch holds the commit, and records the push for the one who made it. It does nothing for a commit that is recorded, which is nearly every one."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
 			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
 		},
 		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
 			Explain: "A push of one repository to a mirror: the Station reads the repository from this server with a credential for that repository and that item, resolves the mirror's credential in its own stores, pushes, and reports a result code."}},
+		Bookkeeping: []work.Bookkeeping{{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"}, {Table: "git.repository_storage", Reason: "where the disk job stands with a repository, kept while it is not made: the making of the repository is its entry"}},
 		Participant: m.participant(),
 	}
 }
@@ -177,11 +198,22 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 	return errors.Join(
 		kit.Job(KindPullFollow, h.followPush, jobs.KindOptions{}),
 		kit.Job(KindPullSettle, h.settlePulls, jobs.KindOptions{}),
-		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime}),
-		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime}),
-		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime}),
+		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
+		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 	)
+}
+
+// askThrough gives the Hosting the questions it asks of what the actor of a unit holds, unless a test gave them.
+func (h *Hosting) askThrough(kit *module.Kit) {
+	if h.maintainer == nil {
+		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionPulls) }
+	}
+	if h.holds == nil {
+		h.holds = kit.AuthorizeFor
+	}
 }
 
 // start is Start; recordsOnly lets a repository of the platform's Git server be made with no disk, which only the tests of the
@@ -191,24 +223,19 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if err != nil {
 		return err
 	}
-	h.recordsOnly = recordsOnly
+	h.recordsOnly, h.secretsReach = recordsOnly, m.SecretsReach
 	if tune != nil {
 		tune(h)
 	}
-	if m.Disk != nil {
-		if kit.Jobs() == nil {
-			return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
-		}
-		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
+	if err = h.takeRepositories(m, kit); err != nil {
+		return err
 	}
 	h.takeFromKit(kit)
-	if h.maintainer == nil {
-		h.maintainer = func(ctx context.Context, u *work.Unit) (bool, error) { return kit.Authorize(ctx, u, PermissionAdmin) }
-	}
+	h.askThrough(kit)
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
 	}
-	if err = kit.Lookup(LookupRepository, h.lookupRepository); err != nil {
+	if err = errors.Join(kit.Lookup(LookupRepository, h.lookupRepository), kit.Lookup(LookupCommitOnRef, byKeyOnly), kit.LookupByKey(LookupCommitOnRef, h.lookupCommitOnRef)); err != nil {
 		return err
 	}
 	r := kit.API()
@@ -226,9 +253,10 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		h.refRuleRoutes(r),
 		api.HandleOrg(r, "gitGetMirrorPush", h.heldMirrorPush),
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
-		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{}),
-		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{}),
+		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{Needs: NeedsRepositories}),
+		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{Needs: NeedsRepositories}),
 		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
+		api.HandleOrg(r, "gitPrepareRepository", h.prepareRepository),
 		api.HandleOrg(r, "gitListRefs", h.listRefs),
 		api.HandleOrg(r, "gitListCommits", h.listCommits),
 		api.HandleOrg(r, "gitGetCommit", h.getCommit),
@@ -238,6 +266,8 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitCompare", h.compare),
 		api.HandleOrg(r, "gitGetBlame", h.blame),
 		h.bindPulls(r),
+		api.HandleOrg(r, "gitCommitFiles", h.commitFiles),
+		api.AlsoAsks(r, "gitCommitFiles", "gitOpenPullRequest"),
 		api.HandleOrg(r, "gitListRepositories", h.listRepositories),
 		api.HandleOrg(r, "gitCreateRepository", h.createRepository),
 		api.HandleOrg(r, "gitGetRepository", h.getRepository),
@@ -253,6 +283,22 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		kit.Transport("/{org}/{name}", []string{"info/refs", "git-upload-pack", "git-receive-pack"}, h.ValidName, h.decideTransport, h.recordTransport),
 		kit.TransportJudge(h.judgePush),
 	)
+}
+
+// takeRepositories gives the module the way to its repositories: the disk it keeps them on, or the server of the cell that has it.
+func (h *Hosting) takeRepositories(m Module, kit *module.Kit) error {
+	switch {
+	case m.Disk != nil && kit.Jobs() == nil:
+		return errors.New("git: the module keeps repositories on disk and the server gave it no job queue")
+	case m.Disk != nil:
+		h.disk, h.jobs, h.log = m.Disk, kit.Jobs(), kit.Logger()
+	case m.Peer != nil && kit.Jobs() == nil:
+		return errors.New("git: the module asks another server for repositories and the server gave it no job queue")
+	case m.Peer != nil:
+		h.browse, h.jobs, h.log = m.Peer, kit.Jobs(), kit.Logger()
+		h.heldByPeer = true
+	}
+	return nil
 }
 
 // takeFromKit takes what the kernel gives the module besides its queue: the signals it sends, the sealer of descriptions and the Stations.
@@ -288,11 +334,12 @@ type participant struct {
 	batch     int32
 	disk      Disk
 	diskBatch int
+	elsewhere func(ctx context.Context) (bool, error)
 }
 
 func (m Module) participant() participant {
 	cfg := m.Config.withDefaults()
-	p := participant{batch: cfg.EraseBatch, diskBatch: cfg.EraseDiskBatch}
+	p := participant{batch: cfg.EraseBatch, diskBatch: cfg.EraseDiskBatch, elsewhere: m.Elsewhere}
 	if m.Disk != nil {
 		p.disk = m.Disk
 	}
@@ -304,7 +351,13 @@ func (participant) Refuse(context.Context, *work.Unit) error { return nil }
 // Erase is one bounded step of the erasure: the disk first, then the rows, then the disk again. The disk is driven by its own
 // directory for the Organization, never by the rows, so it needs none of them and works the same after they are gone. The last
 // look at the disk catches a repository that a job already running when the deletion began made in the meantime.
+//
+// On a server that does not have the disk it does nothing, and says why, while the disk may hold anything of the Organization (waits): the
+// rows stay until the server that has the disk removed the directories, and the Organization is not reported deleted before.
 func (p participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err error) {
+	if err = p.waits(ctx, e); err != nil {
+		return false, err
+	}
 	if done, err = p.eraseDisk(ctx, e); err != nil || !done {
 		return false, err
 	}
@@ -312,6 +365,37 @@ func (p participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err
 		return false, err
 	}
 	return p.eraseDisk(ctx, e)
+}
+
+// ErrDiskElsewhere means the deletion of an Organization waits for the server that has the disk its repositories are on.
+var ErrDiskElsewhere = errors.New("git: its repositories are on the disk of the server with the Git transport (-git-listen), and this server does not have it: " +
+	"nothing of the Organization's repositories is erased here, and the deletion goes on by itself once that server runs and has verified its storage")
+
+// waits refuses the erasure on a server without the disk while a repository of the Organization is recorded on the platform's Git server,
+// or any repository was ever put on that server's disk: the rows may be gone and a directory still there, and only the server with the disk
+// can tell.
+func (p participant) waits(ctx context.Context, e *work.Erasure) error {
+	if p.disk != nil || p.elsewhere == nil {
+		return nil
+	}
+	used, err := p.elsewhere(ctx)
+	if err != nil {
+		return err
+	}
+	if !used {
+		err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+			ids, qerr := PlatformRepositories(ctx, tx, e.Organization(), uuid.Nil, endOfTime(), 1)
+			used = len(ids) > 0
+			return qerr
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if used {
+		return ErrDiskElsewhere
+	}
+	return nil
 }
 
 func (p participant) eraseDisk(ctx context.Context, e *work.Erasure) (bool, error) {
@@ -353,6 +437,9 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 		servers, serr := q.EraseServers(ctx, gitdb.EraseServersParams{OrgID: e.Organization(), Batch: p.batch})
 		if serr != nil {
 			return serr
+		}
+		if _, ierr := q.EraseCommitIntents(ctx, e.Organization()); ierr != nil {
+			return ierr
 		}
 		_, cerr := q.ErasePushCounters(ctx, e.Organization())
 		done = aliases < int64(p.batch) && servers < int64(p.batch)

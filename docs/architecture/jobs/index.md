@@ -133,6 +133,7 @@ erDiagram
     int priority
     timestamptz run_at
     text dedup_key
+    int needs
     int attempts
     bigint fence
     timestamptz lease_expires_at
@@ -141,6 +142,7 @@ erDiagram
     uuid organization_id PK
     bool is_ready
     bool is_full
+    int_array needs
     timestamptz due_at
     int weight
   }
@@ -150,6 +152,7 @@ erDiagram
     bool is_ready
     bool is_full_clear
     timestamptz due_at
+    int needs
   }
   job_counts {
     uuid organization_id PK
@@ -168,6 +171,7 @@ erDiagram
     text name
     timestamptz seen_at
     bool is_saturated
+    int_array has
   }
   job_schedules {
     uuid id PK
@@ -198,8 +202,9 @@ The relationships in the figure are by value of the Organization id, not by fore
 | Handler returns an error or panics | The error text in `last_error_sealed`, at most 2,000 characters before sealing | The transaction rolls back. `FailJob` sets `scheduled` with a back-off, or `failed` after the last attempt. | `DefaultMaxAttempts` 5; delay from `Retry.Base` 2 s to `Retry.Limit` 10 min | `TestAHandlerThatPanicsFailsTheAttemptAndLeavesNoEffect` |
 | Worker dies or stalls | `last_error_sealed` says the lease ended before the job finished; the job is `scheduled` or `failed` | The lease ends. The next visit expires the job. The next claim has a larger fence. | `Lease` 30 s, then the Organization's next visit | `TestAClaimedJobWhoseWorkerDiedIsRunAgainOnceAfterItsLeaseEnds` |
 | Handler ignores its context | `ErrStatementRunning` when a statement is busy | The run is abandoned at its timeout and counted as leaked. | `MaxLeaked` 3 runs of one kind, then the kind's jobs are parked | `TestAKindWhoseHandlersIgnoreCancellationIsParkedAfterAFewLeakedRunsWithAMessage` |
-| Kind or payload version unknown to the server | `park_reason` once parked | The job is deferred so another server can run it. | `Hold` 30 s per deferral, `MaxHandBacks` 20, then parked | `TestAJobOfAnUnknownKindOrVersionIsHandedBackForAnotherServerAndParkedWithAReasonWhenNoneCanRunIt` |
+| Kind or payload version unknown to the server | `park_reason` once parked | The job is deferred so another server can run it. | `Hold` 30 s per deferral, `MaxHandBacks` 20, then parked. The schedule `jobs.revive` puts a job of an unknown kind back once a server knows it, as after a rollback. | `TestAJobOfAnUnknownKindOrVersionIsHandedBackForAnotherServerAndParkedWithAReasonWhenNoneCanRunIt`, `TestAScheduleThatARollbackParkedGoesOnWhenTheNewerBuildIsBack` |
 | A running job goes back to waiting (it failed, its lease ended, it was handed back or held, or a person put it back) while another job of its Organization, kind and `dedup_key` already waits | None | The returning job gives up its key (`dedup_key` becomes null, decided in the one statement by a probe of the index of waiting keys), so the index of waiting keys is never broken and the visit that meets it goes on; both jobs run. The waiting job keeps the key. The returning job is not dropped as a duplicate: it has begun, and its effects may be half done. | One probe of the index of waiting keys, in each of six statements | `TestARunningJobThatGoesBackToWaitingWhileAnotherHoldsItsKeyKeepsTheQueueMoving`, `TestAFailedJobPutBackWhileAnotherHoldsItsKeyGivesUpItsKey` |
+| No live server has what the job's kind needs (the Git role is down) | A warning in the log that names it; `View.Unserved` | The job waits and uses no attempt ([What a server has](fairness.md#what-a-server-has)). | Until a server that has it is there | `TestJobsNoServerCanRunWaitAndAreToldByName` |
 | Organization suspended | `tenancy.ErrSuspended` | Its jobs are not claimed. The visit parks the Organization in the Round. | `Hold` 30 s | `TestASuspendedOrganizationsJobsWaitAndRunAfterItResumes` |
 | Organization being deleted | `tenancy.ErrGone` | Its jobs are not claimed. The schedule `tenancy.sweep` deletes its rows. | `sweepBatches` 20 batches per run | `TestADeletingOrganizationsJobsAreNotRunAndAreSweptAway` |
 | Handler idle in its transaction past the pool's limit | A message that names `RegisterLong` | The attempt fails and the job waits the longest back-off. | `Retry.Limit` | `TestAHandlerIdleInItsTransactionPastThePoolsLimitFailsWithBackOffAndAttemptsBounded` |
@@ -268,4 +273,4 @@ The tests are Go integration tests against PostgreSQL in the repository's test g
 - Effects outside the database repeat when a job is run again. The job id is the idempotency key (see [Leases and fencing](leases-and-fencing.md#at-least-once-effect-exactly-once)).
 - `EnqueueMany` does not accept `DedupKey`.
 - The time from enqueue to claim has no bound in seconds. It is the sum of a wake sweep (`Poll`, 1 s), the turns of the Round before the Organization's turn, and the visit. The bounds are in batches, claims and sweeps, in the [revisit table](fairness.md#revisit-bounds).
-- A kind that is registered on no running server is parked after `MaxHandBacks` hand-backs and waits for a person.
+- A kind that is registered on no running server is parked after `MaxHandBacks` hand-backs. A server that knows the kind puts the job back within `DefaultReviveEvery` (10 minutes) of the time the counts show it. A job parked for the version of its payload, or for any other reason, waits for a person.

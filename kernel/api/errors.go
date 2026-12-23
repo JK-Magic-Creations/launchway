@@ -35,6 +35,9 @@ func (e *Error) WithCause(cause error) *Error {
 	return &out
 }
 
+// Violation is a place in a request that did not fit, and why. A module names it here, as it does not import the contract part.
+type Violation = contract.Violation
+
 // WithViolations adds the places where a request did not fit.
 func (e *Error) WithViolations(v []contract.Violation) *Error {
 	out := *e
@@ -69,6 +72,10 @@ var ErrUnauthenticated = errors.New("api: not authenticated")
 // ErrNeedsSignIn is what an Authenticator returns for a good API token on a route that takes only a signed-in person's session: the
 // caller is told why (sign_in_required), rather than that a credential is missing. A credential that is not good is ErrUnauthenticated.
 var ErrNeedsSignIn = errors.New("api: the operation needs a signed-in person")
+
+// ErrClockSkew is what an Authenticator returns for a credential that is good and was made at a time too far from the server's clock: its holder
+// is told to set the clock, and not that the credential is refused. It is told only once everything else about the credential holds.
+var ErrClockSkew = errors.New("api: the credential was made at a time too far from the server's clock")
 
 // errAuthenticatorPrincipal is the cause of a request whose authenticator returned a principal the ledger cannot name (no id, an
 // unknown kind or way in, or the system).

@@ -39,6 +39,8 @@ type pipe struct {
 	mcp bool
 	// may is the answer to each question the route's operation asks (AlsoAsks).
 	may map[string]bool
+	// holds is the answer for each permission the route's operation asks about (AlsoHolds).
+	holds map[string]bool
 }
 
 // pipeline runs the steps in their fixed order, inside the task that respond runs under the class's timeout. A step that
@@ -48,8 +50,10 @@ func (s *Server) pipeline(ctx context.Context, r *http.Request, rq *reqState, pa
 	for k, v := range pathValues {
 		p.values["path:"+k] = v
 	}
+	// A handler may note where a request came from, such as one of a ceremony that fails.
+	ctx = withAddress(ctx, rq.addr)
 	steps := []func(context.Context) *Error{
-		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.bindBody, p.checkBody, p.asked,
+		p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.readBody, p.stillAllowed, p.bindBody, p.checkBody, p.asked, p.anonymousSlot,
 	}
 	if rq.route.stream != nil {
 		steps = []func(context.Context) *Error{p.authenticate, p.limitCaller, p.stepUp, p.parameters, p.organization, p.limitOrganization, p.noBody, p.bindBody, p.slots}
@@ -75,13 +79,21 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 	// A credential that was refused too often from this address is not looked at again (the check of a credential is work too),
 	// and neither is any from an address that has had too many refused: the first counts one client, so a bad one does not shut
 	// out the others behind its address; the second is the backstop against guessing with a different credential each time.
-	fingerprint, sent := credentialFingerprint(p.r)
-	pair := RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}
-	whole := RateKey{Address: p.rq.addr, Failed: true}
-	peeks := []RateKey{pair, whole}
+	// A signed request is another credential each time, so its signer takes the credential's place, and the signed requests an
+	// address had refused are counted apart from its other credentials: bad tokens from an office do not stop its Stations.
+	fingerprint, sent := credentialFingerprint(p.r, p.s.credentialCookies)
+	pair, whole, mark := p.refusedKeys(fingerprint)
+	peeks := []RateKey{pair}
+	if !sent || !p.s.accepted.has(mark) {
+		// One that was lately accepted is not held to what others behind its address had refused.
+		peeks = append(peeks, whole)
+	}
 	if !sent {
 		// A request that carries no credential is from nobody: its address is asked first, so a flood of them costs no check.
 		peeks = append(peeks, RateKey{Address: p.rq.addr})
+		if site := siteOf(p.rq.addr); site != p.rq.addr {
+			peeks = append(peeks, RateKey{Site: site})
+		}
 	}
 	for _, k := range peeks {
 		k.Peek = true
@@ -97,12 +109,34 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
 	}
+	p.accept(mark, sent)
 	p.principal = who
 	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
 		p.mcp = true
 	}
 	p.rq.setPrincipal(who.ID.String())
 	return nil
+}
+
+// refusedKeys are what a refusal of this request's one credential is counted under, the credential's own count and the whole of
+// its address, and the mark the credential is remembered by once accepted: its fingerprint, or for a signed request the signer it
+// names, which nobody has verified when the counts are asked.
+func (p *pipe) refusedKeys(fingerprint string) (pair, whole RateKey, mark string) {
+	pair = RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}
+	whole = RateKey{Address: p.rq.addr, Failed: true}
+	if s, ok := p.s.cfg.Authenticator.(RequestSigner); ok {
+		if name, ok := s.Signer(p.r); ok {
+			pair.Credential, whole.Address = "signer:"+name, "signed "+p.rq.addr
+			return pair, whole, pair.Credential
+		}
+	}
+	return pair, whole, fingerprint
+}
+
+func (p *pipe) accept(fingerprint string, sent bool) {
+	if sent {
+		p.s.accepted.add(fingerprint, p.s.cfg.Clock.Now())
+	}
 }
 
 // refusal is the answer for what the Authenticator said of the caller, nil when it named one.
@@ -113,12 +147,15 @@ func (p *pipe) refusal(ctx context.Context, who Principal, err error, pair, whol
 			return e
 		}
 		// A request that is from nobody is counted against its address like any other.
-		d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
-		p.rq.noteRate(d)
-		if !d.Allowed {
+		if d := p.s.countNobody(ctx, p.rq); !d.Allowed {
 			return NewError("rate_limited", "Too many requests from this address. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 		}
 		return NewError("unauthenticated", "A valid credential is required.")
+	case errors.Is(err, ErrClockSkew):
+		if e := p.limit(ctx, RateKey{Address: p.rq.addr}); e != nil {
+			return e
+		}
+		return NewError("clock_skew", "The request was made at a time too far from this server's clock. Set the clock of the machine that made it.")
 	case errors.Is(err, ErrNeedsSignIn):
 		if e := p.limit(ctx, RateKey{Address: p.rq.addr}); e != nil {
 			return e
@@ -142,13 +179,24 @@ func (p *pipe) recordRefusal(ctx context.Context, pair, whole RateKey) *Error {
 	return nil
 }
 
+// ceremonyFailures is what the ceremonies that failed from an address are counted under, apart from its other refused credentials:
+// whoever sends bad tokens from an office does not stop the office signing in.
+func (p *pipe) ceremonyFailures() RateKey {
+	return RateKey{Address: "ceremony " + p.rq.addr, Failed: true}
+}
+
 // ceremony is the gate of a step of a passkey ceremony, which is someone proving who they are: it is held to the limits of
-// credentials, because a ceremony that fails is a credential refused. An address that has had too many refused is not served,
-// and every request of a ceremony is counted against its address like a request from nobody; a ceremony that fails is counted
-// as a refusal (see execute).
+// credentials, because a ceremony that fails is a credential refused. An address that has had too many ceremonies fail is not served,
+// and every request of a ceremony is counted against its address, once: at the door when its route needs no credential, here
+// when it needs one. A ceremony that fails is counted as a refusal (see execute).
 func (p *pipe) ceremony(ctx context.Context) *Error {
-	if d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true, Peek: true}); !d.Allowed {
+	failed := p.ceremonyFailures()
+	failed.Peek = true
+	if d := p.s.cfg.Limiter.Allow(ctx, failed); !d.Allowed {
 		return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
+	}
+	if p.rt.op.Auth == "none" {
+		return nil
 	}
 	d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr})
 	p.rq.noteRate(d)
@@ -158,9 +206,9 @@ func (p *pipe) ceremony(ctx context.Context) *Error {
 	return nil
 }
 
-// refusedCeremony counts a step of a ceremony that failed against the refused credentials of its address.
+// refusedCeremony counts a step of a ceremony that failed against those of its address.
 func (p *pipe) refusedCeremony(ctx context.Context) {
-	p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true})
+	p.s.cfg.Limiter.Allow(ctx, p.ceremonyFailures())
 }
 
 // stepUp refuses an operation the contract marks with x-launchway-step-up when the caller's last passkey assertion is older than
@@ -170,17 +218,40 @@ func (p *pipe) stepUp(_ context.Context) *Error {
 	if limit == 0 {
 		return nil
 	}
-	at := p.principal.AuthTime
-	age := p.s.cfg.Clock.Now().Sub(at)
-	if at.IsZero() || age < 0 || age > time.Duration(limit)*time.Second {
+	return provedWithin(p.principal, p.s.cfg.Clock.Now(), time.Duration(limit)*time.Second)
+}
+
+// provedWithin refuses a caller who last proved who they are longer ago than the time given, or never.
+func provedWithin(p Principal, now time.Time, within time.Duration) *Error {
+	age := now.Sub(p.AuthTime)
+	if p.AuthTime.IsZero() || age < 0 || age > within {
 		return NewError("step_up_required", "Use your passkey again, then repeat the request.")
 	}
 	return nil
 }
 
+// FreshPasskey refuses (step_up_required) a caller who asserted no passkey within the time given. It is for a choice that says where a secret or
+// the content of a repository goes: x-launchway-step-up holds a whole operation to a recent proof, and takes the word of an identity
+// provider for one, which whoever runs the provider can give in a member's name.
+func FreshPasskey(call *Call, within time.Duration) error {
+	if !call.Principal.ProvedByPasskey() {
+		return NewError("step_up_required", "Use a passkey, then repeat the request: a sign-in through an identity provider is not enough to choose where a secret or a repository goes. If you have no passkey yet, add one first.")
+	}
+	if err := provedWithin(call.Principal, call.Now(), within); err != nil {
+		return err
+	}
+	return nil
+}
+
+// classEnding is the class of the routes that end a session, which have a limit of their own.
+const classEnding = "ending"
+
 func (p *pipe) limitCaller(ctx context.Context) *Error {
 	if p.principal.IsZero() {
 		return nil
+	}
+	if p.rt.op.Class == classEnding {
+		return p.limit(ctx, RateKey{Caller: p.principal.ID.String(), Ending: true})
 	}
 	if p.principal.Via == entry.ViaToken && p.principal.TokenRef != uuid.Nil && !p.mcp {
 		// A token has a limit of its own, asked first: a request it refuses spends nothing of its holder's, so one program that loops
@@ -355,23 +426,96 @@ func (p *pipe) authorize(ctx context.Context, org tenancy.Organization, inOrg bo
 	if forced {
 		err = ErrDenied
 	} else {
-		err = p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: p.rt.op.Permission, Safety: p.rt.op.Safety, Organization: org, MCP: p.mcp})
+		err = p.s.cfg.Authorizer.Authorize(ctx, p.question(org))
 	}
 	denied := errors.Is(err, ErrDenied) || (inOrg && (org.IsZero() || p.principal.boundElsewhere(org)))
 	switch {
 	case err != nil && !errors.Is(err, ErrDenied):
 		return NewError("unavailable", "The request could not be authorised. Try again.").WithCause(err).WithRetryAfter(1)
 	case denied && inOrg:
-		// A denial in an Organization that exists, of a caller the ledger can name, is recorded there; the request only queues it,
-		// so the answer comes after the same work as for an Organization that does not exist.
-		if !org.IsZero() && !p.principal.IsZero() {
-			p.s.denials.offer(denial{scope: p.s.cfg.Organizations.Scope(org), caller: *p.caller(), at: p.s.cfg.Clock.Now()})
-		}
-		return notFound()
+		return p.deniedIn(org)
 	case denied:
 		return NewError("forbidden", "You may not do this.")
 	}
 	return nil
+}
+
+// question is what the Authorizer is asked about the request in the Organization.
+func (p *pipe) question(org tenancy.Organization) AuthzRequest {
+	op := p.rt.op
+	return AuthzRequest{Principal: p.principal, OperationID: op.ID, Method: op.Method, Permission: op.Permission, Safety: op.Safety, Organization: org, MCP: p.mcp}
+}
+
+// deniedIn is the answer to a caller denied in an Organization. The denial in one that exists, of a caller the ledger can name, is
+// recorded there; the request only queues it, so the answer comes after the same work as for an Organization that does not exist.
+func (p *pipe) deniedIn(org tenancy.Organization) *Error {
+	if !org.IsZero() && !p.principal.IsZero() {
+		p.s.denials.offer(denial{scope: p.s.cfg.Organizations.Scope(org), caller: *p.caller(), at: p.s.cfg.Clock.Now()})
+	}
+	return notFound()
+}
+
+// stillAllowed asks the Authorizer again once the body has been read: whoever sends it decides how long that takes, and a caller who was
+// removed or lost the right meanwhile, whose session ended or whose proof has become too old, is refused as they would be at the start.
+func (p *pipe) stillAllowed(ctx context.Context) *Error {
+	if !p.hasBody {
+		return nil
+	}
+	if e := p.credentialStands(ctx); e != nil {
+		return e
+	}
+	if e := p.authorize(ctx, p.org, p.rt.op.Scope == "organization"); e != nil {
+		return e
+	}
+	return p.stepUp(ctx)
+}
+
+// credentialStands asks the Authenticator whether the credential of the caller still holds (CredentialRechecker).
+func (p *pipe) credentialStands(ctx context.Context) *Error {
+	rc, ok := p.s.cfg.Authenticator.(CredentialRechecker)
+	if !ok || p.principal.IsZero() {
+		return nil
+	}
+	err := rc.RecheckCredential(ctx, p.principal)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, ErrUnauthenticated):
+		return NewError("unauthenticated", "A valid credential is required.")
+	}
+	return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(err).WithRetryAfter(1)
+}
+
+type provedKey struct{}
+
+// withProof gives the handler what StillProved asks.
+func (p *pipe) withProof(ctx context.Context) context.Context {
+	return context.WithValue(ctx, provedKey{}, p)
+}
+
+// StillProved says, in the transaction of a change and after whatever it waited for, whether the caller's last proof of who they are is
+// recent enough for the operation the context is of (x-launchway-step-up); the error is the answer to the caller. It is nil outside a
+// request. Whoever holds the caller's session in a transaction asks it (access.HoldCaller and its like).
+func StillProved(ctx context.Context) error {
+	if p, ok := ctx.Value(provedKey{}).(*pipe); ok {
+		if e := p.stepUp(ctx); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+
+// holdCaller asks the Authorizer once more in the transaction of a change (CallerHolder), which holds the answer until the end of it.
+func (p *pipe) holdCaller(ctx context.Context, tx tenancy.Tx) error {
+	h, ok := p.s.cfg.Authorizer.(CallerHolder)
+	if !ok || p.rt.op.Safe() || p.principal.IsZero() {
+		return nil
+	}
+	err := h.HoldCaller(ctx, tx, p.question(p.org))
+	if errors.Is(err, ErrDenied) {
+		return p.deniedIn(p.org)
+	}
+	return err
 }
 
 // forbidden is the two refusals the door makes itself for a call that came through the tools endpoint, whatever the Authorizer below
@@ -386,7 +530,7 @@ func (p *pipe) forbidden(ctx context.Context) bool {
 }
 
 // readBody reads the body within the class's size, and refuses one on an operation that takes none.
-func (p *pipe) readBody(_ context.Context) *Error {
+func (p *pipe) readBody(ctx context.Context) *Error {
 	op := p.rt.op
 	limit := p.rt.class.MaxBodyBytes
 	if op.Body == nil {
@@ -395,6 +539,10 @@ func (p *pipe) readBody(_ context.Context) *Error {
 	if op.Body != nil && p.r.ContentLength > limit {
 		// A body that says it is larger than the class allows is refused without a byte of it read.
 		return NewError("payload_too_large", "The body is larger than this route allows.")
+	}
+	if p.rt.op.Auth == "none" && p.r.ContentLength != 0 {
+		done := p.s.holdBody(ctx, p.rq)
+		defer done()
 	}
 	data, err := io.ReadAll(io.LimitReader(p.r.Body, limit+1))
 	var netErr net.Error
@@ -412,6 +560,15 @@ func (p *pipe) readBody(_ context.Context) *Error {
 	return nil
 }
 
+// anonymousSlot counts a request that needs no credential against the places such requests run in, once its body is in: the
+// last step, so that a place is held only while there is work to do.
+func (p *pipe) anonymousSlot(ctx context.Context) *Error {
+	if takesAnonymousSlot(p.rt) && !p.s.waitAnonymous(ctx, p.rq) {
+		return NewError("unavailable", "The server is busy. Try again.").WithRetryAfter(1)
+	}
+	return nil
+}
+
 // bindBody gives the Authenticator the body that was read (nil for a stream, which has none) when the route accepts a Station's
 // credential and the Authenticator binds it (StationBodyChecker): a credential made for another body is a credential refused,
 // counted like any, and no handler runs.
@@ -425,8 +582,9 @@ func (p *pipe) bindBody(ctx context.Context) *Error {
 	case err == nil:
 		return nil
 	case errors.Is(err, ErrUnauthenticated):
-		fingerprint, _ := credentialFingerprint(p.r)
-		if e := p.recordRefusal(ctx, RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}, RateKey{Address: p.rq.addr, Failed: true}); e != nil {
+		fingerprint, _ := credentialFingerprint(p.r, p.s.credentialCookies)
+		pair, whole, _ := p.refusedKeys(fingerprint)
+		if e := p.recordRefusal(ctx, pair, whole); e != nil {
 			return e
 		}
 		return NewError("unauthenticated", "A valid credential is required.")

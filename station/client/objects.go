@@ -110,3 +110,25 @@ func (c *Client) CommitObject(ctx context.Context, item uuid.UUID, name string, 
 	}
 	return out.Size, nil
 }
+
+// ModulePart reads a part of a file that a route of a module gives for an item the Station holds under the fence: length bytes from first on
+// (at most 16 MiB), or fewer when the file ends before. tail is a path as Module takes it.
+func (c *Client) ModulePart(ctx context.Context, tail string, fence, first, length int64) ([]byte, error) {
+	if !moduleTail(tail) {
+		return nil, ErrModulePath
+	}
+	if first < 0 || length < 1 || length > maxPart {
+		return nil, fmt.Errorf("client: a part is from 1 to %d bytes", int64(maxPart))
+	}
+	path, query := c.orgPath(tail), url.Values{"fence": {strconv.FormatInt(fence, 10)}}.Encode()
+	claims, err := c.claims(http.MethodGet, path, query, nil)
+	if err != nil {
+		return nil, err
+	}
+	token, err := stationkey.Sign(c.key, claims)
+	if err != nil {
+		return nil, err
+	}
+	part := fmt.Sprintf("bytes=%d-%d", first, first+length-1)
+	return c.callWithTokenWithin(ctx, objectCallTimeout, http.MethodGet, path, query, map[string]string{"Range": part}, nil, token)
+}

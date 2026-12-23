@@ -1,0 +1,426 @@
+package pipelines
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/jobs"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
+	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
+)
+
+// A Flight is canceled in two steps. In the unit that asks for it, everything that no Station works on ends at once, and the Station of each
+// step that runs is told to stop it. The Flight stays open, and shows as stopping, until each of those Stations has said that its step
+// stopped, so what a step did until then is in its log and nobody reads "canceled" while something still runs. A Station that answers
+// and does not end its step is given silentAfter; one that does not answer keeps the step until its lease ends, unless a person forces the end. A person, a deadline and a newer push cancel by this one way.
+
+// JobDeadline is the job that cancels a Flight that has not ended when its deadline comes. It is queued with the Flight, for that time.
+// JobSilent is the job that ends the steps of a canceled Flight whose Stations did not say that they stopped. JobSilentBefore is its name in the
+// servers before this one, which end such a step after two minutes and do not know that its Station may run it for longer: a job they queued is
+// still done here, and none is queued for them.
+const (
+	JobDeadline     = "pipelines.flight_deadline"
+	JobSilent       = "pipelines.flight_stop_unheard"
+	JobSilentBefore = "pipelines.flight_stop_silent"
+)
+
+// KindCancelRequested is the entry of a cancel that was asked for, once for a Flight; the actor of the entry is who asked.
+const KindCancelRequested entry.Kind = "pipelines.flight_cancel_requested"
+
+// The causes of a cancel.
+const (
+	// CauseCanceled: a member, or a service account or an agent of the Organization, canceled the Flight.
+	CauseCanceled = "canceled"
+	// CauseDeadline: the Flight had not ended at its deadline.
+	CauseDeadline = "deadline"
+	// CauseStationSilent is the cause of a step that was ended without its Station, which did not say that it stopped.
+	CauseStationSilent = "station_silent"
+)
+
+// silentAfter is how long a Station that answers has to stop a step and to send its log and artifacts; one that does not answer is waited for until
+// its lease ends (endSilent). It hears of the stop within the time between two
+// renewals (stations.Limits.RenewEvery) and gives the step ten seconds to end by itself; the rest is for the sending.
+const silentAfter = 2 * time.Minute
+
+// reasonBound is the longest reason of a cancel, in characters.
+const reasonBound = 200
+
+// overdueBatch is how many Flights past their deadline a start ends on its way (endOverdue).
+const overdueBatch = 10
+
+// ErrEnded means the Flight has ended, so there is nothing to cancel.
+var ErrEnded = errors.New("pipelines: the Flight has ended")
+
+// Cancel is who canceled a Flight, when and for what.
+type Cancel struct {
+	// At is when it was asked for. It, ByKind and By are empty for a Flight that an earlier build canceled.
+	At     *time.Time
+	ByKind entry.ActorKind
+	By     uuid.UUID
+	Cause  string
+	Reason string
+	// ReplacedBy is the Flight of a newer push that took its place, for the cause CauseReplaced; nil for any other.
+	ReplacedBy *FlightRef
+}
+
+func cancelOf(r pipelinesdb.PipelinesFlight) *Cancel {
+	if !r.IsCancelRequested {
+		return nil
+	}
+	out := &Cancel{At: r.CancelRequestedAt, ByKind: entry.ActorKind(deref(r.CancelRequestedByKind)), By: deref2(r.CancelRequestedBy), Cause: deref(r.CancelCause), Reason: deref(r.CancelReason)}
+	if r.ReplacedBy != nil {
+		out.ReplacedBy = &FlightRef{ID: *r.ReplacedBy, Number: r.ReplacedByNumber.Int64}
+	}
+	return out
+}
+
+// Stopping says the Flight was canceled and a Station has not yet said that its step stopped.
+func (f Flight) Stopping() bool { return f.Cancel != nil && !f.Status.Final() }
+
+// flightJob is the payload of JobDeadline and of JobSilent.
+type flightJob struct {
+	Flight uuid.UUID `json:"flight"`
+}
+
+// Cancel cancels a Flight for the actor of the unit, with a reason in their words or none. A Flight that was canceled before is answered as
+// it is: who canceled it first, and why, stays. One that ended is ErrEnded, which says how.
+func (f *Flights) Cancel(ctx context.Context, u *work.Unit, id uuid.UUID, reason string) (Flight, error) {
+	reason, err := checkReason(reason)
+	if err != nil {
+		return Flight{}, err
+	}
+	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id})
+	if err != nil {
+		return Flight{}, notFound(err)
+	}
+	if fl.IsCancelRequested {
+		return f.GetFlight(ctx, u, id)
+	}
+	if s := flight.Status(fl.Status); s.Final() {
+		return Flight{}, refuse(ErrEnded, fmt.Sprintf("Flight %d has ended already: it %s", fl.Number, endedAs(s)))
+	}
+	if err = f.stop(ctx, u, fl, Cancel{Cause: CauseCanceled, Reason: reason}); err != nil {
+		return Flight{}, err
+	}
+	return f.GetFlight(ctx, u, id)
+}
+
+// endedAs says in words how a Flight ended.
+func endedAs(s flight.Status) string {
+	if s == flight.Canceled {
+		return "was canceled"
+	}
+	return string(s)
+}
+
+// checkReason is the reason of a cancel as it is kept: a line of text.
+func checkReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	switch {
+	case !utf8.ValidString(reason) || strings.ContainsFunc(reason, unicode.IsControl):
+		return "", refuse(ErrInvalid, "the reason is one line of text")
+	case strings.ContainsFunc(reason, isInvisible):
+		return "", refuse(ErrInvalid, "the reason holds a character that is not seen and can change how the text reads: write it without")
+	case utf8.RuneCountInString(reason) > reasonBound:
+		return "", refuse(ErrInvalid, fmt.Sprintf("the reason is at most %d characters", reasonBound))
+	}
+	return reason, nil
+}
+
+// watch queues a job about a Flight for a time.
+func (f *Flights) watch(ctx context.Context, u *work.Unit, kind string, fl uuid.UUID, at time.Time) error {
+	if f.queue == nil {
+		return nil // only where the server has no queue of jobs; the next start of the pipeline does it then (endOverdue)
+	}
+	_, err := f.queue.EnqueueFor(ctx, u, kind, flightJob{Flight: fl}, jobs.RunAt(at))
+	return err
+}
+
+// openFlight reads and locks the Flight a job is about; ok is false when it was removed with its pipeline, or has ended.
+func openFlight(ctx context.Context, u *work.Unit, raw []byte) (fl pipelinesdb.PipelinesFlight, ok bool, err error) {
+	var in flightJob
+	if err = json.Unmarshal(raw, &in); err != nil {
+		return fl, false, fmt.Errorf("the payload of a job about a Flight: %w", err)
+	}
+	return lockOpen(ctx, u, in.Flight)
+}
+
+// lockOpen locks a Flight and says whether it is there and has not ended.
+func lockOpen(ctx context.Context, u *work.Unit, id uuid.UUID) (fl pipelinesdb.PipelinesFlight, ok bool, err error) {
+	fl, err = pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id})
+	if tenancy.IsNoRows(err) {
+		return fl, false, nil
+	}
+	return fl, err == nil && !flight.Status(fl.Status).Final(), err
+}
+
+// Deadline is the job of a Flight whose deadline came: a Flight that has not ended is canceled with the cause deadline. One that ended, or
+// that is being stopped, is left as it is, and a job that comes before the time is queued for it again.
+func (f *Flights) Deadline(ctx context.Context, u *work.Unit, raw []byte) error {
+	fl, open, err := openFlight(ctx, u, raw)
+	switch {
+	case err != nil || !open || fl.IsCancelRequested:
+		return err
+	case u.Now().Before(fl.DeadlineAt):
+		return f.watch(ctx, u, JobDeadline, fl.ID, fl.DeadlineAt)
+	}
+	return f.stop(ctx, u, fl, Cancel{Cause: CauseDeadline})
+}
+
+// Silent is the job of a canceled Flight some of whose steps ran: those that have not stopped by now are ended without their Station.
+func (f *Flights) Silent(ctx context.Context, u *work.Unit, raw []byte) error {
+	fl, open, err := openFlight(ctx, u, raw)
+	if err != nil || !open || !fl.IsCancelRequested {
+		return err
+	}
+	if fl.CancelRequestedAt != nil && u.Now().Before(fl.CancelRequestedAt.Add(silentAfter)) {
+		return f.watch(ctx, u, JobSilent, fl.ID, fl.CancelRequestedAt.Add(silentAfter))
+	}
+	left, err := f.endSilent(ctx, u, fl)
+	if err != nil || left.IsZero() {
+		return err
+	}
+	// The end of the lease ends the wait, and so does a Station that answers again and still does not say that it stopped the step.
+	if again := u.Now().Add(silentAfter); again.Before(left) {
+		left = again
+	}
+	return f.watch(ctx, u, JobSilent, fl.ID, left)
+}
+
+// endOverdue cancels the Flights of a pipeline that are past their deadline and that no job ended: those that an earlier build started, which
+// queued no job for it. It runs before the open Flights are counted, so that none of them holds a place for ever. A Flight that waits
+// for older ones that ended, because its job was given up, gets another.
+func (f *Flights) endOverdue(ctx context.Context, u *work.Unit, pipeline uuid.UUID) error {
+	rows, err := pipelinesdb.New(u.Tx()).LockOverdueFlights(ctx, pipelinesdb.LockOverdueFlightsParams{OrgID: u.Organization(), PipelineID: pipeline, Now: u.Now(), Most: overdueBatch})
+	if err != nil {
+		return err
+	}
+	for _, fl := range rows {
+		switch {
+		case !fl.IsCancelRequested:
+			err = f.stop(ctx, u, fl, Cancel{Cause: CauseDeadline})
+		case fl.CancelRequestedAt == nil || !u.Now().Before(fl.CancelRequestedAt.Add(silentAfter)):
+			_, err = f.endSilent(ctx, u, fl)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return f.wakeWaiting(ctx, u, pipeline)
+}
+
+// stop cancels an open Flight that was not canceled before, as the actor of the unit. What no Station works on ends now: the reading of the
+// definition, and the steps that wait or that a Station claimed and did not begin. The Stations of the others are told to stop them. The
+// caller holds the Flight's row lock, and takes it before the lock of any item, as every unit that needs both does.
+func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, why Cancel) error {
+	db, by := pipelinesdb.New(u.Tx()), u.Actor()
+	if by.Kind == entry.ActorStation {
+		by = entry.Actor{Kind: entry.ActorSystem} // the Station only brought what the module decided on, as the entry of this unit says
+	}
+	params := pipelinesdb.RequestCancelParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now(), ByKind: string(by.Kind), By: by.Ref, Cause: why.Cause}
+	if why.Reason != "" {
+		params.Reason = &why.Reason
+	}
+	if r := why.ReplacedBy; r != nil {
+		params.ReplacedBy = &r.ID
+	}
+	fl, err := db.RequestCancel(ctx, params)
+	if err != nil {
+		return err
+	}
+	if fl.PlanItemID != nil && fl.DefinitionID == nil {
+		if err = f.dropItem(ctx, u, *fl.PlanItemID); err != nil {
+			return err
+		}
+	}
+	stopping, err := f.stopSteps(ctx, u, fl)
+	if err != nil {
+		return err
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindCancelRequested, Target: flightTarget(fl.ID), Facts: map[string]any{
+		"flight": fl.ID, "cause": why.Cause, "reason_given": why.Reason != "", "stopping": int64(stopping),
+	}}); err != nil {
+		return err
+	}
+	if stopping > 0 {
+		return f.watch(ctx, u, JobSilent, fl.ID, u.Now().Add(silentAfter))
+	}
+	return settle(ctx, u, fl)
+}
+
+// stopSteps tells the Station of each step that runs to stop it, ends the other steps that have not ended, and says how many were told.
+func (f *Flights) stopSteps(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (stopping int, err error) {
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return 0, err
+	}
+	for _, r := range rows {
+		if flight.StepStatus(r.Status).Final() {
+			continue
+		}
+		told, err := f.tellToStop(ctx, u, r)
+		if err != nil {
+			return 0, err
+		}
+		if told {
+			stopping++
+			continue
+		}
+		if err = f.cancelStep(ctx, u, fl, r, "", time.Time{}); err != nil {
+			return 0, err
+		}
+	}
+	return stopping, nil
+}
+
+// tellToStop asks the Station that runs an attempt to stop it; false when none does.
+func (f *Flights) tellToStop(ctx context.Context, u *work.Unit, r pipelinesdb.PipelinesStepAttempt) (bool, error) {
+	if r.ItemID == nil || flight.StepStatus(r.Status) != flight.StepRunning {
+		return false, nil
+	}
+	if f.units == nil {
+		return false, ErrNoQueue
+	}
+	told, err := f.units.StopIn(ctx, u, *r.ItemID)
+	if errors.Is(err, stations.ErrNotFound) {
+		return false, nil
+	}
+	return told, err
+}
+
+// endSilent ends the steps of a canceled Flight that their Stations did not end in time. A Station that answers and does not end its step is
+// refused from now on, which has it end the step by force. One that does not answer cannot be told, and runs the step until its lease ends: the
+// step is left as it is until then, so that nothing which waits for the Flight runs beside it. left is when the first of those leases ends, zero
+// when none is left.
+func (f *Flights) endSilent(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (left time.Time, err error) {
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return left, err
+	}
+	kept, err := f.keptBy(ctx, u, rows)
+	if err != nil {
+		return left, err
+	}
+	for _, r := range rows {
+		k := kept[r.ID]
+		switch {
+		case flight.StepStatus(r.Status).Final():
+			continue
+		case k.Silent && k.Until.After(u.Now()):
+			if left.IsZero() || k.Until.Before(left) {
+				left = k.Until
+			}
+			continue
+		}
+		if err = f.cancelStep(ctx, u, fl, r, CauseStationSilent, k.Until); err != nil {
+			return left, err
+		}
+	}
+	return left, settle(ctx, u, fl)
+}
+
+// KindStopForced is the entry of a canceled Flight that a person ended although a Station that did not answer may still run a step of it.
+const KindStopForced entry.Kind = "pipelines.flight_stop_forced"
+
+// Force ends the steps of a canceled Flight whose Stations do not answer, for a person who knows that the machine is gone. The steps may still
+// run there: the entry says so and until when, and the same step is not run again in a repeat of the Flight before. A Flight that nobody
+// canceled, and one whose Stations answer, are refused: the first cancel is what says that something still runs.
+func (f *Flights) Force(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight, error) {
+	fl, err := pipelinesdb.New(u.Tx()).LockFlight(ctx, pipelinesdb.LockFlightParams{OrgID: u.Organization(), ID: id})
+	if err != nil {
+		return Flight{}, notFound(err)
+	}
+	switch s := flight.Status(fl.Status); {
+	case s.Final():
+		return Flight{}, refuse(ErrEnded, fmt.Sprintf("Flight %d has ended already: it %s", fl.Number, endedAs(s)))
+	case !fl.IsCancelRequested:
+		return Flight{}, refuse(ErrEnded, fmt.Sprintf("Flight %d was not canceled: cancel it first, and use force only when a Station does not answer", fl.Number))
+	}
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return Flight{}, err
+	}
+	kept, err := f.keptBy(ctx, u, rows)
+	if err != nil {
+		return Flight{}, err
+	}
+	var ended int64
+	var until time.Time
+	for _, r := range rows {
+		k, runs := kept[r.ID]
+		if !runs || !k.Silent {
+			continue
+		}
+		if err = f.cancelStep(ctx, u, fl, r, CauseStationSilent, k.Until); err != nil {
+			return Flight{}, err
+		}
+		if ended++; k.Until.After(until) {
+			until = k.Until
+		}
+	}
+	if ended == 0 {
+		return Flight{}, refuse(ErrEnded, fmt.Sprintf("the Stations of Flight %d answer and are ending its steps: there is nothing to force", fl.Number))
+	}
+	if err = u.Record(ctx, entry.Entry{Kind: KindStopForced, Target: flightTarget(fl.ID), Facts: map[string]any{"flight": fl.ID, "steps": ended, "may_run_until": until.UTC().Format(time.RFC3339)}}); err != nil {
+		return Flight{}, err
+	}
+	if err = settle(ctx, u, fl); err != nil {
+		return Flight{}, err
+	}
+	return f.GetFlight(ctx, u, id)
+}
+
+// settle ends a canceled Flight if every step of it has ended.
+func settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
+	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
+	if err != nil {
+		return err
+	}
+	steps := make([]flight.StepResult, len(rows))
+	for i, r := range rows {
+		steps[i] = resultOf(r)
+	}
+	return finishWhenDone(ctx, u, fl, steps)
+}
+
+// cancelStep ends an attempt that has not ended as canceled, and lets go of what a Station wrote for it. why is the cause the attempt keeps
+// when it was ended without its Station, and until is when that Station's lease ends; the entry of one that keeps none says what the cancel was for.
+func (f *Flights) cancelStep(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, why string, until time.Time) error {
+	params := pipelinesdb.CancelStepAttemptParams{OrgID: u.Organization(), ID: r.ID, MayRunUntil: later(until, u.Now())}
+	cause := deref(fl.CancelCause)
+	if why != "" {
+		params.Cause, cause = &why, why
+	}
+	if n, err := pipelinesdb.New(u.Tx()).CancelStepAttempt(ctx, params); err != nil || n == 0 {
+		return err // it had ended
+	}
+	if r.ItemID != nil {
+		if err := errors.Join(f.dropItem(ctx, u, *r.ItemID), f.letGoOf(ctx, u, *r.ItemID)); err != nil {
+			return err
+		}
+	}
+	return recordStep(ctx, u, fl, r, flight.StepCanceled, cause, false)
+}
+
+// dropItem takes an item out of the Stations' queue. One that ended, or that was removed since, is left.
+func (f *Flights) dropItem(ctx context.Context, u *work.Unit, item uuid.UUID) error {
+	if f.units == nil {
+		return ErrNoQueue
+	}
+	if _, err := f.units.CancelIn(ctx, u, item); err != nil && !errors.Is(err, stations.ErrNotFound) {
+		return err
+	}
+	return nil
+}

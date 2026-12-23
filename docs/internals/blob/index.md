@@ -72,11 +72,13 @@ stateDiagram-v2
 
 *Figure: a digest is verified as a single part arrives or by `blob.verify`; a mismatch quarantines the object.*
 
+Only what shows damage sets content apart (`damaged` in `damage.go`): bytes that do not authenticate or match, or that end early. `storeReader` turns a read cut off by the store into `store.ErrTemporary`, so it is not taken for a short object. `store.ErrNotFound` counts only when `missingIsLost` finds other bytes of the Organization at the store (other segments of the object, or other objects). A sweep runs every round whatever became of the one before it, and fails with all their errors at its end, to be tried again. `blob.release` reads a quarantined object again an hour later and then daily, and puts back one that reads right and, for an ordinary object, matches the declared digest.
+
 ## Transactions and locks
 
 | Step | Transaction | Lock taken | Who else can hold it | Behavior when held |
 |---|---|---|---|---|
-| `ReserveOneSlice` | Organization, write | one slice row `FOR UPDATE SKIP LOCKED` | another reservation | takes another slice, or `ErrBusy` |
+| `ReserveOneSlice` | Organization, write | one slice row `FOR UPDATE SKIP LOCKED` | another reservation | takes another slice; with every slice held, looks again after short pauses (about a quarter of a second in all), then `ErrBusy` |
 | `syncLimits` | Organization, repeatable read, rerun up to 5 | the totals row, by `TouchTotalsForSync` | another sync | the second fails to serialize and runs again |
 | `ClaimRemoval` | Organization, write | the object row | another remover | skips it |
 | `BeginDeletion` asks `Refuse` | tenancy, global | the Organization's lock, exclusive | every writer | waits for them, then asks; a writer after it sees `tenancy.ErrGone` |

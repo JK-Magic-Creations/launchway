@@ -29,6 +29,7 @@ type MemberOrganization struct {
 // MemberMe is the answer of who-am-I for a member.
 type MemberMe struct {
 	Member uuid.UUID `json:"member"`
+	Name   string    `json:"name,omitempty"`
 	// Organization is the one the session is for, so a client never asks the person to type its slug.
 	Organization    MemberOrganization `json:"organization"`
 	Role            string             `json:"role"`
@@ -41,7 +42,9 @@ type MemberMe struct {
 
 // MemberJSON is a member in an answer.
 type MemberJSON struct {
-	ID       uuid.UUID `json:"id"`
+	ID uuid.UUID `json:"id"`
+	// Name is the one the member goes by in this Organization, left out for one who has none yet.
+	Name     string    `json:"name,omitempty"`
 	Role     string    `json:"role"`
 	State    string    `json:"state"`
 	Origin   string    `json:"origin"`
@@ -83,6 +86,15 @@ func (s *Service) registerPeople(r *api.Registry) error {
 		api.Handle(r, "removeMemberSSHKey", s.removeMemberSSHKey),
 		api.HandlePart(r, "listMembers", s.listMembers),
 		api.HandlePart(r, "changeMemberRole", s.changeMemberRole),
+		api.HandlePart(r, "removeMember", s.removeMember),
+		api.HandlePart(r, "listMadeByMember", s.listMadeByMember),
+		api.HandlePart(r, "listFormerMembers", s.listFormerMembers),
+		api.HandlePart(r, "forgetFormerMember", s.forgetFormerMember),
+		api.Handle(r, "renameMember", s.renameMember),
+		api.HandlePart(r, "listInvitations", s.listInvitations),
+		api.HandlePart(r, "inviteMember", s.inviteMember),
+		api.HandlePart(r, "reissueInvitation", s.reissueInvitation),
+		api.HandlePart(r, "withdrawInvitation", s.withdrawInvitation),
 	)
 }
 
@@ -131,7 +143,7 @@ func (s *Service) startMemberSignIn(ctx context.Context, call *api.Call, in Memb
 func (s *Service) finishMemberSignIn(ctx context.Context, call *api.Call, in AssertionRequest) (api.None, error) {
 	cookie, _ := call.Cookie(PersonCeremonyCookie)
 	old, _ := call.Cookie(PersonCookie)
-	token, err := s.FinishMemberSignIn(ctx, call.ClientAddress(), cookie, in.Credential, old)
+	token, err := s.FinishMemberSignIn(ctx, cookie, in.Credential, old)
 	return memberSignedIn(call, token, err)
 }
 
@@ -198,7 +210,7 @@ func (s *Service) memberMe(ctx context.Context, call *api.Call, _ api.None) (Mem
 	if err != nil {
 		return MemberMe{}, answer(gone(err))
 	}
-	return MemberMe{Member: m.Member, Organization: MemberOrganization{ID: m.Org, Slug: org.Slug()}, Role: info.Role, Session: m.Session, AuthenticatedAt: m.AuthTime.UTC(), ProvedBy: provedBy(m), Passkeys: len(keys)}, nil
+	return MemberMe{Member: m.Member, Name: info.Name, Organization: MemberOrganization{ID: m.Org, Slug: org.Slug()}, Role: info.Role, Session: m.Session, AuthenticatedAt: m.AuthTime.UTC(), ProvedBy: provedBy(m), Passkeys: len(keys)}, nil
 }
 
 // provedBy is how the caller last proved who they are.
@@ -335,7 +347,7 @@ func (s *Service) removeOwned(ctx context.Context, call *api.Call, name string, 
 	return api.None{}, nil
 }
 
-func (*Service) listMembers(ctx context.Context, call *api.PartCall, _ api.None) (MemberPage, error) {
+func (s *Service) listMembers(ctx context.Context, call *api.PartCall, _ api.None) (MemberPage, error) {
 	page, err := call.Page()
 	if err != nil {
 		return MemberPage{}, err
@@ -346,7 +358,7 @@ func (*Service) listMembers(ctx context.Context, call *api.PartCall, _ api.None)
 			return MemberPage{}, api.ErrCursor
 		}
 	}
-	rows, err := ListMembers(ctx, call.Tx, call.Scope.Organization().ID(), after, page.Fetch())
+	rows, err := s.ListMembers(ctx, call.Tx, call.Scope, after, page.Fetch())
 	if err != nil {
 		return MemberPage{}, err
 	}
@@ -356,19 +368,7 @@ func (*Service) listMembers(ctx context.Context, call *api.PartCall, _ api.None)
 	}
 	out := MemberPage{Items: make([]MemberJSON, 0, len(items)), NextCursor: next}
 	for _, m := range items {
-		out.Items = append(out.Items, MemberJSON{ID: m.ID, Role: m.Role, State: m.State, Origin: m.Origin, JoinedAt: m.JoinedAt.UTC()})
+		out.Items = append(out.Items, MemberJSON{ID: m.ID, Name: m.Name, Role: m.Role, State: m.State, Origin: m.Origin, JoinedAt: m.JoinedAt.UTC()})
 	}
 	return out, nil
-}
-
-func (s *Service) changeMemberRole(ctx context.Context, call *api.PartCall, in RoleChange) (api.None, error) {
-	id, err := uuid.Parse(call.Path("member"))
-	if err != nil {
-		return api.None{}, answer(ErrNotFound)
-	}
-	if _, err = s.ChangeRole(ctx, call.Tx, call.Scope, id, in.Role); err != nil {
-		return api.None{}, answer(err)
-	}
-	call.SetStatus(204)
-	return api.None{}, nil
 }

@@ -142,6 +142,30 @@ func (x *Units) HeldIn(ctx context.Context, u *work.Unit, station, item uuid.UUI
 	if err != nil {
 		return Held{}, err
 	}
+	return x.heldRow(ctx, u, k, station, item, fence)
+}
+
+// HoldsIn is HeldIn for a unit that only reads, which cannot hold the Station's row. It decides reads only, never a write and never whether a
+// secret is given: nothing keeps the item with the Station after the answer, so the answer can be old by the time the bytes leave. A revoked
+// Station is refused before, where it is authenticated.
+//
+// It is on the kernel's surface for modules because a Station fetches the files of an earlier step in many parts, and none of them changes data.
+func (x *Units) HoldsIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64) (Held, error) {
+	if err := x.ready(); err != nil {
+		return Held{}, err
+	}
+	if a := u.Actor(); a.Kind != entry.ActorStation || a.Ref != station {
+		return Held{}, ErrFence
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return Held{}, err
+	}
+	return x.heldRow(ctx, u, k, station, item, fence)
+}
+
+// heldRow reads the item and says whether the Station holds it now under the fence.
+func (x *Units) heldRow(ctx context.Context, u *work.Unit, k work.Kernel, station, item uuid.UUID, fence int64) (Held, error) {
 	row, err := itemdb.New(k.Tx).GetItem(ctx, itemdb.GetItemParams{OrgID: k.Scope.Organization().ID(), ID: item})
 	if tenancy.IsNoRows(err) {
 		return Held{}, ErrFence
@@ -161,7 +185,11 @@ func (x *Units) HeldIn(ctx context.Context, u *work.Unit, station, item uuid.UUI
 // BeginIn marks an item of the module's kind that the Station holds under fence as begun, once: the Station read what to do, so the work
 // may have effects. From then on the item is not handed back (Queue.Release answers ErrBegun), a second BeginIn is ErrBegun, and the
 // Station's revocation fails it as lost with the code station_revoked. Every other case is ErrFence, as HeldIn's.
-func (x *Units) BeginIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64) error {
+//
+// hold is how long the Station keeps the item when it cannot renew the lease, from its next renewal on; zero is the length every item has. A
+// module gives a long one to work that nothing repeats by itself when it is lost: the Station then works on through an outage and reports when
+// the server answers again. The renewal tells the Station the length, so both sides count on the same one.
+func (x *Units) BeginIn(ctx context.Context, u *work.Unit, station, item uuid.UUID, fence int64, hold time.Duration) error {
 	ctx, k, err := x.station(ctx, u, station)
 	if err != nil {
 		return err
@@ -169,7 +197,11 @@ func (x *Units) BeginIn(ctx context.Context, u *work.Unit, station, item uuid.UU
 	if _, err = x.HeldIn(ctx, u, station, item, fence); err != nil {
 		return err
 	}
-	n, err := itemdb.New(k.Tx).BeginItem(ctx, itemdb.BeginItemParams{OrgID: k.Scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, Now: x.q.clock.Now()})
+	in := itemdb.BeginItemParams{OrgID: k.Scope.Organization().ID(), ID: item, Fence: fence, StationID: &station, Now: x.q.clock.Now()}
+	if hold > x.q.limits.Lease {
+		in.HoldMs.Int64, in.HoldMs.Valid = hold.Milliseconds(), true
+	}
+	n, err := itemdb.New(k.Tx).BeginItem(ctx, in)
 	if err != nil {
 		return err
 	}
@@ -206,6 +238,23 @@ func (x *Units) CancelIn(ctx context.Context, u *work.Unit, item uuid.UUID) (boo
 	return x.q.cancel(ctx, k.Tx, k.Scope, item, x.owned(u))
 }
 
+// StopIn asks the Station that works on an item of the module's kind to stop it: the item is leased and was begun (BeginIn). The Station
+// keeps the item, so it can clean up, send what it has and report the end with FinishIn; it hears of the stop when it next renews its lease
+// (Limits.RenewEvery). From now on the item's read credentials are refused. It reports false, and changes nothing, when no Station works on
+// the item: one that waits, or that was claimed and not begun, is ended with CancelIn, which is also how a module ends an item whose
+// Station does not answer the stop. A second StopIn reports true and changes nothing. An item of another kind or another Organization is
+// ErrNotFound. It records no entry.
+func (x *Units) StopIn(ctx context.Context, u *work.Unit, item uuid.UUID) (bool, error) {
+	if err := x.ready(); err != nil {
+		return false, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return false, err
+	}
+	return x.q.stop(ctx, k.Tx, k.Scope, item, x.owned(u))
+}
+
 // StateIn reads an item of the module's kind. An item of another kind or another Organization is ErrNotFound.
 func (x *Units) StateIn(ctx context.Context, u *work.Unit, item uuid.UUID) (State, error) {
 	if err := x.ready(); err != nil {
@@ -223,4 +272,52 @@ func (x *Units) StateIn(ctx context.Context, u *work.Unit, item uuid.UUID) (Stat
 		return State{}, err
 	}
 	return stateOf(row), nil
+}
+
+// Kept is how the Station that has an item keeps it: when it was last heard of about the item, when its lease ends, and whether it missed so
+// many renewals that it is not heard of any more.
+type Kept struct {
+	Renewed, Until time.Time
+	Silent         bool
+}
+
+// silentRenewals is how many renewals in a row a Station misses before it is called silent.
+const silentRenewals = 3
+
+// KeptIn says how each of the items of the module's kinds is kept by its Station. An item that is not there, or that no Station holds, is not in
+// the answer.
+//
+// It is on the kernel's surface for modules because a module must say of its work since when its Station is silent and until when that Station may
+// still run it: a new attempt before that would run beside the old one. It reads, and only items of the module's own kinds.
+func (x *Units) KeptIn(ctx context.Context, u *work.Unit, items []uuid.UUID) (map[uuid.UUID]Kept, error) {
+	if err := x.ready(); err != nil || len(items) == 0 {
+		return nil, err
+	}
+	ctx, k, err := work.KernelOf(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	kinds := []string{}
+	for kind, module := range x.q.kinds {
+		if module == u.Module() {
+			kinds = append(kinds, kind)
+		}
+	}
+	rows, err := itemdb.New(k.Tx).GetHolds(ctx, itemdb.GetHoldsParams{OrgID: k.Scope.Organization().ID(), Ids: items, Topics: kinds})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]Kept, len(rows))
+	for _, r := range rows {
+		if r.LeaseExpiresAt == nil {
+			continue
+		}
+		h := Kept{Until: *r.LeaseExpiresAt, Renewed: r.LeaseExpiresAt.Add(-x.q.limits.Lease)} // what an earlier build claimed says only the end
+		if r.RenewedAt != nil {
+			h.Renewed = *r.RenewedAt
+		}
+		h.Silent = x.q.clock.Now().Sub(h.Renewed) > silentRenewals*x.q.limits.RenewEvery
+		out[r.ID] = h
+	}
+	return out, nil
 }

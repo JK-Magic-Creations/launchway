@@ -19,6 +19,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
+	gitpeer "github.com/jk-magic-creations/launchway-kernel/modules/git/peer"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/role"
 )
 
@@ -28,9 +29,17 @@ import (
 // errGitRoot: the transport is on and no directory holds its repositories.
 var errGitRoot = errors.New("server: the Git transport needs -git-root, the directory its repositories are kept in")
 
+// Each commit being put together holds a connection of the database while Git works. All of them together take fewer than half of the
+// connections a server has, or this does not compile: the constant would be less than zero.
+const _ = uint(data.DefaultMaxConns - 2*role.WritesAtOnce - 1)
+
 // gitArgs say where the Git transport listens, where its repositories are kept and which Git program runs.
 type gitArgs struct {
 	listen, root, binary string
+	// peerListen is where the server with the repositories answers the cell's other servers, and roleAddress where a server without
+	// them finds it (see git_peer.go). peer is the client made from roleAddress.
+	peerListen, roleAddress string
+	peer                    *gitpeer.Client
 	// disk is the link the Git module keeps its repositories on disk through; serve makes it when the transport is on, and the
 	// transport gives it its storage.
 	disk *gitmodule.DiskLink
@@ -42,7 +51,9 @@ type gitArgs struct {
 	prefixes prefixList
 	// trusted are the proxies in front of the transport, the ones whose X-Forwarded-For and X-Forwarded-Proto are believed; serve sets it
 	// from -trusted-proxies, so a request that a trusted proxy carried over TLS counts as secure and is not refused for its Basic credential.
-	trusted []netip.Prefix
+	trusted [][]netip.Prefix
+	// marks are the headers the furthest of them writes about who connected to it; serve sets them as it does trusted.
+	marks forwarded.Marks
 	// ssh is Git over SSH, which is served beside the transport in the same Git role.
 	ssh sshArgs
 	// publicURL is the address clients reach the server's own Git at, with its prefix if it has one (-git-public-url); a pipeline is linked
@@ -53,6 +64,8 @@ type gitArgs struct {
 	holder string
 	// pool is the database the storage-root record is kept in; serve sets it, and nil checks and records nothing (tests of the transport alone).
 	pool *data.Pool
+	// roots is the record of the Git roots as the module asks it; serve gives it the pool.
+	roots *gitRootRecord
 	// census is the walk of the records the presence check is made of; serve sets it, and nil leaves the check off (tests of the transport alone).
 	census *gitCensus
 	// verifyBudget is how long the presence check may run (-git-verify-budget); zero is defaultVerifyBudget.
@@ -86,9 +99,13 @@ func (g gitArgs) newDisk() *gitmodule.DiskLink {
 
 // makeLinks makes what the parts made before the transport reach it through: the module's disk and the probe port's view of the
 // schedule of bundles.
-func (g *gitArgs) makeLinks() {
+func (g *gitArgs) makeLinks(log *slog.Logger) error {
 	g.disk = g.newDisk()
+	g.roots = &gitRootRecord{}
 	g.bundles.link = g.bundles.newLink(g.listen)
+	var err error
+	g.peer, err = g.newPeer(log)
+	return err
 }
 
 // bindDisk gives the Git module the transport's storage. It first erases what a crash left behind in it (the repositories waiting
@@ -115,6 +132,8 @@ func bindDisk(log *slog.Logger, storage *role.Storage, disk *gitmodule.DiskLink,
 
 func (g *gitArgs) register(fs *flag.FlagSet) {
 	fs.StringVar(&g.listen, "git-listen", "", "the address of the Git transport (clone and fetch of public repositories); empty leaves it off")
+	fs.StringVar(&g.peerListen, "git-peer-listen", "", "the address this server, which keeps the repositories, answers the cell's other servers on; with -git-listen only, and never to be reachable by anyone else")
+	fs.StringVar(&g.roleAddress, "git-role-address", "", "the host and port of the server that keeps the repositories (its -git-peer-listen), for a server that keeps none")
 	fs.StringVar(&g.root, "git-root", "", "the absolute directory the Git repositories are kept in; required with -git-listen")
 	fs.StringVar(&g.binary, "git-binary", "/usr/bin/git", "the absolute path of the git program; it must be 2.55.1 or newer")
 	fs.StringVar(&g.trustClock, "git-removed-trust-clock", "", "YYYY-MM-DD (UTC, today): the clock is right, so removed repositories are erased by it even when it is more than a day ahead of the last time the storage trusted it, or the mark is lost; on any other day it is ignored")
@@ -131,6 +150,9 @@ func (g *gitArgs) register(fs *flag.FlagSet) {
 func (g gitArgs) validate() error {
 	if g.listen != "" && g.root == "" {
 		return errGitRoot
+	}
+	if err := g.checkPeer(); err != nil {
+		return err
 	}
 	if err := g.ssh.validate(g); err != nil {
 		return err
@@ -242,6 +264,9 @@ func startVerification(life context.Context, log *slog.Logger, g gitArgs, storag
 		}
 		gate.open()
 		log.LogAttrs(ctx, slog.LevelInfo, "the Git storage is verified and the transport serves")
+		if err := g.census.leftovers(ctx, storage); err != nil && ctx.Err() == nil {
+			log.LogAttrs(ctx, slog.LevelError, "the Git storage could not be searched for repositories that no record names", slog.Any("error", err))
+		}
 		return nil
 	})
 }
@@ -268,7 +293,7 @@ func startGit(base context.Context, log *slog.Logger, clk clock.Clock, g gitArgs
 	audit, endAudit := context.WithCancel(base)
 	// The storage root is held by this process until the transport has stopped; a second process on the volume is refused at open.
 	srv, err := role.NewServer(role.Config{Storage: storage, Authorizer: gitAuthorizer{}, Gate: role.NewNameGate(storage),
-		Context: life, AuditContext: audit, Clock: clk, Logger: log, Network: network, Observer: gitObserver{log: log}})
+		Context: life, AuditContext: audit, Clock: clk, Logger: log, Network: network.With(g.marks), Observer: gitObserver{log: log}})
 	if err != nil {
 		endLife()
 		endAudit()
@@ -411,5 +436,5 @@ func (o gitObserver) Observe(ob role.Observation) {
 	}
 	say("git request", "transport", ob.Transport, "service", ob.Service, "advertise", ob.Advertise,
 		"outcome", string(ob.Outcome), "status", ob.Status, "duration", ob.Duration, "bytes_in", ob.BytesIn, "bytes_out", ob.BytesOut,
-		"organization", ob.Organization, "repository", ob.Repository, "verdict", int(ob.Verdict))
+		"organization", ob.Organization, "repository", ob.Repository, "verdict", int(ob.Verdict), "client", ob.Client.String())
 }

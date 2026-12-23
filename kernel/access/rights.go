@@ -8,11 +8,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/memberdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/tokendb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 )
 
 // RightsBudget is the most memory, in bytes, a server keeps members' rights in. Past it the rights used least recently are
@@ -156,7 +158,7 @@ func (s *Service) holderRole(ctx context.Context, k memberKey) (string, error) {
 	if role, ok := s.cache.role(k); ok {
 		return role, nil
 	}
-	release, ok := s.fallback.take(ctx)
+	release, ok := s.fallback.takeKnown(ctx)
 	if !ok {
 		return "", ErrBusy
 	}
@@ -227,9 +229,36 @@ func readServiceRole(ctx context.Context, tx tenancy.Tx, org, account uuid.UUID)
 //     replicas: roles.replica for the routes every replica calls and roles.replica.<kind> for those of its server's kind. A
 //     replica that is pending may read itself and nothing else, and one whose key ended within the grace may read itself and rotate;
 //     every other route needs an active replica with a key within its life.
+//   - Asked inside a unit of work (AuthorizeIn), the same rules are answered in the unit's transaction, and only for members and
+//     service accounts, by session or token (roleInUnit).
 //   - Nothing else is allowed. A member's role is read from the database, or from memory while the feed is fresh; when neither
 //     can answer, the request is refused as unavailable, never allowed.
 func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
+	return s.decide(ctx, nil, req)
+}
+
+// errUnitReads is the answer to a question inside a unit that only reads.
+var errUnitReads = errors.New("access: a permission is asked inside a unit of work that only reads")
+
+// AuthorizeIn is Authorize for a question asked inside a unit of work. The unit must stand and be of the Organization of the request and of
+// the principal. One that only reads is an error: it may be on a login whose data comes later, where what has ended still stands.
+func (s *Service) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
+	if err := u.Err(); err != nil {
+		return err
+	}
+	if u.ReadOnly() {
+		return errUnitReads
+	}
+	org := u.Organization()
+	if req.Organization.IsZero() || req.Organization.ID() != org || req.Principal.Organization != org.String() || req.OperationID == "gitTransport" {
+		return api.ErrDenied
+	}
+	return s.decide(ctx, u, req)
+}
+
+// decide is both answers: which callers may be asked about at all is one list, and only where the grant and the role are read differs. u is
+// nil outside a unit. Inside one, what AuthorizeIn refused leaves a deploy key and a replica nothing they hold, so neither is read.
+func (s *Service) decide(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
 	p := req.Principal
 	if p.Kind == entry.ActorDeployKey {
 		return s.authorizeDeployKey(ctx, p, req)
@@ -250,15 +279,15 @@ func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
 		}
 		return authorizeStation(p, req)
 	case entry.ViaToken:
-		return s.authorizeToken(ctx, p, req)
+		return s.authorizeToken(ctx, u, p, req)
 	case entry.ViaSession:
-		return s.authorizeSession(ctx, p, req)
+		return s.authorizeSession(ctx, u, p, req)
 	}
 	return api.ErrDenied
 }
 
 // authorizeSession decides for a caller that came in with a session.
-func (s *Service) authorizeSession(ctx context.Context, p api.Principal, req api.AuthzRequest) error {
+func (s *Service) authorizeSession(ctx context.Context, u *work.Unit, p api.Principal, req api.AuthzRequest) error {
 	switch {
 	case p.Operator():
 		if !req.Organization.IsZero() || p.Organization != "" || req.Permission == "" {
@@ -271,17 +300,20 @@ func (s *Service) authorizeSession(ctx context.Context, p api.Principal, req api
 		}
 		return nil
 	case p.Kind == entry.ActorPerson:
-		return s.authorizeMember(ctx, p, req)
+		return s.authorizeMember(ctx, u, p, req)
 	}
 	return api.ErrDenied
 }
 
 // authorizeMember decides for a person on a route of an Organization: their session is bound to it, and their member's role holds
 // the route's permission.
-func (s *Service) authorizeMember(ctx context.Context, p api.Principal, req api.AuthzRequest) error {
+func (s *Service) authorizeMember(ctx context.Context, u *work.Unit, p api.Principal, req api.AuthzRequest) error {
 	org := req.Organization.ID()
 	if p.Organization != org.String() || req.Permission == "" {
 		return api.ErrDenied
+	}
+	if u != nil {
+		return s.roleInUnit(ctx, u, p, req.Permission)
 	}
 	role, err := s.roleOf(ctx, org, p.ID)
 	if errors.Is(err, errNotMember) {
@@ -293,19 +325,42 @@ func (s *Service) authorizeMember(ctx context.Context, p api.Principal, req api.
 	if !s.holds[role][req.Permission] {
 		return api.ErrDenied
 	}
+	if req.OperationID == "gitTransport" {
+		return s.sshKeyStands(ctx, p.TokenRef)
+	}
 	return nil
+}
+
+// sshKeyStands refuses (api.ErrDenied) a person's Git transfer over SSH whose key was removed since: over SSH the principal names the key
+// where a session's names the session (SSHPrincipal), and no other transfer comes in as one. Each question is a read of the database.
+func (s *Service) sshKeyStands(ctx context.Context, key uuid.UUID) error {
+	release, ok := s.fallback.takeKnown(ctx)
+	if !ok {
+		return ErrBusy
+	}
+	defer release()
+	return s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
+		_, err := accessdb.New(tx).GetSSHKeyPerson(ctx, key)
+		if tenancy.IsNoRows(err) {
+			return api.ErrDenied
+		}
+		return err
+	})
 }
 
 // authorizeToken decides for an API token on a route of an Organization: the token is bound to it, is still live, and both the role
 // it was made with (its grant) and the role its holder holds now have the route's permission. The holder's role is read here, on every
 // request, because the check of the token itself (verifyToken) does not say whether the holder is still active or what its role is.
-func (s *Service) authorizeToken(ctx context.Context, p api.Principal, req api.AuthzRequest) error {
+func (s *Service) authorizeToken(ctx context.Context, u *work.Unit, p api.Principal, req api.AuthzRequest) error {
 	if req.Organization.IsZero() || req.Permission == "" {
 		return api.ErrDenied
 	}
 	org := req.Organization.ID()
 	if p.Organization != org.String() {
 		return api.ErrDenied
+	}
+	if u != nil {
+		return s.roleInUnit(ctx, u, p, req.Permission)
 	}
 	grant, err := s.grantOf(ctx, org, p.TokenRef)
 	if errors.Is(err, errTokenRefused) {
@@ -333,6 +388,50 @@ func (s *Service) authorizeToken(ctx context.Context, p api.Principal, req api.A
 		return api.ErrDenied
 	}
 	return nil
+}
+
+// roleInUnit is the answer for a member or a service account when the question is asked inside a unit of work: the token's grant and the
+// holder's role are read in the unit's own transaction, which is bound to the Organization, so no second connection is taken while the unit
+// holds one. It is as strict as the answer outside: a token this server is ending or the feed told of is refused before the read, and a
+// memory that is trusted and says the role holds less refuses too. What is read here is never kept: the unit may yet roll back the change
+// that made it so.
+func (s *Service) roleInUnit(ctx context.Context, u *work.Unit, p api.Principal, permission string) error {
+	service := p.Kind == entry.ActorService || p.Kind == entry.ActorAgent
+	if !service && p.Kind != entry.ActorPerson {
+		return api.ErrDenied
+	}
+	org, tx := u.Organization(), u.Tx()
+	if p.Via == entry.ViaToken {
+		if s.cache.tokenEnded(p.TokenRef) {
+			return api.ErrDenied
+		}
+		if err := s.liveGrant(ctx, tx, org, p.TokenRef, permission); err != nil {
+			return deniedNotMember(err)
+		}
+	}
+	k := memberKey{org: org, member: p.ID, service: service}
+	if role, ok := s.cache.role(k); ok && !s.holds[role][permission] {
+		return api.ErrDenied
+	}
+	read := readMemberRole
+	if service {
+		read = readServiceRole
+	}
+	role, err := read(ctx, tx, org, p.ID)
+	if err != nil {
+		return deniedNotMember(err)
+	}
+	if !s.holds[role][permission] {
+		return api.ErrDenied
+	}
+	return nil
+}
+
+func deniedNotMember(err error) error {
+	if errors.Is(err, errNotMember) {
+		return api.ErrDenied
+	}
+	return err
 }
 
 // dropMember forgets what this server knew of a member's rights, after a change it made.

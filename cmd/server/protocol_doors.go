@@ -24,7 +24,7 @@ type protocolDeps struct {
 	units   *work.Checker
 	clock   clock.Clock
 	log     *slog.Logger
-	trusted []netip.Prefix
+	trusted [][]netip.Prefix
 	limiter api.RateLimiter
 }
 

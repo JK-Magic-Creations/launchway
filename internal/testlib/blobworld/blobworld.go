@@ -39,7 +39,7 @@ type World struct {
 
 // New makes a cell with the module started on it, asking the authorizer what a caller may do, and runs its queue until the test
 // ends. Its clock stands at now, which is to be the time of the run: the age of what a store holds is judged by the store.
-func New(t testing.TB, mod module.Module, authorizer api.Authorizer, now time.Time, config ...func(*blob.Config)) *World {
+func New(t testing.TB, mod module.Module, authorizer api.UnitAuthorizer, now time.Time, config ...func(*blob.Config)) *World {
 	t.Helper()
 	set, err := module.Load(mod)
 	if err != nil {
@@ -68,7 +68,11 @@ func New(t testing.TB, mod module.Module, authorizer api.Authorizer, now time.Ti
 	}
 	w.Units = wall.Checker(t, w.Cell, bookkeeping...)
 	late := &jobs.Late{}
-	w.Started, err = set.Start(t.Context(), module.Deps{Jobs: jobs.RegistryOf(reg), Queue: late.Units(), Clock: w.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)),
+	software, err := moduletest.GraphFor(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.Started, err = set.Start(t.Context(), module.Deps{Graph: software, Jobs: jobs.RegistryOf(reg), Queue: late.Units(), Clock: w.Clock, Logger: slog.New(slog.NewTextHandler(t.Output(), nil)),
 		Projects: places.Units(), Blobs: module.NewBlobs(w.Blobs.Units(), w.Blobs.UploadUnits(), nil), Crypt: w.Keys,
 		Authorizer: authorizer, Organizations: api.CellOrganizations(w.Cell)})
 	if err != nil {

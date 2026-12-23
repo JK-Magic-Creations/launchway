@@ -22,6 +22,7 @@ question: "How do retries, schedules and singletons work, statement by statement
 | `kernel/jobs/operate/schedule.go` | `parseDaily`, `dailyAt.next`, `dailyAt.onDay`, `nextRun`, `spread`, `maxJitter`, `dailyJitter` |
 | `kernel/jobs/operate/server.go` | `fireSchedules`, `runCell`, `mind`, `takeSingleton`, `hang`, `lateGrace`, `scheduleRunLimit` |
 | `kernel/jobs/operate/sweep.go` | `SweepDeletions`, `SweepName`, `sweepBatches` |
+| `kernel/jobs/operate/revive.go` | `ReviveParked`, `ReviveName`, `DefaultReviveEvery`, `reviveBatch` |
 | `kernel/jobs/claimqueries` | `FireSchedules`, `SchedulesDue`, `FinishSchedule`, `CheckSchedule`, `SingletonHeld`, `RenewSingleton`, `LockSingleton`, `AcquireSingleton`, `CheckSingleton`, `ReleaseSingleton` |
 
 ## Algorithm
@@ -58,7 +59,7 @@ A kind whose handlers ignore their cancellation leaks goroutines. `runHandler` c
 
 ### Schedules of the cell
 
-`Registry.Every(name, period, run)` registers a schedule with one row in `kernel.job_schedules`. `period_ms` is at least 1,000 (`MinPeriod`).
+`Registry.Every(name, period, run)` registers a schedule with one row in `kernel.job_schedules`. `period_ms` is at least 1,000 (`MinPeriod`). `Registry.Prefer(name, need)` leaves the schedule to a live server that has the need, as the last refresh of the servers read them. A server without it passes the schedule by (`leftToOthers`) while there is one, and runs it when there is none.
 
 1. Each `Tick`, `fireSchedules` runs `SchedulesDue`, a read of `next_at <= now`.
 2. If one is due, `FireSchedules` is one `UPDATE` over up to 100 schedules whose `next_at` has passed and whose `running_until_at` is empty or in the past, selected `FOR UPDATE SKIP LOCKED`. It raises the fence, sets `fired_by`, sets `running_until_at = now + max(scheduleRunLimit, 3 × period)` with `scheduleRunLimit` 1 minute, and sets `next_at` to the first whole period after now: `next_at + (floor(late / period) + 1) × period`.
@@ -145,6 +146,7 @@ sequenceDiagram
 - `TestATakeoverOfASingletonWaitsForTheWriterUnderTheOldFence` proves the waiting of `LockSingleton`.
 - `TestAScheduleIsNotFiredAgainWhileTheOldRunHoldsItsFence` proves a schedule is not fired while the old run holds its fence.
 - A deleting Organization's jobs are not claimed. The schedule `tenancy.sweep` (`SweepName`) runs `SweepDeletions` and deletes the rows of an Organization in batches of `sweepBatches` (20) a run (`TestTheSweepScheduleTakesADeletingOrganizationToDeletedWithAllItsJobsGone`).
+- A job parked because no server knew its kind is put back by the schedule `jobs.revive` (`ReviveName`), which reads the Organizations whose counts show a parked job and retries up to `reviveBatch` (100) jobs of each a run (`TestAScheduleThatARollbackParkedGoesOnWhenTheNewerBuildIsBack`).
 
 ## Complexity and scale
 

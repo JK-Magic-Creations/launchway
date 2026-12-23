@@ -1,6 +1,9 @@
 .launchway/pipeline.yaml:6:14: steps.a.timeout: a timeout is from 1s to 24h, not 25h
   6 |     timeout: 25h
     |              ^^^
-.launchway/pipeline.yaml:11:17: steps.a.artifacts[0].paths[0]: the path "../etc/passwd" leaves the workspace (write paths relative to the repository's root, without .. or a leading /)
-  11 |         paths: [../etc/passwd]
+.launchway/pipeline.yaml:7:22: steps.a.if_disconnected: "retry" is not stop or continue (write if_disconnected: stop to have the step ended when its Station cannot reach the server)
+  7 |     if_disconnected: retry
+    |                      ^^^^^
+.launchway/pipeline.yaml:12:17: steps.a.artifacts[0].paths[0]: the path "../etc/passwd" leaves the workspace (write paths relative to the repository's root, without .. or a leading /)
+  12 |         paths: [../etc/passwd]
      |                 ^^^^^^^^^^^^^

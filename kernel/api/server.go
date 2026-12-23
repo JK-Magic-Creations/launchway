@@ -78,14 +78,19 @@ type Config struct {
 	// successful re-check; the default is five minutes.
 	StreamRecheckFailures int
 	StreamUnverifiedMax   time.Duration
-	// TrustedProxies are the peers whose X-Forwarded-For header is believed: only a request that arrives from one of them has its
-	// client address read from the header (from the right, skipping trusted hops); from any other peer the header is ignored.
-	// The default is none: the address of the connection is used.
-	TrustedProxies []netip.Prefix
+	// TrustedProxies are the proxies in front of the server, in order, the one that connects to it first, each as the networks it
+	// connects from (kernel/forwarded). X-Forwarded-For is read only from a request that arrives from the first.
+	TrustedProxies [][]netip.Prefix
+	// ProxyMarks are the headers the furthest of them writes about who connected to it (forwarded.Marks).
+	ProxyMarks forwarded.Marks
 	// MaxInFlight caps the requests being served at once (streams have caps of their own), and MaxInFlightPerOrganization the
 	// requests of one Organization. A request past a cap is answered at once with 503 and Retry-After; none waits. The defaults
 	// are 4096 and 256. The routes that need no authentication (health, readiness, the contract) are not counted.
 	MaxInFlight, MaxInFlightPerOrganization int
+	// MaxAnonymousInFlight caps the requests being served at once that need no credential (not health and readiness), and one
+	// address may have two thirds of them. Each may hold a database connection, so it is kept below the size of the pool. The
+	// default is 64.
+	MaxAnonymousInFlight int
 	// ReadyCacheFor is how long an answer of the readiness check is reused, so that a probe cannot become load on the database;
 	// the default is two seconds.
 	ReadyCacheFor time.Duration
@@ -142,6 +147,8 @@ type route struct {
 	globalKind string
 	// asks are the operations the handler asks about (AlsoAsks), as the contract declares them.
 	asks []contract.Operation
+	// holds are the permissions the handler asks about (AlsoHolds).
+	holds []string
 }
 
 // Server serves the contract over HTTP. Make one with NewServer and hand it to an http.Server (Serve does) or call it as an
@@ -163,10 +170,22 @@ type Server struct {
 	life context.Context
 	// flight counts the requests being served.
 	flight *flight
+	// anonymous counts the requests that need no credential; accepted remembers the credentials lately accepted.
+	anonymous *flight
+	// bodies holds the bodies being read of requests that need no credential, apart from anonymous and much higher: a body that
+	// comes slowly holds a place here and none of the places a handler runs in.
+	bodies *bodyPool
+	// credentialCookies are the cookies the Authenticator reads credentials from (CredentialCookies).
+	credentialCookies []string
+	// unnamed notices a proxy nobody named.
+	watch    forwarded.Watch
+	accepted accepted
 	// grace waits for the handler of a stream that has ended to return, for at most Config.StreamGrace, and says whether it did. It
 	// is made when the server is, from the life of the server, because the wait outlives the request it is for.
-	grace    func(handlerDone <-chan struct{}) bool
-	stopLife context.CancelFunc
+	grace func(handlerDone <-chan struct{}) bool
+	// laterUnit runs a second unit (LaterUnit) for at most LaterUnitTime, in the life of the server for the same reason.
+	laterUnit func(run func(ctx context.Context) error) error
+	stopLife  context.CancelFunc
 	// answerCol is the sealed column of the answers of idempotency keys.
 	answerCol crypt.Column
 	// denials records the denials of callers inside an Organization, off the request's path.
@@ -218,8 +237,13 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, fmt.Errorf("%w: %w", ErrConfig, err)
 	}
 	life, stop := context.WithCancel(ctx)
-	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), answerCol: answerCol, version: versionOf(doc)}
+	network = network.With(cfg.ProxyMarks)
+	s := &Server{network: network, cfg: cfg, doc: doc, codec: codec, drain: make(chan struct{}), life: life, stopLife: stop, flight: newFlight(cfg.MaxInFlight, cfg.MaxInFlightPerOrganization), anonymous: newFlight(cfg.MaxAnonymousInFlight, max(1, cfg.MaxAnonymousInFlight-cfg.MaxAnonymousInFlight/3)), answerCol: answerCol, version: versionOf(doc), bodies: newBodyPool(anonymousBodies, anonymousBodiesPerAddress, anonymousBodiesPerSite)}
+	if c, ok := cfg.Authenticator.(interface{ CredentialCookies() []string }); ok {
+		s.credentialCookies = c.CredentialCookies()
+	}
 	s.grace = graceWaiter(life, cfg)
+	s.laterUnit = laterUnits(life)
 	// The limits of the connection itself. The time to write is set for each request (a stream sets it for each write), because
 	// a limit for the whole server would cut the streams; the time to read is set again for each route class.
 	s.srv = &http.Server{Handler: s, ReadHeaderTimeout: readHeaderTimeout, ReadTimeout: readTimeout, IdleTimeout: idleTimeout, MaxHeaderBytes: 16 << 10, ErrorLog: slog.NewLogLogger(cfg.Logger.Handler(), slog.LevelError)}
@@ -228,6 +252,7 @@ func NewServer(ctx context.Context, cfg Config) (*Server, error) {
 		return nil, err
 	}
 	s.denials = startDenials(life, cfg)
+	cfg.Logger.LogAttrs(ctx, slog.LevelInfo, "how forwarded requests are read", slog.String("rule", network.Describe()))
 	return s, nil
 }
 
@@ -274,6 +299,9 @@ func withDefaults(cfg Config) Config {
 	}
 	if cfg.MaxInFlightPerOrganization <= 0 {
 		cfg.MaxInFlightPerOrganization = 256
+	}
+	if cfg.MaxAnonymousInFlight <= 0 {
+		cfg.MaxAnonymousInFlight = 64
 	}
 	if cfg.ReadyCacheFor <= 0 {
 		cfg.ReadyCacheFor = 2 * time.Second
@@ -404,6 +432,12 @@ func (s *Server) buildRoutes(reg *Registry) error {
 			}
 			rt.asks = append(rt.asks, asked)
 		}
+		for _, name := range rt.bind.holds {
+			if _, ok := s.doc.Permission(name); !ok {
+				return fmt.Errorf("%w: operation %s asks about the permission %q, which is not in the catalogue", ErrConfig, op.ID, name)
+			}
+		}
+		rt.holds = rt.bind.holds
 		if op.Scope == "global" && !op.Safe() {
 			rt.globalKind = globalKind(op.ID)
 		}

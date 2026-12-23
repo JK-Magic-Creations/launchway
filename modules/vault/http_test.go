@@ -27,6 +27,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/projects"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/vault"
 )
 
@@ -37,7 +38,7 @@ var (
 	now = time.Date(2026, 1, 7, 12, 0, 0, 0, time.UTC)
 )
 
-// callers: "owner" holds a fresh passkey proof, "stale" the same person with a proof older than the step-up window, "viewer" only reads.
+// callers: "owner" holds a fresh passkey proof, "stale" the same person with a proof older than the step-up window, "provider" the same with the word of an identity provider, "viewer" only reads.
 type callers struct{}
 
 func (callers) Authenticate(_ context.Context, r *http.Request) (api.Principal, error) {
@@ -51,6 +52,8 @@ func (callers) Authenticate(_ context.Context, r *http.Request) (api.Principal, 
 		p.AuthTime = now.Add(-time.Hour)
 	case "never":
 		p.AuthTime = time.Time{}
+	case "provider": // signed in a moment ago, by the word of an identity provider
+		p.Provider = uuid.New()
 	case "viewer":
 		p.ID = viewer
 	}
@@ -68,6 +71,10 @@ func (roles) Authorize(_ context.Context, req api.AuthzRequest) error {
 		return nil
 	}
 	return api.ErrDenied
+}
+
+func (r roles) AuthorizeIn(ctx context.Context, _ *work.Unit, req api.AuthzRequest) error {
+	return r.Authorize(ctx, req)
 }
 
 type server struct {
@@ -96,6 +103,9 @@ func newServer(t *testing.T) *server {
 	deps := moduletest.Deps()
 	deps.Projects = svc.Units()
 	deps.Authorizer, deps.Organizations = roles{}, api.CellOrganizations(cell)
+	if deps.Graph, err = moduletest.GraphFor(set); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
@@ -538,7 +548,7 @@ func TestAMemberWhoOnlyReadsCannotMakeChangeOrRemove(t *testing.T) {
 func TestEveryChangeOfTheVaultNeedsAFreshPasskeyProof(t *testing.T) {
 	s := newServer(t)
 	s.make(t, "deploy-token")
-	for _, token := range []string{"stale", "never"} {
+	for _, token := range []string{"stale", "never", "provider"} {
 		for name, c := range map[string]struct{ method, path, body string }{
 			"make": {"POST", "", entryJSON("other")}, "change": {"PATCH", "/deploy-token", `{"key":"k"}`}, "remove": {"DELETE", "/deploy-token", ""},
 		} {

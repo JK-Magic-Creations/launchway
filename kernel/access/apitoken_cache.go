@@ -182,7 +182,7 @@ func judgeToken(e tokenEntry, p parsedToken, now time.Time) (tokenEntry, error) 
 // caller keeps it once its secret matched. A token that is not there, or whose Organization is not, is errTokenRefused after the work
 // of one that is: an existing Organization seals a verifier no token has with its key, as opening a token's verifier does.
 func (s *Service) token(ctx context.Context, p parsedToken) (tokenEntry, uint64, error) {
-	release, ok := s.tokenFallback.take(ctx)
+	release, ok := s.tokenFallback.take(ctx, p.id)
 	if !ok {
 		return tokenEntry{}, 0, ErrBusy
 	}
@@ -214,6 +214,7 @@ func (s *Service) token(ctx context.Context, p parsedToken) (tokenEntry, uint64,
 	if err = tokenReadError(err); err != nil {
 		return tokenEntry{}, 0, err
 	}
+	s.tokenFallback.good(p.id)
 	return e, epoch, nil
 }
 
@@ -231,7 +232,7 @@ func (s *Service) grantOf(ctx context.Context, org, id uuid.UUID) (string, error
 		}
 		return e.role, nil
 	}
-	release, ok := s.tokenFallback.take(ctx)
+	release, ok := s.tokenFallback.takeKnown(ctx)
 	if !ok {
 		return "", ErrBusy
 	}

@@ -99,6 +99,8 @@ type Growing struct {
 	Segments int
 	// Final says no more bytes will come: the object was committed (and Size is its final size).
 	Final bool
+	// ExpiresAt is when the object is removed, by the lifetime of its kind; nil while it is not known (it still grows) or never comes.
+	ExpiresAt *time.Time
 }
 
 // Appended is the answer to an append: how many bytes of content the object holds now.

@@ -171,6 +171,8 @@ const (
 	jobRecheck   = "blob.recheck"
 	jobReconcile = "blob.reconcile"
 	jobVerify    = "blob.verify"
+	// jobRelease reads a quarantined object again and puts it back if it is right.
+	jobRelease = "blob.release"
 	// jobCompose makes the ordinary object of a committed growing object; jobRemoveGrowing removes the parts of one that was composed
 	// or abandoned.
 	jobCompose       = "blob.compose"
@@ -200,7 +202,7 @@ func (s *Service) RunJob(ctx context.Context, scope tenancy.Scope, kind string, 
 		return s.reconcile(ctx, scope, payload)
 	case jobVerify:
 		return s.verifyJob(ctx, scope)
-	case jobExpire, jobRemove, jobCompose, jobRemoveGrowing:
+	case jobExpire, jobRemove, jobCompose, jobRemoveGrowing, jobRelease:
 		var p idPayload
 		if err := json.Unmarshal(payload, &p); err != nil {
 			return fmt.Errorf("%w: reading the payload: %w", ErrInvalid, err)
@@ -209,9 +211,11 @@ func (s *Service) RunJob(ctx context.Context, scope tenancy.Scope, kind string, 
 		case jobExpire:
 			return s.expire(ctx, scope, p.ID)
 		case jobCompose:
-			return s.compose(ctx, scope, p.ID)
+			return s.composeOrQuarantine(ctx, scope, p.ID)
 		case jobRemoveGrowing:
 			return s.removeGrowing(ctx, scope, p.ID)
+		case jobRelease:
+			return s.releaseQuarantine(ctx, scope, p.ID)
 		}
 		return s.remove(ctx, scope, p.ID)
 	}
@@ -228,6 +232,7 @@ const (
 	JobRecheck   = jobRecheck
 	JobReconcile = jobReconcile
 	JobVerify    = jobVerify
+	JobRelease   = jobRelease
 	JobCompose   = jobCompose
 	// JobRemoveGrowing is the removal of the parts of a growing object.
 	JobRemoveGrowing = jobRemoveGrowing

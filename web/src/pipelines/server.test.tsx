@@ -25,6 +25,7 @@ import {
 import { layersOf, readRunway } from "./runway.ts";
 import { ServerPipeline } from "./ServerPipeline.tsx";
 import { ServerRun } from "./ServerRun.tsx";
+import { stateWords } from "./words.ts";
 
 // The page asks again every few seconds while something runs; the tests ask in tens of milliseconds, and one of them keeps the real
 // numbers to the contract's calm.
@@ -87,6 +88,7 @@ const flight = (n: number, extra: object = {}) => ({
   commit: sha,
   started_by: { kind: "person", id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60" },
   cancel_requested: false,
+  allowed_failures: 0,
   deadline: "2027-01-01T00:00:00Z",
   created_at: "2026-03-01T10:00:00Z",
   started_at: "2026-03-01T10:00:05Z",
@@ -391,12 +393,13 @@ describe("the page of a pipeline", () => {
     expect((screen.getByLabelText("The file") as HTMLTextAreaElement).value).toContain("go test ./...");
     const edit = screen.getByRole("link", { name: /open \.launchway\/pipeline\.yaml in payments/ });
     expect(edit.getAttribute("href")).toBe("/repositories/payments?ref=main&file=.launchway%2Fpipeline.yaml");
-    expect(screen.getByText(/Saving from this page is not possible yet/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
     await waitFor(() => expect(requests(sent, "/pipelines/validate")).toHaveLength(1));
     expect(requests(sent, "/pipelines/validate")[0]).toMatchObject({
       body: { definition: file, path: ".launchway/pipeline.yaml", pipeline: "payments" },
     });
+    // The server refuses a key on a check.
+    expect(sent.find((r) => r.route.includes("/pipelines/validate"))?.headers.get("Idempotency-Key")).toBeNull();
   });
 
   it("lists the runs newest first, each a link with its state in words and no icon", async () => {
@@ -408,6 +411,11 @@ describe("the page of a pipeline", () => {
     expect(rows[0]?.textContent).toContain("Failed, started by the system, release/1, 3f2a1b4c");
     expect(rows[1]?.textContent).toContain("Passed, started by a person, main, 3f2a1b4c, 2 min 5 s");
     expect(list.querySelector("svg, img, .pill")).toBeNull();
+  });
+
+  it("never lists a run that went on without a failed step as a plain success", () => {
+    expect(stateWords({ status: "succeeded", allowed_failures: 2 })).toBe("Passed, 2 failed (allowed)");
+    expect(stateWords({ status: "succeeded", allowed_failures: 0 })).toBe("Passed");
   });
 
   it("reads older runs by the cursor the server gave", async () => {
@@ -885,7 +893,7 @@ describe("the page of a run", () => {
         body: {
           items: [
             artifact("dist"),
-            artifact("old", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", expired: true }),
+            artifact("old", { attempt: 2, id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", expired: true }),
             artifact("odd", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab2", quarantined: true }),
           ],
           source: "step output",
@@ -901,6 +909,7 @@ describe("the page of a run", () => {
     expect(within(list).getByText("Expired")).toBeTruthy();
     expect(within(list).getByText("Set apart")).toBeTruthy();
     expect(within(list).getAllByText(/2 files, 10 KiB/)).toHaveLength(3);
+    expect(within(list).getAllByText(/, try 2, 2 files/)).toHaveLength(1);
   });
 
   it("says there are no artifacts", async () => {
@@ -1444,6 +1453,56 @@ describe("more of what the server answers", () => {
     expect((await screen.findByRole("region", { name: "Output of scan" })).textContent).toBe("hello");
   });
 
+  it("shows the tries of a step, what became of the last one, and the log of the one that is chosen", async () => {
+    const first = step("scan", "failed", { id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab1", exit_code: 2 });
+    const last = step("scan", "failed", {
+      id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4ab2",
+      attempt: 2,
+      exit_code: 3,
+      failure_allowed: true,
+      explanation: "The Flight goes on without this step.",
+    });
+    const log = (n: number) => `GET ${org}/flights/${fid}/steps/scan/log-text?attempt=${n}&tail=65536`;
+    const sent = await openRun(undefined, {
+      [`GET ${org}/flights/${fid}`]: { status: 200, body: flight(7, { status: "succeeded", allowed_failures: 1 }) },
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: { items: [first, last, step("test", "succeeded")] },
+      },
+      [log(1)]: { status: 200, body: logText("first try\n") },
+      [log(2)]: { status: 200, body: logText("second try\n", { attempt: 2 }) },
+    });
+    expect(await screen.findByText("The Flight goes on without this step.")).toBeTruthy();
+    expect(screen.getByText(/1 of 2 steps passed. 1 failed, which the pipeline allows./)).toBeTruthy();
+    expect(screen.getAllByText(/Failed, allowed to fail, exit code 3/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Try 1" }));
+    expect(await screen.findByText("first try")).toBeTruthy();
+    expect(screen.getByText(/Failed, exit code 2/)).toBeTruthy();
+    expect(requests(sent, "/log-text?attempt=1")).toHaveLength(1);
+  });
+
+  it("says when the next try of a step comes", async () => {
+    const soon = new Date(Date.now() + 600_000).toISOString();
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: {
+          items: [
+            step("scan", "pending", {
+              attempt: 2,
+              not_before: soon,
+              has_log: false,
+              started_at: undefined,
+              finished_at: undefined,
+            }),
+          ],
+        },
+      },
+    });
+    expect(await screen.findByText(/The next try is queued/)).toBeTruthy();
+    expect(screen.getAllByText(/Try 2: after a pause/).length).toBeGreaterThan(0);
+  });
+
   it("says a skipped step has no log, and shows why it was skipped", async () => {
     await openRun(undefined, {
       [`GET ${org}/flights/${fid}/steps?limit=200`]: {
@@ -1453,12 +1512,14 @@ describe("more of what the server answers", () => {
             step("test", "succeeded"),
             step("scan", "skipped", { needs: ["test"], skip_kind: "upstream", has_log: false }),
             step("publish", "canceled", { needs: ["scan"], has_log: false }),
+            step("upload", "canceled", { needs: ["scan"], exit_code: 143 }),
           ],
         },
       },
     });
     expect(await screen.findByText("Skipped: a step before it did not pass")).toBeTruthy();
     expect(screen.getAllByText("Canceled").length).toBeGreaterThan(0);
+    expect(screen.getByText("Canceled, exit code 143")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^scan/ }));
     expect(await screen.findByText("This step was skipped, so it has no log.")).toBeTruthy();
   });

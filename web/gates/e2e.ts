@@ -24,8 +24,8 @@ import { createRequire } from "node:module";
 import type { Browser, Locator, Page } from "playwright-core";
 import { parse } from "yaml";
 import { bundle } from "./bundle.ts";
-import { contractPath, fixture, gate, scratch } from "./lib.ts";
 import { compare, type Snapshot } from "./layout.ts";
+import { contractPath, fixture, gate, scratch } from "./lib.ts";
 import { coverage, differences, judge, keyboard, launch, open, overBudget, seen } from "./pagecheck.ts";
 import { type Scenario, serve } from "./serve.ts";
 import { walkPages } from "./walk.ts";
@@ -297,6 +297,9 @@ function examples(): {
   readonly session: string;
   readonly organization: string;
   readonly invitation: string;
+  readonly memberInvitation: string;
+  readonly owner: string;
+  readonly member: string;
   readonly actor: string;
 } {
   const c = parse(readFileSync(contractPath, "utf8")) as Record<string, unknown>;
@@ -305,10 +308,10 @@ function examples(): {
       (o, k) => (typeof o === "object" && o !== null ? (o as Record<string | number, unknown>)[k] : undefined),
       v,
     );
-  // A response's example, or the one named default when it names several, as the test server answers.
-  const ok = (p: string, m: string) => {
+  // A response's example, or, when it names several, the one asked for: default, as the test server answers.
+  const ok = (p: string, m: string, name = "default") => {
     const media = at(c, "paths", p, m, "responses", "200", "content", "application/json");
-    return at(media, "example") ?? at(media, "examples", "default", "value");
+    return at(media, "example") ?? at(media, "examples", name, "value");
   };
   const rpId = at(ok("/v1/access/setup/start", "post"), "rp", "id");
   const user = at(ok("/v1/access/setup/start", "post"), "user", "id");
@@ -317,20 +320,13 @@ function examples(): {
   const sessions = at(ok("/v1/access/sessions", "get"), "sessions");
   const organization = at(ok("/v1/operator/organizations", "get"), "items", 0, "id");
   const actor = at(ok("/v1/organizations/{organization}/audit-trail", "get"), "items", 0, "actor", "ref");
-  const link = at(
-    c,
-    "paths",
-    "/v1/operator/organizations",
-    "post",
-    "responses",
-    "201",
-    "content",
-    "application/json",
-    "example",
-    "invitation",
-    "link",
+  const made = (p: string) => at(c, "paths", p, "post", "responses", "201", "content", "application/json", "example");
+  const secretOf = (link: unknown) => (typeof link === "string" ? link.split("#")[1] : undefined);
+  const invitation = secretOf(at(made("/v1/operator/organizations"), "invitation", "link"));
+  const memberInvitation = secretOf(at(made("/v1/organizations/{organization}/invitations"), "link"));
+  const [owner, member] = [0, 1].map((i) =>
+    at(ok("/v1/organizations/{organization}/members", "get", "invited"), "items", i, "id"),
   );
-  const invitation = typeof link === "string" ? link.split("#")[1] : undefined;
   const other = Array.isArray(sessions)
     ? at(
         sessions.find((x) => at(x, "current") === false),
@@ -345,13 +341,28 @@ function examples(): {
     typeof other !== "string" ||
     typeof organization !== "string" ||
     invitation === undefined ||
+    memberInvitation === undefined ||
+    typeof owner !== "string" ||
+    typeof member !== "string" ||
     typeof actor !== "string"
   ) {
     throw new Error(
-      "the contract's examples no longer hold a relying party, a user, an allowed passkey, a passkey, another session, an Organization, an invitation and an actor in the trail",
+      "the contract's examples no longer hold a relying party, a user, an allowed passkey, a passkey, another session, an Organization, its two members, their invitations and an actor in the trail",
     );
   }
-  return { rpId, allowed, user, passkey, session: other, organization, invitation, actor };
+  return {
+    rpId,
+    allowed,
+    user,
+    passkey,
+    session: other,
+    organization,
+    invitation,
+    memberInvitation,
+    owner,
+    member,
+    actor,
+  };
 }
 
 type Held = { readonly holds: boolean; readonly verifies: boolean };
@@ -776,13 +787,8 @@ function organizationFlows(origin: string, ex: ReturnType<typeof examples>): Flo
         await create(page);
         await confirm(page, out);
         await sees(page.getByRole("heading", { name: "acme is created" }), "that it is created", out);
-        await press(page, "Become its Owner yourself");
-        await sees(
-          page.getByRole("group", { name: "Become its Owner yourself?" }).filter({ hasText: "The invitation is used" }),
-          "what becoming its Owner costs",
-          out,
-        );
-        await press(page, "Use the invitation myself");
+        await sees(page.getByText(/The link is used up/), "what becoming its Owner costs", out);
+        await press(page, "Accept it now");
         await arrives(page, origin, "/o/acme/members", out);
         await sees(page.getByRole("heading", { level: 1, name: "Members" }), "its members", out);
       },
@@ -795,7 +801,7 @@ function organizationFlows(origin: string, ex: ReturnType<typeof examples>): Flo
         await create(page);
         await press(page, "Show the link");
         await sees(page.getByText(`/join#${ex.invitation}`), "the invitation's link", out);
-        if ((await page.getByRole("button", { name: "Become its Owner yourself" }).count()) !== 0) {
+        if ((await page.getByRole("button", { name: "Accept it now" }).count()) !== 0) {
           out.push("still offers to become its Owner once the link was shown");
         }
       },
@@ -1141,6 +1147,33 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
         await invitationInPage(page, ex.invitation, out);
       },
     },
+    {
+      name: "joining with a passkey the person has already",
+      start: join,
+      scenario: personLater,
+      held,
+      expected: [me, memberMe],
+      run: async (page, _, out) => {
+        await press(page, "Use a passkey I have here");
+        await arrives(page, origin, "/account", out);
+        await invitationInPage(page, ex.invitation, out);
+      },
+    },
+    {
+      name: "an invitation refused when it is read",
+      start: join,
+      scenario: { ...nobody, readInvitation: "unauthenticated" },
+      held,
+      expected: [me, memberMe, "/invitations/read"],
+      run: async (page, _, out) => {
+        await sees(page.getByRole("alert").filter({ hasText: "This invitation cannot be used" }), "why", out);
+        for (const name of ["Accept and register a passkey", "Use a passkey I have here"]) {
+          if ((await page.getByRole("button", { name }).count()) !== 0) {
+            out.push(`still offers "${name}"`);
+          }
+        }
+      },
+    },
     refused(
       "an invitation that cannot be used",
       join,
@@ -1249,6 +1282,73 @@ function personFlows(origin: string, ex: ReturnType<typeof examples>): Flow[] {
         await page.getByLabel("Role", { exact: true }).selectOption("viewer");
         await press(page, "Give this role");
         await sees(page.getByRole("alert").filter({ hasText: "The last Owner keeps the role" }), "why", out);
+      },
+    },
+    {
+      name: "inviting a person, with step-up: the link is shown once",
+      start: "/o/acme/members",
+      scenario: { inviteMember: ["step_up_required"] },
+      held,
+      expected: ["/invitations"],
+      run: async (page, _, out) => {
+        await press(page, "Invite someone");
+        await page.getByLabel("Name", { exact: true }).fill("Sam Example");
+        await press(page, "Make the invitation");
+        await confirm(page, out);
+        await sees(page.getByText(`/join#${ex.memberInvitation}`), "the invitation's link", out);
+        await press(page, "Done");
+        await page.getByText(ex.memberInvitation).waitFor({ state: "detached", timeout: 10000 });
+        await invitationInPage(page, ex.memberInvitation, out);
+      },
+    },
+    {
+      name: "removing a member, with its question and step-up",
+      start: "/o/acme/members",
+      scenario: { listMembers: { example: "invited" }, removeMember: ["step_up_required"] },
+      held,
+      expected: [ex.member],
+      run: async (page, _, out) => {
+        await press(page, "Remove member Sam Example");
+        const question = page.getByRole("group", { name: "Remove Sam Example from acme?" });
+        await sees(question.filter({ hasText: "deleted after a day" }), "what happens to their passkeys", out);
+        await sees(question.getByRole("list", { name: "What stays" }), "what stays", out);
+        await press(page, /^Remove Sam Example$/);
+        await confirm(page, out);
+        await sees(page.getByText("Sam Example is removed."), "that they are removed", out);
+      },
+    },
+    {
+      name: "a removal answered with No, which changes nothing",
+      start: "/o/acme/members",
+      scenario: { listMembers: { example: "invited" } },
+      run: async (page, _, out) => {
+        const changes: string[] = [];
+        page.on("request", (q) => {
+          if (q.method() !== "GET") {
+            changes.push(`${q.method()} ${q.url()}`);
+          }
+        });
+        await press(page, "Remove member Sam Example");
+        await press(page, "No, keep them");
+        await sees(page.locator("button:focus", { hasText: "Remove" }), "the focus back on the button", out);
+        await sees(page.getByRole("heading", { name: "Sam Example" }), "the member still listed", out);
+        out.push(...changes.map((c) => `sent ${c} though the answer was No`));
+      },
+    },
+    {
+      name: "the last Owner removing themselves",
+      start: "/o/acme/members",
+      scenario: { removeMember: "conflict" },
+      expected: [`/members/${ex.owner}`],
+      run: async (page, _, out) => {
+        await press(page, `Remove member ${ex.owner}`);
+        await press(page, "Remove yourself");
+        await sees(
+          page.getByRole("alert").filter({ hasText: "The Organization needs an Owner who can sign in" }),
+          "why",
+          out,
+        );
+        await sees(page.getByRole("heading", { level: 1, name: "Members" }), "the members still", out);
       },
     },
     {

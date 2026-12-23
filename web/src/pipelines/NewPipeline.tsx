@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { useOrganizationSlug } from "../access/memberSession.ts";
 import { memberCall } from "../access/operatorCall.ts";
 import type { Schemas } from "../api/contract.gen.ts";
+import { useQuery } from "../app/router.ts";
 import { useRead } from "../app/useRead.ts";
 import { useMayChange } from "../app/viewer.ts";
 import { Button } from "../kit/Button.tsx";
@@ -122,14 +123,27 @@ function useStart() {
   };
 }
 
+type Pool = Schemas["StationPool"];
+
+/** The pool that runs the pipeline. The server chooses it only when there is exactly one, so with several the person does. */
+function usePool(pools: readonly Pool[]) {
+  const [chosen, setChosen] = useState(pools[0]?.id ?? "");
+  return { id: pools.length > 1 ? chosen : undefined, choose: setChosen };
+}
+
 function Writing({
   slug,
   repositories,
+  pools,
 }: {
   readonly slug: string;
   readonly repositories: readonly Schemas["GitRepository"][];
+  readonly pools: readonly Pool[];
 }) {
-  const [chosen, setChosen] = useState(repositories[0]?.id ?? "");
+  const pool = usePool(pools);
+  // A link from a repository names it, so that it is the one chosen.
+  const asked = useQuery().get("repository");
+  const [chosen, setChosen] = useState((repositories.find((r) => r.name === asked) ?? repositories[0])?.id ?? "");
   const start = useStart();
   const { template } = start;
   const [typed, setTyped] = useState<string | null>(null);
@@ -167,6 +181,16 @@ function Writing({
             {...(usable ? {} : { error: "Use lower-case letters, digits and hyphens." })}
           />
         </Cell>
+        {pool.id === undefined ? null : (
+          <Cell span={4}>
+            <SelectField
+              label="Runs on the pool"
+              value={pool.id}
+              onChange={pool.choose}
+              choices={pools.map((p) => ({ value: p.id, label: p.name }))}
+            />
+          </Cell>
+        )}
       </Grid>
       {start.asked === null ? null : <Replace onReplace={start.replace} onKeep={start.keep} />}
       <LazyEditor
@@ -178,33 +202,41 @@ function Writing({
         validate={validate}
         onText={start.setText}
       />
-      {usable ? <Finish slug={slug} repository={repository} name={name} path={path} text={start.text} /> : null}
+      {usable ? (
+        <Finish slug={slug} repository={repository} name={name} path={path} text={start.text} pool={pool.id} />
+      ) : null}
     </Stack>
   );
 }
 
-function Loaded({ slug }: { readonly slug: string }) {
-  const read = useRead(
-    useCallback(
-      async (signal: AbortSignal) =>
-        (await memberCall("gitListRepositories", { path: { organization: slug }, query: { limit: 100 } }, signal)).data
-          .items,
-      [slug],
+/** The repositories, and the pools of Stations. A person who may not list the pools leaves the choice to the server. */
+async function choicesOf(slug: string, signal: AbortSignal) {
+  const path = { organization: slug };
+  const [repositories, pools] = await Promise.all([
+    memberCall("gitListRepositories", { path, query: { limit: 100 } }, signal),
+    memberCall("listStationPools", { path, query: { limit: 100 } }, signal).then(
+      (answer) => answer.data.items,
+      () => [],
     ),
-  );
+  ]);
+  return { repositories: repositories.data.items, pools };
+}
+
+function Loaded({ slug }: { readonly slug: string }) {
+  const read = useRead(useCallback((signal: AbortSignal) => choicesOf(slug, signal), [slug]));
   if (read.state === "loading") {
     return <Loading what="the repositories" />;
   }
   if (read.state === "failed") {
     return <Refused error={read.error} what="The list of repositories" permission="git.read" action={null} />;
   }
-  const live = read.value.filter((r) => !r.archived);
+  const live = read.value.repositories.filter((r) => !r.archived);
   return live.length === 0 ? (
     <EmptyState title="There is no repository yet">
       A pipeline is a file in a repository. <Link to="/repositories">Make a repository</Link> first.
     </EmptyState>
   ) : (
-    <Writing slug={slug} repositories={live} />
+    <Writing slug={slug} repositories={live} pools={read.value.pools} />
   );
 }
 

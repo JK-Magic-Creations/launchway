@@ -43,7 +43,12 @@ export function checkDefinition(organization: string, path: string, pipeline: st
     (
       await memberCall(
         "pipelinesValidateDefinition",
-        { path: { organization }, headers: csrf, body: { definition, path, pipeline } },
+        // The server refuses a key on a check, which keeps nothing.
+        {
+          path: { organization },
+          headers: { ...csrf, "Idempotency-Key": "" },
+          body: { definition, path, pipeline },
+        },
         signal,
       )
     ).data;
@@ -59,6 +64,9 @@ type LogQuery = { readonly tail: number } | { readonly offset: number; readonly 
 
 /** The ref a run is started at is checked against what the contract allows (FlightStart.ref) before it is sent. */
 export const refPattern = /^[A-Za-z0-9][A-Za-z0-9._/@+-]{0,255}$/;
+
+/** Which steps of a run are run again: all when neither is said. */
+export type Repeat = Schemas["FlightRerun"];
 
 export type PipelineSource = {
   readonly pipeline: (signal: AbortSignal) => Promise<Pipeline>;
@@ -79,6 +87,19 @@ export type PipelineSource = {
   ) => Promise<LogText>;
   /** The pipeline's file at a ref of its repository. */
   readonly file: (repository: string, ref: string, path: string, signal: AbortSignal) => Promise<Schemas["GitBlob"]>;
+  /** Cancels a run that is open, with a reason or none. */
+  readonly cancel: (
+    flight: string,
+    reason: string,
+    key: string,
+    signal: AbortSignal,
+    /** Ends a canceled run although a Station does not answer. It takes no reason. */
+    force?: boolean,
+  ) => Promise<Flight>;
+  /** What running a run again would run and take over; it starts nothing. */
+  readonly plan: (flight: string, repeat: Repeat, signal: AbortSignal) => Promise<Schemas["FlightRerunPlan"]>;
+  /** Runs a run that ended again, as a new run of the same commit. */
+  readonly rerun: (flight: string, repeat: Repeat, key: string, signal: AbortSignal) => Promise<Flight>;
   /** Starts a run. The key names the start intended: sent again, it makes no second run. */
   readonly start: (ref: string | undefined, key: string, signal: AbortSignal) => Promise<Flight>;
 };
@@ -141,6 +162,40 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
       ).data,
     file: async (repository, ref, file, signal) =>
       (await memberCall("gitGetBlob", { path: { organization, repository }, query: { ref, path: file } }, signal)).data,
+    cancel: async (flight, reason, key, signal, force) =>
+      (
+        await memberCall(
+          "pipelinesCancelFlight",
+          {
+            path: { organization, flight },
+            headers: { ...csrf, "Idempotency-Key": key },
+            body: force === true ? { force } : reason === "" ? {} : { reason },
+          },
+          signal,
+        )
+      ).data,
+    plan: async (flight, { failed, steps }, signal) =>
+      (
+        await memberCall(
+          "pipelinesPlanRerun",
+          {
+            path: { organization, flight },
+            query: {
+              ...(failed === undefined ? {} : { failed }),
+              ...(steps === undefined ? {} : { steps: steps.join(",") }),
+            },
+          },
+          signal,
+        )
+      ).data,
+    rerun: async (flight, repeat, key, signal) =>
+      (
+        await memberCall(
+          "pipelinesRerunFlight",
+          { path: { organization, flight }, headers: { ...csrf, "Idempotency-Key": key }, body: repeat },
+          signal,
+        )
+      ).data,
     start: async (ref, key, signal) =>
       (
         await memberCall(
@@ -156,6 +211,12 @@ export function serverPipeline(organization: string, pipeline: string): Pipeline
  * session cookie to its own origin; nothing that authorizes the download is ever put in the address. */
 export function artifactAddress(organization: string, flight: string, artifact: string): string {
   return address(operations.pipelinesDownloadArtifact.path, { path: { organization, flight, artifact } });
+}
+
+/** Every attempt of the step of the latest one given, the latest first. */
+export function triesOf(steps: readonly FlightStep[], latest: FlightStep): readonly [FlightStep, ...FlightStep[]] {
+  const earlier = steps.filter((s) => s.step === latest.step && s.attempt < latest.attempt);
+  return [latest, ...earlier.sort((a, b) => b.attempt - a.attempt)];
 }
 
 /** The latest attempt of each step, in the order the server listed the steps. */

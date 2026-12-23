@@ -958,7 +958,7 @@ func TestBasicCredentialsAreRefusedOverPlainHTTPByTheDoorItselfAndBehindATrusted
 	w := newProtocolWorld(t)
 	asked := 0
 	cfg := w.config()
-	network, err := forwarded.New([]netip.Prefix{netip.MustParsePrefix("192.0.2.0/24")})
+	network, err := forwarded.New([][]netip.Prefix{{netip.MustParsePrefix("192.0.2.0/24")}})
 	if err != nil {
 		t.Fatal(err)
 	}

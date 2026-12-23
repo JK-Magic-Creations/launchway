@@ -80,6 +80,12 @@ LIMIT 1000;
 INSERT INTO kernel.identity_ceremonies (org_id, id, kind, connection_id, binding_sealed, exchange_sealed, session_id, invitation_id, return_path, created_at, expires_at)
 VALUES (@org_id, @id, @kind, @connection_id, @binding_sealed, @exchange_sealed, @session_id, @invitation_id, @return_path, @created_at, @expires_at);
 
+-- name: SpendIdentityCeremony :execrows
+-- The row of a trip that was held in its cookie, written at its end and already used: no row means it was used before.
+INSERT INTO kernel.identity_ceremonies (org_id, id, kind, connection_id, binding_sealed, exchange_sealed, session_id, invitation_id, return_path, created_at, expires_at, used_at)
+VALUES (@org_id, @id, @kind, @connection_id, @binding_sealed, @exchange_sealed, @session_id, @invitation_id, @return_path, @created_at, @expires_at, @used_at)
+ON CONFLICT (org_id, id) DO NOTHING;
+
 -- name: GetIdentityCeremony :one
 -- A trip to a provider, to be ended.
 SELECT id, kind, connection_id, binding_sealed, exchange_sealed, session_id, invitation_id, return_path, created_at, expires_at FROM kernel.identity_ceremonies WHERE org_id = @org_id AND id = @id;
@@ -92,3 +98,8 @@ UPDATE kernel.identity_ceremonies SET used_at = @now::timestamptz WHERE org_id =
 -- Removes trips that ended before a time: at most row_limit, skipping one another transaction holds. A trip that is swept is long refused.
 DELETE FROM kernel.identity_ceremonies
 WHERE (org_id, id) IN (SELECT c.org_id, c.id FROM kernel.identity_ceremonies c WHERE c.org_id = @org_id AND c.expires_at < @before ORDER BY c.expires_at LIMIT @row_limit FOR UPDATE SKIP LOCKED);
+
+-- name: ListIdentityConnectionsMadeBy :many
+-- The connections to identity providers of the Organization a member made, after a connection id, in id order: at most row_limit.
+SELECT id, name, created_at FROM kernel.identity_connections
+WHERE org_id = @org_id AND created_by = @created_by AND id > @after ORDER BY id LIMIT @row_limit;

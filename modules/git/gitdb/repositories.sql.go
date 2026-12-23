@@ -103,6 +103,32 @@ func (q *Queries) BeginPurge(ctx context.Context, arg BeginPurgeParams) (GitRepo
 	return i, err
 }
 
+const commitIntentOf = `-- name: CommitIntentOf :one
+SELECT id FROM git.commit_intents
+WHERE org_id = $1 AND repository_id = $2 AND branch = $3 AND new_commit = $4 AND recorded_at IS NULL
+ORDER BY id LIMIT 1
+`
+
+type CommitIntentOfParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Branch       string
+	NewCommit    string
+}
+
+// The id of a commit of a branch that is not recorded yet; no row when it was recorded.
+func (q *Queries) CommitIntentOf(ctx context.Context, arg CommitIntentOfParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, commitIntentOf,
+		arg.OrgID,
+		arg.RepositoryID,
+		arg.Branch,
+		arg.NewCommit,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createRepository = `-- name: CreateRepository :one
 INSERT INTO git.repositories (org_id, id, name, name_key, visibility, default_branch, git_server_id, created_at, updated_at)
 SELECT s.org_id, $1, $2, $3, $4, $5, s.id, now(), now()
@@ -170,6 +196,21 @@ func (q *Queries) DeleteAlias(ctx context.Context, arg DeleteAliasParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteCommitIntent = `-- name: DeleteCommitIntent :exec
+DELETE FROM git.commit_intents WHERE org_id = $1 AND id = $2
+`
+
+type DeleteCommitIntentParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// An intent that is done with.
+func (q *Queries) DeleteCommitIntent(ctx context.Context, arg DeleteCommitIntentParams) error {
+	_, err := q.db.Exec(ctx, deleteCommitIntent, arg.OrgID, arg.ID)
+	return err
+}
+
 const eraseAliases = `-- name: EraseAliases :execrows
 DELETE FROM git.aliases
 WHERE git.aliases.org_id = $1::uuid AND git.aliases.id IN (
@@ -185,6 +226,19 @@ type EraseAliasesParams struct {
 // A batch of an Organization's old names, for its deletion.
 func (q *Queries) EraseAliases(ctx context.Context, arg EraseAliasesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, eraseAliases, arg.OrgID, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const eraseCommitIntents = `-- name: EraseCommitIntents :execrows
+DELETE FROM git.commit_intents WHERE org_id = $1::uuid
+`
+
+// The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
+func (q *Queries) EraseCommitIntents(ctx context.Context, orgID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, eraseCommitIntents, orgID)
 	if err != nil {
 		return 0, err
 	}
@@ -223,6 +277,76 @@ func (q *Queries) EraseRepositories(ctx context.Context, arg EraseRepositoriesPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getCommitIntent = `-- name: GetCommitIntent :one
+SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at FROM git.commit_intents WHERE org_id = $1 AND id = $2
+`
+
+type GetCommitIntentParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// An intent by its id, read and not locked.
+func (q *Queries) GetCommitIntent(ctx context.Context, arg GetCommitIntentParams) (GitCommitIntent, error) {
+	row := q.db.QueryRow(ctx, getCommitIntent, arg.OrgID, arg.ID)
+	var i GitCommitIntent
+	err := row.Scan(
+		&i.OrgID,
+		&i.ID,
+		&i.RepositoryID,
+		&i.Branch,
+		&i.OldCommit,
+		&i.NewCommit,
+		&i.Way,
+		&i.ActorKind,
+		&i.Actor,
+		&i.Bypassed,
+		&i.IsPullAsked,
+		&i.CreatedAt,
+		&i.RecordedAt,
+	)
+	return i, err
+}
+
+const insertCommitIntent = `-- name: InsertCommitIntent :exec
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+`
+
+type InsertCommitIntentParams struct {
+	OrgID        uuid.UUID
+	ID           uuid.UUID
+	RepositoryID uuid.UUID
+	Branch       string
+	OldCommit    string
+	NewCommit    string
+	Way          string
+	ActorKind    string
+	Actor        uuid.UUID
+	Bypassed     []byte
+	IsPullAsked  bool
+	CreatedAt    time.Time
+}
+
+// A commit that was decided, before Git is asked for it.
+func (q *Queries) InsertCommitIntent(ctx context.Context, arg InsertCommitIntentParams) error {
+	_, err := q.db.Exec(ctx, insertCommitIntent,
+		arg.OrgID,
+		arg.ID,
+		arg.RepositoryID,
+		arg.Branch,
+		arg.OldCommit,
+		arg.NewCommit,
+		arg.Way,
+		arg.ActorKind,
+		arg.Actor,
+		arg.Bypassed,
+		arg.IsPullAsked,
+		arg.CreatedAt,
+	)
+	return err
 }
 
 const listLive = `-- name: ListLive :many
@@ -422,6 +546,55 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (GitReposi
 	return i, err
 }
 
+const lockCommitMove = `-- name: LockCommitMove :many
+SELECT org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at, recorded_at FROM git.commit_intents
+WHERE commit_intents.org_id = $1 AND (commit_intents.repository_id, commit_intents.branch, commit_intents.old_commit, commit_intents.new_commit) = (
+    SELECT mine.repository_id, mine.branch, mine.old_commit, mine.new_commit FROM git.commit_intents mine WHERE mine.org_id = $1 AND mine.id = $2)
+ORDER BY commit_intents.id
+FOR UPDATE
+`
+
+type LockCommitMoveParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// Every intent of the move that the intent of an id is for (the same branch from the same commit to the same commit), locked in the order of
+// their ids: two requests that made one commit each wrote one, and the units that end them run one after the other.
+func (q *Queries) LockCommitMove(ctx context.Context, arg LockCommitMoveParams) ([]GitCommitIntent, error) {
+	rows, err := q.db.Query(ctx, lockCommitMove, arg.OrgID, arg.ID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GitCommitIntent{}
+	for rows.Next() {
+		var i GitCommitIntent
+		if err := rows.Scan(
+			&i.OrgID,
+			&i.ID,
+			&i.RepositoryID,
+			&i.Branch,
+			&i.OldCommit,
+			&i.NewCommit,
+			&i.Way,
+			&i.ActorKind,
+			&i.Actor,
+			&i.Bypassed,
+			&i.IsPullAsked,
+			&i.CreatedAt,
+			&i.RecordedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockLive = `-- name: LockLive :one
 SELECT org_id, id, name, name_key, visibility, default_branch, is_archived, git_server_id, state, version, trashed_at, created_at, updated_at, purging_at FROM git.repositories WHERE org_id = $1 AND id = $2 AND state = 'live' FOR UPDATE
 `
@@ -518,10 +691,26 @@ func (q *Queries) LockTrashed(ctx context.Context, arg LockTrashedParams) (GitRe
 	return i, err
 }
 
+const markCommitRecorded = `-- name: MarkCommitRecorded :exec
+UPDATE git.commit_intents SET recorded_at = $1::timestamptz WHERE org_id = $2 AND id = $3
+`
+
+type MarkCommitRecordedParams struct {
+	RecordedAt time.Time
+	OrgID      uuid.UUID
+	ID         uuid.UUID
+}
+
+// An intent that is recorded stays until its job has looked, so that who only finds the commit on the branch finds that it is recorded.
+func (q *Queries) MarkCommitRecorded(ctx context.Context, arg MarkCommitRecordedParams) error {
+	_, err := q.db.Exec(ctx, markCommitRecorded, arg.RecordedAt, arg.OrgID, arg.ID)
+	return err
+}
+
 const nextPushOrder = `-- name: NextPushOrder :one
 INSERT INTO git.push_counters (org_id, id, last_order) VALUES ($1, $2, 1)
 ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
-RETURNING last_order
+RETURNING last_order, now()::timestamptz AS recorded_at
 `
 
 type NextPushOrderParams struct {
@@ -529,12 +718,18 @@ type NextPushOrderParams struct {
 	ID    uuid.UUID
 }
 
-// The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
-func (q *Queries) NextPushOrder(ctx context.Context, arg NextPushOrderParams) (int64, error) {
+type NextPushOrderRow struct {
+	LastOrder  int64
+	RecordedAt time.Time
+}
+
+// The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends, and when that
+// transaction began, by the clock of the database.
+func (q *Queries) NextPushOrder(ctx context.Context, arg NextPushOrderParams) (NextPushOrderRow, error) {
 	row := q.db.QueryRow(ctx, nextPushOrder, arg.OrgID, arg.ID)
-	var last_order int64
-	err := row.Scan(&last_order)
-	return last_order, err
+	var i NextPushOrderRow
+	err := row.Scan(&i.LastOrder, &i.RecordedAt)
+	return i, err
 }
 
 const platformRepositoriesBefore = `-- name: PlatformRepositoriesBefore :many
@@ -823,6 +1018,148 @@ func (q *Queries) SearchLive(ctx context.Context, arg SearchLiveParams) ([]GitRe
 		return nil, err
 	}
 	return items, nil
+}
+
+const storageFailed = `-- name: StorageFailed :exec
+UPDATE git.repository_storage SET state = 'failed', reason = $1, changed_at = $2
+WHERE org_id = $3 AND id = $4::uuid
+`
+
+type StorageFailedParams struct {
+	Reason       string
+	At           time.Time
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) StorageFailed(ctx context.Context, arg StorageFailedParams) error {
+	_, err := q.db.Exec(ctx, storageFailed,
+		arg.Reason,
+		arg.At,
+		arg.OrgID,
+		arg.RepositoryID,
+	)
+	return err
+}
+
+const storageMade = `-- name: StorageMade :exec
+DELETE FROM git.repository_storage WHERE org_id = $1 AND id = $2::uuid
+`
+
+type StorageMadeParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+}
+
+func (q *Queries) StorageMade(ctx context.Context, arg StorageMadeParams) error {
+	_, err := q.db.Exec(ctx, storageMade, arg.OrgID, arg.RepositoryID)
+	return err
+}
+
+const storageMadeOf = `-- name: StorageMadeOf :exec
+DELETE FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type StorageMadeOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+// The rows of the repositories named that are on disk after all.
+func (q *Queries) StorageMadeOf(ctx context.Context, arg StorageMadeOfParams) error {
+	_, err := q.db.Exec(ctx, storageMadeOf, arg.OrgID, arg.Ids)
+	return err
+}
+
+const storageOf = `-- name: StorageOf :many
+SELECT id AS repository_id, state, reason, changed_at FROM git.repository_storage WHERE org_id = $1 AND id = ANY($2::uuid[])
+`
+
+type StorageOfParams struct {
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
+}
+
+type StorageOfRow struct {
+	RepositoryID uuid.UUID
+	State        string
+	Reason       string
+	ChangedAt    time.Time
+}
+
+// The rows of the repositories named: one with no row is made.
+func (q *Queries) StorageOf(ctx context.Context, arg StorageOfParams) ([]StorageOfRow, error) {
+	rows, err := q.db.Query(ctx, storageOf, arg.OrgID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []StorageOfRow{}
+	for rows.Next() {
+		var i StorageOfRow
+		if err := rows.Scan(
+			&i.RepositoryID,
+			&i.State,
+			&i.Reason,
+			&i.ChangedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageWaiting = `-- name: StorageWaiting :many
+SELECT id FROM git.repository_storage WHERE org_id = $1 AND id > $2::uuid ORDER BY id LIMIT $3
+`
+
+type StorageWaitingParams struct {
+	OrgID    uuid.UUID
+	After    uuid.UUID
+	PageSize int32
+}
+
+// A page of the repositories that are waited for, by id.
+func (q *Queries) StorageWaiting(ctx context.Context, arg StorageWaitingParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, storageWaiting, arg.OrgID, arg.After, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const storageWanted = `-- name: StorageWanted :exec
+INSERT INTO git.repository_storage (org_id, id, state, reason, changed_at)
+VALUES ($1, $2::uuid, 'preparing', '', $3)
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', changed_at = EXCLUDED.changed_at
+`
+
+type StorageWantedParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	At           time.Time
+}
+
+// The repository is asked to be made: preparing from now, whatever it was.
+func (q *Queries) StorageWanted(ctx context.Context, arg StorageWantedParams) error {
+	_, err := q.db.Exec(ctx, storageWanted, arg.OrgID, arg.RepositoryID, arg.At)
+	return err
 }
 
 const trashRepository = `-- name: TrashRepository :one

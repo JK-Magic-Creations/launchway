@@ -176,7 +176,7 @@ func TestAnInvitationMakesTheFirstOwnerOnce(t *testing.T) {
 		t.Errorf("the link again: %d %s", r.status, r.body)
 	}
 	kinds := w.ledgerKinds(scope)
-	for _, k := range []entry.Kind{access.KindInvitationIssued, access.KindInvitationAccepted, access.KindMemberCreated, access.KindMemberPasskeyAdded, access.KindMemberSession} {
+	for _, k := range []entry.Kind{access.KindInvitationIssued, access.KindInvitationAccepted, access.KindMemberCreated, access.KindMemberSession} {
 		if kinds[k] != 1 {
 			t.Errorf("the ledger has %d of %s: %v", kinds[k], k, kinds)
 		}
@@ -195,7 +195,7 @@ func TestAnInvitationIsRefusedTheSameWayWhateverIsWrong(t *testing.T) {
 	s := w.server()
 	scope := s.org("acme")
 	text := s.invite(scope)
-	wrong := text[:len(text)-2] + flip(text[len(text)-2:])
+	wrong := text[:len(text)-6] + flip(text[len(text)-6:len(text)-4]) + text[len(text)-4:]
 	other := s.invite(s.org("other"))
 	other = other[:5] + flip(other[5:7]) + other[7:]
 	b := newBrowser("192.0.2.20")
@@ -210,14 +210,14 @@ func TestAnInvitationIsRefusedTheSameWayWhateverIsWrong(t *testing.T) {
 	if bodies[0] != bodies[1] || bodies[1] != bodies[2] {
 		t.Errorf("the refusals differ: %v", bodies)
 	}
-	// Two tries are left to this address; the sixth is refused without a comparison, even the right link.
-	for range 2 {
+	// Four more tries at this link use up the address's five; the next is refused without a comparison, even the right link.
+	for range 4 {
 		if r := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": wrong}); r.status != 401 {
 			t.Fatalf("a wrong try: %d", r.status)
 		}
 	}
 	if r := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": text}); r.status != 401 {
-		t.Errorf("a sixth try from the address: %d", r.status)
+		t.Errorf("a sixth try at the link from the address: %d", r.status)
 	}
 	if p, r := s.accept(newBrowser("192.0.2.21"), webauthntest.New(origin, "launchway.test"), text); p == nil {
 		t.Errorf("the right link from another address: %d %s", r.status, r.body)
@@ -1006,27 +1006,35 @@ func TestTwoFinishesOfOneInvitationAtOnceMakeOneMember(t *testing.T) {
 	}
 }
 
-// An invitation takes InvitationTries wrong tries in all, from any addresses, and its right secret still works before the last;
-// after it even the right secret is refused.
-func TestAnInvitationTakesABoundedNumberOfWrongTriesInAll(t *testing.T) {
+// Wrong tries count against the address they come from, never against the link: whoever knows an invitation's id cannot spoil it. The right
+// secret spends no try, so that many people behind one address can join.
+func TestWrongTriesOfAnInvitationSlowTheirAddressAndLeaveTheLink(t *testing.T) {
 	w := newWorld(t)
 	s := w.server()
-	text := s.invite(s.org("acme"))
-	wrong := access.WrongInvitationSecret(text)
-	for i := range access.InvitationTries - 1 {
-		b := newBrowser(fmt.Sprintf("198.51.%d.%d", i/200, i%200+1))
-		if r := s.do(b, "POST", "/v1/access/invitations/start", map[string]string{"invitation": wrong}); r.status != 401 {
-			t.Fatalf("a wrong try: %d", r.status)
+	_, owner, _ := s.owner("acme", webauthntest.New(origin, "launchway.test"))
+	_, member := s.inviteTo(owner, "Sam Example", "viewer")
+	for _, text := range []string{s.invite(s.org("beta")), member} {
+		wrong := access.WrongInvitationSecret(text)
+		start := func(address, text string) int {
+			return s.do(newBrowser(address), "POST", "/v1/access/invitations/start", map[string]string{"invitation": text}).status
 		}
-	}
-	if r := s.do(newBrowser("203.0.113.8"), "POST", "/v1/access/invitations/start", map[string]string{"invitation": text}); r.status != 200 {
-		t.Fatalf("the right secret before the cap: %d %s", r.status, r.body)
-	}
-	if r := s.do(newBrowser("203.0.113.10"), "POST", "/v1/access/invitations/start", map[string]string{"invitation": wrong}); r.status != 401 {
-		t.Fatalf("the last wrong try: %d", r.status)
-	}
-	if r := s.do(newBrowser("203.0.113.9"), "POST", "/v1/access/invitations/start", map[string]string{"invitation": text}); r.status != 401 {
-		t.Errorf("the right secret after the cap: %d %s", r.status, r.body)
+		for i := range 60 {
+			if got := start(fmt.Sprintf("198.51.100.%d", i+1), wrong); got != 401 {
+				t.Fatalf("a wrong try: %d", got)
+			}
+		}
+		for i := range access.CodeTriesFree + 5 {
+			if got := start("203.0.113.8", text); got != 200 {
+				t.Fatalf("the right secret, time %d, after wrong tries from elsewhere: %d", i+1, got)
+			}
+		}
+		for range access.CodeTriesFree {
+			start("203.0.113.9", wrong)
+		}
+		if got := start("203.0.113.9", text); got != 401 {
+			t.Errorf("an address that spent its tries: %d", got)
+		}
+		w.clk.Advance(access.CodeAddressEvery * access.CodeTriesFree)
 	}
 }
 
@@ -1096,35 +1104,22 @@ func TestASessionReplacedFromAnotherOrganizationIsRecordedInItsOwn(t *testing.T)
 	}
 }
 
-// A member's sign-in is slowed address by address as a host code is: an address has CodeTriesFree refused finishes, then one
-// each CodeAddressEvery, and a finish beyond them is refused even with the right passkey; another address is not slowed, and a
-// sign-in that succeeds spends nothing, so many members behind one address still sign in.
-func TestAMemberSignInIsSlowedAddressByAddress(t *testing.T) {
+// A finished ceremony is single-use and signed, so finishes are not slowed by address: one colleague's refused passkeys shut
+// nobody behind the same address out.
+func TestRefusedSignInsShutNobodyElseOut(t *testing.T) {
 	w := newWorld(t)
 	s := w.server()
 	a := webauthntest.New(origin, "launchway.test")
 	_, _, p := s.owner("acme", a)
 	stranger := webauthntest.New(origin, "launchway.test")
 	_, _, q := s.owner("beta", stranger)
-	for range access.CodeTriesFree + 2 {
-		if r := s.memberSignIn(newBrowser("192.0.2.150"), "acme", a, p); r.status != 204 {
-			t.Fatalf("a sign-in that succeeds spent a try: %d %s", r.status, r.body)
-		}
-	}
-	for range access.CodeTriesFree {
+	for range 4 * access.CodeTriesFree {
 		if r := s.memberSignIn(newBrowser("192.0.2.150"), "acme", stranger, q); r.status != 401 {
 			t.Fatalf("a passkey of another Organization: %d %s", r.status, r.body)
 		}
 	}
-	if r := s.memberSignIn(newBrowser("192.0.2.150"), "acme", a, p); r.status != 401 {
-		t.Errorf("a finish beyond the address's tries was compared: %d %s", r.status, r.body)
-	}
-	if r := s.memberSignIn(newBrowser("192.0.2.151"), "acme", a, p); r.status != 204 {
-		t.Errorf("another address: %d %s", r.status, r.body)
-	}
-	w.clk.Advance(access.CodeAddressEvery)
 	if r := s.memberSignIn(newBrowser("192.0.2.150"), "acme", a, p); r.status != 204 {
-		t.Errorf("a try that came back: %d %s", r.status, r.body)
+		t.Errorf("the right passkey from the same address: %d %s", r.status, r.body)
 	}
 }
 

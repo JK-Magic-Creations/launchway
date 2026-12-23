@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -43,6 +44,8 @@ type fakeObjects struct {
 	failFor func(call sent) error
 	// partSize is the size of the parts of an object sent whole.
 	partSize int64
+	// loseOnce is in the next part that the server keeps and whose answer does not arrive.
+	loseOnce string
 }
 
 func newFakeObjects() *fakeObjects {
@@ -70,6 +73,10 @@ func (f *fakeObjects) AppendObject(_ context.Context, _ uuid.UUID, name string, 
 		f.logs[name] = append(f.logs[name], data...)
 	default:
 		return have, &client.Error{Status: http.StatusConflict}
+	}
+	if f.loseOnce != "" && bytes.Contains(data, []byte(f.loseOnce)) {
+		f.loseOnce = ""
+		return 0, errors.New("the answer was lost")
 	}
 	return int64(len(f.logs[name])), nil
 }
@@ -239,6 +246,45 @@ func TestAServerThatCannotBeReachedLosesNoLineAndDuplicatesNone(t *testing.T) {
 	}
 	if c := objs.callsOf("commit"); len(c) != 1 || c[0].sum != sumHex(disk) || c[0].offset != int64(len(disk)) {
 		t.Errorf("the end of the log: %+v", c)
+	}
+}
+
+// A part whose answer was lost is sent again as it was before what the step wrote since: the server holds it, and would refuse a longer part at
+// the same place. Nothing of the log is lost or kept twice, also when the lost answer was that of the line that says that the limit was reached.
+func TestAPartWhoseAnswerWasLostIsSentAgainAsItWas(t *testing.T) {
+	for name, limit := range map[string]int64{"a part": 0, "the line at the limit": 100} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			objs := newFakeObjects()
+			l := newLogStream(objs, work(t, 1), filepath.Join(dir, "log"), limit, slog.New(slog.DiscardHandler))
+			text := "one\n"
+			if limit > 0 {
+				text += strings.Repeat("x", 200)
+			}
+			writeWorkspace(t, dir, map[string]string{"log": text})
+			objs.loseOnce = "one"
+			if limit > 0 {
+				objs.loseOnce = "the rest of the log"
+			}
+			if err := l.pump(t.Context(), false); err == nil {
+				t.Fatal("a lost answer is an error")
+			}
+			text += "two\n"
+			writeWorkspace(t, dir, map[string]string{"log": text})
+			if err := l.finish(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			want := []byte(text)
+			if limit > 0 {
+				want = append(want[:limit-int64(len(logMarker))], logMarker...)
+			}
+			if got := objs.object("log"); !bytes.Equal(got, want) {
+				t.Errorf("the server holds %q, want %q", got, want)
+			}
+			if c := objs.callsOf("commit"); len(c) != 1 || c[0].offset != int64(len(want)) || c[0].sum != sumHex(want) {
+				t.Errorf("the end of the log: %+v", c)
+			}
+		})
 	}
 }
 
@@ -467,5 +513,75 @@ func TestAStepWhoseHoldWasLostSendsNothingMore(t *testing.T) {
 	}
 	if got := r.m.parts(); len(got) != 1 || got[0] != "step" {
 		t.Errorf("the calls were %v, want the read of the step and no result", got)
+	}
+}
+
+// A step the server asked to be stopped is reported as canceled, after its log and its artifacts were sent: what it did until then, and what
+// it printed while it ended, is kept.
+func TestAStoppedStepSendsItsLogAndArtifactsAndIsReportedAsCanceled(t *testing.T) {
+	stop := make(chan struct{})
+	r := newRig(t, func(w *stepWork) {
+		w.Artifacts = []artifactWork{{Name: "reports", Paths: []string{"reports/*.txt"}}}
+	}, func(w io.Writer, s agent.Step) (agent.Outcome, error) {
+		close(stop)
+		<-s.Stop
+		writeWorkspace(t, s.Workspace, map[string]string{"reports/a.txt": "report a\n"})
+		_, err := io.WriteString(w, "cleaned up\n")
+		return agent.Outcome{Canceled: true, Exit: 143}, err
+	})
+	objs := newFakeObjects()
+	r.withObjects(objs)
+	w := work(t, 4)
+	w.Stopped = stop
+	res, report, err := r.handle(w)
+	if err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" || report.ImageDigest == "" || report.ExitCode == nil || *report.ExitCode != 143 || report.LogUnfinished {
+		t.Fatalf("%+v, %+v, %v", res, report, err)
+	}
+	if log := string(objs.object("log")); !strings.Contains(log, "cleaned up") {
+		t.Errorf("the log the server holds is %q", log)
+	}
+	if len(report.Artifacts) != 1 || report.Artifacts[0].Name != "reports" {
+		t.Errorf("the artifacts %+v, want the reports", report.Artifacts)
+	}
+}
+
+// A step that is stopped before it runs is not run, and is reported as canceled.
+func TestAStepStoppedBeforeItRunsIsNotRun(t *testing.T) {
+	r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+		t.Error("the step ran")
+		return agent.Outcome{}, nil
+	})
+	stop := make(chan struct{})
+	close(stop)
+	w := work(t, 4)
+	w.Stopped = stop
+	if res, report, err := r.handle(w); err != nil || !res.Reported || report.Outcome != "failed" || report.Code != "canceled" || report.ExitCode != nil {
+		t.Fatalf("%+v, %+v, %v", res, report, err)
+	}
+}
+
+// A clone that is under way when the step is stopped is ended at once, however long it would have taken.
+func TestACloneIsEndedWhenItsStepIsStopped(t *testing.T) {
+	r := newRig(t, nil, func(io.Writer, agent.Step) (agent.Outcome, error) {
+		t.Error("the step ran")
+		return agent.Outcome{}, nil
+	})
+	stop, limit := make(chan struct{}), 20*time.Second
+	r.g.cloning = func(ctx context.Context) error {
+		close(stop)
+		late, end := context.WithTimeout(t.Context(), limit)
+		defer end()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-late.Done():
+			t.Errorf("the clone was not ended in %s", limit)
+			return late.Err()
+		}
+	}
+	w := work(t, 4)
+	w.Stopped = stop
+	if res, report, err := r.handle(w); err != nil || !res.Reported || report.Code != "canceled" {
+		t.Fatalf("%+v, %+v, %v", res, report, err)
 	}
 }

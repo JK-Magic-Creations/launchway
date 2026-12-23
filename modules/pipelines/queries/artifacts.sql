@@ -19,10 +19,17 @@ ON CONFLICT (org_id, flight_id, step, attempt, name) DO NOTHING
 RETURNING *;
 
 -- name: FlightBytes :one
--- How many bytes the artifacts and the logs of a Flight hold, all of its attempts together.
+-- How many bytes the artifacts, the outputs and the logs of a Flight hold. The artifacts and the outputs are those of the latest attempt of each step, so that the files of
+-- attempts that failed do not take the room of the one that works; the logs are those of all attempts. What it took over is held by the
+-- Flight it ran in.
 SELECT
-    (SELECT COALESCE(SUM(x.bytes), 0) FROM pipelines.artifacts x WHERE x.org_id = @org_id AND x.flight_id = @flight_id)::int8 AS artifact_bytes,
-    (SELECT COALESCE(SUM(a.log_bytes), 0) FROM pipelines.step_attempts a WHERE a.org_id = @org_id AND a.flight_id = @flight_id)::int8 AS log_bytes;
+    (SELECT COALESCE(SUM(x.bytes), 0) FROM pipelines.artifacts x JOIN pipelines.step_attempts t ON t.org_id = x.org_id AND t.id = x.attempt_id
+        WHERE x.org_id = @org_id AND x.flight_id = @flight_id AND t.taken_from IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pipelines.step_attempts n WHERE n.org_id = t.org_id AND n.flight_id = t.flight_id AND n.step = t.step AND n.attempt > t.attempt))::int8 AS artifact_bytes,
+    (SELECT COALESCE(SUM(x.bytes), 0) FROM pipelines.outputs x JOIN pipelines.step_attempts t ON t.org_id = x.org_id AND t.id = x.attempt_id
+        WHERE x.org_id = @org_id AND x.flight_id = @flight_id AND t.taken_from IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pipelines.step_attempts n WHERE n.org_id = t.org_id AND n.flight_id = t.flight_id AND n.step = t.step AND n.attempt > t.attempt))::int8 AS output_bytes,
+    (SELECT COALESCE(SUM(a.log_bytes), 0) FROM pipelines.step_attempts a WHERE a.org_id = @org_id AND a.flight_id = @flight_id AND a.taken_from IS NULL)::int8 AS log_bytes;
 
 -- name: ListFlightArtifacts :many
 -- A page of the artifacts of a Flight, by step, attempt and name: those after the place given (no step for the first page).
@@ -42,15 +49,22 @@ SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND pipeline_id 
 
 -- name: AttemptsOfFlightAfter :many
 -- A page of the attempts of a Flight that a purge lets go of, by step and attempt after the place given (no step for the first page), each
--- with what it holds: its stored log and how many artifacts it kept (empty when it was never noted).
-SELECT id, step, attempt, log_object_id, artifact_count FROM pipelines.step_attempts WHERE org_id = @org_id AND flight_id = @flight_id
+-- with what it holds: its stored log, how many artifacts it kept (empty when it was never noted) and how many outputs.
+SELECT id, step, attempt, log_object_id, artifact_count, taken_from,
+  (SELECT count(*) FROM pipelines.outputs o WHERE o.org_id = @org_id AND o.attempt_id = t.id)::int AS output_count
+FROM pipelines.step_attempts t WHERE t.org_id = @org_id AND t.flight_id = @flight_id
   AND (@after_step::text = '' OR (step, attempt) > (@after_step::text, @after_attempt::int))
 ORDER BY step, attempt
 LIMIT @page_size::int;
 
 -- name: ArtifactObjectsOfAttempts :many
--- The stored objects the artifacts of some attempts hold, each with its attempt.
-SELECT attempt_id, object_id FROM pipelines.artifacts WHERE org_id = @org_id AND attempt_id = ANY(@attempt_ids::uuid[]);
+-- The stored objects the artifacts of some attempts hold, each with its attempt. An attempt that was taken over holds none: the one that ran does.
+SELECT x.attempt_id, x.object_id FROM pipelines.artifacts x JOIN pipelines.step_attempts a ON a.org_id = x.org_id AND a.id = x.attempt_id
+WHERE x.org_id = @org_id AND x.attempt_id = ANY(@attempt_ids::uuid[]) AND a.taken_from IS NULL;
+
+-- name: ArtifactsOfAttempt :many
+-- The artifacts of one attempt, by name: a step keeps at most the ten its definition names.
+SELECT name, object_id FROM pipelines.artifacts WHERE org_id = @org_id AND attempt_id = @attempt_id ORDER BY name LIMIT 100;
 
 -- name: DeleteAttemptsByID :execrows
 -- Removes attempts, with the artifacts they kept (through the foreign key).
@@ -76,3 +90,38 @@ SELECT f.id, f.number FROM pipelines.flights f
 WHERE f.org_id = @org_id AND f.id = ANY(@ids::uuid[])
   AND EXISTS (SELECT 1 FROM pipelines.step_attempts a WHERE a.org_id = f.org_id AND a.flight_id = f.id)
 ORDER BY f.number;
+
+-- name: InsertOutput :execrows
+-- An output of an attempt, kept once for each name.
+INSERT INTO pipelines.outputs (org_id, id, flight_id, attempt_id, step, name, type, path, object_id, files, bytes, sha256)
+SELECT a.org_id, @id, a.flight_id, a.id, a.step, @name, @type, @path, @object_id, @files, @bytes, @sha256
+FROM pipelines.step_attempts a WHERE a.org_id = @org_id AND a.id = @attempt_id AND a.flight_id = @flight_id
+ON CONFLICT (org_id, attempt_id, name) DO NOTHING;
+
+-- name: OutputsOfAttempt :many
+-- The outputs of one attempt, by name.
+SELECT * FROM pipelines.outputs WHERE org_id = @org_id AND attempt_id = @attempt_id ORDER BY name LIMIT 100;
+
+-- name: OutputsForSteps :many
+-- What the steps named handed on in a Flight: the outputs of the latest attempt of each, by step and name. A step has at most ten.
+SELECT o.* FROM pipelines.outputs o JOIN pipelines.step_attempts a ON a.org_id = o.org_id AND a.id = o.attempt_id
+WHERE o.org_id = @org_id AND o.flight_id = @flight_id AND o.step = ANY(@steps::text[])
+    AND NOT EXISTS (SELECT 1 FROM pipelines.step_attempts n WHERE n.org_id = a.org_id AND n.flight_id = a.flight_id AND n.step = a.step AND n.attempt > a.attempt)
+ORDER BY o.step, o.name
+LIMIT 10000;
+
+-- name: OutputObjectsOfAttempts :many
+-- The stored objects the outputs of some attempts hold, each with its attempt. An attempt that was taken over holds none: the one that ran does.
+SELECT x.attempt_id, x.object_id FROM pipelines.outputs x JOIN pipelines.step_attempts a ON a.org_id = x.org_id AND a.id = x.attempt_id
+WHERE x.org_id = @org_id AND x.attempt_id = ANY(@attempt_ids::uuid[]) AND a.taken_from IS NULL;
+
+-- name: TakeOverOutput :execrows
+-- An output of an attempt, shown by the attempt that takes it over: the stored object is the same.
+INSERT INTO pipelines.outputs (org_id, id, flight_id, attempt_id, step, name, type, path, object_id, files, bytes, sha256, created_at)
+SELECT n.org_id, @id, n.flight_id, n.id, n.step, x.name, x.type, x.path, x.object_id, x.files, x.bytes, x.sha256, x.created_at
+FROM pipelines.outputs x JOIN pipelines.step_attempts n ON n.org_id = x.org_id AND n.id = @attempt_id
+WHERE x.org_id = @org_id AND x.attempt_id = @source_id AND x.name = @name;
+
+-- name: GetOutput :one
+-- One output, by its id.
+SELECT * FROM pipelines.outputs WHERE org_id = @org_id AND id = @id;

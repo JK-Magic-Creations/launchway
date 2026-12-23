@@ -51,7 +51,7 @@ type LookupByKeyFunc func(ctx context.Context, u *work.Unit, key string) (Found,
 // The bounds of what a lookup answers and is asked, which hold whatever module binds it.
 const (
 	// MaxLookupKey is the most bytes of a key a lookup is asked.
-	MaxLookupKey = 128
+	MaxLookupKey = 512
 	// MaxFoundAttributes is the most attributes a Found has.
 	MaxFoundAttributes = 16
 	// MaxFoundValue is the most bytes of the value of an attribute.

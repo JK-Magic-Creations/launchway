@@ -141,10 +141,11 @@ SELECT id, state FROM git.repositories WHERE org_id = @org_id AND id = ANY(@ids:
 DELETE FROM git.push_counters WHERE org_id = @org_id::uuid;
 
 -- name: NextPushOrder :one
--- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends.
+-- The number of the next push of the Organization, taken on its one row, which the push's transaction holds until it ends, and when that
+-- transaction began, by the clock of the database.
 INSERT INTO git.push_counters (org_id, id, last_order) VALUES (@org_id, @id, 1)
 ON CONFLICT (org_id) DO UPDATE SET last_order = git.push_counters.last_order + 1
-RETURNING last_order;
+RETURNING last_order, now()::timestamptz AS recorded_at;
 
 -- name: PlatformRepositoriesBefore :many
 -- A page of the repositories of the Organization, live or in the trash, that live on the platform's Git server and were made before
@@ -155,3 +156,64 @@ FROM git.repositories r JOIN git.servers s ON s.org_id = r.org_id AND s.id = r.g
 WHERE r.org_id = @org_id AND s.run_by = 'platform' AND r.created_at < @before AND r.id > @after
 ORDER BY r.id
 LIMIT @page_size;
+
+-- name: InsertCommitIntent :exec
+-- A commit that was decided, before Git is asked for it.
+INSERT INTO git.commit_intents (org_id, id, repository_id, branch, old_commit, new_commit, way, actor_kind, actor, bypassed, is_pull_asked, created_at)
+VALUES (@org_id, @id, @repository_id, @branch, @old_commit, @new_commit, @way, @actor_kind, @actor, @bypassed, @is_pull_asked, @created_at);
+
+-- name: GetCommitIntent :one
+-- An intent by its id, read and not locked.
+SELECT * FROM git.commit_intents WHERE org_id = @org_id AND id = @id;
+
+-- name: LockCommitMove :many
+-- Every intent of the move that the intent of an id is for (the same branch from the same commit to the same commit), locked in the order of
+-- their ids: two requests that made one commit each wrote one, and the units that end them run one after the other.
+SELECT * FROM git.commit_intents
+WHERE commit_intents.org_id = @org_id AND (commit_intents.repository_id, commit_intents.branch, commit_intents.old_commit, commit_intents.new_commit) = (
+    SELECT mine.repository_id, mine.branch, mine.old_commit, mine.new_commit FROM git.commit_intents mine WHERE mine.org_id = @org_id AND mine.id = @id)
+ORDER BY commit_intents.id
+FOR UPDATE;
+
+-- name: MarkCommitRecorded :exec
+-- An intent that is recorded stays until its job has looked, so that who only finds the commit on the branch finds that it is recorded.
+UPDATE git.commit_intents SET recorded_at = @recorded_at::timestamptz WHERE org_id = @org_id AND id = @id;
+
+-- name: DeleteCommitIntent :exec
+-- An intent that is done with.
+DELETE FROM git.commit_intents WHERE org_id = @org_id AND id = @id;
+
+-- name: CommitIntentOf :one
+-- The id of a commit of a branch that is not recorded yet; no row when it was recorded.
+SELECT id FROM git.commit_intents
+WHERE org_id = @org_id AND repository_id = @repository_id AND branch = @branch AND new_commit = @new_commit AND recorded_at IS NULL
+ORDER BY id LIMIT 1;
+
+-- name: EraseCommitIntents :execrows
+-- The commits of an Organization that are not recorded, for its deletion: there are few, as each lives for minutes.
+DELETE FROM git.commit_intents WHERE org_id = @org_id::uuid;
+
+-- name: StorageWanted :exec
+-- The repository is asked to be made: preparing from now, whatever it was.
+INSERT INTO git.repository_storage (org_id, id, state, reason, changed_at)
+VALUES (@org_id, @repository_id::uuid, 'preparing', '', @at)
+ON CONFLICT (org_id, id) DO UPDATE SET state = 'preparing', reason = '', changed_at = EXCLUDED.changed_at;
+
+-- name: StorageFailed :exec
+UPDATE git.repository_storage SET state = 'failed', reason = @reason, changed_at = @at
+WHERE org_id = @org_id AND id = @repository_id::uuid;
+
+-- name: StorageMade :exec
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = @repository_id::uuid;
+
+-- name: StorageOf :many
+-- The rows of the repositories named: one with no row is made.
+SELECT id AS repository_id, state, reason, changed_at FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageMadeOf :exec
+-- The rows of the repositories named that are on disk after all.
+DELETE FROM git.repository_storage WHERE org_id = @org_id AND id = ANY(@ids::uuid[]);
+
+-- name: StorageWaiting :many
+-- A page of the repositories that are waited for, by id.
+SELECT id FROM git.repository_storage WHERE org_id = @org_id AND id > @after::uuid ORDER BY id LIMIT @page_size;

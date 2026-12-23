@@ -77,6 +77,10 @@ type TransportCall struct {
 	Denied bool
 	Caller string
 	Err    error
+	// Still asks whether the caller may still do what the call allowed, for a transfer that runs on: nil says yes, ErrDenied no, and any
+	// other error that it could not be read. It asks the Authorizer alone, so it spends none of the caller's limit. It is nil when the
+	// decision rests on no right of the caller: a repository anyone may read.
+	Still  func(ctx context.Context) error
 	Record func(ctx context.Context, updates map[string]RefUpdate) error
 	// Judge is set for an allowed receive of a module that judges pushes: it runs its own short read-only unit in the name of the pusher,
 	// before Git is started, and its answer holds for the refs it was given. An error that is not a RefusedPush means the rules could not be
@@ -122,12 +126,15 @@ type TransportConfig struct {
 	// TrustedProxies are the networks of the proxies in front of this transport: the address of a request is the one the nearest
 	// of them names in X-Forwarded-For, as the API door counts it, and the address the use of a token is noted from.
 	TrustedProxies forwarded.Network
-	Recorder       entry.Recorder
-	Logger         *slog.Logger
-	Units          *work.Checker
-	Clock          clock.Clock
-	DecideTimeout  time.Duration
-	RecordTimeout  time.Duration
+	// MaxDeciding is how many requests are authenticated and decided at once; each holds a database connection, so it is kept
+	// below the pool. The rest wait, within DecideTimeout. The default is 6.
+	MaxDeciding   int
+	Recorder      entry.Recorder
+	Logger        *slog.Logger
+	Units         *work.Checker
+	Clock         clock.Clock
+	DecideTimeout time.Duration
+	RecordTimeout time.Duration
 	// Prefixes are the address prefixes the door accepts, each "" (the bare form, /{org}/{name}.git) or "/word". With none, the door
 	// accepts the form of the module's own path. A word that begins a prefix must be one no Organization can hold (Reserved says),
 	// or the door is not made: otherwise an Organization could take the word and its repositories would be shadowed.
@@ -146,9 +153,15 @@ type transportDoor struct {
 	prefixes []string // longest first
 	words    []string // the first word of each prefix that is not empty
 	routes   []string
+	deciding chan struct{}
+	accepted accepted
+	watch    forwarded.Watch
 }
 
-const transportUnitTimeout = 5 * time.Second
+const (
+	transportUnitTimeout = 5 * time.Second
+	transportDeciding    = 6
+)
 
 // NewTransport makes the raw-transport door. Authentication uses Authorization alone; a request carrying any Cookie header is
 // refused rather than letting a browser session become ambient authority on a protocol with no same-origin proof.
@@ -179,13 +192,16 @@ func NewTransport(cfg TransportConfig) (http.Handler, error) {
 	if cfg.RecordTimeout <= 0 {
 		cfg.RecordTimeout = transportUnitTimeout
 	}
+	if cfg.MaxDeciding <= 0 {
+		cfg.MaxDeciding = transportDeciding
+	}
 	words := make([]string, 0, len(prefixes))
 	for _, p := range prefixes {
 		if p != "" {
 			words = append(words, strings.TrimPrefix(p, "/"))
 		}
 	}
-	return &transportDoor{cfg: cfg, prefixes: prefixes, words: words, routes: slices.Clone(cfg.Routes)}, nil
+	return &transportDoor{cfg: cfg, prefixes: prefixes, words: words, routes: slices.Clone(cfg.Routes), deciding: make(chan struct{}, cfg.MaxDeciding)}, nil
 }
 
 // transportPrefix reads the path a module mounts its transport at: /{org}/{name}, the bare form, or /<prefix>/{org}/{name}. The
@@ -257,6 +273,9 @@ type transportAddress struct {
 }
 
 func (d *transportDoor) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if say := d.watch.Warning(d.cfg.TrustedProxies, r, d.cfg.Clock.Now()); say != "" {
+		d.cfg.Logger.LogAttrs(r.Context(), slog.LevelWarn, say)
+	}
 	a, ok := d.address(w, r)
 	if !ok {
 		return
@@ -285,6 +304,13 @@ func (d *transportDoor) resolve(ctx context.Context, r *http.Request, a transpor
 	call.Resolve = nil
 	// Sample before the first authorization input is read. A slow commit or after-commit hook must not extend the decision.
 	call.StartBy = d.cfg.Clock.Now().Add(d.cfg.DecideTimeout)
+	select {
+	case d.deciding <- struct{}{}:
+		defer func() { <-d.deciding }()
+	case <-ctx.Done():
+		call.Err = RateLimited{RetryAfter: time.Second}
+		return call
+	}
 	who, err := d.authenticate(ctx, r)
 	if !who.IsZero() {
 		call.Caller = who.ID.String()
@@ -462,12 +488,48 @@ func transportCredential(query url.Values) bool {
 	return false
 }
 
+// refusedKeys are the counts of the refused credentials of an address: the one credential's, and all of them together.
+func refusedKeys(address, fingerprint string) (pair, whole RateKey) {
+	return RateKey{Address: address, Failed: true, Credential: fingerprint}, RateKey{Address: address, Failed: true}
+}
+
+// tooManyRefused is RateLimited when the address has had too many credentials refused: this one, or, for one not lately
+// accepted, any.
+func (d *transportDoor) tooManyRefused(ctx context.Context, address, fingerprint string) error {
+	pair, whole := refusedKeys(address, fingerprint)
+	peeks := []RateKey{pair}
+	if !d.accepted.has(fingerprint) {
+		peeks = append(peeks, whole)
+	}
+	for _, k := range peeks {
+		k.Peek = true
+		if verdict := d.cfg.Limiter.Allow(ctx, k); !verdict.Allowed {
+			return RateLimited{RetryAfter: verdict.RetryAfter}
+		}
+	}
+	return nil
+}
+
 func (d *transportDoor) authenticate(ctx context.Context, r *http.Request) (Principal, error) {
 	if d.cfg.Authenticator == nil {
 		return Principal{}, nil
 	}
-	who, err := d.cfg.Authenticator.AuthenticateTransport(withAddress(ctx, addressOfPeer(d.cfg.TrustedProxies.Client(r))), r.Header.Get("Authorization"))
+	address, header := addressOfPeer(d.cfg.TrustedProxies.Client(r)), r.Header.Get("Authorization")
+	fingerprint, sent := credentialFingerprint(r, nil)
+	counted := sent && d.cfg.Limiter != nil
+	if counted {
+		if err := d.tooManyRefused(ctx, address, fingerprint); err != nil {
+			return Principal{}, err
+		}
+	}
+	who, err := d.cfg.Authenticator.AuthenticateTransport(withAddress(ctx, address), header)
 	if errors.Is(err, ErrUnauthenticated) {
+		// A refused credential is from nobody, who may still read what is public; it is counted against its address.
+		if counted {
+			pair, whole := refusedKeys(address, fingerprint)
+			d.cfg.Limiter.Allow(ctx, pair)
+			d.cfg.Limiter.Allow(ctx, whole)
+		}
 		return Principal{}, nil
 	}
 	if err != nil {
@@ -475,6 +537,9 @@ func (d *transportDoor) authenticate(ctx context.Context, r *http.Request) (Prin
 	}
 	if !who.IsZero() && !who.valid() {
 		return Principal{}, errors.New("api: the transport authenticator returned an invalid principal")
+	}
+	if sent && !who.IsZero() {
+		d.accepted.add(fingerprint, d.cfg.Clock.Now())
 	}
 	return who, d.tokenLimit(ctx, who)
 }
@@ -517,9 +582,25 @@ func (d *transportDoor) decide(request context.Context, method string, call *Tra
 		call.Err = err
 		return
 	}
+	if call.Allowed {
+		call.Still = d.stillFunc(method, org, who, held)
+	}
 	if call.Allowed && a.operation == TransportReceive && !who.IsZero() {
 		d.attachReceive(call, org, *caller, who, method)
 	}
+}
+
+// stillFunc asks again for the permission the caller was found to hold, and is nil for a caller who held none.
+func (d *transportDoor) stillFunc(method string, org tenancy.Organization, who Principal, held map[string]error) func(context.Context) error {
+	for permission, err := range held {
+		if err != nil {
+			continue
+		}
+		return func(ctx context.Context) error {
+			return d.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: who, OperationID: "gitTransport", Method: method, Permission: permission, Safety: transportSafety(method), Organization: org})
+		}
+	}
+	return nil
 }
 
 // attachReceive gives an allowed receive its judge and its record, which share what the judge said of the push.
@@ -527,6 +608,9 @@ func (d *transportDoor) attachReceive(call *TransportCall, org tenancy.Organizat
 	judged := &judgement{}
 	if d.cfg.Judge != nil {
 		call.Judge = d.judgeFunc(org, call.Repository, caller, judged)
+		if call.Still != nil {
+			call.Still = stillTakes(call.Still, judged, call.Judge)
+		}
 	}
 	if d.cfg.Record != nil {
 		call.Record = d.recordFunc(org, call.Repository, caller, who, method, judged)

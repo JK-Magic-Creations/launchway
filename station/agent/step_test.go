@@ -3,12 +3,15 @@ package agent
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -34,11 +37,20 @@ type fakeExecutor struct {
 	outcome   Outcome
 	runErr    error
 	block     bool
-	cancelCh  chan struct{}
-	started   chan struct{}
-	steps     []Step
-	pulled    int
-	cleanups  []Step
+	// stopErr is the error of a Run that its Stop ended; pull, if set, is what Pull does.
+	stopErr  error
+	pull     func(ctx context.Context) error
+	cancelCh chan struct{}
+	started  chan struct{}
+	steps    []Step
+	pulled   int
+	cleanups []Step
+	// cleanErr is the error of each Cleanup; left is what EndLeft was asked for.
+	cleanErr error
+	left     []string
+	// running is the context of the last Run, and forcedLate says a ForceCleanup came when that had ended.
+	running    context.Context
+	forcedLate bool
 	// forced records whether the context of each ForceCleanup had ended when the call was made.
 	forced []bool
 }
@@ -47,7 +59,12 @@ func newFakeExecutor() *fakeExecutor {
 	return &fakeExecutor{digest: "sha256:abc", cancelCh: make(chan struct{}), started: make(chan struct{}, 4)}
 }
 
-func (f *fakeExecutor) Pull(_ context.Context, _ string) (string, error) {
+func (f *fakeExecutor) Pull(ctx context.Context, _ string) (string, error) {
+	if f.pull != nil {
+		if err := f.pull(ctx); err != nil {
+			return "", err
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pulled++
@@ -56,7 +73,7 @@ func (f *fakeExecutor) Pull(_ context.Context, _ string) (string, error) {
 
 func (f *fakeExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s Step) (Outcome, error) {
 	f.mu.Lock()
-	f.late = stdout
+	f.late, f.running = stdout, ctx
 	f.steps = append(f.steps, s)
 	f.mu.Unlock()
 	if f.script != nil {
@@ -72,13 +89,15 @@ func (f *fakeExecutor) Run(ctx context.Context, stdout, stderr io.Writer, s Step
 		return Outcome{}, err
 	}
 	if f.runErr != nil {
-		return Outcome{}, f.runErr
+		return f.outcome, f.runErr
 	}
 	if f.block {
 		f.started <- struct{}{}
 		select {
 		case <-f.cancelCh:
 			return Outcome{Exit: 137}, nil
+		case <-s.Stop:
+			return Outcome{Exit: 143, Canceled: true}, f.stopErr
 		case <-ctx.Done():
 			return Outcome{}, ctx.Err()
 		}
@@ -100,6 +119,7 @@ func (f *fakeExecutor) Cancel(string) {
 func (f *fakeExecutor) ForceCleanup(ctx context.Context, _ Step) error {
 	f.mu.Lock()
 	f.forced = append(f.forced, ctx.Err() != nil)
+	f.forcedLate = f.forcedLate || f.running != nil && f.running.Err() != nil
 	f.mu.Unlock()
 	f.Cancel("force")
 	return nil
@@ -115,6 +135,13 @@ func (f *fakeExecutor) Cleanup(_ context.Context, s Step) error {
 			return errors.New("the late write was taken")
 		}
 	}
+	return f.cleanErr
+}
+
+func (f *fakeExecutor) EndLeft(_ context.Context, workspaces string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.left = append(f.left, workspaces)
 	return nil
 }
 
@@ -229,10 +256,10 @@ func TestASecretPrintedWholeOnOneStreamIsHiddenWhateverTheOtherWritesBetween(t *
 	}
 }
 
-// TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails: a start of the secret is held when the output ends and is written as
+// TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndSaid: a start of the secret is held when the output ends and is written as
 // it is; the rest arrives late, from a copy that outlived the step, and must not be written (that would leave the whole secret in the
-// log): it is dropped, and the step fails with the result code output_lost.
-func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails(t *testing.T) {
+// log): it is dropped and the log says so. The commands ended with 0, which is the step's result: they are not to be repeated for it.
+func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndSaid(t *testing.T) {
 	const secret = "test-only-not-a-secret"
 	ex := newFakeExecutor()
 	ex.output = "x " + secret[:12]
@@ -243,8 +270,8 @@ func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails(t *testin
 	}
 	w := work()
 	res, err := h.Handle(t.Context(), w)
-	if err != nil || res.Outcome != "failed" || res.Code != CodeOutputLost {
-		t.Fatalf("result = %+v, %v: want a failed step with the code %s", res, err, CodeOutputLost)
+	if err != nil || res.Outcome != "succeeded" || res.Code != "exit_0" {
+		t.Fatalf("result = %+v, %v: want the result of the commands", res, err)
 	}
 	logged, rerr := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
 	if rerr != nil {
@@ -252,6 +279,50 @@ func TestOutputThatArrivesAfterTheLogWasClosedIsDroppedAndTheStepFails(t *testin
 	}
 	if strings.Contains(string(logged), secret[12:]) || strings.Contains(string(logged), secret) {
 		t.Fatalf("log = %q: the late part of the secret must not be in it", logged)
+	}
+	if !strings.Contains(string(logged), "some of the step's output is missing from this log") {
+		t.Errorf("log = %q: it does not say that output is missing", logged)
+	}
+}
+
+// A step whose commands ended keeps their result when its container could not be removed, or the copy of its output did not end well: a
+// repeat would do again what they did. The Station is told what was left.
+func TestAStepThatEndedKeepsItsResultWhateverTheCleanUpDoes(t *testing.T) {
+	for name, c := range map[string]struct {
+		outcome          Outcome
+		runErr, cleanErr error
+		code             string
+		told, lost       bool
+	}{
+		"not removed, exit 0": {Outcome{}, nil, errors.New("removal refused"), "exit_0", true, false},
+		"not removed, exit 4": {Outcome{Exit: 4}, nil, errors.New("removal refused"), "exit_4", true, false},
+		"output lost, exit 0": {Outcome{}, fmt.Errorf("%w: the copy did not end", ErrOutput), nil, "exit_0", false, true},
+		"output lost, exit 4": {Outcome{Exit: 4}, fmt.Errorf("%w: the copy did not end", ErrOutput), nil, "exit_4", false, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ex := newFakeExecutor()
+			ex.outcome, ex.runErr, ex.cleanErr = c.outcome, c.runErr, c.cleanErr
+			h := stepHandler(t, ex)
+			told, lost := false, false
+			h.Lost = func(_ Work, why error) { lost = errors.Is(why, ErrOutput) }
+			h.Left = func(_ Work, why error) { told = errors.Is(why, c.cleanErr) || why != nil }
+			res, err := h.Handle(t.Context(), work())
+			if err != nil || res.Code != c.code || told != c.told || lost != c.lost {
+				t.Errorf("%+v, %v, told %v and %v: want %s", res, err, told, lost, c.code)
+			}
+		})
+	}
+}
+
+// StopItem ends the containers of an item's workspace whether or not a step of it is known here, and Recover those of the whole directory.
+func TestAnItemsContainersAreFoundByItsWorkspace(t *testing.T) {
+	ex := newFakeExecutor()
+	h := stepHandler(t, ex)
+	if err := errors.Join(h.StopItem(t.Context(), work().Item), h.Recover(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if len(ex.forced) != 1 || len(ex.left) != 1 || ex.left[0] != h.Workspaces {
+		t.Errorf("ended %d items, and what was left under %v", len(ex.forced), ex.left)
 	}
 }
 
@@ -344,7 +415,7 @@ func TestTheResultCodesOfAStep(t *testing.T) {
 		"exit 7":    {Outcome{Exit: 7}, "failed", "exit_7"},
 		"timed out": {Outcome{Exit: 137, TimedOut: true}, "failed", "timed_out"},
 		"memory":    {Outcome{Exit: 137, OOM: true}, "failed", "out_of_memory"},
-		"cancelled": {Outcome{Exit: 0, Canceled: true}, "failed", "cancelled"},
+		"canceled":  {Outcome{Exit: 0, Canceled: true}, "failed", "canceled"},
 	}
 	for name, c := range cases {
 		ex := newFakeExecutor()
@@ -408,6 +479,48 @@ func TestCancelStopsARunningStep(t *testing.T) {
 
 // TestTheImageOfADigestReplacesItsTag checks the reference the step runs: the name of the image with the digest in place of the tag,
 // with a registry port and a path kept.
+// A step that is stopped ends as canceled wherever it was: with its image half pulled, while its container was made, or running. What it
+// printed is kept, and it is cleaned up after.
+func TestAStoppedStepIsCanceledWhereverItWas(t *testing.T) {
+	for name, c := range map[string]struct {
+		set      func(ex *fakeExecutor, stop func())
+		cleanups int
+		output   string
+	}{
+		"its image is pulled": {func(ex *fakeExecutor, stop func()) {
+			ex.pull = func(ctx context.Context) error { stop(); <-ctx.Done(); return ctx.Err() }
+		}, 0, "stopped before it started"},
+		"its container is made": {func(ex *fakeExecutor, stop func()) {
+			ex.script = func(io.Writer, io.Writer) error {
+				stop()
+				return errors.New("the step was cancelled before it started")
+			}
+		}, 1, "stopped before it ran"},
+		"it runs": {func(ex *fakeExecutor, stop func()) {
+			ex.block, ex.output = true, "half a build"
+			go func() { <-ex.started; stop() }()
+		}, 1, "half a build"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ex, stopped := newFakeExecutor(), make(chan struct{})
+			c.set(ex, sync.OnceFunc(func() { close(stopped) }))
+			h, w := stepHandler(t, ex), work()
+			w.Stopped = stopped
+			res, err := h.Handle(t.Context(), w)
+			if err != nil || res.Outcome != "failed" || res.Code != CodeCanceled {
+				t.Errorf("the step ended with %+v, %v", res, err)
+			}
+			log, err := os.ReadFile(filepath.Join(h.LogDir, w.Item.String()+".log"))
+			if err != nil || !strings.Contains(string(log), c.output) {
+				t.Errorf("the log: %q, %v", log, err)
+			}
+			if len(ex.cleanups) != c.cleanups {
+				t.Errorf("%d cleanups, want %d", len(ex.cleanups), c.cleanups)
+			}
+		})
+	}
+}
+
 func TestTheImageOfADigestReplacesItsTag(t *testing.T) {
 	cases := map[string]string{
 		"alpine:3.20":                       "alpine@sha256:d",
@@ -485,6 +598,62 @@ func TestShutdownForceCleansARunningStepAfterTheGrace(t *testing.T) {
 	if len(ex.forced) != 1 || ex.forced[0] {
 		t.Fatalf("ForceCleanup calls = %v, want one call made under a live context", ex.forced)
 	}
+}
+
+// A Station that the server refuses while a step runs, at the renewal or at the next claim, ends the step's container under a context that is
+// still live, before it cancels the handler: with the handler's context over, nothing could stop the container any more.
+func TestARefusedStationEndsItsRunningStep(t *testing.T) {
+	for name, atRenewal := range map[string]bool{"at the renewal": true, "at the next claim": false} {
+		t.Run(name, func(t *testing.T) {
+			clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+			ex := newFakeExecutor()
+			ex.block = true
+			it := item(clk, "test.step")
+			it.RenewInSeconds = 1
+			srv := &refusing{fakeServer: &fakeServer{script: [][]client.Item{{it}}}, began: make(chan struct{}), atRenewal: atRenewal}
+			go func() { <-ex.started; close(srv.began) }()
+			a := newAgent(t, srv, clk, Config{Slots: 2, Grace: time.Minute}) // what ends the step is not the end of the grace
+			a.Register("test.step", stepHandler(t, ex))
+			if err := a.Run(t.Context()); !errors.Is(err, client.ErrRefused) {
+				t.Fatalf("a refused Station ended with %v, want the refusal", err)
+			}
+			ex.mu.Lock()
+			defer ex.mu.Unlock()
+			if len(ex.forced) != 1 || ex.forced[0] {
+				t.Errorf("ForceCleanup calls = %v, want one call made under a live context", ex.forced)
+			}
+			if ex.forcedLate {
+				t.Error("the handler was cancelled before its container was ended")
+			}
+		})
+	}
+}
+
+// refusing is a server that hands out what its script says, and no longer knows the Station once its step began: it says so at the renewal,
+// or at the next claim.
+type refusing struct {
+	*fakeServer
+	began     chan struct{}
+	atRenewal bool
+	claimed   atomic.Bool
+}
+
+var errRevoked = &client.Error{Status: http.StatusUnauthorized, Code: "unauthenticated"}
+
+func (r *refusing) Claim(ctx context.Context, slots, seconds int) ([]client.Item, error) {
+	if r.atRenewal || r.claimed.CompareAndSwap(false, true) {
+		return r.fakeServer.Claim(ctx, slots, seconds)
+	}
+	<-r.began
+	return nil, errRevoked
+}
+
+func (r *refusing) Renew(ctx context.Context, item uuid.UUID, fence int64) (client.Lease, error) {
+	if !r.atRenewal {
+		return r.fakeServer.Renew(ctx, item, fence)
+	}
+	<-r.began
+	return client.Lease{}, errRevoked
 }
 
 // A new Station's work directory is empty. The first step it runs makes the directories it needs, and starts.

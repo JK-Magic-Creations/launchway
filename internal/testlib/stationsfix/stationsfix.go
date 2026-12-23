@@ -137,15 +137,52 @@ func (f *Fixture) ReleaseStation(t testing.TB, st Station) int64 {
 	return n
 }
 
+// NothingQueued fails the test when the pool of the Station has an item for it.
+func (f *Fixture) NothingQueued(t testing.TB, st Station) {
+	t.Helper()
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+		got, err := f.Queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.ID}, 1)
+		if len(got) != 0 {
+			t.Errorf("the Station was given %d items, want none", len(got))
+		}
+		return err
+	}))
+}
+
 // Claim2 makes a claim as the Station and asks nothing of the result: the claim of a Station whose pool holds items with an ended lease
 // fails those as lost, whether or not it gets one.
 func (f *Fixture) Claim2(t testing.TB, st Station) {
 	t.Helper()
 	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.Queue.Claim(ctx, tx, f.scope, st.ID, 1)
+		_, err := f.Queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.ID}, 1)
 		return err
 	}))
 }
+
+// Renew extends the lease of an item the Station holds, and answers what the Station is told: the end of the lease, and whether to stop.
+func (f *Fixture) Renew(t testing.TB, st Station, item uuid.UUID, fence int64) stations.Renewal {
+	t.Helper()
+	var out stations.Renewal
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		out, err = f.Queue.Renew(ctx, tx, f.scope, st.ID, item, fence)
+		return err
+	}))
+	return out
+}
+
+// Drop says for the Station that it no longer works on the item under the fence, or with the nil id on anything it held, as its route does.
+func (f *Fixture) Drop(t testing.TB, st Station, item uuid.UUID, fence int64) int64 {
+	t.Helper()
+	var n int64
+	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		n, err = f.Queue.Drop(ctx, tx, f.scope, st.ID, stations.Dropped{Item: item, Fence: fence})
+		return err
+	}))
+	return n
+}
+
+// AdvanceTo moves the fixture's clock on to a time, which makes it the one of units on a clock of their own.
+func (f *Fixture) AdvanceTo(at time.Time) { f.clk.Advance(at.Sub(f.clk.Now())) }
 
 // Advance moves the fixture's clock on, which ends the leases that have run out.
 func (f *Fixture) Advance(d time.Duration) { f.clk.Advance(d) }
@@ -174,7 +211,7 @@ func (f *Fixture) ClaimQueued(t testing.TB, st Station) (uuid.UUID, int64) {
 	var got []stations.Claim
 	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
 		var err error
-		got, err = f.Queue.Claim(ctx, tx, f.scope, st.ID, 1)
+		got, err = f.Queue.Claim(ctx, tx, f.scope, stations.Claimer{Station: st.ID}, 1)
 		return err
 	}))
 	if len(got) != 1 {

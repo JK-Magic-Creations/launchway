@@ -4,6 +4,8 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -115,6 +117,28 @@ type StepWorkBody struct {
 	GrantHint       string         `json:"grant_hint,omitempty"`
 	TimeoutSeconds  int            `json:"timeout_seconds"`
 	Artifacts       []ArtifactBody `json:"artifacts"`
+	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
+	Outputs []OutputBody `json:"outputs,omitempty"`
+	Inputs  []InputBody  `json:"inputs,omitempty"`
+}
+
+// OutputBody is a file or a directory a step hands on.
+type OutputBody struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+	Path string `json:"path"`
+}
+
+// InputBody is an output of a step that this one needs, as it is stored.
+type InputBody struct {
+	ID     string `json:"id"`
+	Step   string `json:"step"`
+	Name   string `json:"name"`
+	Type   string `json:"type"`
+	Path   string `json:"path"`
+	Files  int    `json:"files"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
 }
 
 // WithheldBody is a secret a step names and was given none of.
@@ -171,6 +195,9 @@ type StepResultBody struct {
 	ImageDigest string `json:"image_digest,omitempty"`
 	// Artifacts are the artifacts the Station wrote, by the name the definition gave: the files of each.
 	Artifacts []ArtifactResult `json:"artifacts,omitempty"`
+	// Outputs are the outputs the Station wrote, and Output the one a step failed for.
+	Outputs []OutputResult `json:"outputs,omitempty"`
+	Output  string         `json:"output,omitempty"`
 	// LogUnfinished says the Station could not end the step's log.
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
 }
@@ -184,7 +211,8 @@ func (h *handlers) heldStep(ctx context.Context, call *api.OrgCall, in PlanFence
 	if err != nil {
 		return StepWorkBody{}, flightProblem(err)
 	}
-	return stepWorkBodyOf(w), nil
+	named, _ := call.Header("Launchway-Station-Runs")
+	return stepWorkBodyOf(w.For(strings.Split(named, ","))), nil
 }
 
 func stepWorkBodyOf(w StepWork) StepWorkBody {
@@ -210,6 +238,12 @@ func stepWorkBodyOf(w StepWork) StepWorkBody {
 	for _, a := range w.Artifacts {
 		out.Artifacts = append(out.Artifacts, ArtifactBody{Name: a.Name, Paths: nonNil(a.Paths)})
 	}
+	for _, o := range w.Outputs {
+		out.Outputs = append(out.Outputs, OutputBody(o))
+	}
+	for _, o := range w.Inputs {
+		out.Inputs = append(out.Inputs, InputBody{ID: o.ID.String(), Step: o.Step, Name: o.Name, Type: o.Type, Path: o.Path, Files: o.Files, Bytes: o.Bytes, SHA256: o.SHA256})
+	}
 	return out
 }
 
@@ -218,6 +252,28 @@ func nonNil(s []string) []string {
 		return []string{}
 	}
 	return s
+}
+
+// readInput gives a Station the files of a step that the step it holds needs.
+func (h *handlers) readInput(ctx context.Context, call *api.OrgCall, _ api.None) (api.File, error) {
+	item, err := itemOfPath(call)
+	if err != nil {
+		return api.File{}, flightProblem(err)
+	}
+	id, err := uuid.Parse(call.Path("input"))
+	if err != nil {
+		return api.File{}, flightProblem(ErrNoOutput)
+	}
+	asked, _ := call.Query("fence")
+	fence, err := strconv.ParseInt(asked, 10, 64)
+	if err != nil {
+		return api.File{}, flightProblem(ErrNotHeld)
+	}
+	file, err := h.OutputFile(ctx, call.Unit, item, fence, id)
+	if err != nil {
+		return api.File{}, flightProblem(err)
+	}
+	return file, nil
 }
 
 func (h *handlers) finishStep(ctx context.Context, call *api.OrgCall, in StepResultBody) (PlanFinishedBody, error) {

@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -15,16 +17,17 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
@@ -33,12 +36,20 @@ import (
 // output it was given, each frame with the time the runtime would stamp it, and ends with the exit status it was given. A container
 // ends when it is killed, when the test releases it (later), or at once (the default); hang holds it until it is killed.
 type fakeEngine struct {
-	t          *testing.T
-	mu         sync.Mutex
-	socket     string
-	creates    []map[string]any
-	deletes    []url.Values
-	kills      int
+	t       *testing.T
+	mu      sync.Mutex
+	socket  string
+	creates []map[string]any
+	deletes []url.Values
+	kills   int
+	// absent says the runtime holds no image named by a digest; pulls counts the pulls asked for; pullStatus refuses them with it.
+	absent     bool
+	pulls      int
+	pullStatus int
+	// slowWait is how long after it is asked the runtime answers that a container has ended.
+	slowWait time.Duration
+	// starting, when set, is called before a start is answered: the container runs already.
+	starting   func()
 	waitCalls  int
 	containers map[string]*fakeContainer
 	digests    []string
@@ -57,24 +68,34 @@ type fakeEngine struct {
 	// exit, stdout, stderr, hang and later are what the next container to be created does.
 	exit           int
 	stdout, stderr string
-	hang, later    bool
-	killExit       int
+	// refuse is an action on a container that the engine answers with an error.
+	refuse      string
+	hang, later bool
+	killExit    int
+	// termExit, when set, is the status a container ends with on a TERM; without it a TERM is ignored. terms counts the TERMs asked for, and
+	// termStatus is what the command that sends one ends with.
+	termExit   *int
+	terms      int
+	termStatus int
+	// endsUnasked, when set, is the status a container ends with by itself at the moment it is looked at before a TERM.
+	endsUnasked *int
+	// out, when set, is what the attach to the next container gives, byte for byte, and cutOutput ends that stream at once, whether or
+	// not the container has ended: what a runtime does whose stream breaks.
+	out       []byte
+	cutOutput bool
 }
 
 // frameOut is one frame of a container's output.
-type frameOut struct {
-	stream byte
-	at     time.Time
-	text   string
-}
-
 type fakeContainer struct {
-	id      string
-	labels  map[string]string
-	exit    int
-	hang    bool
-	later   bool
-	out     []frameOut
+	id     string
+	labels map[string]string
+	exit   int
+	hang   bool
+	later  bool
+	out    []byte
+	cut    bool
+	// running is closed when the container is started.
+	running chan struct{}
 	done    chan struct{}
 	code    int
 	deleted bool
@@ -125,20 +146,78 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	switch {
-	case r.Method == http.MethodPost && p == "/images/create":
-		f.pull(w, r)
-	case r.Method == http.MethodGet && strings.HasPrefix(p, "/images/") && strings.HasSuffix(p, "/json"):
-		writeJSON(f.t, w, map[string]any{"RepoDigests": f.digests})
+	case strings.HasPrefix(p, "/images/"):
+		f.image(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
 		f.list(w, r)
+	case strings.HasPrefix(p, "/exec/term-"):
+		f.request(w, strings.TrimPrefix(p, "/exec/term-"))
 	case strings.HasPrefix(p, "/containers/"):
 		id, action, _ := strings.Cut(strings.TrimPrefix(p, "/containers/"), "/")
+		if action != "" && action == f.refuse {
+			http.Error(w, "refused", http.StatusInternalServerError)
+			return
+		}
 		f.container(w, r, id, action)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// image pulls an image, or tells what the engine holds of one.
+func (f *fakeEngine) image(w http.ResponseWriter, r *http.Request) {
+	p := r.URL.Path
+	switch {
+	case r.Method == http.MethodPost && p == "/images/create":
+		f.pulls++
+		if f.pullStatus != 0 {
+			http.Error(w, `{"message":"toomanyrequests: You have reached your pull rate limit"}`, f.pullStatus)
+			return
+		}
+		f.pull(w, r)
+	case r.Method == http.MethodGet && strings.HasSuffix(p, "/json"):
+		if f.absent && strings.Contains(p, "@") {
+			http.Error(w, `{"message":"no such image"}`, http.StatusNotFound)
+			return
+		}
+		writeJSON(f.t, w, map[string]any{"RepoDigests": f.digests})
+	default:
+		http.Error(w, "no route", http.StatusNotFound)
+	}
+}
+
+// request starts the command that sends a TERM to the step in a container, or tells how it ended.
+func (f *fakeEngine) request(w http.ResponseWriter, path string) {
+	id, action, _ := strings.Cut(path, "/")
+	if action == "json" {
+		writeJSON(f.t, w, map[string]any{"ExitCode": f.termStatus, "Running": false})
+		return
+	}
+	f.terms++
+	if c := f.containers[id]; c != nil && f.termExit != nil {
+		finish(c, *f.termExit)
+	}
+	if f.termStatus != 0 {
+		if _, err := io.WriteString(w, "kill: a refusal"); err != nil {
+			f.t.Error(err)
+		}
+	}
+}
+
+// inspect tells whether a container has ended.
+func (f *fakeEngine) inspect(w http.ResponseWriter, c *fakeContainer) {
+	if f.endsUnasked != nil {
+		finish(c, *f.endsUnasked)
+	}
+	state := map[string]any{"Status": "running", "ExitCode": 0}
+	select {
+	case <-c.done:
+		state = map[string]any{"Status": "exited", "ExitCode": c.code}
+	default:
+	}
+	writeJSON(f.t, w, map[string]any{"State": state})
 }
 
 func (f *fakeEngine) pull(w http.ResponseWriter, r *http.Request) {
@@ -167,10 +246,15 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 			labels[k] = s
 		}
 	}
-	// The output is stamped a millisecond apart, so the order of the frames is the order of their times.
-	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	c := &fakeContainer{id: id, labels: labels, exit: f.exit, hang: f.hang, later: f.later, done: make(chan struct{})}
-	c.out = []frameOut{{stream: 1, at: base, text: f.stdout}, {stream: 2, at: base.Add(time.Millisecond), text: f.stderr}}
+	c := &fakeContainer{id: id, labels: labels, exit: f.exit, hang: f.hang, later: f.later, done: make(chan struct{}), running: make(chan struct{})}
+	var said bytes.Buffer
+	frame(f.t, &said, 1, f.stdout)
+	frame(f.t, &said, 2, f.stderr)
+	c.out = said.Bytes()
+	if f.out != nil {
+		c.out = f.out
+	}
+	c.cut = f.cutOutput
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
@@ -181,15 +265,15 @@ func (f *fakeEngine) list(w http.ResponseWriter, r *http.Request) {
 	if err := json.Unmarshal([]byte(r.URL.Query().Get("filters")), &filters); err != nil {
 		f.t.Error(err)
 	}
-	out := []map[string]string{}
+	out := []map[string]any{}
 	for _, c := range f.containers {
 		if c.deleted {
 			continue
 		}
 		for _, want := range filters["label"] {
-			k, v, _ := strings.Cut(want, "=")
-			if c.labels[k] == v {
-				out = append(out, map[string]string{"Id": c.id})
+			k, v, valued := strings.Cut(want, "=")
+			if got, has := c.labels[k]; has && (!valued || got == v) {
+				out = append(out, map[string]any{"Id": c.id, "Labels": c.labels})
 			}
 		}
 	}
@@ -223,25 +307,53 @@ func (f *fakeEngine) container(w http.ResponseWriter, r *http.Request, id, actio
 	}
 	switch {
 	case r.Method == http.MethodPost && action == "start":
-		w.WriteHeader(http.StatusNoContent)
-		f.started <- struct{}{}
-	case r.Method == http.MethodPost && action == "kill":
-		f.kills++
-		finish(c, f.killExit)
-		w.WriteHeader(http.StatusNoContent)
+		f.start(w, c)
+	case r.Method == http.MethodPost && (action == "exec" || action == "kill"):
+		f.signal(w, c, action)
 	case r.Method == http.MethodPost && action == "wait":
 		f.wait(w, r, c)
-	case r.Method == http.MethodGet && action == "logs":
-		f.logs(w, r, c)
-	case r.Method == http.MethodDelete && action == "" && f.refuseRemoval:
-		http.Error(w, "removal refused", http.StatusInternalServerError)
+	case r.Method == http.MethodGet && action == "json":
+		f.inspect(w, c)
+	case r.Method == http.MethodPost && action == "attach":
+		f.attach(w, r, c)
 	case r.Method == http.MethodDelete && action == "":
-		f.deletes = append(f.deletes, r.URL.Query())
-		c.deleted = true
-		w.WriteHeader(http.StatusNoContent)
+		f.remove(w, r, c)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
 	}
+}
+
+// start starts a container.
+func (f *fakeEngine) start(w http.ResponseWriter, c *fakeContainer) {
+	close(c.running)
+	if f.starting != nil {
+		f.starting()
+	}
+	w.WriteHeader(http.StatusNoContent)
+	f.started <- struct{}{}
+}
+
+// remove removes a container, unless the engine was told to refuse it.
+func (f *fakeEngine) remove(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
+	if f.refuseRemoval {
+		http.Error(w, "removal refused", http.StatusInternalServerError)
+		return
+	}
+	f.deletes = append(f.deletes, r.URL.Query())
+	c.deleted = true
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// signal makes the command that sends a TERM, which runs when it is started, or kills the container.
+func (f *fakeEngine) signal(w http.ResponseWriter, c *fakeContainer, action string) {
+	if action == "exec" {
+		w.WriteHeader(http.StatusCreated)
+		writeJSON(f.t, w, map[string]string{"Id": "term-" + c.id})
+		return
+	}
+	f.kills++
+	finish(c, f.killExit)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // wait answers a wait request with the container's status. A container that is held (hang or later) keeps the request until it ends
@@ -264,6 +376,13 @@ func (f *fakeEngine) wait(w http.ResponseWriter, r *http.Request, c *fakeContain
 	case f.waits <- struct{}{}:
 	default:
 	}
+	if f.slowWait > 0 {
+		f.mu.Unlock()
+		late, cancel := context.WithTimeout(r.Context(), f.slowWait)
+		<-late.Done()
+		cancel()
+		f.mu.Lock()
+	}
 	if !c.hang && !c.later {
 		finish(c, c.exit)
 	} else {
@@ -280,39 +399,34 @@ func (f *fakeEngine) wait(w http.ResponseWriter, r *http.Request, c *fakeContain
 	writeJSON(f.t, w, map[string]any{"StatusCode": c.code, "Error": nil})
 }
 
-// logs writes the frames after the time asked for, and then, while the container runs, holds the answer until it ends or the client
-// gives up, as the runtime does for a followed log.
-func (f *fakeEngine) logs(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
-	var since time.Time
-	if s := r.URL.Query().Get("since"); s != "" {
-		// The runtimes take a unix time with its fraction, as the executor sends it.
-		sec, frac, _ := strings.Cut(s, ".")
-		n, err1 := strconv.ParseInt(sec, 10, 64)
-		ns, err2 := strconv.ParseInt(frac, 10, 64)
-		if err1 != nil || err2 != nil {
-			http.Error(w, "bad since", http.StatusBadRequest)
-			return
-		}
-		since = time.Unix(n, ns)
+// attach answers at once, writes the container's output when it is started, and holds the answer until it ends or the client gives
+// up, as the runtime does for an attached stream.
+func (f *fakeEngine) attach(w http.ResponseWriter, r *http.Request, c *fakeContainer) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		f.t.Error("the answer cannot be flushed")
+		return
 	}
-	var buf bytes.Buffer
-	for _, o := range c.out {
-		if o.at.After(since) {
-			frame(f.t, &buf, o.stream, o.at.Format(time.RFC3339Nano)+" "+o.text)
-		}
-	}
-	if _, err := w.Write(buf.Bytes()); err != nil {
-		f.t.Error(err)
-	}
-	if flusher, ok := w.(http.Flusher); ok {
-		flusher.Flush()
-	}
+	w.WriteHeader(http.StatusOK)
+	flusher.Flush()
 	f.mu.Unlock()
+	defer f.mu.Lock()
+	select {
+	case <-c.running:
+	case <-r.Context().Done():
+		return
+	}
+	if _, err := w.Write(c.out); err != nil {
+		return // the client took no more
+	}
+	flusher.Flush()
+	if c.cut {
+		return
+	}
 	select {
 	case <-c.done:
 	case <-r.Context().Done():
 	}
-	f.mu.Lock()
 }
 
 // oomStatus is the exit status the fake engine reports for a container killed for memory, as the runtime does.
@@ -359,7 +473,7 @@ func executor(t *testing.T, f *fakeEngine) *container.Executor {
 // executorPolling makes an executor whose requests to the engine last for the poll window given (zero is the default).
 func executorPolling(t *testing.T, f *fakeEngine, poll time.Duration) *container.Executor {
 	t.Helper()
-	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, Poll: poll})
+	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 0.5, MaxTimeout: time.Minute, Poll: poll, StopGrace: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,6 +507,77 @@ func TestRunStreamsOutputAndGivesTheExitStatus(t *testing.T) {
 	}
 	if stdout.String() != "hi\n" || stderr.String() != "warn\n" {
 		t.Fatalf("stdout %q stderr %q", stdout.String(), stderr.String())
+	}
+}
+
+// A stream that breaks, between two writes or inside one, or that the Station cannot take, ends the step with an error: a log is never
+// cut in silence.
+func TestAnOutputThatIsNotWholeFailsTheStep(t *testing.T) {
+	var whole bytes.Buffer
+	frame(t, &whole, 1, "one\n")
+	for name, tc := range map[string]struct {
+		out []byte
+		cut bool
+		to  io.Writer
+	}{
+		"between two writes":      {out: whole.Bytes(), cut: true, to: &bytes.Buffer{}},
+		"inside a write":          {out: whole.Bytes()[:10], cut: true, to: &bytes.Buffer{}},
+		"an error of the runtime": {out: []byte{3, 0, 0, 0, 0, 0, 0, 2, 'n', 'o'}, to: &bytes.Buffer{}},
+		"a full disk":             {out: whole.Bytes(), to: noRoom{}},
+	} {
+		f := newFakeEngine(t)
+		f.out, f.cutOutput, f.hang = tc.out, tc.cut, true
+		out, err := executor(t, f).Run(t.Context(), tc.to, &bytes.Buffer{}, step(t, 0))
+		var kills int
+		f.locked(func() { kills = f.kills })
+		if err == nil || out.OOM || kills == 0 {
+			t.Errorf("%s: outcome %+v, error %v, %d kills", name, out, err, kills)
+		}
+	}
+}
+
+// The Station stops between the end of a container and the end of its output: the copy ends without an error then, and it may have left something
+// out. The step is not one that ended well with a whole log, whether the copy ended before that was looked at or not.
+func TestAStepWhoseOutputIsLeftBehindByAStopIsNotASuccess(t *testing.T) {
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	gone := spawn.Go(t.Context(), "a copy that ended", func(context.Context) error { return nil })
+	if err := gone.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 { // the wait for the copy sees either of the two first
+		out, err := container.Ended(stopped, executor(t, newFakeEngine(t)), gone, agent.Outcome{}, io.Discard)
+		if !errors.Is(err, agent.ErrBegun) || !errors.Is(err, context.Canceled) || errors.Is(err, agent.ErrOutput) {
+			t.Fatalf("%+v, %v: want the step begun and its end not known", out, err)
+		}
+	}
+}
+
+type noRoom struct{}
+
+func (noRoom) Write([]byte) (int, error) { return 0, syscall.ENOSPC }
+
+// What an earlier run of this Station left is removed; a container of another Station is not.
+func TestSweepRemovesOnlyThisStationsContainers(t *testing.T) {
+	f := newFakeEngine(t)
+	workspaces := filepath.Join(t.TempDir(), "workspaces")
+	f.locked(func() {
+		for id, workspace := range map[string]string{"mine": filepath.Join(workspaces, "a"), "theirs": "/elsewhere/workspaces/a", "near": workspaces + "-2/a"} {
+			f.containers[id] = &fakeContainer{id: id, labels: map[string]string{"launchway.station.workspace": workspace}, done: make(chan struct{}), running: make(chan struct{})}
+		}
+	})
+	e := executor(t, f)
+	removed, err := e.Sweep(t.Context(), workspaces)
+	if err != nil || removed != 1 {
+		t.Fatalf("removed %d, %v", removed, err)
+	}
+	f.locked(func() {
+		if !f.containers["mine"].deleted || f.containers["theirs"].deleted || f.containers["near"].deleted {
+			t.Error("the wrong containers were removed")
+		}
+	})
+	if _, err := e.Sweep(t.Context(), "workspaces"); err == nil {
+		t.Error("a relative directory was taken")
 	}
 }
 
@@ -439,8 +624,23 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	if !slices.Equal(anyStrings(body["Env"]), []string{"STEP=one"}) {
 		t.Fatalf("env = %v, want the step's own", body["Env"])
 	}
-	if !slices.Equal(anyStrings(body["Entrypoint"]), []string{"/bin/sh", "-e", "-c"}) {
-		t.Fatalf("entrypoint = %v", body["Entrypoint"])
+	checkLogConfig(t, host)
+	checkEntrypoint(t, anyStrings(body["Entrypoint"]))
+}
+
+// checkLogConfig checks that the output is kept nowhere by the runtime, which would hold it unmasked.
+func checkLogConfig(t *testing.T, host map[string]any) {
+	t.Helper()
+	if logs, isObject := host["LogConfig"].(map[string]any); !isObject || logs["Type"] != "none" {
+		t.Fatalf("log config = %v, want none", host["LogConfig"])
+	}
+}
+
+// checkEntrypoint checks that the container starts the shell that keeps the step's own shell as its child, which is what a TERM is sent to.
+func checkEntrypoint(t *testing.T, got []string) {
+	t.Helper()
+	if len(got) != 3 || got[0] != "/bin/sh" || got[1] != "-c" || !strings.Contains(got[2], `{ /bin/sh -e -c "$0"; LAUNCHWAY_EXIT=$?; }`) {
+		t.Fatalf("entrypoint = %v", got)
 	}
 }
 
@@ -483,6 +683,33 @@ func TestAStepThatOutlastsItsTimeoutIsKilledAndTimedOut(t *testing.T) {
 			t.Fatalf("%d kills, want 1", f.kills)
 		}
 	})
+}
+
+// A step past its timeout is asked to end before it is killed: one that ends on the TERM is never killed, and has the exit status it chose;
+// one that does not is killed once, after the grace. Both timed out.
+func TestAStepIsAskedToEndBeforeItIsKilled(t *testing.T) {
+	cleaned := 3
+	for name, c := range map[string]struct {
+		termExit    *int
+		exit, kills int
+	}{"it ends on the TERM": {&cleaned, cleaned, 0}, "it ignores the TERM": {nil, oomStatus, 1}} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			f.hang, f.termExit = true, c.termExit
+			out, err := executor(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 200*time.Millisecond))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !out.TimedOut || out.OOM || out.Exit != c.exit {
+				t.Errorf("outcome = %+v, want timed out with exit %d", out, c.exit)
+			}
+			f.locked(func() {
+				if f.terms != 1 || f.kills != c.kills {
+					t.Errorf("%d TERMs and %d kills, want 1 and %d", f.terms, f.kills, c.kills)
+				}
+			})
+		})
+	}
 }
 
 // TestAKilledForMemoryIsOOM checks that a container that exits with status 137, the status of a process the kernel killed for memory,
@@ -536,6 +763,75 @@ func TestCancelKillsARunningStep(t *testing.T) {
 	}
 }
 
+// A step stopped before its start was answered has its output attached and may be running: it is asked to end, as a running one is,
+// and keeps what it ended with. It is not killed with its clean-up undone.
+func TestAStopDuringTheStartLetsTheStepCleanUp(t *testing.T) {
+	f := newFakeEngine(t)
+	cleaned := 0
+	f.hang, f.termExit = true, &cleaned
+	e := executor(t, f)
+	f.starting = func() { e.Cancel("stopped while it starts") }
+	out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 0))
+	if err != nil || out != (agent.Outcome{Canceled: true}) {
+		t.Errorf("outcome = %+v, %v, want canceled with exit 0", out, err)
+	}
+	f.locked(func() {
+		if f.terms != 1 || f.kills != 0 {
+			t.Errorf("%d TERMs and %d kills, want 1 and 0", f.terms, f.kills)
+		}
+	})
+}
+
+// A runtime that says a container has ended long after its output has ended, as a loaded machine does, has not cut the output: the step
+// keeps its result.
+func TestAnEndSeenLateIsNotACutOutput(t *testing.T) {
+	f := newFakeEngine(t)
+	f.stdout, f.slowWait = "done\n", 10*time.Second
+	var stdout bytes.Buffer
+	out, err := executor(t, f).Run(t.Context(), &stdout, &bytes.Buffer{}, step(t, 0))
+	if err != nil || out != (agent.Outcome{}) || stdout.String() != "done\n" {
+		t.Errorf("outcome = %+v, %v, stdout %q, want success", out, err, stdout.String())
+	}
+}
+
+// TestAStopEndsItsStepAlone checks that a step whose Stop closes is asked to end and is canceled, while another one of the same executor goes on.
+func TestAStopEndsItsStepAlone(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang = true
+	e := executor(t, f)
+	stop := make(chan struct{})
+	stopped, other := step(t, 0), step(t, 0)
+	stopped.Stop = stop
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first, second := make(chan agent.Outcome, 1), make(chan struct{})
+	go func() {
+		out, err := e.Run(ctx, &bytes.Buffer{}, &bytes.Buffer{}, stopped)
+		if err != nil {
+			t.Error(err)
+		}
+		first <- out
+	}()
+	waitForStart(t, f)
+	go func() {
+		defer close(second)
+		if _, err := e.Run(ctx, &bytes.Buffer{}, &bytes.Buffer{}, other); err == nil {
+			t.Error("the other step ended by itself")
+		}
+	}()
+	close(stop)
+	if out := <-first; !out.Canceled || out.TimedOut || out.OOM {
+		t.Errorf("the stopped step gave %+v", out)
+	}
+	select {
+	case <-second:
+		t.Error("the stop of one step ended the other")
+	default:
+	}
+	cancel()
+	<-second
+}
+
 // TestACancelledStepThatExitsZeroIsNotASuccess checks that a step stopped by a Cancel is cancelled, whatever its exit status says.
 func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
 	f := newFakeEngine(t)
@@ -563,6 +859,66 @@ func TestACancelledStepThatExitsZeroIsNotASuccess(t *testing.T) {
 		}
 	case <-t.Context().Done():
 		t.Fatal("Run did not return after Cancel")
+	}
+}
+
+// stopsWith runs a step of the engine, asks for it to be stopped once its end is waited for, and gives how it ended.
+func stopsWith(t *testing.T, f *fakeEngine, e *container.Executor) agent.Outcome {
+	t.Helper()
+	stop := make(chan struct{})
+	s := step(t, 0)
+	s.Stop = stop
+	go func() {
+		<-f.waits
+		close(stop)
+	}()
+	out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// A step that had ended by itself when it was to be asked to end keeps its own result, whatever it is: it is not canceled. One that ended
+// after it was asked is canceled, with the status it ended with, also when that is zero.
+func TestAStepIsCanceledOnlyWhenItEndedAfterItWasAsked(t *testing.T) {
+	zero, two := 0, 2
+	for name, c := range map[string]struct {
+		unasked, onTerm *int
+		status          int
+		want            agent.Outcome
+	}{
+		"ended with 0 before":            {&zero, nil, 0, agent.Outcome{}},
+		"ended with 2 before":            {&two, nil, 0, agent.Outcome{Exit: 2}},
+		"ended as it was to be asked":    {nil, &zero, 3, agent.Outcome{}},
+		"ended with 0 after it was told": {nil, &zero, 0, agent.Outcome{Canceled: true}},
+		"ended with 2 after it was told": {nil, &two, 0, agent.Outcome{Exit: 2, Canceled: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			f.hang, f.endsUnasked, f.termExit, f.termStatus = true, c.unasked, c.onTerm, c.status
+			if out := stopsWith(t, f, executor(t, f)); out != c.want {
+				t.Errorf("outcome = %+v, want %+v", out, c.want)
+			}
+		})
+	}
+}
+
+// A request to end that fails in the container is told in the Station's log, with what it said, and the step is killed after its time.
+func TestAStepThatCouldNotBeAskedToEndIsToldInTheLog(t *testing.T) {
+	f := newFakeEngine(t)
+	f.hang, f.termStatus = true, 2
+	var said bytes.Buffer
+	e, err := container.New(container.Config{Runtime: "podman", Socket: f.socket, MemoryBytes: 64 << 20, CPUs: 1, MaxTimeout: time.Minute,
+		StopGrace: 50 * time.Millisecond, Log: slog.New(slog.NewTextHandler(&said, nil))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := stopsWith(t, f, e); !out.Canceled || out.Exit != oomStatus {
+		t.Errorf("outcome = %+v, want canceled with exit 137", out)
+	}
+	if got := said.String(); !strings.Contains(got, "could not be asked to end") || !strings.Contains(got, "status 2") || !strings.Contains(got, "kill: a refusal") {
+		t.Errorf("the Station's log: %q", got)
 	}
 }
 
@@ -649,15 +1005,18 @@ func TestRunRemovesItsContainerWithItsVolumes(t *testing.T) {
 	})
 }
 
-// TestCleanupRemovesWhatRunCouldNot checks that a container Run could not remove is an error of the run, and that Cleanup removes it
-// once the runtime accepts removals again.
+// TestCleanupRemovesWhatRunCouldNot checks that a container Run could not remove leaves the outcome of its commands as it was, and that
+// Cleanup removes it once the runtime accepts removals again.
 func TestCleanupRemovesWhatRunCouldNot(t *testing.T) {
 	f := newFakeEngine(t)
 	f.locked(func() { f.refuseRemoval = true })
 	e := executor(t, f)
 	s := step(t, 0)
-	if _, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err == nil {
-		t.Fatal("a run whose container could not be removed gave no error")
+	if out, err := e.Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, s); err != nil || out != (agent.Outcome{}) {
+		t.Fatalf("commands that ended with 0, whose container could not be removed: %+v, %v", out, err)
+	}
+	if err := e.Cleanup(t.Context(), s); err == nil {
+		t.Fatal("a clean-up that removed nothing gave no error")
 	}
 	f.locked(func() { f.refuseRemoval = false })
 	if err := e.Cleanup(t.Context(), s); err != nil {
@@ -668,6 +1027,46 @@ func TestCleanupRemovesWhatRunCouldNot(t *testing.T) {
 			t.Fatal("cleanup left the container")
 		}
 	})
+}
+
+// TestAFailureAfterTheCommandsBeganSaysSo: a runtime that stops answering while the step runs leaves its end unknown, which is not the same as
+// a step that could not run; one that refuses to start the container is.
+func TestAFailureAfterTheCommandsBeganSaysSo(t *testing.T) {
+	for action, begun := range map[string]bool{"start": false, "wait": true} {
+		f := newFakeEngine(t)
+		f.locked(func() { f.refuse = action })
+		_, err := executor(t, f).Run(t.Context(), &bytes.Buffer{}, &bytes.Buffer{}, step(t, 0))
+		if err == nil || errors.Is(err, agent.ErrBegun) != begun {
+			t.Errorf("a refused %s: %v, want it to say that the step had begun: %v", action, err, begun)
+		}
+	}
+}
+
+// TestTheContainersAnEarlierRunLeftAreEnded: only those of this Station's work directory, and all of them.
+func TestTheContainersAnEarlierRunLeftAreEnded(t *testing.T) {
+	f := newFakeEngine(t)
+	const label = "launchway.station.workspace"
+	f.locked(func() {
+		for id, workspace := range map[string]string{"a": "/work/one", "b": "/work/two", "other": "/elsewhere/one", "deeper": "/work/one/in", "none": ""} {
+			f.containers[id] = &fakeContainer{id: id, labels: map[string]string{label: workspace}, done: make(chan struct{})}
+		}
+		delete(f.containers["none"].labels, label)
+	})
+	if err := executor(t, f).EndLeft(t.Context(), "/work/"); err != nil {
+		t.Fatal(err)
+	}
+	f.locked(func() {
+		for id, want := range map[string]bool{"a": true, "b": true, "other": false, "deeper": false, "none": false} {
+			if f.containers[id].deleted != want {
+				t.Errorf("container %s was removed: %v, want %v", id, !want, want)
+			}
+		}
+		f.refuseRemoval = true
+		f.containers["a"].deleted = false
+	})
+	if err := executor(t, f).EndLeft(t.Context(), "/work"); err == nil {
+		t.Error("a container that could not be removed was not told")
+	}
 }
 
 // TestPullReturnsTheDigest checks that a tag is resolved to the digest the runtime holds for it, and that an image given with a digest
@@ -688,6 +1087,44 @@ func TestPullReturnsTheDigest(t *testing.T) {
 	}
 	if digest != "sha256:2222" {
 		t.Fatalf("a digest reference gave %q", digest)
+	}
+}
+
+// An image named by a digest the runtime holds is not asked of its registry; a tag is, and so is a digest it does not hold.
+func TestAHeldDigestAsksNoRegistry(t *testing.T) {
+	f := newFakeEngine(t)
+	e := executor(t, f)
+	for _, c := range []struct {
+		image  string
+		absent bool
+		pulls  int
+	}{{"docker.io/library/alpine@sha256:2222", false, 0}, {"docker.io/library/alpine:3.20", false, 1}, {"docker.io/library/alpine@sha256:3333", true, 2}} {
+		f.locked(func() { f.absent = c.absent })
+		if _, err := e.Pull(t.Context(), c.image); err != nil {
+			t.Fatal(err)
+		}
+		f.locked(func() {
+			if f.pulls != c.pulls {
+				t.Errorf("after %s: %d pulls, want %d", c.image, f.pulls, c.pulls)
+			}
+		})
+	}
+}
+
+// A refused pull names the registry, and for a pull limit says so and what to do.
+func TestARefusedPullNamesTheRegistry(t *testing.T) {
+	f := newFakeEngine(t)
+	f.pullStatus = http.StatusTooManyRequests
+	_, err := executor(t, f).Pull(t.Context(), "registry.example.test/team/tool:1")
+	if !errors.Is(err, container.ErrPull) {
+		t.Fatalf("got %v, want ErrPull", err)
+	}
+	var logged bytes.Buffer // what the Station writes in its log of it
+	slog.New(slog.NewTextHandler(&logged, nil)).Info("pull", "error", err)
+	for _, want := range []string{"registry.example.test", "pull limit", "toomanyrequests"} {
+		if !strings.Contains(logged.String(), want) {
+			t.Errorf("the refusal %v does not say %q", err, want)
+		}
 	}
 }
 

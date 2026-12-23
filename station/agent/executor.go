@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"io"
 	"time"
 )
@@ -24,11 +25,17 @@ type Step struct {
 	// RoomLeft is how much longer the step may wait for room: an executor that waits for a node inside Run gives up, with ErrNoRoom,
 	// once it is over. Zero leaves it to the executor's own wait for a step's start.
 	RoomLeft time.Duration
+	// Stop is closed when this step must stop: the executor does for it what Cancel does for every step. Nil is never closed.
+	Stop <-chan struct{}
 }
 
-// Outcome is how a step's container ended. Exit is its exit status; OOM is true when the runtime killed it for memory, and TimedOut
+// NoExit is the Exit of an outcome whose step had no exit status: it was stopped before it ran, or how it ended could not be seen.
+const NoExit = -1
+
+// Outcome is how a step's container ended. Exit is its exit status, or NoExit; OOM is true when the runtime killed it for memory, and TimedOut
 // when the executor killed it at the step's timeout or at its own cap. Canceled is true when the executor was told to stop the step
-// with Cancel: the step did not succeed, whatever its exit status.
+// with Cancel or by its Stop: the step did not succeed, whatever its exit status. A step that ended before it was asked to is neither: it has
+// its own result, though a stop was asked for meanwhile.
 type Outcome struct {
 	Exit     int
 	OOM      bool
@@ -46,4 +53,16 @@ type Executor interface {
 	Cancel(reason string)
 	Cleanup(ctx context.Context, s Step) error
 	ForceCleanup(ctx context.Context, s Step) error
+	// EndLeft ends and removes what earlier runs of this Station's program left: every container or pod of its steps, whose workspaces are
+	// under the directory given, that no step of this process runs in. The Station calls it before it takes any work.
+	EndLeft(ctx context.Context, workspaces string) error
 }
+
+// ErrBegun is matched by an error of Run that came once the step's commands had begun: how they ended is not known, or what they made could not
+// be fetched. They may have changed something, so such a step is not one that could not run. A failure to remove the container of a step
+// that ended is no error of Run: Cleanup tries again and says so.
+var ErrBegun = errors.New("agent: the step had begun, and how it ended is not known")
+
+// ErrOutput is matched by an error of Run whose Outcome holds how the commands ended: only the copy of their output did not end well, so
+// some of it may be missing.
+var ErrOutput = errors.New("agent: some of the step's output was lost")

@@ -94,7 +94,7 @@ func hostCodeOf(t *testing.T, s setup) string {
 }
 
 // registerWith registers the first operator's passkey with a host code, in the browser whose cookies are given.
-func (r *running) registerWith(cookies map[string]string, code string) {
+func (r *running) registerWith(cookies map[string]string, code string) (*webauthntest.Authenticator, *webauthntest.Passkey) {
 	r.t.Helper()
 	status, body := r.browse(cookies, "POST", "/v1/access/setup/start", map[string]string{"code": code})
 	var o access.CreationOptions
@@ -105,12 +105,31 @@ func (r *running) registerWith(cookies map[string]string, code string) {
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	_, reg, err := webauthntest.New(publicOrigin, "launchway.test").Register(o.Challenge, handle)
+	auth := webauthntest.New(publicOrigin, "launchway.test")
+	passkey, reg, err := auth.Register(o.Challenge, handle)
 	if err != nil {
 		r.t.Fatal(err)
 	}
 	if status, body = r.browse(cookies, "POST", "/v1/access/setup/finish", map[string]any{"credential": reg}); status != 204 {
 		r.t.Fatalf("finish: %d %s", status, body)
+	}
+	return auth, passkey
+}
+
+// operatorSignsIn signs the operator in to the browser of the cookies.
+func (r *running) operatorSignsIn(cookies map[string]string, auth *webauthntest.Authenticator, passkey *webauthntest.Passkey) {
+	r.t.Helper()
+	status, body := r.browse(cookies, "POST", "/v1/access/sign-in/start", map[string]any{})
+	var o access.RequestOptions
+	if err := json.Unmarshal(body, &o); status != 200 || err != nil {
+		r.t.Fatalf("start the sign-in: %d %s", status, body)
+	}
+	as, err := auth.Assert(o.Challenge, passkey)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	if status, body = r.browse(cookies, "POST", "/v1/access/sign-in/finish", map[string]any{"credential": as}); status != 204 {
+		r.t.Fatalf("finish the sign-in: %d %s", status, body)
 	}
 }
 
@@ -172,8 +191,7 @@ func recoveryCodes(t *testing.T, s setup, r *running, cookies map[string]string)
 	}
 }
 
-// A person's recovery code starts with lwc_, as every code the host prints does, and is told from the code that makes the first
-// operator by its length alone: it carries the code's id, so its text is twice as long.
+// A person's recovery code starts with lwc_, as every code the host prints does, and like each of them carries the code's id.
 func TestAPersonRecoveryCodeStartsWithLwc(t *testing.T) {
 	s := newSetup(t)
 	r := startOn(t, s, wiring{})
@@ -231,15 +249,15 @@ func ownerCodes(t *testing.T, r *running, cookies map[string]string, recovery fu
 	wantPersonCode(t, code, out, setupCode)
 }
 
-// wantPersonCode wants the output of recovery-code to be one line that starts with lwc_ and carries twice the characters of a
-// first-operator code, since it carries its own id.
+// wantPersonCode wants the output of recovery-code to be one line that starts with lwc_ and is as long as a first-operator
+// code: an id and a secret.
 func wantPersonCode(t *testing.T, code int, out, setupCode string) {
 	t.Helper()
 	lines := strings.Split(strings.TrimSuffix(out, "\n"), "\n")
 	if code != 0 || len(lines) != 1 || !strings.HasPrefix(lines[0], "lwc_") || strings.HasPrefix(lines[0], "lwp_") {
 		t.Fatalf("the Owner's recovery code: exit %d, printed %d lines", code, len(lines))
 	}
-	if body, first := strings.ReplaceAll(strings.TrimPrefix(lines[0], "lwc_"), "-", ""), strings.ReplaceAll(strings.TrimPrefix(setupCode, "lwc_"), "-", ""); len(body) != 2*len(first) {
+	if body, first := strings.ReplaceAll(strings.TrimPrefix(lines[0], "lwc_"), "-", ""), strings.ReplaceAll(strings.TrimPrefix(setupCode, "lwc_"), "-", ""); len(body) != len(first) {
 		t.Errorf("a person's recovery code has %d characters after its prefix and a first-operator code %d", len(body), len(first))
 	}
 }

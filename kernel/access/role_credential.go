@@ -109,6 +109,16 @@ func roleAssertion(r *http.Request) (string, bool) {
 
 // readRoleCaller reads the replica and its server on every call; found is false when there is none.
 func (s *Service) readRoleCaller(ctx context.Context, replica uuid.UUID) (row roledb.GetRoleCallerRow, found bool, err error) {
+	release, ok := s.stationFallback.take(ctx, replica)
+	if !ok {
+		return row, false, ErrBusy
+	}
+	defer release()
+	defer func() {
+		if found {
+			s.stationFallback.good(replica)
+		}
+	}()
 	err = s.door.Read(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		var gerr error
 		row, gerr = roledb.New(tx).GetRoleCaller(ctx, replica)

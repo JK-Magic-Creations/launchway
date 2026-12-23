@@ -34,6 +34,11 @@ type StepHandler struct {
 	Wait     func(ctx context.Context, reason string, d time.Duration) error
 	// Waiting, when set, is told that a step waits for room, and why.
 	Waiting func(w Work, why error)
+	// Left, when set, is told that something of a step that ended was not removed, and why. It does not change the step's result.
+	Left func(w Work, why error)
+	// Lost, when set, is told that some of a step's output is missing from its log, and why. The log says so too, unless it is the log that
+	// could not be written.
+	Lost func(w Work, why error)
 
 	mu      sync.Mutex
 	running map[uuid.UUID]Step
@@ -55,6 +60,15 @@ func (h *StepHandler) StopAll(ctx context.Context) error {
 	}
 	return errors.Join(errs...)
 }
+
+// StopItem ends the containers of an item's step by force, whether or not this handler still knows of it: the agent calls it when the
+// Station no longer holds the item. It makes the handler an ItemStopper.
+func (h *StepHandler) StopItem(ctx context.Context, item uuid.UUID) error {
+	return h.Exec.ForceCleanup(ctx, Step{Workspace: filepath.Join(h.Workspaces, item.String())})
+}
+
+// Recover ends what an earlier run of the program left running. It makes the handler a Recoverer.
+func (h *StepHandler) Recover(ctx context.Context) error { return h.Exec.EndLeft(ctx, h.Workspaces) }
 
 // setRunning records a step as running, or forgets it when s is nil.
 func (h *StepHandler) setRunning(item uuid.UUID, s *Step) {
@@ -112,14 +126,23 @@ func (h *StepHandler) Handle(ctx context.Context, w Work) (res Result, err error
 
 // runLogged resolves the step's image, runs it with its output in the log, and cleans up after it.
 func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mask.Masker, logf io.Writer, said *slog.Logger) (Result, error) {
-	digest, err := h.Exec.Pull(ctx, s.Image)
+	stopping, end := UntilStopped(ctx, w)
+	defer end()
+	// Said before, not after: a pull can take minutes, and a runtime that holds the image answers at once.
+	said.Info("pulling the image", "image", s.Image)
+	digest, err := h.Exec.Pull(stopping, s.Image)
+	if w.IsStopped() {
+		said.Info("the step was stopped before it started")
+		return Result{Outcome: "failed", Code: CodeCanceled}, nil
+	}
 	if err != nil {
 		return Result{}, err
 	}
+	s.Stop = w.Stopped
 	s.Image = imageAt(s.Image, digest)
 	h.setRunning(w.Item, &s)
 	defer h.setRunning(w.Item, nil)
-	if err := writeHead(logf, s); err != nil {
+	if err = writeHead(logf, s); err != nil {
 		return Result{}, err
 	}
 	// Each stream goes to the log through a masking writer of its own, over the one matcher: a secret the step prints whole on a stream is
@@ -134,35 +157,73 @@ func (h *StepHandler) runLogged(ctx context.Context, w Work, s Step, masker *mas
 	// The executor has stopped the sources of output and waited for them before it returned. The writers are flushed next, and closed:
 	// a byte that still arrives is dropped, never written, so a late write cannot finish a match whose start has gone out. A step that
 	// did not end with a clean exit 0 (any other exit, a signal, a kill, a timeout, a cancel, an out-of-memory stop, or a runtime error) may have been cut in the middle of a value, and its held tails are hidden.
-	var flushErr error
-	if runErr != nil || run.Exit != 0 || run.Canceled || run.TimedOut || run.OOM {
-		flushErr = errors.Join(stdout.FlushTruncated(), stderr.FlushTruncated())
-	} else {
-		flushErr = errors.Join(stdout.Flush(), stderr.Flush())
+	flush := func(w *mask.Writer) error { return w.Flush() }
+	if runErr != nil || !run.clean() {
+		flush = func(w *mask.Writer) error { return w.FlushTruncated() }
 	}
-	cleanErr := h.Exec.Cleanup(ctx, s)
-	// A value found after part of it was written, or output that came after the end and was dropped, is output lost: the step fails with
-	// a reason of its own, whatever else happened.
-	if errors.Is(flushErr, mask.ErrLateMatch) || stdout.Dropped()+stderr.Dropped() > 0 {
-		return Result{Outcome: "failed", Code: CodeOutputLost, Digest: digest}, nil
+	flushErr := errors.Join(flush(stdout), flush(stderr))
+	if cleanErr := h.Exec.Cleanup(ctx, s); cleanErr != nil && ctx.Err() == nil && h.Left != nil {
+		h.Left(w, masker.Hide(cleanErr))
 	}
-	if err := errors.Join(runErr, flushErr, cleanErr); err != nil {
-		return Result{Digest: digest}, err
+	res, missing, err := resultFrom(ctx, w, masker, said, run, runErr, flushErr, stdout.Dropped()+stderr.Dropped() > 0)
+	if missing != nil && h.Lost != nil {
+		h.Lost(w, masker.Hide(missing))
 	}
-	outcome, code := resultOf(run)
-	return Result{Outcome: outcome, Code: code, Digest: digest}, nil
+	res.Digest = digest
+	return res, err
 }
 
-// CodeOutputLost is the result code of a step whose log lost output: the masker found a value after part of it was written, or output
-// arrived after the log had been closed and was dropped. The log may be short of what the step wrote, so the step is failed.
+// errLate is output that came after the log of its step was closed.
+var errLate = errors.New("agent: some output came after the log was closed")
+
+// resultFrom is the result of a step whose executor returned, from how it ended, what went wrong and whether output came too late for the log.
+// missing is why some of the output is not in the log, when that is so.
+func resultFrom(ctx context.Context, w Work, masker *mask.Masker, said *slog.Logger, run Outcome, runErr, flushErr error, dropped bool) (res Result, missing, err error) {
+	if runErr != nil && w.IsStopped() && ctx.Err() == nil {
+		// It was stopped before it ran: while it waited for room, or while its container was made.
+		said.Info("the step was stopped before it ran", "reason", masker.Hide(runErr))
+		runErr, run = nil, Outcome{Exit: NoExit, Canceled: true}
+	}
+	// A value found after part of it was written may have left a piece of a secret in the log: the step fails with a reason of its own, whatever
+	// else happened, so that somebody looks.
+	if errors.Is(flushErr, mask.ErrLateMatch) {
+		return Result{Outcome: "failed", Code: CodeOutputLost}, flushErr, nil
+	}
+	if runErr != nil && !errors.Is(runErr, ErrOutput) {
+		return Result{}, nil, runErr
+	}
+	// The commands ended, and how they did is the step's result: output that was lost is said in the log and changes nothing, as repeating the
+	// commands would repeat what they did.
+	if missing = errors.Join(runErr, flushErr); missing == nil && dropped {
+		missing = errLate
+	}
+	if missing != nil {
+		said.Warn("some of the step's output is missing from this log", "reason", masker.Hide(missing))
+	}
+	outcome, code := resultOf(run)
+	res = Result{Outcome: outcome, Code: code}
+	if run.Exit >= 0 && run.Exit <= maxExit {
+		res.Exit = &run.Exit
+	}
+	return res, missing, nil
+}
+
+// maxExit is the highest exit status of a process.
+const maxExit = 255
+
+// CodeOutputLost is the result code of a step in whose output the masker found a value after part of it was written: the log may hold a piece
+// of a secret, and nothing after it.
 const CodeOutputLost = "output_lost"
+
+// clean says whether the step ended by itself, with success.
+func (o Outcome) clean() bool { return o.Exit == 0 && !o.Canceled && !o.TimedOut && !o.OOM }
 
 // resultOf maps a step's outcome to the outcome and result code the server takes.
 func resultOf(o Outcome) (string, string) {
 	switch {
 	case o.Canceled:
-		return "failed", "cancelled"
-	case o.Exit == 0 && !o.TimedOut && !o.OOM:
+		return "failed", CodeCanceled
+	case o.clean():
 		return "succeeded", "exit_0"
 	case o.TimedOut:
 		return "failed", "timed_out"

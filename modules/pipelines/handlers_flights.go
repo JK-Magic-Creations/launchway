@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -27,34 +28,62 @@ type PrincipalBody struct {
 
 // FlightBody is a Flight as the API shows it. The wait is present only while the Flight waits.
 type FlightBody struct {
-	ID              string        `json:"id"`
-	PipelineID      string        `json:"pipeline_id"`
-	Number          int64         `json:"number"`
-	Status          string        `json:"status"`
-	WaitReason      string        `json:"wait_reason,omitempty"`
-	Wait            string        `json:"wait,omitempty"`
-	Ref             string        `json:"ref"`
-	Commit          string        `json:"commit,omitempty"`
-	DefinitionID    string        `json:"definition_id,omitempty"`
-	RefKind         string        `json:"ref_kind,omitempty"`
-	Cause           string        `json:"cause,omitempty"`
+	ID           string `json:"id"`
+	PipelineID   string `json:"pipeline_id"`
+	Number       int64  `json:"number"`
+	Status       string `json:"status"`
+	WaitReason   string `json:"wait_reason,omitempty"`
+	Wait         string `json:"wait,omitempty"`
+	Ref          string `json:"ref"`
+	Commit       string `json:"commit,omitempty"`
+	DefinitionID string `json:"definition_id,omitempty"`
+	RefKind      string `json:"ref_kind,omitempty"`
+	Cause        string `json:"cause,omitempty"`
+	// AllowedFailures is how many steps failed without stopping the Flight, once it has ended. It is always written, so that nothing that reads
+	// a status of succeeded can miss it.
+	AllowedFailures int           `json:"allowed_failures"`
 	Problems        []ProblemBody `json:"problems,omitempty"`
 	StartedBy       PrincipalBody `json:"started_by"`
 	Trigger         string        `json:"trigger"`
-	CancelRequested bool          `json:"cancel_requested"`
-	CancelReason    string        `json:"cancel_reason,omitempty"`
-	Deadline        time.Time     `json:"deadline"`
-	CreatedAt       time.Time     `json:"created_at"`
-	StartedAt       *time.Time    `json:"started_at,omitempty"`
-	FinishedAt      *time.Time    `json:"finished_at,omitempty"`
+	Event           string        `json:"event"`
+	// RerunOf is the Flight this one repeats, and Reruns the ones that repeat this one, which only a read of one Flight gives.
+	RerunOf         *FlightRefBody  `json:"rerun_of,omitempty"`
+	Reruns          []FlightRefBody `json:"reruns,omitempty"`
+	SecretsWithheld string          `json:"secrets_withheld,omitempty"`
+	// Stopping says the Flight was canceled and a step of it is still being stopped. Who canceled it, when and for what follows.
+	Stopping          bool           `json:"stopping,omitempty"`
+	CancelRequested   bool           `json:"cancel_requested"`
+	CancelRequestedAt *time.Time     `json:"cancel_requested_at,omitempty"`
+	CanceledBy        *PrincipalBody `json:"canceled_by,omitempty"`
+	CancelCause       string         `json:"cancel_cause,omitempty"`
+	CancelReason      string         `json:"cancel_reason,omitempty"`
+	ReplacedBy        *FlightRefBody `json:"replaced_by,omitempty"`
+	Deadline          time.Time      `json:"deadline"`
+	CreatedAt         time.Time      `json:"created_at"`
+	StartedAt         *time.Time     `json:"started_at,omitempty"`
+	FinishedAt        *time.Time     `json:"finished_at,omitempty"`
 }
 
 // What started a Flight, as the API names it: a push to the pipeline's repository (the push event the Flight keeps says which), or a
-// principal who asked for it. The module keeps no other cause today; a new one is a new value here and in the contract.
+// principal who asked for it, or for a repeat of another Flight. A new cause is a new value here and in the contract.
 const (
 	TriggerPush   = "push"
 	TriggerManual = "manual"
+	TriggerRerun  = "rerun"
 )
+
+// FlightRefBody names another Flight of the same pipeline.
+type FlightRefBody struct {
+	ID     string `json:"id"`
+	Number int64  `json:"number"`
+}
+
+func flightRefOf(r *FlightRef) *FlightRefBody {
+	if r == nil {
+		return nil
+	}
+	return &FlightRefBody{ID: r.ID.String(), Number: r.Number}
+}
 
 // ProblemBody is one thing wrong with a definition, with where it is.
 type ProblemBody struct {
@@ -75,16 +104,29 @@ type FlightPage struct {
 
 // StepBody is one attempt of one step as the API shows it.
 type StepBody struct {
-	ID          string   `json:"id"`
-	Step        string   `json:"step"`
-	Attempt     int      `json:"attempt"`
-	Status      string   `json:"status"`
+	ID      string `json:"id"`
+	Step    string `json:"step"`
+	Attempt int    `json:"attempt"`
+	Status  string `json:"status"`
+	// Stopping says the Flight was canceled and the attempt still runs: its Station was told to stop it and has not said that it did.
+	Stopping    bool     `json:"stopping,omitempty"`
 	Needs       []string `json:"needs"`
 	ImageDigest string   `json:"image_digest,omitempty"`
 	ExitCode    *int     `json:"exit_code,omitempty"`
 	Cause       string   `json:"cause,omitempty"`
-	SkipKind    string   `json:"skip_kind,omitempty"`
-	StationID   string   `json:"station_id,omitempty"`
+	// Explanation says in words what the codes do not, such as what became of a step whose Station was lost.
+	Explanation string `json:"explanation,omitempty"`
+	// FailureAllowed says the step failed for good and the Flight goes on without it; NotBefore is when an attempt that waits is queued.
+	FailureAllowed bool       `json:"failure_allowed,omitempty"`
+	NotBefore      *time.Time `json:"not_before,omitempty"`
+	// SilentSince is when the Station of an attempt that runs was last heard of, when it does not answer; MayRunUntil is until when it may run the
+	// attempt there, also after the attempt was ended here without it.
+	SilentSince *time.Time `json:"station_silent_since,omitempty"`
+	MayRunUntil *time.Time `json:"may_run_until,omitempty"`
+	SkipKind    string     `json:"skip_kind,omitempty"`
+	StationID   string     `json:"station_id,omitempty"`
+	// TakenFrom is the Flight the step ran in, when this one took it over and did not run it.
+	TakenFrom *FlightRefBody `json:"taken_from,omitempty"`
 	// LogBytes is how long the attempt's log is, set once its result was accepted; HasLog says it has one and LogComplete that the Station ended it.
 	LogBytes    int64      `json:"log_bytes"`
 	HasLog      bool       `json:"has_log"`
@@ -104,11 +146,20 @@ func flightBodyOf(f Flight) FlightBody {
 	out := FlightBody{
 		ID: f.ID.String(), PipelineID: f.PipelineID.String(), Number: f.Number, Status: string(f.Status), WaitReason: f.WaitReason,
 		Ref: f.Ref, Commit: f.Commit, StartedBy: PrincipalBody{Kind: string(f.StartedByKind), ID: f.StartedBy.String()},
-		CancelRequested: f.CancelRequested, CancelReason: f.CancelReason, Deadline: f.Deadline.UTC(), CreatedAt: f.CreatedAt.UTC(),
+		Stopping: f.Stopping(), Deadline: f.Deadline.UTC(), CreatedAt: f.CreatedAt.UTC(),
 		StartedAt: utc(f.StartedAt), FinishedAt: utc(f.FinishedAt),
 	}
-	out.Trigger = TriggerManual
-	if f.Trigger != nil {
+	if c := f.Cancel; c != nil {
+		out.CancelRequested, out.CancelRequestedAt, out.CancelCause, out.CancelReason, out.ReplacedBy = true, utc(c.At), c.Cause, c.Reason, flightRefOf(c.ReplacedBy)
+		if c.ByKind != "" {
+			out.CanceledBy = &PrincipalBody{Kind: string(c.ByKind), ID: c.By.String()}
+		}
+	}
+	out.Trigger, out.Event, out.RerunOf, out.SecretsWithheld = TriggerManual, f.Event, flightRefOf(f.RerunOf), f.SecretsWithheld
+	switch {
+	case f.RerunOf != nil:
+		out.Trigger = TriggerRerun
+	case f.Trigger != nil:
 		out.Trigger = TriggerPush
 	}
 	if f.WaitReason != "" {
@@ -117,7 +168,7 @@ func flightBodyOf(f Flight) FlightBody {
 	if f.DefinitionID != uuid.Nil {
 		out.DefinitionID = f.DefinitionID.String()
 	}
-	out.RefKind, out.Cause = f.RefKind, f.Cause
+	out.RefKind, out.Cause, out.AllowedFailures = f.RefKind, f.Cause, f.AllowedFailures
 	out.Problems = problemsOf(f.Problems)
 	if len(out.Problems) == 0 {
 		out.Problems = nil
@@ -146,9 +197,17 @@ func utc(t *time.Time) *time.Time {
 
 func stepBodyOf(s Step) StepBody {
 	out := StepBody{
-		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Needs: s.Needs, ImageDigest: s.ImageDigest,
+		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Stopping: s.Stopping, Needs: s.Needs, ImageDigest: s.ImageDigest,
 		ExitCode: s.ExitCode, Cause: s.Cause, SkipKind: s.SkipKind, StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
-		LogBytes: s.LogBytes, HasLog: s.HasLog, LogComplete: s.LogComplete, Artifacts: s.Artifacts,
+		TakenFrom: flightRefOf(s.TakenFrom), LogBytes: s.LogBytes, HasLog: s.HasLog, LogComplete: s.LogComplete, Artifacts: s.Artifacts,
+		Explanation: strings.TrimSpace(s.explain()), FailureAllowed: s.FailureAllowed,
+	}
+	if s.Status == flight.StepPending {
+		out.NotBefore = utc(s.NotBefore)
+	}
+	out.MayRunUntil = utc(s.MayRunUntil)
+	if s.Silent != nil {
+		out.SilentSince, out.MayRunUntil = utc(&s.Silent.Renewed), utc(&s.Silent.Until)
 	}
 	if out.Needs == nil {
 		out.Needs = []string{}
@@ -164,8 +223,14 @@ func flightProblem(err error) error {
 	switch {
 	case errors.Is(err, ErrNoFlight):
 		return api.NewError("not_found", "There is no such Flight.")
+	case errors.Is(err, ErrGitSilent):
+		return api.NewError("unavailable", "The Git server did not say whether the commit is still on its ref, which decides whether the Flight may use secrets. Try again in a moment.").WithCause(err).WithRetryAfter(5)
+	case errors.Is(err, ErrEnded), errors.Is(err, ErrCannotRerun), errors.Is(err, ErrUpgrading):
+		return api.NewError("conflict", sentence(err))
 	case errors.Is(err, ErrNoLog):
 		return api.NewError("not_found", "The step has no log.")
+	case errors.Is(err, ErrNoOutput):
+		return api.NewError("not_found", "There is no such output for this step: it is not one of its inputs, or it is no longer kept.")
 	case errors.Is(err, ErrNoArtifact):
 		return api.NewError("not_found", "There is no such artifact.")
 	case errors.Is(err, ErrNotHeld), errors.Is(err, stations.ErrFence), errors.Is(err, stations.ErrConflict):
@@ -188,6 +253,91 @@ func (h *handlers) startFlight(ctx context.Context, call *api.OrgCall, in StartF
 	call.SetStatus(201)
 	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/flights/" + f.ID.String())
 	return flightBodyOf(f), nil
+}
+
+// CancelFlightBody is the body of pipelinesCancelFlight: why, in the words of the one who asks, or nothing.
+type CancelFlightBody struct {
+	Reason string `json:"reason,omitempty"`
+	// Force ends the steps of a canceled Flight whose Stations do not answer, which may still be running there.
+	Force bool `json:"force,omitempty"`
+}
+
+func (h *handlers) cancelFlight(ctx context.Context, call *api.OrgCall, in CancelFlightBody) (FlightBody, error) {
+	id, err := flightID(call)
+	if err != nil {
+		return FlightBody{}, err
+	}
+	var f Flight
+	switch {
+	case in.Force && in.Reason != "":
+		return FlightBody{}, api.NewError("unprocessable", "The reason goes with the cancel, not with force: the Flight keeps the first one.")
+	case in.Force:
+		f, err = h.Force(ctx, call.Unit, id)
+	default:
+		f, err = h.Cancel(ctx, call.Unit, id, in.Reason)
+	}
+	if err != nil {
+		return FlightBody{}, flightProblem(err)
+	}
+	return flightBodyOf(f), nil
+}
+
+// RerunFlightBody is the body of pipelinesRerunFlight: what runs again, every step when it is empty.
+type RerunFlightBody struct {
+	Failed bool     `json:"failed,omitempty"`
+	Steps  []string `json:"steps,omitempty"`
+}
+
+// RerunPlanBody is what a repeat of a Flight would do.
+type RerunPlanBody struct {
+	RerunOf         FlightRefBody   `json:"rerun_of"`
+	Runs            []string        `json:"runs"`
+	Taken           []TakenStepBody `json:"taken"`
+	ReadsDefinition bool            `json:"reads_definition"`
+	Notes           []string        `json:"notes,omitempty"`
+	SecretsWithheld string          `json:"secrets_withheld,omitempty"`
+}
+
+// TakenStepBody is a step a repeat would take over.
+type TakenStepBody struct {
+	Step      string        `json:"step"`
+	Status    string        `json:"status"`
+	TakenFrom FlightRefBody `json:"taken_from"`
+}
+
+func (h *handlers) rerunFlight(ctx context.Context, call *api.OrgCall, in RerunFlightBody) (FlightBody, error) {
+	id, err := flightID(call)
+	if err != nil {
+		return FlightBody{}, err
+	}
+	f, err := h.Rerun(ctx, call.Unit, id, RerunSelection(in))
+	if err != nil {
+		return FlightBody{}, flightProblem(err)
+	}
+	call.SetStatus(201)
+	call.SetLocation("/v1/organizations/" + call.Unit.Slug() + "/flights/" + f.ID.String())
+	return flightBodyOf(f), nil
+}
+
+func (h *handlers) planRerun(ctx context.Context, call *api.OrgCall, _ api.None) (RerunPlanBody, error) {
+	id, err := flightID(call)
+	if err != nil {
+		return RerunPlanBody{}, err
+	}
+	failed, _ := call.Query("failed")
+	sel := RerunSelection{Failed: failed == "true"}
+	if steps, _ := call.Query("steps"); steps != "" {
+		sel.Steps = strings.Split(steps, ",")
+	}
+	p, err := h.PlanRerun(ctx, call.Unit, id, sel)
+	if err != nil {
+		return RerunPlanBody{}, flightProblem(err)
+	}
+	out := RerunPlanBody{RerunOf: *flightRefOf(&p.Of), Runs: append([]string{}, p.Runs...), Taken: make([]TakenStepBody, 0, len(p.Taken)), ReadsDefinition: p.ReadsDefinition, Notes: p.Notes, SecretsWithheld: p.SecretsWithheld}
+	for _, t := range p.Taken {
+		out.Taken = append(out.Taken, TakenStepBody{Step: t.Step, Status: string(t.Status), TakenFrom: *flightRefOf(&t.From)})
+	}
+	return out, nil
 }
 
 func (h *handlers) listFlights(ctx context.Context, call *api.OrgCall, _ api.None) (FlightPage, error) {
@@ -232,7 +382,7 @@ func (h *handlers) getFlight(ctx context.Context, call *api.OrgCall, _ api.None)
 	if err != nil {
 		return FlightBody{}, flightProblem(err)
 	}
-	return flightBodyOf(f), nil
+	return h.withReruns(ctx, call, f)
 }
 
 func (h *handlers) getFlightByNumber(ctx context.Context, call *api.OrgCall, _ api.None) (FlightBody, error) {
@@ -244,7 +394,7 @@ func (h *handlers) getFlightByNumber(ctx context.Context, call *api.OrgCall, _ a
 	if err != nil {
 		return FlightBody{}, flightProblem(err)
 	}
-	return flightBodyOf(f), nil
+	return h.withReruns(ctx, call, f)
 }
 
 func (h *handlers) listFlightSteps(ctx context.Context, call *api.OrgCall, _ api.None) (StepList, error) {
@@ -275,6 +425,16 @@ func (h *handlers) listFlightSteps(ctx context.Context, call *api.OrgCall, _ api
 	out := StepList{Items: make([]StepBody, 0, len(steps)), NextCursor: next}
 	for _, s := range steps {
 		out.Items = append(out.Items, stepBodyOf(s))
+	}
+	return out, err
+}
+
+// withReruns is a Flight as a read of it alone answers it: with the Flights that repeat it.
+func (h *handlers) withReruns(ctx context.Context, call *api.OrgCall, f Flight) (FlightBody, error) {
+	out := flightBodyOf(f)
+	reruns, err := h.RerunsOf(ctx, call.Unit, f.ID)
+	for _, r := range reruns {
+		out.Reruns = append(out.Reruns, *flightRefOf(&r))
 	}
 	return out, err
 }

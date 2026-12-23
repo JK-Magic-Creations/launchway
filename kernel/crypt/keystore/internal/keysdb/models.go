@@ -1107,6 +1107,44 @@ type KernelGraphEdge struct {
 	EndedAt time.Time
 	// class=operational; note=the id of the request or job, made by the server
 	EndedRequest pgtype.Text
+	// class=operational; note=how many spans this edge has had, this one included, and a span with none counts one
+	Spans pgtype.Int4
+}
+
+// class=operational; about=what says that a node or an edge of the software graph is: which scope, at which file
+type KernelGraphEvidence struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	ScopeID uuid.UUID
+	// class=operational
+	Rank int16
+	// class=operational
+	SubjectID uuid.UUID
+	// class=operational
+	FileID uuid.UUID
+	// class=operational; note=a path in a repository
+	File string
+	// class=operational
+	KindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	Key string
+	// class=operational; note=the stable external name of a thing of the platform
+	FromKey string
+	// class=operational
+	FromKindName string
+	// class=operational
+	ToKindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	ToKey string
+	// class=operational
+	How string
+	// class=operational; note=only the typed properties the kind declares, bounded
+	Props []byte
+	// class=operational; note=the bytes of text of the row, counted against the limit of its scope
+	Size int32
 }
 
 // class=operational; about=the spans of the nodes of the software graph of each Organization: what thing was known, with which properties, from when to when, and who recorded it
@@ -1137,6 +1175,84 @@ type KernelGraphNode struct {
 	EndedAt time.Time
 	// class=operational; note=the id of the request or job, made by the server
 	EndedRequest pgtype.Text
+}
+
+// class=operational; about=what each source of the software graph says about one thing: the run it is at and the last it finished
+type KernelGraphScope struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Writer string
+	// class=operational
+	Source string
+	// class=operational
+	AboutKindName string
+	// class=operational; note=the stable external name of a thing of the platform
+	AboutKey string
+	// class=operational; note=the id of the node
+	AboutID uuid.UUID
+	// class=operational
+	RunNumber int64
+	// class=operational
+	RunCommit string
+	// class=operational
+	CursorRank int16
+	// class=operational
+	CursorSubject uuid.UUID
+	// class=operational
+	CursorFileID uuid.UUID
+	// class=operational
+	IsRunning bool
+	// class=operational
+	IsClosed bool
+	// class=operational
+	RowCount int64
+	// class=operational; note=the bytes of text of the evidence the scope holds
+	ByteCount int64
+	// class=operational
+	DoneNumber int64
+	// class=operational
+	DoneCommit string
+	// class=operational
+	DoneAt *time.Time
+	// class=operational
+	FailedCommit string
+	// class=operational; note=why the last try of a run failed, bounded, written by the source, which puts no file contents in it
+	Failure string
+	// class=operational
+	UpdatedAt time.Time
+}
+
+// class=operational; about=how many pieces of evidence each node and edge of the software graph has
+type KernelGraphSubject struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the node or edge
+	ID uuid.UUID
+	// class=operational
+	Holds int64
+}
+
+// class=operational; about=how far the look at every Organization of the cell, made once for each change of build, has come
+type KernelGraphSweep struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Name string
+	// class=operational; note=a digest of the server program that looks
+	Build string
+	// class=operational
+	AfterID uuid.UUID
+	// class=operational
+	IsDone bool
+	// class=operational
+	HasFailed bool
+	// class=operational
+	BeganAt time.Time
+	// class=operational
+	SeenAt time.Time
 }
 
 // class=secret; about=the one-time codes the host issues to make the first operator or to recover one
@@ -1313,6 +1429,8 @@ type KernelJob struct {
 	FirstHeldAt *time.Time
 	// class=operational; note=why a job is held back, one of the kernel words
 	HoldReason pgtype.Text
+	// class=operational; note=what the job needs of the server that runs it, as the number of its name
+	Needs pgtype.Int4
 }
 
 // class=operational; about=how many jobs each Organization has in each state, folded from the changes
@@ -1369,6 +1487,8 @@ type KernelJobOrg struct {
 	DueAt time.Time
 	// class=operational
 	Weight int32
+	// class=operational; note=what the ready jobs of the Organization need that not every server has
+	Needs []int32
 }
 
 // class=operational; about=the schedules of the whole cell and when each last fired
@@ -1409,6 +1529,8 @@ type KernelJobServer struct {
 	SeenAt time.Time
 	// class=operational
 	IsSaturated bool
+	// class=operational; note=what the server has that a job may need, unset for a server that does not say
+	Has []int32
 }
 
 // class=operational; about=the work that exactly one server of the cell does, and who holds it
@@ -1437,6 +1559,8 @@ type KernelJobWake struct {
 	IsFullClear bool
 	// class=operational
 	DueAt time.Time
+	// class=operational; note=what the ready job the wake is about needs of the server that runs it
+	Needs pgtype.Int4
 }
 
 // class=operational; about=the members of an Organization, each known to it by its own random id and role only
@@ -1453,6 +1577,38 @@ type KernelMember struct {
 	Origin string
 	// class=operational
 	JoinedAt time.Time
+}
+
+// class=secret; about=the invitations by which members bring other people into their Organization
+type KernelMemberInvitation struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Role string
+	// class=personal; enc=sealed; purpose=telling the open invitations of an Organization apart, and the name the new member starts with; retention=row-lifetime; note=what the inviter typed
+	NameSealed crypt.Sealed
+	// class=secret; enc=sealed; purpose=checking the secret of an invitation link; retention=row-lifetime; note=the SHA-256 of the secret, sealed under the Organization key with the row id as the row
+	VerifierSealed crypt.Sealed
+	// class=operational; note=the member who made the invitation, a random id
+	InvitedBy uuid.UUID
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	ExpiresAt time.Time
+}
+
+// class=personal; about=the name each member of an Organization goes by there, and went by for a while after they left
+type KernelMemberName struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=the id of the member, random and of this Organization only
+	ID uuid.UUID
+	// class=personal; enc=sealed; purpose=the name the members of the Organization know the member by, and who an id in the audit trail was; retention=row-lifetime; note=typed by the inviter or by the member
+	NameSealed crypt.Sealed
+	// class=operational; note=when the member was removed, unset while they are one: the name goes 365 days later
+	LeftAt *time.Time
 }
 
 // class=operational; about=which member of which Organization each person is, by random ids only
@@ -1639,6 +1795,24 @@ type KernelOrganizationProfile struct {
 	NameSealed crypt.Sealed
 	// class=operational
 	UpdatedAt time.Time
+}
+
+// class=secret; about=the wrapped keys by which the servers of one cell know one another
+type KernelPeerKey struct {
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	Version uint32
+	// class=operational
+	State string
+	// class=operational; note=the name of a key-encryption key at the key service, which holds the key itself
+	KekRef string
+	// class=secret; enc=wrapped
+	KeyWrapped crypt.Wrapped
+	// class=operational
+	CreatedAt time.Time
+	// class=operational
+	RetiredAt *time.Time
 }
 
 // class=personal; about=the people who sign in to the Organizations of the installation
@@ -1851,6 +2025,26 @@ type KernelProjectAlias struct {
 	ProjectID uuid.UUID
 	// class=operational
 	CreatedAt time.Time
+}
+
+// class=operational; about=how far the hooks of each module on Projects have been told of the Projects an Organization already had
+type KernelProjectHookMark struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational; note=derived from the Organization and the module
+	ID uuid.UUID
+	// class=operational; note=the name of a module
+	Module string
+	// class=operational; note=the id of the last Project the module was told of, in the order of ids
+	AfterID uuid.UUID
+	// class=operational
+	IsDone bool
+	// class=operational; note=when the catch-up of the module began: the second look reads the Projects made or changed since
+	BeganAt time.Time
+	// class=operational; note=when the second look at the Projects made since the catch-up began was done
+	SettledAt *time.Time
+	// class=operational
+	UpdatedAt time.Time
 }
 
 // class=operational; about=how deep the Organization lets its Projects nest, and whether its resources may be public
@@ -3503,6 +3697,8 @@ type KernelServiceAccount struct {
 	CreatedAt time.Time
 	// class=operational
 	DisabledAt *time.Time
+	// class=operational; note=the member who made the account, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=secret; about=the sessions of the operators
@@ -3549,6 +3745,8 @@ type KernelStation struct {
 	RotatedAt *time.Time
 	// class=operational
 	RevokedAt *time.Time
+	// class=operational; note=the member who issued the code the Station joined with, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=the signed claims of Stations a server accepted, kept until they could no longer be accepted, to refuse one sent again
@@ -3601,6 +3799,14 @@ type KernelStationItem struct {
 	LostNotifiedAt *time.Time
 	// class=operational
 	BegunAt *time.Time
+	// class=operational; note=when the Station that works on the item was asked to stop it
+	StoppedAt *time.Time
+	// class=operational; note=the length of the lease from the first renewal after the item was begun, when it is not the length every item has
+	HoldMs pgtype.Int8
+	// class=operational; note=when the lease was given last, which is when the Station was last heard of about the item
+	RenewedAt *time.Time
+	// class=operational; note=the id of the run of the Station program that claimed the item, null in a row an earlier build wrote, so that the word that an earlier run ended does not reach what a later one works on
+	ClaimedStart pgtype.UUID
 }
 
 // class=secret; about=the one-time codes a Station joins a pool with
@@ -3623,6 +3829,8 @@ type KernelStationJoinCode struct {
 	VoidedAt *time.Time
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=the member who issued the code, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=the stored objects a Station wrote for an item it held, by the item, the name the module declared and the fence
@@ -3655,6 +3863,8 @@ type KernelStationPool struct {
 	Name string
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=the member who made the pool, a random id, unset when that was not recorded
+	CreatedBy pgtype.UUID
 }
 
 // class=operational; about=when each Station of an Organization was last seen

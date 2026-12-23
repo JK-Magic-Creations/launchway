@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { memberSession } from "../access/memberSession.ts";
 import { fakeServer, problem, type Reply } from "../api/testing.server.ts";
@@ -39,7 +39,7 @@ describe("a new pipeline", () => {
     }
   });
 
-  it("writes it in the editor from a template, and says the two steps to finish by hand", async () => {
+  it("writes it in the editor from a template, and gives the command where the address is not told", async () => {
     await open({
       [list]: {
         status: 200,
@@ -54,10 +54,8 @@ describe("a new pipeline", () => {
     });
     expect(await screen.findByRole("region", { name: "Runway of my-shop" }, { timeout: 3000 })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy the file" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /save/i })).toBeNull();
-    expect(command()).toContain(
-      "--name my-shop --repository-url https://git.example.com/acme/shop.git --repository-id id-My_Shop --definition-path .launchway/pipelines/my-shop.yaml --default-branch main",
-    );
+    expect(screen.getByRole("button", { name: "Commit the file and create the pipeline" })).toBeTruthy();
+    expect(screen.queryByText(/create-pipeline/)).toBeNull();
     expect(screen.queryByRole("option", { name: "old" })).toBeNull();
     fireEvent.change(screen.getByLabelText("Repository"), { target: { value: "id-docs" } });
     expect(command()).toContain("--name docs --repository-url <clone address of the repository>");
@@ -85,8 +83,27 @@ describe("a new pipeline", () => {
     },
   };
   const blob = `GET ${org}/git/repositories/shop/blob?ref=main&path=.launchway%2Fpipelines%2Fshop.yaml`;
-  const found = (content: string) => ({ status: 200, body: { content } });
-  const look = () => fireEvent.click(screen.getByRole("button", { name: "Look for the file" }));
+  const refs = `GET ${org}/git/repositories/shop/refs?kind=branch&q=main&limit=100`;
+  const commits = `PUT ${org}/git/repositories/shop/commits`;
+  const pipelines = `POST ${org}/pipelines`;
+  const head = { status: 200, body: { items: [{ name: "main", tip: { id: "a".repeat(40) } }] } };
+  const committed = (extra: object = {}) => ({
+    status: 201,
+    body: { commit: "c".repeat(40), branch: "main", base_moved: false, repeated: false, ...extra },
+  });
+  const made = { status: 201, body: { name: "shop" } };
+  const held = { status: 200, body: { content: "other", id: "b".repeat(40), commit: "d".repeat(40) } };
+  const conflict: Reply = {
+    status: 409,
+    body: {
+      ...(problem(409, "conflict").body as object),
+      violations: [{ pointer: "/changes/0", message: "there already" }],
+    },
+  };
+  const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }, { timeout: 3000 }));
+  const both = "Commit the file and create the pipeline";
+  const sentTo = (sent: { route: string; body: unknown; headers: Headers }[], route: string) =>
+    sent.filter((r) => r.route === route);
 
   it("asks before another starting point replaces a changed text", async () => {
     await open(shop);
@@ -104,33 +121,111 @@ describe("a new pipeline", () => {
     expect(box().value).toContain("name: lint");
   });
 
-  it("creates the pipeline once the file is found in the repository", async () => {
-    const sent = await open({
-      ...shop,
-      [blob]: [problem(404, "not_found"), found(templates.command.text)],
-      [`POST ${org}/pipelines`]: [problem(403, "forbidden"), { status: 201, body: { name: "shop" } }],
+  it("commits the file and creates the pipeline with one button, and says why no run started", async () => {
+    const sent = await open({ ...shop, [refs]: head, [commits]: committed(), [pipelines]: made });
+    await press(both);
+    expect(await screen.findByText(/No run started: the pipeline did not exist/)).toBeTruthy();
+    expect(sentTo(sent, commits)[0]?.body).toMatchObject({
+      branch: "main",
+      title: "shop: add the pipeline",
+      base: "a".repeat(40),
+      changes: [{ action: "add", path: ".launchway/pipelines/shop.yaml", text: templates.command.text }],
     });
-    await screen.findByRole("button", { name: "Look for the file" });
-    look();
-    expect(await screen.findByText("The file is not on main yet.")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Create the pipeline" })).toBeNull();
-    look();
-    expect(await screen.findByText("The file is in the repository.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Create the pipeline" }));
-    expect(await screen.findByText(/needs the pipelines\.create permission/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Create the pipeline" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/pipelines/shop"));
-    const post = sent.filter((r) => r.route === `POST ${org}/pipelines`).at(-1);
-    expect(post?.body).toMatchObject({ name: "shop", repository_id: "id-shop", default_branch: "main" });
-    expect(post?.headers.get("Idempotency-Key")).toBeTruthy();
+    expect(sentTo(sent, pipelines)[0]?.body).toMatchObject({ name: "shop", repository_id: "id-shop" });
+    expect(screen.getByRole("link", { name: "Open the pipeline" }).getAttribute("href")).toBe("/pipelines/shop");
+    expect(screen.getByRole("link", { name: /^ccccccc/ })).toBeTruthy();
   });
 
-  it("says when the file there is another one, and why it cannot be read", async () => {
-    await open({ ...shop, [blob]: [found("other"), problem(403, "forbidden")] });
-    await screen.findByRole("button", { name: "Look for the file" });
-    look();
-    expect(await screen.findByText(/differs from the text above/)).toBeTruthy();
-    look();
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
+  it("says what is done when the pipeline is not made, and offers only that", async () => {
+    const sent = await open({
+      ...shop,
+      [refs]: head,
+      [commits]: committed({ branch: "pipeline/shop", pull_request: { number: 4 } }),
+      [pipelines]: [problem(403, "forbidden"), made],
+    });
+    await screen.findByRole("button", { name: both }, { timeout: 3000 });
+    fireEvent.change(screen.getByLabelText("Where to commit"), { target: { value: "new" } });
+    await press(both);
+    expect(await screen.findByText(/Needs pipelines\.create/)).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("status")
+        .map((e) => e.textContent)
+        .join(" "),
+    ).toContain("is committed on pipeline/shop");
+    expect(screen.queryByRole("button", { name: both })).toBeNull();
+    await press("Create the pipeline");
+    expect(await screen.findByText(/once the pull request is merged/i)).toBeTruthy();
+    expect(screen.getByText(/Pull request #4/)).toBeTruthy();
+    expect(sentTo(sent, commits)).toHaveLength(1);
+    expect(sentTo(sent, commits)[0]?.body).toMatchObject({ new_branch: "pipeline/shop" });
+  });
+
+  it("tells of a file that is there already, and uses it or writes over it as asked", async () => {
+    const sent = await open({ ...shop, [refs]: head, [commits]: conflict, [blob]: held, [pipelines]: made });
+    await press(both);
+    expect(await screen.findByText("Someone else changed this file")).toBeTruthy();
+    expect(sentTo(sent, pipelines)).toHaveLength(0);
+    await press("Use the file that is there");
+    expect(await screen.findByRole("link", { name: "Open the pipeline" })).toBeTruthy();
+    cleanup();
+    const again = await open({
+      ...shop,
+      [refs]: head,
+      [commits]: [conflict, committed()],
+      [blob]: held,
+      [pipelines]: made,
+    });
+    await press(both);
+    await press("Keep mine");
+    expect(await screen.findByRole("link", { name: "Open the pipeline" })).toBeTruthy();
+    expect(sentTo(again, commits)[1]?.body).toMatchObject({
+      base: "d".repeat(40),
+      changes: [{ action: "update", blob: "b".repeat(40) }],
+    });
+  }, 15000);
+
+  it("finds the file that is there where the server calls its adding a broken rule", async () => {
+    await open({ ...shop, [refs]: head, [commits]: problem(422, "unprocessable"), [blob]: held, [pipelines]: made });
+    await press(both);
+    expect(await screen.findByText("Someone else changed this file")).toBeTruthy();
+    cleanup();
+    await open({ ...shop, [refs]: head, [commits]: problem(422, "unprocessable"), [blob]: problem(404, "not_found") });
+    await press(both);
+    expect(await screen.findByText("The server refused the commit")).toBeTruthy();
+  }, 15000);
+
+  it("asks which pool runs it where there are several, and names it", async () => {
+    const pools = `GET ${org}/station-pools?limit=100`;
+    const two = {
+      status: 200,
+      body: {
+        items: [
+          { id: "pool-a", name: "main" },
+          { id: "pool-b", name: "arm" },
+        ],
+      },
+    };
+    const sent = await open({ ...shop, [pools]: two, [refs]: head, [commits]: committed(), [pipelines]: made });
+    await screen.findByRole("button", { name: both }, { timeout: 3000 });
+    fireEvent.change(screen.getByLabelText("Runs on the pool"), { target: { value: "pool-b" } });
+    await press(both);
+    expect(await screen.findByRole("link", { name: "Open the pipeline" })).toBeTruthy();
+    expect(sentTo(sent, pipelines)[0]?.body).toMatchObject({ pool_id: "pool-b" });
+  });
+
+  it("says why nothing was committed, and takes a repository with no commit yet", async () => {
+    const sent = await open({
+      ...shop,
+      [refs]: { status: 200, body: { items: [] } },
+      [commits]: [problem(404, "not_found"), committed()],
+      [pipelines]: made,
+    });
+    await press(both);
+    expect(await screen.findByText("You may not save to this repository")).toBeTruthy();
+    expect(sentTo(sent, pipelines)).toHaveLength(0);
+    await press(both);
+    expect(await screen.findByRole("link", { name: "Open the pipeline" })).toBeTruthy();
+    expect(sentTo(sent, commits)[1]?.body).not.toHaveProperty("base");
   });
 });
