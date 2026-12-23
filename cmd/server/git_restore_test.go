@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
@@ -292,7 +293,7 @@ func TestAnUnfinishedRestoreIsNeitherAdoptedNorServed(t *testing.T) {
 	if code, text := adopt(t, appURL, root, adoption...); code == 0 || !strings.Contains(text, unfinished) {
 		t.Errorf("an adopt: exit %d, %q", code, text)
 	}
-	if err = startRoot(t, pool, root, ""); err == nil || !strings.Contains(err.Error(), unfinished) {
+	if err = startRoot(t, pool, root, ""); !errors.Is(err, role.ErrRestoreUnfinished) {
 		t.Errorf("a start: %v", err)
 	}
 	var out, errOut bytes.Buffer

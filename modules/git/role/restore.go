@@ -36,6 +36,18 @@ var (
 	ErrNoRestore = errors.New("role: the Git disk holds no unfinished restore")
 )
 
+// movedAsideError is a repository that was moved out of its address and then not restored: it says where what was there is kept.
+type movedAsideError struct {
+	At  string
+	Err error
+}
+
+func (e *movedAsideError) Error() string {
+	return e.Err.Error() + " (what was on the disk before is kept at " + e.At + ")"
+}
+
+func (e *movedAsideError) Unwrap() error { return e.Err }
+
 // Restore is the restore of one disk.
 type Restore struct {
 	s    *Storage
@@ -181,7 +193,7 @@ func (r *Restore) Repository(ctx context.Context, e BundleEntry, path string) er
 	}
 	if err = r.s.RestoreBundle(ctx, e, path); err != nil {
 		if aside != "" {
-			err = fmt.Errorf("%w (what was on the disk before is kept at %s)", err, aside)
+			err = &movedAsideError{At: aside, Err: err}
 		}
 		return err
 	}

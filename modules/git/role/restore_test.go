@@ -1,6 +1,7 @@
 package role
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -47,8 +48,9 @@ func TestAFailedRestoreOfARepositoryKeepsTheOldCopyAndNoHalfMadeOne(t *testing.T
 	if len(kept) != len(before)+1 {
 		t.Errorf("under .removed: %v, before the restore %v: want one more, the copy that was there", kept, before)
 	}
-	if !strings.Contains(err.Error(), filepath.Join(root, ".removed", "2026-12-23")) {
-		t.Errorf("the failure does not name where the old copy is: %v", err)
+	var moved *movedAsideError
+	if !errors.As(err, &moved) || !slices.Contains(kept, moved.At) || filepath.Dir(moved.At) != filepath.Join(root, ".removed", "2026-12-23") {
+		t.Errorf("the failure does not name where the old copy is, under today: %v", err)
 	}
 	if left := under(t, root, ".erasing"); len(left) != 0 {
 		t.Errorf("left under .erasing: %v", left)
