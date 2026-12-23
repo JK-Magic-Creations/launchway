@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -45,47 +46,42 @@ func notKnown(why string) verdict {
 // TryInstalls makes one pod shaped as that of a step that may install packages, with the helper image in place of the step's, and
 // waits until it runs: the same users, capabilities and volumes, so that admission and the node answer for a step's pod as they would.
 // Where they do, steps that are not strict may install packages; else every step runs strict, and the answer says why, which a failed
-// step is told too. Where nothing was found out, it asks again every while until it knows or ctx ends. It is called once, before any
-// step runs.
+// step is told too. Where nothing was found out, a step that comes later asks again. It is called once, before any step runs.
 func (e *Executor) TryInstalls(ctx context.Context) string {
+	return e.learnUsers(ctx)
+}
+
+// learnUsers asks the cluster and keeps the answer.
+func (e *Executor) learnUsers(ctx context.Context) string {
 	v := e.probeUsers(ctx)
-	e.setUsers(v)
-	if v.again {
-		go e.askAgain(ctx)
+	if ctx.Err() == nil {
+		e.setUsers(v)
 	}
 	return v.why
 }
 
-func (e *Executor) askAgain(ctx context.Context) {
-	beat := e.pacer.Beat(probeAgain)
-	defer beat.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-beat.Ticks():
-		}
-		v := e.probeUsers(ctx)
-		if ctx.Err() != nil {
-			return
-		}
-		e.setUsers(v)
-		if v.again {
-			continue
-		}
-		if v.why == "" {
-			e.log.Info("the cluster gives a step's pod users of its own: steps that are not strict may install packages")
-		} else {
-			e.log.Warn("steps run strict and cannot install packages", "why", v.why)
-		}
+// askIfDue asks again where the last check found out nothing and was a while ago. One step asks; those that come meanwhile do not wait.
+func (e *Executor) askIfDue(ctx context.Context) {
+	e.mu.Lock()
+	due := e.askUsers && e.clk.Since(e.askedAt) >= probeAgain
+	if due {
+		e.askedAt = e.clk.Now()
+	}
+	e.mu.Unlock()
+	if !due {
 		return
+	}
+	if why := e.learnUsers(ctx); why == "" {
+		e.log.Info("the cluster gives a step's pod users of its own: steps that are not strict may install packages")
+	} else {
+		e.log.Warn("steps run strict and cannot install packages", "why", why)
 	}
 }
 
 func (e *Executor) setUsers(v verdict) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.installs, e.strictWhy = v.why == "", v.why
+	e.installs, e.strictWhy, e.askUsers, e.askedAt = v.why == "", v.why, v.again, e.clk.Now()
 }
 
 // users is whether a step may be given users of its own, and why not.
@@ -108,17 +104,19 @@ func (e *Executor) probePod(name string) *corev1.Pod {
 func (e *Executor) probeUsers(ctx context.Context) verdict {
 	name, err := newPodName()
 	if err != nil {
-		return notKnown(err.Error())
+		e.log.Warn("no name for the pod that checks the cluster's user namespaces", "error", err)
+		return notKnown("no name could be made for the pod that checks it")
 	}
 	made, err := e.create(ctx, e.probePod(name))
 	switch {
-	case apierrors.IsForbidden(err) && !isQuotaRefusal(err), apierrors.IsInvalid(err):
-		return cannot("the namespace refuses such a pod: " + oneLine(err.Error()))
+	case admissionRefused(err):
+		return cannot("the namespace refuses such a pod: " + apiSaid(err))
 	case err != nil:
-		return notKnown(oneLine(err.Error()))
+		e.log.Warn("the pod that checks the cluster's user namespaces was not made", "error", err)
+		return notKnown(apiSaid(err))
 	}
 	defer func() {
-		if derr := e.deletePod(context.WithoutCancel(ctx), name, made.UID); derr != nil {
+		if derr := e.deletePod(ctx, name, made.UID); derr != nil {
 			e.log.Warn("the pod that checked the cluster's user namespaces was not removed", "pod", name, "error", derr)
 		}
 	}()
@@ -137,6 +135,24 @@ func (e *Executor) keptAsAsked(st *stepRun, made *corev1.Pod) error {
 		return cannotStart("%s: nothing of the step is run", why)
 	}
 	return nil
+}
+
+// admissionRefused says the API server will not have such a pod, a full quota apart.
+func admissionRefused(err error) bool {
+	return apierrors.IsForbidden(err) && !isQuotaRefusal(err) || apierrors.IsInvalid(err)
+}
+
+// apiSaid is why the cluster did not do what was asked, from the fields that say it.
+func apiSaid(err error) string {
+	var status *apierrors.StatusError
+	if errors.As(err, &status) {
+		return oneLine(status.ErrStatus.Message)
+	}
+	var start *StartError
+	if errors.As(err, &start) {
+		return oneLine(start.Reason)
+	}
+	return "the API server gave no answer"
 }
 
 // changed is how a pod that was made differs from the one that was asked for, in what keeps the node's root out of it; "" when not.
@@ -164,7 +180,8 @@ func (e *Executor) awaitCheck(ctx context.Context, name string) verdict {
 	for {
 		pod, err := e.client.CoreV1().Pods(e.cfg.Namespace).Get(ctx, name, metav1.GetOptions{})
 		if err != nil {
-			return notKnown(oneLine(err.Error()))
+			e.log.Warn("the pod that checks the cluster's user namespaces could not be read", "pod", name, "error", err)
+			return notKnown(apiSaid(err))
 		}
 		if v, done := judge(pod); done {
 			return v
@@ -196,7 +213,7 @@ func judge(pod *corev1.Pod) (verdict, bool) {
 	ready, err := podStarted(pod, true)
 	switch {
 	case err != nil:
-		return notKnown(err.Error()), true
+		return notKnown(apiSaid(err)), true
 	case ready:
 		return verdict{}, true
 	}

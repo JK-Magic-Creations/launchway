@@ -152,7 +152,7 @@ const (
 	maxStep          = 24 * time.Hour
 	// probeWait is the longest the check of the cluster's user namespaces is waited for.
 	probeWait = 2 * time.Minute
-	// probeAgain is how long until a check that found out nothing is made again.
+	// probeAgain is the least time until a check that found out nothing is made again.
 	probeAgain = 2 * time.Minute
 	// registryTimeout bounds each request to a registry.
 	registryTimeout = 2 * time.Minute
@@ -215,6 +215,8 @@ type Executor struct {
 	// guards both.
 	installs  bool
 	strictWhy string
+	askUsers  bool
+	askedAt   time.Time
 
 	mu      sync.Mutex
 	running map[*stepRun]struct{}

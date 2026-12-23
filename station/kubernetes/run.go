@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	utilexec "k8s.io/client-go/util/exec"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
@@ -60,14 +61,9 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return out, fmt.Errorf("%w: %s", ErrCancelled, reason)
 	}
 	// The limits and the pod are checked and made under the step's context, so a step whose Cancel comes first makes no pod.
-	pod := e.podFor(s, name)
-	st.installer = pod.Spec.HostUsers != nil && !*pod.Spec.HostUsers
-	if lerr := e.checkLimits(sctx, pod); lerr != nil {
-		return e.stoppedBeforeStart(ctx, sctx, st, out, lerr)
-	}
-	made, cerr := e.create(sctx, pod)
-	if cerr != nil {
-		return e.stoppedBeforeStart(ctx, sctx, st, out, cerr)
+	made, merr := e.makePod(sctx, s, st, name)
+	if merr != nil {
+		return e.stoppedBeforeStart(ctx, sctx, st, out, merr)
 	}
 	defer func() {
 		// How the step ended does not depend on this: what is left is removed by Cleanup, or by the reaper.
@@ -99,6 +95,34 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 		return out, fmt.Errorf("%w: %w", agent.ErrBegun, err)
 	}
 	return out, agent.SayAfter(ctx, stderr, s.Services, beside, out)
+}
+
+// makePod holds the step's pod to the namespace's limits and makes it. Where the pod of a step that was to have users of its own is
+// refused for another reason than a full quota, the cluster is asked again: what the namespace admits may have changed since the
+// Station started. If it cannot now, the step runs strict.
+func (e *Executor) makePod(ctx context.Context, s agent.Step, st *stepRun, name string) (*corev1.Pod, error) {
+	if s.Strict == "" {
+		e.askIfDue(ctx)
+	}
+	made, err := e.createPod(ctx, s, st, name)
+	if err == nil || !st.installer || !admissionRefused(err) {
+		return made, err
+	}
+	e.learnUsers(ctx)
+	if installs, why := e.users(); !installs {
+		e.log.Warn("steps run strict and cannot install packages", "why", why)
+		return e.createPod(ctx, s, st, name)
+	}
+	return nil, err
+}
+
+func (e *Executor) createPod(ctx context.Context, s agent.Step, st *stepRun, name string) (*corev1.Pod, error) {
+	pod := e.podFor(s, name)
+	st.installer = pod.Spec.HostUsers != nil && !*pod.Spec.HostUsers
+	if err := e.checkLimits(ctx, pod); err != nil {
+		return nil, err
+	}
+	return e.create(ctx, pod)
 }
 
 // settle is the outcome of a step whose script ran: what it exited with, whether the executor stopped it, and whether the kernel killed it

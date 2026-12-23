@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	gort "runtime"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -191,14 +190,19 @@ func TestACheckThatFindsOutNothingIsMadeAgain(t *testing.T) {
 				}
 				return nil
 			})
-			e, _, pacer := testExecutor(t, c, newFakeHost(t), nil)
+			e, clk, _ := testExecutor(t, c, newFakeHost(t), nil)
 			why := e.TryInstalls(t.Context())
 			if !strings.Contains(why, "not known yet") || strings.Contains(why, "root on the node") {
 				t.Fatalf("why %q", why)
 			}
-			for installs := false; !installs; installs, _ = e.users() {
-				pacer.Advance(probeAgain)
-				gort.Gosched()
+			e.askIfDue(t.Context())
+			if asked.Load() != 1 {
+				t.Fatal("asked again at once")
+			}
+			clk.Set(clk.Now().Add(probeAgain))
+			e.askIfDue(t.Context())
+			if installs, why := e.users(); !installs {
+				t.Fatalf("why %q", why)
 			}
 		})
 	}
@@ -216,7 +220,8 @@ func TestAClusterThatCanLetsStepsInstall(t *testing.T) {
 // A node that does not give the pod users of its own ends the pod at the check, and the step says so; nothing of it ran.
 func TestAPodWhoseCheckFailedOrIsMissingDoesNotStart(t *testing.T) {
 	failed := &corev1.Pod{Spec: corev1.PodSpec{NodeName: "node-1"}, Status: checkEnded(1)}
-	if _, err := podStarted(failed, true); err == nil || !strings.Contains(err.Error(), "nothing of the step was run") || !strings.Contains(err.Error(), "node-1") {
+	_, err := podStarted(failed, true)
+	if why := reasonOf(err); !strings.Contains(why, "nothing of the step was run") || !strings.Contains(why, "node-1") {
 		t.Errorf("got %v", err)
 	}
 	unchecked := &corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning, ContainerStatuses: []corev1.ContainerStatus{{Name: stepContainer, Ready: true}}}}
@@ -225,7 +230,7 @@ func TestAPodWhoseCheckFailedOrIsMissingDoesNotStart(t *testing.T) {
 	}
 	evicted := &corev1.Pod{Status: checkEnded(1)}
 	evicted.Status.Reason = "Evicted"
-	if _, err := podStarted(evicted, true); err == nil || strings.Contains(err.Error(), "users of its own") {
+	if _, err := podStarted(evicted, true); err == nil || strings.Contains(reasonOf(err), "users of its own") {
 		t.Errorf("evicted: %v", err)
 	}
 }
@@ -249,7 +254,41 @@ func TestAStepWhosePodWasChangedIsNotRun(t *testing.T) {
 	}
 	change.Store(true)
 	_, err := e.Run(t.Context(), io.Discard, io.Discard, stepOf(t, "true"))
-	if err == nil || !strings.Contains(err.Error(), "nothing of the step is run") {
+	if !strings.Contains(reasonOf(err), "nothing of the step is run") {
 		t.Fatalf("got %v", err)
+	}
+}
+
+// reasonOf is why a step could not start.
+func reasonOf(err error) string {
+	var start *StartError
+	if errors.As(err, &start) {
+		return start.Reason
+	}
+	return ""
+}
+
+// The namespace may come to refuse such pods while the Station runs: the step that meets that asks again and runs strict, and so do
+// those after it.
+func TestAStepRefusedSinceTheStationStartedRunsStrict(t *testing.T) {
+	var restricted atomic.Bool
+	var made []*corev1.Pod
+	e, _, _ := testExecutor(t, atCreate(runsAsAsked, func(p *corev1.Pod) error {
+		if restricted.Load() && p.Spec.HostUsers != nil {
+			return apierrors.NewForbidden(corev1.Resource("pods"), p.Name, errors.New(`violates PodSecurity "restricted:latest"`))
+		}
+		made = append(made, p.DeepCopy())
+		return nil
+	}), newFakeHost(t), nil)
+	if why := e.TryInstalls(t.Context()); why != "" {
+		t.Fatalf("why %q", why)
+	}
+	restricted.Store(true)
+	if _, err := e.Run(t.Context(), io.Discard, io.Discard, stepOf(t, "true")); err != nil {
+		t.Fatal(err)
+	}
+	installs, why := e.users()
+	if last := made[len(made)-1]; installs || !strings.Contains(why, "violates PodSecurity") || last.Spec.HostUsers != nil || len(last.Spec.InitContainers) != 0 {
+		t.Fatalf("installs %v, why %q, the pod %+v", installs, why, last.Spec)
 	}
 }
