@@ -5,42 +5,55 @@ import (
 	"testing"
 )
 
-// A push writes branches, tags and notes and nothing else: every other name is refused on its own, the rest of the push follows as Git does it,
-// and an atomic push with one such name moves nothing.
-func TestAPushWritesBranchesTagsAndNotesAndNothingElse(t *testing.T) {
+// A push writes any name under refs/ but the server's own: each ref of the server's is refused by itself, the rest of the push follows
+// as Git does it, an atomic push that names one moves nothing, and none is deleted.
+func TestAPushWritesEveryNameButTheServersOwn(t *testing.T) {
 	h := newHarness(t)
 	org, repo := newID(t), newID(t)
 	h.repository(org, repo, "main", policy{writers: people("alice")})
 	alice := h.client("alice")
 	work := alice.workdir(h.url(org, repo))
 	alice.commit(work, "a", "a", "a")
-	others := []string{"main:refs/pull/1/head", "main:refs/imported/x", "main:refs/foo"}
-	if out, err := alice.run(work, append([]string{"push", "--atomic", "origin", "main"}, others...)...); err == nil || !strings.Contains(out, "all or nothing") {
-		t.Fatalf("an atomic push with other names was taken:\n%s", out)
+	own := []string{"main:refs/launchway/pulls/1/merge", "main:refs/launchway/x"}
+	out, err := alice.run(work, append([]string{"push", "--atomic", "origin", "main"}, own...)...)
+	if err == nil || !strings.Contains(out, "all or nothing") {
+		t.Fatalf("an atomic push with a ref of the server's: %v\n%s", err, out)
 	}
 	if refs := alice.must(work, "ls-remote", "origin"); strings.Contains(refs, "refs/") {
 		t.Fatalf("a refused atomic push moved a ref:\n%s", refs)
 	}
-	out, err := alice.run(work, append([]string{"push", "origin", "main", "main:refs/tags/v1", "main:refs/notes/x"}, others...)...)
-	if err == nil || strings.Count(out, "[remote rejected]") != len(others) {
+	theirs := []string{"refs/heads/main", "refs/tags/v1", "refs/notes/x", "refs/pull/1/head", "refs/changes/01/1/1", "refs/imported/x", "refs/foo"}
+	args := []string{"push", "origin"}
+	for _, ref := range theirs {
+		args = append(args, "main:"+ref)
+	}
+	out, err = alice.run(work, append(args, own...)...)
+	if err == nil || strings.Count(out, "[remote rejected]") != len(own) || !strings.Contains(out, "is the server's own") {
 		t.Errorf("the push: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "Only refs/heads/, refs/tags/ and refs/notes/ can be pushed here") {
-		t.Errorf("the refusal does not name what is taken:\n%s", out)
-	}
 	refs := alice.must(work, "ls-remote", "origin")
-	for _, want := range []string{"refs/heads/main", "refs/tags/v1", "refs/notes/x"} {
+	for _, want := range theirs {
 		if !strings.Contains(refs, want) {
 			t.Errorf("%s was not written:\n%s", want, refs)
 		}
 	}
-	for _, not := range []string{"refs/pull", "refs/imported", "refs/foo"} {
-		if strings.Contains(refs, not) {
-			t.Errorf("%s was written:\n%s", not, refs)
-		}
+	if strings.Contains(refs, "refs/launchway") {
+		t.Errorf("a ref of the server's was written:\n%s", refs)
 	}
 	got := h.rec.received()
-	if len(got) != 1 || len(got[0].Updates) != 3 {
+	if len(got) != 1 || len(got[0].Updates) != len(theirs) {
 		t.Errorf("the pushes told of: %+v", got)
+	}
+	// One that the server wrote itself is not deleted by a push.
+	path, err := h.storage.path(org, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice.must(path, "update-ref", "refs/launchway/pulls/1/merge", "refs/heads/main")
+	if out, err = alice.run(work, "push", "origin", ":refs/launchway/pulls/1/merge"); err == nil {
+		t.Errorf("a ref of the server's was deleted:\n%s", out)
+	}
+	if refs = alice.must(work, "ls-remote", "origin"); !strings.Contains(refs, "refs/launchway/pulls/1/merge") {
+		t.Errorf("the server's ref is gone:\n%s", refs)
 	}
 }

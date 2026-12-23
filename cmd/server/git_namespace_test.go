@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// Over SSH too a push writes branches, tags and notes and nothing else.
-func TestOverSSHAPushWritesOnlyBranchesTagsAndNotes(t *testing.T) {
+// Over SSH too a push writes every name but the server's own.
+func TestOverSSHAPushWritesEveryNameButTheServersOwn(t *testing.T) {
 	w := startSSHWorld(t)
 	w.waitRepository()
 	dir := filepath.Join(t.TempDir(), "work")
@@ -21,16 +21,16 @@ func TestOverSSHAPushWritesOnlyBranchesTagsAndNotes(t *testing.T) {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
 	}
-	out, err := w.git(dir, w.keyFile, "push", remote, "HEAD:refs/heads/main", "HEAD:refs/notes/x", "HEAD:refs/pull/1/head")
-	if err == nil || !strings.Contains(out, "[remote rejected]") || !strings.Contains(out, "can be pushed here") {
-		t.Errorf("the push of a ref that is neither: %v\n%s", err, out)
+	out, err := w.git(dir, w.keyFile, "push", remote, "HEAD:refs/heads/main", "HEAD:refs/pull/1/head", "HEAD:refs/launchway/x")
+	if err == nil || !strings.Contains(out, "[remote rejected]") || !strings.Contains(out, "is the server's own") {
+		t.Errorf("the push of a ref of the server's: %v\n%s", err, out)
 	}
-	out, err = w.git(dir, w.keyFile, "push", "--atomic", remote, "HEAD:refs/heads/other", "HEAD:refs/pull/1/head")
+	out, err = w.git(dir, w.keyFile, "push", "--atomic", remote, "HEAD:refs/heads/other", "HEAD:refs/launchway/y")
 	if err == nil || !strings.Contains(out, "all or nothing") {
-		t.Errorf("an atomic push with a name nobody may push: %v\n%s", err, out)
+		t.Errorf("an atomic push with a ref of the server's: %v\n%s", err, out)
 	}
 	refs, err := w.git(dir, w.keyFile, "ls-remote", remote)
-	if err != nil || !strings.Contains(refs, "refs/heads/main") || !strings.Contains(refs, "refs/notes/x") || strings.Contains(refs, "refs/pull") || strings.Contains(refs, "refs/heads/other") {
+	if err != nil || !strings.Contains(refs, "refs/heads/main") || !strings.Contains(refs, "refs/pull/1/head") || strings.Contains(refs, "refs/launchway") || strings.Contains(refs, "refs/heads/other") {
 		t.Errorf("the refs: %v %q", err, refs)
 	}
 }

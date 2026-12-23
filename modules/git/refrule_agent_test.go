@@ -89,6 +89,9 @@ func TestAnAgentWritesNothingWhereSecretsAreGivenUnlessARuleSaysSo(t *testing.T)
 				t.Errorf("%s by %s to %s: %s", kind, via, change.Ref, said)
 			}
 		}
+		if said := refused(t, judge(kind, via, make1("refs/pull/1/head"))); !strings.Contains(said, "branches, tags and notes only") {
+			t.Errorf("%s by %s to a name that is none of those: %s", kind, via, said)
+		}
 		if err := judge(kind, via, update("refs/heads/topic")); err != nil {
 			t.Errorf("%s by %s, to a branch whose runs get none: %v", kind, via, err)
 		}
