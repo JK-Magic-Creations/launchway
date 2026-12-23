@@ -247,12 +247,28 @@
      "id": "test-results",
      "name": "Test results you can read",
      "line": "See which tests failed, not a wall of text.",
-     "detail": "Each test with its history, coverage over time, and tests that fail only sometimes. Today a failing test fails its step, and you read why in the log.",
+     "detail": "A run shows how its tests ended and which failed, with their history, and marks a test that fails only sometimes. Coverage over time and setting a flaky test aside are still to come.",
      "from": {
       "rows": [
        {
         "area": "build-scan-and-sign",
-        "row": "A step uploads test results"
+        "row": "A step names test results"
+       },
+       {
+        "area": "build-scan-and-sign",
+        "row": "Each test has a history of every run"
+       },
+       {
+        "area": "build-scan-and-sign",
+        "row": "Coverage is read from a report"
+       },
+       {
+        "area": "build-scan-and-sign",
+        "row": "A test that fails and passes"
+       },
+       {
+        "area": "build-scan-and-sign",
+        "row": "A flaky test can be quarantined"
        }
       ]
      }
