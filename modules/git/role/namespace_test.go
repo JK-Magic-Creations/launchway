@@ -5,6 +5,26 @@ import (
 	"testing"
 )
 
+// atomicIsRefusedWhole pushes atomically with refs of the server's, the name of the namespace among them, sees nothing move, and
+// gives the refs of the server's it tried.
+func atomicIsRefusedWhole(t *testing.T, alice *client, work string) []string {
+	t.Helper()
+	own := []string{"main:refs/launchway/pulls/1/merge", "main:refs/launchway/x"}
+	out, err := alice.run(work, append([]string{"push", "--atomic", "origin", "main"}, own...)...)
+	if err == nil || !strings.Contains(out, "all or nothing") {
+		t.Fatalf("an atomic push with a ref of the server's: %v\n%s", err, out)
+	}
+	if refs := alice.must(work, "ls-remote", "origin"); strings.Contains(refs, "refs/") {
+		t.Fatalf("a refused atomic push moved a ref:\n%s", refs)
+	}
+	// The name of the namespace itself is the server's too.
+	out, err = alice.run(work, "push", "--atomic", "origin", "main", "main:refs/launchway")
+	if refs := alice.must(work, "ls-remote", "origin"); err == nil || !strings.Contains(out, "all or nothing") || strings.Contains(refs, "refs/") {
+		t.Fatalf("an atomic push that names the namespace: %v\n%s\n%s", err, out, refs)
+	}
+	return own
+}
+
 // A push writes any name under refs/ but the server's own: each ref of the server's is refused by itself, the rest of the push follows
 // as Git does it, an atomic push that names one moves nothing, and none is deleted.
 func TestAPushWritesEveryNameButTheServersOwn(t *testing.T) {
@@ -14,20 +34,13 @@ func TestAPushWritesEveryNameButTheServersOwn(t *testing.T) {
 	alice := h.client("alice")
 	work := alice.workdir(h.url(org, repo))
 	alice.commit(work, "a", "a", "a")
-	own := []string{"main:refs/launchway/pulls/1/merge", "main:refs/launchway/x"}
-	out, err := alice.run(work, append([]string{"push", "--atomic", "origin", "main"}, own...)...)
-	if err == nil || !strings.Contains(out, "all or nothing") {
-		t.Fatalf("an atomic push with a ref of the server's: %v\n%s", err, out)
-	}
-	if refs := alice.must(work, "ls-remote", "origin"); strings.Contains(refs, "refs/") {
-		t.Fatalf("a refused atomic push moved a ref:\n%s", refs)
-	}
+	own := atomicIsRefusedWhole(t, alice, work)
 	theirs := []string{"refs/heads/main", "refs/tags/v1", "refs/notes/x", "refs/pull/1/head", "refs/changes/01/1/1", "refs/imported/x", "refs/custom/foo"}
 	args := []string{"push", "origin"}
 	for _, ref := range theirs {
 		args = append(args, "main:"+ref)
 	}
-	out, err = alice.run(work, append(args, own...)...)
+	out, err := alice.run(work, append(args, own...)...)
 	if err == nil || strings.Count(out, "[remote rejected]") != len(own) || !strings.Contains(out, "is the server's own") {
 		t.Errorf("the push: %v\n%s", err, out)
 	}

@@ -545,6 +545,8 @@ const msgPushUnknown = "Git stopped while it was applying this push, so it is no
 // may not have been applied.
 func stopMessage(c *call, msg string) string {
 	if c.push == PushUnknown {
+		// A refusal that says nothing was changed cannot say it here.
+		msg = strings.Replace(msg, ", so nothing was changed", "", 1)
 		return msg + " It is not known whether any ref moved: check with git ls-remote."
 	}
 	return msg

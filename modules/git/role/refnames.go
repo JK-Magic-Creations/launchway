@@ -19,7 +19,10 @@ func serverRefsClosed() []string {
 	return []string{"-c", "receive.hideRefs=" + strings.TrimSuffix(ServerRefs, "/")}
 }
 
-func serverRef(u RefUpdate) bool { return strings.HasPrefix(u.Ref, ServerRefs) }
+// serverRef also takes the name of the namespace itself, which the hiding covers too.
+func serverRef(u RefUpdate) bool {
+	return u.Ref == strings.TrimSuffix(ServerRefs, "/") || strings.HasPrefix(u.Ref, ServerRefs)
+}
 
 // atomicRefused says why an atomic push that names a ref of the server's is refused whole, or "". Git refuses a hidden ref by itself
 // before it moves the others together, so it would move them.
