@@ -35,7 +35,7 @@ Only a Station touches your systems, and it opens every connection itself.
 Launchway is built in the open, foundation first. A part is **Built** when it is on the main branch and covered by the checks, **Building** when it is partly built, and **Planned** when it is specified and not built. A page never describes a planned part as working.
 
 <!-- status:counts -->
-Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned. Updated 2026-12-21.
+Of 34 parts of the platform, 16 are built, 14 are being built and 4 are planned. Updated 2026-12-21.
 <!-- /status:counts -->
 
 <!-- status:areas -->
@@ -45,7 +45,7 @@ Of 34 parts of the platform, 17 are built, 13 are being built and 4 are planned.
 | [Data layer](docs/concepts/data-layer.md) | Built | All database access goes through one layer with bounded time, four logins, each with one holder, and checked migrations. |
 | [Expression language](docs/concepts/expressions.md) | Built | One language for conditions and values, checked when saved and metered when run. |
 | [Job queue](docs/concepts/job-queue.md) | Built | Background work is kept in the database and shared fairly between Organizations. |
-| [Encryption at rest](docs/concepts/encryption-at-rest.md) | Built | Stored secrets and customer content are sealed under a key of each Organization. |
+| [Encryption at rest](docs/concepts/encryption-at-rest.md) | Building | Stored secrets and customer content are sealed under a key of each Organization. |
 | [Data classification](docs/concepts/data-classification.md) | Built | Every table and column declares what it holds, and the build refuses a protected value in the clear. |
 | [API](docs/concepts/api.md) | Built | One contract describes every operation, and every Organization route runs in one bound transaction. |
 | [Web application](docs/concepts/web-app.md) | Built | The frame, the generated client, a home page for each signed-in person, the lists of repositories and pipelines, a repository's page with its files, branches, tags and commits, a pipeline's page with its runway and recent runs, a run's page with its steps, logs and artifacts, the pages for Stations, SSH keys and deploy keys, in-product lessons, and the pages that show the server's state and contract; the pages of one Project show sample data in development builds only. |
