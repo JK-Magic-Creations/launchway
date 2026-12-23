@@ -128,6 +128,7 @@ sql:
           - { column: "*.*.*_sealed", go_type: github.com/jk-magic-creations/launchway-kernel/kernel/crypt.Sealed }
           - { column: "kernel.org_keys.version", go_type: uint32 }
           - { column: "kernel.directory_keys.version", go_type: uint32 }
+          - { column: "kernel.peer_keys.version", go_type: uint32 }
   # The profile: what an Organization says about itself, sealed under its own key.
   - engine: postgresql
     schema: [sqlc/schemas.sql, kernel/data/migrations]

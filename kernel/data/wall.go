@@ -228,6 +228,7 @@ func KernelTriggers() []string {
 		row("organization_limits_recorded", all, "organization_limits", "refuse_unrecorded"),
 		row("organizations_guard", all, "organizations", "organizations_guard"),
 		row("organizations_recorded", all, "organizations", "refuse_unrecorded"),
+		row("peer_keys_recorded", all, "peer_keys", "refuse_unrecorded"),
 		row("people_recorded", all, "people", "refuse_unrecorded"),
 		row("person_passkeys_recorded", all, "person_passkeys", "refuse_unrecorded"),
 		row("person_ssh_keys_recorded", "INSERT OR DELETE", "person_ssh_keys", "refuse_unrecorded"),
