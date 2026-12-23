@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -155,9 +156,14 @@ func TestARefusalAndACallerThatLeftAreNoWarnings(t *testing.T) {
 		warn bool
 	}{
 		"a command that failed": {gitview.ErrCommandFailed, true}, "not ready": {gitview.ErrNotReady, true},
+		"too slow":  {gitview.ErrTooSlow, true},
 		"not found": {gitview.ErrNotFound, false}, "busy": {gitview.ErrBusy, false}, "too large": {gitview.ErrTooLarge, false},
 	} {
-		client, log, _ := logged(t, failing{err: c.err})
+		failure := c.err
+		if name == "too slow" { // as the role says it
+			failure = fmt.Errorf("%w: %w: the read took longer than 10s", gitview.ErrTooSlow, gitview.ErrTooLarge)
+		}
+		client, log, _ := logged(t, failing{err: failure})
 		if _, err := client.Raw(t.Context(), gitview.Caller{}, "main", "a"); !errors.Is(err, c.err) {
 			t.Errorf("%s: %v", name, err)
 		}
