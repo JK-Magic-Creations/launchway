@@ -14,9 +14,9 @@ import (
 var errGuardOff = errors.New("this Station is set to use a cloud identity, so its steps must be kept from the metadata service: --block-metadata cannot be off")
 
 // guardProgram decides whether the steps of a container Station are kept from the cloud metadata service, and gives the program that
-// does so, or "" for none. mode is --block-metadata; identity says the Station itself is set to use a cloud identity. auto is on. It
-// goes off only when try shows that no holder can run here and there is no identity; a runtime that does not answer is not that, so
-// it stays on and steps wait or fail rather than run unguarded.
+// does so, or "" for none. mode is --block-metadata; identity says the Station itself is set to use a cloud identity. auto is on. Only
+// the operator switches it off: when try shows that no holder can run here the Station does not start, as it cannot tell that the machine
+// has no role to lose. A runtime that does not answer is not that, so the guard stays on and steps wait or fail rather than run unguarded.
 func guardProgram(ctx context.Context, mode string, identity bool, try func(context.Context, string) error, log *slog.Logger) (string, error) {
 	if mode == "off" {
 		if identity {
@@ -34,11 +34,10 @@ func guardProgram(ctx context.Context, mode string, identity bool, try func(cont
 		log.Info("steps are kept from the cloud metadata service")
 	case !errors.Is(err, container.ErrCannotGuard):
 		log.Warn("the guard of the metadata service could not be tried yet: steps run only once it can be had", "error", err)
-	case mode == "on" || identity:
+	case identity:
 		return "", fmt.Errorf("steps cannot be kept from the cloud metadata service here: %w", err)
 	default:
-		log.Warn("STEPS ARE NOT KEPT FROM THE CLOUD METADATA SERVICE: the guard cannot run on this runtime, and this Station has no cloud identity of its own. On a cloud machine a step can take the machine's role", "error", err)
-		return "", nil
+		return "", fmt.Errorf("steps cannot be kept from the cloud metadata service here (where no step can take a role of this machine from it, --block-metadata off runs them without the guard): %w", err)
 	}
 	return program, nil
 }

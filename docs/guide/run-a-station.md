@@ -232,9 +232,7 @@ On a cloud machine, whoever asks the instance metadata service from the machine'
 
 The guard stops the step's own packets. It does not stop a proxy or another service **on the Station's machine** that fetches from the metadata service on a step's behalf: do not run one that steps can reach.
 
-**On a cloud machine start the Station with `--block-metadata on`.** `auto` does not find a role of the machine by itself: it only sees a store that signs with a role and the variables AWS sets for a pod, so where a holder cannot run it starts without the guard although the machine may have a role.
-
-`--block-metadata` is `auto` unless set: the guard is on. The Station tries a holder at its start; only when the runtime or the holder says it cannot be done, and the Station has no cloud identity of its own (no store that signs with a role, no AWS identity variables), does it start without the guard, with a warning. A Station with such an identity refuses to start instead, and refuses `off`. The runtime's host needs the kernel's packet filter (nftables). On AWS, also set the machine to require IMDSv2 (`HttpTokens=required`) with a hop limit of 1.
+`--block-metadata` is `auto` unless set, which is the same as `on`: the guard is on. The Station tries a holder at its start, and **does not start** where the runtime or the holder says it cannot be done, because it cannot tell whether the machine has a role that a step could take. `--block-metadata off` runs steps without the guard; set it only where no step can take anything from the metadata service. A Station with a cloud identity of its own (a store that signs with a role, or AWS identity variables) refuses `off`. The runtime's host needs the kernel's packet filter (nftables). On AWS, also set the machine to require IMDSv2 (`HttpTokens=required`) with a hop limit of 1.
 
 The program must be a static one, as the released Station is. In Kubernetes the steps' network policy keeps them from these addresses instead (chart `executor.kubernetes.stepNetwork`), so the cluster must enforce network policy.
 

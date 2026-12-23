@@ -67,7 +67,7 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.namespace, "namespace", "", "the namespace steps run in, for --executor kubernetes")
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
-	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (on, unless this runtime cannot do it and the Station has no cloud identity), on or off")
+	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto or on (the Station does not start where this runtime cannot do it), or off")
 	fs.BoolVar(&f.strictSteps, "strict-steps", false, "give no step anything of root, so none can install packages (default: a step is root in its container or pod where that root is nobody privileged outside it: rootless Podman or Docker, or a cluster that gives a pod users of its own)")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
 	most := flight.DefaultReportLimits()
