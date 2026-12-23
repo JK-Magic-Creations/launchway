@@ -330,3 +330,40 @@ func TestGivingUpARestoreNamesWhatWasNotRestored(t *testing.T) {
 		t.Errorf("a second time: exit %d, %q", code, complained)
 	}
 }
+
+// A repository that was written down, lost, taken away by the operator and then only half made again is not one that is restored: the
+// line outlives the repository it was written for.
+func TestGitRestoreMakesAgainARecordedRepositoryThatIsEmpty(t *testing.T) {
+	dir, root, e := stoppedRestore(t)
+	at := repoPath(root, e[0].Organization, e[0].Repository)
+	// A power cut leaves it unreadable, and the run refuses it.
+	if err := openRoot(t, at).WriteFile("config", []byte("torn"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, complained := restoreInto(t, root, dir); code == 0 || !strings.Contains(complained, e[0].Repository.String()) {
+		t.Fatalf("an unreadable repository: exit %d, %q", code, complained)
+	}
+	halfMadeAgain := func() {
+		t.Helper()
+		// The operator moves it away, and the next run is killed after it made the repository and before it set the refs.
+		if err := os.Rename(at, filepath.Join(t.TempDir(), "moved.git")); err != nil {
+			t.Fatal(err)
+		}
+		s, err := role.NewStorage(t.Context(), root, testlib.NeedTool(t, "git"), gitRunner{clk: gitDoorClock{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Create(t.Context(), e[0].Organization, e[0].Repository, "main"); err != nil {
+			t.Fatal(err)
+		}
+		if err = s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	halfMadeAgain()
+	code, _, complained := restoreInto(t, root, dir)
+	if code != 0 {
+		t.Fatalf("the run after: exit %d: %s", code, complained)
+	}
+	restoredRefs(t, root, e[0])
+}

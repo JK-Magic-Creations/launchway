@@ -163,7 +163,7 @@ func restoredLine(e BundleEntry) string {
 }
 
 // Repository puts back the repository of an entry from the bundle at path (see RestoreBundle). One that this restore has put back
-// already is left as it is, and so is one that was put back whole and not written down (see keep). One that a stopped run left half
+// already is left as it is (see restored), and so is one that was put back whole and not written down (see keep). One that a stopped run left half
 // made, which holds no ref or exactly the entry's, is made again, and only once its bundle is known to be there: nothing is moved for a
 // bundle that cannot replace it. Any other that is there is refused (ErrNotHalfRestored) and not touched.
 func (r *Restore) Repository(ctx context.Context, e BundleEntry, path string) error {
@@ -174,8 +174,8 @@ func (r *Restore) Repository(ctx context.Context, e BundleEntry, path string) er
 	line := restoredLine(e)
 	aside := ""
 	if there {
-		if r.done[line] {
-			return nil
+		if done, derr := r.restored(ctx, e, line); derr != nil || done {
+			return derr
 		}
 		kept, kerr := r.keep(ctx, e)
 		if kerr != nil {
@@ -198,6 +198,19 @@ func (r *Restore) Repository(ctx context.Context, e BundleEntry, path string) er
 		return err
 	}
 	return r.record(e, line)
+}
+
+// restored says the repository on the disk was written down as restored and still is what was restored. The line outlives the
+// repository: one that was taken away and only half made again holds no ref, and is not restored unless its entry has none.
+func (r *Restore) restored(ctx context.Context, e BundleEntry, line string) (bool, error) {
+	if !r.done[line] {
+		return false, nil
+	}
+	if len(e.Refs) == 0 {
+		return true, nil
+	}
+	got, err := r.s.Snapshot(ctx, e.Organization, e.Repository)
+	return err == nil && len(got.Refs) != 0, err
 }
 
 // keep says the repository on the disk is the entry's and whole: its refs are the entry's, Git finds every object they need, and
