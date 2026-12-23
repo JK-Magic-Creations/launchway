@@ -1,8 +1,17 @@
 package role
 
 import (
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
 // Maintenance packs what pushes left, keeps every object a ref reaches and, for a time, what none reaches any more.
@@ -39,6 +48,7 @@ func TestMaintenancePacksARepositoryAndLosesNothing(t *testing.T) {
 	if loose, packs := counts(); loose != 0 || packs > 2 {
 		t.Errorf("after the run: %d loose objects in %d packs", loose, packs)
 	}
+	// What no ref reaches any more is kept, however old it is: pull request revisions and runs name it.
 	h.client("alice").must(path, "cat-file", "-e", gone)
 	h.client("alice").must(path, "fsck", "--full", "--strict", "--no-progress")
 	if after := alice.must(work, "ls-remote", "origin"); after != before {
@@ -55,5 +65,43 @@ func TestMaintenancePacksARepositoryAndLosesNothing(t *testing.T) {
 	}
 	if err = h.storage.Maintain(t.Context(), org, newID(t)); err != nil {
 		t.Errorf("a repository that is not there: %v", err)
+	}
+}
+
+// Temporary pack files a stopped run left are removed once they are a day old, and another repository waits while one is packed.
+func TestMaintenanceClearsLeftOversAndPacksOneRepositoryAtATime(t *testing.T) {
+	h := newHarness(t)
+	org, repo, other := newID(t), newID(t), newID(t)
+	for _, r := range []uuid.UUID{repo, other} {
+		h.repository(org, r, "main", policy{writers: people("alice")})
+	}
+	path, err := h.storage.path(org, repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack := filepath.Join(path, "objects", "pack")
+	old, fresh := filepath.Join(pack, "tmp_pack_old"), filepath.Join(pack, ".tmp-123-pack-fresh")
+	for _, name := range []string{old, fresh} {
+		if err = os.WriteFile(name, []byte("left"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := time.Now().Add(-leftOverAge - time.Hour)
+	if err = os.Chtimes(old, before, before); err != nil {
+		t.Fatal(err)
+	}
+	mine, _ := h.storage.startMaintaining(repoKey{org: org, repo: other})
+	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); !mine || !errors.Is(err, gitview.ErrMaintainLater) {
+		t.Errorf("while another repository is packed: %v", err)
+	}
+	h.storage.stopMaintaining(repoKey{org: org, repo: other})
+	if err = h.storage.maintain(t.Context(), org, repo, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(old); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("an old temporary file: %v", err)
+	}
+	if _, err = os.Stat(fresh); err != nil {
+		t.Errorf("a fresh temporary file: %v", err)
 	}
 }

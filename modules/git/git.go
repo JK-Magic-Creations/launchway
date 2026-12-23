@@ -264,7 +264,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 		api.HandleOrg(r, "gitFinishMirrorPush", h.finishMirrorPush),
 		kit.JobLong(KindDiskSync, h.diskSync, jobs.KindOptions{Needs: NeedsRepositories}),
 		kit.JobLong(KindReconcile, h.reconcile, jobs.KindOptions{Needs: NeedsRepositories}),
-		kit.JobLong(KindMaintain, h.maintain, jobs.KindOptions{Needs: NeedsRepositories}),
+		kit.JobLong(KindMaintain, h.maintain, jobs.KindOptions{Timeout: maintainJobTime, Needs: NeedsRepositories}),
 		api.HandleOrg(r, "gitReconcileDisk", h.reconcileDisk),
 		api.HandleOrg(r, "gitPrepareRepository", h.prepareRepository),
 		api.HandleOrg(r, "gitListRefs", h.listRefs),

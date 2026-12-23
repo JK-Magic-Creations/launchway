@@ -5,11 +5,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
 // A repository gathers loose objects and a pack for every push. It is worth packing once it holds this many of either; below that the
@@ -17,16 +23,23 @@ import (
 const (
 	maintainLoose = 256
 	maintainPacks = 8
-	// unreachableKept is how long an object nothing points at is kept, in a cruft pack, before a later run drops it: long enough
-	// for a push that was in flight, a reader that had the old refs, and a person who moved a branch by mistake.
-	unreachableKept = "2.weeks.ago"
 	// maintainTimeout bounds one run.
 	maintainTimeout = 30 * time.Minute
+	// leftOverAge is how old a temporary file of a pack must be to be taken for one a stopped run left behind.
+	leftOverAge = 24 * time.Hour
 )
 
+// repackSettings bound what a run uses on a server whose processors and memory are a pod's and not the machine's: one thread, a
+// small window and cache for deltas, and no delta at all for a large file.
+func repackSettings() []string {
+	return []string{"-c", "pack.threads=1", "-c", "pack.windowMemory=64m", "-c", "pack.deltaCacheSize=64m", "-c", "core.bigFileThreshold=32m"}
+}
+
 // Maintain packs a repository that has gathered many loose objects or packs, and does nothing to one that has not, or that another
-// run is at work on, or that is not there. Nothing that a ref reaches is ever removed, and it is safe while the repository is read and pushed to: Git
-// removes only the packs and objects it has written again. It is safe to repeat and to stop at any point.
+// run is at work on, or that is not there. One repository is packed at a time on a server, and none without twice its size free
+// (gitview.ErrMaintainLater, gitview.ErrMaintainNoRoom). No object is removed, reached by a ref or not: pull request revisions and
+// the commits runs were made of are named only in the database. It is safe while the repository is read and pushed to, and to repeat
+// and to stop at any point.
 func (s *Storage) Maintain(ctx context.Context, org, repo uuid.UUID) error {
 	return s.maintain(ctx, org, repo, maintainLoose, maintainPacks)
 }
@@ -40,10 +53,6 @@ func (s *Storage) maintain(ctx context.Context, org, repo uuid.UUID, loose, pack
 		return err
 	}
 	defer l.release()
-	if !s.startMaintaining(l.key) {
-		return nil
-	}
-	defer s.stopMaintaining(l.key)
 	ctx, end := leaseContext(ctx, l)
 	defer func() { err = errors.Join(err, end()) }()
 	ctx, cancel := context.WithTimeout(ctx, maintainTimeout)
@@ -55,11 +64,71 @@ func (s *Storage) maintain(ctx context.Context, org, repo uuid.UUID, loose, pack
 	if counted(out, "count") < loose && counted(out, "packs") < packs {
 		return nil
 	}
-	// The cruft pack takes what nothing reaches, so that it leaves the loose objects and goes once it is older than the time kept.
-	for _, args := range [][]string{{"repack", "-d", "-q", "--cruft", "--cruft-expiration=" + unreachableKept}, {"pack-refs", "--all"}, {"prune-packed", "-q"}} {
+	mine, others := s.startMaintaining(l.key)
+	if !mine {
+		if others {
+			return gitview.ErrMaintainLater
+		}
+		return nil
+	}
+	defer s.stopMaintaining(l.key)
+	if err = removeLeftOvers(l.path); err != nil {
+		return err
+	}
+	if err = roomToRepack(l.path, (counted(out, "size")+counted(out, "size-pack"))*1024); err != nil {
+		return err
+	}
+	// The cruft pack takes what nothing reaches, so that it leaves the loose objects; it never expires.
+	repack := append(repackSettings(), "repack", "-d", "-q", "--cruft", "--cruft-expiration=never")
+	for _, args := range [][]string{repack, {"pack-refs", "--all"}, {"prune-packed", "-q"}} {
 		if err = s.writeCommand(ctx, l, args...); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// removeLeftOvers removes the temporary files of a pack that a run or a push that was stopped left, once they are old enough that
+// nothing is still writing them.
+func removeLeftOvers(repo string) error {
+	dir := filepath.Join(repo, "objects", "pack")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), "tmp_") && !strings.HasPrefix(e.Name(), ".tmp-") {
+			continue
+		}
+		info, ierr := e.Info()
+		if errors.Is(ierr, fs.ErrNotExist) {
+			continue
+		}
+		if ierr != nil {
+			return ierr
+		}
+		// The age of a file is read against the clock that stamped it, the file system's, which is the machine's.
+		if time.Since(info.ModTime()) > leftOverAge {
+			if err = os.Remove(filepath.Join(dir, e.Name())); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// roomToRepack refuses a run that may fill the disk: a repack writes the objects again before it removes what held them.
+func roomToRepack(repo string, held int64) error {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(repo, &st); err != nil {
+		return err
+	}
+	// In floating point, which no size of a disk overflows.
+	if float64(st.Bavail)*float64(st.Bsize) < 2*float64(held) {
+		return gitview.ErrMaintainNoRoom
 	}
 	return nil
 }
@@ -90,17 +159,18 @@ func (s *Storage) writeCommand(ctx context.Context, l *lease, args ...string) er
 	return nil
 }
 
-func (s *Storage) startMaintaining(key repoKey) bool {
+// startMaintaining takes the server's one place for a run. others says the place is held by another repository.
+func (s *Storage) startMaintaining(key repoKey) (mine, others bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.maintaining[key] {
-		return false
+	if len(s.maintaining) > 0 {
+		return false, !s.maintaining[key]
 	}
 	if s.maintaining == nil {
 		s.maintaining = map[repoKey]bool{}
 	}
 	s.maintaining[key] = true
-	return true
+	return true, false
 }
 
 func (s *Storage) stopMaintaining(key repoKey) {

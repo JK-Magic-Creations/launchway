@@ -371,3 +371,9 @@ func CheckCommitID(s string) error {
 	}
 	return nil
 }
+
+// The reasons a run of maintenance did not pack a repository: the server is packing another one, or has no room for it.
+var (
+	ErrMaintainLater  = errors.New("gitview: another repository is being packed; this one is looked at again later")
+	ErrMaintainNoRoom = errors.New("gitview: there is not twice the repository's size free on the disk, so it is not packed")
+)
