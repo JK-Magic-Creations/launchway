@@ -89,13 +89,13 @@ func importFrom(ctx context.Context, s session, runner Runner, env func(string) 
 		s.Log().Error(err.Error())
 		return cli.ExitUsage
 	}
-	dir, err := workFolder(env)
+	dir, release, err := workFolder(env)
 	if err != nil {
 		s.Log().Error("no folder for the copy of the source could be made, and nothing was made", slog.Any("error", err))
 		return cli.ExitFailure
 	}
 	defer func() {
-		if rerr := os.RemoveAll(dir); rerr != nil {
+		if rerr := errors.Join(os.RemoveAll(dir), release()); rerr != nil {
 			s.Log().Warn("the temporary copy of the source could not be removed", slog.String("folder", dir), slog.Any("error", rerr))
 		}
 	}()
@@ -109,24 +109,52 @@ const leastRoom = 1 << 30
 var errNoRoom = errors.New("less than 1 GiB is free where the copy of the source would be: free some room, or set XDG_CACHE_HOME to a folder that has it")
 
 // workFolder makes the folder the source is copied into: in the person's cache folder, which unlike the system's temporary folder is
-// not in memory.
-func workFolder(env func(string) (string, bool)) (string, error) {
+// not in memory. The folders that runs which ended without removing theirs left there are removed first: a run holds its folder
+// while it lives. release lets the folder go.
+func workFolder(env func(string) (string, bool)) (dir string, release func() error, err error) {
 	cache, _ := env("XDG_CACHE_HOME")
 	if !filepath.IsAbs(cache) {
 		home, _ := env("HOME")
 		if !filepath.IsAbs(home) {
-			return "", errors.New("neither XDG_CACHE_HOME nor HOME names a folder")
+			return "", nil, errors.New("neither XDG_CACHE_HOME nor HOME names a folder")
 		}
 		cache = filepath.Join(home, ".cache")
 	}
 	cache = filepath.Join(cache, "launchway")
-	if err := os.MkdirAll(cache, 0o700); err != nil {
-		return "", err
+	if ferr := os.MkdirAll(cache, 0o700); ferr != nil {
+		return "", nil, ferr
 	}
-	if err := enoughRoom(freeRoom(cache)); err != nil {
-		return "", err
+	if ferr := removeLeft(cache); ferr != nil {
+		return "", nil, ferr
 	}
-	return os.MkdirTemp(cache, "import-*")
+	if ferr := enoughRoom(freeRoom(cache)); ferr != nil {
+		return "", nil, ferr
+	}
+	if dir, err = os.MkdirTemp(cache, "import-*"); err != nil {
+		return "", nil, err
+	}
+	if release, err = hold(dir); err != nil {
+		return "", nil, errors.Join(err, os.RemoveAll(dir))
+	}
+	return dir, release, nil
+}
+
+// removeLeft removes the folders of earlier runs that no run holds.
+func removeLeft(cache string) error {
+	left, err := filepath.Glob(filepath.Join(cache, "import-*"))
+	if err != nil {
+		return err
+	}
+	for _, dir := range left {
+		release, err := hold(dir)
+		if err != nil {
+			continue // a run that lives holds it, or it is not a folder
+		}
+		if err := errors.Join(os.RemoveAll(dir), release()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // enoughRoom refuses a folder that is known to have less free than leastRoom.

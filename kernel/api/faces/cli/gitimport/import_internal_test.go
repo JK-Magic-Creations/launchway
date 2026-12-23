@@ -344,11 +344,30 @@ func TestTheCopyNeedsRoomAndACacheFolder(t *testing.T) {
 		t.Error(err)
 	}
 	cache := t.TempDir()
-	dir, err := workFolder(func(name string) (string, bool) { return cache, name == "XDG_CACHE_HOME" })
-	if err != nil || filepath.Dir(dir) != filepath.Join(cache, "launchway") {
-		t.Errorf("%s %v", dir, err)
+	env := func(name string) (string, bool) { return cache, name == "XDG_CACHE_HOME" }
+	left := filepath.Join(cache, "launchway", "import-left")
+	if err := os.MkdirAll(filepath.Join(left, "mirror"), 0o700); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := workFolder(func(string) (string, bool) { return "", false }); err == nil {
+	dir, release, err := workFolder(env)
+	if err != nil || filepath.Dir(dir) != filepath.Join(cache, "launchway") {
+		t.Fatalf("%s %v", dir, err)
+	}
+	if _, err = os.Stat(left); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a folder a run left is still there: %v", err)
+	}
+	// A second run leaves the folder of one that lives.
+	other, done, err := workFolder(env)
+	if err != nil || other == dir {
+		t.Fatalf("%s %v", other, err)
+	}
+	if _, err = os.Stat(dir); err != nil {
+		t.Errorf("the folder of a run that lives is gone: %v", err)
+	}
+	if err = errors.Join(release(), done()); err != nil {
+		t.Error(err)
+	}
+	if _, _, err := workFolder(func(string) (string, bool) { return "", false }); err == nil {
 		t.Error("a folder with no home")
 	}
 }
