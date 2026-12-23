@@ -43,6 +43,11 @@ database:
     erase: lw_erase
   port: 5432
 
+# Annotations of the server's ServiceAccount. On EKS a service account is given a role this way:
+# {eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/launchway}
+serviceAccount:
+  annotations: {}
+
 # Where each secret is: the name of a Secret in this namespace and the key in it. The chart mounts only these keys, only into the
 # step that copies them owner-only, and the owner's address only into the migrate Job.
 secrets:
@@ -134,7 +139,7 @@ backup:
 blobs:
   # pvc: a volume. Needs ReadWriteMany for more than one server pod (and for the Git role, which is a pod of its own); with
   # ReadWriteOnce there is one server pod and the Deployment replaces it, never starts a second beside it.
-  # s3: an S3-compatible bucket over https, with the access key in secrets.blobCredentials.
+  # s3: an S3-compatible bucket over https, with the access key in secrets.blobCredentials, or on AWS with useRole and no key.
   type: pvc
   region: ""
   pvc:
@@ -144,6 +149,13 @@ blobs:
     storageClass: ""
     accessModes: [ReadWriteMany]
   s3:
+    # Sign with the AWS role of the pod (IAM roles for service accounts, through serviceAccount.annotations, or EKS Pod Identity)
+    # and store no access key. secrets.blobCredentials is then not used.
+    useRole: false
+    # With useRole, take the node's role (its instance profile) when the pod has none of its own. It opens the node's instance
+    # metadata to the server's pods. On a node with a response hop limit of 2 every other pod there that no policy stops can
+    # take that role too: prefer a role for the pod.
+    instanceProfile: false
     endpoint: ""
     bucket: ""
     region: ""
@@ -239,6 +251,9 @@ git:
   # The path the Git transport is mounted at on the public address: one word after a slash. The route sends it to the Git Service and
   # the chart passes it to the role as -git-address-prefix, so the role answers at /git/<owner>/<name>.git and at the bare form.
   pathPrefix: /git
+  # The size in MiB a repository may reach on the Git disk: a push to one that is there, or that would pass it, is refused. 0 is no
+  # limit.
+  maxRepositoryMiB: 0
   resources:
     requests: {cpu: 250m, memory: 512Mi}
     limits: {cpu: "2", memory: 1Gi}

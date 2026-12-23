@@ -18,6 +18,8 @@ type Limits struct {
 	MaxDuration time.Duration
 	// MaxPushBytes is the largest push request, as sent and after decompression. Default 2 GiB.
 	MaxPushBytes int64
+	// MaxRepositoryBytes is the size a repository may reach on disk, held when a push comes in. Default 0: no limit.
+	MaxRepositoryBytes int64
 	// MaxFetchBytes is the largest fetch request, as sent and after decompression. A fetch request holds only the objects asked
 	// for, so it is small. Default 32 MiB.
 	MaxFetchBytes int64

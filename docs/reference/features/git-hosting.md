@@ -67,9 +67,9 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Force push to a branch | Refused by default, allowed only by an explicit rule | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
-| Delete the default branch by pushing | Refused always, whatever rules exist | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
-| Moving or deleting a tag | Tags are immutable by default | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
+| Force push to a branch | Refused by default, allowed only by an explicit rule | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Built |
+| Delete the default branch by pushing | Refused always, whatever rules exist | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Built |
+| Moving or deleting a tag | Tags are immutable by default | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Built |
 | Reserved refs for pull requests and imports that only the server writes | - | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Planned |
 | Repository head always follows the repository's chosen default branch | The stored head matches the default branch, so a clone checks it out | [Git hosting: Ref rules](../../architecture/git/index.md#ref-rules) | Building |
 
@@ -77,4 +77,4 @@ question: "Which capabilities does the platform specify in git hosting, and wher
 
 | Capability | Design note | Specified in | Status |
 |---|---|---|---|
-| Signing keys and verification walled per Organization | Walled per Organization | [Organizations and isolation](../../concepts/tenancy.md) | Built |
+| Signing keys and verification walled per Organization | Walled per Organization | [Organizations and isolation](../../concepts/tenancy.md) | Planned |

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -82,32 +83,38 @@ func (r *repeated) Read(p []byte) (int, error) {
 // peakOf is the most memory any process this one started has had, in MiB; zero when there is none now.
 func peakOf(t *testing.T) (peak int) {
 	t.Helper()
-	tasks, err := filepath.Glob("/proc/self/task/*/children")
+	procfs := os.DirFS("/proc")
+	tasks, err := fs.Glob(procfs, "self/task/*/children")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, task := range tasks {
-		pids, err := os.ReadFile(task)
+		pids, err := fs.ReadFile(procfs, task)
 		if err != nil {
 			continue // a thread that has ended
 		}
 		for _, pid := range strings.Fields(string(pids)) {
-			status, err := os.ReadFile(filepath.Join("/proc", pid, "status"))
-			if err != nil {
-				continue
-			}
-			for l := range strings.Lines(string(status)) {
-				if rest, ok := strings.CutPrefix(l, "VmHWM:"); ok {
-					kib, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(rest), " kB"))
-					if err != nil {
-						t.Fatal(err)
-					}
-					peak = max(peak, kib>>10)
-				}
+			if status, err := fs.ReadFile(procfs, pid+"/status"); err == nil {
+				peak = max(peak, peakIn(t, string(status)))
 			}
 		}
 	}
 	return peak
+}
+
+// peakIn is the most memory the status of a process says it has had, in MiB.
+func peakIn(t *testing.T, status string) int {
+	t.Helper()
+	for l := range strings.Lines(status) {
+		if rest, ok := strings.CutPrefix(l, "VmHWM:"); ok {
+			kib, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(rest), " kB"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return kib >> 10
+		}
+	}
+	return 0
 }
 
 // held is the memory this process has of the machine, in MiB.

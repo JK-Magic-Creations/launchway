@@ -146,7 +146,7 @@ function defaultStep(rows: readonly (readonly FlightStep[])[]): string | null {
 }
 
 /** The codes of a problem that is the repository's, not the file's: a Station could not read it at all. */
-const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed"];
+const unread: readonly string[] = ["credential_refused", "unreachable", "git_failed", "no_repository"];
 
 /** The file the run was planned from, as it was at the run's commit. */
 function FileAtCommit({ file, commit }: { readonly file: PipelineFile; readonly commit: string }) {

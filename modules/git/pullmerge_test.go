@@ -219,6 +219,9 @@ func TestADeveloperMergesIntoTheDefaultBranchOnlyWithAMaintainersApprovalOfTheCo
 	expect(t, "cy approves their own push", s.review(t, "cy", "approve", hex("b"), ""), 201)
 	s.says(t, "the maintainer pushed it", "ann", "waiting permission")
 	expect(t, "by ann", s.merge(t, "ann", ofHead(hex("b"), "")), 409)
+	s.pushAs(t, ann, "topic", hex("b"), hex("e"))
+	s.pushAs(t, ann, "topic", hex("e"), hex("b"))
+	s.says(t, "ann pushed the maintainer's commit again", "ann", "waiting permission")
 	s.published(t, 0)
 	s.pushAs(t, ann, "topic", hex("b"), hex("c"))
 	expect(t, "cy approves ann's", s.review(t, "cy", "approve", hex("c"), ""), 201)
@@ -293,6 +296,41 @@ func TestTheSourceBranchGoesWithTheMergeUnlessAnotherPullRequestNeedsIt(t *testi
 	expect(t, "merge", s.merge(t, "cy", ofHead(tipSource, `,"delete_branch":true`)), 200, "branch_deleted", "false", "branch_kept~", "Pull request #2")
 }
 
+// Two merges at once that come to one commit are one: the second finds it on the target. The source branch is said to be deleted only when it is gone.
+func TestAMergeAnotherRequestMadeSaysWhatBecameOfTheBranch(t *testing.T) {
+	for name, c := range map[string]struct {
+		more, topic, deleted, kept string
+		recorded                   bool
+	}{
+		"the other kept it":                    {`,"delete_branch":true`, tipSource, "false", "was not deleted with it", false},
+		"the other deleted it":                 {`,"delete_branch":true`, "", "true", "", true},
+		"it is gone and nobody asked for that": {"", "", "false", "", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newMergeServer(t)
+			s.fb.publishErr, s.fb.holdsIt = &gitview.Conflict{Branch: "trunk", Tip: hex("d"), Detail: "trunk moved"}, true
+			s.fb.publishing = func(context.Context) {
+				s.fb.tips = map[string]string{"refs/heads/trunk": hex("d")}
+				if c.topic != "" {
+					s.fb.tips["refs/heads/topic"] = c.topic
+				}
+			}
+			a := s.merge(t, "cy", ofHead(tipSource, c.more))
+			expect(t, "merge", a, 200, "branch_deleted", c.deleted)
+			if got := fmt.Sprint(a.body["branch_kept"]); c.kept != "" && !strings.Contains(got, c.kept) {
+				t.Errorf("why it was kept: %q", got)
+			}
+			got := commitWorld{&heldServer{pullServer: s.pullServer, q: s.q}, nil}.entries(t, git.KindPullMerged)
+			if len(got) != 1 || flag(got[0]["branch_deleted"]) != c.recorded {
+				t.Errorf("the entries of the merge: %v", got)
+			}
+			if ev := s.lastMove(t, "refs/heads/topic"); (ev.Ref != "") != c.recorded {
+				t.Errorf("the signal of the source: %+v", ev)
+			}
+		})
+	}
+}
+
 // What changes between the decision and Git is judged again: an approval taken back, and a right that is lost.
 func TestAMergeIsJudgedAgainRightBeforeGitIsAsked(t *testing.T) {
 	s := newMergeServer(t)
@@ -354,11 +392,16 @@ func TestAPushDuringAMergeIsNeverLost(t *testing.T) {
 
 // A merge whose request ended before Git said what became of it is recorded by the job, for the one who merged, once.
 func TestAMergeWhoseRequestEndedIsRecordedByTheJob(t *testing.T) {
-	for name, held := range map[string]bool{"Git made it": true, "Git did not": false} {
+	for name, c := range map[string]struct{ held, stays bool }{"Git made it": {true, false}, "another made it and kept the branch": {true, true}, "Git did not": {false, true}} {
 		t.Run(name, func(t *testing.T) {
+			held := c.held
 			s := newMergeServer(t)
 			s.fb.publishErr, s.fb.holdsIt = gitview.ErrUnknown, held
 			expect(t, "merge", s.merge(t, "cy", ofHead(tipSource, `,"delete_branch":true`)), 503, "detail~", "not known whether")
+			s.fb.tips = map[string]string{"refs/heads/trunk": hex("d")}
+			if c.stays {
+				s.fb.tips["refs/heads/topic"] = tipSource
+			}
 			w := commitWorld{&heldServer{pullServer: s.pullServer, q: s.q}, nil}
 			w.settle(t)
 			w.settle(t)
@@ -367,7 +410,7 @@ func TestAMergeWhoseRequestEndedIsRecordedByTheJob(t *testing.T) {
 				state, entries = "merged", 1
 			}
 			expect(t, "the pull request", s.w.as(t, "ann", "GET", pullOne, ""), 200, "state", state)
-			if got := w.entries(t, git.KindPullMerged); len(got) != entries || held && (got[0]["by"] != cy.String() || !flag(got[0]["branch_deleted"])) {
+			if got := w.entries(t, git.KindPullMerged); len(got) != entries || held && (got[0]["by"] != cy.String() || flag(got[0]["branch_deleted"]) == c.stays) {
 				t.Errorf("the entries of the merge: %v", got)
 			}
 			if n := len(w.rows(t)); n != 0 {

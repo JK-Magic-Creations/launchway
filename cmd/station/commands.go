@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/awsauth"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
@@ -325,7 +326,9 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err != nil {
 		return failed(stderr, err)
 	}
-	layer, err := openSecrets(r.storesFile, r.ceilingFile, log, clk)
+	root, cancelRoot := context.WithCancel(context.Background())
+	defer cancelRoot()
+	layer, err := openSecrets(root, r.storesFile, r.ceilingFile, log, clk)
 	if err != nil {
 		return failed(stderr, err)
 	}
@@ -336,8 +339,6 @@ func runCommand(args []string, stderr io.Writer, clk clock.Clock) int {
 	if err = c.gitTrust(r.gitCA, &ff, mf); err != nil {
 		return failed(stderr, err)
 	}
-	root, cancelRoot := context.WithCancel(context.Background())
-	defer cancelRoot()
 	if err = registerFlight(root, a, ff, id.Station.String(), log, clk, layer); err != nil {
 		return failed(stderr, err)
 	}
@@ -410,11 +411,11 @@ func runFlagFault(maxItems int, storesFile, ceilingFile string, noSecrets bool) 
 // again: a change needs a restart. With no store file there is no layer. A store file needs a ceiling file: the ceiling is the
 // Station's own limit, so a server that is wrong or hostile cannot widen what the Station reads or where a credential goes. The log
 // names how many stores were read, never a name of a key or a value.
-func openSecrets(storesFile, ceilingFile string, log *slog.Logger, clk clock.Clock) (*secrets.Layer, error) {
+func openSecrets(ctx context.Context, storesFile, ceilingFile string, log *slog.Logger, clk clock.Clock) (*secrets.Layer, error) {
 	if storesFile == "" {
 		return nil, nil
 	}
-	stores, err := secrets.LoadStores(storesFile, secrets.StoreOptions{Lookup: lookupEnv, Clock: clk})
+	stores, err := secrets.LoadStores(storesFile, secrets.StoreOptions{Lookup: lookupEnv, Clock: clk, AWS: awsRole(ctx, log, clk)})
 	if err != nil {
 		return nil, err
 	}
@@ -528,4 +529,19 @@ func (c common) gitTrust(file string, ff *flightFlags, mf *mirrorFlags) error {
 	}
 	ff.caFile, mf.caFile = path, path
 	return nil
+}
+
+// awsRole gives the credentials of the AWS role the Station runs as, from what AWS hands its pod or machine (awsauth.Env names the
+// variables, read through lookupEnv). Asks are made under ctx, the program's.
+func awsRole(ctx context.Context, log *slog.Logger, clk clock.Clock) func(bool) (secrets.AWSCredentials, error) {
+	return func(instanceProfile bool) (secrets.AWSCredentials, error) {
+		cfg := awsauth.Env(func(name string) string { v, _ := lookupEnv(name); return v }, clk)
+		cfg.Instance = instanceProfile
+		source, err := awsauth.New(ctx, cfg)
+		if err != nil {
+			return nil, err
+		}
+		log.Info("using an AWS role for a secret store", "identity", source.Kind())
+		return source.Credentials, nil
+	}
 }

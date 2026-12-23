@@ -131,12 +131,12 @@ func verbS(n int) string {
 	return ""
 }
 
-// Independent are the people whose approval stands for the very commit of a change, that neither wrote nor pushed it: whom a decision may rest
-// on that the one who merges may not take alone.
+// Independent are the people whose approval stands for the very commit of a change, that neither wrote it nor ever pushed it: whom a decision may
+// rest on that the one who merges may not take alone. A commit that was pushed, replaced and pushed again by another is still that of the first.
 func Independent(given []Given, c Change) []uuid.UUID {
 	var out []uuid.UUID
 	for _, s := range Stand(given, c, ReviewRule{FreshOnly: true, NotByAuthor: true, NotByPusher: true}) {
-		if s.Verdict == Approve && s.NotCounted == "" && s.By.Kind == kindPerson {
+		if s.Verdict == Approve && s.NotCounted == "" && s.By.Kind == kindPerson && !slices.Contains(c.Brought, s.By.ID) {
 			out = append(out, s.By.ID)
 		}
 	}

@@ -27,6 +27,12 @@ SELECT actor_kind, actor FROM git.pull_revisions
 WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND head = @head AND pushed_side <> 'target'
 ORDER BY seq DESC LIMIT 1;
 
+-- name: PullHeadBringers :many
+-- Which of the people named ever brought the head commit of a pull request, whoever brought it last.
+SELECT DISTINCT actor FROM git.pull_revisions
+WHERE org_id = @org_id AND pull_request_id = @pull_request_id AND head = @head AND pushed_side <> 'target' AND actor = ANY(@people::uuid[])
+ORDER BY actor LIMIT @cap::int;
+
 -- name: DismissPullReview :one
 -- A review dismissed with a reason; no row when it was dismissed before.
 UPDATE git.pull_reviews SET dismissed_at = @now::timestamptz, dismissed_by = @dismissed_by::uuid, dismissed_reason_sealed = @dismissed_reason_sealed

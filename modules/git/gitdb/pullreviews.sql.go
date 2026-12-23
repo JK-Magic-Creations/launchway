@@ -328,6 +328,47 @@ func (q *Queries) ListPullReviews(ctx context.Context, arg ListPullReviewsParams
 	return items, nil
 }
 
+const pullHeadBringers = `-- name: PullHeadBringers :many
+SELECT DISTINCT actor FROM git.pull_revisions
+WHERE org_id = $1 AND pull_request_id = $2 AND head = $3 AND pushed_side <> 'target' AND actor = ANY($4::uuid[])
+ORDER BY actor LIMIT $5::int
+`
+
+type PullHeadBringersParams struct {
+	OrgID         uuid.UUID
+	PullRequestID uuid.UUID
+	Head          string
+	People        []uuid.UUID
+	Cap           int32
+}
+
+// Which of the people named ever brought the head commit of a pull request, whoever brought it last.
+func (q *Queries) PullHeadBringers(ctx context.Context, arg PullHeadBringersParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, pullHeadBringers,
+		arg.OrgID,
+		arg.PullRequestID,
+		arg.Head,
+		arg.People,
+		arg.Cap,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var actor uuid.UUID
+		if err := rows.Scan(&actor); err != nil {
+			return nil, err
+		}
+		items = append(items, actor)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pullHeadPusher = `-- name: PullHeadPusher :one
 SELECT actor_kind, actor FROM git.pull_revisions
 WHERE org_id = $1 AND pull_request_id = $2 AND head = $3 AND pushed_side <> 'target'

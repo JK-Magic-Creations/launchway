@@ -499,6 +499,14 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	if err = errors.Join(err, ctx.Err()); err != nil {
 		return gitview.Published{}, err
 	}
+	why, err := s.roomFor(ctx, k, l, push.Updates)
+	if err != nil {
+		return gitview.Published{}, err
+	}
+	if why != "" {
+		k.outcome = OutcomeRefused
+		return gitview.Published{}, gitview.Invalid("%s", why)
+	}
 	if err = l.verify(); err != nil {
 		return gitview.Published{}, leaseError(err)
 	}

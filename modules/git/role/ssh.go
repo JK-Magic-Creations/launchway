@@ -341,7 +341,7 @@ func (s *Server) interruptSSH(ctx context.Context, c *call, say func(string, ...
 func (s *Server) sshStage(parent context.Context, c *call, l *lease, say func(string, ...any), interrupt func()) (context.Context, func(), func()) {
 	ctx, cancel := context.WithCancelCause(parent)
 	touch, stopIdle := watchIdle(ctx, cancel, s.log, s.clock, s.pacer, s.limits.IdleTimeout)
-	stopAccess := watchAccess(ctx, cancel, s.log, s.clock, s.pacer, s.standing(c))
+	stopAccess := s.watchCall(ctx, cancel, c)
 	stopped := make(chan struct{})
 	finished := make(chan struct{})
 	var once sync.Once
@@ -518,6 +518,17 @@ func (s *Server) sshPush(parent context.Context, r SSHRequest, c *call, l *lease
 	}
 	c.sideband = req.sideband
 	if !s.sshAllowPush(ctx, c, say, req) {
+		return 1
+	}
+	switch why, rerr := s.roomFor(ctx, c, l, req.updates); {
+	case rerr != nil:
+		s.log.Error("reading the size of a repository", "organization", c.req.org, "repository", c.req.repo, "error", rerr)
+		c.outcome = OutcomeError
+		say("The size of this repository could not be read just now, so the push was refused. Try again in a minute.")
+		return 1
+	case why != "":
+		c.outcome = OutcomeRefused
+		say("%s", why)
 		return 1
 	}
 	done() // the commands are judged: the idle watch of the first stretch ends, and the run has its own

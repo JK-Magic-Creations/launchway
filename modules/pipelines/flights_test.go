@@ -583,6 +583,21 @@ func TestAPipelineWithAnOpenFlightIsNotPurged(t *testing.T) {
 	}
 }
 
+// insertFilesOf writes an artifact and an output of an attempt: they go with the attempt, and with the Organization.
+func insertFilesOf(ctx context.Context, q *pipelinesdb.Queries, org, flightID, attempt uuid.UUID) error {
+	if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
+		OrgID: org, ID: uuid.New(), FlightID: flightID, AttemptID: attempt, Name: "dist",
+		ObjectID: uuid.New(), Files: 1, Bytes: 10, Manifest: []byte("[]"),
+	}); err != nil {
+		return err
+	}
+	_, err := q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
+		OrgID: org, ID: uuid.New(), FlightID: flightID, AttemptID: attempt, Name: "dist", Type: "directory", Path: "dist",
+		ObjectID: uuid.New(), Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
+	})
+	return err
+}
+
 // The module erases the Flights, their steps, their definitions and their numbers of a deleted Organization, through more than one
 // batch, and leaves another Organization's as they were.
 func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
@@ -608,17 +623,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 				return aerr
 			}
 			if n == 0 {
-				// An artifact and an output of the first attempt: they go with the attempt, and with the Organization.
-				if _, err = q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
-					OrgID: u.Organization(), ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist",
-					ObjectID: uuid.New(), Files: 1, Bytes: 10, Manifest: []byte("[]"),
-				}); err != nil {
-					return err
-				}
-				if _, err = q.InsertOutput(ctx, pipelinesdb.InsertOutputParams{
-					OrgID: u.Organization(), ID: uuid.New(), FlightID: f.ID, AttemptID: attempt.ID, Name: "dist", Type: "directory", Path: "dist",
-					ObjectID: uuid.New(), Files: 1, Bytes: 10, Sha256: strings.Repeat("a", 64),
-				}); err != nil {
+				if err = insertFilesOf(ctx, q, u.Organization(), f.ID, attempt.ID); err != nil {
 					return err
 				}
 			}

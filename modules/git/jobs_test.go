@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -18,20 +19,22 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
 // scriptDisk is a disk the test tells what to answer, and that keeps what it was asked.
 type scriptDisk struct {
-	mu        sync.Mutex
-	calls     []string
-	ensureErr error
-	removeErr error
-	sweepErr  error
-	existsErr error
-	missing   map[uuid.UUID]bool   // repositories the disk does not have
-	heads     map[uuid.UUID]string // what HEAD names, main where nothing is said
-	headErr   error
-	listed    []uuid.UUID // the directories the disk has for any Organization
+	mu          sync.Mutex
+	calls       []string
+	ensureErr   error
+	removeErr   error
+	sweepErr    error
+	existsErr   error
+	maintainErr error
+	missing     map[uuid.UUID]bool   // repositories the disk does not have
+	heads       map[uuid.UUID]string // what HEAD names, main where nothing is said
+	headErr     error
+	listed      []uuid.UUID // the directories the disk has for any Organization
 }
 
 func (d *scriptDisk) note(call string) {
@@ -89,6 +92,11 @@ func (d *scriptDisk) SetHead(_ context.Context, _, repo uuid.UUID, branch string
 func (d *scriptDisk) List(uuid.UUID, int) ([]uuid.UUID, error) {
 	d.note("list")
 	return d.listed, nil
+}
+
+func (d *scriptDisk) Maintain(context.Context, uuid.UUID, uuid.UUID) error {
+	d.note("maintain")
+	return d.maintainErr
 }
 
 func (d *scriptDisk) SweepRemoved(int) (bool, error) {
@@ -442,4 +450,31 @@ func sameIDs(got, want []uuid.UUID) bool {
 	w := slices.Clone(want)
 	slices.SortFunc(w, func(x, y uuid.UUID) int { return strings.Compare(x.String(), y.String()) })
 	return slices.Equal(got, w)
+}
+
+// A repository that waits for the server's one place is queued to be looked at again, one that does not fit on the disk is left,
+// and another failure is the job's to try again.
+func TestAPackingThatWaitsIsQueuedAgainAndOneWithNoRoomIsLeft(t *testing.T) {
+	w := newJobWorld(t)
+	w.h.SetLogForTest(slog.New(slog.DiscardHandler))
+	payload := fmt.Sprintf(`{"repository":%q}`, uuid.New())
+	run := func(err error) (queued int, herr, uerr error) {
+		t.Helper()
+		w.disk.maintainErr = err
+		before := len(w.queue.dedups(git.KindMaintain))
+		rec, herr := w.h.Maintain(t.Context(), w.a.Organization().ID(), []byte(payload))
+		if herr == nil && rec != nil {
+			uerr = w.do(t, w.a, false, func(ctx context.Context, u *work.Unit) error { return rec(ctx, u) })
+		}
+		return len(w.queue.dedups(git.KindMaintain)) - before, herr, uerr
+	}
+	if queued, herr, uerr := run(gitview.ErrMaintainLater); herr != nil || uerr != nil || queued != 1 {
+		t.Errorf("another repository is being packed: %v %v, %d queued", herr, uerr, queued)
+	}
+	if queued, herr, uerr := run(gitview.ErrMaintainNoRoom); herr != nil || uerr != nil || queued != 0 {
+		t.Errorf("no room: %v, %d queued", herr, queued)
+	}
+	if _, herr, uerr := run(errors.New("the disk broke")); herr == nil || uerr != nil {
+		t.Error("a failure that is not waiting was swallowed")
+	}
 }

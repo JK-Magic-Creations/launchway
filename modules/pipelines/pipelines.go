@@ -112,21 +112,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	}
 	r := kit.API()
 	return errors.Join(
-		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
-		kit.Job(JobPull, h.OnPull, jobs.KindOptions{}),
-		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
-		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
-		kit.Job(JobPlanLost, h.PlanLost, jobs.KindOptions{}),
-		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
-		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
-		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
-		kit.Job(JobReadAgain, h.ReadAgain, jobs.KindOptions{}),
-		kit.Job(JobRetry, h.Retry, jobs.KindOptions{}),
-		kit.Job(JobStartWaiting, h.StartWaiting, jobs.KindOptions{}),
-		kit.Job(JobCleanUp, h.CleanUp, jobs.KindOptions{}),
-		kit.Job(JobSilent, h.Silent, jobs.KindOptions{}),
-		kit.Job(JobSilentBefore, h.Silent, jobs.KindOptions{}),
-		kit.Job(JobPurge, records.PurgeJob, jobs.KindOptions{}),
+		bindJobs(kit, h),
 		api.HandleOrg(r, "pipelinesHeldPlan", h.heldPlan),
 		api.HandleOrg(r, "pipelinesFinishPlan", h.finishPlan),
 		api.HandleOrg(r, "pipelinesHeldStep", h.heldStep),
@@ -165,6 +151,27 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrgFile(r, "pipelinesDownloadTests", h.downloadTests),
 		api.HandleOrg(r, "pipelinesListTestFailures", h.listTestFailures),
 		asksWhoMayRun(r),
+	)
+}
+
+// bindJobs binds the jobs the module queues for itself.
+func bindJobs(kit *module.Kit, h *handlers) error {
+	return errors.Join(
+		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
+		kit.Job(JobPull, h.OnPull, jobs.KindOptions{}),
+		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
+		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
+		kit.Job(JobPlanLost, h.PlanLost, jobs.KindOptions{}),
+		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
+		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
+		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
+		kit.Job(JobReadAgain, h.ReadAgain, jobs.KindOptions{}),
+		kit.Job(JobRetry, h.Retry, jobs.KindOptions{}),
+		kit.Job(JobStartWaiting, h.StartWaiting, jobs.KindOptions{}),
+		kit.Job(JobCleanUp, h.CleanUp, jobs.KindOptions{}),
+		kit.Job(JobSilent, h.Silent, jobs.KindOptions{}),
+		kit.Job(JobSilentBefore, h.Silent, jobs.KindOptions{}),
+		kit.Job(JobPurge, h.PurgeJob, jobs.KindOptions{}),
 	)
 }
 

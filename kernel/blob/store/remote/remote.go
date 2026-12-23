@@ -78,4 +78,6 @@ func (s *Store) Stat(ctx context.Context, key string) (int64, error) { return s.
 func (s *Store) Delete(ctx context.Context, key string) error { return s.r.Delete(ctx, key) }
 
 // Presign makes the instruction the client follows.
-func (s *Store) Presign(req store.PresignRequest) (store.Presigned, error) { return s.r.Presign(req) }
+func (s *Store) Presign(ctx context.Context, req store.PresignRequest) (store.Presigned, error) {
+	return s.r.Presign(ctx, req)
+}

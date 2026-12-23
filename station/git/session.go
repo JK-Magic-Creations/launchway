@@ -141,9 +141,19 @@ func (c *Client) credentialSettings(ctx context.Context, auth Auth, u *url.URL) 
 		return "", "", nil, nil, fmt.Errorf("%w: %q", ErrNoCredential, auth.Credential)
 	}
 	scope := grant.Scope
+	// A credential made for this address (a codecommit store) brings its own user name, which holds a session token.
+	if grant.User != "" {
+		if strings.ContainsAny(grant.User, "\r\n:") {
+			return "", "", nil, nil, fmt.Errorf("%w: %q", ErrNoCredential, auth.Credential)
+		}
+		auth.User = grant.User
+	}
 	header, masked, err := c.credential(auth, grant.Value)
 	if err != nil {
 		return "", "", nil, nil, err
+	}
+	if grant.User != "" {
+		masked = append(masked, grant.User)
 	}
 	// The header is scoped to the entry's address, prefix included, so git itself sends it only under that prefix: a submodule on the
 	// same host outside the prefix gets none.
@@ -725,6 +735,11 @@ func Refused(err error) bool {
 	return anyOf(err, "authentication failed", "returned error: 401", "returned error: 403", "could not read username", "could not read password")
 }
 
+// NoRepository reports whether the server said there is no repository at the address (HTTP 404).
+func NoRepository(err error) bool {
+	return !Refused(err) && anyOf(err, "' not found", "returned error: 404")
+}
+
 // Unreachable reports whether a command failed because the server could not be reached (its name, its address or its certificate) or stopped
 // while it answered.
 func Unreachable(err error) bool {
@@ -759,8 +774,21 @@ func (s *session) largeFiles(ctx context.Context, dir, sha string) error {
 	if _, err := s.git(ctx, dir, localTimeout, "lfs", "install", "--local", "--skip-repo"); err != nil {
 		return err
 	}
-	_, pullErr := s.git(ctx, dir, networkTimeout, "lfs", "pull")
+	_, pullErr := s.git(ctx, dir, networkTimeout, append(s.lfsAddress(), "lfs", "pull")...)
 	return pullErr
+}
+
+// lfsAddress is the setting that asks for the large files of an origin at a web address at that address: without it a .lfsconfig in the
+// repository would choose where the Station's machine connects, outside what keeps a step from the machine's own services.
+func (s *session) lfsAddress() []string {
+	if !strings.HasPrefix(s.url, "https://") && !strings.HasPrefix(s.url, "http://") {
+		return nil
+	}
+	at := strings.TrimSuffix(s.url, "/")
+	if !strings.HasSuffix(at, ".git") {
+		at += ".git"
+	}
+	return []string{"-c", "lfs.url=" + at + "/info/lfs"}
 }
 
 // usesLFS reports whether an attributes file names the LFS filter for any path.

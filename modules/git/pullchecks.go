@@ -279,7 +279,7 @@ type PullChecksBody struct {
 	Missing []string `json:"missing"`
 	// NeverSeen are those of them no run reported for a long time: the rule may have the name wrong.
 	NeverSeen []string `json:"never_seen"`
-	Text    string   `json:"text"`
+	Text      string   `json:"text"`
 }
 
 // listPullChecks gives the checks of a pull request for the commit it is at (gitListPullChecks).

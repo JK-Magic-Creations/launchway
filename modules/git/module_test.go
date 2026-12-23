@@ -215,6 +215,8 @@ func tuneReviewParams(params any) bool {
 		p.Was, p.SeenCommit, p.SeenStartLine, p.SeenLine = orgSha(p.OrgID, "head"), sha, 1, 1
 	case *gitdb.PullHeadPusherParams:
 		p.Head = orgSha(p.OrgID, "head")
+	case *gitdb.PullHeadBringersParams:
+		p.Head, p.Cap = orgSha(p.OrgID, "head"), 100
 	default:
 		return false
 	}

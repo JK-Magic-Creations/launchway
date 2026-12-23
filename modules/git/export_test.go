@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -28,6 +29,14 @@ const (
 	WantAbsent  = wantAbsent
 	WantHead    = wantHead
 )
+
+// Maintain is the handler of the job that packs a repository.
+func (h *Hosting) Maintain(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
+	return h.maintainFor(ctx, org, payload)
+}
+
+// SetLogForTest gives a module that was made without the server's kit a log.
+func (h *Hosting) SetLogForTest(l *slog.Logger) { h.log = l }
 
 // DiskSync and Reconcile are the handlers of the two jobs, for the tests that run them with a disk of their own.
 func (h *Hosting) DiskSync(ctx context.Context, org uuid.UUID, attempt int, payload []byte) (jobs.Record, error) {

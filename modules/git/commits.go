@@ -290,6 +290,8 @@ type madeCommit struct {
 	compared bool
 	// beside says that another request made the commit at the same time.
 	beside bool
+	// branchStays says of a merge that another request made that its source branch is still there.
+	branchStays bool
 	// who and org are the caller of the request and the slug of its Organization, to ask what they hold once the unit of the request is over.
 	who entry.Actor
 	org string
@@ -372,11 +374,13 @@ func archivedCommit() error {
 	return api.NewError("conflict", "This repository is archived, so nothing can be committed to it. Take the repository out of the archive first.")
 }
 
-// mergeOf is what the intent of a merge says besides: its pull request, how it is merged, and the branch that goes with it.
+// mergeOf is what the intent of a merge says besides: its pull request, how it is merged, the branch that goes with it, and its source
+// branch, which may stay.
 type mergeOf struct {
 	pull         *uuid.UUID
 	method, head *string
 	drop         *string
+	source       string
 }
 
 // intend writes the intent of the commit and queues the job that settles it.
@@ -398,7 +402,7 @@ func (m *madeCommit) intend(ctx context.Context, u *work.Unit, bypassed []api.Re
 	if err != nil {
 		return err
 	}
-	return m.h.enqueueCommitSettle(ctx, u, commitTask{Intent: m.id.String(), Repository: m.repo.ID.String(), Branch: m.branch, Commit: m.prepared.Commit, IsMerge: merge.pull != nil, FirstAt: u.Now()})
+	return m.h.enqueueCommitSettle(ctx, u, commitTask{Intent: m.id.String(), Repository: m.repo.ID.String(), Branch: m.branch, Commit: m.prepared.Commit, IsMerge: merge.pull != nil, Source: merge.source, FirstAt: u.Now()})
 }
 
 // ask asks what the caller may do now, with no transaction open: the right to push, the right to open the pull request that was asked for, and
@@ -553,7 +557,7 @@ func (m *madeCommit) settle(ctx context.Context, u *work.Unit) error {
 	if m.beside {
 		return m.h.dropIntent(ctx, u, m.id)
 	}
-	return m.h.endIntent(ctx, u, m.id, moved{Published: m.published, held: m.held, heldUnknown: m.heldUnknown, own: !m.prepared.Repeated})
+	return m.h.endIntent(ctx, u, m.id, moved{Published: m.published, held: m.held, heldUnknown: m.heldUnknown, own: !m.prepared.Repeated, branchStays: m.branchStays})
 }
 
 // again answers a request whose commit an earlier one like it made: it records it if that is still to be done, and opens the pull request if
@@ -687,6 +691,8 @@ type moved struct {
 	heldUnknown bool
 	settled     bool
 	own         bool
+	// branchStays says of a merge this request did not make itself that its source branch is still there.
+	branchStays bool
 }
 
 // endIntent records the commit of an intent and marks it, unless it is marked: whoever of its request and its job is second finds it so. The row
@@ -720,7 +726,25 @@ func (h *Hosting) endIntent(ctx context.Context, u *work.Unit, id uuid.UUID, don
 	if recorded {
 		return nil
 	}
-	return h.recordIntent(ctx, u, rows[own], done)
+	in := rows[own]
+	if !done.own {
+		in.DropBranch = droppedWith(rows, in, done.branchStays)
+	}
+	return h.recordIntent(ctx, u, in, done)
+}
+
+// droppedWith is the source branch that went with a merge one of several intents made, nobody knows which: none while the branch is there, and
+// else the one that any intent of the pull request asked to delete.
+func droppedWith(rows []gitdb.GitCommitIntent, in gitdb.GitCommitIntent, stays bool) *string {
+	if stays || in.PullRequestID == nil {
+		return nil
+	}
+	for _, r := range rows {
+		if r.DropBranch != nil && r.PullRequestID != nil && *r.PullRequestID == *in.PullRequestID {
+			return r.DropBranch
+		}
+	}
+	return nil
 }
 
 // dropIntent lets an intent go whose commit is not to be recorded.
@@ -757,13 +781,15 @@ func (h *Hosting) recordIntent(ctx context.Context, u *work.Unit, in gitdb.GitCo
 
 // commitTask names a commit whose record is to be looked after. FirstAt is when the first job of the tries was queued.
 type commitTask struct {
-	Intent     string    `json:"intent"`
-	Repository string    `json:"repository"`
-	Branch     string    `json:"branch"`
-	Commit     string    `json:"commit"`
-	IsMerge    bool      `json:"is_merge,omitempty"`
-	Retries    int32     `json:"retries"`
-	FirstAt    time.Time `json:"first_at"`
+	Intent     string `json:"intent"`
+	Repository string `json:"repository"`
+	Branch     string `json:"branch"`
+	Commit     string `json:"commit"`
+	IsMerge    bool   `json:"is_merge,omitempty"`
+	// Source is the source branch of a merge; a job of an earlier release names none.
+	Source  string    `json:"source,omitempty"`
+	Retries int32     `json:"retries"`
+	FirstAt time.Time `json:"first_at"`
 }
 
 func (h *Hosting) enqueueCommitSettle(ctx context.Context, u *work.Unit, t commitTask) error {
@@ -797,17 +823,11 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 	if err != nil {
 		return nil, fmt.Errorf("git: the record of a commit names no commit: %q", t.Intent)
 	}
-	held := false
-	b, err := h.browser()
-	if err == nil {
-		budget, cancel := context.WithTimeout(ctx, branchReadBudget)
-		defer cancel()
-		held, err = b.Holds(budget, gitview.Caller{Key: "commit-settle/" + org.String(), Organization: org, Repository: repository}, t.Branch, t.Commit)
-	}
+	held, stays, known := h.becameOf(ctx, gitview.Caller{Key: "commit-settle/" + org.String(), Organization: org, Repository: repository}, t)
 	if cerr := ctx.Err(); cerr != nil {
 		return nil, cerr
 	}
-	if err != nil {
+	if !known {
 		return h.settleCommitLater(repository, id, t), nil
 	}
 	return func(ctx context.Context, u *work.Unit) error {
@@ -822,12 +842,28 @@ func (h *Hosting) settleCommitFor(ctx context.Context, org uuid.UUID, raw []byte
 		if !held {
 			return h.dropIntent(ctx, u, id)
 		}
-		if err := h.endIntent(ctx, u, id, moved{held: []string{}, heldUnknown: true, settled: true}); err != nil {
+		if err := h.endIntent(ctx, u, id, moved{held: []string{}, heldUnknown: true, settled: true, branchStays: stays}); err != nil {
 			return err
 		}
 		_, err := h.settled(ctx, u, id, t)
 		return err
 	}, nil
+}
+
+// becameOf reads what became of a commit: whether its branch holds it, and of a merge whether its source branch is still there. It is not known
+// when the repository cannot be read now, and is asked again later.
+func (h *Hosting) becameOf(ctx context.Context, who gitview.Caller, t commitTask) (held, stays, known bool) {
+	b, err := h.browser()
+	if err != nil {
+		return false, false, false
+	}
+	budget, cancel := context.WithTimeout(ctx, branchReadBudget)
+	defer cancel()
+	if held, err = b.Holds(budget, who, t.Branch, t.Commit); err != nil || !held || t.Source == "" {
+		return held, false, err == nil
+	}
+	tip, err := branchTip(budget, b, who, t.Source)
+	return held, tip != "", err == nil
 }
 
 // settled ends the job of a commit that is recorded, or whose intent is gone, and says whether it did. A recorded intent is removed once none of

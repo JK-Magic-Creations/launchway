@@ -82,12 +82,13 @@ type Given struct {
 }
 
 // Change is what the reviews of a pull request are about: its head commit now, who opened it, for whom an agent opened it, and who pushed
-// the head.
+// the head last. Brought are the reviewers who ever brought that head, last or not.
 type Change struct {
 	Head       string
 	Author     Party
 	OnBehalfOf *uuid.UUID
 	Pusher     Party
+	Brought    []uuid.UUID
 }
 
 // MaxRequired is the most approvals a rule may ask for.

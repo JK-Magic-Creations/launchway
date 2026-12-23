@@ -790,6 +790,13 @@ func TestTheModulesDeclarationsOfItsBytesAreComplete(t *testing.T) {
 	if w := writes[pipelines.WriteTests]; w.Growing || w.BlobKind != pipelines.BlobTests || w.MaxBytesSetting != pipelines.SettingTestsMaxBytes {
 		t.Errorf("the list of the tests is declared as %+v", w)
 	}
+	checkSlots(t, writes)
+	checkLifetimes(t, set)
+}
+
+// checkSlots checks the places for the artifacts and the outputs of a step.
+func checkSlots(t *testing.T, writes map[string]module.ItemWrite) {
+	t.Helper()
 	for i := range 10 {
 		if w := writes[fmt.Sprintf("artifact-%d", i+1)]; w.Growing || w.BlobKind != pipelines.BlobArtifact || w.MaxBytesSetting != pipelines.SettingArtifactMaxBytes {
 			t.Errorf("the artifact slot %d is declared as %+v", i+1, w)
@@ -798,7 +805,6 @@ func TestTheModulesDeclarationsOfItsBytesAreComplete(t *testing.T) {
 			t.Errorf("the output slot %d is declared as %+v", i+1, w)
 		}
 	}
-	checkLifetimes(t, set)
 }
 
 // checkLifetimes checks how long the kinds of the module's objects live, and for how long each can be taken back.

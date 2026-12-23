@@ -131,7 +131,14 @@ imagePullSecrets:
 - {{ printf "-blob-s3-endpoint=%s" $v.blobs.s3.endpoint | quote }}
 - {{ printf "-blob-s3-bucket=%s" $v.blobs.s3.bucket | quote }}
 - {{ printf "-blob-s3-region=%s" $v.blobs.s3.region | quote }}
+{{- if $v.blobs.s3.useRole }}
+- "-blob-s3-role"
+{{- if $v.blobs.s3.instanceProfile }}
+- "-blob-s3-instance-profile"
+{{- end }}
+{{- else }}
 - "-blob-s3-credentials-file=/run/keys/blob-credentials"
+{{- end }}
 {{- with $v.blobs.s3.prefix }}
 - {{ printf "-blob-s3-prefix=%s" . | quote }}
 {{- end }}
@@ -196,6 +203,9 @@ imagePullSecrets:
 {{- end }}
 - {{ printf "-git-binary=%s" $v.git.binary | quote }}
 - {{ printf "-git-address-prefix=%s" $v.git.pathPrefix | quote }}
+{{- with $v.git.maxRepositoryMiB }}
+- {{ printf "-git-max-repository-mib=%d" (int64 .) | quote }}
+{{- end }}
 {{- if $v.git.ssh.enabled }}
 - {{ printf "-git-ssh-listen=0.0.0.0:%d" (int $v.git.ssh.containerPort) | quote }}
 - "-git-ssh-host-key-file=/run/keys/ssh-host-key"
@@ -286,7 +296,7 @@ initContainers:
       {{- if and $git $v.git.ssh.enabled }}
       - /run/secrets/launchway/ssh-host-key
       {{- end }}
-      {{- if eq $v.blobs.type "s3" }}
+      {{- if and (eq $v.blobs.type "s3") (not $v.blobs.s3.useRole) }}
       - /run/secrets/launchway/blob-credentials
       {{- end }}
       - /run/keys/
@@ -384,7 +394,7 @@ volumes:
         {{- if and $git $v.git.ssh.enabled }}
         {{- include "launchway.secretSource" (dict "ref" $v.git.ssh.hostKey.secret "path" "ssh-host-key") | nindent 8 }}
         {{- end }}
-        {{- if eq $v.blobs.type "s3" }}
+        {{- if and (eq $v.blobs.type "s3") (not $v.blobs.s3.useRole) }}
         {{- include "launchway.secretSource" (dict "ref" $v.secrets.blobCredentials "path" "blob-credentials") | nindent 8 }}
         {{- end }}
   - name: keys

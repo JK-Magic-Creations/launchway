@@ -28,6 +28,10 @@ func (d *nothingDisk) SetHead(context.Context, uuid.UUID, uuid.UUID, string) err
 }
 func (d *nothingDisk) List(uuid.UUID, int) ([]uuid.UUID, error) { d.calls++; return nil, nil }
 func (d *nothingDisk) SweepRemoved(int) (bool, error)           { d.calls++; return false, nil }
+func (d *nothingDisk) Maintain(context.Context, uuid.UUID, uuid.UUID) error {
+	d.calls++
+	return nil
+}
 func (d *nothingDisk) RemoveOrganization(context.Context, uuid.UUID, int) (bool, error) {
 	d.calls++
 	return true, nil
