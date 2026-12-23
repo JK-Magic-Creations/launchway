@@ -63,7 +63,7 @@ SELECT id, purpose, version, state, kek_ref, key_wrapped
 FROM kernel.org_keys
 WHERE org_id = $1
 ORDER BY purpose, version
-LIMIT 200
+LIMIT 201
 `
 
 type ListKeysRow struct {
@@ -75,7 +75,7 @@ type ListKeysRow struct {
 	KeyWrapped crypt.Wrapped
 }
 
-// Every key of one Organization, newest version last: at most 200 rows, read by the primary key's first column.
+// Every key of one Organization, newest version last: one more row than crypt.MaxKeys at most, so that a list cut off is seen, read by the primary key's first column.
 func (q *Queries) ListKeys(ctx context.Context, orgID uuid.UUID) ([]ListKeysRow, error) {
 	rows, err := q.db.Query(ctx, listKeys, orgID)
 	if err != nil {

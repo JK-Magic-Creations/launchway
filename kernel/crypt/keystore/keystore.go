@@ -27,6 +27,9 @@ func (Store) List(ctx context.Context, tx tenancy.Tx, org uuid.UUID) ([]crypt.Ke
 	if err != nil {
 		return nil, fmt.Errorf("crypt: read the keys: %w", err)
 	}
+	if len(rows) > crypt.MaxKeys {
+		return nil, crypt.ErrTooManyKeys
+	}
 	out := make([]crypt.KeyRecord, 0, len(rows))
 	for _, r := range rows {
 		if r.Version < 1 {
@@ -90,6 +93,9 @@ func (Directory) List(ctx context.Context, tx tenancy.Tx) ([]crypt.KeyRecord, er
 	if err != nil {
 		return nil, fmt.Errorf("crypt: read the keys of the directory: %w", err)
 	}
+	if len(rows) > crypt.MaxKeys {
+		return nil, crypt.ErrTooManyKeys
+	}
 	out := make([]crypt.KeyRecord, 0, len(rows))
 	for _, r := range rows {
 		if r.Version < 1 {
@@ -100,6 +106,9 @@ func (Directory) List(ctx context.Context, tx tenancy.Tx) ([]crypt.KeyRecord, er
 	peers, err := keysdb.New(tx).ListPeerKeys(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("crypt: read the peer keys: %w", err)
+	}
+	if len(peers) > crypt.MaxKeys {
+		return nil, crypt.ErrTooManyKeys
 	}
 	for _, r := range peers {
 		if r.Version < 1 {

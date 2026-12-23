@@ -389,6 +389,13 @@ func (s *Service) RewrapDirectory(ctx context.Context, ref string, organizations
 	return n, nil
 }
 
+// RewrapStarted records that a run to move keys under ref begins, so that one that is killed is in the trail too.
+func (s *Service) RewrapStarted(ctx context.Context, ref string) error {
+	return s.door.Write(ctx, func(context.Context, tenancy.Tx) ([]directory.Entry, error) {
+		return []directory.Entry{{Kind: KindRewrapStarted, Facts: map[string]any{"key_ref": ref}}}, nil
+	})
+}
+
 // DirectoryKeysLeft is how many keys of the directory are not under ref (crypt.Service.DirectoryLeft).
 func (s *Service) DirectoryKeysLeft(ctx context.Context, ref string) (int, error) {
 	read, _ := s.keyDoors(string(crypt.PurposeData))

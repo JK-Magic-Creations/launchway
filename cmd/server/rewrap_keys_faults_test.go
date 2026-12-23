@@ -57,7 +57,7 @@ func TestTheDocumentedOrderKeepsTwoServersServing(t *testing.T) {
 	run := func(on setup, want string) {
 		t.Helper()
 		code, out, errOut := hostCommandAs(t, "rewrap-keys", on.hostArgs())
-		if code != 0 || !strings.Contains(out, want) {
+		if code != 0 || !strings.Contains(out, want) || !strings.Contains(out, "Load both keys on every server first") {
 			t.Fatalf("rewrap-keys: exit %d, %q, %s", code, out, errOut)
 		}
 		if may := strings.Contains(out, "may leave the keyring"); may != strings.HasPrefix(want, "No key") {
@@ -94,10 +94,17 @@ func wantRunsRecorded(t *testing.T, s setup, facts ...string) {
 		t.Fatal(err)
 	}
 	var runs []string
+	started := 0
 	for _, e := range trail {
+		if e.Kind == access.KindRewrapStarted {
+			started++
+		}
 		if e.Kind == access.KindKeysRewrapped {
 			runs = append(runs, string(e.Facts))
 		}
+	}
+	if started != 2 {
+		t.Errorf("%d entries say a run began, want 2", started)
 	}
 	if len(runs) != 2 {
 		t.Fatalf("entries of the runs: %q", runs)

@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/crypttest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -133,5 +135,35 @@ func TestTheDirectorysKeysMoveToAnotherRootKey(t *testing.T) {
 func moving(door crypt.GlobalDoor) crypt.MovingDoor {
 	return func(ctx context.Context, _ int, fn func(ctx context.Context, tx tenancy.Tx) error) error {
 		return door(ctx, fn)
+	}
+}
+
+// A list cut off at the limit would hide the keys that still need the old root key, so it is an error.
+func TestMoreKeysThanAListHoldsIsAnError(t *testing.T) {
+	a, _, door := peerDirectory(t)
+	if err := a.ProvisionPeerKey(t.Context(), door, door); err != nil {
+		t.Fatal(err)
+	}
+	store := keystore.NewDirectory()
+	err := door(t.Context(), func(ctx context.Context, tx tenancy.Tx) error {
+		recs, err := store.List(ctx, tx)
+		if err != nil {
+			return err
+		}
+		next := recs[0]
+		for range crypt.MaxKeys {
+			if err = store.Retire(ctx, tx, crypt.PurposePeer); err != nil {
+				return err
+			}
+			next.ID, next.Version, next.State = uuid.New(), next.Version+1, crypt.StateActive
+			if _, err = store.Insert(ctx, tx, next); err != nil {
+				return err
+			}
+		}
+		_, err = store.List(ctx, tx)
+		return err
+	})
+	if !errors.Is(err, crypt.ErrTooManyKeys) {
+		t.Errorf("got %v", err)
 	}
 }

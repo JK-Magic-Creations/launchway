@@ -35,6 +35,9 @@ func rewrapKeys(ctx context.Context, args []string, out, errOut io.Writer, w wir
 		return fail(errOut, "server: no key was moved", err)
 	}
 	defer done()
+	if err = ids.RewrapStarted(ctx, a.keyRef); err != nil {
+		return fail(errOut, "server: no key was moved", err)
+	}
 	var failed []error
 	organizations := 0
 	if err = eachOrganization(ctx, at.Cell, func(o tenancy.Organization) error {
@@ -57,11 +60,14 @@ func rewrapKeys(ctx context.Context, args []string, out, errOut io.Writer, w wir
 	if code != 0 {
 		to = errOut
 	}
-	if _, err = fmt.Fprint(to, said); err != nil {
+	if _, err = fmt.Fprint(to, said+orderNote); err != nil {
 		return 1
 	}
 	return code
 }
+
+// orderNote ends every report: the order of the steps is what keeps running servers serving.
+const orderNote = "Load both keys on every server first: the order is in the guide Back up and restore, under Changing the root key.\n"
 
 // rewrapReport is what a run says and ends with.
 func rewrapReport(ref string, installation, organizations int, left []string, failed error) (string, int) {

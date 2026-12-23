@@ -24,6 +24,8 @@ const (
 	ErrTooLarge Err = "crypt: the value is too large to seal in a column"
 	// ErrNoKey means the Organization has no key of the version asked for, or none at all: provision one first.
 	ErrNoKey Err = "crypt: the Organization has no such key"
+	// ErrTooManyKeys means a store holds more keys than MaxKeys: a list of them would be cut off, so none is given.
+	ErrTooManyKeys Err = "crypt: more keys are stored than a list holds"
 	// ErrDestroyed means the Organization's keys were destroyed (crypto-shred): what was sealed with them can never be read.
 	ErrDestroyed Err = "crypt: the Organization's keys were destroyed"
 	// ErrInvalid means an argument the part refuses: a malformed table or column name, a nil identifier, a value that is empty

@@ -1,9 +1,9 @@
 -- name: ListDirectoryKeys :many
--- Every key of the directory, newest version last: at most 200 rows.
+-- Every key of the directory, newest version last: one more row than crypt.MaxKeys at most, so that a list cut off is seen.
 SELECT id, purpose, version, state, kek_ref, key_wrapped
 FROM kernel.directory_keys
 ORDER BY purpose, version
-LIMIT 200;
+LIMIT 201;
 
 -- name: InsertDirectoryKey :execrows
 -- A new active version; a version another caller made first is left alone and counts as no row.
@@ -16,11 +16,11 @@ ON CONFLICT DO NOTHING;
 UPDATE kernel.directory_keys SET state = 'retired', retired_at = now() WHERE purpose = @purpose AND state = 'active';
 
 -- name: ListPeerKeys :many
--- Every peer key, newest version last: at most 200 rows.
+-- Every peer key, newest version last: one more row than crypt.MaxKeys at most, so that a list cut off is seen.
 SELECT id, version, state, kek_ref, key_wrapped
 FROM kernel.peer_keys
 ORDER BY version
-LIMIT 200;
+LIMIT 201;
 
 -- name: InsertPeerKey :execrows
 -- A new active version; a version another caller made first is left alone and counts as no row.

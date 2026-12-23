@@ -73,7 +73,7 @@ const listDirectoryKeys = `-- name: ListDirectoryKeys :many
 SELECT id, purpose, version, state, kek_ref, key_wrapped
 FROM kernel.directory_keys
 ORDER BY purpose, version
-LIMIT 200
+LIMIT 201
 `
 
 type ListDirectoryKeysRow struct {
@@ -85,7 +85,7 @@ type ListDirectoryKeysRow struct {
 	KeyWrapped crypt.Wrapped
 }
 
-// Every key of the directory, newest version last: at most 200 rows.
+// Every key of the directory, newest version last: one more row than crypt.MaxKeys at most, so that a list cut off is seen.
 func (q *Queries) ListDirectoryKeys(ctx context.Context) ([]ListDirectoryKeysRow, error) {
 	rows, err := q.db.Query(ctx, listDirectoryKeys)
 	if err != nil {
@@ -117,7 +117,7 @@ const listPeerKeys = `-- name: ListPeerKeys :many
 SELECT id, version, state, kek_ref, key_wrapped
 FROM kernel.peer_keys
 ORDER BY version
-LIMIT 200
+LIMIT 201
 `
 
 type ListPeerKeysRow struct {
@@ -128,7 +128,7 @@ type ListPeerKeysRow struct {
 	KeyWrapped crypt.Wrapped
 }
 
-// Every peer key, newest version last: at most 200 rows.
+// Every peer key, newest version last: one more row than crypt.MaxKeys at most, so that a list cut off is seen.
 func (q *Queries) ListPeerKeys(ctx context.Context) ([]ListPeerKeysRow, error) {
 	rows, err := q.db.Query(ctx, listPeerKeys)
 	if err != nil {
