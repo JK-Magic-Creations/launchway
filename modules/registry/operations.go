@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -324,9 +325,10 @@ func (*registry) listUploads(ctx context.Context, call *api.OrgCall, _ api.None)
 	return UploadPage{Items: out, NextCursor: next}, nil
 }
 
-// endUpload takes an upload away from its sender. The bytes it holds are let go by blob storage once nobody has written to them for
+// endUpload takes an upload away from its sender. Its object is abandoned once that is committed, so it no longer counts towards
+// the uploads the Organization may have open; if that does not happen, blob storage removes it once nobody has written to it for
 // its idle time.
-func (*registry) endUpload(ctx context.Context, call *api.OrgCall, _ api.None) (api.None, error) {
+func (h *registry) endUpload(ctx context.Context, call *api.OrgCall, _ api.None) (api.None, error) {
 	id, err := uuid.Parse(call.Path("upload_id"))
 	if err != nil {
 		return api.None{}, api.NewError("not_found", "There is no such upload.")
@@ -339,10 +341,29 @@ func (*registry) endUpload(ctx context.Context, call *api.OrgCall, _ api.None) (
 	if err != nil {
 		return api.None{}, err
 	}
+	var object *blob.Upload
+	if row.ObjectID != nil {
+		switch up, gone := h.blobs.Upload(ctx, call.Unit, *row.ObjectID); {
+		case gone == nil:
+			object = &up
+		case !errors.Is(gone, blob.ErrNotFound):
+			return api.None{}, gone
+		}
+	}
 	if _, err = db.EndContent(ctx, registrydb.EndContentParams{OrgID: org, ID: id, Now: call.Unit.Now()}); err != nil {
 		return api.None{}, err
 	}
 	call.SetStatus(204)
+	if object != nil {
+		api.Later(call.Call, func(ctx context.Context) (any, error) {
+			err := object.Abandon(ctx, row.LeaseToken)
+			// Its sender may have finished or given it up meanwhile.
+			if errors.Is(err, blob.ErrNotFound) || errors.Is(err, blob.ErrNotGrowing) || errors.Is(err, blob.ErrFenced) {
+				err = nil
+			}
+			return api.None{}, err
+		})
+	}
 	return api.None{}, call.Unit.Record(ctx, entry.Entry{Kind: KindUploadEnded, Target: entry.Ref{Kind: targetRepository, ID: row.RepositoryID},
 		Facts: map[string]any{"repository": row.Repository}})
 }

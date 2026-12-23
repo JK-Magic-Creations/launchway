@@ -1,0 +1,29 @@
+package registry
+
+import (
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+// One credential has at most half of its Organization's room for manifests, so another of the same Organization still gets in,
+// and no Organization or number of them takes more than there is.
+func TestOneCredentialHasAtMostHalfOfItsOrganizationsRoomForManifests(t *testing.T) {
+	r := newRoom()
+	first, second := sender{"acme", uuid.New()}, sender{"acme", uuid.New()}
+	enter := func(who sender, n int64, want bool) func() {
+		t.Helper()
+		leave, ok := r.enter(who, n)
+		if ok != want {
+			t.Errorf("room for %d: %v, not %v", n, ok, want)
+		}
+		return leave
+	}
+	leave := enter(first, manifestRoomPerCredential, true)
+	enter(first, 1, false)
+	enter(second, manifestRoomPerCredential, true)
+	enter(sender{"acme", uuid.New()}, 1, false)
+	enter(sender{"globex", first.credential}, manifestRoomPerCredential, true)
+	leave()
+	enter(first, manifestRoomPerCredential, true)
+}

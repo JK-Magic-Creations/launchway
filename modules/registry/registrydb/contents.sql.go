@@ -108,7 +108,7 @@ func (q *Queries) EndContent(ctx context.Context, arg EndContentParams) (int64, 
 }
 
 const getOpenUpload = `-- name: GetOpenUpload :one
-SELECT c.repository_id, r.name AS repository FROM registry.contents c
+SELECT c.repository_id, r.name AS repository, c.object_id, c.lease_token FROM registry.contents c
 JOIN registry.repositories r ON r.org_id = c.org_id AND r.id = c.repository_id
 WHERE c.org_id = $1 AND c.id = $2 AND c.kind = 'blob' AND c.size IS NULL
 `
@@ -121,13 +121,20 @@ type GetOpenUploadParams struct {
 type GetOpenUploadRow struct {
 	RepositoryID uuid.UUID
 	Repository   string
+	ObjectID     *uuid.UUID
+	LeaseToken   int64
 }
 
 // One upload under way in the Organization, with its repository.
 func (q *Queries) GetOpenUpload(ctx context.Context, arg GetOpenUploadParams) (GetOpenUploadRow, error) {
 	row := q.db.QueryRow(ctx, getOpenUpload, arg.OrgID, arg.ID)
 	var i GetOpenUploadRow
-	err := row.Scan(&i.RepositoryID, &i.Repository)
+	err := row.Scan(
+		&i.RepositoryID,
+		&i.Repository,
+		&i.ObjectID,
+		&i.LeaseToken,
+	)
 	return i, err
 }
 

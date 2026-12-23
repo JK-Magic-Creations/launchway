@@ -68,6 +68,6 @@ ORDER BY c.id LIMIT @page_size::int;
 
 -- name: GetOpenUpload :one
 -- One upload under way in the Organization, with its repository.
-SELECT c.repository_id, r.name AS repository FROM registry.contents c
+SELECT c.repository_id, r.name AS repository, c.object_id, c.lease_token FROM registry.contents c
 JOIN registry.repositories r ON r.org_id = c.org_id AND r.id = c.repository_id
 WHERE c.org_id = @org_id AND c.id = @id AND c.kind = 'blob' AND c.size IS NULL;

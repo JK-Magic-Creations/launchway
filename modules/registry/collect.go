@@ -92,7 +92,7 @@ func (h *registry) collect(ctx context.Context, u *work.Unit, payload []byte) er
 }
 
 // markPage stops showing the blobs of the next page of links that no manifest names.
-func (h *registry) markPage(ctx context.Context, u *work.Unit, at *place, before time.Time) error {
+func (*registry) markPage(ctx context.Context, u *work.Unit, at *place, before time.Time) error {
 	if at.Done {
 		return nil
 	}

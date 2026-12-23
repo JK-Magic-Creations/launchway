@@ -15,7 +15,7 @@ The server serves a container registry at `/v2/`, on the same address as the API
 - Sign-in is an access token sent as the password on each request. There is no token endpoint, catalog or referrers list, so a client or signing tool that needs one of them cannot use the registry yet.
 - The first push makes the repository, in the default Project, visible to the Organization.
 - Behind Cloudflare's Free and Pro plans one request holds at most 100 MB, and a client sends each layer of an image in one request: **a layer over 100 MB cannot be pushed through Cloudflare.** Push from inside your network, to the server's own address over HTTPS; [Open an installation through Cloudflare](cloudflare.md) says how the two addresses stand side by side.
-- A manifest being pushed takes memory on the server, which is bounded: with many large ones at once the server answers 429 and the client tries again.
+- A manifest being pushed takes memory on the server, which is bounded: with many large ones at once the server answers 429 and the client tries again. One credential has at most half of that memory of its Organization.
 - No retention, scanning, web pages or package formats other than OCI.
 
 The [container registry design](../architecture/registry/index.md#the-first-slice-as-built) lists each part of what is built.

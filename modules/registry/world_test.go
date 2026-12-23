@@ -35,7 +35,7 @@ import (
 )
 
 // The callers of the tests, by their token. Each is a member of acme but "stranger", who is a member of globex only; "both" is a
-// member of both. A member of an Organization holds the permissions of their role in it.
+// member of both; "third" and "fourth" are members of initech. A member of an Organization holds the permissions of their role in it.
 var callers = map[string]struct {
 	id    uuid.UUID
 	roles map[string][]string
@@ -45,6 +45,8 @@ var callers = map[string]struct {
 	"viewer":     {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b62"), map[string][]string{"acme": {"registry.read"}}},
 	"maintainer": {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b63"), map[string][]string{"acme": {"registry.read", "registry.delete"}}},
 	"stranger":   {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b64"), map[string][]string{"globex": {"registry.read", "registry.push", "registry.delete"}}},
+	"third":      {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b66"), map[string][]string{"initech": {"registry.read", "registry.push"}}},
+	"fourth":     {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b67"), map[string][]string{"initech": {"registry.read", "registry.push"}}},
 	"both":       {uuid.MustParse("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b65"), map[string][]string{"acme": {"registry.read", "registry.push", "registry.delete"}, "globex": {"registry.read", "registry.push", "registry.delete"}}},
 }
 
@@ -115,6 +117,7 @@ func newWorld(t *testing.T, config ...func(*blob.Config)) *world {
 	cell := blobworld.New(t, registry.Module{}, authz, time.Now(), config...)
 	acme, globex := cell.Organization(t, "acme"), cell.Organization(t, "globex")
 	slugs[acme.Organization().ID()], slugs[globex.Organization().ID()] = "acme", "globex"
+	slugs[cell.Organization(t, "initech").Organization().ID()] = "initech"
 	return &world{t: t, clock: cell.Clock, rec: cell.Recorder, cell: cell.Cell, blobs: cell.Blobs, queue: cell.Queue, acme: acme, globex: globex,
 		door: newDoor(t, cell, authz), api: newAPI(t, cell, authz), removed: removed, leaving: leaving}
 }

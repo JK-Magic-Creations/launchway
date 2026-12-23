@@ -3,24 +3,30 @@ package registry_test
 import (
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
 	"github.com/jk-magic-creations/launchway-kernel/modules/registry"
 )
 
-// Many manifests of the largest size at once, of a shape that costs a decoder the most, take the server a bounded amount of
-// memory: each is refused, for what it holds or for there being no room for it.
+// Many manifests of the largest size at once, of a shape that costs a decoder the most, from enough Organizations and
+// credentials to fill all the room there is for them, take the server a bounded amount of memory: each is refused, for what it
+// holds or for there being no room for it.
 func TestManyLargeManifestsAtOnceTakeABoundedAmountOfMemory(t *testing.T) {
 	w := newWorld(t)
-	w.pushBlob("developer", "acme/app", "a layer")
+	senders := []struct{ who, at string }{{"developer", "acme"}, {"owner", "acme"}, {"stranger", "globex"}, {"both", "globex"}, {"third", "initech"}, {"fourth", "initech"}}
+	for _, s := range senders {
+		w.pushBlob(s.who, s.at+"/app", "a layer of "+s.who)
+	}
 	start := `{"schemaVersion":2,"mediaType":"` + manifestType + `","layers":[{}`
 	hostile := start + strings.Repeat(",{}", (4<<20-len(start)-2)/3) + "]}"
 
-	const senders = 48
+	const sends = 48
 	runtime.GC()
 	var before runtime.MemStats
 	runtime.ReadMemStats(&before)
@@ -39,12 +45,13 @@ func TestManyLargeManifestsAtOnceTakeABoundedAmountOfMemory(t *testing.T) {
 		}
 	}()
 	var sent sync.WaitGroup
-	answers := make(chan int, senders)
-	for range senders {
+	answers := make(chan int, sends)
+	for n := range sends {
 		sent.Add(1)
 		go func() {
 			defer sent.Done()
-			answers <- w.ask("developer", http.MethodPut, "/v2/acme/app/manifests/v1", hostile, "Content-Type", manifestType).Code
+			s := senders[n%len(senders)]
+			answers <- w.ask(s.who, http.MethodPut, "/v2/"+s.at+"/app/manifests/v1", hostile, "Content-Type", manifestType).Code
 		}()
 	}
 	sent.Wait()
@@ -55,7 +62,7 @@ func TestManyLargeManifestsAtOnceTakeABoundedAmountOfMemory(t *testing.T) {
 	for status := range answers {
 		got[status]++
 	}
-	if got[http.StatusBadRequest] == 0 || got[http.StatusBadRequest]+got[http.StatusTooManyRequests] != senders {
+	if got[http.StatusBadRequest] == 0 || got[http.StatusBadRequest]+got[http.StatusTooManyRequests] != sends {
 		t.Errorf("the answers: %v", got)
 	}
 	// The one body the senders share is theirs, not the server's: what is over it is what the server held.
@@ -135,4 +142,16 @@ func TestAManifestOfThousandsOfContentsIsTakenInTime(t *testing.T) {
 	if took := time.Since(began); took > 10*time.Second {
 		t.Errorf("it took %s", took)
 	}
+}
+
+// An upload an Owner ends stops counting towards the uploads the Organization may have open at once, at once.
+func TestAnUploadAnOwnerEndsNoLongerCountsTowardsTheOpenUploads(t *testing.T) {
+	w := newWorld(t, func(c *blob.Config) { c.Grow.MaxOpenUploads = 1 })
+	start := func() *httptest.ResponseRecorder {
+		return w.ask("developer", http.MethodPost, "/v2/acme/app/blobs/uploads/", "")
+	}
+	at := w.want(http.StatusAccepted, start(), "the one upload").Header().Get("Location")
+	w.want(http.StatusTooManyRequests, start(), "one too many")
+	w.want(http.StatusNoContent, w.apiAsk("owner", http.MethodDelete, "/v1/organizations/acme/registry/uploads/"+at[strings.LastIndex(at, "/")+1:]), "end it")
+	w.want(http.StatusAccepted, start(), "another in its place")
 }

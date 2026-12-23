@@ -156,10 +156,11 @@ func ParseManifest(body []byte, mediaType string, most int) (Manifest, error) {
 	return out, nil
 }
 
-// written is how a name this reads of a manifest or of its descriptors is written, given it in lower case.
-func written(lower string) (string, bool) {
+// written is how a name this reads of a manifest or of its descriptors is written, given one a decoder takes for it: a decoder
+// folds letters as Unicode does, so that a long s is an s to it.
+func written(key string) (string, bool) {
 	for _, name := range [...]string{"schemaVersion", "mediaType", "config", "layers", "manifests", "digest", "size"} {
-		if strings.ToLower(name) == lower {
+		if strings.EqualFold(name, key) {
 			return name, true
 		}
 	}
@@ -229,12 +230,11 @@ func (w walker) object(depth int) error {
 		if !ok {
 			return ErrManifest
 		}
-		lower := strings.ToLower(key)
-		if want, read := written(lower); read {
-			if seen[lower] || key != want {
+		if want, read := written(key); read {
+			if seen[want] || key != want {
 				return ErrManifest
 			}
-			seen[lower] = true
+			seen[want] = true
 		}
 		// Annotations hold names of their own, which this does not read.
 		if key == "annotations" {

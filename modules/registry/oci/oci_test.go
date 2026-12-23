@@ -99,6 +99,7 @@ func TestAManifestThatSaysANameTwiceOrInAnotherCaseIsRefused(t *testing.T) {
 	}
 	for name, body := range map[string]string{
 		"layers twice":            `{"schemaVersion":2,"config":` + d + `,"layers":[],"layers":[` + d + `]}`,
+		"layers with a long s":    `{"schemaVersion":2,"config":` + d + `,"layers":[],"layerſ":[` + d + `]}`,
 		"layers in another case":  `{"schemaVersion":2,"config":` + d + `,"Layers":[` + d + `]}`,
 		"both cases":              `{"schemaVersion":2,"config":` + d + `,"layers":[],"LAYERS":[` + d + `]}`,
 		"a digest twice":          `{"schemaVersion":2,"config":{"digest":"x","digest":"sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08","size":4}}`,

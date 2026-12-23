@@ -168,7 +168,11 @@ func (q *request) receive() (m *manifestPush, leave func(), err error) {
 		return nil, leave, err
 	}
 	var most, named int64
+	who := sender{org: q.call.Param("org")}
 	if err = q.read(func(ctx context.Context, u *work.Unit) (err error) {
+		if who.credential = u.Actor().TokenRef; who.credential == uuid.Nil {
+			who.credential = u.Actor().Ref
+		}
 		if most, err = q.settings.Int(ctx, u, SettingMaxManifestBytes); err != nil {
 			return err
 		}
@@ -185,7 +189,7 @@ func (q *request) receive() (m *manifestPush, leave func(), err error) {
 	if expect < 0 {
 		expect = most
 	}
-	leave, ok := q.manifests.enter(q.call.Param("org"), expect)
+	leave, ok := q.manifests.enter(who, expect)
 	if !ok {
 		q.w.Header().Set("Retry-After", "1")
 		return nil, func() {}, refused(http.StatusTooManyRequests, codeTooMany, "too many manifests are being pushed: try again shortly")
