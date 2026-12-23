@@ -14,10 +14,10 @@ import (
 
 const createRefRule = `-- name: CreateRefRule :one
 INSERT INTO git.ref_rules (org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by,
-    approval_asks, required_approvals)
+    approval_asks, required_approvals, required_checks)
 VALUES ($1, $2, $3::uuid, $4, $5, $6, $7, $8, $9::uuid[], $10::uuid[], $11, $12, $13::timestamptz, $14,
-    $15::text[], NULLIF($16::int, 0))
-RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals
+    $15::text[], NULLIF($16::int, 0), $17::text[])
+RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks
 `
 
 type CreateRefRuleParams struct {
@@ -37,6 +37,7 @@ type CreateRefRuleParams struct {
 	MadeBy            uuid.UUID
 	ApprovalAsks      []string
 	RequiredApprovals int32
+	RequiredChecks    []string
 }
 
 // A new rule.
@@ -58,6 +59,7 @@ func (q *Queries) CreateRefRule(ctx context.Context, arg CreateRefRuleParams) (G
 		arg.MadeBy,
 		arg.ApprovalAsks,
 		arg.RequiredApprovals,
+		arg.RequiredChecks,
 	)
 	var i GitRefRule
 	err := row.Scan(
@@ -77,6 +79,7 @@ func (q *Queries) CreateRefRule(ctx context.Context, arg CreateRefRuleParams) (G
 		&i.MadeBy,
 		&i.ApprovalAsks,
 		&i.RequiredApprovals,
+		&i.RequiredChecks,
 	)
 	return i, err
 }
@@ -101,7 +104,7 @@ func (q *Queries) DeleteRefRule(ctx context.Context, arg DeleteRefRuleParams) (i
 }
 
 const listRefRules = `-- name: ListRefRules :many
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks FROM git.ref_rules
 WHERE org_id = $1 AND repository_id IS NOT DISTINCT FROM $2::uuid AND id > $3::uuid
 ORDER BY id LIMIT $4
 `
@@ -145,6 +148,7 @@ func (q *Queries) ListRefRules(ctx context.Context, arg ListRefRulesParams) ([]G
 			&i.MadeBy,
 			&i.ApprovalAsks,
 			&i.RequiredApprovals,
+			&i.RequiredChecks,
 		); err != nil {
 			return nil, err
 		}
@@ -184,7 +188,7 @@ func (q *Queries) LockRefRules(ctx context.Context, arg LockRefRulesParams) (int
 }
 
 const refRuleByID = `-- name: RefRuleByID :one
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks FROM git.ref_rules
 WHERE org_id = $1 AND id = $2 AND repository_id IS NOT DISTINCT FROM $3::uuid
 `
 
@@ -215,12 +219,13 @@ func (q *Queries) RefRuleByID(ctx context.Context, arg RefRuleByIDParams) (GitRe
 		&i.MadeBy,
 		&i.ApprovalAsks,
 		&i.RequiredApprovals,
+		&i.RequiredChecks,
 	)
 	return i, err
 }
 
 const refRulesOf = `-- name: RefRulesOf :many
-SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals FROM git.ref_rules
+SELECT org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks FROM git.ref_rules
 WHERE org_id = $1 AND (repository_id IS NULL OR repository_id = $2::uuid)
 ORDER BY repository_id NULLS FIRST, pattern
 LIMIT $3
@@ -259,6 +264,7 @@ func (q *Queries) RefRulesOf(ctx context.Context, arg RefRulesOfParams) ([]GitRe
 			&i.MadeBy,
 			&i.ApprovalAsks,
 			&i.RequiredApprovals,
+			&i.RequiredChecks,
 		); err != nil {
 			return nil, err
 		}
@@ -274,9 +280,9 @@ const updateRefRule = `-- name: UpdateRefRule :one
 UPDATE git.ref_rules
 SET pattern = $1, allow_delete = $2, allow_force = $3, allow_direct = $4, allow_create = $5,
     creator_ids = $6::uuid[], bypass_ids = $7::uuid[], bypass_reason = $8, is_default = false,
-    approval_asks = $9::text[], required_approvals = NULLIF($10::int, 0)
-WHERE org_id = $11 AND id = $12 AND repository_id IS NOT DISTINCT FROM $13::uuid
-RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals
+    approval_asks = $9::text[], required_approvals = NULLIF($10::int, 0), required_checks = $11::text[]
+WHERE org_id = $12 AND id = $13 AND repository_id IS NOT DISTINCT FROM $14::uuid
+RETURNING org_id, id, repository_id, pattern, allow_delete, allow_force, allow_direct, allow_create, creator_ids, bypass_ids, bypass_reason, is_default, created_at, made_by, approval_asks, required_approvals, required_checks
 `
 
 type UpdateRefRuleParams struct {
@@ -290,6 +296,7 @@ type UpdateRefRuleParams struct {
 	BypassReason      string
 	ApprovalAsks      []string
 	RequiredApprovals int32
+	RequiredChecks    []string
 	OrgID             uuid.UUID
 	ID                uuid.UUID
 	RepositoryID      *uuid.UUID
@@ -308,6 +315,7 @@ func (q *Queries) UpdateRefRule(ctx context.Context, arg UpdateRefRuleParams) (G
 		arg.BypassReason,
 		arg.ApprovalAsks,
 		arg.RequiredApprovals,
+		arg.RequiredChecks,
 		arg.OrgID,
 		arg.ID,
 		arg.RepositoryID,
@@ -330,6 +338,7 @@ func (q *Queries) UpdateRefRule(ctx context.Context, arg UpdateRefRuleParams) (G
 		&i.MadeBy,
 		&i.ApprovalAsks,
 		&i.RequiredApprovals,
+		&i.RequiredChecks,
 	)
 	return i, err
 }

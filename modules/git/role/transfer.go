@@ -422,6 +422,7 @@ func (s *Server) lastJudgement(ctx context.Context, c *call, updates []RefUpdate
 func (s *Server) packProcess(c *call, l *lease, protocol string, limit int64, updates []RefUpdate, stdin io.Reader, out io.Writer, stderr *bytes.Buffer) Process {
 	cmd := command(c.req, l.path, protocol, limit)
 	if c.req.service == receivePack {
+		cmd.clientPush = !c.keeps
 		cmd.denyNonFastForward = c.denyForce || s.storage.touchesDefault(l.path, updates)
 	}
 	return s.storage.git.process(cmd, stdin, out, &limitedBuffer{buf: stderr, max: 64 << 10})

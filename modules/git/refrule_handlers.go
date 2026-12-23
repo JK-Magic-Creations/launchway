@@ -40,9 +40,11 @@ type RefRuleBody struct {
 	Bypass       []string         `json:"bypass"`
 	BypassReason string           `json:"bypass_reason,omitempty"`
 	Approvals    ApprovalRuleBody `json:"approvals"`
-	Default      bool             `json:"default"`
-	CreatedAt    time.Time        `json:"created_at"`
-	MadeBy       string           `json:"made_by,omitempty"`
+	// RequiredChecks are the checks that must have passed for the commit that is merged.
+	RequiredChecks []string  `json:"required_checks"`
+	Default        bool      `json:"default"`
+	CreatedAt      time.Time `json:"created_at"`
+	MadeBy         string    `json:"made_by,omitempty"`
 }
 
 // RefRulePage is a page of rules of refs.
@@ -63,9 +65,11 @@ type RefRuleSettingsBody struct {
 	Bypass       []string `json:"bypass"`
 	BypassReason *string  `json:"bypass_reason"`
 	// Approvals may be left out of a new rule, which then asks nothing of an approval, and of a change of a rule that asks nothing.
-	Approvals            *ApprovalRuleBody `json:"approvals,omitempty"`
-	RequireLinearHistory bool              `json:"require_linear_history,omitempty"`
-	RequireSignedCommits bool              `json:"require_signed_commits,omitempty"`
+	Approvals *ApprovalRuleBody `json:"approvals,omitempty"`
+	// RequiredChecks may be left out in the same way.
+	RequiredChecks       *[]string `json:"required_checks,omitempty"`
+	RequireLinearHistory bool      `json:"require_linear_history,omitempty"`
+	RequireSignedCommits bool      `json:"require_signed_commits,omitempty"`
 }
 
 // missingSetting says which field of the body is not given, or nothing when all are.
@@ -117,7 +121,7 @@ func ruleBodyOf(r RefRule) RefRuleBody {
 		scope = "repository"
 	}
 	return RefRuleBody{ID: r.ID.String(), Scope: scope, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect,
-		AllowCreate: r.AllowCreate, Creators: ids(r.Creators), Bypass: ids(r.Bypass), BypassReason: r.BypassReason, Approvals: approvalRuleBody(r.Approvals), Default: r.Default, CreatedAt: r.CreatedAt.UTC(), MadeBy: madeBy(r.MadeBy)}
+		AllowCreate: r.AllowCreate, Creators: ids(r.Creators), Bypass: ids(r.Bypass), BypassReason: r.BypassReason, Approvals: approvalRuleBody(r.Approvals), RequiredChecks: append([]string{}, r.Checks...), Default: r.Default, CreatedAt: r.CreatedAt.UTC(), MadeBy: madeBy(r.MadeBy)}
 }
 
 func parseIDs(in []string) ([]uuid.UUID, error) {
@@ -148,7 +152,11 @@ func ruleSettingsOf(in RefRuleSettingsBody) (RefRuleSettings, error) {
 	if a := in.Approvals; a != nil {
 		approvals = pulls.ReviewRule{Required: a.Required, FreshOnly: a.FreshOnly, NotByAuthor: a.NotByAuthor, NotByPusher: a.NotByPusher}
 	}
-	return RefRuleSettings{Approvals: approvals, Pattern: in.Pattern, AllowDelete: *in.AllowDelete, AllowForce: *in.AllowForce, AllowDirect: *in.AllowDirect, AllowCreate: *in.AllowCreate,
+	var checks []string
+	if in.RequiredChecks != nil {
+		checks = *in.RequiredChecks
+	}
+	return RefRuleSettings{Approvals: approvals, Checks: checks, Pattern: in.Pattern, AllowDelete: *in.AllowDelete, AllowForce: *in.AllowForce, AllowDirect: *in.AllowDirect, AllowCreate: *in.AllowCreate,
 		Creators: creators, Bypass: bypass, BypassReason: *in.BypassReason, RequireLinearHistory: in.RequireLinearHistory, RequireSignedCommits: in.RequireSignedCommits}, nil
 }
 
@@ -238,12 +246,15 @@ func (h *Hosting) updateRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 	if err != nil {
 		return RefRuleBody{}, problem(err)
 	}
-	if in.Approvals == nil {
+	if in.Approvals == nil || in.RequiredChecks == nil {
 		old, oerr := h.RefRule(ctx, call.Unit, scope, id)
 		if oerr != nil {
 			return RefRuleBody{}, ruleProblem(oerr)
 		}
-		if old.Approvals != (pulls.ReviewRule{}) {
+		if in.RequiredChecks == nil && len(old.Checks) > 0 {
+			return RefRuleBody{}, problem(refuse(ErrInvalid, "the rule asks for checks, and a change replaces all of a rule: give required_checks too, as they are or as you want them"))
+		}
+		if in.Approvals == nil && old.Approvals != (pulls.ReviewRule{}) {
 			return RefRuleBody{}, problem(refuse(ErrInvalid, "the rule says what an approval must be, and a change replaces all of a rule: give approvals too, as it is or as you want it"))
 		}
 	}

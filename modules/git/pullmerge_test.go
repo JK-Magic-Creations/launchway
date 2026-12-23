@@ -56,7 +56,7 @@ func ofHead(head, more string) string { return fmt.Sprintf(`{"head":%q%s}`, head
 func (s mergeServer) can(t *testing.T, who string) string {
 	t.Helper()
 	a := s.w.as(t, who, "GET", pullOne+"/mergeability", "")
-	expect(t, "mergeability", a, 200, "checks_judged", "false")
+	expect(t, "mergeability", a, 200)
 	out := []string{fmt.Sprint(a.body["state"])}
 	for _, raw := range itemsOf(t, a.body["blockers"]) {
 		out = append(out, fmt.Sprint(object(t, raw)["code"]))

@@ -43,9 +43,6 @@ func pullMergeKinds() []entry.Spec {
 	}}}
 }
 
-// checksNotJudged is said wherever the server says that a pull request can be merged: it holds a merge to no check yet.
-const checksNotJudged = "Pipeline results are not looked at: this server does not hold a merge to them yet, so nothing here says that they passed."
-
 // MergeBlockerBody is a reason why a pull request cannot be merged now.
 type MergeBlockerBody struct {
 	Code  string `json:"code"`
@@ -94,16 +91,28 @@ type gate struct {
 	// refused is the refusal of the rules of the refs, with its entry, and bypassed are the rules the one who merges went past.
 	refused  *api.RefusedPush
 	bypassed []api.RefBypass
+	checks   []pulls.CheckVerdict
 }
 
-// gateOf judges a live pull request for the commit it is at. A rule, a review or a right that cannot be read is an error, never a yes.
-func (h *Hosting) gateOf(ctx context.Context, u *work.Unit, repo Repository, row gitdb.GitPullRequest) (gate, error) {
+// gateOf judges a live pull request for the commit it is at. A rule, a review, a check or a right that cannot be read is an error, never a yes.
+// The unit that decides a merge locks the checks, so that no run starts or ends between the read and the decision (readChecks).
+func (h *Hosting) gateOf(ctx context.Context, u *work.Unit, repo Repository, row gitdb.GitPullRequest, deciding bool) (gate, error) {
 	read, err := h.readReviews(ctx, u, repo.ID, row)
 	if err != nil {
 		return gate{}, err
 	}
 	approvals, asked := read.counts()
 	g := gate{blockers: pulls.Tally{Draft: row.IsDraft, Title: row.Title, Approvals: approvals, ChangesRequested: asked, Rule: read.rule}.Blockers()}
+	required, err := h.requiredChecks(ctx, u, repo.ID, row.TargetBranch)
+	if err != nil {
+		return gate{}, err
+	}
+	checks, err := h.readChecks(ctx, u, row, required, deciding)
+	if err != nil {
+		return gate{}, err
+	}
+	g.checks = checks.required
+	g.blockers = append(g.blockers, pulls.CheckBlockers(checks.required)...)
 	agreed, err := h.agreed(ctx, u, read)
 	if err != nil {
 		return gate{}, err
@@ -184,17 +193,19 @@ func (h *Hosting) getMergeability(ctx context.Context, call *api.OrgCall, _ api.
 	if err != nil {
 		return MergeabilityBody{}, err
 	}
-	out := MergeabilityBody{Head: row.Head, Base: row.Base, State: row.State, Blockers: []MergeBlockerBody{}, Conflicts: []string{}, ChecksText: checksNotJudged, DefaultMethod: string(gitview.MergeCommit)}
+	out := MergeabilityBody{Head: row.Head, Base: row.Base, State: row.State, Blockers: []MergeBlockerBody{}, Conflicts: []string{}, DefaultMethod: string(gitview.MergeCommit)}
 	for _, m := range gitview.Methods() {
 		out.Methods = append(out.Methods, string(m))
 	}
+	_, out.ChecksText = checksWords(nil)
 	if !pullLive(row) {
 		return out, nil
 	}
-	g, err := h.gateOf(ctx, call.Unit, repo, row)
+	g, err := h.gateOf(ctx, call.Unit, repo, row, false)
 	if err != nil {
 		return MergeabilityBody{}, problem(err)
 	}
+	out.ChecksJudged, out.ChecksText = checksWords(g.checks)
 	if _, tried := b.PrepareMerge(ctx, c, gitview.Merge{Source: row.SourceBranch, Target: row.TargetBranch, Head: row.Head, Method: gitview.MergeCommit, Try: true}); tried != nil {
 		why, no, ok := gitBlocker(tried)
 		if !ok {
@@ -226,6 +237,8 @@ type landing struct {
 	// drop says the source branch goes with the merge, and kept why it does not although it was asked for.
 	drop bool
 	kept string
+	// checks are the required checks the merge was decided on.
+	checks []pulls.CheckVerdict
 }
 
 // mergePull merges a pull request (gitMergePullRequest).
@@ -363,10 +376,11 @@ func (l *landing) decide(ctx context.Context, call *api.OrgCall) (MergedBody, er
 	if err := lockPullRepository(ctx, u, l.repo.ID); err != nil {
 		return MergedBody{}, err
 	}
-	g, err := l.judged(ctx, u)
+	g, err := l.judged(ctx, u, true)
 	if err != nil {
 		return MergedBody{}, err
 	}
+	l.checks = g.checks
 	if len(g.blockers) > 0 {
 		if g.refused != nil && g.refused.Record != nil {
 			return MergedBody{}, &api.RefusedPush{Message: g.refused.Message, Record: g.refused.Record, Answer: notMerged(g.blockers)} // the door answers it, with its entry
@@ -392,7 +406,7 @@ func (l *landing) merged() mergeOf {
 }
 
 // judged reads the pull request again and judges it, for the commit the merge was put together from.
-func (l *landing) judged(ctx context.Context, u *work.Unit) (gate, error) {
+func (l *landing) judged(ctx context.Context, u *work.Unit, deciding bool) (gate, error) {
 	row, err := gitdb.New(u.Tx()).GetPullRequest(ctx, gitdb.GetPullRequestParams{OrgID: u.Organization(), RepositoryID: l.repo.ID, Number: l.row.Number})
 	if tenancy.IsNoRows(err) {
 		return gate{}, pullProblem(pulls.ErrNotFound)
@@ -406,13 +420,13 @@ func (l *landing) judged(ctx context.Context, u *work.Unit) (gate, error) {
 	if row.TargetBranch != l.row.TargetBranch {
 		return gate{}, pullProblem(pulls.Refuse("the pull request goes to another branch now; look at it again before merging"))
 	}
-	g, err := l.h.gateOf(ctx, u, l.repo, row)
+	g, err := l.h.gateOf(ctx, u, l.repo, row, deciding)
 	return g, problem(err)
 }
 
 // judgeAgain judges once more right before Git is asked. What it finds is kept for the third step, as for every commit.
 func (l *landing) judgeAgain(ctx context.Context, u *work.Unit) error {
-	g, err := l.judged(ctx, u)
+	g, err := l.judged(ctx, u, false)
 	var known *api.Error
 	switch {
 	case errors.As(err, &known):
@@ -498,7 +512,8 @@ func (l *landing) record(ctx context.Context, call *api.OrgCall) (any, error) {
 		return nil, err
 	}
 	call.SetETag(pullETag(row))
-	return MergedBody{PullRequest: pullBodyOf(row, text), Commit: l.prepared.Commit, BranchDeleted: l.drop, BranchKept: l.kept, ChecksText: checksNotJudged}, nil
+	judged, said := checksWords(l.checks)
+	return MergedBody{PullRequest: pullBodyOf(row, text), Commit: l.prepared.Commit, BranchDeleted: l.drop, BranchKept: l.kept, ChecksJudged: judged, ChecksText: said}, nil
 }
 
 // enterMerge takes the pull lock of the repository for the record of a merge, once the keys its signals are sealed with are at hand: no key is

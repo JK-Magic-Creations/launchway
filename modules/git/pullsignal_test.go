@@ -53,7 +53,7 @@ func TestAPushToThePullRequestHasItMergedWithItsTargetToBeTested(t *testing.T) {
 		t.Fatalf("%d signals, %v", len(got), err)
 	}
 	s := got[0]
-	if s.Repository != w.repo.ID || s.Number != 1 || s.Order != 2 || s.Head != hex("3") || s.Base != hex("2") || s.Into != "main" || s.Commit != hex("8") || s.Ref != "refs/launchway/pull/1/merge" {
+	if s.Repository != w.repo.ID || s.Number != 1 || s.Order != 1 || s.Head != hex("3") || s.Base != hex("2") || s.Into != "main" || s.Commit != hex("8") || s.Ref != "refs/launchway/pull/1/merge" {
 		t.Errorf("the signal: %+v", s)
 	}
 	if !s.ChangedKnown || !slices.Equal(s.Changed, []string{"web/a.ts"}) || s.Pusher != ev.Pusher || s.PusherKind != ev.PusherKind || !slices.Equal(s.Holds, ev.Holds) {
@@ -91,7 +91,7 @@ func TestAMergeToTestThatCannotBeMadeSaysNothing(t *testing.T) {
 	if got, err := w.tested(t, 0); err != nil || len(got) != 0 || w.entriesOf(git.KindPullTestMerged) != 0 {
 		t.Errorf("a change that was replaced: %d signals, %v", len(got), err)
 	}
-	if got, err := w.tested(t, 1); err != nil || len(got) != 1 || got[0].Head != hex("5") || got[0].Order != 3 {
+	if got, err := w.tested(t, 1); err != nil || len(got) != 1 || got[0].Head != hex("5") || got[0].Order != 2 {
 		t.Errorf("the newer change: %+v, %v", got, err)
 	}
 }
@@ -108,12 +108,12 @@ func TestAnOpenedPullRequestIsMergedWithItsTargetToBeTested(t *testing.T) {
 	}
 	var task struct {
 		Number int32 `json:"number"`
-		Seq    int32 `json:"seq"`
+		Test   int64 `json:"test"`
 		By     struct {
 			ID string `json:"id"`
 		} `json:"by"`
 	}
-	if err := json.Unmarshal(raw[0], &task); err != nil || task.Number != 2 || task.Seq != 1 || task.By.ID != ann.String() {
+	if err := json.Unmarshal(raw[0], &task); err != nil || task.Number != 2 || task.Test != 1 || task.By.ID != ann.String() {
 		t.Errorf("the merge to test: %s %v", raw[0], err)
 	}
 }

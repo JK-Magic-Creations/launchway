@@ -32,6 +32,11 @@ const (
 	// BlockPermission is a branch only maintainers and Owners move, and none of them approved this commit.
 	BlockPermission Code = "permission"
 	BlockBranchRule Code = "branch_rule"
+	// BlockCheckFailed, BlockCheckPending and BlockCheckMissing are required checks that failed or were stopped, that go on, and that did not
+	// report on the commit.
+	BlockCheckFailed  Code = "check_failed"
+	BlockCheckPending Code = "check_pending"
+	BlockCheckMissing Code = "check_missing"
 	// BlockArchived is a repository that takes no change.
 	BlockArchived Code = "archived"
 )
@@ -47,7 +52,7 @@ func (b Blocker) Whose() string {
 	switch b.Code {
 	case BlockChangesRequested, BlockApprovals, BlockPermission:
 		return "reviewers"
-	case BlockChecking, BlockMoved:
+	case BlockChecking, BlockMoved, BlockCheckPending, BlockCheckMissing:
 		return "machine"
 	}
 	return "author"

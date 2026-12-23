@@ -333,3 +333,8 @@ func (h *Hosting) SetSecretsReachForTest(f SecretsReach) { h.secretsReach = f }
 func (h *Hosting) TestPull(ctx context.Context, org uuid.UUID, payload []byte) (jobs.Record, error) {
 	return h.testPullFor(ctx, org, payload)
 }
+
+// TakePullCheck keeps a report of a run, as the kernel hands one to the module.
+func (h *Hosting) TakePullCheck(ctx context.Context, u *work.Unit, body []byte) error {
+	return h.takePullCheck(ctx, module.Taking{Organization: u.Organization(), Tx: u.Tx(), Now: u.Now()}, body)
+}

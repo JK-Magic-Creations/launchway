@@ -573,6 +573,10 @@ func (h *Hosting) purgeJob(ctx context.Context, u *work.Unit, raw []byte) error 
 
 // eraseReviewsOf erases a batch of what was said about the pull requests of a repository, and says whether there may be more.
 func eraseReviewsOf(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, batch int32) (bool, error) {
+	checks, err := q.ErasePullChecksOfRepository(ctx, gitdb.ErasePullChecksOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
+	if err != nil || checks == int64(batch) {
+		return true, err
+	}
 	marks, err := q.ErasePullViewedOfRepository(ctx, gitdb.ErasePullViewedOfRepositoryParams{OrgID: org, RepositoryID: repo, Batch: batch})
 	if err != nil || marks == int64(batch) {
 		return true, err

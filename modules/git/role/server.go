@@ -178,6 +178,8 @@ type call struct {
 	judge   Judge
 	// denyForce is the judge's plan for the push of this request: Git runs with the refusal of non-fast-forward updates.
 	denyForce bool
+	// keeps says the server writes a ref of its own (ServerRefs), which no push of a client does.
+	keeps bool
 	// judged is the push once it was judged and allowed: from then on it is judged again while its pack comes in (standing).
 	judged  atomic.Pointer[Push]
 	startBy time.Time

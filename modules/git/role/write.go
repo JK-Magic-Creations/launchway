@@ -483,7 +483,7 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	}
 	push := Push{Organization: k.req.org, Repository: k.req.repo, Caller: k.caller, Updates: updates}
 	if p.Kept {
-		k.denyForce = false // the merge of a newer change does not follow that of the one before
+		k.keeps, k.denyForce = true, false // the merge of a newer change does not follow that of the one before
 		if p.Old == p.Commit {
 			k.outcome = OutcomeOK // an earlier call kept it
 			return s.keptChange(ctx, l, p), nil
