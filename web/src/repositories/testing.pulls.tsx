@@ -109,7 +109,7 @@ export async function open(
     ...asMember,
     "GET /v1/access/member/me": ok({ ...memberMe, role }),
     [`GET ${base}`]: ok(repository()),
-    [`GET ${base}/refs?kind=branch&limit=1`]: ok({ items: [branch("main")] }),
+    [`GET ${base}/refs?kind=branch&limit=100`]: ok({ items: [branch("main")] }),
     [`GET ${base}/tree?last_commits=true`]: ok({
       commit: sha("a"),
       id: sha("c"),

@@ -11,6 +11,7 @@ import { Pill } from "../kit/Pill.tsx";
 import { type ListRow, RowList } from "../kit/RowList.tsx";
 import { SearchField } from "../kit/SearchField.tsx";
 import { ShowMore } from "../kit/ShowMore.tsx";
+import { viewAddress } from "./addresses.ts";
 import { hasHidden } from "./code.ts";
 import { HiddenNote, Name } from "./Name.tsx";
 import type { CodeSource } from "./source.ts";
@@ -18,17 +19,45 @@ import { useDebounced, useRefs } from "./useRefs.ts";
 
 // What several pages of repositories show, in one file: a page that shows them loads one, not three (WD-71).
 
+/** missingRef finds the ref in the server's refusal of a branch, a tag or a commit that is not there. */
+const missingRef = /^there is no branch, tag or commit "(.+?)"/;
+
 /** Failed says in plain words why a read of a repository did not come: a thing that is not there, a role that may not read, or the
  * server's own words for anything else. what names the thing, as in "This file". */
 export function Failed({
   error,
   what,
   action,
+  repository,
 }: {
   readonly error: ApiError;
   readonly what: string;
   readonly action?: ReactNode;
+  /** The repository read, so that a ref that is not there leads to the ones that are. */
+  readonly repository?: string;
 }) {
+  const ref = error.kind === "not_found" ? missingRef.exec(error.detail ?? "")?.[1] : undefined;
+  if (ref !== undefined) {
+    return (
+      <ErrorState
+        error={error}
+        wording={{
+          title: `There is no branch, tag or commit “${ref}”`,
+          advice: "It may have been renamed or deleted, or the address has a mistake.",
+        }}
+        {...(repository === undefined
+          ? { ...(action === undefined ? {} : { action }) }
+          : {
+              action: (
+                <p>
+                  <Link to={viewAddress(repository)}>Open the default branch</Link>{" "}
+                  <Link to={viewAddress(repository, { tab: "branches" })}>See all branches</Link>
+                </p>
+              ),
+            })}
+      />
+    );
+  }
   const wording =
     error.kind === "not_found"
       ? {
@@ -237,4 +266,29 @@ export async function isBranch(source: CodeSource, ref: string | undefined, sign
   }
   const found = await source.refs({ kind: "branch", q: ref, limit: 100 }, undefined, signal);
   return found.items.some((r) => r.name === ref);
+}
+
+/** What a repository has to show: nothing, tags only, or branches, and whether its default branch is one of them. */
+export type Standing =
+  | { readonly kind: "empty" | "tags" | "branches" }
+  | { readonly kind: "no_default"; readonly shown: string; readonly only: boolean };
+
+export async function standingOf(source: CodeSource, defaultBranch: string, signal: AbortSignal): Promise<Standing> {
+  const page = await source.refs({ kind: "branch", limit: 100 }, undefined, signal);
+  const first = page.items[0];
+  if (first === undefined) {
+    const tags = await source.refs({ kind: "tag", limit: 1 }, undefined, signal);
+    return { kind: tags.items.length > 0 ? "tags" : "empty" };
+  }
+  if (
+    page.items.some((r) => r.is_default) ||
+    (page.next !== undefined && (await isBranch(source, defaultBranch, signal)))
+  ) {
+    return { kind: "branches" };
+  }
+  // The branch with the newest commit is where the work was last.
+  const newest = page.items
+    .slice(1)
+    .reduce((a, b) => (Date.parse(b.tip.authored_at) > Date.parse(a.tip.authored_at) ? b : a), first);
+  return { kind: "no_default", shown: newest.name, only: page.items.length === 1 };
 }

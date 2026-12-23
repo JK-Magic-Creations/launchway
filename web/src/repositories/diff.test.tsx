@@ -73,7 +73,12 @@ const patchOf = (path: string) => `GET ${base}/compare?base=${sha(2)}&head=${sha
 
 async function open(address: string, routes: Readonly<Record<string, Reply>>) {
   window.history.replaceState(null, "", address);
-  const sent = fakeServer({ ...asMember, [`GET ${base}`]: ok(repository), ...routes });
+  const sent = fakeServer({
+    ...asMember,
+    [`GET ${base}`]: ok(repository),
+    [`GET ${base}/refs?kind=branch&limit=100`]: ok({ items: [{ name: "main", is_default: true }] }),
+    ...routes,
+  });
   await memberSession.read();
   render(
     <Params value={{ repository: "payments" }}>
