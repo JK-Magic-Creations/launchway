@@ -404,7 +404,7 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if reason := refusalOf(in, by, pool); reason != "" {
 		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
 	}
-	if reason, perr := f.ownPoolRefusal(ctx, u, row, EventPush, nil); perr != nil || reason != "" {
+	if reason, perr := f.ownPoolRefusal(ctx, u, row, in.event(), nil); perr != nil || reason != "" {
 		if perr != nil {
 			return perr
 		}
@@ -425,6 +425,14 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	}
 	_, err = f.begin(ctx, u, row, pool, in.Name, number, hours, by, &t)
 	return err
+}
+
+// event is what starts the Flight, as a pool and a step are told it.
+func (in pushStart) event() string {
+	if in.Pull != nil {
+		return EventPullRequest
+	}
+	return EventPush
 }
 
 // startable finds the pipeline a push is to start a Flight of, held against a change while it is started, and says whether there is one to
