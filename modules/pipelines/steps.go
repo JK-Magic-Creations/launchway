@@ -354,7 +354,7 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 	if err == nil {
 		err = f.recheck(ctx, u, s, &out)
 	}
-	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, branch.name) {
+	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, s.flight, branch.name) {
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
 			return StepWork{}, err
 		}
@@ -462,7 +462,7 @@ func stepWorkOf(s stepOf, branch defaultBranch, grants []Grant, org string) (Ste
 			out.GrantHint = lateRefHint
 		}
 	}
-	if ref, named := namedCredential(s.pipe); named {
+	if ref, named := cloneCredential(s.pipe, s.flight); named {
 		if covered(grants, UseGit, ref) {
 			out.Credential = &ref // the credential to clone the repository is not one of the step's secrets, and is granted as the use git
 		} else {
@@ -620,7 +620,8 @@ func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {
 	return facts
 }
 
-// secretsGiven decides which of a step's secrets it is given: none when the pipeline file was read where its secrets may not be used (the
+// secretsGiven decides which of a step's secrets it is given: none in a Flight for a pull request, whatever its ref and the patterns are, as
+// what kind of run it is comes before every other question; none when the pipeline file was read where its secrets may not be used (the
 // ref rule: unlinked, ref_not_allowed), and otherwise those a grant covers for the pipeline that was made before what the Flight runs was asked
 // for; the others are withheld with no_grant, or with granted_after_start when only later grants cover them. It answers what was given, why
 // anything was withheld, and what was.

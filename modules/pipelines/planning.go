@@ -216,7 +216,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 	if out.Ref, err = f.readFrom(ctx, u, fl, pr, stale); err != nil {
 		return PlanWork{}, err
 	}
-	if ref, named := namedCredential(pr); named {
+	if ref, named := cloneCredential(pr, fl); named {
 		if covered(grants, UseGit, ref) {
 			out.Credential = &ref
 		} else {
@@ -224,7 +224,7 @@ func (f *Flights) HeldPlan(ctx context.Context, u *work.Unit, item uuid.UUID, fe
 		}
 		withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	}
-	if wantsCloneToken(pr, branch.name) {
+	if wantsCloneToken(pr, fl, branch.name) {
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, fl.ID, *pr.RepositoryID); err != nil {
 			return PlanWork{}, err
 		}

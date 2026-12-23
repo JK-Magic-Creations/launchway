@@ -3,6 +3,7 @@ package pipelines_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -124,13 +125,69 @@ func TestAPullRequestRunsTheMergeByTheTargetsDefinitionWithoutSecrets(t *testing
 	}
 }
 
-// A Flight for a pull request is given no secret even when nothing was kept on it that says so.
+// What kind of run it is comes before the ref: a Flight for a pull request is given no secret even when nothing was kept on it that says so, and
+// when the secrets are allowed on the very ref it runs at. Any other Flight at that ref would be given them.
 func TestTheEventAloneKeepsAPullRequestFromSecrets(t *testing.T) {
-	if got := pipelines.WithheldForEvent(pipelines.EventPullRequest); got != pipelines.WithheldPull {
-		t.Errorf("a pull request: withheld for %q", got)
+	const ref = "refs/launchway/pull/12/merge"
+	for _, patterns := range [][]string{nil, {"refs/**"}, {"refs/*/*/*/*"}, {"refs/launchway/pull/*/merge"}, {ref}} {
+		if got := pipelines.WithheldOn(pipelines.EventPullRequest, ref, patterns...); got != pipelines.WithheldPull {
+			t.Errorf("a pull request, secrets allowed on %q: withheld for %q", patterns, got)
+		}
 	}
-	if got := pipelines.WithheldForEvent(pipelines.EventPush); got == pipelines.WithheldPull {
-		t.Errorf("a push: withheld for %q", got)
+	for _, event := range []string{pipelines.EventPush, pipelines.EventManual} {
+		if got := pipelines.WithheldOn(event, ref, "refs/*/*/*/*"); got != "" {
+			t.Errorf("a %s at that ref: withheld for %q, so the ref would have hidden the loss of the rule", event, got)
+		}
+	}
+}
+
+// A Flight for a pull request is given nothing of ours: no secret, though it is granted and allowed on every branch and tag, and not the
+// credential the pipeline names to clone with, but the run's own, which reads that one repository. So it is for its clean-up step, for the
+// next attempt of a step and for a repeat; a Flight of a push of the same pipeline is given both. By its ref nobody can start one by hand.
+func TestAPullRequestIsGivenNothingOfOursOnAnyWay(t *testing.T) {
+	w := newFlightWorld(t)
+	repo := w.repository("repo")
+	p := w.linked(t, "p", repo)
+	w.change(t, p, pipelines.Change{SecretRefs: &[]string{"refs/heads/*", "refs/heads/*/*/*/*/*", "refs/tags/*"}, Proof: proved})
+	w.mustGrantUse(t, pipelines.UseSecret, "vault", "k", pipelines.GrantToPipeline, p.ID)
+	w.mustGrantUse(t, pipelines.UseGit, p.Credential.Store, p.Credential.Key, pipelines.GrantToPipeline, p.ID)
+	secret := "secrets: {TOKEN: {store: vault, key: k}}"
+	source := "on: {push: {}, pull_request: {}}\ndefaults: {image: 'registry.example/tool:1'}\nsteps:\n  build: {run: make, retry: 1, " + secret + "}\n  clean: {run: make clean, when: always, needs: [build], " + secret + "}\n"
+	f := w.pullPlanned(t, pullOf(t, repo, 1, nil), source)
+	bare := func(what string, h held) {
+		t.Helper()
+		if len(h.work.Secrets) != 0 || h.work.SecretsWithheld != pipelines.WithheldPull || h.work.Credential != nil || h.work.CloneToken == "" || h.work.Event != pipelines.EventPullRequest {
+			t.Errorf("%s, step %s: secrets %v withheld %q, credential %v, its own %v, event %q", what, h.work.Step, h.work.Secrets, h.work.SecretsWithheld, h.work.Credential, h.work.CloneToken != "", h.work.Event)
+		}
+		if grant, err := w.reads(t, w.a, h.work.CloneToken); err != nil || grant.Repository != repo {
+			t.Errorf("%s: the run's own credential reads %v: %v", what, grant.Repository, err)
+		}
+	}
+	for _, what := range []string{"the Flight", "its repeat"} {
+		h := w.take(t)
+		bare(what, h)
+		w.mustEnd(t, h, failResult(h, pipelines.CodeScriptExit))
+		w.runRetries(t)
+		h = w.take(t)
+		if h.work.Attempt != 2 {
+			t.Fatalf("%s: the next attempt is %+v", what, h.work)
+		}
+		bare(what+", again", h)
+		w.mustEnd(t, h, okResult(h))
+		h = w.take(t)
+		bare(what+", clean-up", h)
+		w.mustEnd(t, h, okResult(h))
+		if what == "the Flight" {
+			w.mustRerun(t, f.ID, pipelines.RerunSelection{})
+		}
+	}
+	if _, h := w.pushRunning(t, repo, "refs/heads/main", source, 9); len(h.work.Secrets) != 1 || h.work.Credential == nil {
+		t.Errorf("a push of the same pipeline: secrets %v withheld %q, credential %v: the rule for pull requests is not what is tried", h.work.Secrets, h.work.SecretsWithheld, h.work.Credential)
+	}
+	for _, ref := range []string{"refs/launchway/pull/12/merge", "refs/pull/12/head"} {
+		if _, err := w.start(t, w.a, "p", ref); !errors.Is(err, pipelines.ErrInvalid) {
+			t.Errorf("a start by hand at %s: %v", ref, err)
+		}
 	}
 }
 

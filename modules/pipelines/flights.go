@@ -385,6 +385,14 @@ func validRef(ref string) error {
 	return nil
 }
 
+// noPullRef refuses a start by hand at a ref a pull request is kept under: such a Flight would be one of a branch, with what a branch is given.
+func noPullRef(ref string) error {
+	if strings.HasPrefix(ref, "refs/launchway/") || strings.HasPrefix(ref, "refs/pull/") {
+		return refuse(ErrInvalid, "a pull request is not run by its ref: have it tested on the pull request (gitTestPullRequest), or start a Flight on its branch")
+	}
+	return nil
+}
+
 // oddInRef is the first character of a ref that refPattern takes nowhere in one.
 func oddInRef(ref string) (string, bool) {
 	for _, r := range ref {
@@ -411,7 +419,7 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	if ref == "" {
 		ref = row.DefaultBranch
 	}
-	if err = validRef(ref); err != nil {
+	if err = errors.Join(validRef(ref), noPullRef(ref)); err != nil {
 		return Flight{}, err
 	}
 	if f.units == nil {
