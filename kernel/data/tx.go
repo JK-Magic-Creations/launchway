@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -57,6 +58,8 @@ const (
 	retryBase     = 10 * time.Millisecond
 	retryLimit    = 500 * time.Millisecond
 	rollbackLimit = 5 * time.Second
+	// goodbyeLimit bounds the last word to the server on a connection that is taken from its statements.
+	goodbyeLimit = time.Second
 	// abandonGrace is how long a connection whose transaction was abandoned waits for its statements to end before it is closed.
 	abandonGrace = 30 * time.Second
 )
@@ -354,13 +357,14 @@ func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) error {
 		return closer()
 	}
 	h.pending = closer
-	ctx, h.stopWatch = context.WithCancel(ctx)
+	watchCtx, stop := context.WithCancel(ctx) // the watch's alone: the last end stops it, and closes with the pool's
+	h.stopWatch = stop
 	network := conn.PgConn().Conn()
-	h.watch = spawn.Go(ctx, "data.abandoned-connection", func(c context.Context) error {
+	h.watch = spawn.Go(watchCtx, "data.abandoned-connection", func(c context.Context) error {
 		if err := wait.For(c, "the statements of an abandoned transaction to end", h.graceFor); err != nil && !errors.Is(err, context.Canceled) {
-			return errors.Join(err, h.take(network))
+			return errors.Join(err, h.take(ctx, network))
 		}
-		return h.take(network)
+		return h.take(ctx, network)
 	})
 	h.mu.Unlock()
 	return nil
@@ -369,7 +373,7 @@ func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) error {
 // take ends every statement of an abandoned connection. Closing the network has the call of one that is going return with an error; its own
 // goroutine then ends it. A result that nobody ends (a row that was never scanned) is ended here, once no call of it is going, so it does not
 // hold the connection for ever. The last end closes the connection.
-func (h *handle) take(network net.Conn) error {
+func (h *handle) take(ctx context.Context, network net.Conn) error {
 	h.mu.Lock()
 	if h.pending == nil { // the last statement has ended meanwhile
 		h.mu.Unlock()
@@ -378,7 +382,7 @@ func (h *handle) take(network net.Conn) error {
 	h.taken = true
 	left := slices.Collect(maps.Keys(h.open))
 	h.mu.Unlock()
-	if err := network.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+	if err := hangUp(ctx, network); err != nil {
 		h.mu.Lock()
 		h.lateErr = err
 		h.mu.Unlock()
@@ -387,6 +391,25 @@ func (h *handle) take(network net.Conn) error {
 		r.take()
 	}
 	return nil
+}
+
+// hangUp closes the network of a connection that may be in use. It first tells the server that the session is over, as the driver does when it
+// closes one, so the server ends it at once and neither counts nor logs a client it lost. The message is written whole beside anything the driver
+// writes. The network is closed whether it could be sent or not. ctx may have ended, as the pool's has when it closes.
+func hangUp(ctx context.Context, network net.Conn) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), goodbyeLimit)
+	defer cancel()
+	goodbye, err := (&pgproto3.Terminate{}).Encode(nil)
+	if until, bounded := ctx.Deadline(); err == nil && bounded {
+		err = network.SetWriteDeadline(until)
+	}
+	if err == nil {
+		_, err = network.Write(goodbye)
+	}
+	if err = errors.Join(err, network.Close()); errors.Is(err, net.ErrClosed) {
+		return nil // the statement's own end was first
+	}
+	return err
 }
 
 // errTaken is what a result says that was ended because its connection was taken: never that there was no row, or that the rows had come to

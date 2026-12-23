@@ -63,6 +63,29 @@ func (w *forcedWorld) leavesNothing(t *testing.T) {
 	t.Errorf("half a minute after the pool closed %d sessions are open, and %d goroutines run where %d did", sessions, goroutines, w.goroutines)
 }
 
+// lostNone checks, once every session has gone, that the server counts none as lost: each connection was closed with a word to it. One that is
+// closed without is counted, and written to the server's log.
+func (w *forcedWorld) lostNone(t *testing.T) {
+	t.Helper()
+	var sessions, lost int
+	for range 100 { // the counts are written as a session goes
+		if err := w.watcher.InTx(t.Context(), data.TxOptions{Unbound: true, ReadOnly: true}, func(ctx context.Context, tx data.DBTX) error {
+			return tx.QueryRow(ctx, "select sessions, sessions_abandoned from pg_stat_database where datname = current_database()").Scan(&sessions, &lost)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if lost > 0 {
+			break
+		}
+		if err := wait.For(t.Context(), "the server to count", 5*time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sessions == 0 || lost != 0 {
+		t.Errorf("of %d sessions the server lost %d, want none", sessions, lost)
+	}
+}
+
 // given runs a function that starts use in a goroutine of its own and returns while it goes, and gives that goroutine. The context of the
 // statement does not end: only the pool can end it.
 func (w *forcedWorld) given(t *testing.T, use func(ctx context.Context, tx data.DBTX) error) *spawn.Task {
@@ -130,6 +153,22 @@ func TestAStatementThatIsGoingWhenItsConnectionIsTakenEndsAndLeavesNothing(t *te
 	}
 }
 
+// A statement that ends within the grace closes its connection as any other is closed, with a word to the server.
+func TestAStatementThatEndsWithinTheGraceSaysGoodbye(t *testing.T) {
+	w := newForcedWorld(t, time.Minute)
+	going := w.given(t, func(ctx context.Context, tx data.DBTX) error {
+		_, err := tx.Exec(ctx, "select pg_sleep(0.5)")
+		return err
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := going.Wait(ctx); err != nil {
+		t.Fatalf("the statement ended with %v", err)
+	}
+	w.leavesNothing(t)
+	w.lostNone(t)
+}
+
 // What nobody ends (a row that is never scanned, rows that are never closed) is ended when its connection is taken, and gives the connection
 // back. Whoever comes to it later is told that the transaction is over: never that there was no row, nor that the rows had come to their end.
 func TestRowsNobodyEndsDoNotHoldTheirConnection(t *testing.T) {
@@ -174,6 +213,7 @@ func TestRowsNobodyEndsDoNotHoldTheirConnection(t *testing.T) {
 				}
 			}
 			w.leavesNothing(t)
+			w.lostNone(t)
 			var n int
 			if err := row.Scan(&n); !errors.Is(err, pgx.ErrTxClosed) {
 				t.Errorf("a row that is scanned too late: %d, %v", n, err)
