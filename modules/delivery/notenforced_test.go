@@ -49,42 +49,24 @@ func TestTheContractClaimsNoHoldThatNothingEnforces(t *testing.T) {
 		"DeliveryProtectionChange": false, "DeliveryDefaults": false, "DeliveryFreeze": false, "DeliveryFreezeNew": false,
 		"DeliveryAdmission": false,
 	}
-	var walk func(key string, v any)
-	walk = func(key string, v any) {
-		switch x := v.(type) {
-		case map[string]any:
-			name := key
-			if id, ok := x["operationId"].(string); ok {
-				name = id
-			}
-			if x["name"] == "delivery" {
-				name = "tags.delivery"
-			}
-			if d, ok := x["description"].(string); ok {
-				// A tool's description is the summary and the description, cut at 1,200 bytes (maxDescription in
-				// kernel/api/mcp/tools.go). The sentence is last, so a longer text would lose it first and silently.
-				if summary, isOperation := x["summary"].(string); isOperation && strings.HasSuffix(d, notEnforced) {
-					if n := len(strings.TrimSpace(summary + ". " + d)); n > maxToolDescription {
-						t.Errorf("%s: the tool description is %d bytes, over %d, so the warning at its end is cut off", name, n, maxToolDescription)
-					}
-				}
-				if m := promisesAHold.FindString(d); m != "" {
-					t.Errorf("%s says %q, and nothing enforces it (the slice admit changes this test and the text together)", name, m)
-				}
-				if _, listed := must[name]; listed && strings.HasSuffix(d, notEnforced) {
-					must[name] = true
-				}
-			}
-			for k, child := range x {
-				walk(k, child)
-			}
-		case []any:
-			for _, child := range x {
-				walk(key, child)
+	eachDescribed("", doc, func(name string, x map[string]any, d string) {
+		if m := promisesAHold.FindString(d); m != "" {
+			t.Errorf("%s says %q, and nothing enforces it (the slice admit changes this test and the text together)", name, m)
+		}
+		if !strings.HasSuffix(d, notEnforced) {
+			return
+		}
+		if _, listed := must[name]; listed {
+			must[name] = true
+		}
+		// A tool's description is the summary and the description, cut at 1,200 bytes (maxDescription in
+		// kernel/api/mcp/tools.go). The sentence is last, so a longer text would lose it first and silently.
+		if summary, isOperation := x["summary"].(string); isOperation {
+			if n := len(strings.TrimSpace(summary + ". " + d)); n > maxToolDescription {
+				t.Errorf("%s: the tool description is %d bytes, over %d, so the warning at its end is cut off", name, n, maxToolDescription)
 			}
 		}
-	}
-	walk("", doc)
+	})
 	for name, said := range must {
 		if !said {
 			t.Errorf("the description of %s does not end with %q", name, notEnforced)
@@ -92,10 +74,33 @@ func TestTheContractClaimsNoHoldThatNothingEnforces(t *testing.T) {
 	}
 }
 
+// eachDescribed gives every object of the document that has a description, named by its operation id, else its key.
+func eachDescribed(key string, v any, see func(name string, x map[string]any, description string)) {
+	switch x := v.(type) {
+	case map[string]any:
+		name := key
+		if id, ok := x["operationId"].(string); ok {
+			name = id
+		}
+		if x["name"] == "delivery" {
+			name = "tags.delivery"
+		}
+		if d, ok := x["description"].(string); ok {
+			see(name, x, d)
+		}
+		for k, child := range x {
+			eachDescribed(k, child, see)
+		}
+	case []any:
+		for _, child := range x {
+			eachDescribed(key, child, see)
+		}
+	}
+}
+
 // The sentence is true while the module's own preview is the one caller of the check. The launch path has to build its purpose with
 // LaunchPurpose or PurposeOfRun, so a use of either outside their definitions is the first sign of one.
 func TestNoDeployPathAsksTheCheckYet(t *testing.T) {
-	const module = `"github.com/jk-magic-creations/launchway-kernel/modules/delivery"`
 	uses := map[string][]string{}
 	eachFile(t, "../..", ".go", func(path string, src []byte) {
 		if strings.HasSuffix(path, "_test.go") {
@@ -105,32 +110,48 @@ func TestNoDeployPathAsksTheCheckYet(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		inModule := strings.HasPrefix(path, "modules/delivery/") && f.Name.Name == "delivery"
-		if !inModule && !slices.ContainsFunc(f.Imports, func(i *ast.ImportSpec) bool { return i.Path.Value == module }) {
-			return
-		}
-		defined := map[*ast.Ident]bool{}
-		ast.Inspect(f, func(n ast.Node) bool {
-			switch x := n.(type) {
-			case *ast.FuncDecl:
-				defined[x.Name] = true
-			case *ast.Ident:
-				if !defined[x] && (x.Name == "Admit" || x.Name == "LaunchPurpose" || x.Name == "PurposeOfRun") {
-					uses[x.Name] = append(uses[x.Name], path)
-				}
-			case *ast.CallExpr:
-				// Records.Check takes five arguments; the other methods of that name take fewer.
-				if s, ok := x.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "Check" && len(x.Args) == 5 {
-					uses["Check"] = append(uses["Check"], path)
-				}
+		if seesDelivery(path, f) {
+			for _, name := range checkUses(f) {
+				uses[name] = append(uses[name], path)
 			}
-			return true
-		})
+		}
 	})
 	want := map[string][]string{"Admit": {"modules/delivery/freezes.go"}, "Check": {"modules/delivery/handlers.go"}}
 	if !maps.EqualFunc(uses, want, slices.Equal) {
 		t.Errorf("the check is used in %v, want %v: %s", uses, want, nowEnforced)
 	}
+}
+
+// seesDelivery says whether the file is of the delivery module or imports it.
+func seesDelivery(path string, f *ast.File) bool {
+	const module = `"github.com/jk-magic-creations/launchway-kernel/modules/delivery"`
+	if strings.HasPrefix(path, "modules/delivery/") && f.Name.Name == "delivery" {
+		return true
+	}
+	return slices.ContainsFunc(f.Imports, func(i *ast.ImportSpec) bool { return i.Path.Value == module })
+}
+
+// checkUses names each use of the check and of what builds its purpose in the file, their definitions left out.
+func checkUses(f *ast.File) []string {
+	var uses []string
+	defined := map[*ast.Ident]bool{}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.FuncDecl:
+			defined[x.Name] = true
+		case *ast.Ident:
+			if !defined[x] && (x.Name == "Admit" || x.Name == "LaunchPurpose" || x.Name == "PurposeOfRun") {
+				uses = append(uses, x.Name)
+			}
+		case *ast.CallExpr:
+			// Records.Check takes five arguments; the other methods of that name take fewer.
+			if s, ok := x.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "Check" && len(x.Args) == 5 {
+				uses = append(uses, "Check")
+			}
+		}
+		return true
+	})
+	return uses
 }
 
 func TestThePagesCarryTheSentence(t *testing.T) {
@@ -160,7 +181,7 @@ func eachFile(t *testing.T, root, ext string, see func(path string, src []byte))
 			return err
 		}
 		if d.IsDir() {
-			if n := d.Name(); n == "node_modules" || n == "testdata" || (strings.HasPrefix(n, ".") && n != ".") || path == "bin" {
+			if notOurs(path, d.Name()) {
 				return fs.SkipDir
 			}
 			return nil
@@ -178,4 +199,8 @@ func eachFile(t *testing.T, root, ext string, see func(path string, src []byte))
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func notOurs(path, name string) bool {
+	return name == "node_modules" || name == "testdata" || path == "bin" || (strings.HasPrefix(name, ".") && name != ".")
 }
