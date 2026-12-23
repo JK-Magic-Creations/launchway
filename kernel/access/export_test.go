@@ -112,6 +112,12 @@ func LockPersonForTest(ctx context.Context, tx tenancy.Tx, person uuid.UUID) err
 	return err
 }
 
+// UntieForTest takes the membership of a member as a removal does once it has ended their links.
+func UntieForTest(ctx context.Context, tx tenancy.Tx, org, member uuid.UUID) error {
+	_, err := accessdb.New(tx).DeleteMembership(ctx, accessdb.DeleteMembershipParams{OrganizationID: org, MemberID: member})
+	return err
+}
+
 // SweepForTest removes the old rows, as the server's loop does.
 func (s *Service) SweepForTest(ctx context.Context) error { return s.sweepRows(ctx) }
 
