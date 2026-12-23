@@ -51,7 +51,7 @@ func TestATokenCannotRemoveAToggleAndMakeItsKeyAgain(t *testing.T) {
 	if again["code"] != "already_exists" {
 		t.Errorf("the key made again: %v", again)
 	}
-	if kept, _ := call(200, "the toggle is as it was", "GET", base+"/new-payments", ""); kept["kind"] != "release" || kept["archived"] != true {
+	if kept, _ := call(200, "the toggle is as it was", "GET", base+"/new-payments", ""); kept["kind"] != "release" || !yes(kept["archived"]) {
 		t.Errorf("the toggle: %v", kept)
 	}
 }
