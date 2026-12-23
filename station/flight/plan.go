@@ -35,10 +35,10 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 	if err = readWork(ctx, c, w, "plan", &work); err != nil {
 		return readFailed(ctx, err)
 	}
-	res := h.read(ctx, work)
+	res, cause := h.read(ctx, work)
 	res.Fence = w.Fence
 	if h.Log != nil && (res.Code == planDenied || res.Code == planUnreachable || res.Code == planGitFailed) && ctx.Err() == nil {
-		h.Log.Warn("the Station could not read the repository", "item", w.Item, "reason", res.Code)
+		h.Log.Warn("the Station could not read the repository", append([]any{"item", w.Item, "reason", res.Code}, ownRefusal(cause)...)...)
 	}
 	if res.Code == planGitFailed && ctx.Err() != nil {
 		return agent.Result{Started: true}, ctx.Err() // the lease is lost or the Station is stopping: the item is not reported on
@@ -49,21 +49,35 @@ func (h *PlanHandler) Handle(ctx context.Context, w agent.Work) (agent.Result, e
 	return agent.Result{Outcome: res.Outcome, Code: res.Code, Reported: true}, nil
 }
 
-// read fetches the file and says what came of it.
-func (h *PlanHandler) read(ctx context.Context, work planWork) planResult {
+// read fetches the file and says what came of it, with the failure when there was one.
+func (h *PlanHandler) read(ctx context.Context, work planWork) (planResult, error) {
 	auth, err := authOf(work.Credential, work.CloneToken, work.RepositoryURL, secrets.Request{Repository: repositoryName(work.RepositoryURL)})
 	if err != nil {
-		return planFailed(planDenied)
+		return planFailed(planDenied), err
 	}
 	var buf bytes.Buffer
 	got, err := h.Git.FetchFileRef(ctx, git.Source{URL: work.RepositoryURL, Ref: work.Ref, Auth: auth}, work.DefinitionPath, &buf)
 	if err != nil {
-		return planFailed(planCodeOf(err))
+		return planFailed(planCodeOf(err)), err
 	}
-	return planResult{Outcome: outcomeSucceeded, Code: planRead, Commit: got.Commit, RefKind: string(got.Kind), Definition: buf.String()}
+	return planResult{Outcome: outcomeSucceeded, Code: planRead, Commit: got.Commit, RefKind: string(got.Kind), Definition: buf.String()}, nil
 }
 
 func planFailed(code string) planResult { return planResult{Outcome: outcomeFailed, Code: code} }
+
+// ownRefusal is the attribute that says why the Station itself would not or could not give the credential, so its owner can tell the
+// ceiling's refusal from a store that gave nothing and from a Git server that said no. These texts are constants of this program;
+// nothing of Git's or a store's is in them.
+func ownRefusal(err error) []any {
+	var refused secrets.Refusal
+	switch {
+	case errors.As(err, &refused):
+		return []any{"refusal", refused}
+	case errors.Is(err, secrets.ErrUnavailable):
+		return []any{"refusal", secrets.ErrUnavailable}
+	}
+	return nil
+}
 
 // planCodeOf is the code of a definition that could not be read. The text of a Git failure stays on the Station.
 func planCodeOf(err error) string {
@@ -84,6 +98,10 @@ func planCodeOf(err error) string {
 
 // credentialRefused says whether the failure is that a credential could not be had or may not go where it was asked to.
 func credentialRefused(err error) bool {
+	var refused secrets.Refusal
+	if errors.As(err, &refused) {
+		return true
+	}
 	for _, target := range []error{
 		git.ErrNoCredential, git.ErrShortCredential, git.ErrUnknownStore, git.ErrCredentialHost, git.ErrCredentialScheme, git.ErrCredentialPath,
 		errCredentialField, secrets.ErrNotFound, secrets.ErrRefused, secrets.ErrUnavailable, secrets.ErrRead, secrets.ErrNotAllowed,
