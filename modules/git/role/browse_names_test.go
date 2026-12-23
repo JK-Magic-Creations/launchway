@@ -65,6 +65,26 @@ func TestABranchWithASpaceThatIsNotASCIIIsRead(t *testing.T) {
 	}
 }
 
+// Two histories with nothing in common have no merge base, and Git says so. A Git that was killed did not: a pull request that took it for that
+// would be kept as settled with none.
+func TestAMergeBaseThatWasNotToldIsAnError(t *testing.T) {
+	hs := newHistory(t)
+	hs.standard()
+	inner := hs.h.srv.storage.git.runner
+	for failure, told := range map[error]bool{errors.New("fork: resource temporarily unavailable"): false, exited(-1): false, exited(1): true} {
+		hs.h.srv.storage.git.runner = runnerFunc(func(ctx context.Context, p Process) error {
+			if slices.Contains(p.Args, "merge-base") {
+				return failure
+			}
+			return inner.Run(ctx, p)
+		})
+		got, err := hs.h.srv.Compare(t.Context(), hs.caller, gitview.CompareQuery{Base: "main", Head: "feature"})
+		if (err == nil) != told || got.MergeBase != "" || !told && !errors.Is(err, gitview.ErrUnreachable) {
+			t.Errorf("merge-base fails with %v: %q, %v, want an answer: %v", failure, got.MergeBase, err, told)
+		}
+	}
+}
+
 // A Git that could not be started or was killed did not say that a ref or a commit is missing: a reader that takes a missing one for deleted must
 // be told of the failure.
 func TestAGitThatDidNotEndByItselfIsNoMissingCommit(t *testing.T) {
@@ -79,7 +99,7 @@ func TestAGitThatDidNotEndByItselfIsNoMissingCommit(t *testing.T) {
 				}
 				return inner.Run(ctx, p)
 			})
-			if _, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: c.rev, Limit: 1}); err == nil || errors.Is(err, gitview.ErrNotFound) != absent {
+			if _, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: c.rev, Limit: 1}); err == nil || errors.Is(err, gitview.ErrNotFound) != absent || errors.Is(err, gitview.ErrUnreachable) == absent || errors.Is(err, gitview.ErrNotReady) == absent {
 				t.Errorf("%s when %s fails with %v: %v, want not found: %v", c.rev, c.command, failure, err, absent)
 			}
 		}

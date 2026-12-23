@@ -235,15 +235,19 @@ func (r reader) commitAt(ctx context.Context, full string) (string, error) {
 	return id, nil
 }
 
-// unanswered is the error of a Git command that says nothing of what was asked: Git could not be started, was killed or took too long. It is nil
-// when Git ended by itself, with whatever status: it looked, and there is no such commit it can read.
+// unanswered is the error of a Git command that says nothing of what was asked: it took too long, or Git could not be started or was killed, which
+// is a Git server that did not answer (gitview.ErrUnreachable) and may at the next try. It is nil when Git ended by itself, with whatever status:
+// it looked, and what was asked for is not there or cannot be read.
 func unanswered(err error) error {
 	var failed *gitFailure
 	var status interface{ ExitCode() int }
-	if errors.As(err, &failed) && errors.As(failed.Cause, &status) && status.ExitCode() > 0 {
+	switch {
+	case !errors.As(err, &failed):
+		return err
+	case errors.As(failed.Cause, &status) && status.ExitCode() > 0:
 		return nil
 	}
-	return err
+	return fmt.Errorf("%w: %w: %w", gitview.ErrUnreachable, gitview.ErrNotReady, err)
 }
 
 // refCandidates are the full names a branch or tag name may stand for.

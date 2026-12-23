@@ -3,7 +3,6 @@ package role
 import (
 	"bytes"
 	"context"
-	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -45,8 +44,7 @@ func (r reader) compare(ctx context.Context, q gitview.CompareQuery, p string) (
 	}
 	out := gitview.Compare{Base: base, Head: head, Commits: []gitview.CommitEntry{}, Files: []gitview.FileChange{}}
 	mb, err := r.run(ctx, "", "merge-base", "--end-of-options", base, head)
-	var f *gitFailure
-	if err != nil && !errors.As(err, &f) {
+	if err = unanswered(err); err != nil { // Git says with a status that the two have nothing in common
 		return gitview.Compare{}, err
 	}
 	out.MergeBase = strings.TrimSpace(string(mb))
