@@ -123,11 +123,9 @@ func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
 	if in.RequireLinearHistory || in.RequireSignedCommits {
 		return in, refuse(ErrNotAvailable, "a rule cannot require a linear history or signed commits yet: this server does not read the objects of a push before its refs move, and it verifies no signature, so it will not say it holds a push to what it cannot check")
 	}
-	if in.Approvals.Required < 0 || in.Approvals.Required > pulls.MaxRequired {
-		return in, refuse(ErrInvalid, fmt.Sprintf("a rule asks for 0 to %d approvals", pulls.MaxRequired))
-	}
-	if in.Checks = uniqueNames(in.Checks); !validChecks(in.Checks) {
-		return in, refuse(ErrInvalid, fmt.Sprintf("a rule asks for at most %d checks, each the name of a pipeline, or of a pipeline and one of its steps with a slash between (build, build/test), of at most %d bytes", pulls.MaxRequiredChecks, pulls.MaxCheckName))
+	in.Checks = uniqueNames(in.Checks)
+	if err := validAsks(in); err != nil {
+		return in, err
 	}
 	if len(in.Creators) > refrule.MaxPeople || len(in.Bypass) > refrule.MaxPeople {
 		return in, refuse(ErrInvalid, fmt.Sprintf("a rule names at most %d who may create and %d who may bypass", refrule.MaxPeople, refrule.MaxPeople))
@@ -145,8 +143,15 @@ func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
 	return in, nil
 }
 
-func validChecks(names []string) bool {
-	return len(names) <= pulls.MaxRequiredChecks && !slices.ContainsFunc(names, func(n string) bool { return !pulls.ValidCheckName(n) })
+// validAsks refuses what a rule cannot ask of a pull request: approvals and checks.
+func validAsks(in RefRuleSettings) error {
+	if in.Approvals.Required < 0 || in.Approvals.Required > pulls.MaxRequired {
+		return refuse(ErrInvalid, fmt.Sprintf("a rule asks for 0 to %d approvals", pulls.MaxRequired))
+	}
+	if len(in.Checks) > pulls.MaxRequiredChecks || slices.ContainsFunc(in.Checks, func(n string) bool { return !pulls.ValidCheckName(n) }) {
+		return refuse(ErrInvalid, fmt.Sprintf("a rule asks for at most %d checks, each the name of a pipeline, or of a pipeline and one of its steps with a slash between (build, build/test), of at most %d bytes", pulls.MaxRequiredChecks, pulls.MaxCheckName))
+	}
+	return nil
 }
 
 func uniqueIDs(ids []uuid.UUID) []uuid.UUID {

@@ -388,7 +388,7 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return fmt.Errorf("the payload of the start of a push: %w", err)
 	}
-	if in.Version != 1 && (in.Version != pullStartVersion || in.Pull == nil) {
+	if !in.readable() {
 		return fmt.Errorf("the payload of the start of a push is version %d, not one this module reads", in.Version)
 	}
 	t := PushTrigger{Event: in.Event, Commit: in.Commit, RefKind: in.Kind, Changed: in.Changed, ChangedKnown: in.ChangedKnown, Push: in.Push, Order: in.Order, At: in.PushedAt, Pull: in.Pull}
@@ -401,19 +401,17 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	}
 	by := entry.Actor{Kind: entry.ActorKind(in.PusherKind), Ref: in.Pusher}
 	pool := poolOf(row.PoolID)
-	if reason := refusalOf(in, by, pool); reason != "" {
-		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	reason := refusalOf(in, by, pool)
+	if reason == "" {
+		reason, err = f.ownPoolRefusal(ctx, u, row, in.event(), nil)
 	}
-	if reason, perr := f.ownPoolRefusal(ctx, u, row, in.event(), nil); perr != nil || reason != "" {
-		if perr != nil {
-			return perr
-		}
-		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	if reason == "" && err == nil {
+		reason, err = f.holdsOff(ctx, u, row, in)
 	}
-	if reason, rerr := f.holdsOff(ctx, u, row, in); rerr != nil || reason != "" {
-		if rerr != nil {
-			return rerr
-		}
+	if err != nil {
+		return err
+	}
+	if reason != "" {
 		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
 	}
 	if err = f.roomToWait(ctx, u, row); err != nil {
@@ -425,6 +423,11 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	}
 	_, err = f.begin(ctx, u, row, pool, in.Name, number, hours, by, &t)
 	return err
+}
+
+// readable says whether this module reads the version of the payload.
+func (in pushStart) readable() bool {
+	return in.Version == 1 || in.Version == pullStartVersion && in.Pull != nil
 }
 
 // event is what starts the Flight, as a pool and a step are told it.

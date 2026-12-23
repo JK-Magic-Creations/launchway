@@ -61,10 +61,9 @@ type PullCheckReport struct {
 
 func (r PullCheckReport) check() error {
 	names := pulls.ValidCheckName(r.Name) && len(r.Name) <= 100 && !strings.Contains(r.Name, "/") && (r.Step == "" || pulls.ValidCheckName(r.Step))
-	numbers := r.Pull >= 1 && r.Pull <= maxPullNumber && r.Test >= 0 && r.Run >= 0
 	ended := pulls.CheckState(r.State) != pulls.CheckPending
 	switch {
-	case r.Repository == uuid.Nil || r.Source == uuid.Nil || r.Flight == uuid.Nil || !numbers:
+	case !r.namesRun():
 		return errors.New("it names no run of a pull request")
 	case !hexObject(r.Head) || !hexObject(r.Base):
 		return errors.New("it names no commits")
@@ -76,6 +75,11 @@ func (r PullCheckReport) check() error {
 		return errors.New("it does not say when it began or ended")
 	}
 	return nil
+}
+
+// namesRun says whether the report names a run of a pull request.
+func (r PullCheckReport) namesRun() bool {
+	return r.Repository != uuid.Nil && r.Source != uuid.Nil && r.Flight != uuid.Nil && r.Pull >= 1 && r.Pull <= maxPullNumber && r.Test >= 0 && r.Run >= 0
 }
 
 // hexObject says whether s is the whole id of a commit.
