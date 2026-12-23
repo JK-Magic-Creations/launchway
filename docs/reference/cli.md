@@ -347,7 +347,6 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `toggles get-toggle <project> <toggle>` | `togglesGetToggle` | Read a toggle | `toggles.read` |
 | `toggles list-project-toggles <project>` | `togglesListProjectToggles` | List the toggles of a Project | `toggles.read` |
 | `toggles list-toggles` | `togglesListToggles` | List the toggles of an Organization across its Projects | `toggles.read` |
-| `toggles remove-toggle <project> <toggle>` | `togglesRemoveToggle` | Remove an archived toggle for good | `toggles.manage` |
 | `toggles set-state <project> <toggle> <environment>` | `togglesSetState` | Set the state of a toggle in an environment | `toggles.manage` |
 | `toggles update-toggle <project> <toggle>` | `togglesUpdateToggle` | Change the description of a toggle | `toggles.manage` |
 
@@ -491,6 +490,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `startProviderStepUp` | a signed-in person's route outside every Organization: it takes the session cookie, not a token |
 | `startStationObject` | route of a Station, which signs its own requests |
 | `suspendOrganization` | an operator's route outside every Organization: the command line makes no commands for these yet |
+| `togglesRemoveToggle` | only a signed-in person may call it: Removing a toggle frees its key, and a new toggle of that key changes what production serves. |
 | `togglesSetProtectedState` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `turnOffIdentityConnection` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |
 | `turnOnIdentityConnection` | only a signed-in person may call it: it asks for a recent passkey, which a token does not carry |

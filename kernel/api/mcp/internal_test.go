@@ -157,17 +157,17 @@ func TestTheRulesMirrorsTogglesAndRoleServersAreTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"git_list_ref_rules", "git_sync_mirror", "git_delete_mirror", "toggles_create_toggle", "list_role_servers"} {
+	for _, name := range []string{"git_list_ref_rules", "git_sync_mirror", "git_delete_mirror", "toggles_create_toggle", "toggles_archive_toggle", "list_role_servers"} {
 		if set.byName[name] == nil {
 			t.Errorf("there is no tool %s", name)
 		}
 	}
-	for _, name := range []string{"create_role_server", "revoke_role_replica", "git_update_mirror", "git_purge_repository"} {
+	for _, name := range []string{"create_role_server", "revoke_role_replica", "git_update_mirror", "git_purge_repository", "toggles_remove_toggle"} {
 		if set.byName[name] != nil {
 			t.Errorf("%s is a tool", name)
 		}
 	}
-	if del := set.byName["toggles_remove_toggle"]; del == nil || !del.takes(inputConfirm) || !del.takes(inputMatch) {
-		t.Errorf("removing a toggle does not ask for a confirmation and the version read: %v", del)
+	if del := set.byName["git_delete_mirror"]; del == nil || !del.takes(inputConfirm) {
+		t.Errorf("removing a mirror does not ask for a confirmation: %v", del)
 	}
 }

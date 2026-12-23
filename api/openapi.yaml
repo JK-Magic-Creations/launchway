@@ -22538,11 +22538,10 @@ paths:
         "428":
           $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
-      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-delegation:
-        area: general
+        person: a new toggle of the freed key can change what production serves
       x-launchway-error-codes:
         - conflict
         - precondition_failed
@@ -22555,6 +22554,7 @@ paths:
         - toggles.toggle_removed
       x-launchway-safety: destructive
       x-launchway-scope: organization
+      x-launchway-session: Removing a toggle frees its key, and a new toggle of that key changes what production serves.
     get:
       tags:
         - toggles

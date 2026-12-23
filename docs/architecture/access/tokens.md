@@ -80,7 +80,7 @@ A route that accepts a bearer token says so in its contract; these do not, and e
 
 A test over the contract fails on a route that takes no token and is none of these, so no operation is left without a command and a tool by oversight.
 
-The contract has 246 routes that accept a token.
+The contract has 245 routes that accept a token.
 
 ### The use of a token
 
