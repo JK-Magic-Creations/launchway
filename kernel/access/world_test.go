@@ -107,6 +107,7 @@ type server struct {
 	provider *switchable
 	pacer    *wait.FakePacer
 	polls    chan error
+	kept     chan struct{}
 	// backlogs receives what the server's loop tells its Backlog hook.
 	backlogs chan access.NoticeBacklog
 }
@@ -208,6 +209,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	log := slog.New(slog.NewTextHandler(w.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	pacer := wait.NewFakePacer()
 	polls, backlogs := make(chan error, 1), make(chan access.NoticeBacklog, 1)
+	kept := make(chan struct{}, 1)
 	waiters := stations.NewWaiters(stations.WaitLimits{})
 	queue, err := stations.New(stations.Config{Clock: w.clk, Recorder: rec, Wake: waiters.Wake, Keys: keys, ModuleKinds: map[string]string{"test.read": "git"}})
 	if err != nil {
@@ -229,7 +231,7 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 		PrivateProviders: w.idpHosts, ProviderOptions: trust,
 		Queue: queue, Objects: objects, Waiters: waiters, RoleEntries: true, Repositories: w.repos,
 		Door: w.door, Keys: keys, Origin: origin, Cell: "wall", Clock: w.clk, Pacer: pacer, Logger: log, FallbackWait: time.Millisecond,
-		Polled: func(err error) { polls <- err }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Migrated: w.cell.Migrated, Permissions: permissions(w.t, w.modules...),
+		Polled: func(err error) { polls <- err }, Kept: func() { offer(kept, struct{}{}) }, Backlog: func(b access.NoticeBacklog) { offer(backlogs, b) }, Recorder: rec, Organizations: w.orgs, OrganizationByID: w.organizationByID, Migrated: w.cell.Migrated, Permissions: permissions(w.t, w.modules...),
 	})
 	if err != nil {
 		w.t.Fatal(err)
@@ -257,13 +259,13 @@ func (w *world) serverRecording(rec access.Recorder) *server {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	return &server{t: w.t, svc: svc, queue: queue, waiters: waiters, pace: pace, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls, backlogs: backlogs}
+	return &server{t: w.t, svc: svc, queue: queue, waiters: waiters, pace: pace, keys: keys, cell: w.cell, srv: srv, provider: provider, pacer: pacer, polls: polls, kept: kept, backlogs: backlogs}
 }
 
-// offer keeps the first state the loop tells until a test takes it, and drops the later ones, so a loop is never held.
-func offer(backlogs chan access.NoticeBacklog, b access.NoticeBacklog) {
+// offer keeps the first value a loop tells until a test takes it, and drops the later ones, so a loop is never held.
+func offer[T any](ch chan T, v T) {
 	select {
-	case backlogs <- b:
+	case ch <- v:
 	default:
 	}
 }
@@ -280,12 +282,13 @@ func (s *server) run() {
 		}
 	}()
 	s.t.Cleanup(func() { cancel(); <-done })
-	for s.pacer.Beats() == 0 {
+	for s.pacer.Beats() < 2 { // the reads of the feed and the housekeeping
 		runtime.Gosched()
 	}
 }
 
-// tick moves the installation's time by a second: each running server reads the feed once, and the test waits for it.
+// tick moves the installation's time by a second: each running server reads the feed once and keeps house once, and the test waits
+// for both.
 func (w *world) tick(running ...*server) {
 	w.t.Helper()
 	w.clk.Advance(time.Second)
@@ -294,6 +297,7 @@ func (w *world) tick(running ...*server) {
 		if err := <-s.polls; err != nil {
 			w.t.Fatalf("a read of the feed failed: %v", err)
 		}
+		<-s.kept
 	}
 }
 

@@ -96,6 +96,9 @@ type Config struct {
 	// Polled, when set, is told the outcome of every read of the feed (nil for a good one): for the metrics of the wiring and for
 	// tests that move time by hand.
 	Polled func(err error)
+	// Kept, when set, is told at the end of every second's housekeeping, which runs apart from the reads of the feed: for tests
+	// that move time by hand.
+	Kept func()
 	// Backlog, when set, is told once a minute the state of the notices for the ledgers not yet delivered (see Notices): for the
 	// metrics of the wiring, such as the age of the oldest and the number parked.
 	Backlog func(NoticeBacklog)
@@ -184,6 +187,7 @@ type Service struct {
 	// uses is what this server has noted of the use of API tokens and not yet written.
 	uses    *tokenUses
 	polled  func(error)
+	kept    func()
 	backlog func(NoticeBacklog)
 	// dummy is a key no credential has, verified against when a sign-in names a credential that does not exist, so the answer
 	// takes the same work whether it exists or not.
@@ -316,7 +320,7 @@ func New(cfg Config) (*Service, error) {
 	}
 	s := &Service{
 		door: cfg.Door, keys: cfg.Keys, rp: rp, cell: cfg.Cell, clock: cfg.Clock, pacer: cfg.Pacer, log: cfg.Logger, cols: cols,
-		polled: cfg.Polled, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(places, waitFor), tokenFallback: newFallback(places, waitFor), stationFallback: newFallback(places, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
+		polled: cfg.Polled, kept: cfg.Kept, backlog: cfg.Backlog, cache: newCache(cfg.Clock), fallback: newFallback(places, waitFor), tokenFallback: newFallback(places, waitFor), stationFallback: newFallback(places, waitFor), dummy: dummyKey(), codeTries: newAddressTries(),
 		dummyVerifier: verifier(purposeSession, make([]byte, secretBytes)), inviteTries: newAddressTries(), rec: cfg.Recorder, orgs: cfg.Organizations, orgByID: cfg.OrganizationByID, migrated: cfg.Migrated,
 		uses: newTokenUses(), holds: map[string]map[string]bool{}, noticeKinds: append(noticeSpecs(), cfg.NoticeKinds...),
 	}
