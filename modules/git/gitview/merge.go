@@ -62,12 +62,17 @@ func (m Merge) Check() error {
 		return Invalid("the head of a merge is the whole id of a commit")
 	case !slices.Contains(Methods(), m.Method):
 		return Invalid("a merge is made by merge, squash or rebase, not %q", m.Method)
-	case m.Keep != "" && (!strings.HasPrefix(m.Keep, ServerRefs) || CheckRev(m.Keep) != nil || m.DeleteSource || m.Try || m.Method != MergeCommit):
+	case m.Keep != "" && !m.keepable():
 		return Invalid("a merge that is kept beside the branches is one commit, under a ref of the server's own")
 	case m.Method != Rebase && !m.Try && strings.TrimSpace(m.Message) == "":
 		return Invalid("a commit needs a message")
 	}
 	return nil
+}
+
+// keepable says whether the merge can be kept under the ref Keep, beside the branches.
+func (m Merge) keepable() bool {
+	return strings.HasPrefix(m.Keep, ServerRefs) && CheckRev(m.Keep) == nil && !m.DeleteSource && !m.Try && m.Method == MergeCommit
 }
 
 // Why a merge cannot be made.

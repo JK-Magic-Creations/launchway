@@ -97,7 +97,7 @@ func eventOf(fl pipelinesdb.PipelinesFlight) string {
 // is a commit, and any other ref is what the Station reported when it read the definition (empty before that).
 func refKindOf(fl pipelinesdb.PipelinesFlight) string {
 	switch {
-	case fl.PullNumber.Valid:
+	case fl.Pull != nil:
 		return RefPull
 	case fl.TriggerRefKind != nil:
 		return *fl.TriggerRefKind
@@ -159,7 +159,7 @@ func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.Pipelin
 	switch {
 	case fl.SecretsWithheld != nil:
 		return *fl.SecretsWithheld // decided when the Flight was started: it is for a pull request, or repeats another
-	case fl.PullNumber.Valid:
+	case fl.Pull != nil:
 		return WithheldPull
 	case pr.RepositoryID == nil || branch.name == "":
 		return WithheldUnlinked
@@ -404,6 +404,12 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if reason := refusalOf(in, by, pool); reason != "" {
 		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
 	}
+	if reason, perr := f.ownPoolRefusal(ctx, u, row, EventPush, nil); perr != nil || reason != "" {
+		if perr != nil {
+			return perr
+		}
+		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	}
 	if reason, rerr := f.holdsOff(ctx, u, row, in); rerr != nil || reason != "" {
 		if rerr != nil {
 			return rerr
@@ -510,7 +516,7 @@ func refusalOf(in pushStart, by entry.Actor, pool uuid.UUID) string {
 // push is the one that is wanted. Pushes are ordered by the number each was given in the unit that recorded it, whatever order the jobs are
 // delivered in. When a push that waits is newer than this one, this one is the older and nothing is ended: it says so by answering true.
 func (f *Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older bool, err error) {
-	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, TriggerRefKind: in.Kind, PullNumber: in.Pull.number(), IsProposed: in.Pull.proposed()})
+	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, TriggerRefKind: in.Kind, PullLane: in.Pull.lane()})
 	if err != nil {
 		return false, err
 	}

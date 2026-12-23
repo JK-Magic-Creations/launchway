@@ -148,7 +148,7 @@ func TestAChangeOfThePipelineFileRunsBesideTheTargets(t *testing.T) {
 	files := map[string]string{pullBase: on + pullSteps, pullHead: on + strings.ReplaceAll(pullSteps, "build:", "mine:")}
 	w.onPull(t, pullOf(t, repo, 4, ownFile(p)))
 	first := w.told.all[0]
-	if first.Repository != repo || first.Pull != 12 || first.Head != pullHead || first.Base != pullBase || first.Test != 4 || first.Run < 1 {
+	if fmt.Sprint(first.Repository, first.Pull, first.Head, first.Base, first.Test) != fmt.Sprint(repo, 12, pullHead, pullBase, 4) || first.Run < 1 {
 		t.Errorf("the report names %+v", first)
 	}
 	w.wasTold(t, "the start", "p pending, p* pending")
@@ -172,8 +172,10 @@ func TestAChangeOfThePipelineFileRunsBesideTheTargets(t *testing.T) {
 		}
 	}
 	target, own := w.lanes(t)
-	if target.Status != flight.Succeeded || own.Status != flight.Succeeded || target.Cancel != nil || own.Cancel != nil {
-		t.Errorf("the target's Flight %s, the other %s", target.Status, own.Status)
+	for name, f := range map[string]pipelines.Flight{"the target's": target, "the change's own": own} {
+		if f.Status != flight.Succeeded || f.Cancel != nil {
+			t.Errorf("%s Flight %s, canceled %+v", name, f.Status, f.Cancel)
+		}
 	}
 }
 

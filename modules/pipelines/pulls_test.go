@@ -3,6 +3,7 @@ package pipelines_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -94,12 +95,12 @@ func TestAPullRequestRunsTheMergeByTheTargetsDefinitionWithoutSecrets(t *testing
 	w.mustGrantUse(t, pipelines.UseSecret, "vault", "k", pipelines.GrantToPipeline, p.ID)
 	f := w.pullPlanned(t, pullOf(t, repo, 1, nil), "on: {pull_request: {into: [main]}}\n"+pullSteps)
 	want := pipelines.PullTrigger{Number: 12, Head: pullHead, Base: pullBase, Into: "main", Order: 1}
-	if f.Pull == nil || *f.Pull != want || f.Commit != pullMerge || f.Event != pipelines.EventPullRequest || f.RefKind != pipelines.RefPull || f.SecretsWithheld != pipelines.WithheldPull {
+	if f.Pull == nil || *f.Pull != want || fmt.Sprint(f.Commit, f.Event, f.RefKind, f.SecretsWithheld) != fmt.Sprint(pullMerge, pipelines.EventPullRequest, pipelines.RefPull, pipelines.WithheldPull) {
 		t.Fatalf("the Flight: %+v %+v", f, f.Pull)
 	}
 	for range 2 {
 		h := w.take(t)
-		if h.work.Commit != pullMerge || h.work.Ref != "refs/launchway/pull/12/merge" || h.work.RefKind != pipelines.RefPull {
+		if fmt.Sprint(h.work.Commit, h.work.Ref, h.work.RefKind) != fmt.Sprint(pullMerge, "refs/launchway/pull/12/merge", pipelines.RefPull) {
 			t.Errorf("the step runs at %s, %s %s", h.work.Commit, h.work.RefKind, h.work.Ref)
 		}
 		if len(h.work.Secrets) != 0 || h.work.SecretsWithheld != pipelines.WithheldPull {

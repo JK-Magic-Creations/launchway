@@ -1,9 +1,12 @@
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { memberSession } from "../access/memberSession.ts";
 import type { Schemas } from "../api/contract.gen.ts";
 import { ApiError } from "../api/http.ts";
+import { fakeServer } from "../api/testing.server.ts";
 import { Params } from "../app/router.ts";
 import { navigate } from "../kit/Link.tsx";
+import { asMember } from "../pages/testing.member.ts";
 import { Editor, type EditorProps } from "./Editor.tsx";
 import { RunPage } from "./RunPage.tsx";
 import { sampleCheck } from "./sample.ts";
@@ -570,5 +573,39 @@ describe("what the sample says of a text", () => {
   it("is what the runway's reader refuses", () => {
     expect(sampleCheck(text).valid).toBe(true);
     expect(sampleCheck("steps: []").problems).toHaveLength(1);
+  });
+});
+
+describe("where a step runs", () => {
+  const org = "/v1/organizations/acme";
+
+  it("offers the pools and the labels there are, and writes what is chosen into the file", async () => {
+    fakeServer({
+      ...asMember,
+      [`GET ${org}/station-pools?limit=100`]: { status: 200, body: { items: [{ id: "p1", name: "cloud" }] } },
+      [`GET ${org}/station-pools/p1/stations?limit=100`]: {
+        status: 200,
+        body: {
+          items: [
+            { id: "s1", labels: ["gpu"] },
+            { id: "s2", labels: ["old"], revoked_at: "2026-01-01T00:00:00Z" },
+          ],
+        },
+      },
+    });
+    await memberSession.read();
+    let written = "";
+    open("runway", {
+      onText: (next) => {
+        written = next;
+      },
+    });
+    fireEvent.click(marker("build"));
+    press("More options");
+    fireEvent.change(await within(panel()).findByLabelText("Pool of Stations"), { target: { value: "cloud" } });
+    await waitFor(() => expect(written).toContain("station: { pool: cloud }"));
+    fireEvent.click(await within(panel()).findByLabelText("gpu"));
+    await waitFor(() => expect(written).toContain("station: { pool: cloud, labels: [gpu] }"));
+    expect(within(panel()).queryByLabelText("old")).toBeNull();
   });
 });

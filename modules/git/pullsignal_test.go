@@ -3,6 +3,7 @@ package git_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -53,13 +54,11 @@ func TestAPushToThePullRequestHasItMergedWithItsTargetToBeTested(t *testing.T) {
 		t.Fatalf("%d signals, %v", len(got), err)
 	}
 	s := got[0]
-	if s.Repository != w.repo.ID || s.Number != 1 || s.Order != 1 || s.Head != hex("3") || s.Base != hex("2") || s.Into != "main" || s.Commit != hex("8") || s.Ref != "refs/launchway/pull/1/merge" {
-		t.Errorf("the signal: %+v", s)
+	said := []any{s.Repository, s.Number, s.Order, s.Head, s.Base, s.Into, s.Commit, s.Ref, s.ChangedKnown, s.Changed, s.Pusher, s.PusherKind, s.Holds}
+	if want := []any{w.repo.ID, 1, 1, hex("3"), hex("2"), "main", hex("8"), "refs/launchway/pull/1/merge", true, []string{"web/a.ts"}, ev.Pusher, ev.PusherKind, ev.Holds}; fmt.Sprint(said) != fmt.Sprint(want) {
+		t.Errorf("the signal says %v, want %v", said, want)
 	}
-	if !s.ChangedKnown || !slices.Equal(s.Changed, []string{"web/a.ts"}) || s.Pusher != ev.Pusher || s.PusherKind != ev.PusherKind || !slices.Equal(s.Holds, ev.Holds) {
-		t.Errorf("what it changes and who pushed: %+v, the push %+v", s, ev)
-	}
-	if m := fb.lastMerge; m.Keep != s.Ref || m.Source != "topic" || m.Target != "main" || m.Head != hex("3") || m.Method != gitview.MergeCommit || m.Check() != nil {
+	if m := fb.lastMerge; fmt.Sprint(m.Keep, m.Source, m.Target, m.Head, m.Method) != fmt.Sprint(s.Ref, "topic", "main", hex("3"), gitview.MergeCommit) || m.Check() != nil {
 		t.Errorf("the merge asked for: %+v (%v)", m, m.Check())
 	}
 	if n := w.entriesOf(git.KindPullTestMerged); n != 1 {

@@ -291,6 +291,10 @@
           "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
           "type": "string"
         },
+        "station": {
+          "$ref": "#/$defs/station",
+          "description": "Which Stations run the steps: a pool, labels a Station must all have, or both. A step's own station replaces it. Absent: the pipeline's own pool."
+        },
         "steps": {
           "description": "The steps: a list that runs top to bottom, each step waiting for the one above, with { parallel: [ ... ] } to run steps together and needs: to wait only for named steps above; or a mapping of step names to steps, where steps without needs start together. At least one.",
           "oneOf": [
@@ -336,7 +340,6 @@
         "inputs": "inputs for a run are not supported yet",
         "lane": "lanes are not supported yet",
         "libraries": "shared libraries are not supported yet; write the steps in this file",
-        "station": "choosing the Stations that run the pipeline is not supported yet; every step runs on a Station of the Project's pools",
         "timeout": "a limit for the whole Flight is not supported yet; set timeout on each step",
         "uses": "using a pipeline template is not supported yet; write the steps in this file",
         "with": "using a pipeline template is not supported yet",
@@ -706,6 +709,30 @@
       ],
       "type": "object"
     },
+    "station": {
+      "additionalProperties": false,
+      "description": "station",
+      "properties": {
+        "labels": {
+          "description": "Labels a Station must all have. At most 16.",
+          "items": {
+            "maxLength": 63,
+            "pattern": "^[a-z0-9][a-z0-9._=-]{0,62}$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "pool": {
+          "description": "One pool of Stations of the Organization. It must be the pipeline's own pool, or one that lists the pipeline or its repository among those it serves.",
+          "maxLength": 40,
+          "pattern": "^[a-z][a-z0-9-]{0,39}$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
     "step": {
       "additionalProperties": false,
       "description": "a step",
@@ -852,6 +879,10 @@
             }
           ]
         },
+        "station": {
+          "$ref": "#/$defs/station",
+          "description": "Which Stations run this step: a pool, labels a Station must all have, or both. It replaces the file's station; with no pool written it keeps the file's pool, else the pipeline's own."
+        },
         "timeout": {
           "description": "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
           "minLength": 2,
@@ -894,7 +925,6 @@
         "reads": "lookup steps are not supported yet",
         "serial": "repeating a step over lists is not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
-        "station": "choosing a Station for one step is not supported yet",
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",
         "with": "using a template or a custom step is not supported yet"
       }
@@ -1050,6 +1080,10 @@
             }
           ]
         },
+        "station": {
+          "$ref": "#/$defs/station",
+          "description": "Which Stations run this step: a pool, labels a Station must all have, or both. It replaces the file's station; with no pool written it keeps the file's pool, else the pipeline's own."
+        },
         "timeout": {
           "description": "The longest one attempt may run: a duration such as 10m, from 1s to 24h.",
           "minLength": 2,
@@ -1093,7 +1127,6 @@
         "reads": "lookup steps are not supported yet",
         "serial": "repeating a step over lists is not supported yet",
         "split": "splitting the tests of a step across members by their recorded durations, as split: { into: 8, tests: \"tests/**/test_*.py\" }, is not supported yet",
-        "station": "choosing a Station for one step is not supported yet",
         "uses": "using a template or a custom step is not supported yet; write run: and image: here",
         "with": "using a template or a custom step is not supported yet"
       }

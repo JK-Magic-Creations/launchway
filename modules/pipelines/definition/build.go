@@ -167,7 +167,7 @@ func (p *parser) parseOn(d *Definition, n *yaml.Node) {
 		p.fail(n, "on", CodeValue, "on is empty", "remove it for a pipeline that is only started by hand, or write on: { push: { branches: [main] } }")
 		return
 	}
-	p.object(n, "on", p.g.on, func(name string, k, v *yaml.Node) {
+	p.object(n, "on", p.g.on, func(name string, _, v *yaml.Node) {
 		switch name {
 		case "push":
 			d.On.Push = p.parsePush(v)

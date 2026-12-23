@@ -126,7 +126,7 @@ func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
 	if in.Approvals.Required < 0 || in.Approvals.Required > pulls.MaxRequired {
 		return in, refuse(ErrInvalid, fmt.Sprintf("a rule asks for 0 to %d approvals", pulls.MaxRequired))
 	}
-	if in.Checks = uniqueNames(in.Checks); len(in.Checks) > pulls.MaxRequiredChecks || slices.ContainsFunc(in.Checks, func(n string) bool { return !pulls.ValidCheckName(n) }) {
+	if in.Checks = uniqueNames(in.Checks); !validChecks(in.Checks) {
 		return in, refuse(ErrInvalid, fmt.Sprintf("a rule asks for at most %d checks, each the name of a pipeline, or of a pipeline and one of its steps with a slash between (build, build/test), of at most %d bytes", pulls.MaxRequiredChecks, pulls.MaxCheckName))
 	}
 	if len(in.Creators) > refrule.MaxPeople || len(in.Bypass) > refrule.MaxPeople {
@@ -143,6 +143,10 @@ func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
 	}
 	in.Creators, in.Bypass = uniqueIDs(in.Creators), uniqueIDs(in.Bypass)
 	return in, nil
+}
+
+func validChecks(names []string) bool {
+	return len(names) <= pulls.MaxRequiredChecks && !slices.ContainsFunc(names, func(n string) bool { return !pulls.ValidCheckName(n) })
 }
 
 func uniqueIDs(ids []uuid.UUID) []uuid.UUID {

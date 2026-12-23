@@ -797,7 +797,7 @@ func configuredModules(values map[string]string, g gitArgs, extra []module.Modul
 
 // loadInputs reads what the server is made from before it opens a connection: the modules with the cell's values of their
 // settings, the web application and the blob stores.
-func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
+func loadInputs(ctx context.Context, a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *site, *blob.Stores, error) {
 	if err := a.more.git.makeLinks(log); err != nil {
 		return nil, nil, nil, err
 	}
@@ -812,19 +812,27 @@ func loadInputs(a *serveArgs, log *slog.Logger, clk clock.Clock) (*module.Set, *
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	stores, err := openStores(a.more.store, log, clk)
+	stores, err := openStores(ctx, a.more.store, log, clk)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	return set, web, stores, nil
 }
 
-func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
-	clk := w.clock
-	if clk == nil {
-		clk = clock.Real()
+// wallClock is the clock the server is wired with, or the machine's.
+func (w wiring) wallClock() clock.Clock {
+	if w.clock == nil {
+		return clock.Real()
 	}
-	set, web, stores, err := loadInputs(&a, log, clk)
+	return w.clock
+}
+
+func serve(ctx, base context.Context, log *slog.Logger, a serveArgs, w wiring, out io.Writer) error {
+	clk := w.wallClock()
+	// The stores last while the server serves, through its drain: what they ask for on their own, as the credentials of a role, ends with it.
+	storeLife, endStores := context.WithCancel(base)
+	defer endStores()
+	set, web, stores, err := loadInputs(storeLife, &a, log, clk)
 	if err != nil {
 		return err
 	}

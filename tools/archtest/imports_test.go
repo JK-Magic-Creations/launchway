@@ -99,9 +99,10 @@ func dataImporters() []string {
 // (kernel/records), holds the keys (kernel/crypt) or reaches the database (kernel/data) is not on it. Growing it is a design
 // decision, and a test names every entry so the growth shows in review. kernel/keys is on it as the surface for references to
 // secrets and credentials (where a key is kept, who may use it, and how it is rotated), so every module shares one reference type
-// instead of inventing its own.
+// instead of inventing its own. kernel/access/stationrule is on it because a pipeline file names a pool
+// and labels, and must be checked by the very patterns the kernel holds them to: the package is constants and matches, with no state.
 func moduleSurface() []string {
-	return []string{"kernel/module", "kernel/work", "kernel/api", "kernel/jobs", "kernel/blob", "kernel/projects", "kernel/access/stations", "kernel/records/entry", "kernel/tenancy",
+	return []string{"kernel/module", "kernel/work", "kernel/api", "kernel/jobs", "kernel/blob", "kernel/projects", "kernel/access/stations", "kernel/access/stationrule", "kernel/records/entry", "kernel/tenancy",
 		"kernel/clock", "kernel/wait", "kernel/spawn", "kernel/invariant", "kernel/httpclient", "kernel/expression", "kernel/keys"}
 }
 
@@ -475,7 +476,7 @@ func runTreeFixtures(t *testing.T, cases []treeFixture) {
 func TestImportRulesRefuseViolations(t *testing.T) { runTreeFixtures(t, importFixtures) }
 
 func TestAModulesSurfaceIsExactlyThese(t *testing.T) {
-	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression kernel/keys"
+	want := "kernel/module kernel/work kernel/api kernel/jobs kernel/blob kernel/projects kernel/access/stations kernel/access/stationrule kernel/records/entry kernel/tenancy kernel/clock kernel/wait kernel/spawn kernel/invariant kernel/httpclient kernel/expression kernel/keys"
 	if got := strings.Join(moduleSurface(), " "); got != want {
 		t.Fatalf("the kernel packages a module may import changed: %q, was %q: a change here is a design decision", got, want)
 	}

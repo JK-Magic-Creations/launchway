@@ -499,16 +499,8 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	if err = errors.Join(err, ctx.Err()); err != nil {
 		return gitview.Published{}, err
 	}
-	why, err := s.roomFor(ctx, k, l, push.Updates)
-	if err != nil {
+	if err = s.mayTake(ctx, k, l, push.Updates); err != nil {
 		return gitview.Published{}, err
-	}
-	if why != "" {
-		k.outcome = OutcomeRefused
-		return gitview.Published{}, gitview.Invalid("%s", why)
-	}
-	if err = l.verify(); err != nil {
-		return gitview.Published{}, leaseError(err)
 	}
 	life, end := context.WithTimeout(withRequestValues(s.life, ctx), publishTime)
 	defer end()
@@ -535,6 +527,22 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	k.outcome = OutcomeUnknown
 	s.log.Error("a commit of files ended with no report", "organization", k.req.org, "repository", k.req.repo, "error", runErr, "stderr", stderr.String())
 	return gitview.Published{}, gitview.ErrUnknown
+}
+
+// mayTake says whether the repository has room for the moves and is still held by this call.
+func (s *Server) mayTake(ctx context.Context, k *call, l *lease, moves []RefUpdate) error {
+	why, err := s.roomFor(ctx, k, l, moves)
+	switch {
+	case err != nil:
+		return err
+	case why != "":
+		k.outcome = OutcomeRefused
+		return gitview.Invalid("%s", why)
+	}
+	if err = l.verify(); err != nil {
+		return leaseError(err)
+	}
+	return nil
 }
 
 // keptChange is what a merge the server keeps for itself changes in the target.

@@ -60,23 +60,35 @@ type PullCheckReport struct {
 }
 
 func (r PullCheckReport) check() error {
-	hexID := func(s string) bool {
-		return (len(s) == 40 || len(s) == 64) && strings.Trim(s, "0123456789abcdef") == ""
-	}
-	state := pulls.CheckState(r.State)
+	names := pulls.ValidCheckName(r.Name) && len(r.Name) <= 100 && !strings.Contains(r.Name, "/") && (r.Step == "" || pulls.ValidCheckName(r.Step))
+	numbers := r.Pull >= 1 && r.Pull <= maxPullNumber && r.Test >= 0 && r.Run >= 0
+	ended := pulls.CheckState(r.State) != pulls.CheckPending
 	switch {
-	case r.Repository == uuid.Nil || r.Source == uuid.Nil || r.Flight == uuid.Nil || r.Pull < 1 || r.Pull > maxPullNumber || r.Test < 0 || r.Run < 0:
+	case r.Repository == uuid.Nil || r.Source == uuid.Nil || r.Flight == uuid.Nil || !numbers:
 		return errors.New("it names no run of a pull request")
-	case !hexID(r.Head) || !hexID(r.Base):
+	case !hexObject(r.Head) || !hexObject(r.Base):
 		return errors.New("it names no commits")
-	case len(r.Name) > 100 || !pulls.ValidCheckName(r.Name) || strings.Contains(r.Name, "/") || r.Step != "" && !pulls.ValidCheckName(r.Step) || len(r.Reason) > 200:
+	case !names || len(r.Reason) > 200:
 		return errors.New("a name or the reason is none")
-	case state != pulls.CheckPending && state != pulls.CheckPassed && state != pulls.CheckFailed && state != pulls.CheckCanceled && state != pulls.CheckSkipped && r.State != pullCheckWithdrawn:
+	case !reportable(r.State):
 		return errors.New("its state is none")
-	case r.StartedAt.IsZero() || (r.EndedAt == nil) != (state == pulls.CheckPending):
+	case r.StartedAt.IsZero() || (r.EndedAt != nil) != ended:
 		return errors.New("it does not say when it began or ended")
 	}
 	return nil
+}
+
+// hexObject says whether s is the whole id of a commit.
+func hexObject(s string) bool {
+	return (len(s) == 40 || len(s) == 64) && strings.Trim(s, "0123456789abcdef") == ""
+}
+
+func reportable(state string) bool {
+	switch pulls.CheckState(state) {
+	case pulls.CheckPending, pulls.CheckPassed, pulls.CheckFailed, pulls.CheckCanceled, pulls.CheckSkipped, pullCheckWithdrawn:
+		return true
+	}
+	return false
 }
 
 const maxPullNumber = 1<<31 - 1

@@ -229,8 +229,8 @@ func (e *Executor) Run(ctx context.Context, stdout, stderr io.Writer, s agent.St
 	defer e.untrack(st)
 	endWatch := e.watchStop(sctx, s, st)
 	defer endWatch()
-	// The holder that guards the step's network comes first, so that nothing of the step, a service neither, ever has a network that is not
-	// guarded. Its removal is deferred before every other, so it runs after them.
+	// The holder that guards the step's network comes first, so that the step and its services join a network that is guarded already (guard.go
+	// says where that can fail for a moment). Its removal is deferred before every other, so it runs after them.
 	beside := &beside{e: e, ids: map[string]string{}}
 	release, gerr := beside.fence(ctx, sctx, s)
 	defer release()

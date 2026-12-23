@@ -161,11 +161,6 @@ func tunePullParams(params any) bool {
 	case *gitdb.InsertPullRevisionParams:
 		p.RepositoryID, p.PullRequestID, p.Seq = anchorRepo(p.OrgID), anchorPull(p.OrgID), 9000
 		p.Head, p.Base, p.ActorKind = sha, sha, "person"
-	case *gitdb.RecordBranchPushParams:
-		p.RepositoryID, p.Branch, p.Commit, p.ActorKind = anchorRepo(p.OrgID), "pushed", sha, "person"
-	case *gitdb.SavePullCheckParams:
-		p.RepositoryID, p.PullRequestID, p.Name, p.Head, p.Base = anchorRepo(p.OrgID), anchorPull(p.OrgID), "build", sha, sha
-		p.State, p.Most = "passed", 10
 	case *gitdb.TakePullNumberParams:
 		p.RepositoryID = anchorRepo(p.OrgID)
 	case *gitdb.InsertPendingPullRevisionsParams:
@@ -192,9 +187,14 @@ func tunePullParams(params any) bool {
 	return true
 }
 
-// tuneReviewParams tunes the arguments of the queries of reviews, and says whether it did.
+// tuneReviewParams tunes the arguments of the queries of reviews and checks, and says whether it did.
 func tuneReviewParams(params any) bool {
 	switch p := params.(type) {
+	case *gitdb.RecordBranchPushParams:
+		p.RepositoryID, p.Branch, p.Commit, p.ActorKind = anchorRepo(p.OrgID), "pushed", sha, "person"
+	case *gitdb.SavePullCheckParams:
+		p.RepositoryID, p.PullRequestID, p.Name, p.Head, p.Base = anchorRepo(p.OrgID), anchorPull(p.OrgID), "build", sha, sha
+		p.State, p.Most = "passed", 10
 	case *gitdb.InsertPullReviewParams:
 		p.RepositoryID, p.PullRequestID, p.Revision, p.Head = anchorRepo(p.OrgID), anchorPull(p.OrgID), 1, sha
 		p.Verdict, p.ActorKind, p.BodySealed = "approve", "person", crypttest.Envelope()

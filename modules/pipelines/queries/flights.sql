@@ -32,20 +32,20 @@ SELECT count(*)::bigint AS waiting FROM (
 -- The Flights of a pipeline that a push to the same ref, or the same pull request, started and that still wait for their definition, locked: a newer push replaces them.
 SELECT * FROM pipelines.flights
 WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = @trigger_ref_kind::text
-    AND pull_number IS NOT DISTINCT FROM sqlc.narg('pull_number')::bigint AND is_proposed = @is_proposed::boolean
+    AND pull ->> 'lane' IS NOT DISTINCT FROM sqlc.narg('pull_lane')::text
     AND status = 'queued' AND trigger_event IS NOT NULL AND definition_id IS NULL
 FOR UPDATE;
 
 -- name: LockOlderPushes :many
--- The open Flights of a pipeline that pushes to a branch started before the push of the number order, locked, oldest first, at most most of
+-- The open Flights of a pipeline that pushes to a branch started before that of the Flight id, locked, oldest first, at most most of
 -- them. One that was canceled and is stopping is left out. The revisions of one pull request are ordered as the pushes to one branch.
-SELECT * FROM pipelines.flights
-WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order < @push_order::bigint
-    AND pull_number IS NOT DISTINCT FROM sqlc.narg('pull_number')::bigint AND is_proposed = @is_proposed::boolean
-    AND status IN ('queued', 'running') AND NOT is_cancel_requested
-ORDER BY trigger_push_order
+SELECT f.* FROM pipelines.flights f JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
+    AND mine.pull ->> 'lane' IS NOT DISTINCT FROM f.pull ->> 'lane'
+WHERE mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
+    AND f.status IN ('queued', 'running') AND NOT f.is_cancel_requested
+ORDER BY f.trigger_push_order
 LIMIT @most::int
-FOR UPDATE;
+FOR UPDATE OF f;
 
 -- name: HasOpenOlderPush :one
 -- Whether a step of a Flight of a push to a branch before the push of the number order may still run: the Flight has not ended, one that is
@@ -53,13 +53,13 @@ FOR UPDATE;
 SELECT (EXISTS (
     SELECT 1 FROM pipelines.flights f
     WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
-        AND f.pull_number IS NOT DISTINCT FROM sqlc.narg('pull_number')::bigint AND f.is_proposed = @is_proposed::boolean
+        AND f.pull ->> 'lane' IS NOT DISTINCT FROM sqlc.narg('pull_lane')::text
         AND f.status IN ('queued', 'running')
 ) OR EXISTS (
     SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
     WHERE a.org_id = @org_id AND a.may_run_until_at > @now::timestamptz
         AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
-        AND f.pull_number IS NOT DISTINCT FROM sqlc.narg('pull_number')::bigint AND f.is_proposed = @is_proposed::boolean
+        AND f.pull ->> 'lane' IS NOT DISTINCT FROM sqlc.narg('pull_lane')::text
 ))::boolean AS open;
 
 -- name: FlightsWaitingForOlder :many
@@ -90,17 +90,17 @@ RETURNING id;
 -- name: LastDefinitionOf :one
 -- The definition of the newest Flight of a pipeline that was planned, but for one a pull request proposes.
 SELECT definition_id FROM pipelines.flights
-WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND definition_id IS NOT NULL AND NOT is_proposed
+WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND definition_id IS NOT NULL AND NOT COALESCE((pull ->> 'proposed')::boolean, false)
 ORDER BY number DESC LIMIT 1;
 
 -- name: NewerPushes :many
--- The Flights of the pushes to a branch after the push of the number order that the definition wanted and nobody canceled, open or ended,
+-- The Flights of the pushes to a branch after that of the Flight id that the definition wanted and nobody canceled, open or ended,
 -- newest first, at most most of them: a start that waited for room can come after the start of a newer push.
-SELECT * FROM pipelines.flights
-WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = 'branch' AND trigger_push_order > @push_order::bigint
-    AND pull_number IS NOT DISTINCT FROM sqlc.narg('pull_number')::bigint AND is_proposed = @is_proposed::boolean
-    AND definition_id IS NOT NULL AND NOT is_cancel_requested
-ORDER BY trigger_push_order DESC
+SELECT f.* FROM pipelines.flights f JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
+    AND mine.pull ->> 'lane' IS NOT DISTINCT FROM f.pull ->> 'lane'
+WHERE mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order > mine.trigger_push_order
+    AND f.definition_id IS NOT NULL AND NOT f.is_cancel_requested
+ORDER BY f.trigger_push_order DESC
 LIMIT @most::int;
 
 -- name: InsertFlight :one
@@ -115,24 +115,32 @@ RETURNING *;
 -- the ref and the changed paths (null when unknown). No row when there is no such pipeline; the one event starts one Flight of a pipeline.
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, plan_item_id, created_at,
     trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, asked_at,
-    event, secrets_withheld, pull_number, pull_head, pull_base, pull_into, pull_order, is_proposed)
+    event, secrets_withheld, pull)
 SELECT p.org_id, @id, p.id, @number, 'queued', @wait_reason, @ref, @trigger_ref_kind::text, @started_by_kind, @started_by, @deadline_at, @plan_item_id, now(),
     @trigger_event, @trigger_commit, @trigger_ref_kind::text, sqlc.narg('trigger_changed')::text[], @trigger_push, @trigger_push_order,
     COALESCE(sqlc.narg('pushed_at')::timestamptz, now()),
-    sqlc.narg('event'), sqlc.narg('secrets_withheld'), sqlc.narg('pull_number'), sqlc.narg('pull_head'), sqlc.narg('pull_base'), sqlc.narg('pull_into'), sqlc.narg('pull_order'), @is_proposed
+    CASE WHEN sqlc.narg('pull')::jsonb IS NOT NULL THEN 'pull_request' END, CASE WHEN sqlc.narg('pull')::jsonb IS NOT NULL THEN 'pull_request' END, sqlc.narg('pull')::jsonb
 FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
+
+-- name: RecordReadFrom :execrows
+-- Where the plan work of a Flight names the definition to be read from. The first says; another that differs leaves no source at all, and
+-- no row is written when there is nothing new to say.
+UPDATE pipelines.flights SET
+    read_source = CASE WHEN read_source IS NULL THEN @source::text ELSE '' END,
+    read_repository = CASE WHEN read_source IS NULL THEN sqlc.narg('repository')::uuid END
+WHERE org_id = @org_id AND id = @id
+    AND (read_source IS NULL OR (read_source <> '' AND (read_source <> @source::text OR read_repository IS DISTINCT FROM sqlc.narg('repository')::uuid)));
 
 -- name: InsertRerun :one
 -- A new Flight that repeats one that ended: the same pipeline, ref, commit, definition and event, queued with a number, a starter and a
 -- deadline of its own. What it runs was asked for when the first of its family was. It waits for its definition when the first one had none, else for a Station. No row when there is no such Flight.
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, revision, definition_id, event, rerun_of, rerun_of_number, secrets_withheld,
-    started_by_kind, started_by, deadline_at, plan_item_id, created_at, asked_at, repeated_in_person_at,
-    pull_number, pull_head, pull_base, pull_into, pull_order, is_proposed)
+    started_by_kind, started_by, deadline_at, plan_item_id, created_at, asked_at, repeated_in_person_at, read_source, read_repository, pull)
 SELECT f.org_id, @id, f.pipeline_id, @number, 'queued', @wait_reason, f.ref, COALESCE(f.ref_kind, f.trigger_ref_kind), COALESCE(f.revision, f.trigger_commit), f.definition_id,
     @event::text, f.id, f.number, sqlc.narg('secrets_withheld'), @started_by_kind, @started_by, @deadline_at, sqlc.narg('plan_item_id'), now(),
     COALESCE(f.asked_at, f.created_at), CASE WHEN @in_person::boolean THEN now() END,
-    f.pull_number, f.pull_head, f.pull_base, f.pull_into, f.pull_order, f.is_proposed
+    CASE WHEN f.definition_id IS NOT NULL THEN f.read_source END, CASE WHEN f.definition_id IS NOT NULL THEN f.read_repository END, f.pull
 FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @first_id AND f.status IN ('succeeded', 'failed', 'canceled')
 RETURNING *;
 
@@ -145,13 +153,13 @@ SELECT id, number FROM pipelines.flights WHERE org_id = @org_id AND rerun_of = @
 -- step that was taken over before names the Flight it really ran in. A step that was stopped and ended with 0, which a person chose to take
 -- over as done, has succeeded here, and its cause keeps that it was stopped. A failure that was allowed stays one.
 INSERT INTO pipelines.step_attempts (org_id, id, flight_id, step, attempt, status, needs, image_reference, exit_code, cause, skip_kind, log_object_id, log_bytes,
-    artifact_count, station_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at, after_failure)
+    artifact_count, station_id, pool_id, created_at, started_at, finished_at, taken_from, taken_from_number, failure_allowed_at, after_failure)
 SELECT a.org_id, @id, @flight_id, a.step, 1,
     CASE WHEN a.exit_code = 0 AND a.failure_allowed_at IS NULL AND (a.status = 'canceled' OR a.cause = 'timeout') THEN 'succeeded' ELSE a.status END,
     a.needs, a.image_reference, a.exit_code,
     CASE WHEN a.exit_code = 0 AND a.status = 'canceled' THEN 'canceled' ELSE a.cause END,
     a.skip_kind, a.log_object_id, a.log_bytes,
-    a.artifact_count, a.station_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
+    a.artifact_count, a.station_id, a.pool_id, now(), a.started_at, a.finished_at, COALESCE(a.taken_from, a.flight_id), COALESCE(a.taken_from_number, f.number),
     a.failure_allowed_at, a.after_failure
 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
 WHERE a.org_id = @org_id AND a.id = @source_id
@@ -343,7 +351,7 @@ LIMIT 1000;
 
 -- name: QueueStepAttempt :one
 -- A pending attempt made ready, with the queue item a Station will hold for it. No row when the attempt is not pending.
-UPDATE pipelines.step_attempts SET status = 'queued', item_id = @item_id
+UPDATE pipelines.step_attempts SET status = 'queued', item_id = @item_id, pool_id = @pool_id
 WHERE org_id = @org_id AND id = @id AND status = 'pending'
 RETURNING *;
 

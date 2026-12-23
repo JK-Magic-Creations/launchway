@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -22,7 +21,7 @@ import (
 // signal; one that has conflicts makes none, so there is no Flight, and the pull request itself says why.
 //
 // From there a pull request is a push of its own: the ref the merge is kept under is its branch, and its revisions order its Flights as pushes
-// do, so a newer one replaces an older one that waits, and one that runs when the definition says supersede. Two things are different. The
+// do, so a newer one replaces the older ones, unless the definition says supersede: false. Two things are different. The
 // definition is the target's, so a change cannot decide how it is tested. And no step is given a secret.
 //
 // A change that touches the definition has its own run as well, in a Flight of its own that is marked proposed (withProposed). It shows what the
@@ -100,15 +99,23 @@ func (f *Flights) OnPull(ctx context.Context, u *work.Unit, raw []byte) error {
 		Push: body.ID, Order: ev.Order, PushedAt: ev.RecordedAt, Pull: &PullTrigger{Number: ev.Number, Head: ev.Head, Base: ev.Base, Into: ev.Into, Order: ev.Order}})
 }
 
-// number is the number of the pull request as a row holds it, none for a push.
-func (p *PullTrigger) number() pgtype.Int8 {
+// lane is what newer Flights replace older ones in: those of one pull request, and apart from them those of its proposed definition. None for a push.
+func (p *PullTrigger) lane() *string {
 	if p == nil {
-		return pgtype.Int8{}
+		return nil
 	}
-	return pgtype.Int8{Int64: p.Number, Valid: true}
+	lane := strconv.FormatInt(p.Number, 10)
+	if p.Proposed {
+		lane += "/proposed"
+	}
+	return &lane
 }
 
-func (p *PullTrigger) proposed() bool { return p != nil && p.Proposed }
+// keptPull is a pull request as the row of its Flight holds it.
+type keptPull struct {
+	PullTrigger
+	Lane *string `json:"lane"`
+}
 
 // withProposed is the start of a pipeline for an event, and for a pull request that changes the pipeline's definition, or may, the one that runs
 // it as the change has it. That one is an event of its own, made from the first, so it is started once however often the signal comes.
@@ -122,24 +129,24 @@ func withProposed(start pushStart, path string) []pushStart {
 	return []pushStart{start, own}
 }
 
-// columns puts the pull request into the row of the Flight it starts.
-func (p *PullTrigger) columns(to *pipelinesdb.InsertTriggeredFlightParams) {
+// column is the pull request as the row of the Flight it starts holds it, none for a push.
+func (p *PullTrigger) column() ([]byte, error) {
 	if p == nil {
-		return
+		return nil, nil
 	}
-	event, withheld := EventPullRequest, WithheldPull
-	to.Event, to.SecretsWithheld = &event, &withheld
-	to.PullNumber = p.number()
-	to.PullHead, to.PullBase, to.PullInto, to.IsProposed = &p.Head, &p.Base, &p.Into, p.Proposed
-	to.PullOrder = pgtype.Int8{Int64: p.Order, Valid: true}
+	return json.Marshal(keptPull{PullTrigger: *p, Lane: p.lane()})
 }
 
-// pullOf is the pull request a Flight is for, nil when it is for none.
+// pullOf is the pull request a Flight is for, nil when it is for none. A row that cannot be read is still of a pull request, of none that is known.
 func pullOf(fl pipelinesdb.PipelinesFlight) *PullTrigger {
-	if !fl.PullNumber.Valid {
+	if fl.Pull == nil {
 		return nil
 	}
-	return &PullTrigger{Number: fl.PullNumber.Int64, Head: deref(fl.PullHead), Base: deref(fl.PullBase), Into: deref(fl.PullInto), Order: fl.PullOrder.Int64, Proposed: fl.IsProposed}
+	var kept keptPull
+	if json.Unmarshal(fl.Pull, &kept) != nil {
+		return &PullTrigger{}
+	}
+	return &kept.PullTrigger
 }
 
 // definitionOf says in words whose definition runs.
