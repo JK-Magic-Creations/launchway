@@ -94,7 +94,10 @@ func TestAPushHeldAtALimitIsGivenUpByTheSettingAndNotByTheQueue(t *testing.T) {
 	for moves := 0; moves < 3 && len(said.all()) == 0; {
 		idle, done := context.WithTimeout(t.Context(), 300*time.Millisecond)
 		select {
-		case <-ran:
+		case err := <-ran:
+			if err != nil {
+				t.Errorf("a start that was run: %v", err)
+			}
 			moves = 0
 		case <-idle.Done():
 			w.clk.Advance(11 * time.Minute)
