@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/forwarded"
 )
@@ -22,7 +23,7 @@ func TestARequestRelayedByAProgramOfThePublicProxyIsCountedAsShared(t *testing.T
 		want   string
 	}{
 		"a visitor":                       {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "203.0.113.7"}, "203.0.113.7"},
-		"no mark at all":                  {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1"}, "203.0.113.7"},
+		"no mark at all":                  {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1"}, forwarded.Shared().String()},
 		"an address the program chose":    {map[string]string{"X-Forwarded-For": "203.0.113.99, 198.51.100.1", "X-Visitor": "2001:db8::5"}, forwarded.Shared().String()},
 		"a mark that is not an address":   {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "203.0.113.7, 1.2.3.4"}, forwarded.Shared().String()},
 		"the program's own mark":          {map[string]string{"X-Forwarded-For": "203.0.113.7, 198.51.100.1", "X-Visitor": "203.0.113.7", "X-Program": "evil.example"}, forwarded.Shared().String()},
@@ -39,6 +40,20 @@ func TestARequestRelayedByAProgramOfThePublicProxyIsCountedAsShared(t *testing.T
 		}
 		if name == "the program's own mark" && named.Client(r).String() != "203.0.113.7" {
 			t.Errorf("with no marks named the headers are not read")
+		}
+	}
+	// A missing client header is said, at most once a minute.
+	var watch forwarded.Watch
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+	r.RemoteAddr = "10.1.2.3:4000"
+	r.Header.Set("X-Forwarded-For", "203.0.113.7, 198.51.100.1")
+	now := time.Unix(1_000_000, 0)
+	for i, c := range []struct {
+		after time.Duration
+		want  string
+	}{{0, forwarded.UnmarkedWarning}, {time.Second, ""}, {2 * time.Minute, forwarded.UnmarkedWarning}} {
+		if got := watch.Warning(marked, r, now.Add(c.after)); got != c.want {
+			t.Errorf("warning %d: %q, want %q", i, got, c.want)
 		}
 	}
 }

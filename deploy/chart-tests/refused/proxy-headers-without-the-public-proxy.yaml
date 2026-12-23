@@ -1,0 +1,5 @@
+# schema: -
+# template: name both in server.trustedProxies
+server:
+  trustedProxies: [["10.0.0.0/8"]]
+  proxyHeaders: {client: CF-Connecting-IP, relayed: CF-Worker}

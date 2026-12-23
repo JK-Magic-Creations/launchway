@@ -192,6 +192,8 @@ func shardOf(t *[shardCount]shard, name string) *shard {
 // bucketOf names the key, the table it belongs to and the limit that applies to it.
 func (b *tokenBucket) bucketOf(key RateKey) (kind, string, Bucket) {
 	switch {
+	case key.Address != "" && key.Failed && key.Signer:
+		return kindRefused, key.Address + "|" + key.Credential, b.cfg.AuthFailureAddress
 	case key.Address != "" && key.Failed && key.Credential != "":
 		return kindRefused, key.Address + "|" + key.Credential, b.cfg.AuthFailure
 	case key.Address != "" && key.Failed:

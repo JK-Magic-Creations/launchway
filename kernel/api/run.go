@@ -129,7 +129,9 @@ func (p *pipe) refusedKeys(fingerprint string) (pair, whole RateKey, mark string
 	whole = RateKey{Address: p.rq.addr, Failed: true}
 	if s, ok := p.s.cfg.Authenticator.(RequestSigner); ok {
 		if name, ok := s.Signer(p.r); ok {
-			pair.Credential, whole.Address = "signer:"+name, "signed "+p.rq.addr
+			// A signature cannot be guessed, and whoever is at the signer's address may send forged ones in its name, so its count is
+			// held to the larger limit.
+			pair.Credential, pair.Signer, whole.Address = "signer:"+name, true, "signed "+p.rq.addr
 			return pair, whole, pair.Credential
 		}
 	}

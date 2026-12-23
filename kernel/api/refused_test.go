@@ -58,3 +58,18 @@ func TestRefusedCredentialsOfAnAddressDoNotStopACeremony(t *testing.T) {
 		t.Errorf("a ceremony from an address that had other credentials refused: %d %s", got.status, got.body)
 	}
 }
+
+// A signer's own count is the larger one: forged signatures in its name do not stop it as soon as a client's bad token stops that client.
+func TestForgedSignaturesInASignersNameDoNotStopItAtTheSmallLimit(t *testing.T) {
+	buckets := api.BucketConfig{Caller: generous(), Organization: generous(), Address: generous(), AuthFailure: api.Bucket{PerSecond: 1, Burst: 2}, AuthFailureAddress: api.Bucket{PerSecond: 1, Burst: 20}, MaxKeys: 100}
+	w := newWorld(t, options{tweak: func(w *world, cfg *api.Config) {
+		cfg.Limiter = api.NewTokenBucket(w.clk, buckets)
+		cfg.Authenticator = signing{cfg.Authenticator}
+	}})
+	for range 5 {
+		w.from("192.0.2.1:1", "forged-alice")
+	}
+	if got := w.from("192.0.2.1:2", "forged-alice"); got.Code != 401 {
+		t.Errorf("a signer refused five times at the address: %d", got.Code)
+	}
+}

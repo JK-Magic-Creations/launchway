@@ -240,6 +240,8 @@ type RateKey struct {
 	Ending bool
 	// Peek asks without spending: the answer is what a request would get, and nothing is counted.
 	Peek bool
+	// Signer says Credential names who signed a request, which holds its refusals to AuthFailureAddress.
+	Signer bool
 }
 
 // RateDecision is a RateLimiter's answer.

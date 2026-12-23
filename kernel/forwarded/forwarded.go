@@ -155,7 +155,8 @@ func (n Network) relayed(r *http.Request, client netip.Addr) bool {
 	}
 	values := r.Header.Values(n.marks.Client)
 	if len(values) == 0 {
-		return false
+		// The public proxy always writes it unless it was told to remove the visitor's headers (Watch says so).
+		return true
 	}
 	said, err := netip.ParseAddr(strings.TrimSpace(values[0]))
 	return err != nil || len(values) > 1 || said.Unmap() != client
@@ -261,13 +262,13 @@ const warnEvery = time.Minute
 
 // Watch notices requests that do not come the way the proxies named say they should. The zero value is ready.
 type Watch struct {
-	mu            sync.Mutex
-	unnamed, part time.Time
+	mu                      sync.Mutex
+	unnamed, part, unmarked time.Time
 }
 
 // Warning is what to log about this request, at most once a minute for each thing: that it carries X-Forwarded-For and no proxy
-// is named (a proxy is then in front and every caller looks like it), or that it did not come through a further proxy that is
-// named. It is empty when there is nothing to say.
+// is named (a proxy is then in front and every caller looks like it), that it did not come through a further proxy that is
+// named, or that it came through one without the header that names the visitor. It is empty when there is nothing to say.
 func (w *Watch) Warning(n Network, r *http.Request, now time.Time) string {
 	var last *time.Time
 	var say string
@@ -276,6 +277,8 @@ func (w *Watch) Warning(n Network, r *http.Request, now time.Time) string {
 		last, say = &w.unnamed, UnnamedWarning
 	case n.Short(r):
 		last, say = &w.part, ShortWarning
+	case n.unmarked(r):
+		last, say = &w.unmarked, UnmarkedWarning
 	default:
 		return ""
 	}
@@ -290,9 +293,19 @@ func (w *Watch) Warning(n Network, r *http.Request, now time.Time) string {
 
 // What a server logs then.
 const (
-	UnnamedWarning = "a request came with X-Forwarded-For and no proxy is named: every caller through that proxy counts as one address. Name the proxies (-trusted-proxies)"
-	ShortWarning   = "a request did not come through a further proxy that is named: its entry is not in X-Forwarded-For where expected. If requests from the public address do this, a proxy is named that adds nothing there, and someone on that proxy's platform can name their own address: see the operator's page (-trusted-proxies)"
+	UnnamedWarning  = "a request came with X-Forwarded-For and no proxy is named: every caller through that proxy counts as one address. Name the proxies (-trusted-proxies)"
+	UnmarkedWarning = "a request came through the public proxy without the header that names the visitor (-proxy-client-header): such requests share one limit. Stop the proxy removing its visitor headers, or name the header it writes"
+	ShortWarning    = "a request did not come through a further proxy that is named: its entry is not in X-Forwarded-For where expected. If requests from the public address do this, a proxy is named that adds nothing there, and someone on that proxy's platform can name their own address: see the operator's page (-trusted-proxies)"
 )
+
+// unmarked says a request came through a further proxy without the header in which that proxy names the visitor.
+func (n Network) unmarked(r *http.Request) bool {
+	if n.marks.Client == "" || len(r.Header.Values(n.marks.Client)) != 0 {
+		return false
+	}
+	_, further := n.read(r)
+	return further
+}
 
 // Marks are the headers the furthest proxy, a public one, writes about who connected to it. Both are empty when none is named.
 type Marks struct {
