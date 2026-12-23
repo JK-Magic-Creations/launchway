@@ -12,18 +12,13 @@ import (
 	"github.com/google/uuid"
 )
 
-const anyLeft = `-- name: AnyLeft :one
-SELECT (EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = $1
-          AND NOT EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = l.org_id AND n.link_id = l.id))
-     OR EXISTS (SELECT 1 FROM registry.contents c WHERE c.org_id = $1
-          AND NOT EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = c.org_id AND l.content_id = c.id)
-          AND NOT EXISTS (SELECT 1 FROM registry.manifests m WHERE m.org_id = c.org_id AND m.content_id = c.id)))::boolean
+const anyContent = `-- name: AnyContent :one
+SELECT EXISTS (SELECT 1 FROM registry.contents WHERE org_id = $1)::boolean
 `
 
-// Whether anything of the Organization is left for the collection to do in time: a link no manifest needs, or a content nothing
-// refers to.
-func (q *Queries) AnyLeft(ctx context.Context, orgID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, anyLeft, orgID)
+// Whether the Organization holds anything the collection may have to let go of in time.
+func (q *Queries) AnyContent(ctx context.Context, orgID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, anyContent, orgID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -92,6 +87,26 @@ func (q *Queries) DeleteContent(ctx context.Context, arg DeleteContentParams) (i
 	return result.RowsAffected(), nil
 }
 
+const endContent = `-- name: EndContent :execrows
+UPDATE registry.contents SET size = 0, touched_at = $1::timestamptz WHERE org_id = $2 AND id = $3 AND size IS NULL
+`
+
+type EndContentParams struct {
+	Now   time.Time
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+// An upload under way is ended: it is no upload any more and nothing refers to it, so the collection lets go of what it wrote,
+// also of an object its sender finishes making after this.
+func (q *Queries) EndContent(ctx context.Context, arg EndContentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, endContent, arg.Now, arg.OrgID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getOpenUpload = `-- name: GetOpenUpload :one
 SELECT c.repository_id, r.name AS repository FROM registry.contents c
 JOIN registry.repositories r ON r.org_id = c.org_id AND r.id = c.repository_id
@@ -117,7 +132,7 @@ func (q *Queries) GetOpenUpload(ctx context.Context, arg GetOpenUploadParams) (G
 }
 
 const getUpload = `-- name: GetUpload :one
-SELECT object_id, lease_token FROM registry.contents
+SELECT object_id, lease_token, started_by FROM registry.contents
 WHERE org_id = $1 AND repository_id = $2 AND id = $3 AND kind = 'blob' AND size IS NULL AND object_id IS NOT NULL
 `
 
@@ -130,13 +145,14 @@ type GetUploadParams struct {
 type GetUploadRow struct {
 	ObjectID   *uuid.UUID
 	LeaseToken int64
+	StartedBy  uuid.UUID
 }
 
 // The upload under way of the repository; no row when there is none, or it is done.
 func (q *Queries) GetUpload(ctx context.Context, arg GetUploadParams) (GetUploadRow, error) {
 	row := q.db.QueryRow(ctx, getUpload, arg.OrgID, arg.RepositoryID, arg.ID)
 	var i GetUploadRow
-	err := row.Scan(&i.ObjectID, &i.LeaseToken)
+	err := row.Scan(&i.ObjectID, &i.LeaseToken, &i.StartedBy)
 	return i, err
 }
 
@@ -167,6 +183,71 @@ func (q *Queries) InsertContent(ctx context.Context, arg InsertContentParams) er
 		arg.Now,
 	)
 	return err
+}
+
+const listIdleContents = `-- name: ListIdleContents :many
+SELECT c.id, c.object_id, c.size, c.touched_at,
+  (EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = c.org_id AND l.content_id = c.id)
+   OR EXISTS (SELECT 1 FROM registry.manifests m WHERE m.org_id = c.org_id AND m.content_id = c.id))::boolean AS referred
+FROM registry.contents c
+WHERE c.org_id = $1
+  AND (c.touched_at, c.id) > ($2::timestamptz, $3::uuid)
+  AND ((c.size IS NULL AND c.touched_at < $4::timestamptz) OR (c.size IS NOT NULL AND c.touched_at < $5::timestamptz))
+ORDER BY c.touched_at, c.id
+LIMIT $6::int
+FOR UPDATE SKIP LOCKED
+`
+
+type ListIdleContentsParams struct {
+	OrgID       uuid.UUID
+	AfterAt     time.Time
+	AfterID     uuid.UUID
+	IdleBefore  time.Time
+	GraceBefore time.Time
+	Batch       int32
+}
+
+type ListIdleContentsRow struct {
+	ID        uuid.UUID
+	ObjectID  *uuid.UUID
+	Size      *int64
+	TouchedAt time.Time
+	Referred  bool
+}
+
+// A page of the contents that have been left alone, after the one given in the order of when they were last touched: an upload
+// past its idle time, or a content past the grace; and whether something refers to each.
+func (q *Queries) ListIdleContents(ctx context.Context, arg ListIdleContentsParams) ([]ListIdleContentsRow, error) {
+	rows, err := q.db.Query(ctx, listIdleContents,
+		arg.OrgID,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.IdleBefore,
+		arg.GraceBefore,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIdleContentsRow{}
+	for rows.Next() {
+		var i ListIdleContentsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ObjectID,
+			&i.Size,
+			&i.TouchedAt,
+			&i.Referred,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOpenUploads = `-- name: ListOpenUploads :many
@@ -208,62 +289,6 @@ func (q *Queries) ListOpenUploads(ctx context.Context, arg ListOpenUploadsParams
 			&i.StartedBy,
 			&i.CreatedAt,
 			&i.TouchedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listUnreferencedContents = `-- name: ListUnreferencedContents :many
-SELECT c.id, c.object_id, c.kind, c.size FROM registry.contents c
-WHERE c.org_id = $1
-  AND ((c.size IS NULL AND c.touched_at < $2::timestamptz) OR (c.size IS NOT NULL AND c.touched_at < $3::timestamptz))
-  AND NOT EXISTS (SELECT 1 FROM registry.links l WHERE l.org_id = c.org_id AND l.content_id = c.id)
-  AND NOT EXISTS (SELECT 1 FROM registry.manifests m WHERE m.org_id = c.org_id AND m.content_id = c.id)
-ORDER BY c.touched_at, c.id
-LIMIT $4::int
-FOR UPDATE SKIP LOCKED
-`
-
-type ListUnreferencedContentsParams struct {
-	OrgID       uuid.UUID
-	IdleBefore  time.Time
-	GraceBefore time.Time
-	Batch       int32
-}
-
-type ListUnreferencedContentsRow struct {
-	ID       uuid.UUID
-	ObjectID *uuid.UUID
-	Kind     string
-	Size     *int64
-}
-
-// A batch of the contents nothing refers to and that have been left alone: an upload past its idle time, or a content past the grace.
-func (q *Queries) ListUnreferencedContents(ctx context.Context, arg ListUnreferencedContentsParams) ([]ListUnreferencedContentsRow, error) {
-	rows, err := q.db.Query(ctx, listUnreferencedContents,
-		arg.OrgID,
-		arg.IdleBefore,
-		arg.GraceBefore,
-		arg.Batch,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListUnreferencedContentsRow{}
-	for rows.Next() {
-		var i ListUnreferencedContentsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.ObjectID,
-			&i.Kind,
-			&i.Size,
 		); err != nil {
 			return nil, err
 		}

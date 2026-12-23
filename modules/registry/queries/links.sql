@@ -27,15 +27,22 @@ WHERE l.org_id = @org_id AND l.repository_id = @repository_id AND l.digest_bidx 
   AND c.org_id = l.org_id AND c.id = l.content_id
 RETURNING l.id, c.object_id, c.size;
 
+-- name: ListIdleLinks :many
+-- A page of the links nothing has touched for the grace, after the one given in the order of when they were last touched, and
+-- whether a manifest needs each.
+SELECT l.id, l.touched_at, (EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = l.org_id AND n.link_id = l.id))::boolean AS needed
+FROM registry.links l
+WHERE l.org_id = @org_id AND l.collected_at IS NULL AND l.touched_at < @before::timestamptz
+  AND (l.touched_at, l.id) > (@after_at::timestamptz, @after_id::uuid)
+ORDER BY l.touched_at, l.id
+LIMIT @batch::int
+FOR UPDATE SKIP LOCKED;
+
 -- name: MarkLinks :execrows
--- A batch of the links no manifest needs and nothing has touched for the grace stop being shown.
+-- Links no manifest needs stop being shown.
 UPDATE registry.links k SET collected_at = @now::timestamptz
-WHERE k.org_id = @org_id AND k.id IN (
-    SELECT l.id FROM registry.links l
-    WHERE l.org_id = @org_id AND l.collected_at IS NULL AND l.touched_at < @before::timestamptz
-      AND NOT EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = l.org_id AND n.link_id = l.id)
-    ORDER BY l.touched_at, l.id LIMIT @batch::int
-    FOR UPDATE SKIP LOCKED);
+WHERE k.org_id = @org_id AND k.id = ANY(@ids::uuid[]) AND k.collected_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = k.org_id AND n.link_id = k.id);
 
 -- name: PurgeLinks :execrows
 -- A batch of the links marked for longer than the grace are removed.

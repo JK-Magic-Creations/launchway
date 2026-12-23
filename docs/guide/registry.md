@@ -13,7 +13,9 @@ The server serves a container registry at `/v2/`, on the same address as the API
 - **Rights are Organization-wide.** `registry.read` pulls every repository of the Organization, `registry.push` pushes to every one, and `registry.delete` deletes from every one. They cannot be given for one Project or one repository yet.
 - **No anonymous pull**, public repositories included.
 - Sign-in is an access token sent as the password on each request. There is no token endpoint, catalog or referrers list, so a client or signing tool that needs one of them cannot use the registry yet.
-- The first push makes the repository, in the default Project.
+- The first push makes the repository, in the default Project, visible to the Organization.
+- Behind Cloudflare's Free and Pro plans one request holds at most 100 MB, and a client sends each layer of an image in one request: **a layer over 100 MB cannot be pushed through Cloudflare.** Push from inside your network, to the server's own address over HTTPS; [Open an installation through Cloudflare](cloudflare.md) says how the two addresses stand side by side.
+- A manifest being pushed takes memory on the server, which is bounded: with many large ones at once the server answers 429 and the client tries again.
 - No retention, scanning, web pages or package formats other than OCI.
 
 The [container registry design](../architecture/registry/index.md#the-first-slice-as-built) lists each part of what is built.

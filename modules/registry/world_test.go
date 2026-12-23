@@ -344,3 +344,13 @@ func newDoor(t *testing.T, cell *blobworld.World, authz byRole) http.Handler {
 	}
 	return door
 }
+
+// apiAsk asks the management API with no body.
+func (w *world) apiAsk(token, method, path string) *httptest.ResponseRecorder {
+	w.t.Helper()
+	req := httptest.NewRequestWithContext(w.t.Context(), method, path, http.NoBody)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res := httptest.NewRecorder()
+	w.api.ServeHTTP(res, req)
+	return res
+}

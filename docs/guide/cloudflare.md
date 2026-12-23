@@ -144,7 +144,7 @@ A push through the proxy is one request, so Cloudflare's size limit applies to i
 
 ## What to expect
 
-- Cloudflare limits one request to 100 MB on its Free and Pro plans (200 MB on Business) and a Git push is one request: push something larger from inside. An answer must begin within 125 seconds.
+- Cloudflare limits one request to 100 MB on its Free and Pro plans (200 MB on Business) and a Git push is one request: push something larger from inside. The same limit holds for the container registry, where a client sends each layer of an image in one request: a layer over 100 MB cannot be pushed through Cloudflare on those plans. Push it from inside your network, to the server's own address ([Using the registry](registry.md)). An answer must begin within 125 seconds.
 - Git over SSH does not pass the proxy.
 - The edge proxy holds no request body: each is passed on as it arrives, and the server ends one that is too large, too slow or never finishes. Git speaks HTTP/1.1 to it. With the proxy as the public port itself its buffers are larger and it takes fewer connections (`edgeProxy.socketBuffer`, `edgeProxy.maxConnections`).
 

@@ -132,7 +132,8 @@ func (q *request) open() (upload, error) {
 			return err
 		}
 		row, err := registrydb.New(u.Tx()).GetUpload(ctx, registrydb.GetUploadParams{OrgID: u.Organization(), RepositoryID: repo, ID: id})
-		if tenancy.IsNoRows(err) || (err == nil && row.ObjectID == nil) {
+		// An upload is continued by whoever started it, and by nobody else: to another there is none.
+		if tenancy.IsNoRows(err) || (err == nil && (row.ObjectID == nil || row.StartedBy != u.Actor().Ref)) {
 			return errUploadUnknown()
 		}
 		if err != nil {
@@ -324,7 +325,7 @@ func (q *request) complete(up upload, digest []byte) error {
 		if err != nil {
 			return err
 		}
-		// The collection let an upload left for a whole day go.
+		// An Owner ended the upload, or the collection let one left for a whole day go.
 		if done == 0 {
 			return errUploadUnknown()
 		}

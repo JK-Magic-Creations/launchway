@@ -123,7 +123,12 @@ func ParseManifest(body []byte, mediaType string, most int) (Manifest, error) {
 		Layers        []Descriptor  `json:"layers"`
 		Manifests     *[]Descriptor `json:"manifests"`
 	}
-	if err := json.Unmarshal(body, &doc); err != nil || doc.SchemaVersion != 2 || !onceAsWritten(body) {
+	// The reading that keeps nothing comes first: the one that does keeps what a list holds, so no list may be longer than a
+	// manifest's may be.
+	if !asWritten(body, max(most, otherList)) {
+		return Manifest{}, ErrManifest
+	}
+	if err := json.Unmarshal(body, &doc); err != nil || doc.SchemaVersion != 2 {
 		return Manifest{}, ErrManifest
 	}
 	mediaType = cmp.Or(mediaType, doc.MediaType)
@@ -161,24 +166,45 @@ func written(lower string) (string, bool) {
 	return "", false
 }
 
-// onceAsWritten says that no object of the manifest says one of those names twice or in another case. A decoder takes either,
-// and the last one wins; another reader of the same bytes may take the first, so the two would read different manifests.
-func onceAsWritten(body []byte) bool {
-	return walk(json.NewDecoder(bytes.NewReader(body))) == nil
+// The bounds of the first reading: the most a list that is no list of descriptors may hold, when the setting is lower, and how
+// deep one value may lie in another.
+const (
+	otherList = 100
+	deepest   = 32
+)
+
+// asWritten says that the manifest holds no list of more than most values and no value deeper than one may lie, and that no
+// object of it says one of the names this reads twice or in another case. A decoder takes either, and the last one wins;
+// another reader of the same bytes may take the first, so the two would read different manifests.
+func asWritten(body []byte, most int) bool {
+	w := walker{dec: json.NewDecoder(bytes.NewReader(body)), most: most}
+	return w.walk(0) == nil
 }
 
-// walk reads one value, refusing an object with a name said wrong.
-func walk(dec *json.Decoder) error {
-	token, err := dec.Token()
+// walker reads a manifest a token at a time, keeping nothing of it.
+type walker struct {
+	dec  *json.Decoder
+	most int
+}
+
+// walk reads one value.
+func (w walker) walk(depth int) error {
+	token, err := w.dec.Token()
 	if err != nil {
 		return err
 	}
+	if depth > deepest {
+		return ErrManifest
+	}
 	switch token {
 	case json.Delim('{'):
-		err = walkObject(dec)
+		err = w.object(depth + 1)
 	case json.Delim('['):
-		for err == nil && dec.More() {
-			err = walk(dec)
+		for n := 0; err == nil && w.dec.More(); n++ {
+			if n == w.most {
+				return ErrManifest
+			}
+			err = w.walk(depth + 1)
 		}
 	default:
 		return nil
@@ -187,15 +213,15 @@ func walk(dec *json.Decoder) error {
 		return err
 	}
 	// The bracket that ends it.
-	_, err = dec.Token()
+	_, err = w.dec.Token()
 	return err
 }
 
-// walkObject reads the names and values of an object.
-func walkObject(dec *json.Decoder) error {
+// object reads the names and values of an object.
+func (w walker) object(depth int) error {
 	seen := map[string]bool{}
-	for dec.More() {
-		name, err := dec.Token()
+	for w.dec.More() {
+		name, err := w.dec.Token()
 		if err != nil {
 			return err
 		}
@@ -204,16 +230,18 @@ func walkObject(dec *json.Decoder) error {
 			return ErrManifest
 		}
 		lower := strings.ToLower(key)
-		if want, read := written(lower); read && (seen[lower] || key != want) {
-			return ErrManifest
+		if want, read := written(lower); read {
+			if seen[lower] || key != want {
+				return ErrManifest
+			}
+			seen[lower] = true
 		}
-		seen[lower] = true
 		// Annotations hold names of their own, which this does not read.
 		if key == "annotations" {
 			var skip json.RawMessage
-			err = dec.Decode(&skip)
+			err = w.dec.Decode(&skip)
 		} else {
-			err = walk(dec)
+			err = w.walk(depth)
 		}
 		if err != nil {
 			return err

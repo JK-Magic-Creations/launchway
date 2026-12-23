@@ -317,7 +317,17 @@ const (
 	maxDBConns = 1000
 )
 
+// The memory for the parts of uploads that arrive: what it is unless -upload-memory-mib says otherwise, and the least it may be,
+// which holds one part and its sealed copy.
+const (
+	defaultUploadMiB = 128
+	minUploadMiB     = 64
+)
+
 func (a serveArgs) checkPool() error {
+	if a.uploadMiB < minUploadMiB || a.uploadMiB > 1<<20 {
+		return fmt.Errorf("%w: -upload-memory-mib is %d to %d", errUsage, minUploadMiB, 1<<20)
+	}
 	if a.dbConns != 0 && (a.dbConns < minDBConns || a.dbConns > maxDBConns) {
 		return fmt.Errorf("%w: -database-max-connections is %d to %d", errUsage, minDBConns, maxDBConns)
 	}
@@ -358,7 +368,9 @@ type serveArgs struct {
 	// marks are the headers the furthest of them writes about who connected to it.
 	marks forwarded.Marks
 	// dbConns is the most connections the server's own pool opens; zero is the default.
-	dbConns   int
+	dbConns int
+	// uploadMiB is the memory the parts of uploads that arrive may take at once, in MiB, their sealed copies counted.
+	uploadMiB int64
 	providers []access.PrivateProvider
 	more      moreArgs
 }
@@ -385,6 +397,7 @@ func configure(args []string) (serveArgs, error) {
 	fs.StringVar(&a.marks.Client, "proxy-client-header", "", "a header in which the public proxy, the furthest one named with -trusted-proxies, writes the address of who connected to it; a request where it differs from the address read is counted under one shared address")
 	fs.StringVar(&a.marks.Relayed, "proxy-relayed-header", "", "a header the public proxy puts on a request made by a program on its own platform; a request that carries it is counted under one shared address")
 	providers := fs.String("identity-provider-networks", "", "hosts inside your network that an Organization's OpenID Connect provider may be on, each with its port and the network its address is in, host:port=cidr, separated by commas; @ and the ids of Organizations joined by + after one lets only those use it; empty allows public addresses only")
+	fs.Int64Var(&a.uploadMiB, "upload-memory-mib", defaultUploadMiB, fmt.Sprintf("the memory the parts of uploads that arrive may take at once, in MiB; at least %d", minUploadMiB))
 	fs.IntVar(&a.dbConns, "database-max-connections", 0, fmt.Sprintf("the most connections the server opens to the database as the application login, at least %d; 0 is %d", minDBConns, data.DefaultMaxConns))
 	a.more.register(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
@@ -610,7 +623,9 @@ func compose(ctx, base context.Context, log *slog.Logger, clk clock.Clock, a ser
 	}
 	fwd := &forward{late: &jobs.Late{}}
 	svc, err := blob.New(&blob.Config{Stores: stores, DefaultStore: storeID, Cell: cell, Keys: keys, Recorder: rec, Logger: log, Queue: fwd, Clock: clk,
-		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...)})
+		Kinds: append(blob.DefaultKinds(), set.BlobKinds()...),
+		// A part is held twice while it is written: as it arrived and sealed.
+		MaxUploadBufferBytes: a.uploadMiB << 20 / 2})
 	if err != nil {
 		return nil, fmt.Errorf("the blob part: %w", err)
 	}

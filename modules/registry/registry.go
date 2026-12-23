@@ -134,7 +134,7 @@ func settings() []module.Setting {
 		return module.Setting{Name: name, Explain: explain, Class: blob.ClassOperational, Type: module.SettingInt, Default: def, Min: minimum, Max: maximum, Organization: true}
 	}
 	return []module.Setting{
-		number(SettingMaxBlobBytes, "The most one blob holds, in bytes.", "10737418240", 1<<20, 1<<40),
+		number(SettingMaxBlobBytes, "The most one blob holds, in bytes.", "10737418240", 1<<20, 80<<30),
 		number(SettingMaxManifestBytes, "The most one manifest holds, in bytes.", "4194304", 1<<10, 4<<20),
 		number(SettingMaxDescriptors, "The most blobs and manifests one manifest names.", "1000", 1, 3000),
 		number(SettingMaxTags, "The most tags one repository holds.", "10000", 1, 100000),
@@ -164,7 +164,7 @@ func kinds() []entry.Spec {
 
 // Start binds the module's door, its operations and its jobs.
 func (Module) Start(_ context.Context, kit *module.Kit) error {
-	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), graph: kit.Graph(), jobs: kit.Jobs(), log: kit.Logger()}
+	h := &registry{blobs: kit.Blobs(), sealer: kit.Sealer(), settings: kit.Settings(), places: kit.Projects(), graph: kit.Graph(), jobs: kit.Jobs(), log: kit.Logger(), manifests: newRoom()}
 	return errors.Join(
 		kit.Protocol(h.decl()),
 		kit.Job(JobCollect, h.collect, jobs.KindOptions{}),
@@ -173,15 +173,17 @@ func (Module) Start(_ context.Context, kit *module.Kit) error {
 	)
 }
 
-// registry is the module as it runs: the parts of the kernel it stands on. It keeps nothing between requests.
+// registry is the module as it runs: the parts of the kernel it stands on. Between requests it keeps only the count of the
+// memory that manifests being pushed have taken.
 type registry struct {
-	graph    *graph.Units
-	blobs    *module.Blobs
-	sealer   sealed
-	settings *module.Settings
-	places   *projects.Units
-	jobs     *module.Jobs
-	log      *slog.Logger
+	manifests *room
+	graph     *graph.Units
+	blobs     *module.Blobs
+	sealer    sealed
+	settings  *module.Settings
+	places    *projects.Units
+	jobs      *module.Jobs
+	log       *slog.Logger
 }
 
 // participant is the module's part in the deletion of an Organization.

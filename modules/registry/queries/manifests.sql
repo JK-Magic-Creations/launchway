@@ -15,10 +15,12 @@ WHERE m.org_id = @org_id AND m.repository_id = @repository_id AND m.id = @id;
 INSERT INTO registry.manifests (org_id, id, repository_id, content_id, digest_sealed, digest_bidx, media_type, size, total_size, pushed_by_kind, pushed_by, pushed_at)
 VALUES (@org_id, @id, @repository_id, @content_id, @digest_sealed, @digest_bidx, @media_type::text, @size, @total_size, @pushed_by_kind, @pushed_by, @now::timestamptz);
 
--- name: InsertNeed :exec
--- One thing a manifest names: a link of its repository or a manifest of it.
+-- name: InsertNeeds :exec
+-- What a manifest names: a row for each place of the three lists, which are of one length. The nil id stands for no link, or no
+-- child.
 INSERT INTO registry.manifest_needs (org_id, id, manifest_id, link_id, child_id)
-VALUES (@org_id, @id, @manifest_id, sqlc.narg('link_id')::uuid, sqlc.narg('child_id')::uuid);
+SELECT @org_id, n.id, @manifest_id, NULLIF(n.link, '00000000-0000-0000-0000-000000000000'::uuid), NULLIF(n.child, '00000000-0000-0000-0000-000000000000'::uuid)
+FROM (SELECT unnest(@ids::uuid[]) AS id, unnest(@links::uuid[]) AS link, unnest(@children::uuid[]) AS child) AS n;
 
 -- name: CountParents :one
 -- How many manifests of the Organization name this one.

@@ -177,27 +177,29 @@ func (q *Queries) InsertManifest(ctx context.Context, arg InsertManifestParams) 
 	return err
 }
 
-const insertNeed = `-- name: InsertNeed :exec
+const insertNeeds = `-- name: InsertNeeds :exec
 INSERT INTO registry.manifest_needs (org_id, id, manifest_id, link_id, child_id)
-VALUES ($1, $2, $3, $4::uuid, $5::uuid)
+SELECT $1, n.id, $2, NULLIF(n.link, '00000000-0000-0000-0000-000000000000'::uuid), NULLIF(n.child, '00000000-0000-0000-0000-000000000000'::uuid)
+FROM (SELECT unnest($3::uuid[]) AS id, unnest($4::uuid[]) AS link, unnest($5::uuid[]) AS child) AS n
 `
 
-type InsertNeedParams struct {
+type InsertNeedsParams struct {
 	OrgID      uuid.UUID
-	ID         uuid.UUID
 	ManifestID uuid.UUID
-	LinkID     *uuid.UUID
-	ChildID    *uuid.UUID
+	Ids        []uuid.UUID
+	Links      []uuid.UUID
+	Children   []uuid.UUID
 }
 
-// One thing a manifest names: a link of its repository or a manifest of it.
-func (q *Queries) InsertNeed(ctx context.Context, arg InsertNeedParams) error {
-	_, err := q.db.Exec(ctx, insertNeed,
+// What a manifest names: a row for each place of the three lists, which are of one length. The nil id stands for no link, or no
+// child.
+func (q *Queries) InsertNeeds(ctx context.Context, arg InsertNeedsParams) error {
+	_, err := q.db.Exec(ctx, insertNeeds,
 		arg.OrgID,
-		arg.ID,
 		arg.ManifestID,
-		arg.LinkID,
-		arg.ChildID,
+		arg.Ids,
+		arg.Links,
+		arg.Children,
 	)
 	return err
 }

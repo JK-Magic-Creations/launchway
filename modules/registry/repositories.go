@@ -73,7 +73,7 @@ func (h *registry) ensure(ctx context.Context, u *work.Unit, name string) (uuid.
 	if _, err = h.graph.WriteIn(ctx, u, module.GraphBatch{Nodes: []module.GraphNode{{Ref: repositoryNode(id), How: module.GraphObserved}}}); err != nil {
 		return uuid.Nil, err
 	}
-	if _, err = h.places.PlaceIn(ctx, u, ResourceRepository, id, projects.DefaultID(u.Organization()), projects.VisibilityPrivate); err != nil {
+	if _, err = h.places.PlaceIn(ctx, u, ResourceRepository, id, projects.DefaultID(u.Organization()), projects.VisibilityOrganization); err != nil {
 		return uuid.Nil, err
 	}
 	return id, u.Record(ctx, entry.Entry{Kind: KindRepositoryCreated, Target: entry.Ref{Kind: targetRepository, ID: id}, Facts: map[string]any{"repository": name}})

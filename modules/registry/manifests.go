@@ -127,7 +127,8 @@ var errGone = errors.New("registry: the manifest was deleted while it was pushed
 
 // pushManifest stores a manifest after checking that the repository holds everything it names, and sets its tag.
 func (q *request) pushManifest() error {
-	m, err := q.receive()
+	m, leave, err := q.receive()
+	defer leave()
 	if err != nil {
 		return err
 	}
@@ -154,14 +155,17 @@ func (q *request) pushManifest() error {
 	return nil
 }
 
-// receive reads the manifest of the request: at most the limit, under the reference's digest when it has one, and parsed.
-func (q *request) receive() (*manifestPush, error) {
-	if err := q.must(PermissionPush); err != nil {
-		return nil, err
+// receive reads the manifest of the request: at most the limit, under the reference's digest when it has one, and parsed. The
+// memory it holds is taken from the room for manifests before a byte is read; the caller gives it back with leave, which is
+// never nil.
+func (q *request) receive() (m *manifestPush, leave func(), err error) {
+	leave = func() {}
+	if err = q.must(PermissionPush); err != nil {
+		return nil, leave, err
 	}
 	ref, err := readReference(q.call.Param("reference"))
 	if err != nil {
-		return nil, err
+		return nil, leave, err
 	}
 	var most, named int64
 	if err = q.read(func(ctx context.Context, u *work.Unit) (err error) {
@@ -171,28 +175,45 @@ func (q *request) receive() (*manifestPush, error) {
 		named, err = q.settings.Int(ctx, u, SettingMaxDescriptors)
 		return err
 	}); err != nil {
-		return nil, err
+		return nil, leave, err
 	}
-	body, err := io.ReadAll(io.LimitReader(q.r.Body, most+1))
-	if err != nil {
-		return nil, err
+	// The length the sender says, or the most a manifest may hold when it says none.
+	expect := q.r.ContentLength
+	if expect > most {
+		return nil, leave, errManifestLarge()
 	}
-	if int64(len(body)) > most {
-		return nil, refused(http.StatusRequestEntityTooLarge, codeSizeInvalid, "the manifest is larger than a manifest may be")
+	if expect < 0 {
+		expect = most
 	}
-	sum := sha256.Sum256(body)
-	m := &manifestPush{ref: ref, body: body, sum: sum[:], digest: oci.Digest(sum[:])}
+	leave, ok := q.manifests.enter(q.call.Param("org"), expect)
+	if !ok {
+		q.w.Header().Set("Retry-After", "1")
+		return nil, func() {}, refused(http.StatusTooManyRequests, codeTooMany, "too many manifests are being pushed: try again shortly")
+	}
+	body := bytes.NewBuffer(make([]byte, 0, expect+bytes.MinRead))
+	if _, err = body.ReadFrom(io.LimitReader(q.r.Body, expect+1)); err != nil {
+		return nil, leave, err
+	}
+	if int64(body.Len()) > expect {
+		return nil, leave, errManifestLarge()
+	}
+	sum := sha256.Sum256(body.Bytes())
+	m = &manifestPush{ref: ref, body: body.Bytes(), sum: sum[:], digest: oci.Digest(sum[:])}
 	if ref.digest != "" && ref.digest != m.digest {
-		return nil, refused(http.StatusBadRequest, codeDigestInvalid, "the manifest is not the digest it was sent under")
+		return nil, leave, refused(http.StatusBadRequest, codeDigestInvalid, "the manifest is not the digest it was sent under")
 	}
 	mediaType, _, err := mime.ParseMediaType(q.r.Header.Get("Content-Type"))
 	if err != nil {
 		mediaType = ""
 	}
-	if m.read, err = oci.ParseManifest(body, mediaType, int(named)); err != nil {
-		return nil, refused(http.StatusBadRequest, codeManifestInvalid, "not an OCI or Docker version 2 image manifest or index, or it names more than a manifest may")
+	if m.read, err = oci.ParseManifest(m.body, mediaType, int(named)); err != nil {
+		return nil, leave, refused(http.StatusBadRequest, codeManifestInvalid, "not an OCI or Docker version 2 image manifest or index, or it names more than a manifest may")
 	}
-	return m, nil
+	return m, leave, nil
+}
+
+func errManifestLarge() error {
+	return refused(http.StatusRequestEntityTooLarge, codeSizeInvalid, "the manifest is larger than a manifest may be")
 }
 
 // errMissing is the refusal of a manifest that names something the repository does not hold.
@@ -233,8 +254,9 @@ func (q *request) checkNamed(m *manifestPush, again bool) (there bool, err error
 	return there, err
 }
 
-// holdsNamed refuses a manifest that names a blob or a manifest the repository cannot give. A blob the collection has marked is
-// held still: it is taken back when the manifest is recorded.
+// holdsNamed refuses a manifest that names a blob or a manifest the repository does not hold, before any byte of it is kept. A
+// blob the collection has marked is held still: it is taken back when the manifest is recorded, and only then is it asked
+// whether it can be read (take).
 func (q *request) holdsNamed(ctx context.Context, u *work.Unit, repo uuid.UUID, m oci.Manifest) error {
 	for _, d := range m.Blobs {
 		candidates, err := q.candidates(ctx, u, linksTable, d.Digest)
@@ -247,9 +269,6 @@ func (q *request) holdsNamed(ctx context.Context, u *work.Unit, repo uuid.UUID, 
 		}
 		if err != nil {
 			return err
-		}
-		if ok, err := q.readable(ctx, u, row.ObjectID); err != nil || !ok {
-			return cmp.Or(err, errMissing(d.Digest))
 		}
 	}
 	for _, d := range m.Children {
@@ -379,22 +398,25 @@ func (q *request) keep(ctx context.Context, u *work.Unit, repo uuid.UUID, m *man
 		MediaType: m.read.MediaType, Size: int64(len(m.body)), TotalSize: total, PushedByKind: string(u.Actor().Kind), PushedBy: u.Actor().Ref, Now: u.Now()}); err != nil {
 		return uuid.Nil, 0, err
 	}
-	need := func(link, child *uuid.UUID) error {
+	// What it names goes in as one statement, however much that is.
+	needs := registrydb.InsertNeedsParams{OrgID: org, ManifestID: id}
+	name := func(link, child uuid.UUID) error {
 		needID, nerr := newID()
-		if nerr != nil {
-			return nerr
-		}
-		return db.InsertNeed(ctx, registrydb.InsertNeedParams{OrgID: org, ID: needID, ManifestID: id, LinkID: link, ChildID: child})
+		needs.Ids, needs.Links, needs.Children = append(needs.Ids, needID), append(needs.Links, link), append(needs.Children, child)
+		return nerr
 	}
-	for i := range links {
-		if err = need(&links[i], nil); err != nil {
+	for _, link := range links {
+		if err = name(link, uuid.Nil); err != nil {
 			return uuid.Nil, 0, err
 		}
 	}
-	for i := range children {
-		if err = need(nil, &children[i]); err != nil {
+	for _, child := range children {
+		if err = name(uuid.Nil, child); err != nil {
 			return uuid.Nil, 0, err
 		}
+	}
+	if err = db.InsertNeeds(ctx, needs); err != nil {
+		return uuid.Nil, 0, err
 	}
 	return id, total, nil
 }

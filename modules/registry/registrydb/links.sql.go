@@ -72,31 +72,73 @@ func (q *Queries) HasLink(ctx context.Context, arg HasLinkParams) (HasLinkRow, e
 	return i, err
 }
 
+const listIdleLinks = `-- name: ListIdleLinks :many
+SELECT l.id, l.touched_at, (EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = l.org_id AND n.link_id = l.id))::boolean AS needed
+FROM registry.links l
+WHERE l.org_id = $1 AND l.collected_at IS NULL AND l.touched_at < $2::timestamptz
+  AND (l.touched_at, l.id) > ($3::timestamptz, $4::uuid)
+ORDER BY l.touched_at, l.id
+LIMIT $5::int
+FOR UPDATE SKIP LOCKED
+`
+
+type ListIdleLinksParams struct {
+	OrgID   uuid.UUID
+	Before  time.Time
+	AfterAt time.Time
+	AfterID uuid.UUID
+	Batch   int32
+}
+
+type ListIdleLinksRow struct {
+	ID        uuid.UUID
+	TouchedAt time.Time
+	Needed    bool
+}
+
+// A page of the links nothing has touched for the grace, after the one given in the order of when they were last touched, and
+// whether a manifest needs each.
+func (q *Queries) ListIdleLinks(ctx context.Context, arg ListIdleLinksParams) ([]ListIdleLinksRow, error) {
+	rows, err := q.db.Query(ctx, listIdleLinks,
+		arg.OrgID,
+		arg.Before,
+		arg.AfterAt,
+		arg.AfterID,
+		arg.Batch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListIdleLinksRow{}
+	for rows.Next() {
+		var i ListIdleLinksRow
+		if err := rows.Scan(&i.ID, &i.TouchedAt, &i.Needed); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markLinks = `-- name: MarkLinks :execrows
 UPDATE registry.links k SET collected_at = $1::timestamptz
-WHERE k.org_id = $2 AND k.id IN (
-    SELECT l.id FROM registry.links l
-    WHERE l.org_id = $2 AND l.collected_at IS NULL AND l.touched_at < $3::timestamptz
-      AND NOT EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = l.org_id AND n.link_id = l.id)
-    ORDER BY l.touched_at, l.id LIMIT $4::int
-    FOR UPDATE SKIP LOCKED)
+WHERE k.org_id = $2 AND k.id = ANY($3::uuid[]) AND k.collected_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM registry.manifest_needs n WHERE n.org_id = k.org_id AND n.link_id = k.id)
 `
 
 type MarkLinksParams struct {
-	Now    time.Time
-	OrgID  uuid.UUID
-	Before time.Time
-	Batch  int32
+	Now   time.Time
+	OrgID uuid.UUID
+	Ids   []uuid.UUID
 }
 
-// A batch of the links no manifest needs and nothing has touched for the grace stop being shown.
+// Links no manifest needs stop being shown.
 func (q *Queries) MarkLinks(ctx context.Context, arg MarkLinksParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markLinks,
-		arg.Now,
-		arg.OrgID,
-		arg.Before,
-		arg.Batch,
-	)
+	result, err := q.db.Exec(ctx, markLinks, arg.Now, arg.OrgID, arg.Ids)
 	if err != nil {
 		return 0, err
 	}

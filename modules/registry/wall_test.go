@@ -95,7 +95,7 @@ func (s *seeder) seedManifests(ctx context.Context, q *registrydb.Queries, org u
 			return err
 		}
 	}
-	if err := q.InsertNeed(ctx, registrydb.InsertNeedParams{OrgID: org, ID: uuid.New(), ManifestID: rows.manifest, LinkID: &rows.link}); err != nil {
+	if err := q.InsertNeeds(ctx, registrydb.InsertNeedsParams{OrgID: org, ManifestID: rows.manifest, Ids: []uuid.UUID{uuid.New()}, Links: []uuid.UUID{rows.link}, Children: []uuid.UUID{uuid.Nil}}); err != nil {
 		return err
 	}
 	return q.InsertTag(ctx, registrydb.InsertTagParams{OrgID: org, ID: uuid.New(), RepositoryID: rows.repo, Name: tag, NameKey: []byte(tag), ManifestID: rows.manifest,
@@ -147,8 +147,9 @@ func (s *seeder) inserts(params any) {
 	case *registrydb.InsertManifestParams:
 		p.RepositoryID, p.ContentID, p.DigestBidx = s.rows[p.OrgID].repo, s.rows[p.OrgID].content, []byte("by-the-suite")
 		p.MediaType, p.PushedByKind, p.Size, p.TotalSize = manifestType, "person", 1, 1
-	case *registrydb.InsertNeedParams:
-		p.ManifestID, p.LinkID, p.ChildID = s.rows[p.OrgID].manifest, call.Ptr(s.rows[p.OrgID].link), nil
+	case *registrydb.InsertNeedsParams:
+		p.ManifestID, p.Ids = s.rows[p.OrgID].manifest, []uuid.UUID{uuid.New()}
+		p.Links, p.Children = []uuid.UUID{s.rows[p.OrgID].link}, []uuid.UUID{uuid.Nil}
 	case *registrydb.PutLinkParams:
 		p.RepositoryID, p.ContentID, p.DigestBidx = s.rows[p.OrgID].repo, s.rows[p.OrgID].content, []byte("by-the-suite")
 	case *registrydb.InsertTagParams:

@@ -2,6 +2,7 @@ package oci_test
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -106,6 +107,22 @@ func TestAManifestThatSaysANameTwiceOrInAnotherCaseIsRefused(t *testing.T) {
 	} {
 		if _, err := oci.ParseManifest([]byte(body), oci.MediaManifest, 10); err == nil {
 			t.Errorf("%s: taken", name)
+		}
+	}
+}
+
+func TestAManifestWithALongerListThanOneMayHaveIsRefusedWithoutBeingKept(t *testing.T) {
+	body := []byte(`{"schemaVersion":2,"mediaType":"` + oci.MediaManifest + `","layers":[{}` + strings.Repeat(",{}", 1<<20) + `]}`)
+	deep := []byte(`{"schemaVersion":2,"a":` + strings.Repeat("[", 100000) + strings.Repeat("]", 100000) + `}`)
+	for name, manifest := range map[string][]byte{"long": body, "deep": deep} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		if _, err := oci.ParseManifest(manifest, "", 1000); !errors.Is(err, oci.ErrManifest) {
+			t.Errorf("%s: %v", name, err)
+		}
+		runtime.ReadMemStats(&after)
+		if used := after.TotalAlloc - before.TotalAlloc; used > 1<<20 {
+			t.Errorf("%s: %d bytes were taken to refuse it", name, used)
 		}
 	}
 }

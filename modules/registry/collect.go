@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -32,18 +33,40 @@ func (h *registry) collectLater(ctx context.Context, u *work.Unit) error {
 }
 
 func (h *registry) collectAt(ctx context.Context, u *work.Unit, at time.Time, key string) error {
+	return h.collectFrom(ctx, u, pass{}, at, key)
+}
+
+func (h *registry) collectFrom(ctx context.Context, u *work.Unit, from pass, at time.Time, key string) error {
 	if h.jobs == nil {
 		return nil
 	}
-	_, err := h.jobs.EnqueueFor(ctx, u, JobCollect, struct{}{}, jobs.RunAt(at), jobs.DedupKey(key))
+	_, err := h.jobs.EnqueueFor(ctx, u, JobCollect, from, jobs.RunAt(at), jobs.DedupKey(key))
 	return err
+}
+
+// pass is how far one pass of the collection over an Organization has come. A run looks at one page of the links and one of the
+// contents after these, so what a run reads does not grow with what the Organization keeps.
+type pass struct {
+	Links    place `json:"links"`
+	Contents place `json:"contents"`
+}
+
+// place is the last row a pass has looked at, in the order of when rows were last touched, or that it has seen them all.
+type place struct {
+	At   time.Time `json:"at"`
+	ID   uuid.UUID `json:"id"`
+	Done bool      `json:"done"`
 }
 
 // collect lets go of what nothing in the job's Organization refers to and has been left alone, in three steps: a blob no manifest
 // names stops being shown; one that stopped being shown a whole keepUnreferenced ago is removed; and a content nothing refers to
 // gives its object back to blob storage. A client that was told a blob is there therefore has at least keepUnreferenced to send
 // the manifest that names it. It queues itself again while anything is left to do.
-func (h *registry) collect(ctx context.Context, u *work.Unit, _ []byte) error {
+func (h *registry) collect(ctx context.Context, u *work.Unit, payload []byte) error {
+	var from pass
+	if err := json.Unmarshal(payload, &from); err != nil {
+		return err
+	}
 	db := registrydb.New(u.Tx())
 	org, now := u.Organization(), u.Now()
 	before := now.Add(-keepUnreferenced)
@@ -51,33 +74,74 @@ func (h *registry) collect(ctx context.Context, u *work.Unit, _ []byte) error {
 	if err != nil {
 		return err
 	}
-	marked, err := db.MarkLinks(ctx, registrydb.MarkLinksParams{OrgID: org, Before: before, Now: now, Batch: collectBatch})
-	if err != nil {
+	if err = h.markPage(ctx, u, &from.Links, before); err != nil {
 		return err
 	}
-	rows, err := db.ListUnreferencedContents(ctx, registrydb.ListUnreferencedContentsParams{OrgID: org, IdleBefore: before, GraceBefore: before, Batch: collectBatch})
-	if err != nil {
+	if err = h.settlePage(ctx, u, &from.Contents, before); err != nil {
 		return err
 	}
-	for _, row := range rows {
-		if err = h.settle(ctx, u, row); err != nil {
-			return err
-		}
+	// More to look at, or a full batch removed, is due now: it is not left for another day.
+	if purged == collectBatch || !from.Links.Done || !from.Contents.Done {
+		return h.collectFrom(ctx, u, from, now, collectNowKey)
 	}
-	// A full batch says there is more that is due now: it is not left for another day.
-	if purged == collectBatch || marked == collectBatch || len(rows) == collectBatch {
-		return h.collectAt(ctx, u, now, collectNowKey)
-	}
-	left, err := db.AnyLeft(ctx, org)
+	left, err := db.AnyContent(ctx, org)
 	if err != nil || !left {
 		return err
 	}
 	return h.collectLater(ctx, u)
 }
 
+// markPage stops showing the blobs of the next page of links that no manifest names.
+func (h *registry) markPage(ctx context.Context, u *work.Unit, at *place, before time.Time) error {
+	if at.Done {
+		return nil
+	}
+	db, org := registrydb.New(u.Tx()), u.Organization()
+	rows, err := db.ListIdleLinks(ctx, registrydb.ListIdleLinksParams{OrgID: org, Before: before, AfterAt: at.At, AfterID: at.ID, Batch: collectBatch})
+	if err != nil {
+		return err
+	}
+	at.Done = len(rows) < collectBatch
+	var loose []uuid.UUID
+	for _, row := range rows {
+		at.At, at.ID = row.TouchedAt, row.ID
+		if !row.Needed {
+			loose = append(loose, row.ID)
+		}
+	}
+	if len(loose) == 0 {
+		return nil
+	}
+	_, err = db.MarkLinks(ctx, registrydb.MarkLinksParams{OrgID: org, Ids: loose, Now: u.Now()})
+	return err
+}
+
+// settlePage lets go of the contents of the next page that nothing refers to.
+func (h *registry) settlePage(ctx context.Context, u *work.Unit, at *place, before time.Time) error {
+	if at.Done {
+		return nil
+	}
+	rows, err := registrydb.New(u.Tx()).ListIdleContents(ctx, registrydb.ListIdleContentsParams{OrgID: u.Organization(), AfterAt: at.At, AfterID: at.ID,
+		IdleBefore: before, GraceBefore: before, Batch: collectBatch})
+	if err != nil {
+		return err
+	}
+	at.Done = len(rows) < collectBatch
+	for _, row := range rows {
+		at.At, at.ID = row.TouchedAt, row.ID
+		if row.Referred {
+			continue
+		}
+		if err = h.settle(ctx, u, row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // settle lets go of one content nothing refers to: its record goes once its object is given back, and is looked at again after
 // the others while blob storage is still making the object.
-func (h *registry) settle(ctx context.Context, u *work.Unit, row registrydb.ListUnreferencedContentsRow) error {
+func (h *registry) settle(ctx context.Context, u *work.Unit, row registrydb.ListIdleContentsRow) error {
 	gone, err := h.letGo(ctx, u, row)
 	if err != nil {
 		return err
@@ -93,7 +157,7 @@ func (h *registry) settle(ctx context.Context, u *work.Unit, row registrydb.List
 
 // letGo releases the content's object and says whether the content's record can go. An object that is not made from its parts yet
 // has no holder to release: it is left for another run.
-func (h *registry) letGo(ctx context.Context, u *work.Unit, row registrydb.ListUnreferencedContentsRow) (bool, error) {
+func (h *registry) letGo(ctx context.Context, u *work.Unit, row registrydb.ListIdleContentsRow) (bool, error) {
 	if row.ObjectID == nil {
 		return true, nil
 	}

@@ -339,7 +339,7 @@ func (*registry) endUpload(ctx context.Context, call *api.OrgCall, _ api.None) (
 	if err != nil {
 		return api.None{}, err
 	}
-	if _, err = db.DeleteContent(ctx, registrydb.DeleteContentParams{OrgID: org, ID: id}); err != nil {
+	if _, err = db.EndContent(ctx, registrydb.EndContentParams{OrgID: org, ID: id, Now: call.Unit.Now()}); err != nil {
 		return api.None{}, err
 	}
 	call.SetStatus(204)
