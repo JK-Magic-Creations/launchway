@@ -47,8 +47,12 @@ type StepHandler struct {
 	// SendLimit is how long one call that sends a log or an artifact is tried again (default five minutes).
 	SendLimit                                     time.Duration
 	ArtifactFiles, ArtifactFileBytes, ArtifactMax int64
-	logDir                                        string
-	inner                                         *agent.StepHandler
+	// Reports bounds what is read of the test reports of a step, and ReadReport reads one (default ReadReportHere, in this process).
+	Reports    ReportLimits
+	ReadReport ReportReader
+	reading    chan struct{}
+	logDir     string
+	inner      *agent.StepHandler
 
 	mu       sync.Mutex
 	prepared map[uuid.UUID]agent.Step
@@ -57,7 +61,7 @@ type StepHandler struct {
 // NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
 // logs.
 func NewStepHandler(exec agent.Executor, g Git, caller CallerOf, workspaces, logDir string) *StepHandler {
-	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, prepared: map[uuid.UUID]agent.Step{}}
+	h := &StepHandler{Git: g, Caller: caller, Workspaces: workspaces, logDir: logDir, Reports: DefaultReportLimits(), ReadReport: ReadReportHere, reading: make(chan struct{}, 1), prepared: map[uuid.UUID]agent.Step{}}
 	h.inner = agent.NewStepHandler(exec, h.plan, workspaces, logDir)
 	h.inner.Waiting = func(w agent.Work, why error) {
 		h.logger().Info("a step waits for room", "item", w.Item.String(), "error", why)

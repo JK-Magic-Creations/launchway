@@ -2,16 +2,21 @@
 // from the environment. Its identity is kept in the directory the --state-dir flag names, and its join code is read from a file or
 // from standard input, never from a flag, so it does not show in the process list.
 //
+// The Station starts this program itself, with the word read-report, to read one test report of a step in a process of its own.
+//
 // Exit codes: 0 when the command ends as asked, 1 for a failure, 2 for a usage error, and 3 when the server no longer accepts the
 // Station's credential (it was revoked, or its key was moved): the Station must then join again.
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/station/flight"
 )
 
 // version is the version of the program.
@@ -40,6 +45,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer, clk clock.Clo
 		return runCommand(args[1:], stderr, clk)
 	case "rotate-key":
 		return rotateKey(args[1:], stderr, clk)
+	case flight.ReportCommand:
+		return flight.ServeReport(context.Background(), args[1:], stdin, stdout, wait.Real(), os.Exit)
 	case "version":
 		if len(args) != 1 {
 			return usage(stderr)

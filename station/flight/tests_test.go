@@ -1,6 +1,7 @@
 package flight
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -179,5 +180,68 @@ func TestAListOfTestsTheServerDoesNotTakeLeavesTheCounts(t *testing.T) {
 	report, _ := testsRun(t, map[string]string{"reports/a.xml": junitOne}, 0, objs, nil)
 	if report.Outcome != outcomeSucceeded || report.Tests == nil || report.Tests.Total != 3 || report.Tests.Listed != 0 {
 		t.Errorf("%+v, %+v", report, report.Tests)
+	}
+}
+
+// What is read of the reports of a step has three limits, and a file cut at one of them hides a secret the cut goes through.
+func TestTheReportsReadAreBounded(t *testing.T) {
+	secret := func(w *stepWork) {
+		w.Ref, w.RefKind, w.Event = "refs/heads/main", "branch", "push"
+		w.Secrets = []secretWork{{Name: "DEPLOY_KEY", Store: "inline", Key: "deploy", Refs: []string{"refs/heads/main"}}}
+	}
+	begun := `<testsuite name="s"><testcase classname="s" name="a"/><testcase classname="s" name="b"><failure message="m">` + fakeValue[:len(fakeValue)-1]
+	three := map[string]string{"reports/a.xml": junitOne, "reports/b.xml": junitOne, "reports/c.xml": junitOne}
+	one := int64(len(junitOne))
+	for name, c := range map[string]struct {
+		limits ReportLimits
+		files  map[string]string
+		read   int
+		says   string
+	}{
+		"files":            {ReportLimits{Files: 2, FileBytes: 1 << 20, TotalBytes: 1 << 20}, three, 2, "More than 2 files match"},
+		"all together":     {ReportLimits{Files: 9, FileBytes: 1 << 20, TotalBytes: 2 * one}, three, 2, "--reports-total-mib"},
+		"at the limit":     {ReportLimits{Files: 3, FileBytes: one, TotalBytes: 3 * one}, three, 3, ""},
+		"one file, a part": {ReportLimits{Files: 9, FileBytes: int64(len(begun)), TotalBytes: 1 << 20}, map[string]string{"reports/a.xml": begun + fakeValue[len(fakeValue)-1:] + "</failure></testcase></testsuite>"}, 1, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			objs := newFakeObjects()
+			r := newRig(t, func(w *stepWork) { w.Reports.Tests = []string{"reports/*.xml"}; secret(w) }, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
+				writeWorkspace(t, s.Workspace, c.files)
+				return agent.Outcome{}, nil
+			})
+			r.withObjects(objs).h.Reports = c.limits
+			w := work(t, 7)
+			w.Secrets = r.layer()
+			_, report, err := r.handle(w)
+			if err != nil || report.Tests == nil || report.Tests.Files != c.read {
+				t.Fatalf("%+v, %v: want %d files read", report.Tests, err, c.read)
+			}
+			said := ""
+			for _, p := range report.Tests.Problems {
+				said += p.Text
+			}
+			if !strings.Contains(said, c.says) {
+				t.Errorf("it is said %q", said)
+			}
+			if text := string(objs.object(testsObject)) + r.m.allBodies(); strings.Contains(text, fakeValue[:len(fakeValue)/2]) {
+				t.Errorf("a part of the secret left the Station: %s", text)
+			}
+		})
+	}
+}
+
+// The reports of two steps are never read at once: each reading is allowed the memory of a reader.
+func TestTheReportsOfOneStepAreReadAtATime(t *testing.T) {
+	r := newRig(t, func(w *stepWork) { w.Reports.Tests = []string{"reports/*.xml"} }, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
+		writeWorkspace(t, s.Workspace, map[string]string{"reports/a.xml": junitOne})
+		return agent.Outcome{}, nil
+	})
+	r.h.reading <- struct{}{} // another step's are being read
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	work := stepWork{}
+	work.Reports.Tests = []string{"reports/*.xml"}
+	if got := r.h.readTests(ctx, agent.Work{}, t.TempDir(), work, &agent.Step{}); got != nil {
+		t.Errorf("%+v was read beside another step's", got)
 	}
 }

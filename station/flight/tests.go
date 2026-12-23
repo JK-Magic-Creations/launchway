@@ -2,9 +2,11 @@ package flight
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -18,14 +20,24 @@ import (
 // The test results of a step: the files its definition names under reports.tests are read once the step has ended, passed or failed, by the
 // readers of station/reports/testresults. The server gets the counts and the tests that did not simply pass with the step's result, and the list of
 // every test as one stored object of lines of JSON. What a report says never changes the step's outcome. A report is written by the customer's
-// code: it is read within limits of size, number and time, and what cannot be read is said by the file's name.
+// code: it is read within limits of size, number and time, one step's at a time, streamed through the masker to the reader the Station was given
+// (a process of its own, so that no file can take the Station's memory), and what cannot be read is said by the file's name.
+
+// ReportLimits is how much of the test reports of one attempt of a step is read.
+type ReportLimits struct {
+	Files      int
+	FileBytes  int64
+	TotalBytes int64
+}
+
+// DefaultReportLimits is what an operator who says nothing gets.
+func DefaultReportLimits() ReportLimits {
+	return ReportLimits{Files: 5000, FileBytes: 20 << 20, TotalBytes: 100 << 20}
+}
 
 const (
 	// testsObject is the name of the object that holds the list of the tests, one line of JSON for each.
 	testsObject = "tests"
-	// maxReportFiles is the most files of test results read for a step; maxReportBytes is the most of one file that is read.
-	maxReportFiles = 5000
-	maxReportBytes = 32 << 20
 	// maxTests and maxTestsBytes bound the stored list. The counts are of every test.
 	maxTests      = 50000
 	maxTestsBytes = 64 << 20
@@ -83,7 +95,13 @@ func (h *StepHandler) readTests(ctx context.Context, w agent.Work, workspace str
 	if len(work.Reports.Tests) == 0 {
 		return nil
 	}
-	r := &testsReader{hide: func(s string) string { return s }}
+	select { // one step's reports at a time: each is allowed the memory of a reader
+	case h.reading <- struct{}{}:
+		defer func() { <-h.reading }()
+	case <-ctx.Done():
+		return nil
+	}
+	r := &testsReader{hide: func(s string) string { return s }, parse: h.ReadReport, limits: h.Reports, left: h.Reports.TotalBytes}
 	if err := r.read(ctx, h.logDir, workspace, work.Reports.Tests, step.Secrets, func(list *os.File) error {
 		obj := h.objectsFor(w)
 		if obj == nil {
@@ -104,6 +122,9 @@ var errNoObjects = errors.New("the Station has no way to send objects")
 type testsReader struct {
 	masker   *mask.Masker
 	hide     func(string) string
+	parse    ReportReader
+	limits   ReportLimits
+	left     int64 // of limits.TotalBytes
 	out      testsResult
 	list     *bufio.Writer
 	listed   int64
@@ -131,9 +152,9 @@ func (r *testsReader) read(ctx context.Context, dir, workspace string, patterns,
 		return err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	files, err := filesOf(root, patterns, maxReportFiles)
+	files, err := filesOf(root, patterns, int64(r.limits.Files))
 	if errors.Is(err, errLimit) {
-		r.problem("", "More than 5000 files match: only the first of them were read.")
+		r.problem("", fmt.Sprintf("More than %d files match: only the first of them were read (--reports-files).", r.limits.Files))
 	} else if err != nil {
 		return err
 	}
@@ -142,6 +163,10 @@ func (r *testsReader) read(ctx context.Context, dir, workspace string, patterns,
 	for _, rel := range files {
 		if within.Err() != nil {
 			r.problem(rel, "This file and those after it were not read: reading the test results took more than two minutes.")
+			break
+		}
+		if r.left <= 0 {
+			r.problem(rel, fmt.Sprintf("This file and those after it were not read: the reports of the step have more than %d MiB together (--reports-total-mib).", r.limits.TotalBytes>>20))
 			break
 		}
 		if err = r.file(within, root, rel); err != nil {
@@ -154,23 +179,30 @@ func (r *testsReader) read(ctx context.Context, dir, workspace string, patterns,
 	return send(tmp)
 }
 
-// file reads one file. Its error is one of the list; a file that is no report is a problem said with the result.
+// file reads one file. Its error is one of the list, or of the context; a file that is no report is a problem said with the result.
 func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error {
-	data, cut, err := readBounded(root, rel)
+	f, size, err := openReport(root, rel)
 	if err != nil {
 		r.problem(rel, "The file could not be read.")
 		return nil
 	}
+	most := min(r.limits.FileBytes, r.left)
+	o := ReportSize{Bytes: min(size, most), Cut: size > most}
+	r.left -= o.Bytes
+	in := io.LimitReader(f, o.Bytes)
 	if r.masker != nil {
-		data = []byte(r.hide(string(data))) // before it is parsed: a parser cuts long text, maybe in the middle of a value
+		in = newMasked(in, r.masker, o.Cut) // before it is parsed: a parser cuts long text, maybe in the middle of a value
 	}
-	rep, err := testresults.Parse(ctx, data, testresults.Limits{InputCut: cut})
-	if err != nil {
-		said := "The file is not a test report."
-		if e := (*testresults.Error)(nil); errors.As(err, &e) {
-			said = e.Message
+	rep, err := r.parse(ctx, in, o, r.test)
+	if err = errors.Join(err, f.Close()); err != nil {
+		if ctx.Err() != nil {
+			r.problem(rel, "The file was not read: the time for the test results of the step was over.")
+			return nil
 		}
-		r.problem(rel, said)
+		return err
+	}
+	if rep.Refused != "" {
+		r.problem(rel, rep.Refused)
 		return nil
 	}
 	r.out.Files++
@@ -184,11 +216,6 @@ func (r *testsReader) file(ctx context.Context, root *os.Root, rel string) error
 	r.out.Skipped += rep.Counts.Skipped
 	r.out.Flaky += rep.Counts.Flaky
 	r.out.DurationMs += max(rep.DurationMs, 0)
-	for _, c := range rep.Cases {
-		if err = r.test(c); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -233,21 +260,57 @@ func (r *testsReader) problem(rel, text string) {
 	}
 }
 
-// readBounded reads the start of a regular file of the workspace, and says whether there was more.
-func readBounded(root *os.Root, rel string) (data []byte, cut bool, err error) {
-	f, err := root.Open(rel)
-	if err != nil {
-		return nil, false, err
+// openReport opens a regular file of the workspace and says how large it is.
+func openReport(root *os.Root, rel string) (f *os.File, size int64, err error) {
+	if f, err = root.Open(rel); err != nil {
+		return nil, 0, err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	if info, serr := f.Stat(); serr != nil || !info.Mode().IsRegular() {
-		return nil, false, errors.Join(serr, os.ErrInvalid)
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, 0, errors.Join(err, os.ErrInvalid, f.Close())
 	}
-	data, err = io.ReadAll(io.LimitReader(f, maxReportBytes+1))
-	if len(data) > maxReportBytes {
-		return data[:maxReportBytes], true, err
+	return f, info.Size(), nil
+}
+
+// maskedReader gives what in has with the secrets hidden, and holds no more than a piece of it.
+type maskedReader struct {
+	in    io.Reader
+	mask  *mask.Writer
+	piece []byte
+	ready bytes.Buffer
+	cut   bool
+	err   error
+}
+
+func newMasked(in io.Reader, m *mask.Masker, cut bool) *maskedReader {
+	r := &maskedReader{in: in, piece: make([]byte, 64<<10), cut: cut}
+	r.mask = m.Writer(&r.ready)
+	return r
+}
+
+// Read gives the next bytes that are known to be no part of a secret.
+func (r *maskedReader) Read(p []byte) (int, error) {
+	for r.ready.Len() == 0 {
+		if r.err != nil {
+			return 0, r.err
+		}
+		var n int
+		n, r.err = r.in.Read(r.piece)
+		if _, err := r.mask.Write(r.piece[:n]); err != nil {
+			return 0, err
+		}
+		if r.err == nil {
+			continue
+		}
+		end := r.mask.Flush
+		if r.cut {
+			end = r.mask.FlushTruncated // the cut may be in the middle of a value
+		}
+		if err := end(); err != nil {
+			return 0, err
+		}
 	}
-	return data, false, err
+	return r.ready.Read(p)
 }
 
 // cutText cuts text to at most n bytes, between characters.

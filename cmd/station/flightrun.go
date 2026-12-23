@@ -5,7 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
@@ -35,6 +37,8 @@ type flightFlags struct {
 	namespace, kubeconfig, kubectx string
 	helperImage                    string
 	workDir, gitProgram            string
+	reportFiles                    int
+	reportFileMiB, reportsMiB      int
 	// caFile is the bundle of certificate authorities Git verifies HTTPS servers with, made from --git-ca-file; empty when none was given.
 	caFile string
 }
@@ -55,6 +59,10 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
+	most := flight.DefaultReportLimits()
+	fs.IntVar(&f.reportFiles, "reports-files", most.Files, "the most files of test results read for one attempt of a step")
+	fs.IntVar(&f.reportFileMiB, "reports-file-mib", int(most.FileBytes>>20), fmt.Sprintf("the most of one file of test results that is read, in MiB; reading one takes up to %d MiB of memory and %d for each of these, for one step at a time", readerMiB, readerTimes))
+	fs.IntVar(&f.reportsMiB, "reports-total-mib", int(most.TotalBytes>>20), "the most of all files of test results of one attempt of a step that is read, in MiB")
 	fs.StringVar(&f.workDir, "work-dir", "", "the directory the Station makes workspaces and Git's scratch space in (required)")
 	fs.StringVar(&f.gitProgram, "git", "", "the absolute path of the git program (required)")
 }
@@ -72,8 +80,37 @@ func (f flightFlags) fault() string {
 		return "--executor container needs --runtime and --socket"
 	case f.executor == "kubernetes" && (f.namespace == "" || f.helperImage == ""):
 		return "--executor kubernetes needs --namespace and --helper-image"
+	case f.reportFiles < 1 || f.reportFiles > 100000:
+		return "--reports-files is from 1 to 100000"
+	case f.reportFileMiB < 1 || f.reportFileMiB > 1024 || f.reportsMiB < f.reportFileMiB || f.reportsMiB > 16384:
+		return "--reports-file-mib is from 1 to 1024, and --reports-total-mib from that to 16384"
 	}
 	return ""
+}
+
+// A test report is read in a process that may have readerMiB of memory, and readerTimes the most of one file: the file, the reader's own form of it
+// and the tests in it.
+const (
+	readerMiB   = 48
+	readerTimes = 4
+)
+
+// readerMemory is the memory of the process that reads a report of up to fileMiB.
+func readerMemory(fileMiB int) int64 { return int64(readerMiB+readerTimes*fileMiB) << 20 }
+
+// readReports has the step handler read test reports within the operator's limits, each in a process of this program. Only Linux can hold such a
+// process: elsewhere the Station reads them itself.
+func (f flightFlags) readReports(steps *flight.StepHandler) error {
+	steps.Reports = flight.ReportLimits{Files: f.reportFiles, FileBytes: int64(f.reportFileMiB) << 20, TotalBytes: int64(f.reportsMiB) << 20}
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	program, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("the Station's own program, which reads test reports: %w", err)
+	}
+	steps.ReadReport = flight.ReportProcess{Run: reportRunner{program}.run, MemoryBytes: readerMemory(f.reportFileMiB)}.Read
+	return nil
 }
 
 // registerFlight makes the executor and the Git client the flags name and registers the plan and step handlers with the agent.
@@ -92,6 +129,9 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 	sweep(ctx, exec, workspaces, log)
 	steps := flight.NewStepHandler(exec, gc, nil, workspaces, filepath.Join(f.workDir, "logs"))
 	steps.Log = log
+	if err = f.readReports(steps); err != nil {
+		return err
+	}
 	a.Register(kindStep, steps)
 	return nil
 }

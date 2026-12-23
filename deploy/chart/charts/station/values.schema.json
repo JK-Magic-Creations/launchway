@@ -322,6 +322,30 @@
       },
       "additionalProperties": false
     },
+    "reports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100000,
+          "description": "the most files of test results read for one attempt of a step (--reports-files)"
+        },
+        "fileMiB": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1024,
+          "description": "the most of one of them that is read (--reports-file-mib)"
+        },
+        "totalMiB": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16384,
+          "description": "the most of all of them that is read (--reports-total-mib)"
+        }
+      }
+    },
     "resources": {
       "$ref": "#/definitions/resources"
     },
