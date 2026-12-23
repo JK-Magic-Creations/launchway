@@ -396,7 +396,7 @@ func (f *Flights) takeItsPlace(ctx context.Context, u *work.Unit, row pipelinesd
 	if err = f.endOverdue(ctx, u, row.ID); err != nil {
 		return "", false, err
 	}
-	older, newer, err := f.waitingOfRef(ctx, u, row.ID, in)
+	older, newer, err := waitingOfRef(ctx, u, row.ID, in)
 	if err != nil {
 		return "", false, err
 	}
@@ -458,13 +458,7 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	}
 	by := entry.Actor{Kind: entry.ActorKind(in.PusherKind), Ref: in.Pusher}
 	pool := poolOf(row.PoolID)
-	reason := refusalOf(in, by, pool)
-	if reason == "" {
-		reason, err = f.ownPoolRefusal(ctx, u, row, in.event(), nil)
-	}
-	if reason == "" && err == nil {
-		reason, err = f.holdsOff(ctx, u, row, in)
-	}
+	reason, err := f.refusedStart(ctx, u, row, in, by, pool)
 	if err != nil {
 		return err
 	}
@@ -501,6 +495,17 @@ func (in pushStart) event() string {
 		return EventPullRequest
 	}
 	return EventPush
+}
+
+// refusedStart says why the start of a push is not made and not retried, or nothing when it may go on.
+func (f *Flights) refusedStart(ctx context.Context, u *work.Unit, row pipelinesdb.PipelinesPipeline, in pushStart, by entry.Actor, pool uuid.UUID) (string, error) {
+	if reason := refusalOf(in, by, pool); reason != "" {
+		return reason, nil
+	}
+	if reason, err := f.ownPoolRefusal(ctx, u, row, in.event(), nil); err != nil || reason != "" {
+		return reason, err
+	}
+	return f.holdsOff(ctx, u, row, in)
 }
 
 // startable finds the pipeline a push is to start a Flight of, held against a change while it is started, and says whether there is one to
@@ -596,7 +601,7 @@ func refusalOf(in pushStart, by entry.Actor, pool uuid.UUID) string {
 // waitingOfRef locks the Flights that pushes to the same ref of the pipeline started and that still wait for their definition. Pushes are
 // ordered by the number each was given in the unit that recorded it, whatever order the jobs are delivered in: when one that waits is newer
 // than this one, this one is the older and replaces nothing, and newer is true. Otherwise they are the ones this start replaces.
-func (f *Flights) waitingOfRef(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older []pipelinesdb.PipelinesFlight, newer bool, err error) {
+func waitingOfRef(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older []pipelinesdb.PipelinesFlight, newer bool, err error) {
 	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, Lane: in.lane()})
 	if err != nil {
 		return nil, false, err
