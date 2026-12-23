@@ -533,8 +533,9 @@ func (s *Service) accountOf(ctx context.Context, tx tenancy.Tx, scope tenancy.Sc
 	return row, err == nil, err
 }
 
-// personOfLink is the person of a link, who may sign in: active, a member, and not recovered since the link was made.
-func (*Service) personOfLink(ctx context.Context, tx tenancy.Tx, org uuid.UUID, link memberdb.FindExternalIdentityRow) (uuid.UUID, error) {
+// personOfLink is the person of a link, who may sign in: active, a member, not recovered since the link was made, and the link still
+// there once the person is locked.
+func (*Service) personOfLink(ctx context.Context, tx tenancy.Tx, org, connection uuid.UUID, link memberdb.FindExternalIdentityRow) (uuid.UUID, error) {
 	q := accessdb.New(tx)
 	person, err := q.GetMember(ctx, accessdb.GetMemberParams{OrganizationID: org, MemberID: link.MemberID})
 	if tenancy.IsNoRows(err) {
@@ -543,9 +544,17 @@ func (*Service) personOfLink(ctx context.Context, tx tenancy.Tx, org uuid.UUID, 
 	if err != nil {
 		return uuid.Nil, err
 	}
-	// The person's lock puts this beside no recovery: a recovery that came first is seen here, and one that comes after ends the session
-	// that starts here.
+	// The person's lock puts this beside no recovery and no unlinking: one that came first is seen here, and one that comes after ends
+	// the session that starts here.
 	if _, err = q.LockPerson(ctx, person); err != nil {
+		return uuid.Nil, err
+	}
+	// The link was read before the lock: it is read again, and held.
+	held, err := memberdb.New(tx).ShareMemberIdentity(ctx, memberdb.ShareMemberIdentityParams{OrgID: org, ConnectionID: connection, MemberID: link.MemberID})
+	if tenancy.IsNoRows(err) || err == nil && held.ID != link.ID {
+		return uuid.Nil, errRefused
+	}
+	if err != nil {
 		return uuid.Nil, err
 	}
 	standing, err := q.GetPersonStanding(ctx, person)
@@ -583,7 +592,7 @@ func (s *Service) signInByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if err = lockCookiePerson(ctx, tx, e.old); err != nil {
 		return tripResult{}, err
 	}
-	person, err := s.personOfLink(ctx, tx, e.org, link)
+	person, err := s.personOfLink(ctx, tx, e.org, e.connection, link)
 	if err != nil {
 		return tripResult{}, err
 	}
@@ -687,7 +696,7 @@ func (s *Service) stepUpByProvider(ctx context.Context, tx tenancy.Tx, scope ten
 	if !ok || link.MemberID != row.MemberID {
 		return tripResult{}, errRefused
 	}
-	person, err := s.personOfLink(ctx, tx, e.org, link)
+	person, err := s.personOfLink(ctx, tx, e.org, e.connection, link)
 	if err != nil {
 		return tripResult{}, err
 	}
