@@ -62,11 +62,12 @@ func Handler(source func() (git.Browser, bool), log *slog.Logger) http.Handler {
 	return mux
 }
 
-// logFailed writes why a call failed, which the server that asks is not told. A Git that failed or did not answer may be a disk that fails, so it is a
-// warning, unless the caller left: Git is ended then. The text of such an error is made for a log: the role keeps credentials and files out of it.
+// logFailed writes why a call failed, which the server that asks is not told. A Git that failed, did not answer, or was ended
+// by the role since it took longer than a read may, can be a disk that fails or hangs: it is a warning, unless the caller left, which ends Git too.
+// The text of such an error is made for a log: the role keeps credentials and files out of it.
 func logFailed(ctx context.Context, log *slog.Logger, op string, who gitview.Caller, err error) {
 	level := slog.LevelDebug
-	if ctx.Err() == nil && (errors.Is(err, gitview.ErrNotReady) || errors.Is(err, gitview.ErrCommandFailed)) {
+	if ctx.Err() == nil && (errors.Is(err, gitview.ErrNotReady) || errors.Is(err, gitview.ErrTooSlow) || errors.Is(err, gitview.ErrCommandFailed)) {
 		level = slog.LevelWarn
 	}
 	log.LogAttrs(ctx, level, "a call of a cell peer failed", slog.String("operation", op), slog.String("organization", who.Organization.String()),
