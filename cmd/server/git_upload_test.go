@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	gitmodule "github.com/jk-magic-creations/launchway-kernel/modules/git"
 )
@@ -29,7 +28,7 @@ func upload(ctx context.Context, w *gitTokenWorld, query, digest string, body io
 	req.Header.Set("X-Content-SHA256", digest)
 	// The body is sent only when the server asks for it, so a byte the client has sent says the server has taken the upload.
 	req.Header.Set("Expect", "100-continue")
-	res, err := (&http.Transport{ExpectContinueTimeout: time.Minute, DisableKeepAlives: true}).RoundTrip(req)
+	res, err := w.client.HTTPClient().Do(req)
 	if err != nil {
 		return 0, "", err
 	}
@@ -113,16 +112,12 @@ func TestUploadsOfAnOrganizationAreHeldToTheirRoom(t *testing.T) {
 	}
 	probe := func(want int) {
 		t.Helper()
-		var status int
-		var answer string
-		for i := range 100 {
-			status, answer = uploadBytes(t, w, fmt.Sprintf("?branch=main&path=probe%d-%d", want, i), []byte("p"))
-			if status == want {
-				return
-			}
-			time.Sleep(100 * time.Millisecond)
-		}
-		t.Fatalf("an upload: %d %s, want %d", status, answer, want)
+		i := 0
+		eventually(t, fmt.Sprintf("an upload answered %d", want), func() bool {
+			i++
+			status, _ := uploadBytes(t, w, fmt.Sprintf("?branch=main&path=probe%d-%d", want, i), []byte("p"))
+			return status == want
+		})
 	}
 	probe(http.StatusServiceUnavailable)
 	cancel()
