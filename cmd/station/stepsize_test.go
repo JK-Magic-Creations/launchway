@@ -28,6 +28,10 @@ func TestASizeAStepCannotRunWithIsRefused(t *testing.T) {
 		"--step-memory-mib": func(f *flightFlags) { f.memoryMiB = 127 },
 		"--step-cpus":       func(f *flightFlags) { f.cpus = 0.1 },
 		"--step-disk-mib":   func(f *flightFlags) { f.diskMiB = 512 },
+
+		"--step-memory-max-mib": func(f *flightFlags) { f.memoryMaxMiB = 1024 },
+		"--step-cpus-max":       func(f *flightFlags) { f.cpusMax = 1 },
+		"--services-memory-mib": func(f *flightFlags) { f.servicesMiB = -1 },
 	} {
 		f := good
 		change(&f)
@@ -40,5 +44,16 @@ func TestASizeAStepCannotRunWithIsRefused(t *testing.T) {
 	var refused flagError
 	if _, err := f.executorFor("station", nil, nil); !errors.As(err, &refused) || refused.flag != "--step-disk-mib" {
 		t.Errorf("a disk limit for the container executor: %v", err)
+	}
+}
+
+// The most a step may ask for reaches the executor, and no services is told apart from the executor's own default.
+func TestTheFlagsSayTheMostAStepMayAskFor(t *testing.T) {
+	cfg, err := flightFlags{memoryMiB: 2048, cpus: 2, memoryMaxMiB: 8192, cpusMax: 4.5, servicesMiB: 1024}.podConfig()
+	if err != nil || cfg.MaxMemoryBytes != 8<<30 || cfg.MaxCPUMillis != 4500 || cfg.ServicesMemoryBytes != 1<<30 {
+		t.Errorf("%+v, %v", cfg, err)
+	}
+	if cfg, err = (flightFlags{memoryMiB: 2048, cpus: 2}).podConfig(); err != nil || cfg.ServicesMemoryBytes >= 0 {
+		t.Errorf("--services-memory-mib 0 gives %d bytes, want none (%v)", cfg.ServicesMemoryBytes, err)
 	}
 }

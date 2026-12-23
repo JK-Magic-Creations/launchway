@@ -93,16 +93,21 @@ spec:
             except:
               - "2001:db8::/32"
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
+              - "fd20:ce::254/128"
               - "fe80::/10"
         - ipBlock:
             cidr: "fd00::/16"
             except:
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
         - ipBlock:
             cidr: "fd00::/8"
             except:
               - "fd01::/16"
               - "fd00:ec2::254/128"
+              - "fd00:ec2::23/128"
+              - "fd20:ce::254/128"
         - ipBlock:
             cidr: "168.0.0.0/8"
             except:
@@ -498,8 +503,8 @@ spec:
 # Source: launchway/charts/station/templates/rbac.yaml
 # What the Kubernetes executor does, and no more: it makes a pod for each step in one namespace, looks at it, runs the step and the copy
 # of the workspace through the exec stream of the pod (a WebSocket opens with GET, the older stream with POST: get and create), lists
-# its own pods to clean up, deletes them, and reads the namespace's limit ranges and resource quotas to say why a pod was refused.
-# Nothing cluster-wide, no secret, no config map, no log. The namespace is the step namespace, never the release's own.
+# its own pods to clean up, deletes them, reads the last lines of a service that runs beside a step, and reads the namespace's limit ranges and resource quotas to say why a pod was refused.
+# Nothing cluster-wide, no secret, no config map. The namespace is the step namespace, never the release's own.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -519,6 +524,9 @@ rules:
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["limitranges", "resourcequotas"]
     verbs: ["list"]

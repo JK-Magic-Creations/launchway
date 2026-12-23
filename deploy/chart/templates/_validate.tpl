@@ -15,7 +15,7 @@
 {{- include "launchway.secretRef" (dict "ref" $v.secrets.keyring "what" "secrets.keyring") -}}
 {{- if $v.migrate.enabled -}}{{- include "launchway.secretRef" (dict "ref" $v.secrets.ownerDatabaseUrl "what" "secrets.ownerDatabaseUrl (the migrate Job's login)") -}}{{- end -}}
 {{- if eq $v.blobs.type "s3" -}}
-{{- include "launchway.secretRef" (dict "ref" $v.secrets.blobCredentials "what" "secrets.blobCredentials") -}}
+{{- if not $v.blobs.s3.useRole -}}{{- include "launchway.secretRef" (dict "ref" $v.secrets.blobCredentials "what" "secrets.blobCredentials") -}}{{- end -}}
 {{- if not (regexMatch "^https://" ($v.blobs.s3.endpoint | default "")) -}}{{- fail "blobs.s3.endpoint must be an https:// address" -}}{{- end -}}
 {{- if or (not $v.blobs.s3.bucket) (not $v.blobs.s3.region) -}}{{- fail "blobs.s3 needs a bucket and a region" -}}{{- end -}}
 {{- end -}}

@@ -741,7 +741,7 @@ func (s *Service) ListMembers(ctx context.Context, tx tenancy.Tx, scope tenancy.
 // is never given another role (ErrLastOwner). Every server drops what it knew of the member's rights through the feed, and the
 // member's API tokens end in the same transaction when the new role holds less than the old one. It says whether anything changed.
 func (s *Service) ChangeRole(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, member uuid.UUID, role string) (bool, error) {
-	if role != RoleOwner && role != RoleViewer {
+	if !slices.Contains(MemberRoles(), role) {
 		return false, ErrRole
 	}
 	if s.rec == nil {

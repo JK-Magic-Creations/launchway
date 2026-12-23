@@ -237,23 +237,51 @@ func (s *Service) Authorize(ctx context.Context, req api.AuthzRequest) error {
 	return s.decide(ctx, nil, req)
 }
 
-// errUnitReads is the answer to a question inside a unit that only reads.
-var errUnitReads = errors.New("access: a permission is asked inside a unit of work that only reads")
+// errFollows is the answer to a question inside a unit on a copy of the database.
+var errFollows = errors.New("access: a permission is asked inside a unit of work on a copy that follows the database, where what has ended may still stand")
 
 // AuthorizeIn is Authorize for a question asked inside a unit of work. The unit must stand and be of the Organization of the request and of
-// the principal. One that only reads is an error: it may be on a login whose data comes later, where what has ended still stands.
+// the principal. One that only reads may be on a copy that follows the database, where what has ended still stands, so the database it is on is
+// asked first: a copy, and one that does not say, is an error and never an answer.
 func (s *Service) AuthorizeIn(ctx context.Context, u *work.Unit, req api.AuthzRequest) error {
 	if err := u.Err(); err != nil {
 		return err
 	}
 	if u.ReadOnly() {
-		return errUnitReads
+		if err := notACopy(accessdb.New(u.Tx()).FollowsAnother(ctx)); err != nil {
+			return err
+		}
 	}
 	org := u.Organization()
 	if req.Organization.IsZero() || req.Organization.ID() != org || req.Principal.Organization != org.String() || req.OperationID == "gitTransport" {
 		return api.ErrDenied
 	}
 	return s.decide(ctx, u, req)
+}
+
+// MemberHolds says whether an active member of the unit's Organization holds a permission by their role, whoever the unit's actor is
+// (api.MemberAuthorizer). It is answered as AuthorizeIn is: in the unit's transaction, and never on a copy that follows the database.
+func (s *Service) MemberHolds(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error) {
+	if err := u.Err(); err != nil {
+		return false, err
+	}
+	if u.ReadOnly() {
+		if err := notACopy(accessdb.New(u.Tx()).FollowsAnother(ctx)); err != nil {
+			return false, err
+		}
+	}
+	err := s.roleInUnit(ctx, u, api.Principal{Kind: entry.ActorPerson, ID: member}, permission)
+	if errors.Is(err, api.ErrDenied) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func notACopy(follows bool, err error) error {
+	if err == nil && follows {
+		return errFollows
+	}
+	return err
 }
 
 // decide is both answers: which callers may be asked about at all is one list, and only where the grant and the role are read differs. u is

@@ -530,7 +530,7 @@ func TestChartMountsNoServiceAccountTokenWhereItIsNotNeeded(t *testing.T) {
 // and deletes pods of one namespace, opens the exec stream of its pods (a WebSocket opens with GET, the older stream with POST:
 // station/kubernetes/connect.go), and lists limit ranges and resource quotas.
 func TestChartTheExecutorsRightsAreTheOnesItUses(t *testing.T) {
-	want := []string{"/limitranges,resourcequotas:list", "/pods/exec:create,get", "/pods:create,delete,get,list"}
+	want := []string{"/limitranges,resourcequotas:list", "/pods/exec:create,get", "/pods/log:get", "/pods:create,delete,get,list"}
 	found := false
 	for _, r := range chartRenders(t) {
 		for _, o := range r.of("Role") {
@@ -1475,7 +1475,7 @@ func metadataProblems(p chartObject) []string {
 // metadataRanges are the addresses a step must never reach: the cloud metadata services and the link-local ranges.
 var metadataRanges = []netip.Prefix{
 	netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("168.63.129.16/32"), netip.MustParsePrefix("100.100.100.200/32"),
-	netip.MustParsePrefix("fd00:ec2::254/128"), netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("fd00:ec2::254/128"), netip.MustParsePrefix("fd00:ec2::23/128"), netip.MustParsePrefix("fd20:ce::254/128"), netip.MustParsePrefix("fe80::/10"),
 }
 
 // linkLocalProblems check one network of a rule against every metadata range: a network strictly wider than one has it in its except,

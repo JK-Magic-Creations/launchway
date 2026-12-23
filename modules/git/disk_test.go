@@ -21,8 +21,17 @@ func (d *nothingDisk) Ensure(context.Context, uuid.UUID, uuid.UUID, string) erro
 }
 func (d *nothingDisk) Remove(context.Context, uuid.UUID, uuid.UUID) error { d.calls++; return nil }
 func (d *nothingDisk) Exists(uuid.UUID, uuid.UUID) (bool, error)          { d.calls++; return true, nil }
-func (d *nothingDisk) List(uuid.UUID, int) ([]uuid.UUID, error)           { d.calls++; return nil, nil }
-func (d *nothingDisk) SweepRemoved(int) (bool, error)                     { d.calls++; return false, nil }
+func (d *nothingDisk) Head(uuid.UUID, uuid.UUID) (string, error)          { d.calls++; return "main", nil }
+func (d *nothingDisk) SetHead(context.Context, uuid.UUID, uuid.UUID, string) error {
+	d.calls++
+	return nil
+}
+func (d *nothingDisk) List(uuid.UUID, int) ([]uuid.UUID, error) { d.calls++; return nil, nil }
+func (d *nothingDisk) SweepRemoved(int) (bool, error)           { d.calls++; return false, nil }
+func (d *nothingDisk) Maintain(context.Context, uuid.UUID, uuid.UUID) error {
+	d.calls++
+	return nil
+}
 func (d *nothingDisk) RemoveOrganization(context.Context, uuid.UUID, int) (bool, error) {
 	d.calls++
 	return true, nil
@@ -42,6 +51,12 @@ func TestTheDiskLinkRefusesUntilItIsGivenADiskOnceOnly(t *testing.T) {
 	}
 	if _, err := link.Exists(org, repo); !errors.Is(err, git.ErrDiskNotReady) {
 		t.Errorf("exists before: %v", err)
+	}
+	if _, err := link.Head(org, repo); !errors.Is(err, git.ErrDiskNotReady) {
+		t.Errorf("head before: %v", err)
+	}
+	if err := link.SetHead(t.Context(), org, repo, "main"); !errors.Is(err, git.ErrDiskNotReady) {
+		t.Errorf("set head before: %v", err)
 	}
 	if _, err := link.List(org, 1); !errors.Is(err, git.ErrDiskNotReady) {
 		t.Errorf("list before: %v", err)

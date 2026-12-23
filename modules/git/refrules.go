@@ -15,6 +15,7 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitdb"
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/refrule"
 )
 
@@ -59,6 +60,8 @@ type RefRule struct {
 	AllowDelete, AllowForce, AllowDirect, AllowCreate bool
 	Creators, Bypass                                  []uuid.UUID
 	BypassReason                                      string
+	// Approvals is what the rule asks of an approval of a pull request into a branch it covers.
+	Approvals pulls.ReviewRule
 	// Default says the rule was made with the repository, for its default branch, and not by a person.
 	Default   bool
 	CreatedAt time.Time
@@ -72,6 +75,7 @@ type RefRuleSettings struct {
 	AllowDelete, AllowForce, AllowDirect, AllowCreate bool
 	Creators, Bypass                                  []uuid.UUID
 	BypassReason                                      string
+	Approvals                                         pulls.ReviewRule
 	// RequireLinearHistory and RequireSignedCommits are choices the module cannot hold a push to yet: the objects of a push are not read
 	// before its refs move, and no signature is verified. A rule that asks for either is refused, never taken and then not kept.
 	RequireLinearHistory, RequireSignedCommits bool
@@ -81,8 +85,11 @@ type RefRuleSettings struct {
 const MaxRefRules = refrule.MaxRules
 
 func ruleOf(r gitdb.GitRefRule) RefRule {
+	approvals := pulls.RuleOf(r.ApprovalAsks)
+	approvals.Required = int(r.RequiredApprovals.Int32) // 0 when the column is empty
 	out := RefRule{ID: r.ID, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect, AllowCreate: r.AllowCreate,
-		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt, MadeBy: r.MadeBy}
+		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt, MadeBy: r.MadeBy,
+		Approvals: approvals}
 	if r.RepositoryID != nil {
 		out.Repository = *r.RepositoryID
 	}
@@ -103,7 +110,7 @@ func (r RefRule) judged() refrule.Rule {
 		scope = refrule.ScopeOrganization
 	}
 	return refrule.Rule{ID: r.ID, Scope: scope, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect,
-		AllowCreate: r.AllowCreate, Creators: r.Creators, Bypass: r.Bypass, BypassReason: r.BypassReason}
+		AllowCreate: r.AllowCreate, Creators: r.Creators, Bypass: r.Bypass, BypassReason: r.BypassReason, Default: r.Default}
 }
 
 func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
@@ -112,6 +119,9 @@ func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
 	}
 	if in.RequireLinearHistory || in.RequireSignedCommits {
 		return in, refuse(ErrNotAvailable, "a rule cannot require a linear history or signed commits yet: this server does not read the objects of a push before its refs move, and it verifies no signature, so it will not say it holds a push to what it cannot check")
+	}
+	if in.Approvals.Required < 0 || in.Approvals.Required > pulls.MaxRequired {
+		return in, refuse(ErrInvalid, fmt.Sprintf("a rule asks for 0 to %d approvals", pulls.MaxRequired))
 	}
 	if len(in.Creators) > refrule.MaxPeople || len(in.Bypass) > refrule.MaxPeople {
 		return in, refuse(ErrInvalid, fmt.Sprintf("a rule names at most %d who may create and %d who may bypass", refrule.MaxPeople, refrule.MaxPeople))
@@ -141,7 +151,8 @@ func uniqueIDs(ids []uuid.UUID) []uuid.UUID {
 
 func ruleFacts(r RefRule) map[string]any {
 	facts := map[string]any{"pattern": r.Pattern, "scope": "organization", "allow_delete": r.AllowDelete, "allow_force": r.AllowForce, "allow_direct": r.AllowDirect,
-		"allow_create": r.AllowCreate, "creators": int64(len(r.Creators)), "bypassers": int64(len(r.Bypass)), "default": r.Default}
+		"allow_create": r.AllowCreate, "creators": int64(len(r.Creators)), "bypassers": int64(len(r.Bypass)), "default": r.Default,
+		"approvals_required": int64(r.Approvals.Required), "approvals_fresh_only": r.Approvals.FreshOnly, "approvals_not_by_author": r.Approvals.NotByAuthor, "approvals_not_by_pusher": r.Approvals.NotByPusher}
 	if r.Repository != uuid.Nil {
 		facts["scope"], facts["repository"] = "repository", r.Repository
 	}
@@ -205,7 +216,8 @@ func (*Hosting) insertRefRule(ctx context.Context, u *work.Unit, q *gitdb.Querie
 	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := q.CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern, AllowDelete: in.AllowDelete,
 		AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass, BypassReason: in.BypassReason,
-		IsDefault: isDefault, Now: u.Now(), MadeBy: u.Actor().Ref})
+		IsDefault: isDefault, Now: u.Now(), MadeBy: u.Actor().Ref,
+		ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32Of(in.Approvals.Required)})
 	if err != nil {
 		return RefRule{}, taken(err, "a rule of this place already covers that pattern")
 	}
@@ -231,7 +243,7 @@ func (*Hosting) UpdateRefRule(ctx context.Context, u *work.Unit, repo, id uuid.U
 	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := gitdb.New(u.Tx()).UpdateRefRule(ctx, gitdb.UpdateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern,
 		AllowDelete: in.AllowDelete, AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass,
-		BypassReason: in.BypassReason})
+		BypassReason: in.BypassReason, ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32Of(in.Approvals.Required)})
 	if tenancy.IsNoRows(err) {
 		return RefRule{}, ErrRefRuleNotFound
 	}
@@ -342,7 +354,8 @@ func containsPatternSyntax(s string) bool {
 func refRuleFields() []entry.Field {
 	return []entry.Field{{Name: "pattern", Type: entry.FieldString, Max: 200}, {Name: "scope", Type: entry.FieldString, Max: 16}, {Name: "repository", Type: entry.FieldUUID},
 		{Name: "allow_delete", Type: entry.FieldBool}, {Name: "allow_force", Type: entry.FieldBool}, {Name: "allow_direct", Type: entry.FieldBool}, {Name: "allow_create", Type: entry.FieldBool},
-		{Name: "creators", Type: entry.FieldInt}, {Name: "bypassers", Type: entry.FieldInt}, {Name: "default", Type: entry.FieldBool}}
+		{Name: "creators", Type: entry.FieldInt}, {Name: "bypassers", Type: entry.FieldInt}, {Name: "default", Type: entry.FieldBool},
+		{Name: "approvals_required", Type: entry.FieldInt}, {Name: "approvals_fresh_only", Type: entry.FieldBool}, {Name: "approvals_not_by_author", Type: entry.FieldBool}, {Name: "approvals_not_by_pusher", Type: entry.FieldBool}}
 }
 
 // nonNil is the list, or an empty one for none: the columns hold no null.
@@ -353,6 +366,9 @@ func nonNil(ids []uuid.UUID) []uuid.UUID {
 	return ids
 }
 
+// maxForbade is the longest word an entry may say for what was forbidden: those of refrule and of the default branch are shorter.
+const maxForbade = 32
+
 // refRuleKinds are the kinds of entry of the rules of refs and of the pushes they refuse.
 func refRuleKinds() []entry.Spec {
 	return []entry.Spec{
@@ -360,11 +376,11 @@ func refRuleKinds() []entry.Spec {
 		{Kind: KindRefRuleChanged, Explain: "A rule of refs was changed.", Fields: refRuleFields()},
 		{Kind: KindRefRuleDeleted, Explain: "A rule of refs was removed.", Fields: refRuleFields()},
 		{Kind: KindRefRuleOverridden, Explain: "A push used the bypass of a rule: who (by_kind, by when a job recorded it), which ref, which rule and why they may. A branch update under a no-force rule reads force_maybe, because only Git knows if it was forced.",
-			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
+			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: maxForbade},
 				entry.Field{Name: "reason", Type: entry.FieldString, Max: refrule.MaxReasons}, entry.Field{Name: "repository", Type: entry.FieldUUID},
 				entry.Field{Name: "by_kind", Type: entry.FieldString, Max: 32}, entry.Field{Name: "by", Type: entry.FieldUUID})},
 		{Kind: KindPushRefused, Explain: "A push was refused by the rules of refs, and nothing of it was stored: who pushed, how many of its refs broke a rule, and the first of them with the rule and what it forbade.",
-			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: 16},
+			Fields: append(refNameFields(), entry.Field{Name: "rule", Type: entry.FieldUUID}, entry.Field{Name: "forbade", Type: entry.FieldString, Max: maxForbade},
 				entry.Field{Name: "refs", Type: entry.FieldInt}, entry.Field{Name: "repository", Type: entry.FieldUUID})},
 	}
 }

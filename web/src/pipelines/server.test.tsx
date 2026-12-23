@@ -222,6 +222,33 @@ async function openRun(
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const requests = (sent: { route: string }[], part: string) => sent.filter((s) => s.route.includes(part));
 
+const away = { [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_id: undefined }) } };
+const fileRoute = `GET ${org}/pipelines/payments/file`;
+const stationFile = (extra: object = {}) => ({
+  path: ".launchway/pipeline.yaml",
+  form: "file",
+  text: file,
+  ref: "main",
+  ref_kind: "branch",
+  commit: sha,
+  read_at: "2026-03-01T10:00:00Z",
+  flight: { id: fid, number: 7 },
+  check: {
+    valid: true,
+    name: "payments",
+    problems: [],
+    graph: {
+      stages: [["test"], ["publish"]],
+      starts_on: ["push"],
+      steps: [
+        { name: "test", kind: "step", needs: [] },
+        { name: "publish", kind: "step", needs: ["test"], condition: "branch", description: "Send it out" },
+      ],
+    },
+  },
+  ...extra,
+});
+
 describe("the registration and the contract", () => {
   it("serves a pipeline's page and a run's page on real data, the sample pages beside them", () => {
     expect(pipelineServerPages.map((p) => p.path)).toEqual([
@@ -365,10 +392,35 @@ describe("reading the pipeline file", () => {
       ["two"],
       ["three"],
     ]);
-    expect(read.ok && read.definition.starts).toEqual(["push", "pull request"]);
+    expect(read.ok && read.definition.starts).toEqual(["push"]);
     expect(read.ok && read.definition.name).toBe("quoted");
     expect(read.ok && read.definition.blocks[0]?.steps[0]?.description).toBe("Say: hello # not a comment");
     expect(read.ok && read.definition.blocks[1]?.steps[0]?.when).toBe("only on a condition");
+  });
+
+  it("says when a step runs after a failure, and draws it below what it waits for", () => {
+    const read = readRunway(
+      [
+        "steps:",
+        "  - { name: build, image: registry.example/tool:1, run: x }",
+        "  - parallel:",
+        "      - { name: tell, when: failed, run: x }",
+        "      - { name: publish, run: x }",
+        "  - name: clean",
+        "    when:",
+        "      after: always",
+        "      if: flight.branch == 'main'",
+        "    run: x",
+        "",
+      ].join("\n"),
+    );
+    expect(read.ok && read.graph.steps.map((s) => s.needs)).toEqual([[], ["build"], ["build"], ["tell", "publish"]]);
+    const drawn = read.ok ? read.definition.blocks.flatMap((b) => b.steps.map((s) => s.when)) : [];
+    expect(drawn).toEqual([null, "only after a failure", null, "always, also after a failure; only on a condition"]);
+    const other = readRunway("steps:\n  a: { run: x, when: never }\n");
+    expect(other.ok ? "" : other.message).toMatch(/when the step a runs/);
+    const alone = readRunway("steps:\n  a: { run: x, when: failed }\n");
+    expect(alone.ok ? "" : alone.message).toMatch(/no step comes before a/);
   });
 
   it("refuses a step written twice and a needs that is not a name", () => {
@@ -503,18 +555,57 @@ describe("the page of a pipeline", () => {
     expect(await screen.findByText(/needs the pipelines\.read permission/)).toBeTruthy();
   });
 
-  it("does not read a file of a repository this server does not host", async () => {
+  it("shows the file a Station read, its runway, its commit and the run it came from", async () => {
     const sent = await openPipeline("/pipelines/payments", {
-      [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_id: undefined }) },
+      ...away,
+      [fileRoute]: { status: 200, body: stationFile() },
     });
-    expect(await screen.findByText(/which this server does not host/)).toBeTruthy();
-    cleanup();
-    await openPipeline("/pipelines/payments?tab=definition", {
-      [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_id: undefined }) },
-    });
-    expect(await screen.findByText(/not one this server hosts/)).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Runway of payments" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "run 7" })).toBeTruthy();
+    expect(screen.getByTitle(sha).textContent).toBe(sha.slice(0, 8));
+    expect(screen.getByText(/edited in its own repository/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Save/ })).toBeNull();
     expect(requests(sent, "/blob")).toHaveLength(0);
-    expect(screen.queryByRole("button", { name: "Show earlier" })).toBeNull();
+  });
+
+  it("lists the problems of a file elsewhere, and draws no runway from one that does not read", async () => {
+    await openPipeline("/pipelines/payments", {
+      ...away,
+      [fileRoute]: {
+        status: 200,
+        body: stationFile({
+          form: "normalized",
+          commit: undefined,
+          read_at: undefined,
+          check: {
+            valid: false,
+            problems: [{ line: 3, message: "steps is empty.", suggestion: "Add a step." }, { message: "no name" }],
+          },
+        }),
+      },
+    });
+    const list = await screen.findByRole("list", { name: "Problems in the file" });
+    expect(list.textContent).toBe("Line 3: steps is empty. Add a step.no name");
+    expect(screen.queryByRole("region", { name: /Runway of/ })).toBeNull();
+    expect(screen.getByText("The definition the run kept")).toBeTruthy();
+  });
+
+  it("says in one sentence that no run has read the file, with one button that runs it", async () => {
+    const sent = await openPipeline("/pipelines/payments", {
+      ...away,
+      [`GET ${org}/pipelines/payments/flights?limit=25`]: { status: 200, body: { items: [] } },
+      [fileRoute]: problem(404, "not_found"),
+      [`POST ${org}/pipelines/payments/flights`]: { status: 201, body: flight(1) },
+    });
+    expect(await screen.findByText("No run has read this pipeline's file yet.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Start a run at main" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }));
+    await waitFor(() => expect(sent.some((s) => s.route === `POST ${org}/pipelines/payments/flights`)).toBe(true));
+  });
+
+  it("says a file elsewhere may not be read", async () => {
+    await openPipeline("/pipelines/payments?tab=definition", { ...away, [fileRoute]: problem(403, "forbidden") });
+    expect(await screen.findByText(/needs the pipelines\.read permission/)).toBeTruthy();
   });
 
   it.each([
@@ -523,12 +614,12 @@ describe("the page of a pipeline", () => {
     "https://git.example.com/acme/a b.git",
     "",
   ])(
-    "does not look up a repository whose address gives no name the contract allows (%j), and says the file cannot be read",
+    "does not look up a repository whose address gives no name the contract allows (%j): a Station's reading is shown",
     async (url) => {
       const sent = await openPipeline("/pipelines/payments?ref=main2&tab=definition", {
         [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_url: url }) },
       });
-      expect(await screen.findByText(/the file cannot be read: the address of the pipeline's repository/)).toBeTruthy();
+      expect(await screen.findByText(/edited in its own repository/)).toBeTruthy();
       expect(screen.queryByText(/broken|RangeError/)).toBeNull();
       expect(sent.some((s) => s.route.includes("/git/"))).toBe(false);
       expect(screen.queryByRole("region", { name: /Runway of/ })).toBeNull();
@@ -681,6 +772,7 @@ describe("starting a run", () => {
   it("ignores a ref it cannot check, and a ref that is not one at all", async () => {
     await openPipeline("/pipelines/payments?ref=x", {
       [`GET ${org}/pipelines/payments`]: { status: 200, body: pipeline({ repository_id: undefined }) },
+      [`GET ${org}/pipelines/payments/file`]: { status: 200, body: stationFile() },
     });
     expect(await screen.findByRole("button", { name: "Start a run at main" })).toBeTruthy();
     expect(screen.getByRole("note").textContent).toMatch(/ref x/);
@@ -1565,5 +1657,26 @@ describe("more of what the server answers", () => {
     const runway = await screen.findByRole("region", { name: "Runway of payments" });
     expect(within(runway).getAllByText("Waiting for a Station").length).toBeGreaterThan(0);
     expect(within(runway).getByText("Together")).toBeTruthy();
+  });
+});
+
+describe("where a step runs", () => {
+  it("names the pool, the labels and the Station, and says what a queued step waits for", async () => {
+    await openRun(undefined, {
+      [`GET ${org}/flights/${fid}/steps?limit=200`]: {
+        status: 200,
+        body: {
+          items: [
+            step("test", "queued", {
+              pool: "cloud",
+              labels: ["gpu"],
+              wait: 'No connected Station of the pool "cloud" has the label "gpu".',
+            }),
+          ],
+        },
+      },
+    });
+    expect(await screen.findByText('No connected Station of the pool "cloud" has the label "gpu".')).toBeTruthy();
+    expect(screen.getByText(/labels gpu/).textContent).toContain("cloud");
   });
 });

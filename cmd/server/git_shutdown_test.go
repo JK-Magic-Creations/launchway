@@ -187,7 +187,7 @@ func (x *exchange) must(t *testing.T, what string) answered {
 }
 
 func acknowledgment(p role.Process) error {
-	_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/main\n")+"0000")
+	_, err := io.WriteString(p.Stdout, packet("unpack ok\n")+packet("ok refs/heads/topic\n")+"0000")
 	return err
 }
 
@@ -199,7 +199,7 @@ func TestAPushAcknowledgedBeforeTheStopIsRecordedEvenWhileItsRecordIsStillBeingW
 	parts.rec = gate
 	w.runner.set(false, func(_ context.Context, p role.Process) error { return acknowledgment(p) })
 	address, stop := shutdownListener(t, w, parts, w.runner)
-	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/main"))
+	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/topic"))
 	<-gate.entered // Git has acknowledged the push; its record is not yet written
 	done := stopBegun(t, address, stop)
 	notDone(t, done, "an acknowledged push had no record")
@@ -208,7 +208,7 @@ func TestAPushAcknowledgedBeforeTheStopIsRecordedEvenWhileItsRecordIsStillBeingW
 	if err := <-done; err != nil {
 		t.Fatalf("the stop: %v", err)
 	}
-	if entries := pushEntries(w.rec.Entries()); len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/main" {
+	if entries := pushEntries(w.rec.Entries()); len(entries) != 1 || decodePushRef(t, entryFacts(t, entries[0])) != "refs/heads/topic" {
 		t.Fatalf("the acknowledged push was not recorded before the stop finished: %+v", entries)
 	}
 }
@@ -237,14 +237,14 @@ func TestAFetchAndAPushInFlightWhenTheStopBeginsBothCompleteWithinTheGrace(t *te
 	})
 	address, stop := shutdownListener(t, w, w.parts, w.runner)
 	fetch := send(t, address, http.MethodGet, "/acme/open/info/refs?service=git-upload-pack", "")
-	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/main"))
+	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/topic"))
 	<-fetching
 	<-pushing
 	done := stopBegun(t, address, stop)
 	notDone(t, done, "a fetch and a push were still running inside the grace")
 	close(release)
 	fetch.must(t, "the fetch")
-	if a := push.must(t, "the push"); !strings.Contains(a.body, "ok refs/heads/main") {
+	if a := push.must(t, "the push"); !strings.Contains(a.body, "ok refs/heads/topic") {
 		t.Fatalf("the push was answered without its acknowledgment: %q", a.body)
 	}
 	if err := <-done; err != nil {
@@ -374,7 +374,7 @@ func TestAPushWhoseRecordIsStillBeingWrittenWhenTheGraceExpiresIsRecordedInTheAu
 	parts.rec = gate
 	w.runner.set(false, func(_ context.Context, p role.Process) error { return acknowledgment(p) })
 	address, stop := shutdownListener(t, w, parts, w.runner)
-	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/main"))
+	push := send(t, address, http.MethodPost, "/acme/open/git-receive-pack", pushBody("refs/heads/topic"))
 	<-gate.entered
 	grace, expire := context.WithCancel(t.Context())
 	done := make(chan error, 1)

@@ -1,5 +1,130 @@
 [
   {
+    "name": "valid/after-mapping",
+    "text": "# The same in a mapping: a step that runs after a failure waits for every step that is not one itself.\ndefaults:\n  image: registry.example/tool:1\nsteps:\n  clean: { run: make clean, when: always }\n  build: { run: make build }\n  test: { run: make test, needs: build }\n  lint: { run: make lint }\n  tell:\n    when:\n      after: failed\n    run: ./tell\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "default",
+      "steps": [
+        {
+          "name": "clean",
+          "needs": [
+            "lint",
+            "test"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": "always"
+        },
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "test",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "lint",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "tell",
+          "needs": [
+            "lint",
+            "test"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": "failed"
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/after",
+    "text": "# Steps that run after a failure, or whatever happened before them.\ndefaults:\n  image: registry.example/tool:1\nsteps:\n  - name: build\n    run: make build\n  - parallel:\n      - name: lint\n        needs: []\n        run: make lint\n      - name: test\n        run: make test\n  - name: tell\n    when: failed\n    run: ./tell \"$LAUNCHWAY_FAILED_STEPS\"\n  - name: publish\n    run: make publish\n  - name: clean\n    when: { after: always, if: \"flight.branch == 'main'\" }\n    run: make clean\n  - name: only-build\n    when: failed\n    needs: build\n    run: make explain\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "default",
+      "steps": [
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "lint",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "test",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "tell",
+          "needs": [
+            "lint",
+            "test"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": "failed"
+        },
+        {
+          "name": "publish",
+          "needs": [
+            "tell"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "clean",
+          "needs": [
+            "publish"
+          ],
+          "description": "",
+          "conditional": true,
+          "after": "always"
+        },
+        {
+          "name": "only-build",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": "failed"
+        }
+      ]
+    }
+  },
+  {
     "name": "valid/all-branches",
     "text": "# A push with no branch and no tag listed starts the pipeline for every branch, and for no tag.\n# The file has no pipeline name, so it is the default pipeline and is named default.\non:\n  push: {}\nsteps:\n  test:\n    image: registry.example/tools/go:1.24\n    run: go test ./...\n",
     "key": "",
@@ -14,7 +139,47 @@
           "name": "test",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/containers",
+    "text": "# containers named once: steps pick one with container, and those with service: true run beside them\npipeline: containers\ndefaults:\n  container: go\n  env: { TZ: UTC, FROM: defaults }\ncontainers:\n  go:\n    image: registry.example/golang:1.27\n    env: { FROM: container, GOFLAGS: -mod=readonly }\n    cpu: 1\n    memory: 2Gi\n  node:\n    image: registry.example/node:26\n  db:\n    image: registry.example/postgres:17\n    service: true\n    env: { POSTGRES_PASSWORD: test }\n    ready: { tcp: 5432 }\nsteps:\n  build:\n    run: make\n    env: { FROM: step }\n  test:\n    container: go\n    run: make test\n    resources: { memory: 4Gi }\n  web:\n    container: node\n    services: []\n    run: npm test\n  other:\n    image: registry.example/tool:1\n    run: tool\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "containers",
+      "steps": [
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "test",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "web",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "other",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -31,7 +196,8 @@
           "name": "lint",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "test",
@@ -39,7 +205,8 @@
             "lint"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "package",
@@ -48,7 +215,8 @@
             "test"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -65,7 +233,8 @@
           "name": "prepare",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "left",
@@ -73,7 +242,8 @@
             "prepare"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "right",
@@ -81,7 +251,8 @@
             "prepare"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "join",
@@ -90,7 +261,8 @@
             "right"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -107,7 +279,8 @@
           "name": "lint",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "test",
@@ -115,7 +288,8 @@
             "lint"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "publish",
@@ -123,7 +297,8 @@
             "test"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -144,7 +319,8 @@
           "name": "test",
           "needs": [],
           "description": "Run the unit tests",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "publish",
@@ -152,7 +328,8 @@
             "test"
           ],
           "description": "Push the image",
-          "conditional": true
+          "conditional": true,
+          "after": ""
         }
       ]
     }
@@ -172,7 +349,8 @@
           "name": "test",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "package",
@@ -180,7 +358,8 @@
             "test"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -197,7 +376,8 @@
           "name": "run-job",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -214,7 +394,8 @@
           "name": "build",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "lint",
@@ -222,7 +403,8 @@
             "build"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "test",
@@ -230,7 +412,8 @@
             "build"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "package",
@@ -239,7 +422,8 @@
             "test"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "publish",
@@ -247,7 +431,8 @@
             "build"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -264,7 +449,8 @@
           "name": "say",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -285,7 +471,8 @@
           "name": "test",
           "needs": [],
           "description": "Run the unit tests",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "publish",
@@ -293,7 +480,71 @@
             "test"
           ],
           "description": "Push the image",
-          "conditional": true
+          "conditional": true,
+          "after": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/services",
+    "text": "# services beside the steps, and steps that ask for a size\npipeline: services\ndefaults:\n  image: registry.example/golang:1.27\ncontainers:\n  db:\n    service: true\n    image: registry.example/postgres:17\n    env: { POSTGRES_PASSWORD: test }\n    ready: { tcp: 5432, every: 2s, within: 90s }\n    memory: 512Mi\n  api:\n    service: true\n    image: registry.example/api:1\n    command: [serve, --port, \"8080\"]\n    ready: { http: { path: /health, port: 8080 } }\nsteps:\n  build:\n    run: go build ./...\n    resources: { cpu: 2, memory: 4Gi, memory_limit: 6Gi }\n    services: []\n  test:\n    needs: build\n    run: go test ./...\n    services: [db]\n  browser:\n    needs: build\n    run: go test -tags browser ./...\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "services",
+      "steps": [
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "test",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "browser",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid/station",
+    "text": "# one step on an office pool, one on a pool of another network\nstation: { pool: office }\nsteps:\n  build:\n    image: registry.example/tool:1\n    run: make\n  ship:\n    needs: build\n    image: registry.example/tool:1\n    run: make ship\n    station: { pool: cloud, labels: [zone=eu, arm64] }\n",
+    "key": "",
+    "server": {
+      "accepted": true,
+      "name": "default",
+      "steps": [
+        {
+          "name": "build",
+          "needs": [],
+          "description": "",
+          "conditional": false,
+          "after": ""
+        },
+        {
+          "name": "ship",
+          "needs": [
+            "build"
+          ],
+          "description": "",
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -314,9 +565,19 @@
           "name": "s",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
+    }
+  },
+  {
+    "name": "invalid/after",
+    "text": "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  - name: first\n    when: failed\n    run: make first\n  - name: second\n    when: never\n    run: make second\n  - name: third\n    when: { after: sometimes }\n    run: make third\n  - name: fourth\n    when: { after: [failed] }\n    run: make fourth\n",
+    "key": "",
+    "server": {
+      "accepted": false,
+      "problem": "no step comes before \"first\", so there is nothing whose end it could wait for"
     }
   },
   {
@@ -357,11 +618,11 @@
   },
   {
     "name": "invalid/not-yet",
-    "text": "pipeline: ci\nsteps:\n  build:\n    image: registry.example/t:1\n    run: make\n    resources: { cpu: 1 }\n    matrix: { os: [a, b] }\n    if: flight.branch == 'main'\n",
+    "text": "pipeline: ci\nsteps:\n  build:\n    image: registry.example/t:1\n    run: make\n    matrix: { os: [a, b] }\n    if: flight.branch == 'main'\n",
     "key": "",
     "server": {
       "accepted": false,
-      "problem": "setting CPU and memory is not supported yet"
+      "problem": "\"matrix\" is not a key of a step: repeating a step over lists is not supported yet"
     }
   },
   {
@@ -439,7 +700,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -447,7 +709,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -464,7 +727,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -472,7 +736,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -489,7 +754,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -497,7 +763,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -559,7 +826,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -576,7 +844,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -602,7 +871,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -619,7 +889,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -654,7 +925,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -698,13 +970,15 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "c",
@@ -713,7 +987,8 @@
             "b"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -730,7 +1005,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -738,7 +1014,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -764,7 +1041,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -772,7 +1050,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -789,7 +1068,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -797,7 +1077,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -814,7 +1095,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -822,7 +1104,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -839,7 +1122,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -847,7 +1131,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -864,7 +1149,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -881,7 +1167,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -889,7 +1176,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -906,7 +1194,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -914,7 +1203,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -949,7 +1239,8 @@
           "name": "on",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -957,7 +1248,8 @@
             "on"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -974,7 +1266,8 @@
           "name": "yes",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -991,7 +1284,8 @@
           "name": "1",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -999,7 +1293,8 @@
             "1"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1016,13 +1311,15 @@
           "name": "true",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "null",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1039,7 +1336,8 @@
           "name": "1",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1056,7 +1354,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1064,7 +1363,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1081,7 +1381,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1089,7 +1390,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1106,7 +1408,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1114,7 +1417,8 @@
             "a"
           ],
           "description": "one two",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1131,7 +1435,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1139,7 +1444,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1156,7 +1462,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1164,7 +1471,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1181,7 +1489,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1189,7 +1498,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1206,7 +1516,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1214,7 +1525,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1231,7 +1543,8 @@
           "name": "a",
           "needs": [],
           "description": "say \"hi\" \\ now",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1248,7 +1561,8 @@
           "name": "a",
           "needs": [],
           "description": "café",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1265,7 +1579,8 @@
           "name": "a",
           "needs": [],
           "description": "it's here",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1282,7 +1597,8 @@
           "name": "a",
           "needs": [],
           "description": "say: hello # not a comment",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1299,7 +1615,8 @@
           "name": "a",
           "needs": [],
           "description": "folded text",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1316,7 +1633,8 @@
           "name": "a",
           "needs": [],
           "description": "spaced",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1333,7 +1651,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": true
+          "conditional": true,
+          "after": ""
         }
       ]
     }
@@ -1350,7 +1669,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": true
+          "conditional": true,
+          "after": ""
         }
       ]
     }
@@ -1367,7 +1687,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1375,7 +1696,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1392,7 +1714,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1400,7 +1723,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1417,13 +1741,15 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1440,13 +1766,15 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1526,7 +1854,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1543,7 +1872,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1560,7 +1890,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1568,7 +1899,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1612,7 +1944,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1629,7 +1962,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1668,7 +2002,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1689,7 +2024,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1709,7 +2045,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1726,7 +2063,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1734,7 +2072,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1751,7 +2090,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1759,7 +2099,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1776,7 +2117,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1784,7 +2126,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1801,7 +2144,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1809,13 +2153,15 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "c",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "d",
@@ -1824,7 +2170,8 @@
             "c"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1841,7 +2188,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "b",
@@ -1849,7 +2197,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "c",
@@ -1857,7 +2206,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         },
         {
           "name": "d",
@@ -1865,7 +2215,8 @@
             "a"
           ],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1972,7 +2323,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -1989,7 +2341,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }
@@ -2016,7 +2369,8 @@
           "name": "a",
           "needs": [],
           "description": "",
-          "conditional": false
+          "conditional": false,
+          "after": ""
         }
       ]
     }

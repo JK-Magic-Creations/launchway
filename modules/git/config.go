@@ -184,18 +184,24 @@ type Hosting struct {
 	signals signalSender
 	// stations queues the Station items of push mirrors; nil for a Hosting that keeps records only, whose mirrors stay due.
 	stations *stations.Units
-	// secretsReach says which refs have runs that a granted secret can reach (Module.SecretsReach).
+	// secretsReach says which refs the secrets of a pipeline may be used on and are given on (Module.SecretsReach).
 	secretsReach SecretsReach
 	// browse is a Browser given directly, which the tests of the read operations use; the server gives one through the DiskLink.
 	browse Browser
 	// sealer seals the descriptions of pull requests; nil for a Hosting made with New alone.
 	sealer sealerOf
+	// settings reads the limits an Organization may set; nil for a Hosting made with New alone, which has none.
+	settings settingsReader
 	// maintainer says whether the actor of a unit holds the permission of a maintainer of repositories (git.pull_admin); nil means nobody does,
 	// so a question that cannot be asked is answered no.
 	maintainer func(ctx context.Context, u *work.Unit) (bool, error)
 	// holds says whether an actor holds a permission now in the Organization with the slug. It is asked once the unit of the request is over,
 	// when the question may take a connection of its own. Nil means it cannot be asked.
 	holds func(ctx context.Context, who entry.Actor, organization, permission string) (bool, error)
+	// may says whether the actor of an open unit holds a permission, asked in that unit. Nil means it cannot be asked.
+	may func(ctx context.Context, u *work.Unit, permission string) (bool, error)
+	// memberHolds says whether a member, who need not be the actor of the open unit, holds a permission. Nil means it cannot be asked.
+	memberHolds func(ctx context.Context, u *work.Unit, member uuid.UUID, permission string) (bool, error)
 }
 
 // New makes the module's work with the Config, the defaults filling what it leaves at zero, and refuses a Config whose limits are

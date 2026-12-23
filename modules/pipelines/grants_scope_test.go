@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/module"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -207,6 +208,14 @@ func TestTheCloneCredentialIsGivenOnlyByAGrantOfTheUseGit(t *testing.T) {
 		return e
 	}); err != nil || plan.Credential != nil || plan.CredentialWithheld != pipelines.WithheldNoGrant {
 		t.Errorf("the plan work: %+v %v", plan, err)
+	}
+	// What the Flight keeps of the failed read names the grant to give, not a refusal of the Git server.
+	if _, err := w.report(t, item, pipelines.PlanResult{Fence: fence, Outcome: stations.OutcomeFailed, Code: pipelines.CodeAccessRefused}); err != nil {
+		t.Fatal(err)
+	}
+	said, err := json.Marshal(w.flightsOf(t, "p"))
+	if err != nil || !strings.Contains(string(said), `no grant of it covers the pipeline`) || !strings.Contains(string(said), "vault/apps/git/robot") {
+		t.Errorf("the problem of the Flight: %s %v", said, err)
 	}
 	w.mustStart(t, w.a, "p", "")
 	w.mustGrantUse(t, pipelines.UseGit, "vault", "apps/git/robot", pipelines.GrantToPipeline, made.ID)

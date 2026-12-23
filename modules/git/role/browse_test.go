@@ -3,6 +3,7 @@ package role
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -799,5 +800,17 @@ func TestAFileIsReadAsItIsUpToTheBoundOfADownload(t *testing.T) {
 		if _, err = hs.h.srv.Raw(t.Context(), hs.caller, "main", path); !errors.Is(err, want) {
 			t.Errorf("%q: %v, want %v", path, err, want)
 		}
+	}
+}
+
+// What a pattern covers is counted by the full name of each ref, and the first are named with the commit they end at: for a tag with a
+// message of its own, the commit it points to.
+func TestTheRefsAPatternCoversAreCountedAndTheFirstNamed(t *testing.T) {
+	a, b, c := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	lines := "refs/heads/live " + a + " \nrefs/heads/main " + b + " \nrefs/tags/v1 " + c + " " + a + "\nrefs/tags/v2 " + b + " \n"
+	got := gitview.Cover(namesIn(lines), func(ref string) bool { return ref != "refs/heads/main" }, 2)
+	want := gitview.CoveredRefs{Branches: 1, AllBranches: 2, Tags: 2, First: []gitview.RefAt{{Ref: "refs/heads/live", Commit: a}, {Ref: "refs/tags/v1", Commit: a}}}
+	if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", want) {
+		t.Errorf("%+v, want %+v", got, want)
 	}
 }

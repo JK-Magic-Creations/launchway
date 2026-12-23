@@ -176,9 +176,10 @@ type Presigned struct {
 	ExpiresAt time.Time
 }
 
-// Presigner is a store that can make signed URLs. The result is computed here; no request is made to the store.
+// Presigner is a store that can make signed URLs. The result is computed here; no request is made to the store, though the
+// credentials to sign with may have to be asked for, under ctx.
 type Presigner interface {
-	Presign(req PresignRequest) (Presigned, error)
+	Presign(ctx context.Context, req PresignRequest) (Presigned, error)
 }
 
 // Remote is a store whose bytes never pass through this process: the customer's agent, or an outside system the customer

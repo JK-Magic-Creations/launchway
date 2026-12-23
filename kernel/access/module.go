@@ -194,7 +194,7 @@ func answer(err error) error {
 	case errors.Is(err, ErrCredentialRegistered):
 		return api.NewError("conflict", "This passkey is registered already.")
 	case errors.Is(err, ErrPasskeyProof):
-		return api.NewError("step_up_required", "Use your passkey, then repeat the request: a sign-in through an identity provider is not enough to change passkeys or keys, to link an account, or to let a Station or a server join.")
+		return api.NewError("step_up_required", "Use your passkey, then repeat the request: a sign-in through an identity provider is not enough to change passkeys or keys, to link an account, to choose an identity provider, or to let a Station or a server join. If you have no passkey yet, add one first, under Your account.")
 	case errors.Is(err, ErrLastPasskey):
 		return api.NewError("conflict", "The last passkey cannot be removed: register another one first.")
 	case errors.Is(err, ErrSSHKeyInvalid):

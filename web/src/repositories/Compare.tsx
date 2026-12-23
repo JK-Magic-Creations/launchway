@@ -10,9 +10,8 @@ import { Time } from "../kit/Time.tsx";
 import { type RepositoryView, viewAddress } from "./addresses.ts";
 import { Changes } from "./Changes.tsx";
 import { hasHidden } from "./code.ts";
-import { Failed } from "./Failed.tsx";
 import { HiddenNote, Name } from "./Name.tsx";
-import { RefPicker } from "./RefPicker.tsx";
+import { Failed, RefPicker } from "./shared.tsx";
 import type { CodeSource } from "./source.ts";
 
 type Props = { readonly source: CodeSource; readonly repository: string };
@@ -33,7 +32,7 @@ function Result({
     return <Loading what="the comparison" />;
   }
   if (read.state === "failed") {
-    return <Failed error={read.error} what="This comparison" />;
+    return <Failed error={read.error} repository={repository} what="This comparison" />;
   }
   const c = read.value;
   const least = c.counts_bounded ? "at least " : "";
