@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -21,12 +22,18 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/httpclient"
 )
 
-// What people and pipelines use against the registry: docker, podman, crane and helm, each as it is, against two servers on one
-// database and one store. What is pushed to one is pulled from the other. Each server stands behind a proxy that ends TLS, as it does
-// where it is installed: a password in Basic form is refused over plain HTTP.
-func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
-	docker, podman := testlib.NeedTool(t, "docker"), testlib.NeedTool(t, "podman")
-	crane, helm := testlib.NeedTool(t, "crane"), testlib.NeedTool(t, "helm")
+// registryClients is two servers on one database and one store, each behind a proxy that ends TLS, as it does where it is installed (a password
+// in Basic form is refused over plain HTTP), and a home for the programs that push to them and pull from them.
+type registryClients struct {
+	t        *testing.T
+	home     string
+	env      []string
+	one, two string // the addresses of the servers
+	token    string // an Owner's
+}
+
+func newRegistryClients(t *testing.T) *registryClients {
+	t.Helper()
 	w := newGitTokenWorldWith(t, publicGitURL, "-trusted-proxies", "127.0.0.0/8")
 	var secondLogs lockedBuffer
 	second := w.ordinaryServer(t, wiring{}, &secondLogs)
@@ -35,76 +42,90 @@ func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
 			t.Logf("the second server's log:\n%s", secondLogs.String())
 		}
 	})
-	one, two := behindTLS(t, w.base), behindTLS(t, second.base)
-	token := w.mint(t, w.acme, access.RoleOwner).Text
 	home := t.TempDir()
-	dockerConfig, authFile := filepath.Join(home, "docker"), filepath.Join(home, "auth.json")
-
-	run := func(input string, program string, args ...string) string {
-		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, program, args...)
-		cmd.Env = append(os.Environ(), "DOCKER_CONFIG="+dockerConfig, "REGISTRY_AUTH_FILE="+authFile,
+	return &registryClients{t: t, home: home, one: behindTLS(t, w.base), two: behindTLS(t, second.base), token: w.mint(t, w.acme, access.RoleOwner).Text,
+		env: append(os.Environ(), "DOCKER_CONFIG="+filepath.Join(home, "docker"), "REGISTRY_AUTH_FILE="+filepath.Join(home, "auth.json"),
 			"HELM_REGISTRY_CONFIG="+filepath.Join(home, "helm.json"), "HELM_CACHE_HOME="+filepath.Join(home, "cache"),
-			"HELM_CONFIG_HOME="+filepath.Join(home, "config"), "HELM_DATA_HOME="+filepath.Join(home, "data"))
-		cmd.Stdin, cmd.Dir = strings.NewReader(input), home
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("%s %s: %v\n%s", filepath.Base(program), strings.Join(args, " "), err, out)
-		}
-		return string(out)
-	}
-	// Files of an image each: enough to tell one from another.
-	archive := func(name string) string {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(home, name), []byte("the content of "+name+"\n"), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		run("", "tar", "-cf", name+".tar", name)
-		return name + ".tar"
-	}
+			"HELM_CONFIG_HOME="+filepath.Join(home, "config"), "HELM_DATA_HOME="+filepath.Join(home, "data"))}
+}
 
-	// A docker daemon takes a certificate it cannot check only for the addresses its own configuration names. One that does not
-	// name the loopback is left out, and says so here: podman, crane and helm are asked whatever it says.
-	dockerTrusts := strings.Contains(run("", docker, "info", "--format", "{{json .RegistryConfig}}"), "127.0.0.0/8")
-	if !dockerTrusts {
-		t.Log("this machine's docker daemon does not take the test's certificate from 127.0.0.0/8: docker itself is not asked")
+// run runs a program with the input given, and returns what it wrote.
+func (c *registryClients) run(input string, program string, args ...string) string {
+	c.t.Helper()
+	ctx, cancel := context.WithTimeout(c.t.Context(), 2*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, program, args...)
+	cmd.Env, cmd.Stdin, cmd.Dir = c.env, strings.NewReader(input), c.home
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		c.t.Fatalf("%s %s: %v\n%s", filepath.Base(program), strings.Join(args, " "), err, out)
 	}
+	return string(out)
+}
+
+// archive makes the files of an image: enough to tell one from another.
+func (c *registryClients) archive(name string) string {
+	c.t.Helper()
+	if err := os.WriteFile(filepath.Join(c.home, name), []byte("the content of "+name+"\n"), 0o644); err != nil {
+		c.t.Fatal(err)
+	}
+	c.run("", "tar", "-cf", name+".tar", name)
+	return name + ".tar"
+}
+
+// docker pushes an image to one server and pulls it from the other. A docker daemon takes a certificate it cannot check only for the
+// addresses its own configuration names, so a daemon that does not name the loopback fails the test with what to set. A machine that has no docker
+// at all has nothing to ask: these tests need rootless Podman or Docker, not both.
+func TestRealDockerPushesAndPullsAcrossTwoServers(t *testing.T) {
+	docker, err := exec.LookPath("docker")
+	if errors.Is(err, exec.ErrNotFound) {
+		t.Log("docker is not installed on this machine: only podman is asked")
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newRegistryClients(t)
+	if trusted := c.run("", docker, "info", "--format", "{{json .RegistryConfig.InsecureRegistryCIDRs}}"); !strings.Contains(trusted, `"127.0.0.0/8"`) {
+		t.Fatalf(`this machine's docker daemon does not take the test's certificate from the loopback (it names %s): add "127.0.0.0/8" to "insecure-registries" in /etc/docker/daemon.json and restart the daemon`,
+			strings.TrimSpace(trusted))
+	}
+	for _, host := range []string{c.one, c.two} {
+		c.run(c.token, docker, "login", "--username", "token", "--password-stdin", host)
+	}
+	docked, fetched := c.one+"/acme/docked:v1", c.two+"/acme/docked:v1"
+	t.Cleanup(func() { _ = exec.Command(docker, "rmi", "--force", docked, fetched).Run() })
+	c.run("", docker, "import", c.archive("docked"), docked)
+	c.run("", docker, "push", docked)
+	c.run("", docker, "rmi", "--force", docked)
+	c.run("", docker, "pull", fetched)
+}
+
+// What people and pipelines use against the registry besides docker: podman, crane and helm, each as it is, against two servers. What is
+// pushed to one is pulled from the other.
+func TestRealClientsPushAndPullAcrossTwoServers(t *testing.T) {
+	podman, crane, helm := testlib.NeedTool(t, "podman"), testlib.NeedTool(t, "crane"), testlib.NeedTool(t, "helm")
+	c := newRegistryClients(t)
+	one, two, home, run := c.one, c.two, c.home, c.run
 	for _, host := range []string{one, two} {
-		if dockerTrusts {
-			run(token, docker, "login", "--username", "token", "--password-stdin", host)
-		}
-		run(token, podman, "login", "--tls-verify=false", "--username", "token", "--password-stdin", host)
-		run(token, crane, "auth", "login", "--username", "token", "--password-stdin", host)
-		run(token, helm, "registry", "login", "--insecure", "--username", "token", "--password-stdin", host)
+		run(c.token, podman, "login", "--tls-verify=false", "--username", "token", "--password-stdin", host)
+		run(c.token, crane, "auth", "login", "--username", "token", "--password-stdin", host)
+		run(c.token, helm, "registry", "login", "--insecure", "--username", "token", "--password-stdin", host)
 	}
 
-	// docker pushes to the first server and pulls from the second.
-	docked, fetched := one+"/acme/docked:v1", two+"/acme/docked:v1"
-	if dockerTrusts {
-		t.Cleanup(func() { _ = exec.Command(docker, "rmi", "--force", docked, fetched).Run() })
-		run("", docker, "import", archive("docked"), docked)
-		run("", docker, "push", docked)
-		run("", docker, "rmi", "--force", docked)
-		run("", docker, "pull", fetched)
-	} else {
-		run("", podman, "import", archive("docked"), docked)
-		run("", podman, "push", "--tls-verify=false", docked)
-		run("", podman, "rmi", "--force", docked)
+	// podman pushes to each server and pulls from the other.
+	for name, at := range map[string][2]string{"imaged": {one, two}, "podded": {two, one}} {
+		pushed, back := at[0]+"/acme/"+name+":v1", at[1]+"/acme/"+name+":v1"
+		t.Cleanup(func() { _ = exec.Command(podman, "rmi", "--force", pushed, back).Run() })
+		run("", podman, "import", c.archive(name), pushed)
+		run("", podman, "push", "--tls-verify=false", pushed)
+		run("", podman, "rmi", "--force", pushed)
+		run("", podman, "pull", "--tls-verify=false", back)
 	}
 
-	// podman the other way round.
-	podded, back := two+"/acme/podded:v1", one+"/acme/podded:v1"
-	t.Cleanup(func() { _ = exec.Command(podman, "rmi", "--force", podded, back).Run() })
-	run("", podman, "import", archive("podded"), podded)
-	run("", podman, "push", "--tls-verify=false", podded)
-	run("", podman, "rmi", "--force", podded)
-	run("", podman, "pull", "--tls-verify=false", back)
-
-	// crane reads what both pushed, copies one to a repository of another name, and moves it between the servers.
-	run("", crane, "copy", "--insecure", two+"/acme/docked:v1", one+"/acme/copied:v1")
-	want := run("", crane, "digest", "--insecure", one+"/acme/docked:v1")
+	// crane reads what podman pushed, copies one to a repository of another name, and moves it between the servers.
+	run("", crane, "copy", "--insecure", two+"/acme/imaged:v1", one+"/acme/copied:v1")
+	want := run("", crane, "digest", "--insecure", one+"/acme/imaged:v1")
 	if got := run("", crane, "digest", "--insecure", two+"/acme/copied:v1"); got != want {
 		t.Errorf("the copy reads %q on the other server, the original %q", got, want)
 	}
