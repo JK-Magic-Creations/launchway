@@ -182,11 +182,10 @@ func (s *Service) Recount(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 		return err
 	}
 	ended, going := append([]uuid.UUID{}, c.Ended...), []uuid.UUID{}
+	// A run named as ended may have ended after the days were counted: only Ended, read with them, says which are in the days.
 	for _, r := range c.Runs {
 		if r.Status == "" {
 			going = append(going, r.RunID)
-		} else {
-			ended = append(ended, r.RunID)
 		}
 	}
 	if err = q.DeleteReportsOfRuns(ctx, projectsdb.DeleteReportsOfRunsParams{OrgID: org, ResourceID: id, EndedIds: ended, GoingIds: going, Before: c.Before}); err != nil {

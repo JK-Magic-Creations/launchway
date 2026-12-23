@@ -98,7 +98,7 @@ func (q *Queries) CancelStepAttempt(ctx context.Context, arg CancelStepAttemptPa
 }
 
 const countFlightDays = `-- name: CountFlightDays :many
-SELECT 1::int4 AS part, (extract(epoch FROM f.finished_at)::int8 / 86400)::int4 AS day, count(*) AS runs,
+SELECT 1::int4 AS part, floor(extract(epoch FROM f.finished_at) / 86400)::int4 AS day, count(*) AS runs,
     count(*) FILTER (WHERE f.status = 'failed') AS failed, '00000000-0000-0000-0000-000000000000'::uuid AS flight_id
 FROM pipelines.flights f WHERE f.org_id = $1 AND f.pipeline_id = $2 AND f.finished_at >= $3::timestamptz
 GROUP BY 2

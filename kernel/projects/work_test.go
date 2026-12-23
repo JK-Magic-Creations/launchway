@@ -180,6 +180,32 @@ func TestTheSumsMatchTheRunsHoweverReportsAndRecountsMix(t *testing.T) {
 	}
 }
 
+// A run may end between the count of the days and the read of the runs that are named: its report stays, and is added.
+func TestARunThatEndsBetweenTheTwoReadsOfARecountIsKept(t *testing.T) {
+	r := newRunning(t)
+	run := r.run(uuid.New(), 1, "failed")
+	held, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- r.in(r.a, func(ctx context.Context, tx tenancy.Tx) error {
+			err := r.svc.RecountStart(ctx, tx, r.a, r.thing)
+			close(held)
+			<-release
+			if err != nil {
+				return err
+			}
+			return r.svc.Recount(ctx, tx, r.a, r.thing, projects.Counted{Runs: []projects.Report{run}, Before: r.clock.Now().Add(-10 * time.Minute)})
+		})
+	}()
+	<-held
+	r.report(run)
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	r.expect("after the recount", 1, 1, "failed", true)
+}
+
 // countedOf is what a module counts of these runs: those going on, the newest, the newest at the default branch that ran to an
 // end, how many ended on each day, and which ended just now.
 func countedOf(runs []projects.Report, now time.Time) projects.Counted {
