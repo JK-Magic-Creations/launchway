@@ -6,9 +6,13 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api/contract"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
 )
 
 // askContract is a module whose read asks what its caller may do: a change that takes no token, and a read that takes one.
@@ -70,7 +74,8 @@ paths:
       x-launchway-records: []
       x-launchway-records-reason: "a fixture that writes no entry"
       x-launchway-permission: ask.read
-      x-launchway-error-codes: [not_found, organization_suspended]
+      x-launchway-step-up: 300
+      x-launchway-error-codes: [not_found, organization_suspended, step_up_required]
       parameters:
         - $ref: "#/components/parameters/Organization"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -93,6 +98,8 @@ paths:
                 act: true
                 look: true
                 other: false
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
         "403":
           $ref: "#/components/responses/Suspended"
         "404":
@@ -125,6 +132,8 @@ type askModule struct {
 	asks func(*api.Registry) error
 	// holds, when set, is the permission the look's Other says the caller holds.
 	holds string
+	// note, when set, sees the look's call.
+	note func(*api.Call)
 }
 
 type asked struct {
@@ -144,6 +153,9 @@ func answerAsked(_ context.Context, call *api.OrgCall, _ api.None) (asked, error
 }
 
 func (m askModule) answerHeld(ctx context.Context, call *api.OrgCall, in api.None) (asked, error) {
+	if m.note != nil {
+		m.note(call.Call)
+	}
 	out, err := answerAsked(ctx, call, in)
 	out.Other = out.Other || api.Holds(call.Call, m.holds)
 	return out, err
@@ -302,4 +314,59 @@ func TestAnOperationIsToldWhichPermissionsItsCallerHolds(t *testing.T) {
 	if status, got := look(); status != 200 || got != (asked{Other: true}) {
 		t.Errorf("a suspended Organization: %d %+v", status, got)
 	}
+}
+
+// What a handler asks of the step-up of another operation is what the door would ask of a caller of that operation: a recent proof, of
+// a passkey or an identity provider, and no answer for an operation that was not asked about or asks for none.
+func TestAHandlerHoldsACallerToTheStepUpOfAnOperationItAskedAbout(t *testing.T) {
+	var proved time.Duration
+	var provider uuid.UUID
+	var got []error
+	declare := func(r *api.Registry) error { return api.AlsoAsks(r, "askLook", "askAct") }
+	module := askModule{asks: declare, note: func(call *api.Call) {
+		got = []error{api.SteppedUp(call, "askAct"), api.SteppedUp(call, "askLook")}
+	}}
+	w := newWorld(t, options{modules: []api.Module{module}, tweak: func(_ *world, cfg *api.Config) {
+		cfg.Authenticator = provedAt{Authenticator: cfg.Authenticator, now: cfg.Clock, ago: &proved, provider: &provider}
+	}})
+	for _, c := range []struct {
+		what     string
+		ago      time.Duration
+		provider uuid.UUID
+		stepped  bool
+	}{
+		{"a passkey just used", time.Minute, uuid.Nil, true},
+		{"an identity provider just asked", time.Minute, uuid.New(), true},
+		{"a proof that is too old", 6 * time.Minute, uuid.Nil, false},
+		{"no proof", -1, uuid.Nil, false},
+	} {
+		proved, provider, got = c.ago, c.provider, nil
+		if r := w.do(http.MethodGet, "/v1/organizations/acme/ask", "alice", ""); r.status != http.StatusOK || len(got) != 2 {
+			t.Fatalf("%s: %d %s", c.what, r.status, r.body)
+		}
+		var refused *api.Error
+		if stepped := got[0] == nil; stepped != c.stepped || !stepped && (!errors.As(got[0], &refused) || refused.Code() != "step_up_required") {
+			t.Errorf("%s: %v", c.what, got[0])
+		}
+		if got[1] == nil {
+			t.Errorf("%s: an operation that was not asked about answered that the caller stepped up", c.what)
+		}
+	}
+}
+
+// provedAt says when the caller last proved who they are, and with whose word.
+type provedAt struct {
+	api.Authenticator
+	now      clock.Clock
+	ago      *time.Duration
+	provider *uuid.UUID
+}
+
+func (p provedAt) Authenticate(ctx context.Context, r *http.Request) (api.Principal, error) {
+	who, err := p.Authenticator.Authenticate(ctx, r)
+	who.AuthTime, who.Provider = time.Time{}, *p.provider
+	if *p.ago >= 0 {
+		who.AuthTime = p.now.Now().Add(-*p.ago)
+	}
+	return who, err
 }

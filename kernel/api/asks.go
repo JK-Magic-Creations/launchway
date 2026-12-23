@@ -66,6 +66,10 @@ func (p *pipe) asked(ctx context.Context) *Error {
 			p.may = map[string]bool{}
 		}
 		p.may[op.ID] = may
+		if p.stepped == nil {
+			p.stepped = map[string]*Error{}
+		}
+		p.stepped[op.ID] = stepUpRefusal(p.principal, p.s.cfg.Clock.Now(), op)
 	}
 	for _, permission := range p.rt.holds {
 		err := p.s.cfg.Authorizer.Authorize(ctx, AuthzRequest{Principal: p.principal, OperationID: p.rt.op.ID, Method: p.rt.op.Method, Permission: permission, Safety: p.rt.op.Safety, Organization: p.org, MCP: p.mcp})
@@ -76,6 +80,21 @@ func (p *pipe) asked(ctx context.Context) *Error {
 			p.holds = map[string]bool{}
 		}
 		p.holds[permission] = err == nil
+	}
+	return nil
+}
+
+// SteppedUp refuses (step_up_required) a caller whom the step-up of the asked operation would refuse: its x-launchway-step-up, held to
+// the caller as the door holds a caller of that operation, a proof by an identity provider included. It is for a handler whose
+// operation sometimes does what the asked one does. It takes no delegation's word, so it is for a handler that has already refused
+// tokens. An operation the call's own did not declare with AlsoAsks is refused.
+func SteppedUp(c *Call, operationID string) error {
+	refused, asked := c.stepped[operationID]
+	switch {
+	case !asked:
+		return NewError("step_up_required", "Use your passkey again, then repeat the request.")
+	case refused != nil:
+		return refused
 	}
 	return nil
 }
