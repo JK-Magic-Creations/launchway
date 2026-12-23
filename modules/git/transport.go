@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -241,8 +242,13 @@ func (h *Hosting) sendRemoved(ctx context.Context, u *work.Unit, repository uuid
 	return h.signals.Send(ctx, u, SignalRemoved, repository, RemovedSignal{Repository: repository})
 }
 
-// LookupRepository is the lookup of a live repository by id, for the modules that link to one.
+// LookupRepository is the lookup of a live repository by id, for the modules that link to one. Beside the name, the default branch, the address
+// and the protected refs it says the number of the last push (AttributeLastPush).
 const LookupRepository = "git.repository"
+
+// AttributeLastPush is the attribute of a found repository that holds, in decimal, the number (RefUpdatedSignal.Order) of the last push recorded in
+// the Organization, 0 before the first: every push recorded later has a larger one, and every one before has not, whenever its signal arrives.
+const AttributeLastPush = "last_push_order"
 
 // AttributeDefaultBranchSet is the attribute of a repository that says when its default branch was last made another (RFC 3339), by the clock of
 // the database. A repository whose default branch never changed has none.
@@ -258,9 +264,6 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 		return module.Found{}, false, err
 	}
 	found := module.Found{Name: row.Name, DefaultBranch: row.DefaultBranch}
-	if row.DefaultBranchSetAt != nil {
-		found.Attributes = map[string]string{AttributeDefaultBranchSet: row.DefaultBranchSetAt.UTC().Format(time.RFC3339Nano)}
-	}
 	rules, err := h.refRulesOf(ctx, u, row.ID)
 	if err != nil {
 		return module.Found{}, false, err
@@ -275,6 +278,14 @@ func (h *Hosting) lookupRepository(ctx context.Context, u *work.Unit, id uuid.UU
 	}
 	if h.cfg.CloneBase != "" {
 		found.Address = strings.TrimSuffix(h.cfg.cloneHTTPS(u.Slug(), row.Name), ".git")
+	}
+	last, err := pushFloor(ctx, u)
+	if err != nil {
+		return module.Found{}, false, err
+	}
+	found.Attributes = map[string]string{AttributeLastPush: strconv.FormatInt(last, 10)}
+	if row.DefaultBranchSetAt != nil {
+		found.Attributes[AttributeDefaultBranchSet] = row.DefaultBranchSetAt.UTC().Format(time.RFC3339Nano)
 	}
 	return found, true, nil
 }

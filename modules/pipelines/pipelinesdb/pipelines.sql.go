@@ -66,10 +66,10 @@ func (q *Queries) ClearAccessOfRepository(ctx context.Context, arg ClearAccessOf
 
 const createPipeline = `-- name: CreatePipeline :one
 INSERT INTO pipelines.pipelines (org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field,
-    default_branch, definition_path, settings, pool_id, repository_id, secret_refs, created_at, updated_at)
+    default_branch, definition_path, settings, pool_id, repository_id, linked_push_order, secret_refs, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11::jsonb, $12, $13, $14::text[], now(), now())
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at
+    $8, $9, $10, $11::jsonb, $12, $13, $14::bigint, $15::text[], now(), now())
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order
 `
 
 type CreatePipelineParams struct {
@@ -86,6 +86,7 @@ type CreatePipelineParams struct {
 	Settings        []byte
 	PoolID          *uuid.UUID
 	RepositoryID    *uuid.UUID
+	LinkedPushOrder int64
 	SecretRefs      []string
 }
 
@@ -105,6 +106,7 @@ func (q *Queries) CreatePipeline(ctx context.Context, arg CreatePipelineParams) 
 		arg.Settings,
 		arg.PoolID,
 		arg.RepositoryID,
+		arg.LinkedPushOrder,
 		arg.SecretRefs,
 	)
 	var i PipelinesPipeline
@@ -132,6 +134,7 @@ func (q *Queries) CreatePipeline(ctx context.Context, arg CreatePipelineParams) 
 		&i.PurgingAt,
 		&i.SecretRefsSince,
 		&i.SourceSetAt,
+		&i.LinkedPushOrder,
 	)
 	return i, err
 }
@@ -499,7 +502,7 @@ func (q *Queries) ListGuardedRefPipelines(ctx context.Context, arg ListGuardedRe
 }
 
 const listLive = `-- name: ListLive :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'live' AND name_key > $2::bytea
 ORDER BY name_key
 LIMIT $3::int
@@ -545,6 +548,7 @@ func (q *Queries) ListLive(ctx context.Context, arg ListLiveParams) ([]Pipelines
 			&i.PurgingAt,
 			&i.SecretRefsSince,
 			&i.SourceSetAt,
+			&i.LinkedPushOrder,
 		); err != nil {
 			return nil, err
 		}
@@ -595,7 +599,7 @@ func (q *Queries) ListNamedClonePipelines(ctx context.Context, arg ListNamedClon
 }
 
 const listTrashed = `-- name: ListTrashed :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order FROM pipelines.pipelines
 WHERE org_id = $1 AND state = 'trashed' AND id > $2::uuid
 ORDER BY id
 LIMIT $3::int
@@ -641,6 +645,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Pip
 			&i.PurgingAt,
 			&i.SecretRefsSince,
 			&i.SourceSetAt,
+			&i.LinkedPushOrder,
 		); err != nil {
 			return nil, err
 		}
@@ -653,7 +658,7 @@ func (q *Queries) ListTrashed(ctx context.Context, arg ListTrashedParams) ([]Pip
 }
 
 const liveByKey = `-- name: LiveByKey :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines WHERE org_id = $1 AND name_key = $2 AND state = 'live'
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order FROM pipelines.pipelines WHERE org_id = $1 AND name_key = $2 AND state = 'live'
 `
 
 type LiveByKeyParams struct {
@@ -689,12 +694,13 @@ func (q *Queries) LiveByKey(ctx context.Context, arg LiveByKeyParams) (Pipelines
 		&i.PurgingAt,
 		&i.SecretRefsSince,
 		&i.SourceSetAt,
+		&i.LinkedPushOrder,
 	)
 	return i, err
 }
 
 const lockPipeline = `-- name: LockPipeline :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = $3::text FOR UPDATE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = $3::text FOR UPDATE
 `
 
 type LockPipelineParams struct {
@@ -732,6 +738,7 @@ func (q *Queries) LockPipeline(ctx context.Context, arg LockPipelineParams) (Pip
 		&i.PurgingAt,
 		&i.SecretRefsSince,
 		&i.SourceSetAt,
+		&i.LinkedPushOrder,
 	)
 	return i, err
 }
@@ -760,7 +767,7 @@ func (q *Queries) LockPipelineForGrant(ctx context.Context, arg LockPipelineForG
 }
 
 const lockPurging = `-- name: LockPurging :one
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order FROM pipelines.pipelines WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NOT NULL FOR UPDATE
 `
 
 type LockPurgingParams struct {
@@ -796,12 +803,13 @@ func (q *Queries) LockPurging(ctx context.Context, arg LockPurgingParams) (Pipel
 		&i.PurgingAt,
 		&i.SecretRefsSince,
 		&i.SourceSetAt,
+		&i.LinkedPushOrder,
 	)
 	return i, err
 }
 
 const pipelinesOfRepository = `-- name: PipelinesOfRepository :many
-SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at FROM pipelines.pipelines WHERE org_id = $1 AND repository_id = $2::uuid ORDER BY id
+SELECT org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order FROM pipelines.pipelines WHERE org_id = $1 AND repository_id = $2::uuid ORDER BY id
 `
 
 type PipelinesOfRepositoryParams struct {
@@ -843,6 +851,7 @@ func (q *Queries) PipelinesOfRepository(ctx context.Context, arg PipelinesOfRepo
 			&i.PurgingAt,
 			&i.SecretRefsSince,
 			&i.SourceSetAt,
+			&i.LinkedPushOrder,
 		); err != nil {
 			return nil, err
 		}
@@ -950,7 +959,7 @@ func (q *Queries) ReserveSlot(ctx context.Context, arg ReserveSlotParams) (int64
 const restorePipeline = `-- name: RestorePipeline :one
 UPDATE pipelines.pipelines SET state = 'live', trashed_at = NULL, version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'trashed' AND purging_at IS NULL
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order
 `
 
 type RestorePipelineParams struct {
@@ -986,6 +995,7 @@ func (q *Queries) RestorePipeline(ctx context.Context, arg RestorePipelineParams
 		&i.PurgingAt,
 		&i.SecretRefsSince,
 		&i.SourceSetAt,
+		&i.LinkedPushOrder,
 	)
 	return i, err
 }
@@ -1010,7 +1020,7 @@ func (q *Queries) TimeOfChange(ctx context.Context, arg TimeOfChangeParams) (tim
 const trashPipeline = `-- name: TrashPipeline :one
 UPDATE pipelines.pipelines SET state = 'trashed', trashed_at = now(), version = version + 1, updated_at = now()
 WHERE org_id = $1 AND id = $2 AND state = 'live' AND version = $3
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order
 `
 
 type TrashPipelineParams struct {
@@ -1047,12 +1057,13 @@ func (q *Queries) TrashPipeline(ctx context.Context, arg TrashPipelineParams) (P
 		&i.PurgingAt,
 		&i.SecretRefsSince,
 		&i.SourceSetAt,
+		&i.LinkedPushOrder,
 	)
 	return i, err
 }
 
 const unlinkRepository = `-- name: UnlinkRepository :many
-UPDATE pipelines.pipelines SET repository_id = NULL, version = version + 1, updated_at = now()
+UPDATE pipelines.pipelines SET repository_id = NULL, linked_push_order = NULL, version = version + 1, updated_at = now()
 WHERE org_id = $1 AND repository_id = $2
 RETURNING id
 `
@@ -1087,13 +1098,13 @@ const updatePipeline = `-- name: UpdatePipeline :one
 UPDATE pipelines.pipelines
 SET repository_url = $1, credential_store = $2, credential_key = $3,
     credential_field = $4, default_branch = $5, definition_path = $6,
-    settings = $7::jsonb, pool_id = $8, repository_id = $9, secret_refs = $10::text[],
-    secret_refs_since = $11::jsonb,
+    settings = $7::jsonb, pool_id = $8, repository_id = $9, linked_push_order = $10::bigint, secret_refs = $11::text[],
+    secret_refs_since = $12::jsonb,
     source_set_at = CASE WHEN repository_url = $1 AND definition_path = $6 AND repository_id IS NOT DISTINCT FROM $9
         THEN source_set_at ELSE now() END,
-    is_archived = $12, version = version + 1, updated_at = now()
-WHERE org_id = $13 AND id = $14 AND state = 'live' AND version = $15
-RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at
+    is_archived = $13, version = version + 1, updated_at = now()
+WHERE org_id = $14 AND id = $15 AND state = 'live' AND version = $16
+RETURNING org_id, id, name, name_key, repository_url, credential_store, credential_key, credential_field, default_branch, definition_path, settings, is_archived, state, version, trashed_at, created_at, updated_at, pool_id, repository_id, secret_refs, purging_at, secret_refs_since, source_set_at, linked_push_order
 `
 
 type UpdatePipelineParams struct {
@@ -1106,6 +1117,7 @@ type UpdatePipelineParams struct {
 	Settings        []byte
 	PoolID          *uuid.UUID
 	RepositoryID    *uuid.UUID
+	LinkedPushOrder int64
 	SecretRefs      []string
 	SecretRefsSince []byte
 	IsArchived      bool
@@ -1127,6 +1139,7 @@ func (q *Queries) UpdatePipeline(ctx context.Context, arg UpdatePipelineParams) 
 		arg.Settings,
 		arg.PoolID,
 		arg.RepositoryID,
+		arg.LinkedPushOrder,
 		arg.SecretRefs,
 		arg.SecretRefsSince,
 		arg.IsArchived,
@@ -1159,6 +1172,7 @@ func (q *Queries) UpdatePipeline(ctx context.Context, arg UpdatePipelineParams) 
 		&i.PurgingAt,
 		&i.SecretRefsSince,
 		&i.SourceSetAt,
+		&i.LinkedPushOrder,
 	)
 	return i, err
 }

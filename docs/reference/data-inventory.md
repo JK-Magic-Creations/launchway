@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-144 tables and 1466 columns.
+141 tables and 1437 columns.
 
 | Class | Columns |
 |---|---|
-| secret | 22 |
+| secret | 19 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1411 |
+| operational | 1385 |
 | public | 6 |
 
 ## Tables
@@ -169,6 +169,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.push_skips` | operational | the pushes that started no Flight of a pipeline, one row for each, so that the skip is recorded once however often the job is delivered |
 | `pipelines.secret_grants` | operational | the secret references a pipeline may use, as an administrator granted them, each to a repository or a pipeline |
 | `pipelines.step_attempts` | operational | the tries of the steps of a Flight, each with its status and how it ended |
+| `pipelines.test_failures` | secret | the tests of the step attempts that did not simply pass |
+| `pipelines.test_reports` | operational | how the tests of a step attempt ended, by the result files the step wrote |
 | `toggles.quota_locks` | operational | the row a creation locks before it counts against the limit of an Organization |
 | `toggles.states` | operational | the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column |
 | `toggles.toggles` | operational | the feature toggles of an Organization: key, type, kind, salt and the safe value of a kill switch |
@@ -1515,6 +1517,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.flights` | `allowed_failures` | operational | clear | - | - | how many steps failed in a Flight that went on without them, counted when it ended |
 | `pipelines.flights` | `asked_at` | operational | clear | - | - | when what the Flight runs was first asked for: the push, or for a repeat the first of its family, empty for a Flight started by hand |
 | `pipelines.flights` | `repeated_in_person_at` | operational | clear | - | - | when a signed-in person started this repeat, empty when a token or an agent did and for a Flight that repeats none |
+| `pipelines.flights` | `failed_reads` | operational | clear | - | - | how many times a Station could not read the definition of the Flight because the Git server did not answer |
+| `pipelines.flights` | `clean_up_ends_at` | operational | clear | - | - | until when the steps of a canceled Flight that run always may run, none for one that was not canceled |
 | `pipelines.grant_counts` | `org_id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `id` | operational | clear | - | - | - |
 | `pipelines.grant_counts` | `held` | operational | clear | - | - | the grants held |
@@ -1557,6 +1561,7 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.pipelines` | `purging_at` | operational | clear | - | - | when the removal for good of the pipeline began, empty until then |
 | `pipelines.pipelines` | `secret_refs_since` | operational | clear | - | - | for each pattern of secret_refs that was named after the pipeline was made, when it was |
 | `pipelines.pipelines` | `source_set_at` | operational | clear | - | - | when the address, the linked repository or the file of the pipeline last changed, empty when none has |
+| `pipelines.pipelines` | `linked_push_order` | operational | clear | - | - | the number of the last push of the Organization when the pipeline was linked to its hosted repository: only a push with a larger one starts it |
 | `pipelines.push_skips` | `org_id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `id` | operational | clear | - | - | - |
 | `pipelines.push_skips` | `pipeline_id` | operational | clear | - | - | - |
@@ -1601,6 +1606,46 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `pipelines.step_attempts` | `failure_allowed_at` | operational | clear | - | - | when the attempt failed for good with leave of the definition, so that the Flight goes on without it |
 | `pipelines.step_attempts` | `after_failure` | operational | clear | - | - | what followed a failed attempt: again (another attempt), used_up (it was the last the definition allows), not_asked (the definition does not repeat this cause) or deadline (another could not begin before the deadline of the Flight) |
 | `pipelines.step_attempts` | `may_run_until_at` | operational | clear | - | - | until when a Station that could not be asked may still run the attempt, for one that ended without its word, before which the same step is not run again |
+| `pipelines.test_failures` | `org_id` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `id` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `attempt_id` | operational | clear | - | - | the attempt the test ran in |
+| `pipelines.test_failures` | `step` | operational | clear | - | - | the name of the step, as the attempt names it |
+| `pipelines.test_failures` | `revision` | operational | clear | - | - | the commit the test ran at |
+| `pipelines.test_failures` | `test_key` | operational | clear | - | - | the same for the same test in every run: a digest of its suite, name, file and variant |
+| `pipelines.test_failures` | `suite` | operational | clear | - | - | the suite, class or package of the test, as its report names it |
+| `pipelines.test_failures` | `name` | operational | clear | - | - | the name of the test, as its report names it |
+| `pipelines.test_failures` | `file` | operational | clear | - | - | the file of the test, empty when its report names none |
+| `pipelines.test_failures` | `variant` | operational | clear | - | - | what the test ran as when it runs several ways, such as a browser |
+| `pipelines.test_failures` | `status` | operational | clear | - | - | failed, errored, or passed for one that passed only when it was tried again |
+| `pipelines.test_failures` | `duration_ms` | operational | clear | - | - | - |
+| `pipelines.test_failures` | `message_sealed` | secret | sealed | showing why the test failed | `row-lifetime` | the output of the code under test, so it is held as the strictest class a module may seal into, sealed under the Organization key with the row id as the row |
+| `pipelines.test_failures` | `is_flaky` | operational | clear | - | - | the test also passed at the same commit |
+| `pipelines.test_failures` | `created_at` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `org_id` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `id` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `pipeline_id` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `flight_id` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `attempt_id` | operational | clear | - | - | the attempt that shows the report |
+| `pipelines.test_reports` | `ran_attempt_id` | operational | clear | - | - | the attempt the tests ran in: another one when the step was taken over by a repeat |
+| `pipelines.test_reports` | `step` | operational | clear | - | - | the name of the step, as the attempt names it |
+| `pipelines.test_reports` | `attempt` | operational | clear | - | - | the number of the attempt |
+| `pipelines.test_reports` | `revision` | operational | clear | - | - | the commit the tests ran at |
+| `pipelines.test_reports` | `object_id` | operational | clear | - | - | the stored object that holds the list of all tests, none when it was not kept |
+| `pipelines.test_reports` | `bytes` | operational | clear | - | - | how many bytes the stored list holds |
+| `pipelines.test_reports` | `files` | operational | clear | - | - | how many result files were read |
+| `pipelines.test_reports` | `total` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `passed` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `failed` | operational | clear | - | - | tests with an assertion that did not hold |
+| `pipelines.test_reports` | `errored` | operational | clear | - | - | tests that could not run to their end |
+| `pipelines.test_reports` | `skipped` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `flaky` | operational | clear | - | - | tests that passed only when their tool tried them again, counted among the passed |
+| `pipelines.test_reports` | `listed` | operational | clear | - | - | how many tests the stored list holds |
+| `pipelines.test_reports` | `duration_ms` | operational | clear | - | - | - |
+| `pipelines.test_reports` | `is_complete` | operational | clear | - | - | every file was read whole and every test that did not succeed has a row, so that a test without one succeeded or was skipped |
+| `pipelines.test_reports` | `problems` | operational | clear | - | - | the files that could not be read, or not whole, and why |
+| `pipelines.test_reports` | `created_at` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `org_id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `id` | operational | clear | - | - | - |
 | `toggles.quota_locks` | `kind` | operational | clear | - | - | - |

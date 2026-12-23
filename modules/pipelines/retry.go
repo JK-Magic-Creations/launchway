@@ -60,11 +60,16 @@ const (
 	AfterDeadline = "deadline"  // nothing: another could not begin before the Flight's deadline
 )
 
-// judge decides what follows the failure of an attempt with a cause. A Flight that is being canceled tries nothing again and excuses nothing,
-// and an attempt that could not begin before the Flight's deadline is not made. The next attempt never begins before notBefore.
+// judge decides what follows the failure of an attempt with a cause. In a Flight that is being canceled nothing is tried again and
+// nothing is excused but the clean-up, and an attempt that could not begin before the end of the Flight's time is not made. The next
+// attempt never begins before notBefore.
 func judge(fl pipelinesdb.PipelinesFlight, step definition.Step, attempt int32, cause string, now, notBefore time.Time) verdict {
+	until := fl.DeadlineAt
 	if fl.IsCancelRequested {
-		return verdict{}
+		if !cleansUp(fl, step, now) {
+			return verdict{}
+		}
+		until = *fl.CleanUpEndsAt
 	}
 	v := verdict{allowed: step.OnFailure == definition.OnFailureContinue}
 	r := step.Retry
@@ -76,7 +81,7 @@ func judge(fl pipelinesdb.PipelinesFlight, step definition.Step, attempt int32, 
 	switch {
 	case int(attempt) > r.Times:
 		v.after = AfterUsedUp
-	case !now.Add(pause).Before(fl.DeadlineAt):
+	case !now.Add(pause).Before(until):
 		v.after = AfterDeadline
 	default:
 		return verdict{again: true, pause: pause, after: AfterAgain}
@@ -173,7 +178,7 @@ func (f *Flights) Retry(ctx context.Context, u *work.Unit, raw []byte) error {
 		return fmt.Errorf("the payload of a job about an attempt: %w", err)
 	}
 	fl, open, err := lockOpen(ctx, u, in.Flight)
-	if err != nil || !open || fl.IsCancelRequested {
+	if err != nil || !open {
 		return err
 	}
 	db := pipelinesdb.New(u.Tx())
@@ -208,7 +213,7 @@ func (f *Flights) follow(ctx context.Context, u *work.Unit, s stepOf, cause stri
 	if v.again {
 		return f.tryAgain(ctx, u, s.flight, s.pipe.PoolID, s.attempt, cause, v.pause)
 	}
-	return f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def, s.attempt.Step)
+	return f.advance(ctx, u, s.flight, s.pipe.PoolID, s.def)
 }
 
 // step is the step of the definition the attempt is of.
@@ -236,6 +241,8 @@ func (s Step) explain() string {
 		return fmt.Sprintf("A Station may still be running this step for a Flight before this one. It is queued when that is over, by %s at the latest.", clockTime(*s.NotBefore))
 	case s.Status == flight.StepPending && s.NotBefore != nil:
 		return fmt.Sprintf("Attempt %d failed. This one is queued when the pause between the attempts is over.", s.Attempt-1)
+	case s.Status == flight.StepSkipped && s.Cause == CauseNothingFailed:
+		return "Nothing before this step failed, and it runs only after a failure."
 	case s.Status == flight.StepFailed && s.FailureAllowed:
 		return s.lost() + "The Flight goes on without this step, because its definition says on_failure: continue."
 	case s.Status == flight.StepFailed:

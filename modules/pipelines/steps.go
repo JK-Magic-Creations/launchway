@@ -86,9 +86,29 @@ type StepWork struct {
 	Secrets        map[string]keys.SecretRef
 	TimeoutSeconds int
 	Artifacts      []definition.Artifact
+	// Tests are the patterns of the test result files the Station reads when the step ends.
+	Tests []string
 	// Outputs are what the step hands on, and Inputs what the steps it needs handed on.
 	Outputs []definition.Output
 	Inputs  []StepOutput
+	// Services are the services the step starts, by name, and Resources what it asks for of CPU and memory, nil when it says nothing.
+	Services  []NamedService
+	Resources *definition.Resources
+}
+
+// NamedService is a service of the definition with its name.
+type NamedService struct {
+	Name string
+	definition.Service
+}
+
+// servicesOf are the services of the definition a step starts.
+func servicesOf(d *definition.Definition, step *definition.Step) []NamedService {
+	out := make([]NamedService, 0, len(step.Services))
+	for _, name := range step.Services {
+		out = append(out, NamedService{Name: name, Service: d.Services[name]})
+	}
+	return out
 }
 
 // StepResult is what a Station reports of a step item.
@@ -105,9 +125,14 @@ type StepResult struct {
 	Output  string
 	// LogUnfinished says the Station could not end the step's log, so none of it is kept.
 	LogUnfinished bool
+	// Tests is what the test result files of the step say, from a Station that read them.
+	Tests *TestsResult
 }
 
 func (r StepResult) check() error {
+	if err := r.Tests.check(); err != nil {
+		return err
+	}
 	switch r.Outcome {
 	case stations.OutcomeSucceeded:
 		if r.Code != CodeStepOk || !digestPattern.MatchString(r.ImageDigest) || (r.ExitCode != nil && *r.ExitCode != 0) {
@@ -268,6 +293,9 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 		return StepWork{}, err
 	}
 	out, err := stepWorkOf(s, branch, grants, u.Slug())
+	if err == nil {
+		out.Env, err = stepEnv(ctx, u, s, out.Env)
+	}
 	withholdStale(&out.Credential, &out.CredentialWithheld, stale)
 	if err == nil {
 		err = f.recheck(ctx, u, s, &out)
@@ -362,6 +390,7 @@ func stepWorkOf(s stepOf, branch defaultBranch, grants []Grant, org string) (Ste
 		FlightID: s.flight.ID, Step: step.Name, Attempt: int(s.attempt.Attempt), RepositoryURL: s.pipe.RepositoryUrl, Commit: deref(s.flight.Revision),
 		Ref: fullRefOf(s.flight), RefKind: refKindOf(s.flight), Event: eventOf(s.flight), SecretRefs: secretRefPatterns(s.pipe, branch.name),
 		Checkout: s.def.Checkout, Image: pinnedImage(step.Image, s.attempt.ImagePin), Run: step.Run, Env: step.Env, Secrets: step.Secrets, TimeoutSeconds: step.TimeoutSeconds, Artifacts: step.Artifacts, Outputs: step.Outputs,
+		Services: servicesOf(s.def, step), Resources: step.Resources, Tests: s.tests(),
 	}
 	if len(out.Secrets) > 0 {
 		out.Secrets, out.SecretsWithheld, out.Withheld = secretsGiven(s, branch, grants, step.Secrets)
@@ -397,6 +426,11 @@ func (f *Flights) FinishStep(ctx context.Context, u *work.Unit, item uuid.UUID, 
 	}
 	if st.Kind != KindStepItem {
 		return false, ErrNotHeld
+	}
+	if in.Tests != nil && len(in.Tests.Unsuccessful) > 0 && f.sealer != nil {
+		if err = f.sealer.WarmIn(ctx, u); err != nil { // before the lock: the messages of the tests are sealed under it
+			return false, err
+		}
 	}
 	// The Flight is locked before the item, as a cancel does: the two never wait for each other.
 	s, err := loadStep(ctx, u, st.Subject)

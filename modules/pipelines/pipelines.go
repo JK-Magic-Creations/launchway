@@ -4,7 +4,6 @@ import (
 	"context"
 	"embed"
 	"errors"
-	"fmt"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/blob"
@@ -60,13 +59,16 @@ func (Module) Manifest() module.Manifest {
 			{Kind: JobDeadline, Explain: "Cancels a Flight that has not ended at its deadline, with every step that has not ended: the Flight ends canceled with the cause deadline."},
 			{Kind: JobReplace, Explain: "Cancels the Flights that older pushes to a branch started, once a newer push has one and the pipeline's file says that it replaces them."},
 			{Kind: JobStartWaiting, Explain: "Starts the steps of a Flight that waits for the older ones it replaces, once nothing of them can run any more: they have ended, and the lease of a Station that did not answer is over."},
+			{Kind: JobReadAgain, Explain: "Has a Station read the definition of a Flight again, once the pause after a read that the Git server did not answer is over."},
 			{Kind: JobRetry, Explain: "Queues an attempt that waits for its time: once the pause its definition asks for between the attempts is over, or once no Station can still run an earlier one."},
 			{Kind: JobSilent, Explain: "Ends the steps of a canceled Flight whose Stations did not say that they stopped them, after two minutes when the Station answers and when its lease ends when it does not: each ends canceled with the cause station_silent, and the Flight with them."},
 			{Kind: JobSilentBefore, Explain: "The same work under the name that earlier servers queue it with."},
+			{Kind: JobCleanUp, Explain: "Stops what is left of the clean-up of a canceled Flight, the steps that run always, fifteen minutes after the cancel or after the lease of a Station that does not answer."},
 			{Kind: JobPurge, Explain: "Removes a pipeline that is being purged a page at a time: lets go of the stored logs and artifacts of a page of its attempts, removes them and then their Flight, and queues itself until nothing is left."},
 			{Kind: JobStepLost, Explain: "Fails a step attempt as lost, once the queue has lost the item that ran it: the attempt ends failed with the cause station_lost and the Flight goes on from there."},
 		},
-		Blobs: blobKinds(),
+		Blobs:  blobKinds(),
+		Sealed: []module.SealedColumn{{Table: testFailuresTable, Column: testMessageColumn}},
 		Items: []module.ItemKind{{
 			Kind: KindPlanItem, Explain: "Reading the definition of a Flight at its ref: a Station of the pipeline's pool reads the file and reports what it found to the module's own route, which finishes the item.",
 			OnLost: JobPlanLost,
@@ -96,8 +98,11 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if m.store != nil {
 		flights.blobs = m.store
 	}
+	if s := kit.Sealer(); s != nil {
+		flights.sealer = s
+	}
 	if kit.Blobs() != nil && queue == nil {
-		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
+		return ErrNoJobs
 	}
 	records.WithBytes(flights.blobs, queue)
 	h := &handlers{Records: records, Flights: flights, check: m.check, covered: m.Covered}
@@ -113,8 +118,10 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
 		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),
+		kit.Job(JobReadAgain, h.ReadAgain, jobs.KindOptions{}),
 		kit.Job(JobRetry, h.Retry, jobs.KindOptions{}),
 		kit.Job(JobStartWaiting, h.StartWaiting, jobs.KindOptions{}),
+		kit.Job(JobCleanUp, h.CleanUp, jobs.KindOptions{}),
 		kit.Job(JobSilent, h.Silent, jobs.KindOptions{}),
 		kit.Job(JobSilentBefore, h.Silent, jobs.KindOptions{}),
 		kit.Job(JobPurge, records.PurgeJob, jobs.KindOptions{}),
@@ -151,6 +158,10 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		api.HandleOrg(r, "pipelinesReadStepLogText", h.readStepLogText),
 		api.HandleOrg(r, "pipelinesListFlightArtifacts", h.listFlightArtifacts),
 		api.HandleOrgFile(r, "pipelinesDownloadArtifact", h.downloadArtifact),
+		api.HandleOrg(r, "pipelinesListFlightTests", h.listFlightTests),
+		api.HandleOrg(r, "pipelinesListFlightTestFailures", h.listFlightTestFailures),
+		api.HandleOrgFile(r, "pipelinesDownloadTests", h.downloadTests),
+		api.HandleOrg(r, "pipelinesListTestFailures", h.listTestFailures),
 		asksWhoMayRun(r),
 	)
 }

@@ -275,6 +275,9 @@ func TestTheLookupOfARepositoryNamesTheProtectedPatternsOfItsRefs(t *testing.T) 
 		}
 		return err
 	})
+	if last := found.Attributes[git.AttributeLastPush]; last != "0" {
+		t.Errorf("before the first push the last one has the number %q, want 0", last)
+	}
 	got := append([]string(nil), found.ProtectedRefs...)
 	slices.Sort(got)
 	want := []string{"refs/heads/release/**", "refs/heads/trunk", "refs/tags/**"}

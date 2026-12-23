@@ -87,6 +87,12 @@ executor:
     # stepDiskMiB is not set here: the Station's own 20480 applies, and the chart passes --step-disk-mib only when you set it, so
     # that a chart upgraded without its image still starts. An image older than the flag refuses it.
     # stepDiskMiB: 20480
+    # The most a step may ask for in the pipeline's file, each passed only when you set it: the memory and the CPUs of a step (without
+    # them a step gets no more than stepMemoryMiB and stepCPUs), and the memory of all the services beside one step together (the
+    # Station's own 2048 applies; 0 runs no step that has services).
+    # stepMemoryMaxMiB: 8192
+    # stepCPUsMax: 4
+    # servicesMemoryMiB: 2048
     # Namespaces that may never be the step namespace: put the platform's own here when this chart is installed alone (installed with
     # the launchway chart its release namespace is refused automatically), and every namespace that holds secrets.
     forbiddenNamespaces: []
@@ -100,6 +106,11 @@ executor:
     stepNetwork:
       enabled: true
       egress: []
+
+# How much of the test reports of one attempt of a step is read, each passed only when you set it: files (--reports-files, 5000), the MiB of
+# one file (--reports-file-mib, 20) and of all of them (--reports-total-mib, 100). Reading one file takes up to 48 MiB of memory and 4 for each
+# MiB of fileMiB, for one step at a time, out of the memory below: raise that with it.
+reports: {}
 
 resources:
   requests: {cpu: 100m, memory: 128Mi}

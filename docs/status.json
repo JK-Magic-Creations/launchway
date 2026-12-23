@@ -319,7 +319,7 @@
     },
     {
       "date": "2026-12-21",
-      "text": "A pipeline file may write its steps as a list that runs top to bottom, with blocks of steps that run in parallel. A file that uses a setting the platform does not run yet, such as services, caches or a kind of step other than a script, is refused by name."
+      "text": "A pipeline file may write its steps as a list that runs top to bottom, with blocks of steps that run in parallel. A file that uses a setting the platform does not run yet, such as caches, reports or a kind of step other than a script, is refused by name."
     },
     {
       "date": "2026-12-21",

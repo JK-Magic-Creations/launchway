@@ -802,6 +802,9 @@ func TestTheLookupOfARepositorySaysWhenItsDefaultBranchWasSet(t *testing.T) {
 		if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) error {
 			found, _, err := w.h.LookupRepo(ctx, u, r.ID)
 			at = found.Attributes[git.AttributeDefaultBranchSet]
+			if found.Attributes[git.AttributeLastPush] == "" {
+				t.Error("the lookup no longer says the number of the last push")
+			}
 			return err
 		}); err != nil {
 			t.Fatal(err)

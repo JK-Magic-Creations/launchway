@@ -30,8 +30,8 @@ const purgePage = 200
 // waiting out, and a person can resume a purge that gave up (Purge on a pipeline that is being purged queues the job again).
 const purgeAttempts = 50
 
-// maxObjectsOfAttempt answers what an attempt holds at most: its log and the most artifacts and outputs a step may have.
-func maxObjectsOfAttempt() int { return 1 + 10 + definition.MaxOutputs() }
+// maxObjectsOfAttempt answers what an attempt holds at most: its log, its list of tests and the most artifacts and outputs a step may have.
+func maxObjectsOfAttempt() int { return 2 + artifactSlots + definition.MaxOutputs() }
 
 // purgeJob is the payload of JobPurge: the pipeline, its name for the entry of the removal, how far the walk has come, and what the earlier
 // units did. The rows that are left are the rest of the work, so a unit that is run again from an earlier payload does what is left;
@@ -237,6 +237,9 @@ func (r *Records) purgeAttempts(ctx context.Context, u *work.Unit, q *pipelinesd
 		if a.ArtifactCount.Valid {
 			cost = 1 + int(a.ArtifactCount.Int32) + int(a.OutputCount)
 			if a.LogObjectID != nil {
+				cost++
+			}
+			if a.HasTests {
 				cost++
 			}
 		}
