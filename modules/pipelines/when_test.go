@@ -354,6 +354,30 @@ func TestASecondCancelStopsTheCleanUp(t *testing.T) {
 	})
 }
 
+// A clean-up a person stopped gets no new time from a Station that does not answer: its step was told to stop, and nothing of it begins again.
+func TestAStoppedCleanUpGetsNoNewTimeFromASilentStation(t *testing.T) {
+	w := newOutageWorld(t)
+	f := w.planFlight(t, "payments", "defaults: {image: 'registry.example/tool:1'}\nsteps:\n  a: {run: make a}\n  b: {run: make b}\n  clean: {run: make clean, when: always, needs: a}\n")
+	a := w.takeNamed(t, "a")
+	w.mustEnd(t, a, okResult(a))
+	b := w.takeNamed(t, "b")
+	w.fix.Renew(t, w.station, b.item, b.fence) // and is not heard of after that
+	clean := w.takeNamed(t, "clean")
+	w.mustCancel(t, f.ID, "")
+	w.mustCancel(t, f.ID, "")
+	stopped := w.flightOf(t, f.ID).Cancel.CleanUpEndsAt
+	w.pass(time.Minute)
+	w.fix.Renew(t, w.station, clean.item, clean.fence)
+	w.pass(time.Minute)
+	w.runSilent(t)
+	if n := len(w.entriesOf(pipelines.KindCleanUpHeld)); n != 0 {
+		t.Errorf("%d entries give the clean-up new time", n)
+	}
+	if now := w.flightOf(t, f.ID).Cancel.CleanUpEndsAt; stopped == nil || now == nil || !now.Equal(*stopped) {
+		t.Errorf("the clean-up ends at %v, and was stopped at %v", now, stopped)
+	}
+}
+
 // The clean-up that waited for a silent Station is tried again within its own fifteen minutes, which began when that Station was given up.
 func TestACleanUpIsTriedAgainInItsOwnTime(t *testing.T) {
 	w := newOutageWorld(t)

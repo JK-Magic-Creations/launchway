@@ -494,9 +494,10 @@ func (f *Flights) endSilent(ctx context.Context, u *work.Unit, fl pipelinesdb.Pi
 const KindCleanUpHeld entry.Kind = "pipelines.clean_up_held"
 
 // holdCleanUp gives the clean-up of a canceled Flight until a later time: it cannot begin while a Station may still run what is before it, so its
-// time counts from the end of that. A Flight that has the time already is left as it is.
+// time counts from the end of that. A Flight that has the time already is left as it is, and so is one whose clean-up has had its time or was stopped
+// by a person: it gets no new time.
 func holdCleanUp(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, until time.Time) (pipelinesdb.PipelinesFlight, error) {
-	if fl.CleanUpEndsAt == nil || !fl.CleanUpEndsAt.Before(until) {
+	if fl.CleanUpEndsAt == nil || !u.Now().Before(*fl.CleanUpEndsAt) || !fl.CleanUpEndsAt.Before(until) {
 		return fl, nil
 	}
 	moved, err := pipelinesdb.New(u.Tx()).MoveCleanUp(ctx, pipelinesdb.MoveCleanUpParams{OrgID: u.Organization(), ID: fl.ID, Until: until})
