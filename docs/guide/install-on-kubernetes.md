@@ -61,7 +61,7 @@ The chart makes no secret and takes none as a value. Every address, key and toke
    kubectl -n launchway create secret generic launchway-keys --from-file=cursor-key=./cursor-key --from-file=keyring=./keyring
    ```
 
-   The files are described on [Run the server](../reference/run-the-server.md#what-it-needs): the cursor key is at least 32 bytes of random data, and the keyring is `{"keys": {"<ref>": "<64 hex digits>"}}` with the reference named by `keyRef`. **Never take an old root key out of the keyring**, even after `-key-ref` names a new one: the installation's own keys stay wrapped under it.
+   The files are described on [Run the server](../reference/run-the-server.md#what-it-needs): the cursor key is at least 32 bytes of random data, and the keyring is `{"keys": {"<ref>": "<64 hex digits>"}}` with the reference named by `keyRef`. **Do not take an old root key out of the keyring by hand.** A new `-key-ref` does not move what is already wrapped: follow [Changing the root key](backup-and-restore.md#changing-the-root-key).
 
 3. Write the values. The smallest install that is safe is the file `deploy/chart-tests/ci/minimal.yaml`; copy it and change the address, the digests and the names of your Secrets:
 

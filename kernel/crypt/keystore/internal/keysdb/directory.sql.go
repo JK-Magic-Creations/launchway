@@ -73,7 +73,7 @@ const listDirectoryKeys = `-- name: ListDirectoryKeys :many
 SELECT id, purpose, version, state, kek_ref, key_wrapped
 FROM kernel.directory_keys
 ORDER BY purpose, version
-LIMIT 200
+LIMIT 201
 `
 
 type ListDirectoryKeysRow struct {
@@ -85,7 +85,7 @@ type ListDirectoryKeysRow struct {
 	KeyWrapped crypt.Wrapped
 }
 
-// Every key of the directory, newest version last: at most 200 rows.
+// Every key of the directory, newest version last: one more row than crypt.MaxKeys at most, so that a list cut off is seen.
 func (q *Queries) ListDirectoryKeys(ctx context.Context) ([]ListDirectoryKeysRow, error) {
 	rows, err := q.db.Query(ctx, listDirectoryKeys)
 	if err != nil {
@@ -117,7 +117,7 @@ const listPeerKeys = `-- name: ListPeerKeys :many
 SELECT id, version, state, kek_ref, key_wrapped
 FROM kernel.peer_keys
 ORDER BY version
-LIMIT 200
+LIMIT 201
 `
 
 type ListPeerKeysRow struct {
@@ -128,7 +128,7 @@ type ListPeerKeysRow struct {
 	KeyWrapped crypt.Wrapped
 }
 
-// Every peer key, newest version last: at most 200 rows.
+// Every peer key, newest version last: one more row than crypt.MaxKeys at most, so that a list cut off is seen.
 func (q *Queries) ListPeerKeys(ctx context.Context) ([]ListPeerKeysRow, error) {
 	rows, err := q.db.Query(ctx, listPeerKeys)
 	if err != nil {
@@ -173,4 +173,40 @@ UPDATE kernel.peer_keys SET state = 'retired', retired_at = now() WHERE state = 
 func (q *Queries) RetirePeerKey(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, retirePeerKey)
 	return err
+}
+
+const rewrapDirectoryKey = `-- name: RewrapDirectoryKey :execrows
+UPDATE kernel.directory_keys SET kek_ref = $1, key_wrapped = $2 WHERE id = $3
+`
+
+type RewrapDirectoryKeyParams struct {
+	KekRef     string
+	KeyWrapped crypt.Wrapped
+	ID         uuid.UUID
+}
+
+func (q *Queries) RewrapDirectoryKey(ctx context.Context, arg RewrapDirectoryKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rewrapDirectoryKey, arg.KekRef, arg.KeyWrapped, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const rewrapPeerKey = `-- name: RewrapPeerKey :execrows
+UPDATE kernel.peer_keys SET kek_ref = $1, key_wrapped = $2 WHERE id = $3
+`
+
+type RewrapPeerKeyParams struct {
+	KekRef     string
+	KeyWrapped crypt.Wrapped
+	ID         uuid.UUID
+}
+
+func (q *Queries) RewrapPeerKey(ctx context.Context, arg RewrapPeerKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rewrapPeerKey, arg.KekRef, arg.KeyWrapped, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

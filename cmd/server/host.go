@@ -12,6 +12,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/crypt"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/data"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/observe"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/admin"
@@ -135,11 +136,18 @@ func targetOf(operator, org, member string, owner bool) (target, error) {
 	return target{}, errNoOperatorFlag
 }
 
+// hostCell is the cell a command of the host works on, its keys, and any other cell of the same database.
+type hostCell struct {
+	*admin.Cell
+	keys  *crypt.Service
+	named func(name string) (*admin.Cell, error)
+}
+
 // onHost is the identity part and the cell as a command of the host uses them, with the server's files; done closes the database.
-func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *access.Service, cell *admin.Cell, done func(), err error) {
+func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *access.Service, at hostCell, done func(), err error) {
 	url, err := readSecret(a.dbFile)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, hostCell{}, nil, err
 	}
 	clk := w.clock
 	if clk == nil {
@@ -148,7 +156,7 @@ func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *
 	log := slog.New(observe.Scrub(slog.NewJSONHandler(errOut, nil)))
 	pool, err := data.Open(ctx, data.Config{URL: string(url), Name: "launchway-host-code"})
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("open the database: %w", err)
+		return nil, hostCell{}, nil, fmt.Errorf("open the database: %w", err)
 	}
 	defer func() {
 		if err != nil {
@@ -157,35 +165,38 @@ func onHost(ctx context.Context, a serveArgs, w wiring, errOut io.Writer) (ids *
 	}()
 	sources, err := servedSources()
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, hostCell{}, nil, err
 	}
 	if _, err = pool.CheckSchema(ctx, sources...); err != nil {
-		return nil, nil, nil, fmt.Errorf("the schema: %w", err)
+		return nil, hostCell{}, nil, fmt.Errorf("the schema: %w", err)
 	}
 	keys, err := keyService(log, clk, a)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, hostCell{}, nil, err
 	}
-	cell, err = admin.New(admin.Config{Name: a.cell, Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
+	named := func(name string) (*admin.Cell, error) {
+		return admin.New(admin.Config{Name: name, Pool: pool, Clock: clk, Participants: participants(keys, &lateBlob{})})
+	}
+	cell, err := named(a.cell)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("the cell: %w", err)
+		return nil, hostCell{}, nil, fmt.Errorf("the cell: %w", err)
 	}
 	ids, err = identity(log, clk, a, cell, keys, wait.Real(), identityParts{})
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, hostCell{}, nil, err
 	}
-	return ids, cell, pool.Close, nil
+	return ids, hostCell{Cell: cell, keys: keys, named: named}, pool.Close, nil
 }
 
 func issueCode(ctx context.Context, a serveArgs, w wiring, t target, reason, note string, errOut io.Writer) (string, error) {
-	ids, cell, done, err := onHost(ctx, a, w, errOut)
+	ids, at, done, err := onHost(ctx, a, w, errOut)
 	if err != nil {
 		return "", err
 	}
 	defer done()
 	switch {
 	case t.org != "":
-		o, gerr := cell.GetBySlug(ctx, t.org)
+		o, gerr := at.GetBySlug(ctx, t.org)
 		if gerr != nil {
 			return "", gerr
 		}

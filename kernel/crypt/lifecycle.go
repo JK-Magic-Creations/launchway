@@ -189,6 +189,14 @@ func (s *Service) prepare(ctx context.Context, org uuid.UUID, p Purpose, version
 // replaced: the data keys themselves, and so every sealed value, stay as they are. The old reference must still unwrap while
 // it runs. A key already under the right reference is left alone, so the run can be repeated and resumed.
 func (s *Service) Rewrap(ctx context.Context, scope tenancy.Scope) (int, error) {
+	return s.RewrapThrough(ctx, scope, func(ctx context.Context, fn func(ctx context.Context, tx tenancy.Tx) error) error {
+		return tenancy.InOrg(ctx, scope, tenancy.Options{}, fn)
+	})
+}
+
+// RewrapThrough is Rewrap with the transaction that stores the keys given by the caller: the host's command passes one that may
+// write while the Organization is suspended, whose keys must move as every other's do.
+func (s *Service) RewrapThrough(ctx context.Context, scope tenancy.Scope, write GlobalDoor) (int, error) {
 	org := scopeOrg(scope)
 	if org == uuid.Nil {
 		return 0, ErrInvalid
@@ -219,7 +227,7 @@ func (s *Service) Rewrap(ctx context.Context, scope tenancy.Scope) (int, error) 
 	if len(todo) == 0 {
 		return 0, nil
 	}
-	err = tenancy.InOrg(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
+	err = write(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		for _, m := range todo {
 			if err = s.store.Rewrap(ctx, tx, org, m.rec.ID, ref, NewWrapped(m.wrapped)); err != nil {
 				return err

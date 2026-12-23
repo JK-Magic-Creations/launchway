@@ -93,6 +93,8 @@ An Organization an operator made in a browser has an Owner who accepted an invit
 
 | Kind | Source |
 |---|---|
+| `access.directory_key.rewrapped` | `KindKeysRewrapped` | `server rewrap-keys` ran: the root key it moved to, and how many keys of the installation and of Organizations it moved (one entry for each run) |
+| `access.directory_key.rewrap_started` | `KindRewrapStarted` | `server rewrap-keys` began, with the root key it moves to; a run that was killed leaves this one only |
 | `access.directory_key.made` | `KindKeyMade` |
 | `access.host_code.accepted` | `KindCodeAccepted` |
 | `access.host_code.issued` | `KindCodeIssued` |

@@ -1,10 +1,10 @@
 -- name: ListKeys :many
--- Every key of one Organization, newest version last: at most 200 rows, read by the primary key's first column.
+-- Every key of one Organization, newest version last: one more row than crypt.MaxKeys at most, so that a list cut off is seen, read by the primary key's first column.
 SELECT id, purpose, version, state, kek_ref, key_wrapped
 FROM kernel.org_keys
 WHERE org_id = @org_id
 ORDER BY purpose, version
-LIMIT 200;
+LIMIT 201;
 
 -- name: InsertKey :execrows
 -- A new active version; a version another caller made first is left alone and counts as no row.

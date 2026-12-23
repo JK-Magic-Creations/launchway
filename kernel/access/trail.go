@@ -30,6 +30,8 @@ const (
 	KindSessionRevoked  = "access.session.revoked"
 	KindSteppedUp       = "access.session.stepped_up"
 	KindKeyMade         = "access.directory_key.made"
+	KindKeysRewrapped   = "access.directory_key.rewrapped"
+	KindRewrapStarted   = "access.directory_key.rewrap_started"
 	KindOwnersShown     = "access.owners.listed"
 	KindPeopleRemoved   = "access.people.removed"
 	KindHostTokenIssued = "access.host_token.issued"
@@ -41,7 +43,7 @@ func Kinds() []string {
 	return append([]string{
 		KindCodeIssued, KindCodeAccepted, KindCodeRefused, KindCodeUsed, KindOperatorCreated, KindPasskeyAdded, KindPasskeyRemoved,
 		KindSignedIn, KindSignInRefused, KindRefusalsCounted, KindSessionStarted, KindSessionEnded, KindSessionRevoked, KindSteppedUp,
-		KindKeyMade, KindOwnersShown, KindPeopleRemoved, KindHostTokenIssued, KindHostOwnerAsked,
+		KindKeyMade, KindKeysRewrapped, KindRewrapStarted, KindOwnersShown, KindPeopleRemoved, KindHostTokenIssued, KindHostOwnerAsked,
 	}, roleKinds()...)
 }
 

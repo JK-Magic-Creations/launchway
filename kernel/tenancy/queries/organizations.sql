@@ -189,3 +189,7 @@ LIMIT @page_size::int;
 SELECT id, txn_at, happened_at, cell, topic, actor_kind, operator_ref, subject_org_id, facts::text AS facts, entry_sum
 FROM kernel.cell_entries
 WHERE id = @id AND txn_at >= @from_at::timestamptz AND txn_at < @until_at::timestamptz;
+
+-- name: ListHomeCells :many
+-- The cells that Organizations of the database live in, for the host's command that must account for every key there is.
+SELECT DISTINCT home_cell FROM kernel.organizations ORDER BY home_cell LIMIT 1000;
