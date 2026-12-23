@@ -56,7 +56,9 @@ func (f *Flights) stopped(ctx context.Context, u *work.Unit, marker string) (boo
 // commit and the full name of the ref, with a space between them.
 const LookupCommitOnRef = "git.commit_on_ref"
 
-// WithheldCommit says that the Flight repeats another, and that its commit is no longer in the history of the ref it ran for.
+// WithheldCommit says that the ref a Flight ran for no longer holds its commit: the branch was force-pushed or deleted, or the tag was deleted or
+// made again. It is asked when a Flight is repeated and when a step is about to be given secrets some time after its push (recheck). What a ref
+// holds is the Git module's to say.
 const WithheldCommit = "commit_not_on_ref"
 
 // rerunsShown is how many repeats of a Flight it names.
