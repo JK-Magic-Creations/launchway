@@ -14,6 +14,10 @@ import (
 // a replica, which would take a refusal to mean that it was revoked, goes on.
 var errReplaysFull = errors.New("access: the memory of accepted assertions is full")
 
+// forgetAtOnce is the most expired ids one question drops. It drops them under the lock every request of its kind waits for, and each
+// question adds at most one, so what expired together is still forgotten over the questions that follow.
+const forgetAtOnce = 64
+
 // replays remembers the ids of the assertions a server accepted, until they expire, to accept each once. The memory is bounded as a
 // whole and for each principal (a Station or a replica): one that fills its own share is turned away alone, and the others are served.
 // A server keeps one for each kind of credential, so one kind never uses the room of the other. A full memory never forgets an id
@@ -75,9 +79,9 @@ func (r *replays) admit(owner, id string, until, now time.Time) error {
 	return nil
 }
 
-// forget drops the ids that expired.
+// forget drops ids that expired, the oldest first, at most forgetAtOnce of them.
 func (r *replays) forget(now time.Time) {
-	for len(r.expiry) > 0 && !r.expiry[0].until.After(now) {
+	for dropped := 0; dropped < forgetAtOnce && len(r.expiry) > 0 && !r.expiry[0].until.After(now); dropped++ {
 		gone, ok := heap.Pop(&r.expiry).(replay)
 		if !ok {
 			return

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/client"
 )
@@ -102,5 +103,21 @@ func TestAStationLivesThroughAFullReplayMemory(t *testing.T) {
 	cancel()
 	if err = <-ended; err != nil {
 		t.Fatalf("the program ended with %v", err)
+	}
+}
+
+// Forgetting is done under the memory's lock, which every request of a Station waits for, so one call drops no more than a few: what
+// expired together is forgotten over the calls that follow.
+func TestOneRequestForgetsOnlySomeOfWhatExpired(t *testing.T) {
+	m := access.NewReplayMemory(1000, 1000)
+	now := time.Unix(1000, 0)
+	for i := range 200 {
+		m.Take("loud", fmt.Sprint(i), now.Add(time.Minute), now)
+	}
+	later := now.Add(2 * time.Minute)
+	for i, want := range []int{137, 74, 11, 4} {
+		if !m.Take("loud", fmt.Sprint("new", i), later.Add(time.Minute), later) || m.Held() != want {
+			t.Errorf("after call %d: %d ids, want %d", i+1, m.Held(), want)
+		}
 	}
 }

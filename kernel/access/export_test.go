@@ -788,6 +788,13 @@ func (r *ReplayMemory) Take(owner, id string, until, now time.Time) bool {
 	return r.m.admit(owner, id, until, now) == nil
 }
 
+// Held is how many ids the memory keeps.
+func (r *ReplayMemory) Held() int {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	return len(r.m.seen)
+}
+
 // ReplayMemories are the memories of the Stations' assertions and of the replicas' of a server.
 func (s *Service) ReplayMemories() (station, role *ReplayMemory) {
 	return &ReplayMemory{m: s.replays}, &ReplayMemory{m: s.roleReplays}
