@@ -217,12 +217,13 @@ func (r reader) commit(ctx context.Context, rev string) (string, error) {
 func (r reader) commitAt(ctx context.Context, full string) (string, error) {
 	at := full
 	if full != "HEAD" {
-		out, err := r.run(ctx, "", "for-each-ref", "--count=1", "--format=%(refname) %(objectname) %(objecttype)", "--", full)
-		f := strings.Fields(string(out))
-		if err != nil || len(f) != 3 || f[0] != full {
+		// The name is last and only the newline is taken off it: Git allows no space, newline or control character of ASCII in a name, and any other.
+		out, err := r.run(ctx, "", "for-each-ref", "--count=1", "--format=%(objectname) %(objecttype) %(refname)", "--", full)
+		f := strings.SplitN(strings.TrimSuffix(string(out), "\n"), " ", 3)
+		if err != nil || len(f) != 3 || f[2] != full {
 			return "", unanswered(err)
 		}
-		if at = f[1]; f[2] == "commit" {
+		if at = f[0]; f[1] == "commit" {
 			return at, nil
 		}
 	}

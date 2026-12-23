@@ -47,6 +47,24 @@ func TestAFullNameIsNeverReadAsABranchNamedLikeIt(t *testing.T) {
 	}
 }
 
+// Git refuses the space, the control characters and the newline of ASCII in a name, and no other space: a branch that has one is read whole.
+func TestABranchWithASpaceThatIsNotASCIIIsRead(t *testing.T) {
+	hs := newHistory(t)
+	_, second, third := hs.standard()
+	for _, name := range []string{"a\u00a0b", "a\u3000b", "\u2003a\u0085", "a\u2028b"} {
+		hs.bare("update-ref", headBranch+name, second)
+		hs.bare("tag", "-a", "-m", "one", name, second)
+		for _, rev := range []string{name, headBranch + name, tagRefs + name} {
+			if page, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: rev, Limit: 1}); err != nil || page.Tip != second {
+				t.Errorf("the commits of %q: %q, %v", rev, page.Tip, err)
+			}
+		}
+		if got, err := hs.h.srv.Compare(t.Context(), hs.caller, gitview.CompareQuery{Base: headBranch + name, Head: headBranch + "main"}); err != nil || got.Base != second || got.Head != third {
+			t.Errorf("the comparison with %q: %+v, %v", name, got, err)
+		}
+	}
+}
+
 // A Git that could not be started or was killed did not say that a ref or a commit is missing: a reader that takes a missing one for deleted must
 // be told of the failure.
 func TestAGitThatDidNotEndByItselfIsNoMissingCommit(t *testing.T) {
