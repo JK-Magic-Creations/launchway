@@ -19,7 +19,9 @@ type Step struct {
 	Env       []string
 	Workspace string
 	Timeout   time.Duration
-	Secrets   []string
+	// LogMax is the most bytes of the step's log that are written on the Station; zero is no bound.
+	LogMax  int64
+	Secrets []string
 	// Files are directories of files the step finds under FilesAt, read-only, such as a registry sign-in. An executor that cannot
 	// give them refuses the step.
 	Files []StepFiles

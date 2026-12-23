@@ -151,25 +151,25 @@ func until(t *testing.T, what string, cond func() bool) {
 	}
 }
 
-// notedPacer is a FakePacer that keeps the period of the rhythm that began last.
+// notedPacer is a FakePacer that keeps the periods of the rhythms that began.
 type notedPacer struct {
 	*wait.FakePacer
-	mu     sync.Mutex
-	period time.Duration
+	mu      sync.Mutex
+	periods []time.Duration
 }
 
 func (p *notedPacer) Beat(period time.Duration) wait.Beat {
 	b := p.FakePacer.Beat(period)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.period = period
+	p.periods = append(p.periods, period)
 	return b
 }
 
-func (p *notedPacer) last() time.Duration {
+func (p *notedPacer) has(period time.Duration) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.period
+	return slices.Contains(p.periods, period)
 }
 
 // waits records the waits of the loop and returns at once.
@@ -262,7 +262,7 @@ func TestTheLeaseIsRenewedAtAThirdOfItsLength(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := runAgent(ctx, a)
-	until(t, "the renewal rhythm to start", func() bool { return pacer.Beats() == 1 })
+	until(t, "the rhythms of the renewals and of the watch to start", func() bool { return pacer.Beats() == 2 })
 	for n := 1; n <= 2; n++ {
 		pacer.Advance(30 * time.Second)
 		until(t, "a renewal", func() bool { r, _, _ := srv.counts(); return r == n })
@@ -293,7 +293,7 @@ func TestTheLeaseIsRenewedAsOftenAsTheServerAsks(t *testing.T) {
 	done := runAgent(ctx, a)
 	renewed := func(after time.Duration, want int, next int) {
 		t.Helper()
-		until(t, "a renewal every "+after.String(), func() bool { return pacer.last() == after && pacer.Beats() == 1 })
+		until(t, "a renewal every "+after.String(), func() bool { return pacer.has(after) && pacer.Beats() == 2 })
 		srv.mu.Lock()
 		srv.lease.RenewInSeconds = next
 		srv.mu.Unlock()
@@ -343,7 +343,7 @@ func TestAHandlerHearsThatItsItemWasStopped(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := runAgent(ctx, a)
-	until(t, "the renewal rhythm to start", func() bool { return pacer.Beats() == 1 })
+	until(t, "the rhythms of the renewals and of the watch to start", func() bool { return pacer.Beats() == 2 })
 	pacer.Advance(30 * time.Second)
 	until(t, "the finish", func() bool { _, f, _ := srv.counts(); return f == 1 })
 	cancel()
@@ -370,7 +370,7 @@ func TestAHandlerIsCancelledWhenItsLeaseIsLost(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := runAgent(ctx, a)
-	until(t, "the renewal rhythm to start", func() bool { return pacer.Beats() == 1 })
+	until(t, "the rhythms of the renewals and of the watch to start", func() bool { return pacer.Beats() == 2 })
 	pacer.Advance(30 * time.Second)
 	until(t, "the handler to be cancelled", func() bool {
 		select {

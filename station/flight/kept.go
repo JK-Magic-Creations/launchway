@@ -1,0 +1,276 @@
+package flight
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/jk-magic-creations/launchway-kernel/station/agent"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
+	"github.com/jk-magic-creations/launchway-kernel/station/state"
+)
+
+// A step that ended has a result nobody can make again, so the Station writes it to its disk before it sends anything, beside the step's log,
+// and removes both once the server took them. A Station that stops or is killed in between finds them when it starts, before it tells the server
+// that nothing of its earlier run is left, and sends them under the fence the item was held under: the server takes them only while that
+// fence is the item's. What is kept holds no output and no secret: a code, a digest and the names of files; the log was masked when it was written.
+
+const (
+	keptSuffix = ".result.json"
+	logSuffix  = ".log"
+	// keptLimit is the largest kept result the Station reads: the names and digests of the files of its artifacts.
+	keptLimit = 64 << 20
+	// leftFor is how long a log that the server did not take, or that no result was kept for, stays for the operator to read.
+	leftFor = 7 * 24 * time.Hour
+)
+
+// keptResult is the file of a step that ended.
+type keptResult struct {
+	Item   uuid.UUID `json:"item"`
+	Fence  int64     `json:"fence"`
+	Flight string    `json:"flight"`
+	Step   string    `json:"step"`
+	// EndedAt is when the step ended, and Until when the lease the Station had then ends: past it the server is asked once more, not for longer.
+	EndedAt time.Time `json:"ended_at"`
+	Until   time.Time `json:"until"`
+	// Artifacts are the sets of files the step keeps, and Result what is known so far: with the artifacts that were sent.
+	Artifacts []artifactWork `json:"artifacts,omitempty"`
+	// Outputs are what the step hands on, and IsHandedOn says that they were sent, or that the step failed for one that could not be.
+	Outputs    []outputWork `json:"outputs,omitempty"`
+	IsHandedOn bool         `json:"is_handed_on"`
+	// HasReports says that the step names test results.
+	HasReports bool       `json:"has_reports"`
+	Result     stepResult `json:"result"`
+	// IsLogEnded says that the log was sent and ended, or given up.
+	IsLogEnded bool `json:"is_log_ended"`
+}
+
+// isLogTaken says whether the server has all it takes of the log: it was ended, by this run of the program or the one before, and not given up.
+func (k *keptResult) isLogTaken() bool { return k.IsLogEnded && !k.Result.LogUnfinished }
+
+// at stamps the result with now and with when the lease the Station has ends.
+func (k *keptResult) at(w agent.Work) *keptResult {
+	if w.Clock != nil && k.EndedAt.IsZero() {
+		k.EndedAt = w.Clock.Now()
+	}
+	k.Until = k.EndedAt
+	if w.Lease != nil {
+		k.Until = k.EndedAt.Add(w.Lease())
+	}
+	return k
+}
+
+func (h *StepHandler) isKept(item uuid.UUID) bool {
+	_, err := os.Stat(h.keptPath(item))
+	return err == nil
+}
+
+func (h *StepHandler) keptPath(item uuid.UUID) string {
+	return filepath.Join(h.logDir, item.String()+keptSuffix)
+}
+
+func (h *StepHandler) logPath(item uuid.UUID) string {
+	return filepath.Join(h.logDir, item.String()+logSuffix)
+}
+
+// keep writes the result to the disk, whole or not at all. A disk that does not take it costs the step nothing but this safety.
+func (h *StepHandler) keep(k *keptResult) {
+	raw, err := json.Marshal(k)
+	if err == nil {
+		err = state.WriteFile(h.logDir, k.Item.String()+keptSuffix, raw)
+	}
+	if err != nil {
+		h.logger().Warn("the result of a step that ended could not be kept on this Station's disk; it is lost if the Station stops before the server takes it",
+			"item", k.Item.String(), "error", err)
+	}
+}
+
+// forget removes what was kept of an item: its result, its workspace and, when the server has all it takes of it, its log.
+func (h *StepHandler) forget(item uuid.UUID, isLogTaken bool) error {
+	errs := []error{removeFile(h.keptPath(item))}
+	if err := os.RemoveAll(filepath.Join(h.Workspaces, item.String())); err != nil {
+		errs = append(errs, nameless(err)) // the step chose the names in it
+	}
+	if isLogTaken {
+		errs = append(errs, removeFile(h.logPath(item)))
+	}
+	return errors.Join(errs...)
+}
+
+func removeFile(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Kept says whether a result waits on this Station's disk for the server to take it. It makes the handler a Deliverer.
+func (h *StepHandler) Kept() bool {
+	names, err := filepath.Glob(filepath.Join(h.logDir, "*"+keptSuffix))
+	return err == nil && len(names) > 0
+}
+
+// Deliver sends the results an earlier run of the program kept, and tries for as long as the server cannot be reached. It makes the handler a
+// Deliverer. A result the server does not take any more is said in the Station's log and removed. An error is the end of ctx.
+func (h *StepHandler) Deliver(ctx context.Context, w agent.Work) error {
+	names, err := filepath.Glob(filepath.Join(h.logDir, "*"+keptSuffix))
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		k, rerr := readKept(h.logDir, filepath.Base(name))
+		if rerr != nil {
+			h.logger().Warn("a kept result could not be read; the step it is of is lost", "file", filepath.Base(name), "error", errors.Join(rerr, removeFile(name)))
+			continue
+		}
+		h.deliver(ctx, w, k)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+	h.sweepLeft(w)
+	return nil
+}
+
+func readKept(dir, name string) (_ *keptResult, err error) {
+	f, err := os.DirFS(dir).Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	var k keptResult
+	if err = json.NewDecoder(io.LimitReader(f, keptLimit)).Decode(&k); err != nil {
+		return nil, err
+	}
+	if k.Item.String()+keptSuffix != name {
+		return nil, errors.New("the file is not named after its item")
+	}
+	return &k, nil
+}
+
+// deliver sends one kept result: what is left of its log, its artifacts, then the result.
+func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) {
+	log := h.logger().With("item", k.Item.String(), "flight", k.Flight, "step", k.Step)
+	c, err := callerOf(h.Caller, w)
+	if err != nil {
+		log.Warn("a kept result cannot be sent", "error", err)
+		return
+	}
+	w.Item, w.Fence, k.Result.Fence = k.Item, k.Fence, k.Fence
+	left := k.Until.Sub(w.Clock.Now())
+	w.Lease = func() time.Duration { return left }
+	stream := &running{}
+	if obj := h.objectsFor(w); obj != nil {
+		stream.logStream = newLogStream(obj, limited(w, h.SendLimit), h.logPath(k.Item), h.LogMax, h.logger())
+	}
+	if !k.IsLogEnded && stream.logStream != nil {
+		note := fmt.Sprintf("The Station was started again after the step ended at %s; the result was kept and sent then.", hour(k.EndedAt))
+		if err = untilReached(ctx, func() error { return stream.resume(ctx, note) }); err != nil {
+			log.Warn("the log of a step that ended before this Station started was not kept", "error", err)
+		}
+	}
+	// The step's secrets are not on the disk, so nothing can be hidden in what is written now: an error goes without the names in it, and the test
+	// results, which hold what the tests printed, are not read.
+	h.handOn(ctx, w, stream, k, nameless)
+	h.sendRest(ctx, w, stream, k, nameless)
+	if ctx.Err() != nil {
+		return // the program stops: what was not sent is sent at the next start
+	}
+	if k.HasReports && k.Result.Tests == nil && !k.Result.Idle {
+		k.Result.Tests = &testsResult{Problems: []reportProblem{{Text: "The test results were not read: the Station was started again after the step had ended."}}}
+	}
+	// A server that cannot be reached is waited for: this Station has nothing else to do meanwhile. One that answers that it is in trouble is
+	// asked for as long as the lease lasts.
+	err = untilReached(ctx, func() error { return report(ctx, c, limited(w, h.SendLimit), "step-result", k.Result) })
+	switch {
+	case ctx.Err() != nil && err != nil:
+		return // the program stops: it is sent at the next start
+	case err != nil:
+		log.Warn("the server does not take the result of a step that ended before this Station started: the Station no longer holds it", "ended_at", k.EndedAt, "code", k.Result.Code, "error", err)
+	default:
+		log.Info("the result of a step that ended before this Station started was sent", "ended_at", k.EndedAt, "code", k.Result.Code)
+	}
+	if err = h.forget(k.Item, err == nil && k.isLogTaken()); err != nil {
+		log.Warn("what was kept of a step could not be removed", "error", err)
+	}
+}
+
+// untilReached asks again for as long as the server cannot be reached and ctx has not ended.
+func untilReached(ctx context.Context, ask func() error) error {
+	for {
+		if err := ask(); err == nil || !client.IsNetwork(err) || ctx.Err() != nil {
+			return err
+		}
+	}
+}
+
+// sendRest ends the log and sends the artifacts that were not sent yet, and keeps after each step of it what was done. A failure of either is the
+// loss of that log or that artifact, said in the Station's log, and never the step's outcome. hide makes an error fit to be written.
+func (h *StepHandler) sendRest(ctx context.Context, w agent.Work, stream *running, k *keptResult, hide func(error) error) {
+	if stream.logStream == nil {
+		return
+	}
+	stream.abandon(ctx)
+	log := h.logger()
+	if !k.IsLogEnded {
+		if err := stream.finish(ctx); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			log.Warn("the log of the step was not kept", "error", err)
+			k.Result.LogUnfinished = true
+		}
+		k.IsLogEnded = true
+		h.keep(k)
+	}
+	if len(k.Artifacts) == 0 || stream.lost {
+		return
+	}
+	workspace := filepath.Join(h.Workspaces, k.Item.String())
+	for i, a := range k.Artifacts {
+		if slices.ContainsFunc(k.Result.Artifacts, func(r artifactResult) bool { return r.Name == a.Name }) {
+			continue
+		}
+		m, err := packAndSend(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, i, a, h.packLimits())
+		if err != nil {
+			log.Warn("an artifact of the step was not kept", "artifact", a.Name, "error", hide(err))
+			continue
+		}
+		k.Result.Artifacts = append(k.Result.Artifacts, artifactResult{Name: a.Name, Manifest: m})
+		h.keep(k)
+	}
+}
+
+// sweepLeft removes the logs and the unfinished files that stayed for longer than leftFor. It runs before anything is claimed, so no file of a
+// step that runs is there.
+func (h *StepHandler) sweepLeft(w agent.Work) {
+	entries, err := os.ReadDir(h.logDir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			h.logger().Warn("the directory of the logs could not be read", "error", err)
+		}
+		return
+	}
+	for _, e := range entries {
+		info, ierr := e.Info()
+		if ierr != nil || !info.Mode().IsRegular() || w.Clock.Now().Sub(info.ModTime()) < leftFor {
+			continue
+		}
+		if name := e.Name(); strings.HasSuffix(name, logSuffix) || strings.Contains(name, keptSuffix+".tmp-") || strings.HasPrefix(name, "artifact-") {
+			if rerr := removeFile(filepath.Join(h.logDir, name)); rerr != nil {
+				h.logger().Warn("an old log could not be removed", "file", name, "error", rerr)
+			}
+		}
+	}
+}
+
+func hour(t time.Time) string { return t.UTC().Format("15:04:05 UTC") }

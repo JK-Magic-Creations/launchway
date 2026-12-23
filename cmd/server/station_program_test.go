@@ -135,7 +135,7 @@ func TestTheStationProgramJoinsRunsRenewsAndFinishesAnItemOnTheRealServer(t *tes
 	go func() { done <- a.Run(ctx) }()
 
 	<-h.started
-	eventually(t, "the renewal rhythm to start", func() bool { return pacer.Beats() == 1 })
+	eventually(t, "the rhythms of the renewals and of the watch to start", func() bool { return pacer.Beats() == 2 })
 	pacer.Advance(30 * time.Second)
 	eventually(t, "the renewal", func() bool { return srv.renews.Load() == 1 })
 	close(h.release)

@@ -202,8 +202,17 @@ func readPrivate(dir, name string) ([]byte, error) {
 
 // writeAtomic replaces dir/name with data: the data goes to a new file in the same directory, which is synced and then renamed over
 // the old one, and the directory is synced. On any failure the new file is removed and the old one is left as it was.
-func (d *Dir) writeAtomic(name string, data []byte) (err error) {
-	dir := d.path
+func (d *Dir) writeAtomic(name string, data []byte) error {
+	return writeFile(d.path, name, data, d.beforeRename)
+}
+
+// WriteFile writes data to a file of the directory whole or not at all, readable by this account only, and makes it durable: what the Station
+// keeps on its disk is written by this one function.
+func WriteFile(dir, name string, data []byte) error {
+	return writeFile(dir, name, data, func() error { return nil })
+}
+
+func writeFile(dir, name string, data []byte, beforeRename func() error) (err error) {
 	tmp, err := os.CreateTemp(dir, name+".tmp-*")
 	if err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
@@ -234,7 +243,7 @@ func (d *Dir) writeAtomic(name string, data []byte) (err error) {
 	if err = tmp.Close(); err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
 	}
-	if err = d.beforeRename(); err != nil {
+	if err = beforeRename(); err != nil {
 		return fmt.Errorf("state: write %s: %w", name, err)
 	}
 	if err = os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {

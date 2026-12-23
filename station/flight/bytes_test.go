@@ -42,6 +42,8 @@ type fakeObjects struct {
 	logs    map[string][]byte // by name: what the object holds
 	whole   map[string][][]byte
 	failFor func(call sent) error
+	// ended are the objects that take nothing more.
+	ended map[string]bool
 	// partSize is the size of the parts of an object sent whole.
 	partSize int64
 	// loseOnce is in the next part that the server keeps and whose answer does not arrive.
@@ -49,7 +51,7 @@ type fakeObjects struct {
 }
 
 func newFakeObjects() *fakeObjects {
-	return &fakeObjects{logs: map[string][]byte{}, whole: map[string][][]byte{}, partSize: 512}
+	return &fakeObjects{logs: map[string][]byte{}, whole: map[string][][]byte{}, ended: map[string]bool{}, partSize: 512}
 }
 
 func (f *fakeObjects) note(c sent) error {
@@ -65,6 +67,9 @@ func (f *fakeObjects) AppendObject(_ context.Context, _ uuid.UUID, name string, 
 	defer f.mu.Unlock()
 	if err := f.note(sent{kind: "append", name: name, fence: fence, offset: offset, data: bytes.Clone(data)}); err != nil {
 		return 0, err
+	}
+	if f.ended[name] {
+		return 0, &client.Error{Status: http.StatusConflict}
 	}
 	have := int64(len(f.logs[name]))
 	switch {
@@ -87,7 +92,9 @@ func (f *fakeObjects) StartObject(_ context.Context, _ uuid.UUID, name string, f
 	if err := f.note(sent{kind: "start", name: name, fence: fence, offset: size}); err != nil {
 		return 0, 0, err
 	}
-	f.whole[name] = nil
+	if !f.ended[name] {
+		f.whole[name] = nil
+	}
 	return f.partSize, int((size + f.partSize - 1) / f.partSize), nil
 }
 
@@ -96,6 +103,9 @@ func (f *fakeObjects) UploadObjectPart(_ context.Context, _ uuid.UUID, name stri
 	defer f.mu.Unlock()
 	if err := f.note(sent{kind: "part", name: name, fence: fence, n: n, data: bytes.Clone(data)}); err != nil {
 		return err
+	}
+	if f.ended[name] {
+		return &client.Error{Status: http.StatusConflict}
 	}
 	for len(f.whole[name]) < n {
 		f.whole[name] = append(f.whole[name], nil)
@@ -110,6 +120,7 @@ func (f *fakeObjects) CommitObject(_ context.Context, _ uuid.UUID, name string, 
 	if err := f.note(sent{kind: "commit", name: name, fence: fence, offset: size, sum: sum}); err != nil {
 		return 0, err
 	}
+	f.ended[name] = true
 	return size, nil
 }
 
@@ -189,7 +200,7 @@ func TestTheLogOfAStepIsSentInPartsInOrder(t *testing.T) {
 	}
 }
 
-// A value the step prints never leaves the Station: the log the server holds is the masked one the Station keeps in its own file, and no
+// A value the step prints never leaves the Station: the log the server holds is masked, the Station's own file of it is gone once the server has it, and no
 // request to the module's routes carries the value.
 func TestTheLogOfAStepIsSentMasked(t *testing.T) {
 	r, objs, w := logRun(t)
@@ -197,8 +208,8 @@ func TestTheLogOfAStepIsSentMasked(t *testing.T) {
 	if strings.Contains(string(log), fakeValue) || !strings.Contains(string(log), "the key is ***") {
 		t.Errorf("the log the server holds (%d bytes) shows a value or lost the mask", len(log))
 	}
-	if onDisk, err := os.ReadFile(filepath.Join(r.dirs.logs, w.Item.String()+".log")); err != nil || !bytes.Equal(onDisk, log) {
-		t.Errorf("the Station's own file and the server's log differ: %v", err)
+	if left := leftIn(t, r.dirs.logs); len(left) != 0 {
+		t.Errorf("the server took the log, and the Station of item %s still has %v", w.Item, left)
 	}
 	if strings.Contains(r.m.allBodies(), fakeValue) {
 		t.Error("the value reached the module's routes")
@@ -237,14 +248,11 @@ func TestAServerThatCannotBeReachedLosesNoLineAndDuplicatesNone(t *testing.T) {
 	if _, report, err := r.handle(w); err != nil || report.Outcome != "succeeded" {
 		t.Fatalf("%+v, %v", report, err)
 	}
-	disk, err := os.ReadFile(filepath.Join(r.dirs.logs, w.Item.String()+".log"))
-	if err != nil {
-		t.Fatal(err)
+	got := objs.object("log")
+	if !bytes.HasSuffix(got, []byte(strings.Repeat("0123456789\n", 400000))) || bytes.Count(got, []byte("0123456789\n")) != 400000 {
+		t.Fatalf("the server's log has %d bytes: one was lost or kept twice", len(got))
 	}
-	if got := objs.object("log"); !bytes.Equal(got, disk) {
-		t.Fatalf("the server's log has %d bytes and the Station's file %d: a byte was lost or kept twice", len(got), len(disk))
-	}
-	if c := objs.callsOf("commit"); len(c) != 1 || c[0].sum != sumHex(disk) || c[0].offset != int64(len(disk)) {
+	if c := objs.callsOf("commit"); len(c) != 1 || c[0].sum != sumHex(got) || c[0].offset != int64(len(got)) {
 		t.Errorf("the end of the log: %+v", c)
 	}
 }

@@ -1,0 +1,176 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
+	"github.com/jk-magic-creations/launchway-kernel/station/client"
+)
+
+// deafServer takes a claim and never answers it, whatever its context says: the way a stuck connection looks to the loop.
+type deafServer struct {
+	fakeServer
+	asked, free chan struct{}
+	once        sync.Once
+}
+
+func (d *deafServer) Claim(context.Context, int, int) ([]client.Item, error) {
+	d.once.Do(func() { close(d.asked) })
+	<-d.free
+	return nil, errors.New("nobody hears this")
+}
+
+// watchedAgent is an agent whose watch beats when the test says so.
+func watchedAgent(t *testing.T, srv Server, clk clock.Clock, log slog.Handler) (*Agent, *wait.FakePacer) {
+	t.Helper()
+	pacer := wait.NewFakePacer()
+	return newAgent(t, srv, clk, Config{Pacer: pacer, Log: slog.New(log)}), pacer
+}
+
+// A loop that asked for work and hears nothing for longer than any answer takes ends the program with the reason, so that it is started again.
+func TestALoopThatIsStuckEndsTheProgram(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	srv := &deafServer{asked: make(chan struct{}), free: make(chan struct{})}
+	defer close(srv.free)
+	log := &logLines{}
+	a, pacer := watchedAgent(t, srv, clk, log)
+	done := runAgent(t.Context(), a)
+	<-srv.asked
+	clk.Advance(defaultStall)
+	until(t, "a look at a loop that is within its time", func() bool { pacer.Advance(watchBeat); return log.has("at work") })
+	if log.has("stuck") {
+		t.Fatal("a loop within its time was judged stuck")
+	}
+	clk.Advance(time.Second)
+	until(t, "the end of the program", func() bool { pacer.Advance(watchBeat); return len(done) == 1 })
+	if err := <-done; !errors.Is(err, ErrStalled) || !log.has("stuck") {
+		t.Errorf("the program ended with %v", err)
+	}
+}
+
+// A Station whose slots are all taken by work that runs asks for nothing, for as long as the work takes, and is not stuck.
+func TestALongStepIsNoStall(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	it := item(clk, "test.step")
+	it.LeaseExpiresAt = clk.Now().Add(24 * time.Hour)
+	srv := &fakeServer{script: [][]client.Item{{it}}, lease: client.Lease{LeaseSeconds: 86400}}
+	log := &logLines{}
+	a, pacer := watchedAgent(t, srv, clk, log)
+	running, end := make(chan struct{}), make(chan struct{})
+	a.Register("test.step", handle(func(context.Context, Work) (Result, error) {
+		close(running)
+		<-end
+		return Result{Outcome: "succeeded", Code: "ok"}, nil
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	<-running
+	clk.Advance(3 * defaultStall)
+	until(t, "the word that the Station is at work", func() bool { pacer.Advance(watchBeat); return log.has("at work") })
+	close(end)
+	until(t, "the finish", func() bool { _, f, _ := srv.counts(); return f == 1 })
+	cancel()
+	if err := <-done; err != nil {
+		t.Errorf("the Station ended with %v", err)
+	}
+}
+
+// Work that was lost and never ends holds its slot for good: once that has lasted longer than any end of a step takes, the program ends.
+func TestLostWorkThatNeverEndsEndsTheProgram(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+	it := item(clk, "test.step")
+	srv := &fakeServer{script: [][]client.Item{{it}}, renewErr: &client.Error{Status: 409, Code: "conflict"}}
+	log := &logLines{}
+	a, pacer := watchedAgent(t, srv, clk, log)
+	never := make(chan struct{})
+	defer close(never)
+	lost := make(chan struct{})
+	a.Register("test.step", handle(func(ctx context.Context, _ Work) (Result, error) {
+		<-ctx.Done()
+		close(lost)
+		<-never
+		return Result{}, ctx.Err()
+	}))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := runAgent(ctx, a)
+	until(t, "the item to be lost", func() bool { pacer.Advance(watchBeat); return closed(lost) })
+	clk.Advance(defaultStall + time.Second)
+	until(t, "the word that the program ends", func() bool { pacer.Advance(watchBeat); return log.has("stuck") })
+	cancel()
+	if err := <-done; !errors.Is(err, ErrStalled) {
+		t.Errorf("the program ended with %v", err)
+	}
+}
+
+// keeping is a handler with a result of an earlier run on its disk.
+type keeping struct {
+	handle
+	mu    sync.Mutex
+	order []string
+	kept  bool
+}
+
+func (k *keeping) note(what string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.order = append(k.order, what)
+}
+
+func (k *keeping) Recover(context.Context) error { k.note("recover"); return nil }
+func (k *keeping) Deliver(context.Context, Work) error {
+	k.note("deliver")
+	return nil
+}
+func (k *keeping) Kept() bool { return k.kept }
+
+// orderedServer notes what the server is told in the order of the handler's own notes.
+type orderedServer struct {
+	*fakeServer
+	k *keeping
+}
+
+func (o orderedServer) DropEarlier(ctx context.Context, own bool) error {
+	o.k.note("tell")
+	return o.fakeServer.DropEarlier(ctx, own)
+}
+
+// What an earlier run finished is delivered before the server is told that nothing of that run is left, since it takes no result after that. A
+// Station that stops with a result it could not send does not call its work lost.
+func TestWhatAnEarlierRunFinishedIsDeliveredFirst(t *testing.T) {
+	for name, kept := range map[string]bool{"all was sent": false, "a result waits": true} {
+		t.Run(name, func(t *testing.T) {
+			clk := clock.NewFake(time.Date(2026, 12, 15, 9, 0, 0, 0, time.UTC))
+			begun := make(chan struct{})
+			k := &keeping{kept: kept, handle: func(ctx context.Context, _ Work) (Result, error) {
+				close(begun)
+				<-ctx.Done()
+				return Result{Started: true}, ctx.Err()
+			}}
+			srv := orderedServer{&fakeServer{script: [][]client.Item{{item(clk, "test.step")}}}, k}
+			a := newAgent(t, srv, clk, Config{Grace: time.Millisecond})
+			a.Register("test.step", k)
+			done := runAgent(t.Context(), a)
+			<-begun
+			a.Stop()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			want := "recover deliver tell"
+			if !kept {
+				want += " recover tell"
+			}
+			if got := strings.Join(k.order, " "); got != want {
+				t.Errorf("the order was %s, want %s", got, want)
+			}
+		})
+	}
+}
