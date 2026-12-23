@@ -208,7 +208,17 @@ function answer(method: string, path: string): Response | null {
     [`${base}/pipelines`]: { items: pipelines },
     [`${base}/members`]: { items: members },
     [`${base}/station-pools`]: {
-      items: [{ id: id(310), name: "main", created_at: ago(30_000), serves: [], serves_events: [] }],
+      items: [
+        {
+          id: id(310),
+          name: "main",
+          created_at: ago(30_000),
+          limited: false,
+          serves_repositories: [],
+          serves_pipelines: [],
+          serves_events: [],
+        },
+      ],
     },
     [`${base}/station-pools/${id(310)}/stations`]: { items: stations },
   };

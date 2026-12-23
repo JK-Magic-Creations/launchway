@@ -3847,6 +3847,10 @@ type KernelStationPool struct {
 	CreatedBy pgtype.UUID
 	// class=operational; note=the ids of the resources whose work the pool takes, none meaning the ones that chose it as their own
 	Serves []uuid.UUID
+	// class=operational; note=beside each id of serves, the address, repository link, file and default branch the pipeline had when it was listed
+	ServesSources []string
+	// class=operational; note=whether the pool takes only the work of what it lists
+	ServesLimited pgtype.Bool
 	// class=operational; note=codes of what may have started the work the pool takes, none meaning any
 	ServesEvents []string
 }

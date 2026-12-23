@@ -17,13 +17,14 @@ import (
 // uses a key that an older reader would misread, so a definition written today stays readable as the format
 // grows. A reader that meets a higher version refuses the definition and leaves it alone (PIPE-14).
 //
-// Version 2 added retry, on_failure, if_disconnected and station: a reader of version 1 would run such a step once, fail the Flight, let a
-// step that has to end with its connection run on, and run the steps of a file that chose other Stations on the pipeline's pool.
-const SchemaVersion = 2
+// Version 2 added retry, on_failure and if_disconnected: a reader of version 1 would run such a step once, fail the Flight and let a step
+// that has to end with its connection run on. Version 3 added station: a reader of version 2 ignores it and would run a step of a file
+// that chose other Stations on the pipeline's own pool.
+const SchemaVersion = 3
 
 // heldSchema is the version of a definition that holds a setting written ahead of what runs it. Parse gives no
 // such definition, and Decode refuses one, so that nothing runs a definition while leaving a setting of it out.
-const heldSchema = 3
+const heldSchema = 4
 
 // ErrNewerSchema is returned by Decode for a definition that needs a newer reader than this package.
 var ErrNewerSchema = errors.New("the definition needs a newer version of the format than this reader knows")
@@ -352,13 +353,9 @@ func schemaRequired(d *Definition) int {
 		return heldSchema
 	}
 	version := 1
-	if d.Station != nil {
-		version = SchemaVersion
-	}
+	station := d.Station != nil
 	for _, s := range d.Steps {
-		if s.Station != nil {
-			version = SchemaVersion
-		}
+		station = station || s.Station != nil
 		if s.Resources != nil || len(s.Services) > 0 || len(s.Cache) > 0 || s.Reports != nil {
 			return heldSchema
 		}
@@ -368,6 +365,9 @@ func schemaRequired(d *Definition) int {
 		if s.Retry != nil || s.OnFailure != "" || s.IfDisconnected != "" {
 			version = 2
 		}
+	}
+	if station {
+		return SchemaVersion
 	}
 	return version
 }

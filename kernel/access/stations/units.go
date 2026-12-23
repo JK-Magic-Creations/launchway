@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/stationdb"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations/internal/itemdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
@@ -78,37 +79,58 @@ func (*Units) OnlyPoolIn(ctx context.Context, u *work.Unit) (pool uuid.UUID, ok 
 	return rows[0].ID, true, nil
 }
 
-// PoolInfo is a pool of Stations as a module chooses it for work: its name, and whose work it takes.
+// PoolInfo is a pool of Stations as a module needs it to place work: its name, and whose work it takes.
 type PoolInfo struct {
-	ID     uuid.UUID
-	Name   string
-	Serves []uuid.UUID
-	Events []string
+	ID   uuid.UUID
+	Name string
+	// Limited is whether the pool takes only what it lists, which it stays when the list is emptied.
+	Limited bool
+	Listed  []stationrule.Listing
+	Events  []string
 }
 
 // The reasons a pool does not take work (PoolInfo.Refuses).
 const (
 	// PoolNotListed: the pool does not list what the work belongs to, and it is not the pool that chose for itself.
 	PoolNotListed = "not_listed"
+	// PoolChanged: the pool listed the pipeline as it was when it read from elsewhere, so that listing has ended.
+	PoolChanged = "changed"
 	// PoolNotEvent: the pool takes no work started this way.
 	PoolNotEvent = "event"
 )
 
 // Refuses says why the pool does not take a piece of work, "" when it does. It is the one rule of who may run on a pool. own says that
 // the pool is the one the work's owner was given by a member who may change it, not one that a file, which anyone who pushes a branch can
-// write, names; event is what started the work; ids are what the work belongs to (the pipeline, the repository). A pool that lists
-// nothing takes only its own; a pool that lists something takes those and no other, its own included.
-func (p PoolInfo) Refuses(own bool, event string, ids ...uuid.UUID) string {
+// write, names; event is what started the work; belongs is what the work belongs to (the pipeline as it reads now, its repository). A pool that is
+// not limited takes only its own; a limited one takes what it lists and no other, its own included.
+func (p PoolInfo) Refuses(own bool, event string, belongs ...stationrule.Listing) string {
 	if len(p.Events) > 0 && !slices.Contains(p.Events, event) {
 		return PoolNotEvent
 	}
-	if len(p.Serves) == 0 && own {
+	if !p.Limited && own {
 		return ""
 	}
-	if slices.ContainsFunc(ids, func(id uuid.UUID) bool { return id != uuid.Nil && slices.Contains(p.Serves, id) }) {
+	if slices.ContainsFunc(belongs, func(w stationrule.Listing) bool { return slices.Contains(p.Listed, w) }) {
 		return ""
+	}
+	if slices.ContainsFunc(belongs, func(w stationrule.Listing) bool {
+		return slices.ContainsFunc(p.Listed, func(l stationrule.Listing) bool { return l.ID == w.ID })
+	}) {
+		return PoolChanged
 	}
 	return PoolNotListed
+}
+
+// ListedOf joins the two columns a pool keeps its list in.
+func ListedOf(ids []uuid.UUID, sources []string) []stationrule.Listing {
+	out := make([]stationrule.Listing, len(ids))
+	for i, id := range ids {
+		out[i] = stationrule.Listing{ID: id.String()}
+		if i < len(sources) {
+			out[i].Source = sources[i]
+		}
+	}
+	return out
 }
 
 // PoolIn reads a pool of the unit's Organization by its id; ok is false for one that is not there.
@@ -124,7 +146,7 @@ func (x *Units) PoolIn(ctx context.Context, u *work.Unit, pool uuid.UUID) (PoolI
 	if tenancy.IsNoRows(err) {
 		return PoolInfo{}, false, nil
 	}
-	return PoolInfo{ID: p.ID, Name: p.Name, Serves: p.Serves, Events: p.ServesEvents}, err == nil, err
+	return PoolInfo{ID: p.ID, Name: p.Name, Limited: p.ServesLimited, Listed: ListedOf(p.Serves, p.ServesSources), Events: p.ServesEvents}, err == nil, err
 }
 
 // PoolByNameIn reads a pool of the unit's Organization by its name; ok is false for a name no pool of the Organization has.

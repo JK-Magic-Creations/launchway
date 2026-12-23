@@ -17,6 +17,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/wall"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
@@ -104,14 +105,17 @@ func TestTwoStationsInTwoPoolsRunOnePipelineOnTheRealServer(t *testing.T) {
 
 	_, made, _ := f.r.call("GET", pipelinesPath+"/payments", developer, "")
 	var pipeline struct {
-		ID uuid.UUID `json:"id"`
+		ID             uuid.UUID `json:"id"`
+		RepositoryURL  string    `json:"repository_url"`
+		DefinitionPath string    `json:"definition_path"`
+		DefaultBranch  string    `json:"default_branch"`
 	}
 	if err := json.Unmarshal([]byte(made), &pipeline); err != nil {
 		t.Fatalf("the pipeline: %v: %s", err, made)
 	}
 	scope := f.scopes["acme"]
 	if err := wall.InOrg(actortest.User(t.Context(), uuid.New(), uuid.New()), scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.parts[0].access.SetPoolServes(ctx, tx, scope, cloud, []uuid.UUID{pipeline.ID}, nil)
+		_, err := f.parts[0].access.SetPoolServes(ctx, tx, scope, cloud, access.PoolServes{Pipelines: []access.PoolPipeline{{ID: pipeline.ID, RepositoryURL: pipeline.RepositoryURL, DefinitionPath: pipeline.DefinitionPath, DefaultBranch: pipeline.DefaultBranch}}})
 		return err
 	}); err != nil {
 		t.Fatal(err)

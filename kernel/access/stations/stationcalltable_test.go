@@ -81,7 +81,7 @@ func runPoolPresence(ctx context.Context, qr *stationdb.Queries, v call.Values, 
 
 func runSetPoolServes(ctx context.Context, qr *stationdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
 	var out call.Outcome
-	a1 := stationdb.SetPoolServesParams{OrgID: v.OrgID(), ID: v.ID(), Serves: []uuid.UUID{}, ServesEvents: []string{}}
+	a1 := stationdb.SetPoolServesParams{OrgID: v.OrgID(), ID: v.ID(), Serves: []uuid.UUID{}, ServesSources: []string{}, ServesEvents: []string{}}
 	call.Tune(tune, "SetPoolServes", &a1)
 	call.ID(&out.Given, a1.OrgID)
 	call.ID(&out.Given, a1.ID)

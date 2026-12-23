@@ -167,9 +167,15 @@ steps:
 
 **How a step and the file combine.** A step that writes `station` takes its labels from there and not from the file: labels of the two are never added together. Its pool is the one it names, else the one the file names, else the pipeline's own. A step that writes no `station` takes the file's as it is.
 
-**Which pools a file may name.** A file is written by whoever pushes a branch, so the pool decides, not the file. A pool takes a pipeline's work when the pipeline chose it as its own pool and the pool lists nothing, or when the pool lists the pipeline or its repository (a member who manages Stations sets the list on the Stations page). A pool may also say which starts it takes (`push`, `manual`). A Flight whose file names a pool that does not take its work, or that does not exist, fails with `definition_invalid` before any step is queued; a pool that stops taking the work later fails the step with `pool_not_allowed`.
+**Which pools a file may name.** A file is written by whoever pushes a branch, so the pool decides, not the file. A pool that was never limited takes only the work of the pipelines that chose it as their own. A member who manages Stations may list on the pool (Stations page, or `setStationPoolServes`) pipelines and repositories: the pool is then limited, and takes the work of what it lists and no other. It stays limited when the last one is taken off, until it is opened on purpose. A pool may also say which starts it takes (`push`, `manual`). A Flight whose file names a pool that does not take its work, or that does not exist, fails with `definition_invalid` before any step is queued; a pool that stops taking the work later fails the step with `pool_not_allowed`.
 
-**Labels** are given to a Station by the join code it joined with; a Station cannot declare its own. A queued step that no Station can take says in the run which pool or label it waits for.
+What a listing trusts:
+
+- **A pipeline as it is now**: its address, repository link, file and default branch. When one of them changes, the listing ends and someone who manages Stations lists it again.
+- **The pipeline's own pool too.** Its Station reads the file that sends the step, so whoever runs that pool's machines can choose what the listed pool is asked to run.
+- **Every branch.** No limit by branch exists yet: whoever may push a branch of the repository can reach the pool.
+
+**Labels** choose a Station; only the pool is a boundary. Whoever writes the file may name any label, and a secret grant is not bound to a pool, so put machines that must be kept apart in pools of their own. Labels are given to a Station by the join code it joined with; a Station cannot declare its own. A queued step that no Station can take says in the run which pool or label it waits for.
 
 Every step has a workspace and a clone of its own on the Station that runs it. The pipeline's file is read by a Station of the pipeline's own pool.
 

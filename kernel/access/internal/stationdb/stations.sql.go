@@ -15,7 +15,7 @@ import (
 )
 
 const getPool = `-- name: GetPool :one
-SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id = $2
+SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id = $2
 `
 
 type GetPoolParams struct {
@@ -24,12 +24,14 @@ type GetPoolParams struct {
 }
 
 type GetPoolRow struct {
-	ID           uuid.UUID
-	Name         string
-	CreatedAt    time.Time
-	CreatedBy    *uuid.UUID
-	Serves       []uuid.UUID
-	ServesEvents []string
+	ID            uuid.UUID
+	Name          string
+	CreatedAt     time.Time
+	CreatedBy     *uuid.UUID
+	Serves        []uuid.UUID
+	ServesSources []string
+	ServesLimited bool
+	ServesEvents  []string
 }
 
 // A pool of the Organization by its id.
@@ -42,13 +44,15 @@ func (q *Queries) GetPool(ctx context.Context, arg GetPoolParams) (GetPoolRow, e
 		&i.CreatedAt,
 		&i.CreatedBy,
 		&i.Serves,
+		&i.ServesSources,
+		&i.ServesLimited,
 		&i.ServesEvents,
 	)
 	return i, err
 }
 
 const getPoolByName = `-- name: GetPoolByName :one
-SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = $1 AND name = $2
+SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND name = $2
 `
 
 type GetPoolByNameParams struct {
@@ -57,12 +61,14 @@ type GetPoolByNameParams struct {
 }
 
 type GetPoolByNameRow struct {
-	ID           uuid.UUID
-	Name         string
-	CreatedAt    time.Time
-	CreatedBy    *uuid.UUID
-	Serves       []uuid.UUID
-	ServesEvents []string
+	ID            uuid.UUID
+	Name          string
+	CreatedAt     time.Time
+	CreatedBy     *uuid.UUID
+	Serves        []uuid.UUID
+	ServesSources []string
+	ServesLimited bool
+	ServesEvents  []string
 }
 
 // A pool of the Organization by its name.
@@ -75,6 +81,8 @@ func (q *Queries) GetPoolByName(ctx context.Context, arg GetPoolByNameParams) (G
 		&i.CreatedAt,
 		&i.CreatedBy,
 		&i.Serves,
+		&i.ServesSources,
+		&i.ServesLimited,
 		&i.ServesEvents,
 	)
 	return i, err
@@ -227,7 +235,7 @@ func (q *Queries) InsertStation(ctx context.Context, arg InsertStationParams) er
 }
 
 const listPools = `-- name: ListPools :many
-SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
+SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = $1 AND id > $2 ORDER BY id LIMIT $3
 `
 
 type ListPoolsParams struct {
@@ -237,12 +245,14 @@ type ListPoolsParams struct {
 }
 
 type ListPoolsRow struct {
-	ID           uuid.UUID
-	Name         string
-	CreatedAt    time.Time
-	CreatedBy    *uuid.UUID
-	Serves       []uuid.UUID
-	ServesEvents []string
+	ID            uuid.UUID
+	Name          string
+	CreatedAt     time.Time
+	CreatedBy     *uuid.UUID
+	Serves        []uuid.UUID
+	ServesSources []string
+	ServesLimited bool
+	ServesEvents  []string
 }
 
 // The pools of the Organization after a pool id, in id order: at most row_limit.
@@ -261,6 +271,8 @@ func (q *Queries) ListPools(ctx context.Context, arg ListPoolsParams) ([]ListPoo
 			&i.CreatedAt,
 			&i.CreatedBy,
 			&i.Serves,
+			&i.ServesSources,
+			&i.ServesLimited,
 			&i.ServesEvents,
 		); err != nil {
 			return nil, err
@@ -594,20 +606,26 @@ func (q *Queries) RotateStationKey(ctx context.Context, arg RotateStationKeyPara
 }
 
 const setPoolServes = `-- name: SetPoolServes :execrows
-UPDATE kernel.station_pools SET serves = $1::uuid[], serves_events = $2::text[] WHERE org_id = $3 AND id = $4
+UPDATE kernel.station_pools SET serves = $1::uuid[], serves_sources = $2::text[], serves_limited = NOT $3::boolean AND (COALESCE(serves_limited, false) OR $4::boolean), serves_events = $5::text[] WHERE org_id = $6 AND id = $7
 `
 
 type SetPoolServesParams struct {
-	Serves       []uuid.UUID
-	ServesEvents []string
-	OrgID        uuid.UUID
-	ID           uuid.UUID
+	Serves        []uuid.UUID
+	ServesSources []string
+	Open          bool
+	LimitTo       bool
+	ServesEvents  []string
+	OrgID         uuid.UUID
+	ID            uuid.UUID
 }
 
 // Says whose work a pool of the Organization takes, and what may have started it.
 func (q *Queries) SetPoolServes(ctx context.Context, arg SetPoolServesParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setPoolServes,
 		arg.Serves,
+		arg.ServesSources,
+		arg.Open,
+		arg.LimitTo,
 		arg.ServesEvents,
 		arg.OrgID,
 		arg.ID,

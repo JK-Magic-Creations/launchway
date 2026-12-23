@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stationrule"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/stations"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
@@ -27,9 +28,32 @@ type placement struct {
 	refusal string
 }
 
-// workIDs are what the work of a pipeline belongs to, as a pool lists them.
-func workIDs(pr pipelinesdb.PipelinesPipeline) []uuid.UUID {
-	return []uuid.UUID{pr.ID, poolOf(pr.RepositoryID)}
+// workOf is what the work of a pipeline belongs to, as a pool lists it: the pipeline as it reads now, and the hosted repository it is
+// linked to while its address is that repository's own.
+func (f *Flights) workOf(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline) ([]stationrule.Listing, error) {
+	link := ""
+	if pr.RepositoryID != nil {
+		link = pr.RepositoryID.String()
+	}
+	out := []stationrule.Listing{{ID: pr.ID.String(), Source: stationrule.Source(pr.RepositoryUrl, link, pr.DefinitionPath, pr.DefaultBranch)}}
+	if link == "" || f.records.lookups == nil {
+		return out, nil
+	}
+	found, ok, err := f.records.lookups.Find(ctx, u, LookupRepository, *pr.RepositoryID)
+	if err != nil || !ok || !isAddress(pr.RepositoryUrl, found.Address) {
+		return out, err
+	}
+	return append(out, stationrule.Listing{ID: link}), nil
+}
+
+// refusalOf says why a pool does not take the work of a pipeline, "" when it does. own says whether the pool is the pipeline's own
+// choice rather than one a file names.
+func (f *Flights) refusalOf(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, pool stations.PoolInfo, own bool, event string) (string, error) {
+	belongs, err := f.workOf(ctx, u, pr)
+	if err != nil {
+		return "", err
+	}
+	return refusalWords(pool, pool.Refuses(own, event, belongs...), event), nil
 }
 
 // refusalWords says why a pool does not take the work of a pipeline.
@@ -37,6 +61,8 @@ func refusalWords(pool stations.PoolInfo, reason, event string) string {
 	switch reason {
 	case stations.PoolNotEvent:
 		return fmt.Sprintf("the pool %q takes no work of a %s start (it takes %s)", pool.Name, event, strings.Join(pool.Events, ", "))
+	case stations.PoolChanged:
+		return fmt.Sprintf("the listing of this pipeline on the pool %q has ended, as its address, repository link, file or default branch changed since: someone who manages Stations lists it again", pool.Name)
 	case stations.PoolNotListed:
 		return fmt.Sprintf("the pool %q does not serve this pipeline: someone who manages Stations lists the pipeline or its repository among what the pool serves", pool.Name)
 	}
@@ -63,9 +89,8 @@ func (f *Flights) placeStep(ctx context.Context, u *work.Unit, fl pipelinesdb.Pi
 		return out, nil
 	}
 	event := eventOf(fl)
-	own := out.pool.ID == poolOf(pr.PoolID)
-	out.refusal = refusalWords(out.pool, out.pool.Refuses(own, event, workIDs(pr)...), event)
-	return out, nil
+	out.refusal, err = f.refusalOf(ctx, u, pr, out.pool, out.pool.ID == poolOf(pr.PoolID), event)
+	return out, err
 }
 
 // ownPoolRefusal says why the pipeline's own pool, which reads its file and runs the steps that name no other, does not take the work of
@@ -78,7 +103,7 @@ func (f *Flights) ownPoolRefusal(ctx context.Context, u *work.Unit, pr pipelines
 	if err != nil || !there {
 		return "", err
 	}
-	return refusalWords(pool, pool.Refuses(true, event, workIDs(pr)...), event), nil
+	return f.refusalOf(ctx, u, pr, pool, true, event)
 }
 
 // poolProblems are the pools a definition names that the Flight may not use, each at the key that names it.
@@ -92,7 +117,9 @@ func (f *Flights) poolProblems(ctx context.Context, u *work.Unit, fl pipelinesdb
 		}
 		why := fmt.Sprintf("there is no pool of Stations named %q", n.Pool)
 		if there {
-			why = refusalWords(pool, pool.Refuses(pool.ID == poolOf(pr.PoolID), event, workIDs(pr)...), event)
+			if why, err = f.refusalOf(ctx, u, pr, pool, pool.ID == poolOf(pr.PoolID), event); err != nil {
+				return nil, err
+			}
 		}
 		if why != "" {
 			out = append(out, poolProblem(pr.DefinitionPath, n, why))
@@ -119,17 +146,9 @@ func (f *Flights) checkedPools(ctx context.Context, u *work.Unit, in CheckBody) 
 	if len(named) == 0 {
 		return nil, nil
 	}
-	var pr pipelinesdb.PipelinesPipeline
-	known := false
-	if in.Pipeline != "" {
-		row, err := pipelinesdb.New(u.Tx()).LiveByKey(ctx, pipelinesdb.LiveByKeyParams{OrgID: u.Organization(), NameKey: nameKey(in.Pipeline)})
-		switch {
-		case tenancy.IsNoRows(err):
-		case err != nil:
-			return nil, err
-		default:
-			pr, known = row, true
-		}
+	pr, known, err := namedPipeline(ctx, u, in.Pipeline)
+	if err != nil {
+		return nil, err
 	}
 	var out []definition.Problem
 	for _, n := range named {
@@ -147,13 +166,27 @@ func (f *Flights) checkedPools(ctx context.Context, u *work.Unit, in CheckBody) 
 			if len(pool.Events) > 0 {
 				event = pool.Events[0]
 			}
-			why = refusalWords(pool, pool.Refuses(pool.ID == poolOf(pr.PoolID), event, workIDs(pr)...), event)
+			if why, err = f.refusalOf(ctx, u, pr, pool, pool.ID == poolOf(pr.PoolID), event); err != nil {
+				return nil, err
+			}
 		}
 		if why != "" {
 			out = append(out, poolProblem(path, n, why))
 		}
 	}
 	return out, nil
+}
+
+// namedPipeline is the live pipeline of the name; known is false for no name and for a name no pipeline has yet.
+func namedPipeline(ctx context.Context, u *work.Unit, name string) (pr pipelinesdb.PipelinesPipeline, known bool, err error) {
+	if name == "" {
+		return pr, false, nil
+	}
+	pr, err = pipelinesdb.New(u.Tx()).LiveByKey(ctx, pipelinesdb.LiveByKeyParams{OrgID: u.Organization(), NameKey: nameKey(name)})
+	if tenancy.IsNoRows(err) {
+		return pr, false, nil
+	}
+	return pr, err == nil, err
 }
 
 // failForPool ends a pending or queued attempt whose pool takes the work no more, and answers its status.

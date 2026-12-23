@@ -3658,10 +3658,14 @@ export interface Schemas {
     readonly created_by?: string;
     /** The pool. */
     readonly id: string;
-    /** The pipelines and repositories whose work the pool takes, by id. None: the pool takes only the work of the pipelines that chose it as their own. */
-    readonly serves: readonly string[];
-    /** What may have started the work the pool takes (push, manual). None: anything. */
+    /** Whether the pool takes only what it lists. false: the work of the pipelines that chose it as their own. */
+    readonly limited: boolean;
+    /** What may have started the work the pool takes (push, manual). Empty: anything. */
     readonly serves_events: readonly string[];
+    /** The pipelines whose work the pool takes, each with where it read from when it was listed. */
+    readonly serves_pipelines: readonly Schemas["StationPoolPipeline"][];
+    /** The hosted repositories whose pipelines' work the pool takes, by id. */
+    readonly serves_repositories: readonly string[];
   };
   /** A pool to make. */
   readonly StationPoolNew: {
@@ -3675,12 +3679,29 @@ export interface Schemas {
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
   };
-  /** What a pool of Stations is to serve: the whole of both lists. */
+  /** A pipeline a pool serves, with what it read from when it was listed. The listing ends when one of these changes. */
+  readonly StationPoolPipeline: {
+    /** Its default branch. */
+    readonly default_branch: string;
+    /** Its file. */
+    readonly definition_path: string;
+    /** The pipeline. */
+    readonly id: string;
+    /** The hosted repository it is linked to; left out for none. */
+    readonly repository_id?: string;
+    /** The address it reads from. */
+    readonly repository_url: string;
+  };
+  /** What a pool of Stations is to serve: the whole of the lists. */
   readonly StationPoolServes: {
-    /** The pipelines and repositories whose work the pool takes, by id. Empty: the pipelines that chose it as their own. */
-    readonly serves: readonly string[];
+    /** Left out as a rule. false, with empty lists, opens the pool again to the pipelines that chose it as their own; true closes one that lists nothing. */
+    readonly limited?: boolean;
     /** What may have started the work the pool takes (push, manual). Empty: anything. */
     readonly serves_events: readonly string[];
+    /** The pipelines whose work the pool takes, each with where it read from when it was listed. */
+    readonly serves_pipelines: readonly Schemas["StationPoolPipeline"][];
+    /** The hosted repositories whose pipelines' work the pool takes, by id. */
+    readonly serves_repositories: readonly string[];
   };
   /** How an item ended. */
   readonly StationResult: {

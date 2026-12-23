@@ -24,6 +24,31 @@ function toggled(set: readonly string[], value: string): readonly string[] {
   return set.includes(value) ? set.filter((v) => v !== value) : [...set, value];
 }
 
+type Listed = Schemas["StationPoolPipeline"];
+type Pipeline = Schemas["Pipeline"];
+
+/** A pipeline as a pool lists it: what it reads from now. The listing ends when that changes. */
+function seenNow(p: Pipeline): Listed {
+  const { id, repository_url, repository_id, definition_path, default_branch } = p;
+  return {
+    id,
+    repository_url,
+    definition_path,
+    default_branch,
+    ...(repository_id === undefined ? {} : { repository_id }),
+  };
+}
+
+function hasEnded(listed: Listed, now: Pipeline): boolean {
+  const seen = seenNow(now);
+  return (
+    listed.repository_url !== seen.repository_url ||
+    listed.repository_id !== seen.repository_id ||
+    listed.definition_path !== seen.definition_path ||
+    listed.default_branch !== seen.default_branch
+  );
+}
+
 function Choices({
   slug,
   pool,
@@ -46,8 +71,10 @@ function Choices({
       [slug],
     ),
   );
-  const [serves, setServes] = useState<readonly string[]>(pool.serves);
+  const [pipelines, setPipelines] = useState<readonly Listed[]>(pool.serves_pipelines);
+  const [repositories, setRepositories] = useState<readonly string[]>(pool.serves_repositories);
   const [events, setEvents] = useState<readonly string[]>(pool.serves_events);
+  const [open, setOpen] = useState(false);
   const action = useAction();
   if (read.state === "loading") {
     return <Loading what="the pipelines" />;
@@ -56,8 +83,11 @@ function Choices({
     return <Failure error={read.error} />;
   }
   const known = read.value.items;
-  // What is listed and not on this page of pipelines, such as a repository listed over the API, stays listed unless it is taken out.
-  const others = pool.serves.filter((id) => !known.some((p) => p.id === id));
+  const nothing = pipelines.length === 0 && repositories.length === 0;
+  // What is listed and not on this page of pipelines stays listed, as it was seen, unless it is taken out.
+  const others = pool.serves_pipelines.filter((l) => !known.some((p) => p.id === l.id));
+  const tick = (p: Listed) =>
+    setPipelines(pipelines.some((l) => l.id === p.id) ? pipelines.filter((l) => l.id !== p.id) : [...pipelines, p]);
   const save = () =>
     void action.run(async (signal) => {
       await memberCall(
@@ -65,7 +95,12 @@ function Choices({
         {
           path: { organization: slug, pool: pool.id },
           headers: csrf,
-          body: { serves: [...serves], serves_events: [...events] },
+          body: {
+            serves_pipelines: [...pipelines],
+            serves_repositories: [...repositories],
+            serves_events: [...events],
+            ...(open && nothing ? { limited: false } : {}),
+          },
         },
         signal,
       );
@@ -75,22 +110,47 @@ function Choices({
     <>
       <fieldset className="repo-pick">
         <legend>Pipelines it takes work of</legend>
+        <p className="hint">
+          A pipeline is listed as it reads now: its address, repository, file and default branch. Its own pool, which
+          reads its file, is trusted with it too, and whoever may push a branch of the repository can send a step here.
+        </p>
         {known.length === 0 ? <p className="muted">There is no pipeline yet.</p> : null}
-        {known.map((p) => (
-          <label key={p.id}>
-            <input type="checkbox" checked={serves.includes(p.id)} onChange={() => setServes(toggled(serves, p.id))} />{" "}
-            {p.name}
+        {known.map((p) => {
+          const listed = pipelines.find((l) => l.id === p.id);
+          return (
+            <label key={p.id}>
+              <input type="checkbox" checked={listed !== undefined} onChange={() => tick(seenNow(p))} /> {p.name}
+              {listed !== undefined && hasEnded(listed, p) ? (
+                <span className="muted"> (changed since it was listed: untick and tick it to list it again)</span>
+              ) : null}
+            </label>
+          );
+        })}
+        {others.map((l) => (
+          <label key={l.id}>
+            <input type="checkbox" checked={pipelines.some((p) => p.id === l.id)} onChange={() => tick(l)} /> Listed
+            pipeline: <code>{l.repository_url}</code>
           </label>
         ))}
-        {others.map((id) => (
+        {pool.serves_repositories.map((id) => (
           <label key={id}>
-            <input type="checkbox" checked={serves.includes(id)} onChange={() => setServes(toggled(serves, id))} />{" "}
-            Listed by its id: <code>{id}</code>
+            <input
+              type="checkbox"
+              checked={repositories.includes(id)}
+              onChange={() => setRepositories(toggled(repositories, id))}
+            />{" "}
+            Listed repository: <code>{id}</code>
           </label>
         ))}
         {read.value.next_cursor === undefined || read.value.next_cursor === null ? null : (
           <p className="muted">Only the first {mostListed} pipelines are listed here. The CLI and the API take any.</p>
         )}
+        {nothing && pool.limited ? (
+          <label>
+            <input type="checkbox" checked={open} onChange={() => setOpen(!open)} /> Open the pool again to any pipeline
+            that chooses it as its own
+          </label>
+        ) : null}
       </fieldset>
       <fieldset className="repo-pick">
         <legend>Started by (none ticked: anything)</legend>
@@ -121,10 +181,10 @@ function Choices({
 }
 
 function summary(pool: Pool): string {
-  const whose =
-    pool.serves.length === 0
-      ? "It takes the work of the pipelines that chose it as their own pool. No pipeline file can send a step here from elsewhere."
-      : `It takes the work of the ${pool.serves.length} listed here and of no other, and their files can send steps to it.`;
+  const listed = pool.serves_pipelines.length + pool.serves_repositories.length;
+  const whose = !pool.limited
+    ? "It takes the work of the pipelines that chose it as their own pool. No pipeline file can send a step here from elsewhere."
+    : `It takes the work of the ${listed} listed here and of no other, and their files can send steps to it.`;
   const what = pool.serves_events.length === 0 ? "" : ` Only work started by: ${pool.serves_events.join(", ")}.`;
   return `${whose}${what}`;
 }

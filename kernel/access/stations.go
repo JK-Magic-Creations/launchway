@@ -13,6 +13,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	"maps"
 	"math"
 	"net/http"
 	"regexp"
@@ -102,7 +103,7 @@ func stationSpecs() []entry.Spec {
 	id := func(n string) entry.Field { return entry.Field{Name: n, Type: entry.FieldUUID} }
 	return []entry.Spec{
 		{Kind: KindStationPoolServes, Explain: "What a pool of Stations takes was changed: the pipelines and repositories it serves and what may have started their work.",
-			Fields: []entry.Field{id("pool"), {Name: "serves", Type: entry.FieldInt}, {Name: "events", Type: entry.FieldString, Max: entry.MaxStringMax}, {Name: "ids", Type: entry.FieldString, Max: entry.MaxStringMax}}},
+			Fields: []entry.Field{id("pool"), {Name: "serves", Type: entry.FieldInt}, {Name: "limited", Type: entry.FieldBool}, {Name: "events", Type: entry.FieldString, Max: entry.MaxStringMax}, {Name: "ids", Type: entry.FieldString, Max: entry.MaxStringMax}}},
 		{Kind: KindStationPoolCreated, Explain: "A pool of Stations was made.", Fields: []entry.Field{id("pool"), {Name: "name", Type: entry.FieldString, Max: 40}}},
 		{Kind: KindStationCodeIssued, Explain: "A join code for a pool of Stations was issued: how many Stations may join with it, with which labels, and until when.", Fields: []entry.Field{id("code"), id("pool"), {Name: "uses", Type: entry.FieldInt}, {Name: "labels", Type: entry.FieldInt}, {Name: "expires_at", Type: entry.FieldTime}}},
 		{Kind: KindStationCodeVoided, Explain: "A join code for a pool of Stations was voided before it was used up.", Fields: []entry.Field{id("code")}},
@@ -186,10 +187,68 @@ type Pool struct {
 	CreatedAt time.Time `json:"created_at"`
 	// CreatedBy is the member who made it, nil when that was not recorded.
 	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
-	// Serves are the resources (pipelines, repositories) whose work the pool takes; none: the ones that chose it as their own.
-	Serves []uuid.UUID `json:"serves"`
+	// Limited is whether the pool takes only what it lists. It stays so when the list is emptied, until it is opened on purpose.
+	Limited bool `json:"limited"`
+	// ServesRepositories are the hosted repositories whose pipelines' work the pool takes.
+	ServesRepositories []uuid.UUID `json:"serves_repositories"`
+	// ServesPipelines are the pipelines whose work the pool takes, each as it read when it was listed.
+	ServesPipelines []PoolPipeline `json:"serves_pipelines"`
 	// ServesEvents are what may have started the work the pool takes; none: anything.
 	ServesEvents []string `json:"serves_events"`
+}
+
+// PoolPipeline is a pipeline a pool lists, with where it read from when it was listed: the listing ends when that changes, so that
+// whoever may change a pipeline does not so choose what runs on the pool.
+type PoolPipeline struct {
+	ID             uuid.UUID  `json:"id"`
+	RepositoryURL  string     `json:"repository_url"`
+	RepositoryID   *uuid.UUID `json:"repository_id,omitempty"`
+	DefinitionPath string     `json:"definition_path"`
+	DefaultBranch  string     `json:"default_branch"`
+}
+
+func (p PoolPipeline) source() string {
+	link := ""
+	if p.RepositoryID != nil {
+		link = p.RepositoryID.String()
+	}
+	return stationrule.Source(p.RepositoryURL, link, p.DefinitionPath, p.DefaultBranch)
+}
+
+// valid says whether the pipeline is named with everything it is seen by, each of a length it can have.
+func (p PoolPipeline) valid() bool {
+	part := func(s string, most int) bool { return s != "" && len(s) <= most && !strings.Contains(s, "\n") }
+	return p.ID != uuid.Nil && part(p.RepositoryURL, 2048) && part(p.DefinitionPath, 1024) && part(p.DefaultBranch, 255)
+}
+
+// PoolServes is what a pool is to serve: the whole of the lists. Limited is asked only to open a pool again (false, with empty lists) or
+// to close one that lists nothing (true); left out, a pool that was limited, or that now lists something, is limited.
+type PoolServes struct {
+	Limited      *bool
+	Repositories []uuid.UUID
+	Pipelines    []PoolPipeline
+	Events       []string
+}
+
+// columns are the two columns the list is kept in, in the order of the ids, and whether the list can be kept.
+func (in PoolServes) columns() (ids []uuid.UUID, sources []string, ok bool) {
+	by := map[uuid.UUID]string{}
+	for _, id := range in.Repositories {
+		by[id] = ""
+	}
+	for _, p := range in.Pipelines {
+		if !p.valid() {
+			return nil, nil, false
+		}
+		by[p.ID] = p.source()
+	}
+	ids = slices.SortedFunc(maps.Keys(by), func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	sources = make([]string, len(ids))
+	for i, id := range ids {
+		sources[i] = by[id]
+	}
+	_, nilID := by[uuid.Nil]
+	return ids, sources, len(ids) <= maxPoolServes && !nilID && (len(ids) == 0 || in.Limited == nil || *in.Limited)
 }
 
 // The most a pool may list: the resources whose work it takes, and what may have started it.
@@ -202,25 +261,39 @@ const (
 
 var eventCode = regexp.MustCompile(`^[a-z][a-z_]{0,31}$`)
 
-func poolOfRow(id uuid.UUID, name string, createdAt time.Time, createdBy *uuid.UUID, serves []uuid.UUID, events []string) Pool {
-	return Pool{ID: id, Name: name, CreatedAt: createdAt, CreatedBy: createdBy, Serves: append([]uuid.UUID{}, serves...), ServesEvents: append([]string{}, events...)}
+func poolOfRow(id uuid.UUID, name string, createdAt time.Time, createdBy *uuid.UUID, serves []uuid.UUID, sources []string, limited bool, events []string) Pool {
+	out := Pool{ID: id, Name: name, CreatedAt: createdAt, CreatedBy: createdBy, Limited: limited, ServesRepositories: []uuid.UUID{},
+		ServesPipelines: []PoolPipeline{}, ServesEvents: append([]string{}, events...)}
+	for i, listed := range serves {
+		if i >= len(sources) || sources[i] == "" {
+			out.ServesRepositories = append(out.ServesRepositories, listed)
+			continue
+		}
+		address, link, path, branch := stationrule.SourceParts(sources[i])
+		p := PoolPipeline{ID: listed, RepositoryURL: address, DefinitionPath: path, DefaultBranch: branch}
+		if at, err := uuid.Parse(link); err == nil {
+			p.RepositoryID = &at
+		}
+		out.ServesPipelines = append(out.ServesPipelines, p)
+	}
+	return out
 }
 
-// SetPoolServes says whose work a pool of the Organization takes (serves: ids of pipelines and repositories) and what may have started it
-// (events), replacing both lists, and records it. An empty serves leaves the pool to the ones that chose it as their own; empty events
-// takes work whatever started it. Only a pool that lists a pipeline or its repository takes work that pipeline's file sends to it by name.
-func (s *Service) SetPoolServes(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, pool uuid.UUID, serves []uuid.UUID, events []string) (Pool, error) {
-	ids, codes := append([]uuid.UUID{}, serves...), append([]string{}, events...)
-	slices.SortFunc(ids, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+// SetPoolServes says whose work a pool of the Organization takes and what may have started it, replacing the lists, and records it. A
+// pool that was never limited and lists nothing takes only the work of the pipelines that chose it as their own; empty events takes work
+// whatever started it. Only a pool that lists a pipeline or its repository takes work that pipeline's file sends to it by name.
+func (s *Service) SetPoolServes(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, pool uuid.UUID, in PoolServes) (Pool, error) {
+	ids, sources, ok := in.columns()
+	codes := append([]string{}, in.Events...)
 	slices.Sort(codes)
-	ids, codes = slices.Compact(ids), slices.Compact(codes)
-	if len(ids) > maxPoolServes || len(codes) > maxPoolEvents || slices.Contains(ids, uuid.Nil) ||
-		slices.ContainsFunc(codes, func(c string) bool { return !eventCode.MatchString(c) }) {
+	codes = slices.Compact(codes)
+	if !ok || len(codes) > maxPoolEvents || slices.ContainsFunc(codes, func(c string) bool { return !eventCode.MatchString(c) }) {
 		return Pool{}, ErrStationRequest
 	}
 	org := scope.Organization().ID()
 	q := stationdb.New(tx)
-	n, err := q.SetPoolServes(ctx, stationdb.SetPoolServesParams{OrgID: org, ID: pool, Serves: ids, ServesEvents: codes})
+	n, err := q.SetPoolServes(ctx, stationdb.SetPoolServesParams{OrgID: org, ID: pool, Serves: ids, ServesSources: sources, ServesEvents: codes,
+		Open: in.Limited != nil && !*in.Limited, LimitTo: len(ids) > 0 || in.Limited != nil && *in.Limited})
 	if err != nil {
 		return Pool{}, err
 	}
@@ -238,13 +311,13 @@ func (s *Service) SetPoolServes(ctx context.Context, tx tenancy.Tx, scope tenanc
 	// Every id is named: as many entries as the list needs, each with the count of them all, and one for a list that was emptied.
 	for first := 0; first == 0 || first < len(listed); first += idsPerEntry {
 		if err = s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolServes, Target: entry.Ref{Kind: "station_pool", ID: pool}, Facts: map[string]any{
-			"pool": pool, "serves": int64(len(ids)), "events": strings.Join(codes, ","),
+			"pool": pool, "serves": int64(len(ids)), "limited": p.ServesLimited, "events": strings.Join(codes, ","),
 			"ids": strings.Join(listed[first:min(first+idsPerEntry, len(listed))], ","),
 		}}); err != nil {
 			return Pool{}, err
 		}
 	}
-	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesEvents), nil
+	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesSources, p.ServesLimited, p.ServesEvents), nil
 }
 
 // CreatePool makes a pool of the Organization's Stations, recorded in its ledger in the transaction given.
@@ -274,7 +347,7 @@ func (s *Service) CreatePool(ctx context.Context, tx tenancy.Tx, scope tenancy.S
 	if err != nil {
 		return Pool{}, err
 	}
-	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesEvents), s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
+	return poolOfRow(p.ID, p.Name, p.CreatedAt, p.CreatedBy, p.Serves, p.ServesSources, p.ServesLimited, p.ServesEvents), s.recordIn(ctx, tx, scope, entry.Entry{Kind: KindStationPoolCreated, Target: entry.Ref{Kind: "station_pool", ID: id}, Facts: map[string]any{"pool": id, "name": name}})
 }
 
 // ListPools lists the Organization's pools after a pool id, at most limit.
@@ -285,7 +358,7 @@ func ListPools(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after uu
 	}
 	out := make([]Pool, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, poolOfRow(r.ID, r.Name, r.CreatedAt, r.CreatedBy, r.Serves, r.ServesEvents))
+		out = append(out, poolOfRow(r.ID, r.Name, r.CreatedAt, r.CreatedBy, r.Serves, r.ServesSources, r.ServesLimited, r.ServesEvents))
 	}
 	return out, nil
 }

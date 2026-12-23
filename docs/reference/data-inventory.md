@@ -15,14 +15,14 @@ This page is generated from the declarations in the migrations (`make data-inven
 
 ## Summary
 
-136 tables and 1367 columns.
+136 tables and 1369 columns.
 
 | Class | Columns |
 |---|---|
 | secret | 17 |
 | personal | 18 |
 | customer-content | 9 |
-| operational | 1317 |
+| operational | 1319 |
 | public | 6 |
 
 ## Tables
@@ -1301,6 +1301,8 @@ This page is generated from the declarations in the migrations (`make data-inven
 | `kernel.station_pools` | `created_at` | operational | clear | - | - | - |
 | `kernel.station_pools` | `created_by` | operational | clear | - | - | the member who made the pool, a random id, unset when that was not recorded |
 | `kernel.station_pools` | `serves` | operational | clear | - | - | the ids of the resources whose work the pool takes, none meaning the ones that chose it as their own |
+| `kernel.station_pools` | `serves_sources` | operational | clear | - | - | beside each id of serves, the address, repository link, file and default branch the pipeline had when it was listed |
+| `kernel.station_pools` | `serves_limited` | operational | clear | - | - | whether the pool takes only the work of what it lists |
 | `kernel.station_pools` | `serves_events` | operational | clear | - | - | codes of what may have started the work the pool takes, none meaning any |
 | `kernel.station_seen` | `org_id` | operational | clear | - | - | - |
 | `kernel.station_seen` | `id` | operational | clear | - | - | the id of the Station |

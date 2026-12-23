@@ -29,10 +29,12 @@ type StationPoolNew struct {
 	Name string `json:"name"`
 }
 
-// StationPoolServesBody is what a pool is to serve: the whole of both lists.
+// StationPoolServesBody is what a pool is to serve: the whole of the lists (PoolServes).
 type StationPoolServesBody struct {
-	Serves       []uuid.UUID `json:"serves"`
-	ServesEvents []string    `json:"serves_events"`
+	Limited            *bool          `json:"limited,omitempty"`
+	ServesRepositories []uuid.UUID    `json:"serves_repositories"`
+	ServesPipelines    []PoolPipeline `json:"serves_pipelines"`
+	ServesEvents       []string       `json:"serves_events"`
 }
 
 // StationPoolPage is a page of pools.
@@ -212,7 +214,8 @@ func (s *Service) setPoolServesCall(ctx context.Context, call *api.PartCall, in 
 	if err != nil {
 		return Pool{}, stationAnswer(ErrNotFound)
 	}
-	pool, err := s.SetPoolServes(ctx, call.Tx, call.Scope, id, in.Serves, in.ServesEvents)
+	pool, err := s.SetPoolServes(ctx, call.Tx, call.Scope, id,
+		PoolServes{Limited: in.Limited, Repositories: in.ServesRepositories, Pipelines: in.ServesPipelines, Events: in.ServesEvents})
 	if err != nil {
 		return Pool{}, stationAnswer(err)
 	}

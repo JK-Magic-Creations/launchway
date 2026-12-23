@@ -2910,7 +2910,9 @@ paths:
                   - id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
                     name: builders
                     created_at: "2026-01-02T03:04:05Z"
-                    serves: []
+                    limited: false
+                    serves_repositories: []
+                    serves_pipelines: []
                     serves_events: []
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -2956,7 +2958,9 @@ paths:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
                 name: builders
                 created_at: "2026-01-02T03:04:05Z"
-                serves: []
+                limited: false
+                serves_repositories: []
+                serves_pipelines: []
                 serves_events: []
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -3026,7 +3030,7 @@ paths:
     put:
       operationId: setStationPoolServes
       summary: Say whose work a pool of Stations takes
-      description: "Replaces the lists of what a pool serves. A pipeline's file may send a step to another pool than the pipeline's own only when that pool lists the pipeline or the repository it reads: whoever may push a branch writes the file, and a pool's Stations may reach things others cannot. A pool that lists something takes the work of what it lists and no other; a pool that lists nothing takes only the work of the pipelines that chose it as their own. serves_events narrows what may have started the work. Changing this is a decision, which an agent may not make; a sign-in through an identity provider is not enough."
+      description: "Replaces the lists of what a pool serves. A pipeline's file may send a step to another pool than the pipeline's own only when that pool lists the pipeline or the repository it reads: whoever may push a branch writes the file, and a pool's Stations may reach things others cannot. A pool that lists something takes the work of what it lists and no other, and stays so when the last one is taken off: send limited false with empty lists to open it again. A pool that was never limited takes only the work of the pipelines that chose it as their own. A pipeline is listed with the address, repository link, file and default branch it has now, and the listing ends when one of them changes. Listing a pipeline also trusts the pipeline's own pool, whose Station reads the file that sends the step here. Nothing limits the branch: whoever may push a branch of the repository can reach the pool. serves_events narrows what may have started the work. Changing this is a decision, which an agent may not make; a sign-in through an identity provider is not enough."
       tags: [access]
       x-launchway-class: default
       x-launchway-scope: organization
@@ -3050,7 +3054,8 @@ paths:
             schema:
               $ref: "#/components/schemas/StationPoolServes"
             example:
-              serves: ["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75"]
+              serves_repositories: []
+              serves_pipelines: [{id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75", repository_url: "https://git.example.com/acme/payments.git", definition_path: .launchway/pipeline.yaml, default_branch: main}]
               serves_events: [push, manual]
       responses:
         "200":
@@ -3063,7 +3068,9 @@ paths:
                 id: 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a72
                 name: cloud
                 created_at: "2026-01-02T03:04:05Z"
-                serves: ["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75"]
+                limited: true
+                serves_repositories: []
+                serves_pipelines: [{id: "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a75", repository_url: "https://git.example.com/acme/payments.git", definition_path: .launchway/pipeline.yaml, default_branch: main}]
                 serves_events: [manual, push]
         "400":
           $ref: "#/components/responses/BadRequest"
@@ -6495,17 +6502,34 @@ components:
       required: [name]
       properties:
         name: {type: string, description: "The name: lower-case words joined by dashes, up to forty characters, beginning with a letter.", pattern: "^[a-z][a-z0-9-]{0,39}$", maxLength: 40}
+    StationPoolPipeline:
+      type: object
+      description: "A pipeline a pool serves, with what it read from when it was listed. The listing ends when one of these changes."
+      additionalProperties: false
+      required: [id, repository_url, definition_path, default_branch]
+      properties:
+        id: {type: string, format: uuid, description: "The pipeline."}
+        repository_url: {type: string, maxLength: 2048, description: "The address it reads from."}
+        repository_id: {type: string, format: uuid, description: "The hosted repository it is linked to; left out for none."}
+        definition_path: {type: string, maxLength: 1024, description: "Its file."}
+        default_branch: {type: string, maxLength: 255, description: "Its default branch."}
     StationPoolServes:
       type: object
-      description: "What a pool of Stations is to serve: the whole of both lists."
+      description: "What a pool of Stations is to serve: the whole of the lists."
       additionalProperties: false
-      required: [serves, serves_events]
+      required: [serves_repositories, serves_pipelines, serves_events]
       properties:
-        serves:
+        limited: {type: boolean, description: "Left out as a rule. false, with empty lists, opens the pool again to the pipelines that chose it as their own; true closes one that lists nothing."}
+        serves_repositories:
           type: array
           maxItems: 500
-          description: "The pipelines and repositories whose work the pool takes, by id. Empty: the pipelines that chose it as their own."
+          description: "The hosted repositories whose pipelines' work the pool takes, by id."
           items: {type: string, format: uuid}
+        serves_pipelines:
+          type: array
+          maxItems: 500
+          description: "The pipelines whose work the pool takes, each with where it read from when it was listed."
+          items: {$ref: "#/components/schemas/StationPoolPipeline"}
         serves_events:
           type: array
           maxItems: 7
@@ -6515,20 +6539,26 @@ components:
       type: object
       description: "A pool of Stations."
       additionalProperties: false
-      required: [id, name, created_at, serves, serves_events]
+      required: [id, name, created_at, limited, serves_repositories, serves_pipelines, serves_events]
       properties:
         id: {type: string, format: uuid, description: "The pool."}
         name: {type: string, description: "Its name.", maxLength: 40}
         created_at: {type: string, format: date-time, description: "When it was made."}
-        serves:
+        limited: {type: boolean, description: "Whether the pool takes only what it lists. false: the work of the pipelines that chose it as their own."}
+        serves_repositories:
           type: array
           maxItems: 500
-          description: "The pipelines and repositories whose work the pool takes, by id. None: the pool takes only the work of the pipelines that chose it as their own."
+          description: "The hosted repositories whose pipelines' work the pool takes, by id."
           items: {type: string, format: uuid}
+        serves_pipelines:
+          type: array
+          maxItems: 500
+          description: "The pipelines whose work the pool takes, each with where it read from when it was listed."
+          items: {$ref: "#/components/schemas/StationPoolPipeline"}
         serves_events:
           type: array
-          maxItems: 8
-          description: "What may have started the work the pool takes (push, manual). None: anything."
+          maxItems: 7
+          description: "What may have started the work the pool takes (push, manual). Empty: anything."
           items: {type: string, pattern: "^[a-z][a-z_]{0,31}$", maxLength: 32}
         created_by: {type: string, format: uuid, description: "The member who made it; left out when that was not recorded: the audit trail has the entry of its making."}
     StationPoolPage:

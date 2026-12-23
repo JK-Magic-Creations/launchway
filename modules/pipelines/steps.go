@@ -247,7 +247,8 @@ func (f *Flights) mayStillRun(ctx context.Context, u *work.Unit, s stepOf) (bool
 	if err != nil || !there {
 		return false, err
 	}
-	return pool.Refuses(own, eventOf(s.flight), workIDs(s.pipe)...) == "", nil
+	why, err := f.refusalOf(ctx, u, s.pipe, pool, own, eventOf(s.flight))
+	return why == "", err
 }
 
 // refuseStep ends an attempt and its item when the pool takes the work no more, and goes on with the Flight.
@@ -325,10 +326,15 @@ func (f *Flights) linkAndGrants(ctx context.Context, u *work.Unit, pr pipelinesd
 	if err != nil {
 		return "", nil, false, err
 	}
-	if !ok || found.Address == "" || strings.TrimSuffix(strings.TrimSuffix(pr.RepositoryUrl, "/"), ".git") != found.Address {
+	if !ok || found.Address == "" || !isAddress(pr.RepositoryUrl, found.Address) {
 		return "", grantsOfPipeline(grants), true, nil // stale: the address is not, or no longer, that of the repository the pipeline is linked to
 	}
 	return found.DefaultBranch, grants, false, nil
+}
+
+// isAddress says whether a pipeline's address is the one the Git module says a repository has, a .git after it or not.
+func isAddress(url, address string) bool {
+	return address != "" && strings.TrimSuffix(strings.TrimSuffix(url, "/"), ".git") == address
 }
 
 // withholdStale takes the clone credential from the work of a pipeline whose address is no longer its repository's own: the address may now

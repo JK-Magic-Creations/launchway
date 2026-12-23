@@ -13,6 +13,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/actortest"
 	"github.com/jk-magic-creations/launchway-kernel/internal/testlib/stationsfix"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/access"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
@@ -51,7 +52,16 @@ func (w *cloudWorld) planFor(t *testing.T, name, src string, change func(p pipel
 	return f, made
 }
 
-func (w *cloudWorld) serves(t *testing.T, ids ...uuid.UUID) { w.fix.Serves(t, w.cloud, nil, ids...) }
+func (w *cloudWorld) serves(t *testing.T, p pipelines.Pipeline) { w.fix.Serves(t, w.cloud, listing(p)) }
+
+// listing is a pool's list of the one pipeline, as it reads now.
+func listing(p pipelines.Pipeline) access.PoolServes {
+	seen := access.PoolPipeline{ID: p.ID, RepositoryURL: p.RepositoryURL, DefinitionPath: p.DefinitionPath, DefaultBranch: p.DefaultBranch}
+	if p.RepositoryID != uuid.Nil {
+		seen.RepositoryID = &p.RepositoryID
+	}
+	return access.PoolServes{Pipelines: []access.PoolPipeline{seen}}
+}
 
 // as runs fn in a unit of the first Organization, acting as the Station.
 func (w *cloudWorld) as(t *testing.T, st stationsfix.Station, fn func(ctx context.Context, u *work.Unit) error) error {
@@ -92,7 +102,7 @@ func (w *cloudWorld) nothingFor(t *testing.T, sts ...stationsfix.Station) {
 
 func TestAStepRunsOnThePoolAndTheLabelsItsStationAsksFor(t *testing.T) {
 	w := newCloudWorld(t)
-	f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p) })
 
 	w.nothingFor(t, w.plain, w.gpu)
 	build := w.take(t)
@@ -118,7 +128,7 @@ func TestAStepRunsOnThePoolAndTheLabelsItsStationAsksFor(t *testing.T) {
 func TestTheStationOfTheFileIsTheDefaultOfItsSteps(t *testing.T) {
 	w := newCloudWorld(t)
 	src := "station: {pool: cloud}\n" + head + "  a: {run: make a}\n  b: {run: make b, station: {labels: [gpu]}}\n"
-	f, _ := w.planFor(t, "payments", src, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	f, _ := w.planFor(t, "payments", src, func(p pipelines.Pipeline) { w.serves(t, p) })
 	w.wantNothingToClaim(t)
 	steps := w.stepsOf(t, f.ID)
 	if steps["a"].Pool != "cloud" || steps["b"].Pool != "cloud" || len(steps["a"].Labels) != 0 || !slices.Equal(steps["b"].Labels, []string{"gpu"}) {
@@ -132,22 +142,25 @@ func TestAFileCannotReachAPoolThatDoesNotServeItsPipeline(t *testing.T) {
 	for name, c := range map[string]struct {
 		src    string
 		events []string
-		serves func(w *cloudWorld, p pipelines.Pipeline) []uuid.UUID
+		serves func(p pipelines.Pipeline) access.PoolServes
 		says   string
 	}{
 		"a pool that lists nothing": {twoPools, nil, nil, "does not serve this pipeline"},
-		"a pool that lists another": {twoPools, nil, func(*cloudWorld, pipelines.Pipeline) []uuid.UUID { return []uuid.UUID{uuid.New()} }, "does not serve this pipeline"},
-		"no such pool":              {head + "  train: {run: x, station: {pool: nowhere}}\n", nil, nil, `no pool of Stations named "nowhere"`},
-		"a pool for pushes only":    {twoPools, []string{"push"}, func(_ *cloudWorld, p pipelines.Pipeline) []uuid.UUID { return []uuid.UUID{p.ID} }, "manual"},
+		"a pool that lists another": {twoPools, nil, func(pipelines.Pipeline) access.PoolServes {
+			return access.PoolServes{Repositories: []uuid.UUID{uuid.New()}}
+		}, "does not serve this pipeline"},
+		"no such pool":           {head + "  train: {run: x, station: {pool: nowhere}}\n", nil, nil, `no pool of Stations named "nowhere"`},
+		"a pool for pushes only": {twoPools, []string{"push"}, listing, "manual"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newCloudWorld(t)
 			f, _ := w.planFor(t, "payments", c.src, func(p pipelines.Pipeline) {
-				var ids []uuid.UUID
+				var serves access.PoolServes
 				if c.serves != nil {
-					ids = c.serves(w, p)
+					serves = c.serves(p)
 				}
-				w.fix.Serves(t, w.cloud, c.events, ids...)
+				serves.Events = c.events
+				w.fix.Serves(t, w.cloud, serves)
 			})
 			got := w.flightOf(t, f.ID)
 			if got.Status != flight.Failed || got.Cause != pipelines.CauseDefinitionInvalid || len(got.Problems) != 1 ||
@@ -163,8 +176,10 @@ func TestAFileCannotReachAPoolThatDoesNotServeItsPipeline(t *testing.T) {
 func TestAPoolThatListsOthersStartsNoFlightOfItsOwnPipelines(t *testing.T) {
 	w := newCloudWorld(t)
 	w.pipeline(t, w.a, "payments")
-	w.fix.Serves(t, w.pool, nil, uuid.New())
-	if _, err := w.start(t, w.a, "payments", ""); !errors.Is(err, pipelines.ErrNoPool) || !strings.Contains(err.Error(), "does not serve this pipeline") {
+	w.fix.Serves(t, w.pool, access.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
+	_, err := w.start(t, w.a, "payments", "")
+	var refused *pipelines.Refusal
+	if !errors.Is(err, pipelines.ErrNoPool) || !errors.As(err, &refused) || !strings.Contains(refused.Detail, "does not serve this pipeline") {
 		t.Fatalf("a start on a pool that serves others: %v", err)
 	}
 	w.wantNothingToClaim(t)
@@ -174,20 +189,20 @@ func TestAPoolThatListsOthersStartsNoFlightOfItsOwnPipelines(t *testing.T) {
 func TestAPoolThatStopsServingIsGivenNoMoreSteps(t *testing.T) {
 	t.Run("before the step is queued", func(t *testing.T) {
 		w := newCloudWorld(t)
-		f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+		f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p) })
 		build := w.take(t)
-		w.serves(t)
+		w.fix.Serves(t, w.cloud, access.PoolServes{})
 		w.mustEnd(t, build, okResult(build))
 		w.nothingFor(t, w.gpu)
 		w.wantPoolRefusal(t, f.ID, "train")
 	})
 	t.Run("before the Station reads it", func(t *testing.T) {
 		w := newCloudWorld(t)
-		f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+		f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p) })
 		build := w.take(t)
 		w.mustEnd(t, build, okResult(build))
 		item, fence := w.fix.ClaimQueued(t, w.gpu)
-		w.serves(t, uuid.New())
+		w.fix.Serves(t, w.cloud, access.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
 		var got pipelines.StepWork
 		if err := w.as(t, w.gpu, func(ctx context.Context, u *work.Unit) (err error) {
 			got, err = w.flights.HeldStep(ctx, u, item, fence)
@@ -213,7 +228,7 @@ func (w *cloudWorld) wantPoolRefusal(t *testing.T, id uuid.UUID, step string) {
 func TestAWaitingStepSaysWhichPoolOrLabelItWaitsFor(t *testing.T) {
 	w := newCloudWorld(t)
 	src := "station: {pool: cloud}\n" + head + "  gpu: {run: a, station: {labels: [gpu]}}\n  none: {run: b, station: {labels: [arm64]}}\n  both: {run: c, station: {labels: [gpu, big]}}\n  any: {run: d}\n"
-	f, _ := w.planFor(t, "payments", src, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	f, _ := w.planFor(t, "payments", src, func(p pipelines.Pipeline) { w.serves(t, p) })
 	wait := func(step string) string { return w.stepsOf(t, f.ID)[step].Wait }
 	if got := wait("any"); got != `No Station of the pool "cloud" is connected.` {
 		t.Errorf("with no Station: %q", got)
@@ -241,7 +256,7 @@ func (w *cloudWorld) seen(t *testing.T, st stationsfix.Station) { w.fix.Seen(t, 
 
 func TestTwoStationsOfAPoolDoNotBothTakeAStep(t *testing.T) {
 	w := newCloudWorld(t)
-	w.planFor(t, "payments", "station: {pool: cloud}\n"+head+"  a: {run: a}\n", func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	w.planFor(t, "payments", "station: {pool: cloud}\n"+head+"  a: {run: a}\n", func(p pipelines.Pipeline) { w.serves(t, p) })
 	var wg sync.WaitGroup
 	got := make(chan bool, 2)
 	for _, st := range []stationsfix.Station{w.plain, w.gpu} {
@@ -261,7 +276,7 @@ func TestTwoStationsOfAPoolDoNotBothTakeAStep(t *testing.T) {
 // Running again only what failed sends the step to its own pool, and cancel reaches steps on both pools.
 func TestRunAgainAndCancelAcrossPools(t *testing.T) {
 	w := newCloudWorld(t)
-	f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p.ID) })
+	f, _ := w.planFor(t, "payments", twoPools, func(p pipelines.Pipeline) { w.serves(t, p) })
 	build := w.take(t)
 	w.mustEnd(t, build, okResult(build))
 	train := w.takeAs(t, w.gpu)
@@ -312,5 +327,40 @@ func TestACheckNamesThePoolsAFileMayNotUse(t *testing.T) {
 	}
 	if ok, said := check(`{"definition":` + jsonString("steps:\n  a: {image: registry.example.com/i:1, run: x}\n") + `}`); !ok {
 		t.Errorf("a file with no station: %s", said)
+	}
+}
+
+// A pool lists a pipeline as it was: where it reads from and which file. Changing that ends the listing, whoever may change the pipeline.
+func TestAChangeOfWhereThePipelineReadsFromEndsThePoolsListing(t *testing.T) {
+	w := newCloudWorld(t)
+	p := w.pipeline(t, w.a, "payments")
+	w.serves(t, p)
+	elsewhere := "https://git.example.com/other/repository.git"
+	if err := w.units.Do(actortest.User(t.Context(), uuid.New(), uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.records.Update(ctx, u, p.ID, p.Version, pipelines.Change{RepositoryURL: &elsewhere})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f := w.mustStart(t, w.a, "payments", "")
+	item, fence := w.fix.ClaimQueued(t, w.station)
+	if _, err := w.report(t, item, readResult(fence, twoPools)); err != nil {
+		t.Fatal(err)
+	}
+	got := w.flightOf(t, f.ID)
+	if got.Status != flight.Failed || len(got.Problems) != 1 || !strings.Contains(got.Problems[0].Message, "has ended") {
+		t.Errorf("the Flight is %s with %+v, want the listing to have ended", got.Status, got.Problems)
+	}
+	w.nothingFor(t, w.station, w.plain, w.gpu)
+}
+
+// Taking the last pipeline off a pool's list leaves it closed, not open to whatever chose it as its own.
+func TestAPoolWhoseLastListingIsRemovedStaysClosed(t *testing.T) {
+	w := newCloudWorld(t)
+	w.pipeline(t, w.a, "payments")
+	w.fix.Serves(t, w.pool, access.PoolServes{Repositories: []uuid.UUID{uuid.New()}})
+	w.fix.Serves(t, w.pool, access.PoolServes{})
+	if _, err := w.start(t, w.a, "payments", ""); !errors.Is(err, pipelines.ErrNoPool) {
+		t.Fatalf("a start on a closed pool: %v", err)
 	}
 }

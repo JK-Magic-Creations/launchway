@@ -133,7 +133,35 @@ func (f *Flights) PlanRerun(ctx context.Context, u *work.Unit, id uuid.UUID, sel
 		return RerunPlan{}, err
 	}
 	r, err := f.workOut(ctx, u, first, pr, sel)
+	if err != nil {
+		return r.RerunPlan, err
+	}
+	notes, err := f.poolNotes(ctx, u, r)
+	r.Notes = append(r.Notes, notes...)
 	return r.RerunPlan, err
+}
+
+// poolNotes warns of the steps of a repeat whose pool takes their work no more, as what a pool serves may have changed since the Flight
+// that is repeated.
+func (f *Flights) poolNotes(ctx context.Context, u *work.Unit, r rerun) ([]string, error) {
+	if f.units == nil || r.def == nil {
+		return nil, nil
+	}
+	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: r.first.PipelineID})
+	if err != nil {
+		return nil, notFound(err)
+	}
+	var out []string
+	for _, name := range r.Runs {
+		at, err := f.placeStep(ctx, u, r.first, pr, r.def, stepNamed(r.def, name))
+		if err != nil {
+			return nil, err
+		}
+		if at.refusal != "" {
+			out = append(out, fmt.Sprintf("The step %q would fail: %s.", name, at.refusal))
+		}
+	}
+	return out, nil
 }
 
 // Rerun starts a Flight that repeats one that ended, for the actor of the unit, and records it.

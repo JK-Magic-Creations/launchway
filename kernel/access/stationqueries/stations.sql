@@ -4,19 +4,19 @@ INSERT INTO kernel.station_pools (org_id, id, name, created_by) VALUES (@org_id,
 
 -- name: GetPool :one
 -- A pool of the Organization by its id.
-SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
+SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND id = @id;
 
 -- name: ListPools :many
 -- The pools of the Organization after a pool id, in id order: at most row_limit.
-SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
+SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND id > @after ORDER BY id LIMIT @row_limit;
 
 -- name: GetPoolByName :one
 -- A pool of the Organization by its name.
-SELECT id, name, created_at, created_by, serves, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND name = @name;
+SELECT id, name, created_at, created_by, serves, serves_sources, COALESCE(serves_limited, false)::boolean AS serves_limited, serves_events FROM kernel.station_pools WHERE org_id = @org_id AND name = @name;
 
 -- name: SetPoolServes :execrows
 -- Says whose work a pool of the Organization takes, and what may have started it.
-UPDATE kernel.station_pools SET serves = @serves::uuid[], serves_events = @serves_events::text[] WHERE org_id = @org_id AND id = @id;
+UPDATE kernel.station_pools SET serves = @serves::uuid[], serves_sources = @serves_sources::text[], serves_limited = NOT @open::boolean AND (COALESCE(serves_limited, false) OR @limit_to::boolean), serves_events = @serves_events::text[] WHERE org_id = @org_id AND id = @id;
 
 -- name: PoolPresence :many
 -- The labels of the Stations of a pool that are there to take work: not revoked, and seen since the time given or holding an item whose

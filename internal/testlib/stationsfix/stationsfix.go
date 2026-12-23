@@ -121,10 +121,10 @@ func (f *Fixture) NewPool(t testing.TB, name string) uuid.UUID {
 }
 
 // Serves says whose work a pool takes and what may have started it, as a member who manages Stations does.
-func (f *Fixture) Serves(t testing.TB, pool uuid.UUID, events []string, ids ...uuid.UUID) {
+func (f *Fixture) Serves(t testing.TB, pool uuid.UUID, serves access.PoolServes) {
 	t.Helper()
 	must(t, wall.InOrg(t.Context(), f.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) error {
-		_, err := f.svc.SetPoolServes(ctx, tx, f.scope, pool, ids, events)
+		_, err := f.svc.SetPoolServes(ctx, tx, f.scope, pool, serves)
 		return err
 	}))
 }
