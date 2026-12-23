@@ -34,6 +34,7 @@ import (
 // placingWorld is the two modules started on a database an earlier build left and this one upgraded, with their queue.
 type placingWorld struct {
 	t      *testing.T
+	url    string
 	scope  tenancy.Scope
 	places *projects.Service
 	set    *module.Set
@@ -60,7 +61,9 @@ func newPlacingWorld(t *testing.T) *placingWorld {
 	}
 	testlib.Seed(t, url, scope.Organization().ID(), string(seed))
 	testlib.Upgrade(t, url, sources...)
-	return startPlacing(t, cell, scope, keys)
+	w := startPlacing(t, cell, scope, keys)
+	w.url = url
+	return w
 }
 
 func startPlacing(t *testing.T, cell *admin.Cell, scope tenancy.Scope, keys *crypt.Service) *placingWorld {
@@ -197,6 +200,24 @@ func (w *placingWorld) expectHeld(project uuid.UUID, repositories, pipelinesHeld
 	}
 }
 
+// expectWork holds what the runs of the two first pipelines of the seed add up to: the second never ran.
+func (w *placingWorld) expectWork() {
+	w.t.Helper()
+	ran, idle := uuid.MustParse("0192a3b4-0002-7000-8000-000000000001"), uuid.MustParse("0192a3b4-0002-7000-8000-000000000002")
+	if err := wall.InOrg(w.t.Context(), w.scope, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
+		got, err := w.places.WorkOf(ctx, tx, w.scope, []uuid.UUID{ran, idle})
+		if err != nil {
+			return err
+		}
+		if work := got[ran]; len(got) != 1 || work.Runs != 2 || work.Failed != 1 || !work.IsFailing || work.LastRunNumber != 3 || work.LastRunStatus != "" {
+			w.t.Errorf("the runs add up to %+v", got)
+		}
+		return nil
+	}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
 // expectVisibility holds the Organization's say over public resources and what the register holds of the repositories named by
 // their number in the seed.
 func (w *placingWorld) expectVisibility(allowed bool, repositories map[int]projects.Listing) {
@@ -247,9 +268,13 @@ func TestWhatAnEarlierBuildMadeIsGivenAPlaceOnceEvenAfterAStop(t *testing.T) {
 	w.idle()
 	w.expectHeld(home, 159, 59) // the one in the trash is listed by no list
 
+	// The runs the earlier build made, which it reported to nobody, are read and counted.
+	w.expectWork()
+
 	// The pass runs again at the next change of build and changes nothing.
 	w.queueThePass()
 	w.idle()
+	w.expectWork()
 	w.expectHeld(home, 159, 59) // the one in the trash is listed by no list
 
 	// The Organization had public repositories, so it goes on allowing them; each is held with who may read it.
@@ -295,4 +320,60 @@ func TestWhatAnEarlierBuildMadeIsGivenAPlaceOnceEvenAfterAStop(t *testing.T) {
 	if !w.held(other.ID, "pipelines.pipeline")[pipeline] {
 		t.Error("the pipeline of the repository did not go with it")
 	}
+}
+
+// repositoryOf is the id of the repository of the seed with a number.
+func repositoryOf(number int) uuid.UUID {
+	return uuid.MustParse(fmt.Sprintf("0192a3b4-0001-7000-8000-%012d", number))
+}
+
+func (w *placingWorld) pass() {
+	w.t.Helper()
+	w.queueThePass()
+	w.start()
+	defer w.stop()
+	w.idle()
+}
+
+// A repository that was put in a Project which was archived before its pipeline had a place stops nothing: that pipeline is
+// given the default Project, and every other one its place.
+func TestAPipelineBesideARepositoryInAnArchivedProjectStopsNothing(t *testing.T) {
+	w := newPlacingWorld(t)
+	home := projects.DefaultID(w.scope.Organization().ID())
+	w.pass()
+	var frozen projects.Project
+	// As a rollout leaves it: the repository has its place and is put away, and its pipeline has none yet.
+	if err := admin.Operate(actortest.User(t.Context(), uuid.New(), uuid.New()), w.scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (err error) {
+		if err = w.places.Remove(ctx, tx, w.scope, pipelines.Name, "pipeline", uuid.MustParse("0192a3b4-0002-7000-8000-000000000001")); err != nil {
+			return err
+		}
+		if frozen, err = w.places.Create(ctx, tx, w.scope, uuid.Nil, "frozen"); err != nil {
+			return err
+		}
+		if _, err = w.places.MoveResourceOf(ctx, tx, w.scope, home, repositoryOf(1), frozen.ID); err != nil {
+			return err
+		}
+		archived := true
+		_, err = w.places.Update(ctx, tx, w.scope, frozen.ID, projects.Change{Archived: &archived}, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	w.expectHeld(home, 158, 58)
+	w.newQueue()
+	w.pass()
+	w.expectHeld(home, 158, 59)
+	w.expectHeld(frozen.ID, 1, 0)
+}
+
+// A build from before places removes a repository and leaves its place: the next pass takes it out.
+func TestThePlaceOfARepositoryThatIsGoneIsTakenOut(t *testing.T) {
+	w := newPlacingWorld(t)
+	home := projects.DefaultID(w.scope.Organization().ID())
+	w.pass()
+	w.expectHeld(home, 159, 59)
+	testlib.Seed(t, w.url, w.scope.Organization().ID(), script(t, "remove_one_repository.sql"))
+	w.newQueue()
+	w.pass()
+	w.expectHeld(home, 158, 59)
 }

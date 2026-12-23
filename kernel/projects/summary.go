@@ -13,8 +13,8 @@ const (
 	runCanceled  = "canceled"
 )
 
-// runReport is what a module says of one run of a resource: that it started (no status) or how it ended.
-type runReport struct {
+// Report is what a module says of one run of a resource: that it started (no status) or how it ended.
+type Report struct {
 	RunID  uuid.UUID
 	Number int64
 	// Status is empty while the run goes on. A run that was replaced by a newer one is reported canceled.
@@ -44,8 +44,10 @@ type dayCount struct{ Runs, Failed int }
 // after is the state with a report applied, and what the report adds to the day it ended. The number of a run orders the reports, so
 // one that arrives late never replaces what a newer run said. A run that was canceled, or replaced, says nothing about whether the
 // resource is failing: it neither marks it nor clears it.
-func (s workState) after(r runReport) (workState, dayCount) {
-	if r.Number >= s.LastRunNumber {
+func (s workState) after(r Report) (workState, dayCount) {
+	// A run's start that is read after its end says nothing.
+	late := r.Status == "" && r.Number == s.LastRunNumber && s.LastRunStatus != ""
+	if r.Number >= s.LastRunNumber && !late {
 		s.LastRunID, s.LastRunNumber, s.LastRunStatus, s.LastRunAt = r.RunID, r.Number, r.Status, r.At
 	}
 	if r.Status == "" {

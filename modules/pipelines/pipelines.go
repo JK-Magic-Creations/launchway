@@ -103,11 +103,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		return fmt.Errorf("pipelines: a server with bytes and no queue of jobs cannot remove a pipeline for good a page at a time")
 	}
 	records.WithBytes(flights.blobs, queue)
-	if g := kit.Graph(); g != nil {
-		records.WithRegister(kit.Projects(), g)
-	} else {
-		records.WithRegister(kit.Projects(), nil)
-	}
+	records.withKitRegister(kit)
 	h := &handlers{Records: records, Flights: flights, check: m.check}
 	if h.check == nil {
 		h.check = Check
@@ -118,7 +114,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
 		kit.Job(KindPlace, records.PlaceJob, jobs.KindOptions{}),
-		kit.Job(JobPlanLost, PlanLost, jobs.KindOptions{}),
+		kit.Job(JobPlanLost, flights.PlanLost, jobs.KindOptions{}),
 		kit.Job(JobStepLost, h.StepLost, jobs.KindOptions{}),
 		kit.Job(JobDeadline, h.Deadline, jobs.KindOptions{}),
 		kit.Job(JobReplace, h.Replace, jobs.KindOptions{}),

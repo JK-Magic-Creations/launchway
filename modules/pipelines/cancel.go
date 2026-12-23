@@ -257,7 +257,7 @@ func (f *Flights) stop(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipelin
 	if stopping > 0 {
 		return f.watch(ctx, u, JobSilent, fl.ID, u.Now().Add(silentAfter))
 	}
-	return settle(ctx, u, fl)
+	return f.settle(ctx, u, fl)
 }
 
 // stopSteps tells the Station of each step that runs to stop it, ends the other steps that have not ended, and says how many were told.
@@ -328,7 +328,7 @@ func (f *Flights) endSilent(ctx context.Context, u *work.Unit, fl pipelinesdb.Pi
 			return left, err
 		}
 	}
-	return left, settle(ctx, u, fl)
+	return left, f.settle(ctx, u, fl)
 }
 
 // KindStopForced is the entry of a canceled Flight that a person ended although a Station that did not answer may still run a step of it.
@@ -376,14 +376,14 @@ func (f *Flights) Force(ctx context.Context, u *work.Unit, id uuid.UUID) (Flight
 	if err = u.Record(ctx, entry.Entry{Kind: KindStopForced, Target: flightTarget(fl.ID), Facts: map[string]any{"flight": fl.ID, "steps": ended, "may_run_until": until.UTC().Format(time.RFC3339)}}); err != nil {
 		return Flight{}, err
 	}
-	if err = settle(ctx, u, fl); err != nil {
+	if err = f.settle(ctx, u, fl); err != nil {
 		return Flight{}, err
 	}
 	return f.GetFlight(ctx, u, id)
 }
 
 // settle ends a canceled Flight if every step of it has ended.
-func settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
+func (f *Flights) settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) error {
 	rows, err := pipelinesdb.New(u.Tx()).LatestAttempts(ctx, pipelinesdb.LatestAttemptsParams{OrgID: u.Organization(), FlightID: fl.ID})
 	if err != nil {
 		return err
@@ -392,7 +392,7 @@ func settle(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) e
 	for i, r := range rows {
 		steps[i] = resultOf(r)
 	}
-	return finishWhenDone(ctx, u, fl, steps)
+	return f.finishWhenDone(ctx, u, fl, steps)
 }
 
 // cancelStep ends an attempt that has not ended as canceled, and lets go of what a Station wrote for it. why is the cause the attempt keeps

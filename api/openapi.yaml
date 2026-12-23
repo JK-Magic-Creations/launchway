@@ -16056,7 +16056,7 @@ paths:
         - projects
       operationId: moveProjectResources
       summary: Move several resources to another Project
-      description: 'Moves resources that live in the Project to the Project named by to, all of them or none: from then on each takes what is granted there. One that is in the Project to already is left as it is. Neither Project may be archived.'
+      description: 'Moves resources that live in the Project to the Project named by to, all of them or none: the move changes where they are listed, not who may read or change them, as rights are held for the whole Organization today (rights per Project are planned). One that is in the Project to already is left as it is. Neither Project may be archived.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -16120,7 +16120,7 @@ paths:
         - projects
       operationId: moveProjectResource
       summary: Move a resource to another Project
-      description: 'Moves a resource that lives in the Project to the Project named by to, whatever module it belongs to: from then on it takes what is granted there. Neither Project may be archived. Moving it to the Project it is in changes nothing.'
+      description: 'Moves a resource that lives in the Project to the Project named by to, whatever module it belongs to: the move changes where it is listed, not who may read or change it, as rights are held for the whole Organization today (rights per Project are planned). Neither Project may be archived. Moving it to the Project it is in changes nothing.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'

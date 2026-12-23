@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -194,13 +194,13 @@ func TestAPipelineIsMadeInItsRepositorysProjectAndGoesWhereThatGoes(t *testing.T
 }
 
 // anonymous is what a fetch with no sign-in is answered for a repository of acme.
-func (p *placedServer) anonymous(name string) int {
+func (p *placedServer) anonymous(ctx context.Context, name string) int {
 	p.t.Helper()
-	req, err := http.NewRequestWithContext(p.t.Context(), http.MethodGet, "http://"+p.git+"/acme/"+name+".git/info/refs?service=git-upload-pack", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+p.git+"/acme/"+name+".git/info/refs?service=git-upload-pack", nil)
 	if err != nil {
 		p.t.Fatal(err)
 	}
-	res, err := p.client.Do(p.t.Context(), req)
+	res, err := p.client.Do(ctx, req)
 	if err != nil {
 		p.t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func (p *placedServer) setVisibility(name, visibility string) {
 func (p *placedServer) expectAnonymous(when string, open bool) {
 	p.t.Helper()
 	for name, want := range map[string]bool{"open": open, "shared": false, "secret": false} {
-		if status := p.anonymous(name); (status == http.StatusOK) != want {
+		if status := p.anonymous(p.t.Context(), name); (status == http.StatusOK) != want {
 			p.t.Errorf("%s, an anonymous fetch of %s: %d", when, name, status)
 		}
 	}
@@ -291,8 +291,8 @@ func (p *placedServer) expectOnDisk(names ...string) {
 	ctx, cancel := context.WithTimeout(p.t.Context(), 30*time.Second)
 	defer cancel()
 	left := names
-	if err := wait.Every(ctx, 50*time.Millisecond, func(context.Context) {
-		for len(left) > 0 && p.anonymous(left[0]) == http.StatusOK {
+	if err := wait.Every(ctx, 50*time.Millisecond, func(ctx context.Context) {
+		for len(left) > 0 && p.anonymous(ctx, left[0]) == http.StatusOK {
 			left = left[1:]
 		}
 		if len(left) == 0 {
@@ -309,7 +309,7 @@ func (p *placedServer) expectOnDisk(names ...string) {
 // script is the text of a script of testdata.
 func script(t *testing.T, name string) string {
 	t.Helper()
-	text, err := os.ReadFile(filepath.Join("testdata", name))
+	text, err := fs.ReadFile(os.DirFS("testdata"), name)
 	if err != nil {
 		t.Fatal(err)
 	}

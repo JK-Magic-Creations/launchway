@@ -24,7 +24,7 @@ type Listing struct {
 }
 
 // Listings is what the register holds of each of the ids that is placed.
-func (s *Service) Listings(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, ids []uuid.UUID) (map[uuid.UUID]Listing, error) {
+func (*Service) Listings(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, ids []uuid.UUID) (map[uuid.UUID]Listing, error) {
 	rows, err := projectsdb.New(tx).PlacedResources(ctx, projectsdb.PlacedResourcesParams{OrgID: scope.Organization().ID(), Ids: ids})
 	if err != nil {
 		return nil, err
