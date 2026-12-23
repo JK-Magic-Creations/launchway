@@ -97,15 +97,15 @@ func giveUpRestore(ctx context.Context, a gitRestoreArgs, out, errOut io.Writer)
 		return fail(errOut, "server: git-restore", err)
 	}
 	n := 0
-	err = storage.GiveUpRestore(func(unrecorded [][2]uuid.UUID) error {
-		n = len(unrecorded)
-		for _, id := range unrecorded {
-			if _, werr := fmt.Fprintf(out, "repository %s of Organization %s was not recorded as restored and is served as it is\n", id[1], id[0]); werr != nil {
+	err = storage.GiveUpRestore(ctx, func(unrestored [][2]uuid.UUID) error {
+		n = len(unrestored)
+		for _, id := range unrestored {
+			if _, werr := fmt.Fprintf(out, "repository %s of Organization %s is not as a restore left it and is served as it is\n", id[1], id[0]); werr != nil {
 				return werr
 			}
 		}
 		// Written even when nothing is named, so an output that cannot be written to is known before the restore is given up.
-		_, werr := fmt.Fprintf(out, "%d repositories were not recorded as restored; giving up the restore\n", n)
+		_, werr := fmt.Fprintf(out, "%d repositories are not as a restore left them; giving up the restore\n", n)
 		return werr
 	})
 	if err = errors.Join(err, storage.Close()); err != nil {

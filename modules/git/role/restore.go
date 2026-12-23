@@ -28,7 +28,8 @@ const restoreProgressName = ".restore-progress"
 var (
 	// ErrHoldsRepositories is a restore asked of a disk that holds repositories no restore left unfinished.
 	ErrHoldsRepositories = errors.New("role: the Git disk to restore into holds repositories already")
-	// ErrNotHalfRestored is a repository on the disk that holds refs other than the entry's, which no stopped restore leaves.
+	// ErrNotHalfRestored is a repository on the disk that holds refs, and not the entry's: others, or only some of them as a run killed
+	// while Git named them leaves. It is not replaced without the operator.
 	ErrNotHalfRestored = errors.New("role: the repository holds other refs than the manifest names, so it is not replaced")
 	// ErrRestoreUnfinished is a disk that was to be served or adopted while a restore on it is not finished.
 	ErrRestoreUnfinished = errors.New("role: the Git disk holds a restore that is not finished: run `server git-restore` again to finish it, " +
@@ -108,9 +109,10 @@ func (s *Storage) CheckRestored() error {
 }
 
 // GiveUpRestore ends an unfinished restore as it stands, on the operator's word, so the disk can be adopted and served. It first hands
-// report the repositories that are on the disk and were not written down as restored, each of which is served as it is, empty or not;
+// report the repositories that are on the disk and are not as a restore wrote them down (never restored, or changed, emptied or
+// unreadable since), each of which is served as it is;
 // the restore is given up only when report has said them, since they cannot be listed afterwards.
-func (s *Storage) GiveUpRestore(report func(unrecorded [][2]uuid.UUID) error) error {
+func (s *Storage) GiveUpRestore(ctx context.Context, report func(unrestored [][2]uuid.UUID) error) error {
 	lines, err := s.restoreRecord()
 	if errors.Is(err, fs.ErrNotExist) {
 		return ErrNoRestore
@@ -118,19 +120,22 @@ func (s *Storage) GiveUpRestore(report func(unrecorded [][2]uuid.UUID) error) er
 	if err != nil {
 		return err
 	}
-	restored := map[string]bool{}
-	for line := range lines {
-		// A line is the Organization, the repository and the state.
-		if i := strings.LastIndexByte(line, ' '); i >= 0 {
-			restored[line[:i]] = true
-		}
-	}
 	held, err := s.Repositories()
 	if err != nil {
 		return err
 	}
-	held = slices.DeleteFunc(held, func(id [2]uuid.UUID) bool { return restored[id[0].String()+" "+id[1].String()] })
-	if err = report(held); err != nil {
+	var unrestored [][2]uuid.UUID
+	for _, id := range held {
+		// A line names the whole state, so a repository that reads as one of them is what was restored. One that cannot be read is not.
+		got, serr := s.Snapshot(ctx, id[0], id[1])
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if serr != nil || !lines[restoredLine(got)] {
+			unrestored = append(unrestored, id)
+		}
+	}
+	if err = report(unrestored); err != nil {
 		return err
 	}
 	return s.endRestore()
@@ -167,10 +172,11 @@ func restoredLine(e BundleEntry) string {
 	return e.Organization.String() + " " + e.Repository.String() + " " + hex.EncodeToString(h.Sum(nil))
 }
 
-// Repository puts back the repository of an entry from the bundle at path (see RestoreBundle). One that this restore has put back
-// already is left as it is (see restored), and so is one that was put back whole and not written down (see keep). One that a stopped run left half
-// made, which holds no ref or exactly the entry's, is made again, and only once its bundle is known to be there: nothing is moved for a
-// bundle that cannot replace it. Any other that is there is refused (ErrNotHalfRestored) and not touched.
+// Repository puts back the repository of an entry from the bundle at path (see RestoreBundle). One that this restore has put back and
+// that is still exactly the entry's is left as it is (see restored), and so is one that was put back whole and not written down (see
+// keep). One that a stopped run left half made with no ref, or with the entry's refs and objects missing, is made again, and only once
+// its bundle is known to be there: nothing is moved for a bundle that cannot replace it. One with only some of the entry's refs, or
+// with others, is refused (ErrNotHalfRestored) and not touched.
 func (r *Restore) Repository(ctx context.Context, e BundleEntry, path string) error {
 	there, err := r.s.Exists(e.Organization, e.Repository)
 	if err != nil {
@@ -209,17 +215,15 @@ func (r *Restore) Repository(ctx context.Context, e BundleEntry, path string) er
 	return r.record(e, line)
 }
 
-// restored says the repository on the disk was written down as restored and still is what was restored. The line outlives the
-// repository: one that was taken away and only half made again holds no ref, and is not restored unless its entry has none.
+// restored says the repository on the disk was written down as restored and is still exactly what the entry says: its formats, HEAD
+// and every ref. The line outlives the repository, which may since have been taken away and made again only in part: Git names the refs
+// of one transaction file by file, so a run that was killed can leave some of them and not the others. Anything else goes on to keep.
 func (r *Restore) restored(ctx context.Context, e BundleEntry, line string) (bool, error) {
 	if !r.done[line] {
 		return false, nil
 	}
-	if len(e.Refs) == 0 {
-		return true, nil
-	}
 	got, err := r.s.Snapshot(ctx, e.Organization, e.Repository)
-	return err == nil && len(got.Refs) != 0, err
+	return err == nil && got.Same(e), err
 }
 
 // keep says the repository on the disk is the entry's and whole: its refs are the entry's, it is not shallow, Git finds every object

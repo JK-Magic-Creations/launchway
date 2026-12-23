@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1680,6 +1681,36 @@ func TestTheChartPassesTheLimitOfABundle(t *testing.T) {
 	}
 	if strings.Contains(render("minimal"), "-git-bundle-timeout") {
 		t.Error("the render that sets no limit passes one")
+	}
+}
+
+// The schema refuses a limit of a bundle the server would refuse at its start: under a minute or over a day.
+func TestTheChartSchemaBoundsTheLimitOfABundleAsTheServerDoes(t *testing.T) {
+	var schema struct {
+		Properties struct {
+			Backup struct {
+				Properties struct {
+					GitBundles struct {
+						Properties struct {
+							Timeout struct{ Pattern string }
+						}
+					} `json:"gitBundles"`
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(repoFile(t, "deploy/chart/values.schema.json"), &schema); err != nil {
+		t.Fatal(err)
+	}
+	pattern := regexp.MustCompile(schema.Properties.Backup.Properties.GitBundles.Properties.Timeout.Pattern)
+	for _, value := range []string{"", "1m", "59m", "999m", "1000m", "1399m", "1439m", "1440m", "1h", "9h", "19h", "20h", "24h", "25h", "30h",
+		"100h", "1441m", "1500m", "2000m", "10000m", "0m", "0h"} {
+		d, err := time.ParseDuration(value)
+		b := bundleArgs{dir: "/b", every: time.Hour, timeout: d}
+		want := value == "" || (err == nil && d > 0 && b.validate("127.0.0.1:0") == nil)
+		if got := pattern.MatchString(value); got != want {
+			t.Errorf("%q: the schema accepts %v, the server %v", value, got, want)
+		}
 	}
 }
 
