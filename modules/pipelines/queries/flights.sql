@@ -489,19 +489,28 @@ SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finish
 WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id ORDER BY f.number DESC LIMIT 1;
 
 -- name: NewestDecidedFlight :many
--- The newest Flight of a pipeline at a ref that succeeded or failed.
+-- The newest Flight of a pipeline at a ref that succeeded or failed. It walks the pipeline's Flights from the newest until one
+-- is found: no index names the ref, which is text a build before still writes.
 SELECT f.id, f.number, f.status, f.ref, f.ref_kind, f.trigger_ref_kind, f.finished_at, f.created_at FROM pipelines.flights f
 WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.status IN ('succeeded', 'failed')
     AND coalesce(f.trigger_ref_kind, f.ref_kind, '') IN ('', 'branch')
 ORDER BY f.number DESC LIMIT 1;
 
 -- name: CountFlightDays :many
--- One statement, so that both parts are of one moment: the Flights of a pipeline that ended on each day from since on, counted
--- (part 1), and the ids of those that ended at or after recent, newest first, at most row_limit (part 2).
-SELECT 1::int4 AS part, floor(extract(epoch FROM f.finished_at) / 86400)::int4 AS day, count(*) AS runs,
-    count(*) FILTER (WHERE f.status = 'failed') AS failed, '00000000-0000-0000-0000-000000000000'::uuid AS flight_id
-FROM pipelines.flights f WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.finished_at >= @since::timestamptz
-GROUP BY 2
+-- One statement, so that all of it is of one moment: the Flights of a pipeline that ended on each day from since on, counted
+-- (part 1), and the ids of those that ended at or after recent, newest first, at most row_limit (part 2). All and failed are
+-- counted by an index each: an index names no column of text.
+SELECT 1::int4 AS part, d.day::int4 AS day, sum(d.runs)::int8 AS runs, sum(d.failed)::int8 AS failed, '00000000-0000-0000-0000-000000000000'::uuid AS flight_id
+FROM (
+    SELECT floor(extract(epoch FROM f.finished_at) / 86400)::int4 AS day, count(*) AS runs, 0::int8 AS failed FROM pipelines.flights f
+    WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.finished_at >= @since::timestamptz
+    GROUP BY 1
+    UNION ALL
+    SELECT floor(extract(epoch FROM f.finished_at) / 86400)::int4, 0::int8, count(*) FROM pipelines.flights f
+    WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.finished_at >= @since::timestamptz AND f.status = 'failed'
+    GROUP BY 1
+) d
+GROUP BY d.day
 UNION ALL
 (SELECT 2, 0, 0, 0, f.id FROM pipelines.flights f
 WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.finished_at >= @recent::timestamptz
