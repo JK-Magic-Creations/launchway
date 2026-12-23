@@ -58,7 +58,7 @@ TOOL_STAMPS := $(STAMPS)/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(GOTOOLCHAIN) $
 # tools, into bin/tools/bin, and a gate runs that binary: no gate tool is compiled from a build cache that the tests
 # of the same run could have written. The stamp is keyed by the content of tools/ and by the toolchain, so it is rebuilt when either changes
 # (a tool built by another Go finds that Go's library, which go-licenses needs, in a place that is not this toolchain's).
-GATE_TOOLS := doccheck covercheck lintfilter protect walltable inventory
+GATE_TOOLS := doccheck covercheck lintfilter protect walltable inventory shardtest
 GATE_KEY := $(shell find tools -type f | LC_ALL=C sort | xargs sha256sum | sha256sum | cut -c1-16)
 GATE_STAMP := $(STAMPS)/gate-tools-$(GATE_KEY)-$(GOTOOLCHAIN)
 $(GATE_STAMP):
@@ -341,6 +341,12 @@ COVERAGE_REPORT := $(CURDIR)/bin/coverage.txt
 # which writes nothing to the fuzz cache); `make fuzz-crypt` is the open-ended run, outside the gates: FUZZ_LONG=10m make fuzz-crypt.
 FUZZ_LONG ?= 5m
 TEST_PACKAGES = $(shell go list ./... | grep -v -e '/tools/archtest$$' -e '/tools/migcheck$$' -e '/tools/judge/e2e$$')
+# A package whose tests take long runs split into shards side by side (scripts/ci/shard-test.sh): the same tests, the same race
+# detector, the same coverage. TEST_SHARDS is the number of processes; each takes its own memory and one test at a time.
+SHARDED := ./cmd/server
+TEST_SHARDS ?= 4
+SHARD_REPORT := $(CURDIR)/bin/coverage-shards.txt
+UNSHARDED_PACKAGES = $(filter-out github.com/jk-magic-creations/launchway-kernel/cmd/server,$(TEST_PACKAGES))
 # Longer fuzzing of the expression package than `make check` does (which only runs the seed inputs). Not a gate.
 FUZZTIME ?= 30s
 fuzz:
@@ -381,7 +387,11 @@ fuzz-webauthn: tools
 
 test: tools
 	@mkdir -p bin
-	$(PG) go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(TEST_PACKAGES) > $(COVERAGE_REPORT) 2>&1 || { cat $(COVERAGE_REPORT); exit 1; }
+	@export $(PG); \
+	sh scripts/ci/shard-test.sh $(SHARDED) $(TEST_SHARDS) $(GO_TEST_TIMEOUT) quality/shard-times-server.txt > $(SHARD_REPORT) 2>&1 & shards=$$!; \
+	go test -timeout $(GO_TEST_TIMEOUT) -count=1 -race -cover $(UNSHARDED_PACKAGES) > $(COVERAGE_REPORT) 2>&1; rest=$$?; \
+	wait $$shards; sharded=$$?; cat $(SHARD_REPORT) >> $(COVERAGE_REPORT); \
+	[ $$rest -eq 0 ] && [ $$sharded -eq 0 ] || { cat $(COVERAGE_REPORT); exit 1; }
 	@cat $(COVERAGE_REPORT)
 	$(TOOLBIN)/covercheck quality/rules.json < $(COVERAGE_REPORT)
 	@# The tests of memory and allocation of the expression package do not run under the race detector (it allocates more), so
