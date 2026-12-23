@@ -148,8 +148,15 @@ func (h *Hosting) reviseFollowed(ctx context.Context, u *work.Unit, ev RefUpdate
 		by = entry.Actor{Kind: entry.ActorKind(ev.PusherKind), Ref: ev.Pusher}
 	}
 	rows := make([]gitdb.SetPullsToBranchTipRow, 0, len(gave))
+	var changed []uuid.UUID
 	for _, m := range gave {
+		if m.SourceBranch == branch {
+			changed = append(changed, m.ID)
+		}
 		rows = append(rows, gitdb.SetPullsToBranchTipRow{ID: m.ID, RevisionCount: m.RevisionCount, Head: m.Head, Base: m.Base, SourceBranch: m.SourceBranch})
+	}
+	if err := h.testPulls(ctx, u, ev.Repository, &changer{Kind: string(by.Kind), ID: by.Ref, Holds: ev.Holds, HoldsUnknown: ev.HoldsUnknown}, changed...); err != nil {
+		return err
 	}
 	return h.reviseMoved(ctx, u, ev.Repository, branch, by, rows)
 }

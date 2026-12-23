@@ -27,6 +27,26 @@ type GitAlias struct {
 	CreatedAt time.Time
 }
 
+// class=operational; about=who pushed each branch last, which an approval of a pull request is held against
+type GitBranchPush struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational; note=a branch name, as in the Git ref
+	Branch string
+	// class=operational; note=the commit the push left the branch at, a row says nothing of any other
+	Commit string
+	// class=operational
+	ActorKind string
+	// class=operational; note=the id of the principal that pushed, never a name
+	Actor uuid.UUID
+	// class=operational
+	PushedAt time.Time
+}
+
 // class=operational; about=the commits made through the API that Git was asked for and that are not recorded yet, removed within minutes
 type GitCommitIntent struct {
 	// class=operational
@@ -63,6 +83,46 @@ type GitCommitIntent struct {
 	MergeHead *string
 	// class=operational; note=the source branch when the same move removes it, empty when it stays
 	DropBranch *string
+}
+
+// class=operational; about=the last result of each pipeline and step that ran for a pull request, which the rules of a merge read
+type GitPullCheck struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	RepositoryID uuid.UUID
+	// class=operational
+	PullRequestID uuid.UUID
+	// class=operational; note=the id of the pipeline that ran
+	SourceID uuid.UUID
+	// class=operational; note=the name of the pipeline when it reported
+	Name string
+	// class=operational; note=the step the result is of, empty for the pipeline as a whole
+	Step string
+	// class=operational; note=the pipeline file of the change was run and not the one of the target, which no rule rests on
+	IsProposed bool
+	// class=operational; note=the commit of the change that was tested
+	Head string
+	// class=operational; note=the commit of the target it was merged with, an older one than the target is at now makes the result old
+	Base string
+	// class=operational; note=which merge to test the run is of, an earlier one never replaces a later one
+	TestNumber int64
+	// class=operational; note=the id of the run
+	Flight uuid.UUID
+	// class=operational; note=the number of the run, an earlier run of the same merge never replaces a later one
+	Run int64
+	// class=operational
+	State string
+	// class=operational; note=a sentence or a code of the platform for why it ended so, no text of a customer
+	Reason string
+	// class=operational
+	StartedAt time.Time
+	// class=operational
+	EndedAt *time.Time
+	// class=operational
+	UpdatedAt time.Time
 }
 
 // class=secret; about=the comments of the threads of a pull request
@@ -169,6 +229,8 @@ type GitPullRequest struct {
 	MergedAt *time.Time
 	// class=operational
 	ClosedAt *time.Time
+	// class=operational; note=how many times the change was merged with its target to be tested, which orders its runs, empty for none
+	TestCount pgtype.Int8
 }
 
 // class=secret; about=the reviews of a pull request: what a reviewer said of one commit of it
@@ -269,6 +331,10 @@ type GitPullRevision struct {
 	Actor uuid.UUID
 	// class=operational
 	CreatedAt time.Time
+	// class=operational; note=what the pusher is, empty when the actor pushed or it is not known who did
+	PusherKind *string
+	// class=operational; note=the id of the principal that pushed the head before the actor opened or reopened the pull request, never a name
+	Pusher *uuid.UUID
 }
 
 // class=secret; about=the threads of comments of a pull request: what each is about, and whether it is resolved
@@ -433,6 +499,8 @@ type GitRefRule struct {
 	ApprovalAsks []string
 	// class=operational; note=how many approvals that count a pull request into a branch of the rule needs, empty for none
 	RequiredApprovals pgtype.Int4
+	// class=operational; note=the checks that must have passed for the commit that is merged, each a pipeline or a pipeline and a step with a slash between, empty for none
+	RequiredChecks []string
 }
 
 // class=operational; about=the repositories of an Organization that the platform hosts

@@ -183,6 +183,30 @@ type PipelinesFlightCounter struct {
 	NextNumber int64
 }
 
+// class=operational; about=the pull request each Flight of one is for
+type PipelinesFlightPull struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational
+	FlightID uuid.UUID
+	// class=operational; note=the hosted repository of the pull request, which stays when the pipeline is linked to another
+	RepositoryID uuid.UUID
+	// class=operational; note=the number of the pull request in its repository
+	Number int64
+	// class=operational; note=the commit of the pull request that was merged with its target to be tested
+	Head string
+	// class=operational; note=the commit of the target branch it was merged with
+	Base string
+	// class=operational; note=the name of the target branch
+	Target string
+	// class=operational; note=which merge to test of the pull request the Flight is of, a later one is higher
+	TestOrder int64
+	// class=operational; note=the definition is the one the pull request brings and not that of the target branch, so nothing rests on how the Flight ends
+	IsProposed bool
+}
+
 // class=operational; about=how many grants each Organization holds against its limit
 type PipelinesGrantCount struct {
 	// class=operational

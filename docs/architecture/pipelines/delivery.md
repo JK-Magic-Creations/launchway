@@ -84,7 +84,7 @@ flowchart LR
 | Trigger | Keys | Notes |
 |---|---|---|
 | Push | `on.push.branches`, `on.push.tags`, `paths`, `paths_ignore` | Acts on the tip of each moved ref; a deletion starts nothing; skip markers in the tip commit's subject skip push Flights. |
-| Pull request | `on.pull_request`, `into`, `paths`, `paths_ignore` | Runs only if the target branch's pipeline of the same key has `on.pull_request` (PIPE-9). A fork's Flight is restricted. |
+| Pull request | `on.pull_request`, `into`, `paths`, `paths_ignore` | Runs if the pipeline file of the target branch has `on.pull_request` (PIPE-9); the file of the change runs besides when the change touches it, and counts for nothing. No Flight of it is given a secret. |
 | Manual, API, MCP | inputs | The same checks on every path. |
 | Named webhook | `on.webhook[].name`, `ref`, `inputs` (body paths to inputs) | Authentication is set in the platform, never in the repository; bearer or signed body, a time window, an idempotency key. |
 | Result trigger | a CEL filter over the finished Flight, an allow-list of pipelines | One pipeline's finish starts another. |
@@ -104,6 +104,24 @@ The paths a push changed are read by the Git server when the ref moves (`git dif
 
 Tiers are the author's choice and a starter's default: a branch push runs the affected steps (path rules against each step's last covered commit); a pull request runs everything on the branch merged with the target; the target does not run again for a tree that was already tested.
 
+#### How a pull request starts a Flight
+
+A run of a pull request tests what the target branch will hold, not the change alone. When a pull request is opened or reopened, and at each push to its branch, the Git module merges the change with the target, keeps the merge under `refs/launchway/pull/<number>/merge`, a ref nobody can push to, and says so in a signal (`git.pull_request_test_merge`): the pull request's number, the commit merged, the target branch and its commit, the merge, the paths the pull request changes, and who acted, with the permissions they hold. A change that has conflicts makes no merge and so no signal and no Flight; the pull request names the conflict.
+
+The pipelines module starts a Flight of each live pipeline linked to the repository, as for a push, with `flight.event` `pull_request`. The Station reads the definition at the target's commit (PIPE-9), the planner decides by its `on.pull_request`, and the steps check out the merge. The Flight names no branch, and no step is given a secret (`secrets_withheld`: `pull_request`), nor is any in a repeat of it, in a later attempt or in a clean-up step. This follows from what kind of run it is and from nothing else: no grant and no pattern of refs changes it. The Station is not given the credential the pipeline names to clone with either, but one of the run's own that reads this repository alone. A Flight cannot be started by hand at the ref of a pull request. The ref the merge is kept under orders the Flights of one pull request by its revisions, so a newer revision replaces an older Flight as a newer push to a branch does, `supersede` included. The Flight keeps the commit of the target it was merged with: when the target moves on, the result is old, and nothing starts again by itself: `gitTestPullRequest` asks for a new merge and new Flights.
+
+A change that touches the pipeline file starts a **second Flight**, marked `proposed`, that reads the file of the change. So does one whose paths are not known. It is given no secret either. Its result is shown beside the other and satisfies no required check, so a change cannot loosen its own test by its pipeline file, and its author still sees whether the new file works. In a repository whose target has no pipeline file yet, this is the only Flight; the file counts once the pull request is merged. Each Flight tells the pull request what it came to when it starts and when it ends (`git.pull_check`), with its steps at the end ([Required checks](../git/review.md#built-so-far)).
+
+What this does not protect: the **scripts** a file calls come from the merge, so from the change. A step that runs `./scripts/test.sh` runs the script as the change has it, and a change that empties the script passes. A reviewer reads such a script as they read the pipeline file; an owners rule on it is the place to ask for one.
+
+When the target's file cannot be read (Git failed, the Station was refused, the server did not answer), the Flight fails and so does its check. It is never judged by a file that was read before.
+
+**After an upgrade** from a release without pull request runs, none starts until no server of that release is left: such a server would have the pipeline file read at the change. The operator says so by running the [removing migrations](../../reference/run-the-server.md) after the rollout (`0041_contract_pull_secrets.sql` and `0042_contract_validate_pull_secrets.sql`). A pull request opened or pushed to meanwhile waits and is looked at again every five minutes, so its test starts soon after. Do these in order:
+
+1. Roll out the release, and run the removing migrations when every server is new.
+2. Look at your pools. A pool whose list of starts is empty takes any start, and from now on that includes pull requests: **changes that nobody has merged or approved run on its Stations**, without secrets. Name the starts it takes (`push`, `manual`) where that is not wanted.
+3. Only then name required checks in a rule of refs. A server of the older release does not know them and would merge without them.
+
 ### Event sources
 
 Sources are schedules, inbound webhooks, object-store notifications, message brokers and streams. Brokers and streams are read by a Station, never by the server (PIPE-16). Each source has a CEL filter, a deduplication key, windows that group events, a replay of a past event, and a dry-run tester that shows what an event would start. Every event is kept with its decision (DLV-1).
@@ -114,7 +132,7 @@ Sources are schedules, inbound webhooks, object-store notifications, message bro
 
 ### Status back to Git hosts
 
-For a hosted repository, Flights are checks of the pull request. For an outside host, the connection writes a commit status per pipeline and per failed step, one pull-request comment edited in place, and releases, through a Station (DLV-12). Outside tools may post results that a branch rule can require (see [required checks](../git/review.md#required-checks)). A badge shows a pipeline's or a release's status.
+For a hosted repository, Flights are checks of the pull request, which is built. For an outside host, the connection writes a commit status per pipeline and per failed step, one pull-request comment edited in place, and releases, through a Station (DLV-12). Outside tools may post results that a branch rule can require (see [required checks](../git/review.md#required-checks)). A badge shows a pipeline's or a release's status.
 
 ### Clearances
 

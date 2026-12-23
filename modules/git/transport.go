@@ -137,6 +137,9 @@ func (h *Hosting) recordPush(ctx context.Context, u *work.Unit, repository uuid.
 		if err := h.sendRefUpdated(ctx, u, repository, name, ids, by); err != nil {
 			return err
 		}
+		if err := keepBranchPush(ctx, u, repository, name, ids, by); err != nil {
+			return err
+		}
 	}
 	if err := h.wantMaintain(ctx, u, repository); err != nil {
 		return err

@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
@@ -70,3 +72,16 @@ func StepAsShown(s Step) StepBody { return stepBodyOf(s) }
 
 // FlightAsShown is a Flight as the API answers it.
 func FlightAsShown(f Flight) FlightBody { return flightBodyOf(f) }
+
+// WithheldForEvent is why a Flight that an event started, and that has nothing kept about its secrets, is given none.
+func WithheldForEvent(event string) string {
+	return WithheldOn(event, "main", "refs/heads/*")
+}
+
+// WithheldOn is why a Flight at a ref, which is its full name, is given no secret by a pipeline whose patterns are these, when nothing was kept
+// about its secrets. It is empty when it is given them.
+func WithheldOn(event, ref string, patterns ...string) string {
+	repository, kind := uuid.New(), RefPull
+	return secretsWithheldFor(pipelinesdb.PipelinesPipeline{RepositoryID: &repository, SecretRefs: patterns},
+		pipelinesdb.PipelinesFlight{Event: &event, Ref: ref, RefKind: &kind, CreatedAt: time.Unix(1, 0)}, defaultBranch{name: "main"})
+}

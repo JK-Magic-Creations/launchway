@@ -5,11 +5,13 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
 )
 
 // ServerRefs is the one namespace of refs that is the server's own: what it writes for itself, such as the merge a pull request run
 // checks, lives there, and nothing a client sends writes or deletes it. Every other name under refs/ is the pusher's to write.
-const ServerRefs = "refs/launchway/"
+const ServerRefs = gitview.ServerRefs
 
 const serverOwned = ServerRefs + " is the server's own: no push writes or deletes it"
 

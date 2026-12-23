@@ -214,7 +214,7 @@
       "properties": {
         "pull_request": {
           "$ref": "#/$defs/pull_request",
-          "description": "Start a Flight for a pull request, which is read and does not start runs yet. Written pull_request: {} it matches every pull request."
+          "description": "Start a Flight for a pull request. Its steps run on the change merged with the target branch, by the pipeline file the target branch has, with no secret. Written pull_request: {} it matches every pull request."
         },
         "push": {
           "$ref": "#/$defs/push",
@@ -325,7 +325,7 @@
           ]
         },
         "supersede": {
-          "description": "true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch is left alone unless { default_branch: true } says so too, and tags always are. Without it nothing is canceled.",
+          "description": "true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch is left alone unless { default_branch: true } says so too, and tags always are. Without it no push cancels anything. A newer change to a pull request replaces the one before unless false is written.",
           "oneOf": [
             {
               "type": "boolean"

@@ -92,13 +92,22 @@ func (f *Flights) queueRead(ctx context.Context, u *work.Unit, pool, id uuid.UUI
 }
 
 // failUnread ends a Flight whose definition no Station could read. A Flight that a push started, for a ref that the pipeline's definition does not
-// run on as it was read last, was asked for by nobody: it ends as one the definition did not want, and is not a failure.
+// run on as it was read last, was asked for by nobody: it ends as one the definition did not want, and is not a failure. For a pull request
+// there is no such guess: the definition read last may be that of any branch, and a check that does not apply would let the change be merged
+// with nothing run and the target's file never read. It fails, and so does its check.
 func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, code string) error {
 	pr, err := pipelinesdb.New(u.Tx()).GetPipelineByID(ctx, pipelinesdb.GetPipelineByIDParams{OrgID: u.Organization(), ID: fl.PipelineID})
 	if err != nil {
 		return notFound(err)
 	}
-	if kind, pushed := pushedKind(fl); pushed {
+	p, err := pullOf(ctx, u, fl)
+	if err != nil {
+		return err
+	}
+	if p != nil && code == CodeNoFile {
+		return f.withoutFile(ctx, u, fl, pr, *p)
+	}
+	if _, asked, _ := wants(fl, p, &definition.Definition{}); asked && p == nil {
 		last, lerr := pipelinesdb.New(u.Tx()).LastDefinitionOf(ctx, pipelinesdb.LastDefinitionOfParams{OrgID: u.Organization(), PipelineID: fl.PipelineID})
 		if lerr != nil && !tenancy.IsNoRows(lerr) {
 			return lerr
@@ -108,7 +117,7 @@ func (f *Flights) failUnread(ctx context.Context, u *work.Unit, fl pipelinesdb.P
 			if derr != nil {
 				return derr
 			}
-			if wanted, _ := decidePush(def.On.Push, kind, fl.Ref, fl.TriggerChanged, fl.TriggerChanged != nil); !wanted {
+			if wanted, _, _ := wants(fl, p, def); !wanted {
 				_, err = f.decideTrigger(ctx, u, fl, pr, def, PlanResult{})
 				return err
 			}

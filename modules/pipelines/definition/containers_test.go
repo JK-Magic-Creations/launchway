@@ -81,7 +81,7 @@ func TestThePipelineOfThisRepositoryIsRead(t *testing.T) {
 	}
 	r := Parse(raw, Options{File: DefaultPath})
 	var refused []string
-	for _, p := range blocking(r.Problems) {
+	for _, p := range r.Problems {
 		if p.Severity == SeverityWarning { // the password of the throw-away database
 			continue
 		}

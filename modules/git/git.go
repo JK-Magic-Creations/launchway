@@ -162,7 +162,7 @@ func (m Module) Manifest() module.Manifest {
 		// A merge is a decision. Whether the caller could make it is said beside the answer to whether it can be made (gitGetPullMergeability).
 		Decisions: []string{PermissionMerge},
 		Asks:      []string{PermissionPulls, permissionPush, permissionOpenPull, permissionPushDefault, permissionRunPipelines, permissionReadPipelines, PermissionMerge, permissionPlace},
-		Records:   append(append(kinds(), pullKinds()...), append(append(pullReviewKinds(), pullMergeKinds()...), pullThreadKinds()...)...),
+		Records:   append(append(kinds(), pullKinds()...), append(append(append(pullReviewKinds(), pullMergeKinds()...), pullTestKinds()...), pullThreadKinds()...)...),
 		Resources: []projects.KindDecl{{Name: resourceRepository, Explain: "A Git repository of the Organization.", Read: PermissionRead}},
 		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: resourceKind, Explain: "A Git repository of the Organization, by its id.",
 			Props: []module.GraphProp{{Name: "name", Type: module.GraphString, Max: 100}}}}},
@@ -170,8 +170,10 @@ func (m Module) Manifest() module.Manifest {
 		Sealed: []module.SealedColumn{{Table: "git.pull_requests", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "body_sealed"}, {Table: "git.pull_reviews", Column: "dismissed_reason_sealed"},
 			{Table: "git.pull_threads", Column: "lines_sealed"}, {Table: "git.pull_comments", Column: "body_sealed"}},
 		Lookups:       []module.LookupKind{{Kind: LookupRepository, Explain: "Whether an id names a live repository of the Organization, and its name."}, {Kind: LookupCommitOnRef, Explain: "Whether a commit is in the history of a branch or a tag of a repository now, by the key of the three."}},
+		Reports:       []module.ReportKind{{Kind: ReportPullCheck, Explain: "What a run for a pull request came to, of the pipeline and of each step: kept as a check of the pull request, which the rules of its target branch may ask for before a merge."}},
 		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: KindPullFollow}},
-		Signals:       []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."}},
+		Signals: []module.SignalKind{{Kind: SignalRemoved, Explain: "A repository was removed for good: its id, so that what is linked to it can let go."}, {Kind: SignalRefUpdated, Explain: "A push moved a ref of a repository: the repository, the full ref, the commits it moved from and to and the paths the move changed (or that they are unknown)."},
+			{Kind: SignalPullTestMerge, Explain: "The change of a pull request was merged with its target to be tested: the repository, the pull request, the commit of the change, the one of the target and the merge, the paths the pull request changes, and who made the change."}},
 		Jobs: []module.JobKind{
 			{Kind: KindPlace, Explain: "Gives a page of the repositories that have no place in a Project one, in the default Project, and queues itself while there are more."},
 			{Kind: KindDiskSync, Long: true,
@@ -184,6 +186,8 @@ func (m Module) Manifest() module.Manifest {
 			{Kind: KindPullSettle, Explain: "Takes a page of the revisions that pushes gave the pull requests of a repository and queues the read of their history; it reads no Git."},
 			{Kind: KindPullRead, Long: true,
 				Explain: "Reads, for a page of those revisions, whether each push rewrote history and the merge base, with no transaction open and under a time of its own, and writes what it found in one short unit; a revision it cannot read yet stays pending and is tried again."},
+			{Kind: KindPullTest, Long: true,
+				Explain: "Merges the change of a pull request with its target, with no transaction open, keeps the merge under a ref of the server's own and tells the modules that test it. It says nothing of a change that has conflicts, and the branches stay where they are."},
 			{Kind: KindRepositoryPurge, Explain: "Erases the next batch of the pull requests of a repository that is being purged and queues the next, and removes the repository after the last."},
 			{Kind: KindPullRetip, Long: true,
 				Explain: "Reads the two branches of a pull request that was just opened or reopened, with no transaction open, and gives it the revision of a push that landed between the read that made it and its commit; it writes nothing when the pull request is closed or has since been moved by a push."},
@@ -207,6 +211,8 @@ func (m Module) Manifest() module.Manifest {
 		},
 		Bookkeeping: []work.Bookkeeping{
 			{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"},
+			{Table: "git.branch_pushes", Reason: "a note of who pushed each branch last, kept with the push: the record of the push is its entry"},
+			{Table: "git.pull_checks", Reason: "what the last run of each pipeline came to for a pull request, as the run reported it: the run has its own entries"},
 			{Table: "git.pull_viewed", Reason: "what a person has read of a pull request, for their own eyes: it changes nothing of the pull request, and a ledger of who read what is not wanted"},
 			{Table: "git.repository_storage", Reason: "where the disk job stands with a repository, kept while it is not made: the making of the repository is its entry"},
 		},
@@ -227,6 +233,7 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 		kit.JobLong(KindPullRead, h.readPulls, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 		kit.JobLong(KindPullRetip, h.retipPull, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 		kit.JobLong(KindPullBranch, h.settleBranch, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+		kit.JobLong(KindPullTest, h.testPull, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
 		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 		kit.JobLong(KindPullPlace, h.placeThreads, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
@@ -268,7 +275,7 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	if kj := kit.Jobs(); kj != nil && h.jobs == nil {
 		h.jobs, h.log = kj, kit.Logger()
 	}
-	if err = errors.Join(kit.Lookup(LookupRepository, h.lookupRepository), kit.Lookup(LookupCommitOnRef, byKeyOnly), kit.LookupByKey(LookupCommitOnRef, h.lookupCommitOnRef)); err != nil {
+	if err = errors.Join(kit.Lookup(LookupRepository, h.lookupRepository), kit.Lookup(LookupCommitOnRef, byKeyOnly), kit.LookupByKey(LookupCommitOnRef, h.lookupCommitOnRef), kit.Report(ReportPullCheck, h.takePullCheck)); err != nil {
 		return err
 	}
 	r := kit.API()
@@ -370,6 +377,8 @@ func (h *Hosting) bindPulls(r *api.Registry) error {
 		api.HandleOrg(r, "gitClosePullRequest", h.closePull),
 		api.HandleOrg(r, "gitReopenPullRequest", h.reopenPull),
 		api.HandleOrg(r, "gitGetPullMergeability", h.getMergeability),
+		api.HandleOrg(r, "gitListPullChecks", h.listPullChecks),
+		api.HandleOrg(r, "gitTestPullRequest", h.testPullAgain),
 		api.HandleOrg(r, "gitMergePullRequest", h.mergePull),
 		api.HandleOrg(r, "gitListPullRevisions", h.listPullRevisions),
 		api.HandleOrg(r, "gitGetPullFiles", h.pullFiles),
@@ -513,6 +522,12 @@ func (p participant) eraseRows(ctx context.Context, e *work.Erasure) (done bool,
 // more.
 func (p participant) erasePulls(ctx context.Context, q *gitdb.Queries, org uuid.UUID) (more bool, err error) {
 	for _, erase := range []func() (int64, error){
+		func() (int64, error) {
+			return q.EraseBranchPushes(ctx, gitdb.EraseBranchPushesParams{OrgID: org, Batch: p.batch})
+		},
+		func() (int64, error) {
+			return q.ErasePullChecks(ctx, gitdb.ErasePullChecksParams{OrgID: org, Batch: p.batch})
+		},
 		func() (int64, error) {
 			return q.ErasePullViewed(ctx, gitdb.ErasePullViewedParams{OrgID: org, Batch: p.batch})
 		},

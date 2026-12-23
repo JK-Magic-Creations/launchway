@@ -25,7 +25,7 @@ import {
 import { layersOf, readRunway } from "./runway.ts";
 import { ServerPipeline } from "./ServerPipeline.tsx";
 import { ServerRun } from "./ServerRun.tsx";
-import { stateWords } from "./words.ts";
+import { refWords, stateWords } from "./words.ts";
 
 // The page asks again every few seconds while something runs; the tests ask in tens of milliseconds, and one of them keeps the real
 // numbers to the contract's calm.
@@ -392,7 +392,7 @@ describe("reading the pipeline file", () => {
       ["two"],
       ["three"],
     ]);
-    expect(read.ok && read.definition.starts).toEqual(["push"]);
+    expect(read.ok && read.definition.starts).toEqual(["push", "pull_request"]);
     expect(read.ok && read.definition.name).toBe("quoted");
     expect(read.ok && read.definition.blocks[0]?.steps[0]?.description).toBe("Say: hello # not a comment");
     expect(read.ok && read.definition.blocks[1]?.steps[0]?.when).toBe("only on a condition");
@@ -468,6 +468,12 @@ describe("the page of a pipeline", () => {
   it("never lists a run that went on without a failed step as a plain success", () => {
     expect(stateWords({ status: "succeeded", allowed_failures: 2 })).toBe("Passed, 2 failed (allowed)");
     expect(stateWords({ status: "succeeded", allowed_failures: 0 })).toBe("Passed");
+  });
+
+  it("names a run of a pull request by the pull request, and any other by its ref", () => {
+    const pull_request = { number: 12, head: sha, into: "main", base: sha, proposed: false };
+    expect(refWords({ ref: "refs/launchway/pull/12/merge", pull_request })).toBe("pull request #12 into main");
+    expect(refWords({ ref: "release/1" })).toBe("release/1");
   });
 
   it("reads older runs by the cursor the server gave", async () => {

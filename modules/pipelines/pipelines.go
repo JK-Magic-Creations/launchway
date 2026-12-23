@@ -55,13 +55,14 @@ func (Module) Manifest() module.Manifest {
 		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: TargetPipeline, Explain: "A pipeline of the Organization, by its id.",
 			Props: []module.GraphProp{{Name: "name", Type: module.GraphString, Max: nameBound}}}}},
 		PlaceJob:      KindPlace,
-		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalRemoved, Job: JobUnlink}},
+		Subscriptions: []module.Subscription{{Signal: SignalRefUpdated, Job: JobPush}, {Signal: SignalPullMerged, Job: JobPull}, {Signal: SignalRemoved, Job: JobUnlink}},
 		Jobs: []module.JobKind{
 			{Kind: KindCount, Explain: "Counts the Flights of one pipeline for the sums its Project is shown with, after a change of build or of the default branch."},
 			{Kind: KindPlace, Explain: "Gives a page of the pipelines that have no place in a Project one, beside their repositories, and queues itself while there are more."},
 			{Kind: JobUnlink, Explain: "Takes the link to a hosted repository off the pipelines linked to it, once the repository is removed for good, and records why."},
 			{Kind: JobPushStart, Explain: "Starts the Flight of one pipeline for one push, as the pusher, once; it records why when it starts none, and is retried when the pipeline or its repository is at a limit."},
 			{Kind: JobPush, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a push to one of its branches or tags, once for each pipeline however often the push is delivered."},
+			{Kind: JobPull, Explain: "Queues the start of a Flight for each pipeline linked to a repository, for a pull request that was merged with its target to be tested."},
 			{Kind: JobPlanLost, Explain: "Fails a Flight as lost, once the queue has lost the item that read its definition: the Flight ends failed with the cause station_lost."},
 			{Kind: JobDeadline, Explain: "Cancels a Flight that has not ended at its deadline, with every step that has not ended: the Flight ends canceled with the cause deadline."},
 			{Kind: JobReplace, Explain: "Cancels the Flights that older pushes to a branch started, once a newer push has one and the pipeline's file says that it replaces them."},
@@ -101,7 +102,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 	if q := kit.Jobs(); q != nil {
 		queue = q
 	}
-	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit)
+	flights := NewFlights(records, kit.Stations(), kit.Clock()).WithJobs(queue).WithBlobs(kit.Blobs()).WithLogger(kit.Logger()).WithLedger(kit).WithReports(kit.Reports())
 	if m.store != nil {
 		flights.blobs = m.store
 	}
@@ -166,6 +167,7 @@ func (m Module) Start(_ context.Context, kit *module.Kit) error {
 func bindJobs(kit *module.Kit, h *handlers) error {
 	return errors.Join(
 		kit.Job(JobPush, h.OnPush, jobs.KindOptions{}),
+		kit.Job(JobPull, h.OnPull, jobs.KindOptions{}),
 		kit.Job(JobPushStart, h.StartPush, jobs.KindOptions{}),
 		kit.Job(JobUnlink, Unlink, jobs.KindOptions{}),
 		kit.Job(KindPlace, h.PlaceJob, jobs.KindOptions{}),
@@ -207,10 +209,13 @@ func (participant) Erase(ctx context.Context, e *work.Erasure) (done bool, err e
 	err = e.Do(ctx, func(ctx context.Context, tx tenancy.Tx) error {
 		q, org := pipelinesdb.New(tx), e.Organization()
 		// What hangs on a pipeline goes first, a batch of one kind at a time, so a pipeline's removal never cascades over more rows than a
-		// batch: the attempts, the Flights, the definitions the Flights named, the Flight numbers, then the pipelines.
+		// batch: the attempts, the pull requests of the Flights, the Flights, the definitions the Flights named, the Flight numbers, then the pipelines.
 		for _, erase := range []func() (int64, error){
 			func() (int64, error) {
 				return q.EraseAttempts(ctx, pipelinesdb.EraseAttemptsParams{OrgID: org, Batch: eraseBatch})
+			},
+			func() (int64, error) {
+				return q.EraseFlightPulls(ctx, pipelinesdb.EraseFlightPullsParams{OrgID: org, Batch: eraseBatch})
 			},
 			func() (int64, error) {
 				return q.EraseFlights(ctx, pipelinesdb.EraseFlightsParams{OrgID: org, Batch: eraseBatch})

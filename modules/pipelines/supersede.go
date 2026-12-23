@@ -26,15 +26,22 @@ const JobReplace = "pipelines.flight_replace"
 // server before this one takes too, and which has nothing to do when the Flight no longer replaces any.
 const JobStartWaiting = "pipelines.flight_start_waiting"
 
-// CauseReplaced says that a newer push to the same branch started a Flight, and that the pipeline's file has it replace the older ones.
+// CauseReplaced says that a newer push to the same branch, or a newer change to the same pull request, started a Flight that replaces the older ones.
 const CauseReplaced = "replaced"
 
 // replaceBatch is how many older Flights one run of the job cancels; it queues another for the rest.
 const replaceBatch = 10
 
-// replacesOlder says whether the Flight is one of a push to a branch whose definition replaces the older ones.
+// replacesOlder says whether the Flight replaces the older ones: that of a push to a branch when its definition says so, and that of a pull
+// request unless its definition says that it does not.
 func replacesOlder(fl pipelinesdb.PipelinesFlight, def *definition.Definition) bool {
-	return def.Supersede != nil && *def.Supersede && fl.TriggerPushOrder.Valid && deref(fl.TriggerRefKind) == RefBranch
+	if !fl.TriggerPushOrder.Valid || deref(fl.TriggerRefKind) != RefBranch {
+		return false
+	}
+	if def.Supersede == nil {
+		return isForPull(fl) // the merge of an older change is what nobody will ever have
+	}
+	return *def.Supersede
 }
 
 // queueReplace queues the jobs of a Flight that was planned: the one that cancels older ones, and, when it waits for them, the one that starts it.
@@ -144,7 +151,7 @@ func (f *Flights) waitsForOlder(ctx context.Context, u *work.Unit, fl pipelinesd
 }
 
 func hasOpenOlder(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight) (bool, error) {
-	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), PipelineID: fl.PipelineID, Ref: fl.Ref, PushOrder: fl.TriggerPushOrder.Int64, Now: u.Now()})
+	return pipelinesdb.New(u.Tx()).HasOpenOlderPush(ctx, pipelinesdb.HasOpenOlderPushParams{OrgID: u.Organization(), ID: fl.ID, Now: u.Now()})
 }
 
 // startAfterOlder starts the steps of a Flight that waited for older ones if those have ended, and says whether it still waits for one.

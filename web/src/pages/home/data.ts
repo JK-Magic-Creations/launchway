@@ -6,6 +6,7 @@ import type { Schemas } from "../../api/contract.gen.ts";
 import type { ApiError } from "../../api/http.ts";
 import { latestAttempts } from "../../pipelines/reads.ts";
 import { layersOf } from "../../pipelines/runway.ts";
+import { refWords } from "../../pipelines/words.ts";
 
 type Repository = Schemas["GitRepository"];
 type Flight = Schemas["Flight"];
@@ -59,7 +60,7 @@ function runOf(p: Schemas["Pipeline"], f: Flight): Run {
     pipeline: p.name,
     repository: nameFromAddress(p.repository_url),
     status: f.status,
-    ref: f.ref,
+    ref: refWords(f),
     commit: f.commit ?? null,
     startedBy: f.started_by,
     createdAt: f.created_at,

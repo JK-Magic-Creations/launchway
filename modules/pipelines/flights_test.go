@@ -51,9 +51,16 @@ type flightWorld struct {
 	clk     *clock.Fake
 	auth    *fakeAuth
 	queued  *recordedJobs
+	told    *toldChecks
 }
 
 func newFlightWorld(t *testing.T) *flightWorld {
+	t.Helper()
+	return newFlightWorldOn(t, "")
+}
+
+// newFlightWorldOn is newFlightWorld on a database of the test's own, or on a new one for "".
+func newFlightWorldOn(t *testing.T, database string) *flightWorld {
 	t.Helper()
 	started := moduletest.Start(t, pipelines.Module{}, gitStub{})
 	keys := crypttest.New(t)
@@ -66,7 +73,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 		participants = append(participants, p)
 	}
 	man := pipelines.Module{}.Manifest()
-	cell, appURL := wall.NewCellWith(t, wall.Pool{Participants: participants, Settings: started.Set},
+	cell, appURL := wall.NewCellWith(t, wall.Pool{Database: database, Participants: participants, Settings: started.Set},
 		wall.SourceOf(man.Name, wall.Migrations{FS: man.Migrations.FS, Dir: man.Migrations.Dir}))
 	a, b := wall.NewOrganization(t, cell, "flights-a"), wall.NewOrganization(t, cell, "flights-b")
 	crypttest.Provision(t, keys, a)
@@ -78,6 +85,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 	fix := stationsfix.New(t, cell, keys, a, map[string]string{pipelines.KindPlanItem: pipelines.Name, pipelines.KindStepItem: pipelines.Name})
 	pool, st := fix.Provision(t)
 	clk := clock.NewFake(fixedNow)
+	told := &toldChecks{}
 	repos, queued, auth := &fakeRepos{names: map[uuid.UUID]string{}, branch: map[uuid.UUID]string{}}, &recordedJobs{}, &fakeAuth{denied: map[string]bool{}}
 	records := pipelines.New(started.Set.Settings(pipelines.Name)).WithLookups(repos).WithAuthorizer(auth)
 	var sealed [][2]string
@@ -85,7 +93,7 @@ func newFlightWorld(t *testing.T) *flightWorld {
 		sealed = append(sealed, [2]string{c.Table, c.Column})
 	}
 	return &flightWorld{
-		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}).UseSealer(crypttest.Sealer(t, keys, sealed...)), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued,
+		cell: cell, appURL: appURL, erasure: erasure, a: a, b: b, rec: rec, records: records, flights: pipelines.NewFlights(records, fix.Units(), clk).WithJobs(queued).WithLedger(ownLedger{}).WithReports(told).UseSealer(crypttest.Sealer(t, keys, sealed...)), fix: fix, pool: pool, station: st, repos: repos, auth: auth, queued: queued, told: told,
 		units: worktest.Units{Module: man.Name, Recorder: rec, Checker: wall.Checker(t, cell), Clock: clk}, clk: clk,
 	}
 }
@@ -581,8 +589,13 @@ func TestAPipelineWithAnOpenFlightIsNotPurged(t *testing.T) {
 	}
 }
 
-// insertFilesOf writes an artifact and an output of an attempt: they go with the attempt, and with the Organization.
+// insertFilesOf writes an artifact and an output of an attempt, and the pull request of its Flight: they go with those, and with the Organization.
 func insertFilesOf(ctx context.Context, q *pipelinesdb.Queries, org, flightID, attempt uuid.UUID) error {
+	if _, err := q.InsertFlightPull(ctx, pipelinesdb.InsertFlightPullParams{
+		OrgID: org, ID: uuid.New(), FlightID: flightID, RepositoryID: uuid.New(), Number: 7, Head: pullHead, Base: pullBase, Target: "main", TestOrder: 1,
+	}); err != nil {
+		return err
+	}
 	if _, err := q.InsertArtifact(ctx, pipelinesdb.InsertArtifactParams{
 		OrgID: org, ID: uuid.New(), FlightID: flightID, AttemptID: attempt, Name: "dist",
 		ObjectID: uuid.New(), Files: 1, Bytes: 10, Manifest: []byte("[]"),
@@ -640,7 +653,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 	}
 	w.mustStart(t, w.a, "gone-started", "")
 	before := w.holdingsOf(t, w.a)
-	if want := (holdings{Definitions: 1, DefinitionFiles: 1, Flights: flights + 1, StepAttempts: flights, FlightCounters: 1, Artifacts: 1, Outputs: 1}); before != want {
+	if want := (holdings{Definitions: 1, DefinitionFiles: 1, FlightPulls: 1, Flights: flights + 1, StepAttempts: flights, FlightCounters: 1, Artifacts: 1, Outputs: 1}); before != want {
 		t.Fatalf("what the Organization holds before its deletion: %+v, want %+v", before, want)
 	}
 	kept := w.holdingsOf(t, w.b)
@@ -661,7 +674,7 @@ func TestErasingAnOrganizationRemovesItsFlights(t *testing.T) {
 }
 
 // holdings is how many rows of the tables of Flights an Organization holds.
-type holdings struct{ Definitions, DefinitionFiles, Flights, StepAttempts, FlightCounters, Artifacts, Outputs int64 }
+type holdings struct{ Definitions, DefinitionFiles, FlightPulls, Flights, StepAttempts, FlightCounters, Artifacts, Outputs int64 }
 
 // holdingsOf counts the rows of the tables of Flights that the Organization of the scope holds, in the module's own read of them.
 func (w *flightWorld) holdingsOf(t *testing.T, scope tenancy.Scope) holdings {
@@ -669,7 +682,7 @@ func (w *flightWorld) holdingsOf(t *testing.T, scope tenancy.Scope) holdings {
 	var out holdings
 	if err := w.do(t, scope, true, func(ctx context.Context, u *work.Unit) error {
 		row, err := pipelinesdb.New(u.Tx()).CountFlightHoldings(ctx, u.Organization())
-		out = holdings{row.Definitions, row.DefinitionFiles, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
+		out = holdings{row.Definitions, row.DefinitionFiles, row.FlightPulls, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -700,7 +713,7 @@ func (p *watched) Erase(ctx context.Context, e *tenancy.Erasure) (bool, error) {
 	var held holdings
 	err = e.InOrg(ctx, tenancy.Options{ReadOnly: true}, func(ctx context.Context, tx tenancy.Tx) error {
 		row, countErr := pipelinesdb.New(tx).CountFlightHoldings(ctx, e.Organization())
-		held = holdings{row.Definitions, row.DefinitionFiles, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
+		held = holdings{row.Definitions, row.DefinitionFiles, row.FlightPulls, row.Flights, row.StepAttempts, row.FlightCounters, row.Artifacts, row.Outputs}
 		return countErr
 	})
 	p.mu.Lock()

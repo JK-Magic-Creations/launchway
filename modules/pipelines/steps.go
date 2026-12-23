@@ -165,6 +165,7 @@ func (r StepResult) check() error {
 type stepOf struct {
 	attempt pipelinesdb.PipelinesStepAttempt
 	flight  pipelinesdb.PipelinesFlight
+	pull    *PullTrigger // the pull request the Flight is for, nil for none
 	def     *definition.Definition
 	pipe    pipelinesdb.PipelinesPipeline
 }
@@ -212,7 +213,7 @@ func readStep(ctx context.Context, u *work.Unit, subject uuid.UUID) (stepOf, err
 	return s, s.readRest(ctx, u)
 }
 
-// readRest reads the definition and the pipeline of the Flight.
+// readRest reads the definition, the pipeline and the pull request of the Flight.
 func (s *stepOf) readRest(ctx context.Context, u *work.Unit) error {
 	db := pipelinesdb.New(u.Tx())
 	if s.flight.DefinitionID == nil {
@@ -221,6 +222,9 @@ func (s *stepOf) readRest(ctx context.Context, u *work.Unit) error {
 	row, err := db.GetDefinition(ctx, pipelinesdb.GetDefinitionParams{OrgID: u.Organization(), ID: *s.flight.DefinitionID})
 	if err != nil {
 		return fmt.Errorf("the definition of a Flight: %w", err)
+	}
+	if s.pull, err = pullOf(ctx, u, s.flight); err != nil {
+		return err
 	}
 	if s.def, err = definition.Decode(row.Body); err != nil {
 		return fmt.Errorf("the definition of a Flight: %w", err)
@@ -353,10 +357,7 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 	if err == nil {
 		err = f.recheck(ctx, u, s, &out)
 	}
-	if err == nil && f.units != nil {
-		err = f.strictPool(ctx, u, s, &out)
-	}
-	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, branch.name) {
+	if err == nil && out.Checkout.Enabled && wantsCloneToken(s.pipe, s.flight, branch.name) {
 		if out.CloneToken, err = f.cloneToken(ctx, u, item, fence, s.flight.ID, *s.pipe.RepositoryID); err != nil {
 			return StepWork{}, err
 		}
@@ -485,7 +486,7 @@ func stepWorkOf(s stepOf, branch defaultBranch, grants []Grant, org string) (Ste
 			out.GrantHint = lateRefHint
 		}
 	}
-	if ref, named := namedCredential(s.pipe); named {
+	if ref, named := cloneCredential(s.pipe, s.flight); named {
 		if covered(grants, UseGit, ref) {
 			out.Credential = &ref // the credential to clone the repository is not one of the step's secrets, and is granted as the use git
 		} else {
@@ -643,7 +644,8 @@ func stepFinishedFacts(s stepOf, in StepResult, status string) map[string]any {
 	return facts
 }
 
-// secretsGiven decides which of a step's secrets it is given: none when the pipeline file was read where its secrets may not be used (the
+// secretsGiven decides which of a step's secrets it is given: none in a Flight for a pull request, whatever its ref and the patterns are, as
+// what kind of run it is comes before every other question; none when the pipeline file was read where its secrets may not be used (the
 // ref rule: unlinked, ref_not_allowed), and otherwise those a grant covers for the pipeline that was made before what the Flight runs was asked
 // for; the others are withheld with no_grant, or with granted_after_start when only later grants cover them. It answers what was given, why
 // anything was withheld, and what was.

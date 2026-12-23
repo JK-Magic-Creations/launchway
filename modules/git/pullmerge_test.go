@@ -56,7 +56,7 @@ func ofHead(head, more string) string { return fmt.Sprintf(`{"head":%q%s}`, head
 func (s mergeServer) can(t *testing.T, who string) string {
 	t.Helper()
 	a := s.w.as(t, who, "GET", pullOne+"/mergeability", "")
-	expect(t, "mergeability", a, 200, "checks_judged", "false")
+	expect(t, "mergeability", a, 200)
 	out := []string{fmt.Sprint(a.body["state"])}
 	for _, raw := range itemsOf(t, a.body["blockers"]) {
 		out = append(out, fmt.Sprint(object(t, raw)["code"]))
@@ -227,6 +227,51 @@ func TestADeveloperMergesIntoTheDefaultBranchOnlyWithAMaintainersApprovalOfTheCo
 	expect(t, "cy approves ann's", s.review(t, "cy", "approve", hex("c"), ""), 201)
 	expect(t, "ann merges", s.merge(t, "ann", ofHead(hex("c"), "")), 200)
 	s.published(t, 1)
+}
+
+// Who pushed the branch is known when somebody else opens or reopens the pull request, and when the push is recorded only after that: their
+// approval is not one of somebody who only read, also once the commit went away and came back by another.
+func TestWhoPushedTheBranchBeforeThePullRequestIsNotIndependentOfIt(t *testing.T) {
+	early := hex("5")
+	for name, before := range map[string]func(t *testing.T, s mergeServer){
+		"opened by another": func(t *testing.T, s mergeServer) {
+			t.Helper()
+			expect(t, "close the one that is there", s.w.as(t, "ann", "POST", pullOne+"/close", ""), 200)
+			s.pushAs(t, cy, "topic", early, tipSource)
+			expect(t, "ann opens", s.w.as(t, "ann", "POST", "/repositories/payments/pulls", opening), 201, "number", "2")
+		},
+		"reopened by another": func(t *testing.T, s mergeServer) {
+			t.Helper()
+			s.pushAs(t, ann, "topic", tipSource, early)
+			expect(t, "close", s.w.as(t, "ann", "POST", pullOne+"/close", ""), 200)
+			s.pushAs(t, cy, "topic", early, tipSource)
+			expect(t, "reopen", s.w.as(t, "ann", "POST", pullOne+"/reopen", ""), 200)
+		},
+		"recorded late": func(t *testing.T, s mergeServer) { t.Helper(); s.pushAs(t, cy, "topic", early, tipSource) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newMergeServer(t)
+			s.asks(t, s.repo, pulls.ReviewRule{NotByPusher: true})
+			before(t, s)
+			at := pullOne
+			if name == "opened by another" {
+				at = "/repositories/payments/pulls/2"
+			}
+			body := ofHead(tipSource, "")
+			expect(t, "cy approves", s.w.as(t, "cy", "POST", at+"/reviews", fmt.Sprintf(`{"verdict":"approve","head":%q}`, tipSource)), 201)
+			expect(t, "their own push", s.w.as(t, "ann", "GET", at+"/review-standing", ""), 200, "approvals", "0")
+			expect(t, "ann merges", s.w.as(t, "ann", "PUT", at+"/merge", body), 409, "detail~", "only maintainers and Owners move trunk")
+			s.published(t, 0)
+			if name == "recorded late" {
+				return // what a push says that is recorded late is read, and not kept with the revision
+			}
+			s.pushAs(t, ann, "topic", tipSource, hex("a"))
+			s.pushAs(t, bob, "topic", hex("a"), tipSource)
+			expect(t, "bob pushed it last", s.w.as(t, "ann", "GET", at+"/review-standing", ""), 200, "approvals", "1")
+			expect(t, "ann merges what cy pushed first", s.w.as(t, "ann", "PUT", at+"/merge", body), 409, "detail~", "only maintainers and Owners move trunk")
+			s.published(t, 0)
+		})
+	}
 }
 
 // The approval of a maintainer who is one no longer lifts nothing, and a right that cannot be read is no yes.

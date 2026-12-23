@@ -51,13 +51,17 @@ func (f *Flights) WithLedger(l ledger) *Flights {
 	return f
 }
 
-// olderBuildsGone refuses until the removing migrations of running a Flight again are recorded, which run once the servers of the older build
-// have stopped.
-func (f *Flights) olderBuildsGone(ctx context.Context, u *work.Unit) error {
-	gone, err := false, error(nil)
-	if f.ledger != nil {
-		gone, err = f.ledger.Migrated(ctx, u, RerunsReady)
+// stopped says whether a removing migration is recorded: those run once the servers of the build before it have stopped.
+func (f *Flights) stopped(ctx context.Context, u *work.Unit, marker string) (bool, error) {
+	if f.ledger == nil {
+		return false, nil
 	}
+	return f.ledger.Migrated(ctx, u, marker)
+}
+
+// olderBuildsGone refuses until the removing migrations of running a Flight again are recorded.
+func (f *Flights) olderBuildsGone(ctx context.Context, u *work.Unit) error {
+	gone, err := f.stopped(ctx, u, RerunsReady)
 	if err == nil && !gone {
 		return refuse(ErrUpgrading, "the upgrade of this installation is not finished: a Flight can be run again once the operator of this installation has run the removing migrations, which nothing runs by itself: after the rollout, when no server of the older release is left, `server migrate -removing -older-builds-stopped`, or an upgrade of the chart with migrate.removing.run. Until then start a new Flight on the ref")
 	}
@@ -413,6 +417,9 @@ func (f *Flights) takeable(ctx context.Context, u *work.Unit, number int64, a pi
 // commit must be in the history of the ref now. Whether the ref is one the secrets may be used on is asked for each step, as for any
 // Flight. A repeat that cannot be decided is not started.
 func (f *Flights) secretsOfRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.PipelinesPipeline, r rerun) (string, error) {
+	if isForPull(r.first) {
+		return WithheldPull, nil
+	}
 	if r.def != nil && !slices.ContainsFunc(r.def.Steps, func(s definition.Step) bool { return len(s.Secrets) > 0 && !r.isTaken(s.Name) }) {
 		return "", nil // no step that runs asks for one
 	}
@@ -490,6 +497,9 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	if err != nil {
 		return Flight{}, notFound(err)
 	}
+	if err = repeatsPull(ctx, u, fl.ID, r.first); err != nil {
+		return Flight{}, err
+	}
 	if err = f.watch(ctx, u, JobDeadline, fl.ID, fl.DeadlineAt); err != nil {
 		return Flight{}, err
 	}
@@ -498,8 +508,11 @@ func (f *Flights) beginRerun(ctx context.Context, u *work.Unit, pr pipelinesdb.P
 	}}); err != nil {
 		return Flight{}, err
 	}
+	if err = f.reportPull(ctx, u, fl, checkPending); err != nil {
+		return Flight{}, err
+	}
 	if r.ReadsDefinition {
-		return fromFlightRow(fl), nil
+		return flightOf(ctx, u, fl)
 	}
 	p, err := plan.Manual(r.def)
 	if err != nil {

@@ -500,7 +500,13 @@ func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Reposi
 	if err != nil {
 		return PullBody{}, err
 	}
+	pushed, err := branchPusher(ctx, u, repo.ID, n.SourceBranch, cmp.Head)
+	if err != nil {
+		return PullBody{}, err
+	}
+	pusherKind, pusher := asPusher(pushed)
 	if err = q.InsertPullRevision(ctx, gitdb.InsertPullRevisionParams{
+		PusherKind: pusherKind, Pusher: pusher,
 		OrgID: org, ID: rid, RepositoryID: repo.ID, PullRequestID: id, Seq: 1, Head: cmp.Head, Base: cmp.Base, ActorKind: string(p.Kind), Actor: p.ID, Now: now,
 	}); err != nil {
 		return PullBody{}, err
@@ -512,6 +518,10 @@ func (h *Hosting) insertPull(ctx context.Context, call *api.OrgCall, repo Reposi
 		return PullBody{}, err
 	}
 	if err = h.enqueueRetip(ctx, u, row, u.Now(), 0); err != nil {
+		return PullBody{}, err
+	}
+	by := h.changerNow(ctx, u)
+	if err = h.testPulls(ctx, u, repo.ID, &by, id); err != nil {
 		return PullBody{}, err
 	}
 	call.SetStatus(201)
@@ -886,6 +896,11 @@ func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.Gi
 		side = "source"
 	}
 	p := gitdb.InsertPendingPullRevisionsParams{OrgID: u.Organization(), RepositoryID: row.RepositoryID, ActorKind: string(u.Actor().Kind), Actor: u.Actor().Ref, Now: u.Now()}
+	pushed, err := branchPusher(ctx, u, row.RepositoryID, row.SourceBranch, head)
+	if err != nil {
+		return row, err
+	}
+	p.PusherKind, p.Pusher = asPusher(pushed)
 	if err = addPendingRevision(&p, row.ID, next.RevisionCount, head, base, side); err != nil {
 		return row, err
 	}
@@ -893,6 +908,10 @@ func (h *Hosting) reviseOnReopen(ctx context.Context, u *work.Unit, row gitdb.Gi
 		return row, err
 	}
 	if err = h.enqueueRetip(ctx, u, next, u.Now(), 0); err != nil {
+		return row, err
+	}
+	by := h.changerNow(ctx, u)
+	if err = h.testPulls(ctx, u, row.RepositoryID, &by, row.ID); err != nil {
 		return row, err
 	}
 	return next, h.enqueueSettle(ctx, u, row.RepositoryID, 0)

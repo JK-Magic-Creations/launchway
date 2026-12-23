@@ -114,7 +114,7 @@ func newGitDoorWorld(t *testing.T) *gitDoorWorld {
 	if err := errors.Join(api.DeclareKinds(rec.Registry()), started.Set.DeclareKinds(rec.Registry())); err != nil {
 		t.Fatal(err)
 	}
-	units := wall.Checker(t, cell)
+	units := wall.Checker(t, cell, man.Bookkeeping...)
 	root := privateRoot(t)
 	runner := &gitDoorRunner{setup: true}
 	binary := testlib.NeedTool(t, "git")

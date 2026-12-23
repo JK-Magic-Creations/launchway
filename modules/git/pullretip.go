@@ -192,14 +192,7 @@ func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.
 	if tips.head != row.Head {
 		side = "source"
 	}
-	p := gitdb.InsertPendingPullRevisionsParams{OrgID: u.Organization(), RepositoryID: repository, ActorKind: string(u.Actor().Kind), Actor: u.Actor().Ref, Now: u.Now()}
-	if err = addPendingRevision(&p, row.ID, next.RevisionCount, tips.head, tips.base, side); err != nil {
-		return err
-	}
-	if err = q.InsertPendingPullRevisions(ctx, p); err != nil {
-		return err
-	}
-	if _, err = q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: u.Organization(), PullRequestIds: []uuid.UUID{row.ID}}); err != nil {
+	if err = addRetipRevision(ctx, u, row, next.RevisionCount, tips, side); err != nil {
 		return err
 	}
 	if err = u.Record(ctx, entry.Entry{Kind: KindPullRetipped, Target: pullTarget(row.ID), Facts: map[string]any{
@@ -207,7 +200,31 @@ func (h *Hosting) writeRetip(ctx context.Context, u *work.Unit, repository uuid.
 	}}); err != nil {
 		return err
 	}
+	if side == "source" {
+		if err = h.testPulls(ctx, u, repository, nil, row.ID); err != nil {
+			return err
+		}
+	}
 	return h.enqueueSettle(ctx, u, repository, 0)
+}
+
+// addRetipRevision adds the revision of the tips that were read, with who pushed the commit when that is known, to be settled by the job.
+func addRetipRevision(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, seq int32, tips tipsRead, side string) error {
+	p := gitdb.InsertPendingPullRevisionsParams{OrgID: u.Organization(), RepositoryID: row.RepositoryID, ActorKind: string(u.Actor().Kind), Actor: u.Actor().Ref, Now: u.Now()}
+	pushed, err := branchPusher(ctx, u, row.RepositoryID, row.SourceBranch, tips.head)
+	if err != nil {
+		return err
+	}
+	p.PusherKind, p.Pusher = asPusher(pushed)
+	if err = addPendingRevision(&p, row.ID, seq, tips.head, tips.base, side); err != nil {
+		return err
+	}
+	q := gitdb.New(u.Tx())
+	if err = q.InsertPendingPullRevisions(ctx, p); err != nil {
+		return err
+	}
+	_, err = q.RenewUnreadPullRevisions(ctx, gitdb.RenewUnreadPullRevisionsParams{OrgID: u.Organization(), PullRequestIds: []uuid.UUID{row.ID}})
+	return err
 }
 
 // ignoreNoRows is nil for the answer of a read that found no row, which for a job is a pull request that is gone: there is nothing to write.

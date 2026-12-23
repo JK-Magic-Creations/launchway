@@ -81,6 +81,31 @@ func TestFullHistoryHasNoDepth(t *testing.T) {
 	}
 }
 
+// A merge kept under a ref of its own, as that of a pull request is, is in no branch, so a clone does not bring it: it is fetched by its id,
+// with the history of both sides.
+func TestACommitOfNoBranchIsCheckedOutWithItsHistory(t *testing.T) {
+	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
+	work := t.TempDir()
+	gitIn(t, work, "clone", "--quiet", origin, work)
+	commitIn(t, work, map[string]string{"a.txt": "merged\n"}, "the merge")
+	gitIn(t, work, "push", "--quiet", origin, "HEAD:refs/launchway/pull/12/merge")
+	merge := strings.TrimSpace(gitIn(t, work, "rev-parse", "HEAD"))
+	gitIn(t, origin, "config", "uploadpack.allowAnySHA1InWant", "true")
+	c := newClient(t, execRunner{}, nil)
+	for history, commits := range map[History]string{HistoryFull: "2", HistoryShallow: "1"} {
+		dir := filepath.Join(t.TempDir(), "ws")
+		if _, err := c.Clone(context.Background(), Source{URL: fileURL(origin), Ref: merge}, dir, Checkout{History: history}); err != nil {
+			t.Fatalf("history %d: %v", history, err)
+		}
+		if got := mustRead(t, filepath.Join(dir, "a.txt")); got != "merged\n" {
+			t.Errorf("history %d: the checkout has %q", history, got)
+		}
+		if got := strings.TrimSpace(gitIn(t, dir, "rev-list", "--count", "HEAD")); got != commits {
+			t.Errorf("history %d: %s commits, want %s", history, got, commits)
+		}
+	}
+}
+
 func TestPartialCloneKeepsTheFilterOnTheRemote(t *testing.T) {
 	origin := newOrigin(t, map[string]string{"a.txt": "one\n"})
 	gitIn(t, origin, "config", "uploadpack.allowFilter", "true")

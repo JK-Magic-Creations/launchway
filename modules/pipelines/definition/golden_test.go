@@ -57,7 +57,7 @@ func goldenDefinitions(t *testing.T, pattern string, parse func([]byte, Options)
 		t.Run(strings.TrimSuffix(filepath.Base(f), ".yaml"), func(t *testing.T) {
 			data := readFixture(t, f)
 			r := parse(data, Options{File: DefaultPath})
-			if r.Definition == nil || len(blocking(r.Problems)) != 0 {
+			if r.Definition == nil || len(r.Problems) != 0 {
 				t.Fatalf("a valid fixture was refused:\n%s", r.Problems.Format(data))
 			}
 			out := mustJSON(t, r.Definition)

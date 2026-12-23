@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/pulls"
 )
 
@@ -40,9 +41,13 @@ type RefRuleBody struct {
 	Bypass       []string         `json:"bypass"`
 	BypassReason string           `json:"bypass_reason,omitempty"`
 	Approvals    ApprovalRuleBody `json:"approvals"`
-	Default      bool             `json:"default"`
-	CreatedAt    time.Time        `json:"created_at"`
-	MadeBy       string           `json:"made_by,omitempty"`
+	// RequiredChecks are the checks that must have passed for the commit that is merged.
+	RequiredChecks []string  `json:"required_checks"`
+	Default        bool      `json:"default"`
+	CreatedAt      time.Time `json:"created_at"`
+	MadeBy         string    `json:"made_by,omitempty"`
+	// Warnings is said when a rule is saved: the checks it asks for that no run has reported, and that a direct push goes round them.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // RefRulePage is a page of rules of refs.
@@ -63,9 +68,11 @@ type RefRuleSettingsBody struct {
 	Bypass       []string `json:"bypass"`
 	BypassReason *string  `json:"bypass_reason"`
 	// Approvals may be left out of a new rule, which then asks nothing of an approval, and of a change of a rule that asks nothing.
-	Approvals            *ApprovalRuleBody `json:"approvals,omitempty"`
-	RequireLinearHistory bool              `json:"require_linear_history,omitempty"`
-	RequireSignedCommits bool              `json:"require_signed_commits,omitempty"`
+	Approvals *ApprovalRuleBody `json:"approvals,omitempty"`
+	// RequiredChecks may be left out in the same way.
+	RequiredChecks       *[]string `json:"required_checks,omitempty"`
+	RequireLinearHistory bool      `json:"require_linear_history,omitempty"`
+	RequireSignedCommits bool      `json:"require_signed_commits,omitempty"`
 }
 
 // missingSetting says which field of the body is not given, or nothing when all are.
@@ -117,7 +124,7 @@ func ruleBodyOf(r RefRule) RefRuleBody {
 		scope = "repository"
 	}
 	return RefRuleBody{ID: r.ID.String(), Scope: scope, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect,
-		AllowCreate: r.AllowCreate, Creators: ids(r.Creators), Bypass: ids(r.Bypass), BypassReason: r.BypassReason, Approvals: approvalRuleBody(r.Approvals), Default: r.Default, CreatedAt: r.CreatedAt.UTC(), MadeBy: madeBy(r.MadeBy)}
+		AllowCreate: r.AllowCreate, Creators: ids(r.Creators), Bypass: ids(r.Bypass), BypassReason: r.BypassReason, Approvals: approvalRuleBody(r.Approvals), RequiredChecks: append([]string{}, r.Checks...), Default: r.Default, CreatedAt: r.CreatedAt.UTC(), MadeBy: madeBy(r.MadeBy)}
 }
 
 func parseIDs(in []string) ([]uuid.UUID, error) {
@@ -148,7 +155,11 @@ func ruleSettingsOf(in RefRuleSettingsBody) (RefRuleSettings, error) {
 	if a := in.Approvals; a != nil {
 		approvals = pulls.ReviewRule{Required: a.Required, FreshOnly: a.FreshOnly, NotByAuthor: a.NotByAuthor, NotByPusher: a.NotByPusher}
 	}
-	return RefRuleSettings{Approvals: approvals, Pattern: in.Pattern, AllowDelete: *in.AllowDelete, AllowForce: *in.AllowForce, AllowDirect: *in.AllowDirect, AllowCreate: *in.AllowCreate,
+	var checks []string
+	if in.RequiredChecks != nil {
+		checks = *in.RequiredChecks
+	}
+	return RefRuleSettings{Approvals: approvals, Checks: checks, Pattern: in.Pattern, AllowDelete: *in.AllowDelete, AllowForce: *in.AllowForce, AllowDirect: *in.AllowDirect, AllowCreate: *in.AllowCreate,
 		Creators: creators, Bypass: bypass, BypassReason: *in.BypassReason, RequireLinearHistory: in.RequireLinearHistory, RequireSignedCommits: in.RequireSignedCommits}, nil
 }
 
@@ -206,7 +217,7 @@ func (h *Hosting) createRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 	if err != nil {
 		return RefRuleBody{}, ruleProblem(err)
 	}
-	return ruleBodyOf(r), nil
+	return h.savedRule(ctx, call.Unit, scope, r)
 }
 
 func (h *Hosting) getRule(ctx context.Context, call *api.OrgCall, inRepository bool) (RefRuleBody, error) {
@@ -238,12 +249,15 @@ func (h *Hosting) updateRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 	if err != nil {
 		return RefRuleBody{}, problem(err)
 	}
-	if in.Approvals == nil {
+	if in.Approvals == nil || in.RequiredChecks == nil {
 		old, oerr := h.RefRule(ctx, call.Unit, scope, id)
 		if oerr != nil {
 			return RefRuleBody{}, ruleProblem(oerr)
 		}
-		if old.Approvals != (pulls.ReviewRule{}) {
+		if in.RequiredChecks == nil && len(old.Checks) > 0 {
+			return RefRuleBody{}, problem(refuse(ErrInvalid, "the rule asks for checks, and a change replaces all of a rule: give required_checks too, as they are or as you want them"))
+		}
+		if in.Approvals == nil && old.Approvals != (pulls.ReviewRule{}) {
 			return RefRuleBody{}, problem(refuse(ErrInvalid, "the rule says what an approval must be, and a change replaces all of a rule: give approvals too, as it is or as you want it"))
 		}
 	}
@@ -254,7 +268,7 @@ func (h *Hosting) updateRule(ctx context.Context, call *api.OrgCall, in RefRuleS
 	if err != nil {
 		return RefRuleBody{}, ruleProblem(err)
 	}
-	return ruleBodyOf(r), nil
+	return h.savedRule(ctx, call.Unit, scope, r)
 }
 
 func (h *Hosting) deleteRule(ctx context.Context, call *api.OrgCall, inRepository bool) (RefRuleRemoved, error) {
@@ -333,4 +347,24 @@ func madeBy(id uuid.UUID) string {
 		return ""
 	}
 	return id.String()
+}
+
+// directPushWarning says that the checks of a rule hold merges only.
+const directPushWarning = "The rule asks for checks and allows a direct push, so whoever may push to these refs goes round the checks: set allow_direct to false to have every change come by a pull request."
+
+// savedRule is the answer to a rule that was saved: with a warning when it asks for a check nobody has seen, which would hold every merge back,
+// and when it asks for checks that a direct push goes round.
+func (*Hosting) savedRule(ctx context.Context, u *work.Unit, scope uuid.UUID, r RefRule) (RefRuleBody, error) {
+	out := ruleBodyOf(r)
+	unseen, err := unseenChecks(ctx, u, scope, r.Checks)
+	if err != nil {
+		return RefRuleBody{}, err
+	}
+	if len(unseen) > 0 {
+		out.Warnings = []string{pulls.UnseenChecks(unseen) + "."}
+	}
+	if len(r.Checks) > 0 && r.AllowDirect {
+		out.Warnings = append(out.Warnings, directPushWarning)
+	}
+	return out, nil
 }

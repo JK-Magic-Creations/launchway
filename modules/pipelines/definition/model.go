@@ -49,7 +49,7 @@ type Definition struct {
 	// Checkout is the clone step the planner adds (PIPE-26).
 	Checkout Checkout `json:"checkout"`
 	// Supersede says that the Flight of a newer push to a branch cancels those of older ones: nil when the file writes none, which means
-	// that it does not. SupersedeDefaultBranch says so for the default branch of the repository too.
+	// that it does not, but for the changes to one pull request, where nil means that it does. SupersedeDefaultBranch says so for the default branch of the repository too.
 	Supersede              *bool `json:"supersede,omitempty"`
 	SupersedeDefaultBranch bool  `json:"supersede_default_branch,omitempty"`
 	// Workspace says what is left out of the workspace that travels between steps.

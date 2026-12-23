@@ -49,6 +49,8 @@ type Set struct {
 	lookups map[string]LookupFunc
 	// byKey are the functions modules bound to find the thing of a lookup by its key, by kind.
 	byKey map[string]LookupByKeyFunc
+	// reports are the functions modules bound for the reports they take, by kind.
+	reports map[string]ReportFunc
 }
 
 // Load checks the manifests of the modules, one by one and together, and puts them in their order. It refuses (ErrManifest) a
@@ -78,7 +80,7 @@ func Load(mods ...Module) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Set{lookups: map[string]LookupFunc{}, byKey: map[string]LookupByKeyFunc{}}
+	s := &Set{lookups: map[string]LookupFunc{}, byKey: map[string]LookupByKeyFunc{}, reports: map[string]ReportFunc{}}
 	for _, name := range order {
 		s.mods = append(s.mods, keep[name])
 		s.manifests = append(s.manifests, byName[name])
@@ -103,7 +105,7 @@ func checkManifest(m Manifest) error {
 	case (m.Migrations != nil || len(m.Blobs) > 0) && m.Participant == nil:
 		return bad("it keeps data of Organizations and has no part in their deletion (Participant)")
 	}
-	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkItems, checkBlobs, checkResources, checkGraph, checkSettings, checkBookkeeping, checkDecisions, checkSealed, checkBlind, checkHealth} {
+	for _, check := range []func(Manifest) error{checkNeeds, checkMigrations, checkRecords, checkJobs, checkSignals, checkLookups, checkReports, checkItems, checkBlobs, checkResources, checkGraph, checkSettings, checkBookkeeping, checkDecisions, checkSealed, checkBlind, checkHealth} {
 		if err := check(m); err != nil {
 			return fmt.Errorf("%w: module %s: %w", ErrManifest, m.Name, err)
 		}

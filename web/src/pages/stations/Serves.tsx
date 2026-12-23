@@ -14,6 +14,7 @@ type Pool = Schemas["StationPool"];
 /** What may have started work, as a pool names it. */
 const starts = [
   { value: "push", label: "A push" },
+  { value: "pull_request", label: "A pull request" },
   { value: "manual", label: "A person, the API or a repeat" },
 ] as const;
 

@@ -42,8 +42,8 @@ question: "Which capabilities does the platform specify in pull requests and rev
 | The owners of each changed file are read from the owners file at the base commit and shown with the files | - | [Pull requests and review: Owners files](../../architecture/git/review.md#owners-files) | Built |
 | An owners file in the repository names people or groups for paths, and the owners of changed paths are asked to review automatically | - | [Pull requests and review: Owners files](../../architecture/git/review.md#owners-files) | Planned |
 | A merge rule can require the approval of the owners of the paths a change touches | - | [Pull requests and review: Owners files](../../architecture/git/review.md#owners-files) | Planned |
-| A branch rule names required checks, and the pull request cannot merge until each one has passed at its head commit | - | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Planned |
-| A required check that a path filter skipped counts as satisfied, with the reason recorded | - | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Planned |
+| A branch rule names required checks, and the pull request cannot merge until each one has passed at its head commit | Built: the pipeline file of the target branch decides, on the change merged with it | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Built |
+| A required check that a path filter skipped counts as satisfied, with the reason recorded | Built for the path rules of the pipeline file | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Built |
 | The Flights of a pull request report into it as one summary that is updated in place: tests, findings and what the change touches | - | [Pull requests and review: Required checks](../../architecture/git/review.md#required-checks) | Planned |
 
 ### Merging

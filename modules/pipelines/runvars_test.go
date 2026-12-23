@@ -30,7 +30,8 @@ func TestAStepReadsTheVariablesOfItsRun(t *testing.T) {
 	} {
 		f, h := w.pushRunning(t, repo, c.ref, plainStep, 1)
 		maps.Copy(c.want, map[string]string{"CI": "no", "LAUNCHWAY": "true", "LAUNCHWAY_RUN_ID": f.ID.String(), "LAUNCHWAY_PIPELINE": "p", "LAUNCHWAY_STEP": "build",
-			"LAUNCHWAY_ATTEMPT": "1", "LAUNCHWAY_EVENT": pipelines.EventPush, "LAUNCHWAY_REF": c.ref, "LAUNCHWAY_COMMIT": h.work.Commit})
+			"LAUNCHWAY_ATTEMPT": "1", "LAUNCHWAY_EVENT": pipelines.EventPush, "LAUNCHWAY_REF": c.ref, "LAUNCHWAY_COMMIT": h.work.Commit,
+			"LAUNCHWAY_PULL_REQUEST": "", "LAUNCHWAY_PULL_REQUEST_INTO": "", "LAUNCHWAY_PULL_REQUEST_HEAD": ""})
 		if !maps.Equal(h.work.Env, c.want) || h.work.Commit == "" {
 			t.Errorf("for %s the step reads %v, want %v", c.ref, h.work.Env, c.want)
 		}

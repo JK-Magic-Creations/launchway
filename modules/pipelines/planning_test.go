@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -17,7 +16,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines"
-	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/flight"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
 )
@@ -104,21 +102,6 @@ func TestAPlannedFlightRecordsItsCommitAndDefinitionHash(t *testing.T) {
 	planned := w.entriesOf(pipelines.KindFlightPlanned)
 	if len(planned) != 1 || !strings.Contains(string(planned[0].Facts), `"steps":3`) {
 		t.Errorf("the entries of the planning: %+v", planned)
-	}
-}
-
-// A run of a file that waits for pull requests says on its page what the check of the file says: they start nothing yet.
-func TestARunOfAFileWithAPullRequestTriggerSaysThatItStartsNothingYet(t *testing.T) {
-	w := newFlightWorld(t)
-	src := "on: { push: {}, pull_request: {} }\n" + diamond
-	f := w.planFlight(t, "payments", src)
-	got := w.flightOf(t, f.ID)
-	if len(got.Problems) != 1 || got.Problems[0].Code != definition.CodeNotStarted || got.Problems[0].Message != "pull requests do not start runs yet" {
-		t.Errorf("the run says %+v", got.Problems)
-	}
-	checked, err := pipelines.Check(t.Context(), src, "", "payments")
-	if err != nil || !checked.Valid || !slices.Equal(checked.StartsOn, []string{"push"}) || len(checked.Problems) != 1 {
-		t.Errorf("the check says %+v %v", checked, err)
 	}
 }
 

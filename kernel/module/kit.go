@@ -41,6 +41,7 @@ type Kit struct {
 	enqueue   *Jobs
 	signals   *Signals
 	finders   *Lookups
+	reporter  *Reports
 	authz     api.UnitAuthorizer
 	orgs      api.Organizations
 	set       *Set
@@ -266,6 +267,7 @@ type Started struct {
 	transports map[string]transportBinding
 	finders    map[string]*Lookups
 	protocols  []ProtocolDoor
+	reporters  map[string]*Reports
 }
 
 // API are the modules as the API part takes them: name, contract part and the handlers each bound.
@@ -302,7 +304,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 	if budget <= 0 {
 		budget = StartBudget
 	}
-	out := &Started{transports: map[string]transportBinding{}, finders: map[string]*Lookups{}}
+	out := &Started{transports: map[string]transportBinding{}, finders: map[string]*Lookups{}, reporters: map[string]*Reports{}}
 	for i, m := range s.mods {
 		man := s.manifests[i]
 		if len(man.Resources) > 0 && d.Projects == nil {
@@ -317,7 +319,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			return nil, err
 		}
 		k := &Kit{
-			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), finders: s.newLookups(man), set: s, authz: d.Authorizer, orgs: d.Organizations, clock: d.Clock, places: places, graph: doors,
+			name: man.Name, declare: man, api: api.RegistryFor(api.NewRegistry(), man.Name), jobs: d.Jobs, enqueue: newJobs(man, d.Queue), signals: newSignals(man, s.subscribers(), d.Queue), finders: s.newLookups(man), reporter: s.newReports(man), set: s, authz: d.Authorizer, orgs: d.Organizations, clock: d.Clock, places: places, graph: doors,
 			logger: d.Logger.With(slog.String("module", man.Name)), bound: map[string]bool{}, health: map[string]func(context.Context) error{},
 			settings: s.Settings(man.Name), stations: d.Stations, sealer: forms,
 		}
@@ -337,6 +339,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 			return nil, err
 		}
 		out.finders[man.Name] = k.finders
+		out.reporters[man.Name] = k.reporter
 		out.keepTransport(man.Name, k.transport)
 		if err = out.admitProtocol(man.Name, k.protocol); err != nil {
 			return nil, err
@@ -352,7 +355,7 @@ func (s *Set) Start(ctx context.Context, d Deps) (*Started, error) {
 
 // complete refuses a module that left a declared kind of job or health check without its handler.
 func (k *Kit) complete() error {
-	if err := k.completeLookups(); err != nil {
+	if err := errors.Join(k.completeLookups(), k.completeReports()); err != nil {
 		return err
 	}
 	for _, j := range k.declare.Jobs {

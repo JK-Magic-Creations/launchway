@@ -18,7 +18,7 @@ import { runAddress } from "./addresses.ts";
 import { keepShown, listEvery, type Next, usePoller } from "./poll.ts";
 import { Refused } from "./Refused.tsx";
 import type { Flight, FlightStep, PipelineSource } from "./reads.ts";
-import { flightLights, flightTook, secondsOf, shortCommit, startedBy, stateWords } from "./words.ts";
+import { flightLights, flightTook, refWords, secondsOf, shortCommit, startedBy, stateWords } from "./words.ts";
 
 /** How many runs are read at a time. */
 export const runsPage = 25;
@@ -42,7 +42,7 @@ function runRow(pipeline: string, f: Flight): ListRow {
             .replace(/^Started/, "started")
             .replace(/^Run/, "run")}
         </Name>
-        <Name>{f.ref}</Name>
+        <Name>{refWords(f)}</Name>
         {f.commit === undefined ? null : <Name>{shortCommit(f.commit)}</Name>}
         {flightTook(f)}
         {f.replaced_by === undefined ? null : `replaced by run ${f.replaced_by.number}`}
@@ -108,9 +108,9 @@ export function RunsTab({
 }) {
   const [result, setResult] = useState<Result>("all");
   const [ref, setRef] = useState("");
-  const refs = [...new Set(runs.map((f) => f.ref))];
+  const refs = [...new Set(runs.map(refWords))];
   const chosen = refs.includes(ref) ? ref : "";
-  const shown = runs.filter((f) => matches[result](f) && (chosen === "" || f.ref === chosen));
+  const shown = runs.filter((f) => matches[result](f) && (chosen === "" || refWords(f) === chosen));
   return (
     <Card title="Recent runs" focal={true}>
       {list.state === "loading" ? <Loading what="the runs" /> : null}
@@ -160,7 +160,7 @@ export function RunsTab({
           ) : (
             <RowList label={`Runs of ${name}, newest first`} rows={shown.map((f) => runRow(name, f))} />
           )}
-          {hasHidden(...runs.map((f) => f.ref)) ? <HiddenNote what="name" /> : null}
+          {hasHidden(...runs.map(refWords)) ? <HiddenNote what="name" /> : null}
           <ShowMore
             shown={runs.length}
             more={list.more}

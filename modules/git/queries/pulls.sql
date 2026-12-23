@@ -21,8 +21,8 @@ SELECT * FROM git.pull_requests WHERE org_id = @org_id AND repository_id = @repo
 
 -- name: InsertPullRevision :exec
 -- A revision of a pull request.
-INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, created_at)
-VALUES (@org_id, @id, @repository_id, @pull_request_id, @seq, @head, @base, @is_forced, @actor_kind, @actor, @now);
+INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, pusher_kind, pusher, created_at)
+VALUES (@org_id, @id, @repository_id, @pull_request_id, @seq, @head, @base, @is_forced, @actor_kind, @actor, sqlc.narg('pusher_kind')::text, sqlc.narg('pusher')::uuid, @now);
 
 -- name: GetPullRequestByID :one
 -- A pull request by its id, read and not locked.
@@ -226,9 +226,9 @@ RETURNING *;
 -- The revisions a push gave the pull requests it moved, in one statement from lists of equal length: their facts are marked pending for the
 -- job that reads them (a rewrite and the merge base need the repository's history). The lists are read side by side: joined by their positions
 -- they cost the square of their length, and a push to a busy target moves thousands.
-INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, created_at)
+INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, pusher_kind, pusher, created_at)
 SELECT @org_id::uuid, unnest(@ids::uuid[]), @repository_id::uuid, unnest(@pull_request_ids::uuid[]), unnest(@seqs::int[]), unnest(@heads::text[]), unnest(@bases::text[]),
-    true, unnest(@sides::text[]), @actor_kind::text, @actor::uuid, @now::timestamptz;
+    true, unnest(@sides::text[]), @actor_kind::text, @actor::uuid, sqlc.narg('pusher_kind')::text, sqlc.narg('pusher')::uuid, @now::timestamptz;
 
 -- name: PushFloor :one
 -- The number of the last push of the Organization that was recorded, as far as this statement can see: what a pull request holds as the

@@ -75,6 +75,8 @@ func tuned(_ string, params any) {
 		p.CredentialStore, p.CredentialKey, p.CredentialField = nil, nil, nil
 	case *pipelinesdb.InsertFlightParams:
 		p.Number, p.Ref, p.StartedByKind = 1, "main", "person"
+	case *pipelinesdb.InsertFlightPullParams:
+		p.Number, p.Head, p.Base, p.Target = 1, strings.Repeat("a", 40), strings.Repeat("b", 40), "main"
 	case *pipelinesdb.KeepDefinitionParams:
 		p.Sha256, p.Body, p.SchemaVersion = bytes.Repeat([]byte{7}, 32), []byte("{}"), 1
 	case *pipelinesdb.KeepDefinitionFileParams:
@@ -107,6 +109,11 @@ func seedFlight(ctx context.Context, q *pipelinesdb.Queries, org, pipeline uuid.
 		StartedBy: uuid.New(), DeadlineAt: time.Now().Add(time.Hour),
 	})
 	if err != nil {
+		return err
+	}
+	if _, err = q.InsertFlightPull(ctx, pipelinesdb.InsertFlightPullParams{
+		OrgID: org, ID: uuid.New(), FlightID: f.ID, RepositoryID: uuid.New(), Number: 1, Head: strings.Repeat("a", 40), Base: strings.Repeat("b", 40), Target: tag, TestOrder: 1,
+	}); err != nil {
 		return err
 	}
 	if _, err = q.KeepDefinition(ctx, pipelinesdb.KeepDefinitionParams{

@@ -16,6 +16,11 @@ export function stateWords(f: Pick<Flight, "status" | "allowed_failures">): stri
     : `${flightWords[f.status]}, ${f.allowed_failures} failed (allowed)`;
 }
 
+/** refWords is what a run is at: its branch, tag or commit, or the pull request it is for, whose own ref says nothing to a person. */
+export function refWords(f: Pick<Flight, "ref" | "pull_request">): string {
+  return f.pull_request === undefined ? f.ref : `pull request #${f.pull_request.number} into ${f.pull_request.into}`;
+}
+
 /** The light of a Flight, beside its state in words. */
 export const flightLights: Readonly<Record<Flight["status"], LightState>> = {
   queued: "waiting",
@@ -69,6 +74,7 @@ export function cancelCause(cause: string): string {
 /** Why the steps of a repeat are given no secret. */
 export function withheldWords(why: NonNullable<Flight["secrets_withheld"]>): string {
   return {
+    pull_request: "the run is for a pull request, and those are given no secrets",
     unlinked: "the pipeline is linked to no repository of this server",
     ref_not_allowed: "the run was for no branch or tag",
     commit_not_on_ref: "its commit is no longer in the history of its branch or tag",

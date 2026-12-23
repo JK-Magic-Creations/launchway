@@ -62,6 +62,8 @@ type RefRule struct {
 	BypassReason                                      string
 	// Approvals is what the rule asks of an approval of a pull request into a branch it covers.
 	Approvals pulls.ReviewRule
+	// Checks are the checks that must have passed for the commit before a pull request is merged into a branch it covers.
+	Checks []string
 	// Default says the rule was made with the repository, for its default branch, and not by a person.
 	Default   bool
 	CreatedAt time.Time
@@ -76,6 +78,7 @@ type RefRuleSettings struct {
 	Creators, Bypass                                  []uuid.UUID
 	BypassReason                                      string
 	Approvals                                         pulls.ReviewRule
+	Checks                                            []string
 	// RequireLinearHistory and RequireSignedCommits are choices the module cannot hold a push to yet: the objects of a push are not read
 	// before its refs move, and no signature is verified. A rule that asks for either is refused, never taken and then not kept.
 	RequireLinearHistory, RequireSignedCommits bool
@@ -89,7 +92,7 @@ func ruleOf(r gitdb.GitRefRule) RefRule {
 	approvals.Required = int(r.RequiredApprovals.Int32) // 0 when the column is empty
 	out := RefRule{ID: r.ID, Pattern: r.Pattern, AllowDelete: r.AllowDelete, AllowForce: r.AllowForce, AllowDirect: r.AllowDirect, AllowCreate: r.AllowCreate,
 		Creators: r.CreatorIds, Bypass: r.BypassIds, BypassReason: r.BypassReason, Default: r.IsDefault, CreatedAt: r.CreatedAt, MadeBy: r.MadeBy,
-		Approvals: approvals}
+		Approvals: approvals, Checks: r.RequiredChecks}
 	if r.RepositoryID != nil {
 		out.Repository = *r.RepositoryID
 	}
@@ -120,8 +123,9 @@ func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
 	if in.RequireLinearHistory || in.RequireSignedCommits {
 		return in, refuse(ErrNotAvailable, "a rule cannot require a linear history or signed commits yet: this server does not read the objects of a push before its refs move, and it verifies no signature, so it will not say it holds a push to what it cannot check")
 	}
-	if in.Approvals.Required < 0 || in.Approvals.Required > pulls.MaxRequired {
-		return in, refuse(ErrInvalid, fmt.Sprintf("a rule asks for 0 to %d approvals", pulls.MaxRequired))
+	in.Checks = uniqueNames(in.Checks)
+	if err := validAsks(in); err != nil {
+		return in, err
 	}
 	if len(in.Creators) > refrule.MaxPeople || len(in.Bypass) > refrule.MaxPeople {
 		return in, refuse(ErrInvalid, fmt.Sprintf("a rule names at most %d who may create and %d who may bypass", refrule.MaxPeople, refrule.MaxPeople))
@@ -139,6 +143,17 @@ func validRefRule(in RefRuleSettings) (RefRuleSettings, error) {
 	return in, nil
 }
 
+// validAsks refuses what a rule cannot ask of a pull request: approvals and checks.
+func validAsks(in RefRuleSettings) error {
+	if in.Approvals.Required < 0 || in.Approvals.Required > pulls.MaxRequired {
+		return refuse(ErrInvalid, fmt.Sprintf("a rule asks for 0 to %d approvals", pulls.MaxRequired))
+	}
+	if len(in.Checks) > pulls.MaxRequiredChecks || slices.ContainsFunc(in.Checks, func(n string) bool { return !pulls.ValidCheckName(n) }) {
+		return refuse(ErrInvalid, fmt.Sprintf("a rule asks for at most %d checks, each the name of a pipeline, or of a pipeline and one of its steps with a slash between (build, build/test), of at most %d bytes", pulls.MaxRequiredChecks, pulls.MaxCheckName))
+	}
+	return nil
+}
+
 func uniqueIDs(ids []uuid.UUID) []uuid.UUID {
 	out := make([]uuid.UUID, 0, len(ids))
 	for _, id := range ids {
@@ -152,7 +167,8 @@ func uniqueIDs(ids []uuid.UUID) []uuid.UUID {
 func ruleFacts(r RefRule) map[string]any {
 	facts := map[string]any{"pattern": r.Pattern, "scope": "organization", "allow_delete": r.AllowDelete, "allow_force": r.AllowForce, "allow_direct": r.AllowDirect,
 		"allow_create": r.AllowCreate, "creators": int64(len(r.Creators)), "bypassers": int64(len(r.Bypass)), "default": r.Default,
-		"approvals_required": int64(r.Approvals.Required), "approvals_fresh_only": r.Approvals.FreshOnly, "approvals_not_by_author": r.Approvals.NotByAuthor, "approvals_not_by_pusher": r.Approvals.NotByPusher}
+		"approvals_required": int64(r.Approvals.Required), "approvals_fresh_only": r.Approvals.FreshOnly, "approvals_not_by_author": r.Approvals.NotByAuthor, "approvals_not_by_pusher": r.Approvals.NotByPusher,
+		"checks_required": int64(len(r.Checks)), "checks": namesFact(r.Checks)}
 	if r.Repository != uuid.Nil {
 		facts["scope"], facts["repository"] = "repository", r.Repository
 	}
@@ -217,7 +233,7 @@ func (*Hosting) insertRefRule(ctx context.Context, u *work.Unit, q *gitdb.Querie
 	row, err := q.CreateRefRule(ctx, gitdb.CreateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern, AllowDelete: in.AllowDelete,
 		AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass, BypassReason: in.BypassReason,
 		IsDefault: isDefault, Now: u.Now(), MadeBy: u.Actor().Ref,
-		ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32Of(in.Approvals.Required)})
+		ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32Of(in.Approvals.Required), RequiredChecks: noneAsNull(in.Checks)})
 	if err != nil {
 		return RefRule{}, taken(err, "a rule of this place already covers that pattern")
 	}
@@ -243,7 +259,7 @@ func (*Hosting) UpdateRefRule(ctx context.Context, u *work.Unit, repo, id uuid.U
 	in.Creators, in.Bypass = nonNil(in.Creators), nonNil(in.Bypass)
 	row, err := gitdb.New(u.Tx()).UpdateRefRule(ctx, gitdb.UpdateRefRuleParams{OrgID: u.Organization(), ID: id, RepositoryID: scopeOf(repo), Pattern: in.Pattern,
 		AllowDelete: in.AllowDelete, AllowForce: in.AllowForce, AllowDirect: in.AllowDirect, AllowCreate: in.AllowCreate, CreatorIds: in.Creators, BypassIds: in.Bypass,
-		BypassReason: in.BypassReason, ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32Of(in.Approvals.Required)})
+		BypassReason: in.BypassReason, ApprovalAsks: in.Approvals.Asks(), RequiredApprovals: int32Of(in.Approvals.Required), RequiredChecks: noneAsNull(in.Checks)})
 	if tenancy.IsNoRows(err) {
 		return RefRule{}, ErrRefRuleNotFound
 	}
@@ -350,12 +366,39 @@ func containsPatternSyntax(s string) bool {
 	return false
 }
 
+// maxChecksFact is the most bytes of the names of checks an entry holds. checks_required says how many there are.
+const maxChecksFact = 256
+
+// namesFact is the names with a comma between, as many whole ones as fit.
+func namesFact(names []string) string {
+	out := ""
+	for i, n := range names {
+		if i > 0 {
+			n = ", " + n
+		}
+		if len(out)+len(n) > maxChecksFact {
+			break
+		}
+		out += n
+	}
+	return out
+}
+
 // refRuleFields are the facts every entry of a rule of refs holds.
 func refRuleFields() []entry.Field {
 	return []entry.Field{{Name: "pattern", Type: entry.FieldString, Max: 200}, {Name: "scope", Type: entry.FieldString, Max: 16}, {Name: "repository", Type: entry.FieldUUID},
 		{Name: "allow_delete", Type: entry.FieldBool}, {Name: "allow_force", Type: entry.FieldBool}, {Name: "allow_direct", Type: entry.FieldBool}, {Name: "allow_create", Type: entry.FieldBool},
 		{Name: "creators", Type: entry.FieldInt}, {Name: "bypassers", Type: entry.FieldInt}, {Name: "default", Type: entry.FieldBool},
-		{Name: "approvals_required", Type: entry.FieldInt}, {Name: "approvals_fresh_only", Type: entry.FieldBool}, {Name: "approvals_not_by_author", Type: entry.FieldBool}, {Name: "approvals_not_by_pusher", Type: entry.FieldBool}}
+		{Name: "approvals_required", Type: entry.FieldInt}, {Name: "approvals_fresh_only", Type: entry.FieldBool}, {Name: "approvals_not_by_author", Type: entry.FieldBool}, {Name: "approvals_not_by_pusher", Type: entry.FieldBool},
+		{Name: "checks_required", Type: entry.FieldInt}, {Name: "checks", Type: entry.FieldString, Max: maxChecksFact}}
+}
+
+// noneAsNull is the value of a column that is empty for none.
+func noneAsNull(names []string) []string {
+	if len(names) == 0 {
+		return nil
+	}
+	return names
 }
 
 // nonNil is the list, or an empty one for none: the columns hold no null.

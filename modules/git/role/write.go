@@ -490,7 +490,15 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 		return gitview.Published{}, err
 	}
 	push := Push{Organization: k.req.org, Repository: k.req.repo, Caller: k.caller, Updates: updates}
-	err = s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, k, push) })
+	if p.Kept {
+		k.keeps, k.denyForce = true, false // the merge of a newer change does not follow that of the one before
+		if p.Old == p.Commit {
+			k.outcome = OutcomeOK // an earlier call kept it
+			return s.keptChange(ctx, l, p), nil
+		}
+	} else {
+		err = s.bounded(ctx, "git gate", func(ctx context.Context) error { return s.judgePush(ctx, k, push) })
+	}
 	var refusal *Refusal
 	if errors.As(err, &refusal) {
 		k.outcome = OutcomeRefused
@@ -499,16 +507,8 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	if err = errors.Join(err, ctx.Err()); err != nil {
 		return gitview.Published{}, err
 	}
-	why, err := s.roomFor(ctx, k, l, push.Updates)
-	if err != nil {
+	if err = s.mayTake(ctx, k, l, push.Updates); err != nil {
 		return gitview.Published{}, err
-	}
-	if why != "" {
-		k.outcome = OutcomeRefused
-		return gitview.Published{}, gitview.Invalid("%s", why)
-	}
-	if err = l.verify(); err != nil {
-		return gitview.Published{}, leaseError(err)
 	}
 	life, end := context.WithTimeout(withRequestValues(s.life, ctx), publishTime)
 	defer end()
@@ -523,6 +523,9 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	switch {
 	case len(res.Updates) == len(updates):
 		k.outcome = OutcomeOK
+		if p.Kept {
+			return s.keptChange(life, l, p), nil
+		}
 		changed := s.changedPaths(life, l.path, res.Updates)[p.Ref]
 		return gitview.Published{Changed: changed.Paths, ChangedKnown: changed.Known}, nil
 	case len(res.Refused) > 0: // both moves or none: the push is atomic
@@ -534,8 +537,34 @@ func (s *Server) publish(ctx context.Context, k *call, l *lease, p gitview.Prepa
 	return gitview.Published{}, gitview.ErrUnknown
 }
 
+// mayTake says whether the repository has room for the moves and is still held by this call.
+func (s *Server) mayTake(ctx context.Context, k *call, l *lease, moves []RefUpdate) error {
+	why, err := s.roomFor(ctx, k, l, moves)
+	switch {
+	case err != nil:
+		return err
+	case why != "":
+		k.outcome = OutcomeRefused
+		return gitview.Invalid("%s", why)
+	}
+	if err = l.verify(); err != nil {
+		return leaseError(err)
+	}
+	return nil
+}
+
+// keptChange is what a merge the server keeps for itself changes in the target.
+func (s *Server) keptChange(ctx context.Context, l *lease, p gitview.Prepared) gitview.Published {
+	changed := s.changedPaths(ctx, l.path, []RefUpdate{{Ref: p.Ref, Old: p.Parent, New: p.Commit}})[p.Ref]
+	return gitview.Published{Changed: changed.Paths, ChangedKnown: changed.Known}
+}
+
 // movesOf are the moves of the refs that a prepared commit is published with: the branch it goes to, and the one that is removed with it.
 func movesOf(p gitview.Prepared, format objectFormat) ([]RefUpdate, error) {
+	// No gate is asked for what the server keeps for itself, so that is never a branch, and nothing goes with it.
+	if p.Kept != strings.HasPrefix(p.Ref, ServerRefs) || p.Kept && p.Drop != "" {
+		return nil, gitview.Invalid("a commit is written to a branch, or kept under a ref of the server's own")
+	}
 	out := []RefUpdate{{Ref: p.Ref, Old: p.Old, New: p.Commit}}
 	if p.Drop != "" {
 		out = append(out, RefUpdate{Ref: p.Drop, Old: p.DropAt, New: strings.Repeat("0", format.hexLen())})

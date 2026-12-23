@@ -5,6 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/keys"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/records/entry"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
@@ -29,9 +30,21 @@ func cloneKinds() []entry.Spec {
 // wantsCloneToken says whether the Station is given the run's own credential: the pipeline names no credential of its own, and it reads a
 // repository this installation hosts, which is one it is linked to, at the repository's own address. gitDefault is what linkAndGrants said
 // of the link, empty for every other case, so that a credential is never sent to an address that may name another repository.
-func wantsCloneToken(pr pipelinesdb.PipelinesPipeline, gitDefault string) bool {
-	_, named := namedCredential(pr)
+//
+// A Flight for a pull request always has the run's own, and never the one the pipeline names (cloneCredential).
+func wantsCloneToken(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.PipelinesFlight, gitDefault string) bool {
+	_, named := cloneCredential(pr, fl)
 	return !named && pr.RepositoryID != nil && gitDefault != ""
+}
+
+// cloneCredential is the credential the pipeline names to clone with, for a Flight that may have it. One for a pull request may not: it runs what
+// nobody has agreed to, and that credential may reach further than the repository. Pull requests are of hosted repositories, which the run's own
+// credential reads.
+func cloneCredential(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.PipelinesFlight) (keys.SecretRef, bool) {
+	if isForPull(fl) {
+		return keys.SecretRef{}, false
+	}
+	return namedCredential(pr)
 }
 
 // cloneToken gives the Station that holds the item under the fence the run-only credential of the repository, and records that it did.

@@ -60,6 +60,8 @@ type PushTrigger struct {
 	Order int64
 	// At is when the push was recorded, by the clock of the database; zero when it is not known.
 	At time.Time
+	// Pull is the pull request the Flight is for, nil for a push. Commit is then the change merged with its target.
+	Pull *PullTrigger
 }
 
 // column is the value of the changed-paths column: no value when the paths are unknown.
@@ -73,17 +75,18 @@ func (t *PushTrigger) column() []string {
 	return t.Changed
 }
 
-// The events that start a Flight, as a step is told of them: EventPush for a Flight a push started, EventManual for one a person, a
-// service, an agent or the system asked for.
+// The events that start a Flight, as a step is told of them: EventPush for a Flight a push started, EventPullRequest for one a pull request
+// started, EventManual for one a person, a service, an agent or the system asked for.
 const (
-	EventPush   = "push"
-	EventManual = "manual"
+	EventPush        = "push"
+	EventPullRequest = "pull_request"
+	EventManual      = "manual"
 )
 
 // eventOf is what started a Flight, or the first one when it is a repeat: a repeat decides its conditions as the first did.
 func eventOf(fl pipelinesdb.PipelinesFlight) string {
 	if fl.Event != nil {
-		return *fl.Event // of the Flight this one repeats
+		return *fl.Event // of the Flight this one repeats, or of one for a pull request
 	}
 	if fl.TriggerEvent != nil {
 		return EventPush
@@ -95,6 +98,8 @@ func eventOf(fl pipelinesdb.PipelinesFlight) string {
 // is a commit, and any other ref is what the Station reported when it read the definition (empty before that).
 func refKindOf(fl pipelinesdb.PipelinesFlight) string {
 	switch {
+	case isForPull(fl):
+		return RefPull
 	case fl.TriggerRefKind != nil:
 		return *fl.TriggerRefKind
 	case fullCommit(fl.Ref):
@@ -104,14 +109,14 @@ func refKindOf(fl pipelinesdb.PipelinesFlight) string {
 }
 
 // fullRefOf is the full name of the ref a Flight runs for: refs/heads/main for the branch main, refs/tags/main for a tag named main,
-// the commit id for a commit, and empty while it is not known what the ref is. A branch and a tag that share a name are two refs.
+// the commit id for a commit, refs/launchway/pull/12/merge for the pull request 12, and empty while it is not known what the ref is. A branch and a tag that share a name are two refs.
 func fullRefOf(fl pipelinesdb.PipelinesFlight) string {
 	switch refKindOf(fl) {
 	case RefBranch:
 		return "refs/heads/" + fl.Ref
 	case RefTag:
 		return "refs/tags/" + fl.Ref
-	case RefCommit:
+	case RefCommit, RefPull:
 		return fl.Ref
 	}
 	return ""
@@ -125,6 +130,8 @@ const (
 	WithheldRef = "ref_not_allowed"
 	// WithheldLateRef: the ref of the Flight, or where the pipeline reads from, was allowed after what the Flight runs was asked for.
 	WithheldLateRef = "allowed_after_start"
+	// WithheldPull: the Flight is for a pull request, whose commands nobody has agreed to yet.
+	WithheldPull = "pull_request"
 )
 
 // secretRefPatterns are the patterns on full ref names that a pipeline's secrets may be used on: the default branch of the repository the
@@ -152,7 +159,9 @@ func secretsWithheldFor(pr pipelinesdb.PipelinesPipeline, fl pipelinesdb.Pipelin
 	full := fullRefOf(fl)
 	switch {
 	case fl.SecretsWithheld != nil:
-		return *fl.SecretsWithheld // decided when the Flight was started as a repeat of another
+		return *fl.SecretsWithheld // decided when the Flight was started: it is for a pull request, or repeats another
+	case isForPull(fl):
+		return WithheldPull
 	case pr.RepositoryID == nil || branch.name == "":
 		return WithheldUnlinked
 	case full == "" || refKindOf(fl) == RefCommit || !mayUseSecretsOn(pr, branch.name, full):
@@ -294,6 +303,8 @@ type pushStart struct {
 	Until time.Time `json:"until"`
 	// PushedAt is when the push was recorded, by the clock of the database; zero in a job queued by a server that did not say it.
 	PushedAt time.Time `json:"pushed_at"`
+	// Pull is set, and Version is pullStartVersion, when a pull request and not a push is to start the Flight.
+	Pull *PullTrigger `json:"pull,omitempty"`
 }
 
 // jobEnqueuer is the module's way to queue its own jobs (module.Jobs).
@@ -329,8 +340,16 @@ func (f *Flights) OnPush(ctx context.Context, u *work.Unit, raw []byte) error {
 	if f.queue == nil {
 		return ErrNoQueue
 	}
+	start := pushStart{Version: 1, Event: body.ID, Name: name, Kind: kind, Commit: ev.New, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
+		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun), RightsUnknown: ev.HoldsUnknown,
+		Push: ev.Push, Order: ev.Order, PushedAt: ev.RecordedAt}
+	return f.startEach(ctx, u, ev.Repository, start)
+}
+
+// startEach queues the start of a Flight of every live pipeline linked to the repository, once for each however often the event is delivered.
+func (f *Flights) startEach(ctx context.Context, u *work.Unit, repository uuid.UUID, start pushStart) error {
 	rows, err := pipelinesdb.New(u.Tx()).LivePipelinesOfRepository(ctx, pipelinesdb.LivePipelinesOfRepositoryParams{
-		OrgID: u.Organization(), RepositoryID: &ev.Repository, Most: maxLinked,
+		OrgID: u.Organization(), RepositoryID: &repository, Most: maxLinked,
 	})
 	if err != nil {
 		return err
@@ -339,13 +358,13 @@ func (f *Flights) OnPush(ctx context.Context, u *work.Unit, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	start := pushStart{Version: 1, Event: body.ID, Name: name, Kind: kind, Commit: ev.New, Changed: ev.Changed, ChangedKnown: ev.ChangedKnown,
-		PusherKind: ev.PusherKind, Pusher: ev.Pusher, MayRun: slices.Contains(ev.Holds, PermissionRun), RightsUnknown: ev.HoldsUnknown,
-		Push: ev.Push, Order: ev.Order, PushedAt: ev.RecordedAt, Until: u.Now().Add(time.Duration(hours) * time.Hour)}
+	start.Until = u.Now().Add(time.Duration(hours) * time.Hour)
 	for _, row := range rows {
 		start.Pipeline = row.ID
-		if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, start, jobs.DedupKey(body.ID.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
-			return err
+		for _, s := range withProposed(start, row.DefinitionPath) {
+			if _, err = f.queue.EnqueueFor(ctx, u, JobPushStart, s, jobs.DedupKey(s.Event.String()+":"+row.ID.String()), jobs.MaxAttempts(pushStartAttempts)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -370,10 +389,10 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return fmt.Errorf("the payload of the start of a push: %w", err)
 	}
-	if in.Version != 1 {
+	if !in.readable() {
 		return fmt.Errorf("the payload of the start of a push is version %d, not one this module reads", in.Version)
 	}
-	t := PushTrigger{Event: in.Event, Commit: in.Commit, RefKind: in.Kind, Changed: in.Changed, ChangedKnown: in.ChangedKnown, Push: in.Push, Order: in.Order, At: in.PushedAt}
+	t := PushTrigger{Event: in.Event, Commit: in.Commit, RefKind: in.Kind, Changed: in.Changed, ChangedKnown: in.ChangedKnown, Push: in.Push, Order: in.Order, At: in.PushedAt, Pull: in.Pull}
 	if f.units == nil {
 		return ErrNoQueue
 	}
@@ -383,19 +402,17 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	}
 	by := entry.Actor{Kind: entry.ActorKind(in.PusherKind), Ref: in.Pusher}
 	pool := poolOf(row.PoolID)
-	if reason := refusalOf(in, by, pool); reason != "" {
-		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	reason := refusalOf(in, by, pool)
+	if reason == "" {
+		reason, err = f.ownPoolRefusal(ctx, u, row, in.event(), nil)
 	}
-	if reason, perr := f.ownPoolRefusal(ctx, u, row, EventPush, nil); perr != nil || reason != "" {
-		if perr != nil {
-			return perr
-		}
-		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
+	if reason == "" && err == nil {
+		reason, err = f.holdsOff(ctx, u, row, in)
 	}
-	if reason, rerr := f.holdsOff(ctx, u, row, in); rerr != nil || reason != "" {
-		if rerr != nil {
-			return rerr
-		}
+	if err != nil {
+		return err
+	}
+	if reason != "" {
 		return skipped(ctx, u, row.ID, in.Event, in.Name, reason)
 	}
 	if err = f.roomToWait(ctx, u, row); err != nil {
@@ -409,6 +426,19 @@ func (f *Flights) StartPush(ctx context.Context, u *work.Unit, raw []byte) error
 	return err
 }
 
+// readable says whether this module reads the version of the payload.
+func (in pushStart) readable() bool {
+	return in.Version == 1 || in.Version == pullStartVersion && in.Pull != nil
+}
+
+// event is what starts the Flight, as a pool and a step are told it.
+func (in pushStart) event() string {
+	if in.Pull != nil {
+		return EventPullRequest
+	}
+	return EventPush
+}
+
 // startable finds the pipeline a push is to start a Flight of, held against a change while it is started, and says whether there is one to
 // start: not when the event started a Flight of it before (the job is delivered again), and not when the pipeline was archived, trashed,
 // or removed since the push was queued, or was linked to its repository after the push.
@@ -420,7 +450,7 @@ func startable(ctx context.Context, u *work.Unit, pipeline uuid.UUID, t PushTrig
 		return pipelinesdb.PipelinesPipeline{}, false, err
 	}
 	row, err := db.LockLiveShared(ctx, pipelinesdb.LockLiveSharedParams{OrgID: u.Organization(), ID: pipeline})
-	if tenancy.IsNoRows(err) || err == nil && (row.IsArchived || t.Order <= row.LinkedPushOrder.Int64) {
+	if tenancy.IsNoRows(err) || err == nil && (row.IsArchived || t.Pull == nil && t.Order <= row.LinkedPushOrder.Int64) {
 		return row, false, nil
 	}
 	return row, err == nil, err
@@ -498,7 +528,7 @@ func refusalOf(in pushStart, by entry.Actor, pool uuid.UUID) string {
 // push is the one that is wanted. Pushes are ordered by the number each was given in the unit that recorded it, whatever order the jobs are
 // delivered in. When a push that waits is newer than this one, this one is the older and nothing is ended: it says so by answering true.
 func (f *Flights) supersede(ctx context.Context, u *work.Unit, pipeline uuid.UUID, in pushStart) (older bool, err error) {
-	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, TriggerRefKind: in.Kind})
+	rows, err := pipelinesdb.New(u.Tx()).LockWaitingPushes(ctx, pipelinesdb.LockWaitingPushesParams{OrgID: u.Organization(), PipelineID: pipeline, Ref: in.Name, Lane: in.lane()})
 	if err != nil {
 		return false, err
 	}
@@ -587,26 +617,32 @@ func decidePush(t *definition.PushTrigger, kind, name string, changed []string, 
 	default:
 		return false, "the push is not of a branch or a tag"
 	}
-	if len(t.Paths) == 0 && len(t.PathsIgnore) == 0 {
-		return true, fmt.Sprintf("the branch %s matches on.push", name)
+	return decidePaths("the branch "+name, "on.push", t.Paths, t.PathsIgnore, changed, known)
+}
+
+// decidePaths narrows an event that a trigger matched by the paths it changed. who and trigger are named in the reason.
+func decidePaths(who, trigger string, paths, ignore, changed []string, known bool) (bool, string) {
+	matches := who + " matches " + trigger
+	if len(paths) == 0 && len(ignore) == 0 {
+		return true, matches
 	}
 	if !known {
-		return true, fmt.Sprintf("the branch %s matches on.push, and the changed paths are unknown, so the paths filter is taken as matching", name)
+		return true, matches + ", and the changed paths are unknown, so the paths filter is taken as matching"
 	}
-	if len(t.Paths) > 0 {
+	if len(paths) > 0 {
 		for _, p := range changed {
-			if anyMatch(t.Paths, p) {
-				return true, fmt.Sprintf("the branch %s matches on.push and the path %s matches on.push.paths", name, p)
+			if anyMatch(paths, p) {
+				return true, fmt.Sprintf("%s and the path %s matches %s.paths", matches, p, trigger)
 			}
 		}
-		return false, "no changed path matches on.push.paths"
+		return false, "no changed path matches " + trigger + ".paths"
 	}
 	for _, p := range changed {
-		if !anyMatch(t.PathsIgnore, p) {
-			return true, fmt.Sprintf("the branch %s matches on.push and the path %s is not in on.push.paths_ignore", name, p)
+		if !anyMatch(ignore, p) {
+			return true, fmt.Sprintf("%s and the path %s is not in %s.paths_ignore", matches, p, trigger)
 		}
 	}
-	return false, "every changed path matches on.push.paths_ignore"
+	return false, "every changed path matches " + trigger + ".paths_ignore"
 }
 
 func anyMatch(patterns []string, s string) bool {

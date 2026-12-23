@@ -166,6 +166,9 @@ func (h *Hosting) writeBranch(ctx context.Context, u *work.Unit, repository uuid
 		if err = u.Record(ctx, entry.Entry{Kind: KindPullsRetipped, Target: target(repository), Facts: map[string]any{"branch": t.Branch, "tip": tip, "pulls": int64(len(moved))}}); err != nil {
 			return err
 		}
+		if err = h.testPulls(ctx, u, repository, nil, movedFrom(t.Branch, moved)...); err != nil {
+			return err
+		}
 		if err = h.reviseMoved(ctx, u, repository, t.Branch, u.Actor(), moved); err != nil {
 			return err
 		}
@@ -179,4 +182,15 @@ func (h *Hosting) writeBranch(ctx context.Context, u *work.Unit, repository uuid
 		return err
 	}
 	return h.enqueueBranch(ctx, u, repository, t.Branch, last, u.Now(), 0)
+}
+
+// movedFrom are the pull requests a new tip moved that have the branch as their source.
+func movedFrom(branch string, moved []gitdb.SetPullsToBranchTipRow) []uuid.UUID {
+	var out []uuid.UUID
+	for _, m := range moved {
+		if m.SourceBranch == branch {
+			out = append(out, m.ID)
+		}
+	}
+	return out
 }

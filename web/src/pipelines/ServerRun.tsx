@@ -53,6 +53,7 @@ import {
   flightEnded,
   flightLights,
   flightTook,
+  refWords,
   shortCommit,
   startedBy,
   stateWords,
@@ -175,12 +176,15 @@ function About({
           { name: "State", value: stateWords(flight) },
           { name: "Started by", value: <Name>{who(flight.started_by, me)}</Name> },
           {
-            name: "Ref",
-            value: (
-              <code>
-                <Name>{flight.ref}</Name>
-              </code>
-            ),
+            name: flight.pull_request === undefined ? "Ref" : "Pull request",
+            value:
+              flight.pull_request === undefined ? (
+                <code>
+                  <Name>{flight.ref}</Name>
+                </code>
+              ) : (
+                <Name>{refWords(flight).replace("pull request ", "")}</Name>
+              ),
           },
           {
             name: "Commit",
@@ -560,7 +564,7 @@ function Body({
             onSelect={(ref) => setChosen(rows[ref.block]?.[ref.sub ?? 0]?.step ?? null)}
             start={
               <>
-                Run {flight.number} at <Name>{flight.ref}</Name>
+                Run {flight.number} at <Name>{refWords(flight)}</Name>
               </>
             }
             focal={false}
@@ -762,7 +766,8 @@ function Followed({
   const { flight } = run.held;
   const action = useAction();
   const ended = flightEnded(flight.status);
-  const again = run.held.mayRun && ended && refPattern.test(flight.ref);
+  // Nobody starts a pull request's merge by hand: a push to its branch does, and running this run again.
+  const again = run.held.mayRun && ended && flight.pull_request === undefined && refPattern.test(flight.ref);
   // The server repeats a run that ended at a commit it knows, and that its definition wanted.
   const repeats = run.held.mayRun && ended && flight.commit !== undefined && flight.cause !== "not_triggered";
   // A Viewer stops nothing; of an archived pipeline the server is left to decide.

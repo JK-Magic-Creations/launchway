@@ -138,6 +138,9 @@ type Prepared struct {
 	Abandon bool `json:",omitempty"`
 	// Drop is a branch to remove in the same move, by its full name, and DropAt the commit it must be at; empty for none.
 	Drop, DropAt string
+	// Kept says Ref is one of the server's own and no branch: nobody pushed it, no rule of the repository is about it, and what it changed is told
+	// against Parent.
+	Kept bool
 }
 
 // ErrConflict is a commit that was not made because the branch, or a file of the commit, is not what the caller read.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -67,27 +66,22 @@ var lookupKindName = regexp.MustCompile(`^[a-z][a-z0-9]{0,63}\.[a-z][a-z0-9_-]{0
 
 // Lookup binds the function of a lookup the module declared (Manifest.Lookups).
 func (k *Kit) Lookup(kind string, fn LookupFunc) error {
-	switch {
-	case k.closed:
-		return fmt.Errorf("%w: module %s bound lookup %s after it started", ErrStart, k.name, kind)
-	case fn == nil || !slices.ContainsFunc(k.declare.Lookups, func(l LookupKind) bool { return l.Kind == kind }):
-		return fmt.Errorf("%w: module %s binds lookup %s, which its manifest does not declare, or binds no function", ErrStart, k.name, kind)
-	}
-	k.set.lookups[kind] = fn
-	return nil
+	return bindKind(k, "lookup", lookupKinds(k.declare), kind, fn, fn != nil, k.set.lookups)
 }
 
 // LookupByKey binds the function that finds the thing of a key, for a lookup the module declared (Manifest.Lookups), beside the one by id
 // that Lookup binds. A kind with no such function is not found by key.
 func (k *Kit) LookupByKey(kind string, fn LookupByKeyFunc) error {
-	switch {
-	case k.closed:
-		return fmt.Errorf("%w: module %s bound lookup %s by key after it started", ErrStart, k.name, kind)
-	case fn == nil || !slices.ContainsFunc(k.declare.Lookups, func(l LookupKind) bool { return l.Kind == kind }):
-		return fmt.Errorf("%w: module %s binds lookup %s by key, which its manifest does not declare, or binds no function", ErrStart, k.name, kind)
+	return bindKind(k, "lookup by key", lookupKinds(k.declare), kind, fn, fn != nil, k.set.byKey)
+}
+
+// lookupKinds are the names of the lookups a manifest declares.
+func lookupKinds(m Manifest) []string {
+	out := make([]string, 0, len(m.Lookups))
+	for _, l := range m.Lookups {
+		out = append(out, l.Kind)
 	}
-	k.set.byKey[kind] = fn
-	return nil
+	return out
 }
 
 // Lookups is how a module finds things of the modules it needs (Kit.Lookups).
@@ -150,15 +144,7 @@ func (k *Kit) Lookups() *Lookups { return k.finders }
 
 // newLookups makes the finder of a module: it may ask the lookups of the modules it needs.
 func (s *Set) newLookups(man Manifest) *Lookups {
-	allowed := map[string]bool{}
-	for i, m := range s.manifests {
-		if slices.Contains(man.Needs, m.Name) {
-			for _, l := range s.manifests[i].Lookups {
-				allowed[l.Kind] = true
-			}
-		}
-	}
-	return &Lookups{set: s, allowed: allowed}
+	return &Lookups{set: s, allowed: s.kindsOfNeeds(man, lookupKinds)}
 }
 
 func checkLookups(m Manifest) error {
@@ -188,12 +174,7 @@ func checkDeclared(module, noun string, pattern *regexp.Regexp, kind, explain st
 
 // completeLookups refuses a module that left a lookup it declared without its function.
 func (k *Kit) completeLookups() error {
-	for _, l := range k.declare.Lookups {
-		if k.set.lookups[l.Kind] == nil {
-			return fmt.Errorf("%w: module %s declares lookup %s and bound no function for it", ErrStart, k.name, l.Kind)
-		}
-	}
-	return nil
+	return completeKinds(k.name, "lookup", lookupKinds(k.declare), k.set.lookups)
 }
 
 // Lookups is how a module that started finds things of the modules it needs, for the code that composes the server and its tests, which

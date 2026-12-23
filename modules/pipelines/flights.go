@@ -125,6 +125,8 @@ type Flight struct {
 	// that was decided at its start.
 	RerunOf         *FlightRef
 	SecretsWithheld string
+	// Pull is the pull request the Flight is for, nil for any other.
+	Pull *PullTrigger
 	// Trigger is what the push that started the Flight told; nil for a Flight a person or a service started.
 	Trigger *PushTrigger
 }
@@ -188,6 +190,8 @@ type Flights struct {
 	ledger ledger
 	// sealer seals the messages of tests; nil on a server that gives no key service.
 	sealer messageSealer
+	// reports tells the Git module what the Flights for its pull requests came to.
+	reports reporter
 }
 
 // NewFlights makes the module's work on Flights from the records of its pipelines and the queue of Station work the kernel hands the
@@ -298,7 +302,7 @@ func stepKinds() []entry.Spec {
 	}}
 }
 
-func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
+func fromFlightRow(r pipelinesdb.PipelinesFlight, pull *PullTrigger) Flight {
 	f := Flight{
 		ID: r.ID, PipelineID: r.PipelineID, Number: r.Number, Status: flight.Status(r.Status), Ref: r.Ref,
 		StartedByKind: entry.ActorKind(r.StartedByKind), StartedBy: r.StartedBy, Cancel: cancelOf(r),
@@ -320,7 +324,10 @@ func fromFlightRow(r pipelinesdb.PipelinesFlight) Flight {
 		f.RerunOf = &FlightRef{ID: *r.RerunOf, Number: r.RerunOfNumber.Int64}
 	}
 	if r.TriggerEvent != nil {
-		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), Order: r.TriggerPushOrder.Int64}
+		f.Trigger = &PushTrigger{Event: *r.TriggerEvent, Commit: deref(r.TriggerCommit), RefKind: deref(r.TriggerRefKind), Changed: r.TriggerChanged, ChangedKnown: r.TriggerChanged != nil, Push: deref2(r.TriggerPush), Order: r.TriggerPushOrder.Int64, Pull: pull}
+	}
+	if f.Pull = pull; pull != nil {
+		f.RefKind = RefPull
 	}
 	if len(r.Problems) > 0 {
 		if err := json.Unmarshal(r.Problems, &f.Problems); err != nil {
@@ -378,6 +385,14 @@ func validRef(ref string) error {
 	return nil
 }
 
+// noPullRef refuses a start by hand at a ref a pull request is kept under: such a Flight would be one of a branch, with what a branch is given.
+func noPullRef(ref string) error {
+	if strings.HasPrefix(ref, "refs/launchway/") || strings.HasPrefix(ref, "refs/pull/") {
+		return refuse(ErrInvalid, "a pull request is not run by its ref: have it tested on the pull request (gitTestPullRequest), or start a Flight on its branch")
+	}
+	return nil
+}
+
 // oddInRef is the first character of a ref that refPattern takes nowhere in one.
 func oddInRef(ref string) (string, bool) {
 	for _, r := range ref {
@@ -404,7 +419,7 @@ func (f *Flights) Start(ctx context.Context, u *work.Unit, pipeline, ref string)
 	if ref == "" {
 		ref = row.DefaultBranch
 	}
-	if err = validRef(ref); err != nil {
+	if err = errors.Join(validRef(ref), noPullRef(ref)); err != nil {
 		return Flight{}, err
 	}
 	if f.units == nil {
@@ -452,7 +467,9 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 			params.PushedAt = &trigger.At
 		}
 		params.TriggerPushOrder.Int64, params.TriggerPushOrder.Valid = trigger.Order, true
-		inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, params)
+		if inserted, err = pipelinesdb.New(u.Tx()).InsertTriggeredFlight(ctx, params); err == nil {
+			inserted, err = forPull(ctx, u, inserted, trigger.Pull)
+		}
 	}
 	if tenancy.IsNoRows(err) {
 		return Flight{}, ErrNotFound
@@ -469,7 +486,13 @@ func (f *Flights) begin(ctx context.Context, u *work.Unit, row pipelinesdb.Pipel
 	err = u.Record(ctx, entry.Entry{Kind: KindFlightStarted, Target: flightTarget(id), Facts: map[string]any{
 		"flight": id, "pipeline": row.ID, "number": number, "ref": ref,
 	}})
-	return fromFlightRow(inserted), err
+	if err != nil {
+		return Flight{}, err
+	}
+	if err = f.reportPull(ctx, u, inserted, checkPending); err != nil {
+		return Flight{}, err
+	}
+	return flightOf(ctx, u, inserted)
 }
 
 // live finds the live pipeline of the name and holds it while the Flight is made, so a pipeline moved to the trash or archived meanwhile
@@ -549,7 +572,7 @@ func (*Flights) GetFlight(ctx context.Context, u *work.Unit, id uuid.UUID) (Flig
 	if err != nil {
 		return Flight{}, err
 	}
-	return fromFlightRow(row), nil
+	return flightOf(ctx, u, row)
 }
 
 // GetFlightByNumber reads a Flight of the live pipeline with the name given by its number among the Flights of the pipeline. A number
@@ -569,7 +592,7 @@ func (f *Flights) GetFlightByNumber(ctx context.Context, u *work.Unit, pipeline 
 	if err != nil {
 		return Flight{}, err
 	}
-	return fromFlightRow(row), nil
+	return flightOf(ctx, u, row)
 }
 
 // ListFlights reads a page of the Flights of the live pipeline with the name given, newest first: those with a number below before (zero
@@ -589,9 +612,13 @@ func (f *Flights) ListFlights(ctx context.Context, u *work.Unit, pipeline string
 	} else {
 		rows, err = db.ListWantedFlights(ctx, pipelinesdb.ListWantedFlightsParams(page))
 	}
+	if err != nil {
+		return nil, err
+	}
+	pulls, err := pullsOf(ctx, u, rows...)
 	out := make([]Flight, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, fromFlightRow(r))
+		out = append(out, fromFlightRow(r, pulls[r.ID]))
 	}
 	return out, err
 }

@@ -46,6 +46,8 @@ type Manifest struct {
 	Signals []SignalKind
 	// Lookups are the kinds of thing the module can say exist, by id, to a module that needs it (Kit.Lookup).
 	Lookups []LookupKind
+	// Reports are the kinds of report the module takes from the modules that need it (Kit.Report).
+	Reports []ReportKind
 	// Subscriptions are the signals of other modules the module handles, each with the job that handles it.
 	Subscriptions []Subscription
 	// Items are the kinds of work the module queues for the Stations of an Organization (stations.Units). The module finishes and

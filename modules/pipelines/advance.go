@@ -84,7 +84,7 @@ func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipe
 		return err
 	}
 	g := newGraph(def, rows)
-	facts := flightFacts(eventOf(fl), fl.Ref, deref(fl.RefKind), deref(fl.Revision))
+	facts := flightFacts(eventOf(fl), fl.Ref, refKindOf(fl), deref(fl.Revision))
 	if err = g.each(func(name string, needs []flight.Standing) error {
 		if g.result[name].Status != flight.StepPending || g.row[name].DueAt != nil {
 			return nil // it moved already, or it is an attempt that waits for its time (Retry)

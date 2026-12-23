@@ -7,7 +7,7 @@ question: "Which capabilities does the platform specify in triggers and schedule
 
 # Feature ledger: Triggers and schedules
 
-**In short.** 15 capabilities in this area. A push starts a Flight today, and so does a person; schedules, webhooks and pull request triggers are not built. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
+**In short.** 15 capabilities in this area. A push starts a Flight today, and so do a pull request and a person; schedules and webhooks are not built. The design notes and statuses are explained on the [feature ledger](../feature-ledger.md).
 
 **Up:** [Feature ledger](../feature-ledger.md)
 
@@ -18,8 +18,8 @@ question: "Which capabilities does the platform specify in triggers and schedule
 | A push starts a Flight, filtered by branch, tag and changed paths | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Built |
 | Every trigger decision records in words why a Flight started or did not | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Building |
 | Filter on paths changed since the last successful Flight of the same pipeline | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
-| A pull request opened, updated or reopened starts a Flight, and a Flight for a fork gets no secrets | - | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Planned |
-| The state of a Flight is posted back to the commit and to the pull request | - | [Delivery: Status back to Git hosts](../../architecture/pipelines/delivery.md#status-back-to-git-hosts) | Planned |
+| A pull request opened, updated or reopened starts a Flight, and a Flight for a fork gets no secrets | Built for branches of one repository, and no such Flight gets a secret; forks are planned | [Delivery: Triggers](../../architecture/pipelines/delivery.md#triggers) | Built |
+| The state of a Flight is posted back to the commit and to the pull request | To the pull request of a repository the platform hosts; other hosts are planned | [Delivery: Status back to Git hosts](../../architecture/pipelines/delivery.md#status-back-to-git-hosts) | Building |
 
 ### Starting by other means
 

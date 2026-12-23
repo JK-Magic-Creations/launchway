@@ -29,35 +29,44 @@ SELECT count(*)::bigint AS waiting FROM (
 ) AS held;
 
 -- name: LockWaitingPushes :many
--- The Flights of a pipeline that a push to the same ref started and that still wait for their definition, locked: a newer push replaces them.
-SELECT * FROM pipelines.flights
-WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND ref = @ref AND trigger_ref_kind = @trigger_ref_kind::text
-    AND status = 'queued' AND trigger_event IS NOT NULL AND definition_id IS NULL
+-- The Flights of a pipeline that a push to the same ref, or the same pull request, started and that still wait for their definition, locked: a
+-- newer push replaces them. lane is the kind of the ref, or for a pull request pull_request, and proposed for a run of its own definition.
+SELECT w.* FROM pipelines.flights w
+WHERE w.org_id = @org_id AND w.pipeline_id = @pipeline_id AND w.ref = @ref
+    AND @lane::text = CASE WHEN w.event IS DISTINCT FROM 'pull_request' THEN w.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = w.org_id AND p.flight_id = w.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
+    AND w.status = 'queued' AND w.trigger_event IS NOT NULL AND w.definition_id IS NULL
 FOR UPDATE;
 
 -- name: LockOlderPushes :many
--- The open Flights of the same pipeline and branch that a push before the one of the Flight given started, locked, oldest first, at most most of
--- them. One that was canceled and is stopping is left out.
-SELECT * FROM pipelines.flights o
+-- The open Flights of the same pipeline and branch, or the same pull request, that a push before the one of the Flight given started, locked, oldest
+-- first, at most most of them. One that was canceled and is stopping is left out. Only the rows of o are locked.
+SELECT o.* FROM pipelines.flights o
 WHERE o.org_id = @org_id AND o.status IN ('queued', 'running') AND NOT o.is_cancel_requested AND o.id IN (
-    SELECT b.id FROM pipelines.flights f
-    JOIN pipelines.flights b ON b.org_id = f.org_id AND b.pipeline_id = f.pipeline_id AND b.ref = f.ref AND b.trigger_push_order < f.trigger_push_order
-    WHERE f.org_id = @org_id AND f.id = @id AND b.trigger_ref_kind = 'branch' AND b.status IN ('queued', 'running'))
+    SELECT f.id FROM pipelines.flights f JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
+        AND mine.event IS NOT DISTINCT FROM f.event AND EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = mine.org_id AND p.flight_id = mine.id AND p.is_proposed)
+            = EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = f.org_id AND p.flight_id = f.id AND p.is_proposed)
+    WHERE mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
+        AND f.status IN ('queued', 'running'))
 ORDER BY o.trigger_push_order
 LIMIT @most::int
 FOR UPDATE;
 
 -- name: HasOpenOlderPush :one
--- Whether a step of a Flight of a push to a branch before the push of the number order may still run: the Flight has not ended, one that is
--- stopping included, or it ended without the word of a Station that may run a step of it for a while yet.
+-- Whether a step of a Flight of the same pipeline and branch, or the same pull request, that a push before the one of the Flight given started may
+-- still run: that Flight has not ended, one that is stopping included, or it ended without the word of a Station that may run a step of it for a
+-- while yet.
 SELECT (EXISTS (
-    SELECT 1 FROM pipelines.flights f
-    WHERE f.org_id = @org_id AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
+    SELECT 1 FROM pipelines.flights f JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
+        AND mine.event IS NOT DISTINCT FROM f.event AND EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = mine.org_id AND p.flight_id = mine.id AND p.is_proposed)
+            = EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = f.org_id AND p.flight_id = f.id AND p.is_proposed)
+    WHERE mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
         AND f.status IN ('queued', 'running')
 ) OR EXISTS (
-    SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id
+    SELECT 1 FROM pipelines.step_attempts a JOIN pipelines.flights f ON f.org_id = a.org_id AND f.id = a.flight_id JOIN pipelines.flights mine ON mine.org_id = f.org_id AND mine.pipeline_id = f.pipeline_id AND mine.ref = f.ref
+        AND mine.event IS NOT DISTINCT FROM f.event AND EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = mine.org_id AND p.flight_id = mine.id AND p.is_proposed)
+            = EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = f.org_id AND p.flight_id = f.id AND p.is_proposed)
     WHERE a.org_id = @org_id AND a.may_run_until_at > @now::timestamptz
-        AND f.pipeline_id = @pipeline_id AND f.ref = @ref AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < @push_order::bigint
+        AND mine.org_id = @org_id AND mine.id = @id AND f.trigger_ref_kind = 'branch' AND f.trigger_push_order < mine.trigger_push_order
 ))::boolean AS open;
 
 -- name: FlightsWaitingForOlder :many
@@ -86,16 +95,19 @@ WHERE org_id = @org_id AND id = @id AND status = 'queued' AND wait_reason = @was
 RETURNING id;
 
 -- name: LastDefinitionOf :one
--- The definition of the newest Flight of a pipeline that was planned.
-SELECT definition_id FROM pipelines.flights
-WHERE org_id = @org_id AND pipeline_id = @pipeline_id AND definition_id IS NOT NULL
-ORDER BY number DESC LIMIT 1;
+-- The definition of the newest Flight of a pipeline that was planned, but for one a pull request proposes.
+SELECT l.definition_id FROM pipelines.flights l
+WHERE l.org_id = @org_id AND l.pipeline_id = @pipeline_id AND l.definition_id IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = l.org_id AND p.flight_id = l.id AND p.is_proposed)
+ORDER BY l.number DESC LIMIT 1;
 
 -- name: NewerPushes :many
--- The Flights of the same pipeline and branch that a push after the one of the Flight given started, that the definition wanted and nobody
+-- The Flights of the same pipeline and branch, or the same pull request, that a push after the one of the Flight given started, that the definition wanted and nobody
 -- canceled, open or ended, newest first, at most most of them: a start that waited for room can come after the start of a newer push.
 SELECT n.* FROM pipelines.flights f
 JOIN pipelines.flights n ON n.org_id = f.org_id AND n.pipeline_id = f.pipeline_id AND n.ref = f.ref AND n.trigger_push_order > f.trigger_push_order
+    AND n.event IS NOT DISTINCT FROM f.event AND EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = n.org_id AND p.flight_id = n.id AND p.is_proposed)
+        = EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = f.org_id AND p.flight_id = f.id AND p.is_proposed)
 WHERE f.org_id = @org_id AND f.id = @id AND n.trigger_ref_kind = 'branch' AND n.definition_id IS NOT NULL AND NOT n.is_cancel_requested
 ORDER BY n.trigger_push_order DESC
 LIMIT @most::int;
@@ -108,7 +120,7 @@ FROM pipelines.pipelines p WHERE p.org_id = @org_id AND p.id = @pipeline_id
 RETURNING *;
 
 -- name: InsertTriggeredFlight :one
--- A new Flight that a push started, queued and waiting for its definition, with what the push told: the event, the commit, the kind of
+-- A new Flight that a push or a change of a pull request started, queued and waiting for its definition, with what the push told: the event, the commit, the kind of
 -- the ref and the changed paths (null when unknown). No row when there is no such pipeline; the one event starts one Flight of a pipeline.
 INSERT INTO pipelines.flights (org_id, id, pipeline_id, number, status, wait_reason, ref, ref_kind, started_by_kind, started_by, deadline_at, plan_item_id, created_at,
     trigger_event, trigger_commit, trigger_ref_kind, trigger_changed, trigger_push, trigger_push_order, asked_at)
@@ -126,6 +138,29 @@ UPDATE pipelines.flights SET
     read_repository = CASE WHEN read_source IS NULL THEN sqlc.narg('repository')::uuid END
 WHERE org_id = @org_id AND id = @id
     AND (read_source IS NULL OR (read_source <> '' AND (read_source <> @source::text OR read_repository IS DISTINCT FROM sqlc.narg('repository')::uuid)));
+
+-- name: SetFlightForPull :one
+-- The Flight is for a pull request: that is its event, and no step of it is given a secret.
+UPDATE pipelines.flights SET event = @event::text, secrets_withheld = @secrets_withheld::text WHERE org_id = @org_id AND id = @id
+RETURNING *;
+
+-- name: InsertFlightPull :execrows
+-- The pull request of a Flight: nothing when there is no such Flight, or it has one.
+INSERT INTO pipelines.flight_pulls (org_id, id, flight_id, repository_id, number, head, base, target, test_order, is_proposed)
+SELECT f.org_id, @id, f.id, @repository_id::uuid, @number::bigint, @head::text, @base::text, @target::text, @test_order::bigint, @is_proposed::boolean
+FROM pipelines.flights f WHERE f.org_id = @org_id AND f.id = @flight_id
+ON CONFLICT (org_id, flight_id) DO NOTHING;
+
+-- name: PullsOfFlights :many
+-- The pull requests of Flights, for those that have one.
+SELECT * FROM pipelines.flight_pulls WHERE org_id = @org_id AND flight_id = ANY(@flight_ids::uuid[]);
+
+-- name: EraseFlightPulls :execrows
+-- A batch of the pull requests of an Organization's Flights, for its deletion.
+DELETE FROM pipelines.flight_pulls
+WHERE pipelines.flight_pulls.org_id = @org_id::uuid AND pipelines.flight_pulls.id IN (
+    SELECT p.id FROM pipelines.flight_pulls p WHERE p.org_id = @org_id::uuid ORDER BY p.id LIMIT @batch::int
+);
 
 -- name: InsertRerun :one
 -- A new Flight that repeats one that ended: the same pipeline, ref, commit, definition and event, queued with a number, a starter and a
@@ -270,6 +305,7 @@ WHERE pipelines.flight_counters.org_id = @org_id::uuid AND pipelines.flight_coun
 SELECT
     (SELECT count(*) FROM pipelines.definitions d WHERE d.org_id = @org_id::uuid)::bigint AS definitions,
     (SELECT count(*) FROM pipelines.definition_files t WHERE t.org_id = @org_id::uuid)::bigint AS definition_files,
+    (SELECT count(*) FROM pipelines.flight_pulls p WHERE p.org_id = @org_id::uuid)::bigint AS flight_pulls,
     (SELECT count(*) FROM pipelines.flights f WHERE f.org_id = @org_id::uuid)::bigint AS flights,
     (SELECT count(*) FROM pipelines.step_attempts a WHERE a.org_id = @org_id::uuid)::bigint AS step_attempts,
     (SELECT count(*) FROM pipelines.flight_counters c WHERE c.org_id = @org_id::uuid)::bigint AS flight_counters,

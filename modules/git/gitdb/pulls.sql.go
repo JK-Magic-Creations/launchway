@@ -382,7 +382,7 @@ func (q *Queries) FollowPushOnPulls(ctx context.Context, arg FollowPushOnPullsPa
 }
 
 const getPullRequest = `-- name: GetPullRequest :one
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests WHERE org_id = $1 AND repository_id = $2 AND number = $3
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests WHERE org_id = $1 AND repository_id = $2 AND number = $3
 `
 
 type GetPullRequestParams struct {
@@ -425,12 +425,13 @@ func (q *Queries) GetPullRequest(ctx context.Context, arg GetPullRequestParams) 
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }
 
 const getPullRequestByID = `-- name: GetPullRequestByID :one
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests WHERE org_id = $1 AND id = $2
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests WHERE org_id = $1 AND id = $2
 `
 
 type GetPullRequestByIDParams struct {
@@ -472,12 +473,13 @@ func (q *Queries) GetPullRequestByID(ctx context.Context, arg GetPullRequestByID
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }
 
 const getPullRevision = `-- name: GetPullRevision :one
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at, pusher_kind, pusher FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq = $3
 `
 
 type GetPullRevisionParams struct {
@@ -512,14 +514,16 @@ func (q *Queries) GetPullRevision(ctx context.Context, arg GetPullRevisionParams
 		&i.ActorKind,
 		&i.Actor,
 		&i.CreatedAt,
+		&i.PusherKind,
+		&i.Pusher,
 	)
 	return i, err
 }
 
 const insertPendingPullRevisions = `-- name: InsertPendingPullRevisions :exec
-INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, created_at)
+INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_pending, pushed_side, actor_kind, actor, pusher_kind, pusher, created_at)
 SELECT $1::uuid, unnest($2::uuid[]), $3::uuid, unnest($4::uuid[]), unnest($5::int[]), unnest($6::text[]), unnest($7::text[]),
-    true, unnest($8::text[]), $9::text, $10::uuid, $11::timestamptz
+    true, unnest($8::text[]), $9::text, $10::uuid, $11::text, $12::uuid, $13::timestamptz
 `
 
 type InsertPendingPullRevisionsParams struct {
@@ -533,6 +537,8 @@ type InsertPendingPullRevisionsParams struct {
 	Sides          []string
 	ActorKind      string
 	Actor          uuid.UUID
+	PusherKind     *string
+	Pusher         *uuid.UUID
 	Now            time.Time
 }
 
@@ -551,6 +557,8 @@ func (q *Queries) InsertPendingPullRevisions(ctx context.Context, arg InsertPend
 		arg.Sides,
 		arg.ActorKind,
 		arg.Actor,
+		arg.PusherKind,
+		arg.Pusher,
 		arg.Now,
 	)
 	return err
@@ -562,7 +570,7 @@ INSERT INTO git.pull_requests (org_id, id, repository_id, number, is_draft, titl
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
     $13, $14, $15, $16, $17::bigint, $17::bigint, $18, $18)
 ON CONFLICT (org_id, repository_id, source_branch, target_branch) WHERE state IN ('open', 'queued') DO NOTHING
-RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at
+RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count
 `
 
 type InsertPullRequestParams struct {
@@ -641,13 +649,14 @@ func (q *Queries) InsertPullRequest(ctx context.Context, arg InsertPullRequestPa
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }
 
 const insertPullRevision = `-- name: InsertPullRevision :exec
-INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+INSERT INTO git.pull_revisions (org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, actor_kind, actor, pusher_kind, pusher, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::text, $12::uuid, $13)
 `
 
 type InsertPullRevisionParams struct {
@@ -661,6 +670,8 @@ type InsertPullRevisionParams struct {
 	IsForced      bool
 	ActorKind     string
 	Actor         uuid.UUID
+	PusherKind    *string
+	Pusher        *uuid.UUID
 	Now           time.Time
 }
 
@@ -677,13 +688,15 @@ func (q *Queries) InsertPullRevision(ctx context.Context, arg InsertPullRevision
 		arg.IsForced,
 		arg.ActorKind,
 		arg.Actor,
+		arg.PusherKind,
+		arg.Pusher,
 		arg.Now,
 	)
 	return err
 }
 
 const listPullRequests = `-- name: ListPullRequests :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2
   AND number < COALESCE(NULLIF($3::int, 0), 2147483647)
 ORDER BY number DESC
@@ -742,6 +755,7 @@ func (q *Queries) ListPullRequests(ctx context.Context, arg ListPullRequestsPara
 			&i.UpdatedAt,
 			&i.MergedAt,
 			&i.ClosedAt,
+			&i.TestCount,
 		); err != nil {
 			return nil, err
 		}
@@ -754,7 +768,7 @@ func (q *Queries) ListPullRequests(ctx context.Context, arg ListPullRequestsPara
 }
 
 const listPullRequestsByAuthor = `-- name: ListPullRequestsByAuthor :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND author_principal = $3::uuid
   AND number < COALESCE(NULLIF($4::int, 0), 2147483647)
 ORDER BY number DESC
@@ -815,6 +829,7 @@ func (q *Queries) ListPullRequestsByAuthor(ctx context.Context, arg ListPullRequ
 			&i.UpdatedAt,
 			&i.MergedAt,
 			&i.ClosedAt,
+			&i.TestCount,
 		); err != nil {
 			return nil, err
 		}
@@ -827,7 +842,7 @@ func (q *Queries) ListPullRequestsByAuthor(ctx context.Context, arg ListPullRequ
 }
 
 const listPullRequestsByAuthorInState = `-- name: ListPullRequestsByAuthorInState :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND author_principal = $3::uuid AND state = $4::text
   AND number < COALESCE(NULLIF($5::int, 0), 2147483647)
 ORDER BY number DESC
@@ -890,6 +905,7 @@ func (q *Queries) ListPullRequestsByAuthorInState(ctx context.Context, arg ListP
 			&i.UpdatedAt,
 			&i.MergedAt,
 			&i.ClosedAt,
+			&i.TestCount,
 		); err != nil {
 			return nil, err
 		}
@@ -902,7 +918,7 @@ func (q *Queries) ListPullRequestsByAuthorInState(ctx context.Context, arg ListP
 }
 
 const listPullRequestsBySource = `-- name: ListPullRequestsBySource :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND source_branch = $3::text
   AND number < COALESCE(NULLIF($4::int, 0), 2147483647)
 ORDER BY number DESC
@@ -963,6 +979,7 @@ func (q *Queries) ListPullRequestsBySource(ctx context.Context, arg ListPullRequ
 			&i.UpdatedAt,
 			&i.MergedAt,
 			&i.ClosedAt,
+			&i.TestCount,
 		); err != nil {
 			return nil, err
 		}
@@ -975,7 +992,7 @@ func (q *Queries) ListPullRequestsBySource(ctx context.Context, arg ListPullRequ
 }
 
 const listPullRequestsBySourceInState = `-- name: ListPullRequestsBySourceInState :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND source_branch = $3::text AND state = $4::text
   AND number < COALESCE(NULLIF($5::int, 0), 2147483647)
 ORDER BY number DESC
@@ -1038,6 +1055,7 @@ func (q *Queries) ListPullRequestsBySourceInState(ctx context.Context, arg ListP
 			&i.UpdatedAt,
 			&i.MergedAt,
 			&i.ClosedAt,
+			&i.TestCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1050,7 +1068,7 @@ func (q *Queries) ListPullRequestsBySourceInState(ctx context.Context, arg ListP
 }
 
 const listPullRequestsByTarget = `-- name: ListPullRequestsByTarget :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND target_branch = $3::text
   AND number < COALESCE(NULLIF($4::int, 0), 2147483647)
 ORDER BY number DESC
@@ -1111,6 +1129,7 @@ func (q *Queries) ListPullRequestsByTarget(ctx context.Context, arg ListPullRequ
 			&i.UpdatedAt,
 			&i.MergedAt,
 			&i.ClosedAt,
+			&i.TestCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1123,7 +1142,7 @@ func (q *Queries) ListPullRequestsByTarget(ctx context.Context, arg ListPullRequ
 }
 
 const listPullRequestsByTargetInState = `-- name: ListPullRequestsByTargetInState :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND target_branch = $3::text AND state = $4::text
   AND number < COALESCE(NULLIF($5::int, 0), 2147483647)
 ORDER BY number DESC
@@ -1186,6 +1205,7 @@ func (q *Queries) ListPullRequestsByTargetInState(ctx context.Context, arg ListP
 			&i.UpdatedAt,
 			&i.MergedAt,
 			&i.ClosedAt,
+			&i.TestCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1198,7 +1218,7 @@ func (q *Queries) ListPullRequestsByTargetInState(ctx context.Context, arg ListP
 }
 
 const listPullRequestsInState = `-- name: ListPullRequestsInState :many
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests
 WHERE org_id = $1 AND repository_id = $2 AND state = $3::text
   AND number < COALESCE(NULLIF($4::int, 0), 2147483647)
 ORDER BY number DESC
@@ -1259,6 +1279,7 @@ func (q *Queries) ListPullRequestsInState(ctx context.Context, arg ListPullReque
 			&i.UpdatedAt,
 			&i.MergedAt,
 			&i.ClosedAt,
+			&i.TestCount,
 		); err != nil {
 			return nil, err
 		}
@@ -1271,7 +1292,7 @@ func (q *Queries) ListPullRequestsInState(ctx context.Context, arg ListPullReque
 }
 
 const listPullRevisions = `-- name: ListPullRevisions :many
-SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
+SELECT org_id, id, repository_id, pull_request_id, seq, head, base, is_forced, is_pending, is_unknown, is_unread, unread_reason, pushed_side, settle_attempts, settle_deferrals, settle_retry_at, settle_claimed_at, settle_deferred_at, actor_kind, actor, created_at, pusher_kind, pusher FROM git.pull_revisions WHERE org_id = $1 AND pull_request_id = $2 AND seq > $3::int ORDER BY seq LIMIT $4::int
 `
 
 type ListPullRevisionsParams struct {
@@ -1318,6 +1339,8 @@ func (q *Queries) ListPullRevisions(ctx context.Context, arg ListPullRevisionsPa
 			&i.ActorKind,
 			&i.Actor,
 			&i.CreatedAt,
+			&i.PusherKind,
+			&i.Pusher,
 		); err != nil {
 			return nil, err
 		}
@@ -1346,7 +1369,7 @@ func (q *Queries) LockPullRepository(ctx context.Context, arg LockPullRepository
 }
 
 const lockPullRequestByID = `-- name: LockPullRequestByID :one
-SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at FROM git.pull_requests WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count FROM git.pull_requests WHERE org_id = $1 AND id = $2 FOR UPDATE
 `
 
 type LockPullRequestByIDParams struct {
@@ -1389,6 +1412,7 @@ func (q *Queries) LockPullRequestByID(ctx context.Context, arg LockPullRequestBy
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }
@@ -1622,7 +1646,7 @@ func (q *Queries) SetPullMergeBase(ctx context.Context, arg SetPullMergeBasePara
 const setPullRequestState = `-- name: SetPullRequestState :one
 UPDATE git.pull_requests SET state = $1, is_draft = $2, closed_by = $3, closed_at = $4, version = version + 1, updated_at = $5
 WHERE org_id = $6 AND id = $7 AND version = $8
-RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at
+RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count
 `
 
 type SetPullRequestStateParams struct {
@@ -1680,6 +1704,7 @@ func (q *Queries) SetPullRequestState(ctx context.Context, arg SetPullRequestSta
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }
@@ -1688,7 +1713,7 @@ const setPullRequestTips = `-- name: SetPullRequestTips :one
 UPDATE git.pull_requests SET head = $1, base = $2, revision_count = revision_count + 1, version = version + 1, updated_at = $3,
     source_push_order = GREATEST(source_push_order, $4::bigint), target_push_order = GREATEST(target_push_order, $4::bigint)
 WHERE org_id = $5 AND id = $6 AND version = $7
-RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at
+RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count
 `
 
 type SetPullRequestTipsParams struct {
@@ -1744,6 +1769,7 @@ func (q *Queries) SetPullRequestTips(ctx context.Context, arg SetPullRequestTips
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }
@@ -1854,7 +1880,7 @@ func (q *Queries) SettlePullRevision(ctx context.Context, arg SettlePullRevision
 const stampPullPushFloor = `-- name: StampPullPushFloor :one
 UPDATE git.pull_requests SET source_push_order = GREATEST(source_push_order, $1::bigint), target_push_order = GREATEST(target_push_order, $1::bigint)
 WHERE org_id = $2 AND id = $3
-RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at
+RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count
 `
 
 type StampPullPushFloorParams struct {
@@ -1898,6 +1924,7 @@ func (q *Queries) StampPullPushFloor(ctx context.Context, arg StampPullPushFloor
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }
@@ -1925,7 +1952,7 @@ func (q *Queries) TakePullNumber(ctx context.Context, arg TakePullNumberParams) 
 const updatePullRequestText = `-- name: UpdatePullRequestText :one
 UPDATE git.pull_requests SET title = $1, body_sealed = $2, version = version + 1, updated_at = $3
 WHERE org_id = $4 AND id = $5 AND version = $6
-RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at
+RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count
 `
 
 type UpdatePullRequestTextParams struct {
@@ -1978,6 +2005,7 @@ func (q *Queries) UpdatePullRequestText(ctx context.Context, arg UpdatePullReque
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }

@@ -6593,7 +6593,7 @@ components:
         serves_events:
           type: array
           maxItems: 7
-          description: "What may have started the work the pool takes (push, manual). Empty: anything."
+          description: "What may have started the work the pool takes (push, pull_request, manual). Empty: anything."
           items: {type: string, pattern: "^[a-z][a-z_]{0,31}$", maxLength: 32}
     StationPool:
       type: object
@@ -6618,7 +6618,7 @@ components:
         serves_events:
           type: array
           maxItems: 7
-          description: "What may have started the work the pool takes (push, manual). Empty: anything."
+          description: "What may have started the work the pool takes (push, pull_request, manual). Empty: anything."
           items: {type: string, pattern: "^[a-z][a-z_]{0,31}$", maxLength: 32}
         installs_allowed: {type: boolean, description: "Whether the steps the pool takes may install packages, where their Station makes that safe."}
         created_by: {type: string, format: uuid, description: "The member who made it; left out when that was not recorded: the audit trail has the entry of its making."}

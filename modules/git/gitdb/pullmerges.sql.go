@@ -16,7 +16,7 @@ const landPullRequest = `-- name: LandPullRequest :one
 UPDATE git.pull_requests SET state = 'merged', is_draft = false, merge_commit = $1, merge_method = $2, merged_by = $3::uuid, merged_at = $4::timestamptz,
     closed_by = NULL, closed_at = NULL, version = version + 1, updated_at = $4::timestamptz
 WHERE org_id = $5 AND id = $6 AND state <> 'merged'
-RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at
+RETURNING org_id, id, repository_id, number, state, is_draft, title, body_sealed, source_branch, target_branch, head, base, merge_base, merge_commit, merge_method, merged_by, closed_by, author_actor_kind, author_principal, author_on_behalf_of, reverts_number, revision_count, source_push_order, target_push_order, version, created_at, updated_at, merged_at, closed_at, test_count
 `
 
 type LandPullRequestParams struct {
@@ -69,6 +69,7 @@ func (q *Queries) LandPullRequest(ctx context.Context, arg LandPullRequestParams
 		&i.UpdatedAt,
 		&i.MergedAt,
 		&i.ClosedAt,
+		&i.TestCount,
 	)
 	return i, err
 }
@@ -99,4 +100,80 @@ func (q *Queries) OtherPullsOfBranch(ctx context.Context, arg OtherPullsOfBranch
 	var number int32
 	err := row.Scan(&number)
 	return number, err
+}
+
+const pullUnderTest = `-- name: PullUnderTest :one
+SELECT head, COALESCE(test_count, 0)::bigint AS test_count FROM git.pull_requests
+WHERE org_id = $1 AND id = $2 AND state IN ('open', 'queued')
+`
+
+type PullUnderTestParams struct {
+	OrgID uuid.UUID
+	ID    uuid.UUID
+}
+
+type PullUnderTestRow struct {
+	Head      string
+	TestCount int64
+}
+
+// Where a live pull request is, and which merge to test is its newest.
+func (q *Queries) PullUnderTest(ctx context.Context, arg PullUnderTestParams) (PullUnderTestRow, error) {
+	row := q.db.QueryRow(ctx, pullUnderTest, arg.OrgID, arg.ID)
+	var i PullUnderTestRow
+	err := row.Scan(&i.Head, &i.TestCount)
+	return i, err
+}
+
+const pullsToTest = `-- name: PullsToTest :many
+UPDATE git.pull_requests SET test_count = COALESCE(test_count, 0) + 1
+WHERE org_id = $1 AND repository_id = $2 AND id = ANY($3::uuid[]) AND state IN ('open', 'queued')
+RETURNING id, number, COALESCE(test_count, 0)::bigint AS test_count, head, source_branch, target_branch, author_actor_kind, author_principal
+`
+
+type PullsToTestParams struct {
+	OrgID        uuid.UUID
+	RepositoryID uuid.UUID
+	Ids          []uuid.UUID
+}
+
+type PullsToTestRow struct {
+	ID              uuid.UUID
+	Number          int32
+	TestCount       int64
+	Head            string
+	SourceBranch    string
+	TargetBranch    string
+	AuthorActorKind string
+	AuthorPrincipal uuid.UUID
+}
+
+// The live pull requests among those named, for the merge each is tested with, which is one more.
+func (q *Queries) PullsToTest(ctx context.Context, arg PullsToTestParams) ([]PullsToTestRow, error) {
+	rows, err := q.db.Query(ctx, pullsToTest, arg.OrgID, arg.RepositoryID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []PullsToTestRow{}
+	for rows.Next() {
+		var i PullsToTestRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.TestCount,
+			&i.Head,
+			&i.SourceBranch,
+			&i.TargetBranch,
+			&i.AuthorActorKind,
+			&i.AuthorPrincipal,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

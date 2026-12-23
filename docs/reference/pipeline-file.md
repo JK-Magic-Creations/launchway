@@ -36,7 +36,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `pipeline` | text | the file name; `default` for the default file | The pipeline's name: lower-case letters, digits and hyphens. A file in .launchway/pipelines/ takes its file name, and the default file is named default. |
 | `on` | mapping | manual start only | What starts a Flight. Absent means manual start only. |
 | `checkout` | `false` or mapping | shallow clone of the Flight's commit | false, or the options of the clone step. The clone is shallow unless depth says otherwise. |
-| `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. |
+| `supersede` | `true`, `false` or mapping | `false` | true: the Flight of a newer push to a branch cancels the Flights that older pushes to the branch started and that have not ended. The default branch and tags are left alone; a mapping can add the default branch. For a pull request the default is `true`: a newer change to it cancels the Flight of the one before, unless `false` is written. |
 | `defaults` | mapping | none | What every step takes unless it sets its own: image, env, timeout and retry. |
 | `sandbox` | `strict` | a step may install packages where its Station and pool allow it | No step of the file is root in its container. [More below](#sandbox). |
 | `containers` | mapping of [container](#a-container-containersname) name to container | none | Containers named once: images steps run in, which they pick with container: name, and with service: true those that run beside the steps, such as a database for the tests. |
@@ -48,7 +48,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `push` | mapping, or empty | none | Start a Flight when a branch or tag is pushed. Written push: {} it starts for every branch and no tag; branches and tags narrow it. |
-| `pull_request` | mapping or empty | none | Start a Flight for a pull request, which is read and does not start runs yet. Written pull_request: {} it matches every pull request. |
+| `pull_request` | mapping or empty | none | Start a Flight for a pull request. Its steps run on the change merged with the target branch, by the pipeline file the target branch has, with no secret. Written pull_request: {} it matches every pull request. |
 
 ### `on.push`
 
@@ -66,6 +66,8 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `into` | text or list of patterns | every pull request | Patterns of the branches a pull request must target. |
 | `paths` | text or list of patterns | none | Start only if a changed file matches. Not with paths_ignore. |
 | `paths_ignore` | text or list of patterns | none | Do not start if every changed file matches. Not with paths. |
+
+A Flight for a pull request starts when it is opened or reopened and at each push to its branch. The steps check out the change **merged with the target branch**, which is what the target will hold, and the pipeline file is the one the target branch has, so a change cannot decide how it is tested. The scripts the file calls do come from the change: review them as you review the file. A change that touches the pipeline file starts a second Flight that reads the changed file: the pull request shows it as proposed, and no [required check](../architecture/git/review.md#required-checks) is satisfied by it. When the target branch has no pipeline file yet, the proposed one is the only one that runs, and it counts once it is merged. `paths` are compared with what the pull request changes. A pull request with conflicts starts none, and says so itself. The steps are given **no secrets**: a step that names some runs without them, and says why.
 
 ### `checkout`
 
@@ -255,7 +257,7 @@ steps:
 
 A clean-up step runs where its own `station` says, not where the step it cleans up after ran. When what it cleans is on that side, such as a test environment only one pool reaches, give it the same `station`. That means the same pool and labels, not the same machine. The containers and files of a step need no clean-up step: the Station that ran it removes them itself.
 
-**Which pools a file may name.** A file is written by whoever pushes a branch, so the pool decides, not the file. A pool that was never limited takes only the work of the pipelines that chose it as their own. A member who manages Stations may list on the pool (Stations page, or `setStationPoolServes`) pipelines and repositories: the pool is then limited, and takes the work of what it lists and no other. It stays limited when the last one is taken off, until it is opened on purpose. A pool may also say which starts it takes (`push`, `manual`). A Flight whose file names a pool that does not take its work, or that does not exist, fails with `definition_invalid` before any step is queued; a pool that stops taking the work later fails the step with `pool_not_allowed`.
+**Which pools a file may name.** A file is written by whoever pushes a branch, so the pool decides, not the file. A pool that was never limited takes only the work of the pipelines that chose it as their own. A member who manages Stations may list on the pool (Stations page, or `setStationPoolServes`) pipelines and repositories: the pool is then limited, and takes the work of what it lists and no other. It stays limited when the last one is taken off, until it is opened on purpose. A pool may also say which starts it takes (`push`, `pull_request`, `manual`); one that says nothing takes them all, and one set to `push` before there were pull request runs takes none of those. Every pull request is from a branch of the repository itself, so its author could push there; the one who pushed must hold `pipelines.run`, as for a push. A Flight whose file names a pool that does not take its work, or that does not exist, fails with `definition_invalid` before any step is queued; a pool that stops taking the work later fails the step with `pool_not_allowed`.
 
 What a listing trusts:
 
@@ -376,11 +378,14 @@ Every step has these variables in its environment. One that has no value in this
 | `LAUNCHWAY_PIPELINE` | The name of the pipeline. |
 | `LAUNCHWAY_STEP` | The name of the step. |
 | `LAUNCHWAY_ATTEMPT` | The attempt of the step, from 1. |
-| `LAUNCHWAY_EVENT` | What started the Flight: `push` or `manual`. A Flight that repeats another says what the first one said. |
-| `LAUNCHWAY_REF` | The full name of the ref, such as `refs/heads/main` or `refs/tags/v1`; the commit when the Flight was started for a commit. |
-| `LAUNCHWAY_BRANCH` | The branch, such as `main`. Empty for a tag and for a commit. |
-| `LAUNCHWAY_TAG` | The tag, such as `v1`. Empty for a branch and for a commit. |
-| `LAUNCHWAY_COMMIT` | The full id of the commit. |
+| `LAUNCHWAY_EVENT` | What started the Flight: `push`, `pull_request` or `manual`. A Flight that repeats another says what the first one said. |
+| `LAUNCHWAY_REF` | The full name of the ref, such as `refs/heads/main` or `refs/tags/v1`, and `refs/launchway/pull/12/merge` for the pull request 12; the commit when the Flight was started for a commit. |
+| `LAUNCHWAY_BRANCH` | The branch, such as `main`. Empty for a tag, a commit and a pull request. |
+| `LAUNCHWAY_TAG` | The tag, such as `v1`. Empty for anything else. |
+| `LAUNCHWAY_PULL_REQUEST` | The number of the pull request, such as `12`. Empty when the Flight is for none, as are the two below. |
+| `LAUNCHWAY_PULL_REQUEST_INTO` | The target branch of the pull request, such as `main`. |
+| `LAUNCHWAY_PULL_REQUEST_HEAD` | The full id of the newest commit of the pull request. |
+| `LAUNCHWAY_COMMIT` | The full id of the commit the step has checked out; for a pull request, its change merged with the target branch. |
 | `LAUNCHWAY_COMMIT_TIME` | When the commit was made, as `2026-11-20T12:46:16Z`. Only in a step that has a checkout, and not for a commit whose date cannot be read. |
 | `SOURCE_DATE_EPOCH` | The same time in seconds, which many build tools read to give the same bytes each time. There when `LAUNCHWAY_COMMIT_TIME` is. A file may write its own value. |
 | `LAUNCHWAY_FLIGHT_STATE` | Only in a step with `when: failed` or `when: always`: `succeeded`, `failed` or `canceled`, as things stand when it starts. |
@@ -915,7 +920,6 @@ Source: `Codes` in `modules/pipelines/definition/problem.go`.
 | `no_substitution` | warning | A value holds another tool's substitution syntax, which is not filled in. |
 | `secret_name_literal` | warning | A variable named like a credential has a literal value. |
 | `inline_code_long` | warning | The commands of a step written in `run` are more than 10 non-blank lines. |
-| `trigger_not_started` | warning | The file has `on: pull_request`. Pull requests do not start runs yet; a push to their branch does. |
 
 ## Step condition
 
