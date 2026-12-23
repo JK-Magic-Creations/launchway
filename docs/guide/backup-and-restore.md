@@ -26,6 +26,8 @@ A backup is a **set**: an encrypted dump of the database, a copy of the blob sto
 
 Two things about what a set holds. **Erasure takes effect on backups only after retention:** the Organization keys a set holds are wrapped, but every set holds them, so a key you erased stays recoverable from the sets that still hold it until the keep counts have removed them. **The backup login reads every database it may connect to** on a shared server. Give the platform a dedicated PostgreSQL server, or revoke `CONNECT` from `PUBLIC` on the other databases so the login's own grant is the only way in.
 
+**Changing the root key.** `server rewrap-keys` is the step before an old root key may leave the keyring: see [the flags of the server](../reference/configuration.md). Until it has run with the new `-key-ref`, and once more after every server was restarted with it, keep the old key. A backup made before the change needs the old key to be restored, so keep it with that backup.
+
 ## How the Git repositories are kept
 
 The disk of the Git server belongs to one process, so that process writes what is backed up: every `-git-bundle-every` (6 hours), a [Git bundle](https://git-scm.com/docs/git-bundle) of each repository that changed, verified by Git, and a manifest that lists every repository with every ref and the object it names. A push is not held up: Git reads the refs once, and a ref is moved only after its objects are there, so a bundle of a repository that is being pushed to is whole and the manifest says exactly what it holds. The chart gives the bundles a volume of their own, which the Git pod writes and the backup job reads.
