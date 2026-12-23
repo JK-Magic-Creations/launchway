@@ -1,10 +1,8 @@
 package pipelines
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -17,7 +15,6 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/definition"
 	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/pipelinesdb"
-	"github.com/jk-magic-creations/launchway-kernel/modules/pipelines/plan"
 )
 
 // The file of a pipeline as a Station read it. The server never reaches a repository that is hosted elsewhere: what it shows is what a
@@ -26,13 +23,8 @@ import (
 // FileWindow is how many of the newest Flights of a pipeline are looked at for one whose file was read.
 const FileWindow = 1000
 
-// The forms a file is shown in.
-const (
-	// FormFile is the text as it is in the repository.
-	FormFile = "file"
-	// FormNormalized is the definition as the planner kept it, in JSON: all there is of a Flight that an earlier version of the server planned.
-	FormNormalized = "normalized"
-)
+// FormFile is the form a file is shown in: the text as it is in the repository.
+const FormFile = "file"
 
 // filesPage is how many texts a page of a removal takes: each may be as long as the longest file.
 const filesPage = 50
@@ -53,8 +45,6 @@ type ReadFile struct {
 	Text                 string
 	// ReadAt is when the Station had read it, nil when that was not kept.
 	ReadAt *time.Time
-	// normalized is the definition of a file whose text was not kept.
-	normalized []byte
 }
 
 // FileOf reads the file of the live pipeline with the name given: the one of the Flight with the number when it is not zero, else of the
@@ -142,7 +132,7 @@ func shortRef(ref string) string {
 	return strings.TrimPrefix(strings.TrimPrefix(ref, "refs/heads/"), "refs/tags/")
 }
 
-// fileOfFlight is the file of a Flight: its text, or its normalized definition when the text was not kept.
+// fileOfFlight is the file of a Flight: the text a Station read.
 func (*Flights) fileOfFlight(ctx context.Context, u *work.Unit, pr Pipeline, fl Flight) (ReadFile, error) {
 	out := ReadFile{Pipeline: pr, Flight: &fl, Ref: fl.Ref, RefKind: fl.RefKind, Commit: fl.Commit, ReadAt: fl.FileReadAt}
 	db := pipelinesdb.New(u.Tx())
@@ -155,16 +145,6 @@ func (*Flights) fileOfFlight(ctx context.Context, u *work.Unit, pr Pipeline, fl 
 			return ReadFile{}, fmt.Errorf("the file of a Flight: %w", err)
 		}
 		out.Form, out.Text = FormFile, string(body)
-	case fl.DefinitionID != uuid.Nil:
-		row, err := db.GetDefinition(ctx, pipelinesdb.GetDefinitionParams{OrgID: u.Organization(), ID: fl.DefinitionID})
-		if err != nil {
-			return ReadFile{}, fmt.Errorf("the definition of a Flight: %w", err)
-		}
-		var text bytes.Buffer
-		if err = json.Indent(&text, row.Body, "", "  "); err != nil {
-			return ReadFile{}, fmt.Errorf("the definition of a Flight: %w", err)
-		}
-		out.Form, out.Text, out.normalized = FormNormalized, text.String(), row.Body
 	default:
 		return ReadFile{}, whyUnread(fl)
 	}
@@ -253,20 +233,7 @@ func keepText(ctx context.Context, u *work.Unit, pipeline uuid.UUID, text string
 	return id, nil
 }
 
-// Checked is what the planner makes of the file: of its text as Check does, of a normalized definition the graph it gives.
+// Checked is what the planner makes of the file's text, as Check does.
 func (r ReadFile) Checked(ctx context.Context) (Checked, error) {
-	if r.Form == FormFile {
-		return Check(ctx, r.Text, r.Pipeline.DefinitionPath, r.Pipeline.Name)
-	}
-	def, err := definition.Decode(r.normalized)
-	if err != nil {
-		return Checked{}, fmt.Errorf("the definition of a Flight: %w", err)
-	}
-	p, err := plan.Manual(def)
-	if err != nil {
-		return Checked{}, err
-	}
-	out := Checked{Valid: true, Name: def.Name, StartsOn: startsOn(def)}
-	out.Steps, out.Stages = graphOf(p)
-	return out, nil
+	return Check(ctx, r.Text, r.Pipeline.DefinitionPath, r.Pipeline.Name)
 }

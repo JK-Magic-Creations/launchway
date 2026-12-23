@@ -45,6 +45,7 @@ describe("readReference, on the contract the server serves", () => {
       "gitGetMirrorPush",
       "pingFinishStationEcho",
       "pingGetStationEcho",
+      "pipelinesDivideStep",
       "pipelinesFinishPlan",
       "pipelinesFinishStep",
       "pipelinesHeldPlan",

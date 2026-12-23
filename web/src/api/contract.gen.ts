@@ -3329,8 +3329,8 @@ export interface Schemas {
     /** The commit the file was read at. */
     readonly commit?: string;
     readonly flight?: Schemas["FlightRef"];
-    /** What the text is: file is the text as it is in the repository; normalized is the definition the planner kept of it, in JSON, for a Flight planned before the server kept texts. */
-    readonly form: "file" | "normalized";
+    /** What the text is: file, the text as it is in the repository. */
+    readonly form: "file";
     /** Where the pipeline looks for its file in the repository. */
     readonly path: string;
     /** When the Station had read it. Absent when that was not kept. */

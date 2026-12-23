@@ -32058,11 +32058,10 @@ components:
         flight:
           $ref: '#/components/schemas/FlightRef'
         form:
-          description: 'What the text is: file is the text as it is in the repository; normalized is the definition the planner kept of it, in JSON, for a Flight planned before the server kept texts.'
+          description: 'What the text is: file, the text as it is in the repository.'
           type: string
           enum:
             - file
-            - normalized
         path:
           description: Where the pipeline looks for its file in the repository.
           type: string

@@ -478,7 +478,7 @@ WHERE org_id = @org_id AND id = @id AND status = 'queued';
 SELECT body FROM pipelines.definition_files WHERE org_id = @org_id AND id = @id;
 
 -- name: NewestFlightWithFile :one
--- The newest Flight of a pipeline whose definition a Station read, at the ref given or at any when it is empty, among the newest Flights of
+-- The newest Flight of a pipeline whose file a Station read and was kept, at the ref given or at any when it is empty, among the newest Flights of
 -- the pipeline: at most window_size of them are looked at, and only those that read it from the source given.
 WITH newest AS (
     SELECT f.id, f.number, f.ref, f.file_id, f.definition_id, f.read_source FROM pipelines.flights f
@@ -486,7 +486,7 @@ WITH newest AS (
 )
 SELECT n.id FROM newest n
 WHERE (@ref::text = '' OR n.ref = @ref::text) AND n.read_source = @source::text
-    AND (n.file_id IS NOT NULL OR n.definition_id IS NOT NULL)
+    AND n.file_id IS NOT NULL
 ORDER BY n.number DESC LIMIT 1;
 
 -- name: NewestFlightAt :one

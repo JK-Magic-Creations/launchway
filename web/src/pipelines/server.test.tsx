@@ -580,7 +580,6 @@ describe("the page of a pipeline", () => {
       [fileRoute]: {
         status: 200,
         body: stationFile({
-          form: "normalized",
           commit: undefined,
           read_at: undefined,
           check: {
@@ -593,7 +592,6 @@ describe("the page of a pipeline", () => {
     const list = await screen.findByRole("list", { name: "Problems in the file" });
     expect(list.textContent).toBe("Line 3: steps is empty. Add a step.no name");
     expect(screen.queryByRole("region", { name: /Runway of/ })).toBeNull();
-    expect(screen.getByText("The definition the run kept")).toBeTruthy();
   });
 
   it("says in one sentence that no run has read the file, with one button that runs it", async () => {

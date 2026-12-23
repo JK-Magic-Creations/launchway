@@ -153,7 +153,7 @@ export function Elsewhere(props: {
       ) : (
         <Picture definition={drawn} {...(file.flight === undefined ? {} : { number: file.flight.number })} />
       )}
-      <Card title={file.form === "file" ? file.path : "The definition the run kept"}>
+      <Card title={file.path}>
         <pre className="command">
           <code>{file.text}</code>
         </pre>

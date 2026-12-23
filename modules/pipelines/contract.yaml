@@ -4140,8 +4140,8 @@ components:
           description: Where the pipeline looks for its file in the repository.
         form:
           type: string
-          description: "What the text is: file is the text as it is in the repository; normalized is the definition the planner kept of it, in JSON, for a Flight planned before the server kept texts."
-          enum: [file, normalized]
+          description: "What the text is: file, the text as it is in the repository."
+          enum: [file]
         text:
           type: string
           description: The text.

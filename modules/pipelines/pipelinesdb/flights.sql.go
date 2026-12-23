@@ -2969,7 +2969,7 @@ WITH newest AS (
 )
 SELECT n.id FROM newest n
 WHERE ($1::text = '' OR n.ref = $1::text) AND n.read_source = $2::text
-    AND (n.file_id IS NOT NULL OR n.definition_id IS NOT NULL)
+    AND n.file_id IS NOT NULL
 ORDER BY n.number DESC LIMIT 1
 `
 
@@ -2981,7 +2981,7 @@ type NewestFlightWithFileParams struct {
 	WindowSize int32
 }
 
-// The newest Flight of a pipeline whose definition a Station read, at the ref given or at any when it is empty, among the newest Flights of
+// The newest Flight of a pipeline whose file a Station read and was kept, at the ref given or at any when it is empty, among the newest Flights of
 // the pipeline: at most window_size of them are looked at, and only those that read it from the source given.
 func (q *Queries) NewestFlightWithFile(ctx context.Context, arg NewestFlightWithFileParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, newestFlightWithFile,
