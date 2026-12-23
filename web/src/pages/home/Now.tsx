@@ -74,6 +74,9 @@ function waitingFor(now: Now) {
   if (now.run.waits === "git_unconfirmed") {
     return "The Git server has not confirmed its commit yet";
   }
+  if (now.run.waits === "older_stopping") {
+    return "Waiting for an older run to stop";
+  }
   return now.run.waits === "no_station" ? "No Station can take it yet" : "A Station has not read its pipeline file yet";
 }
 
