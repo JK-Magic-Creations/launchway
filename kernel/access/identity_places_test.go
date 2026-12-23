@@ -13,8 +13,9 @@ import (
 )
 
 // junkFinishes starts a sign-in from each browser and finishes it, at once, with a code the provider never gave, which it takes its
-// time to refuse. It returns when the provider has as many of them as it is going to have soon. done releases them and waits.
-func (w *world) junkFinishes(s *server, connection uuid.UUID, browsers []*browser) (done func()) {
+// time to refuse. It returns once the provider holds exchanges of them, and fails the test if that many never come. done releases
+// them and waits.
+func (w *world) junkFinishes(s *server, connection uuid.UUID, browsers []*browser, exchanges int) (done func()) {
 	w.t.Helper()
 	trips := make([]back, len(browsers))
 	for i, b := range browsers {
@@ -29,18 +30,14 @@ func (w *world) junkFinishes(s *server, connection uuid.UUID, browsers []*browse
 		maps.Copy(own.cookies, b.cookies)
 		all.Go(func() { s.finish(own, trips[i]) })
 	}
-	soon, cancel := context.WithTimeout(w.t.Context(), time.Second)
+	soon, cancel := context.WithTimeout(w.t.Context(), 30*time.Second)
 	defer cancel()
-	reached := 0
-	for reached < len(browsers) && soon.Err() == nil {
+	for reached := range exchanges {
 		select {
 		case <-w.idp.Holds():
-			reached++
 		case <-soon.Done():
+			w.t.Fatalf("%d of %d junk exchanges reached the provider", reached, exchanges)
 		}
-	}
-	if reached == 0 {
-		w.t.Fatal("no junk exchange reached the provider")
 	}
 	return func() {
 		w.idp.Release()
@@ -59,7 +56,7 @@ func TestJunkFromOneAddressLeavesAnotherPersonsSignInWorking(t *testing.T) {
 	for range 8 {
 		attacker = append(attacker, newBrowser("198.51.100.9"))
 	}
-	done := w.junkFinishes(s, c, attacker)
+	done := w.junkFinishes(s, c, attacker, 1) // the places one address may hold
 	defer done()
 	must(t, s.finish(honest, in), 200)
 }
@@ -70,7 +67,7 @@ func TestAPersonToldBusyCanTryAgainWithTheSameTrip(t *testing.T) {
 	_, _, c, _, _ := w.linked(s)
 	honest := newBrowser("192.0.2.41")
 	in := w.signInTrip(s, honest, c)
-	done := w.junkFinishes(s, c, []*browser{newBrowser("198.51.100.1"), newBrowser("198.51.100.2"), newBrowser("198.51.100.3"), newBrowser("198.51.100.4")})
+	done := w.junkFinishes(s, c, []*browser{newBrowser("198.51.100.1"), newBrowser("198.51.100.2"), newBrowser("198.51.100.3"), newBrowser("198.51.100.4")}, 4)
 	must(t, s.finish(honest, in), 503)
 	done()
 	must(t, s.finish(honest, in), 200)
