@@ -188,6 +188,23 @@ func (w *flightWorld) runJob(t *testing.T, j queuedJob) error {
 	return w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error { return run(ctx, u, j.payload) })
 }
 
+// keepPlanned plans a Flight as the Station's report does, says that it has, and commits once free is closed.
+func (w *flightWorld) keepPlanned(t *testing.T, item uuid.UUID, read pipelines.PlanResult, has chan<- struct{}, free <-chan struct{}) error {
+	return w.asStation(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.flights.FinishPlan(ctx, u, item, read)
+		close(has)
+		<-free
+		return err
+	})
+}
+
+// startPush runs the job that starts the Flight of a push, in a unit of its own.
+func (w *flightWorld) startPush(t *testing.T, j queuedJob) error {
+	return w.units.Do(actortest.Job(t.Context(), j.kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
+		return w.flights.StartPush(ctx, u, j.payload)
+	})
+}
+
 // A newer push is planned while the start of an older one that was held looks: the start waits for that unit, and then finds that the newer push
 // has started, so that the old commit does not run after the new one.
 func TestAHeldPushSeesANewerOneThatIsPlannedWhileItLooks(t *testing.T) {
@@ -207,21 +224,10 @@ func TestAHeldPushSeesANewerOneThatIsPlannedWhileItLooks(t *testing.T) {
 	read := readResult(fence, replacing)
 	read.Commit, read.RefKind = pushB, pipelines.RefCommit
 	has, free, planned := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	go func() {
-		planned <- w.asStation(t, func(ctx context.Context, u *work.Unit) error {
-			_, err := w.flights.FinishPlan(ctx, u, item, read)
-			close(has)
-			<-free
-			return err
-		})
-	}()
+	go func() { planned <- w.keepPlanned(t, item, read, has, free) }()
 	<-has
 	started := make(chan error, 1)
-	go func() {
-		started <- w.units.Do(actortest.Job(t.Context(), again[0].kind, uuid.New()), w.a, false, func(ctx context.Context, u *work.Unit) error {
-			return w.flights.StartPush(ctx, u, again[0].payload)
-		})
-	}()
+	go func() { started <- w.startPush(t, again[0]) }()
 	waitForLocks(t, testlib.Watch(t, w.appURL), 1)
 	close(free)
 	if err := errors.Join(<-planned, <-started); err != nil {
