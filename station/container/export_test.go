@@ -58,13 +58,32 @@ type Other struct {
 // Bystander starts one from the image, and removes it when the test ends.
 func Bystander(t *testing.T, e *Executor, image string) Other {
 	t.Helper()
-	id, err := e.create(t.Context(), containerBody{Image: image, Cmd: []string{"nc", "-lk", "-p", "7777", "-e", "echo", "bystander"}, Env: []string{},
-		Labels: map[string]string{}, HostConfig: hostConfig{Memory: 32 << 20, NetworkMode: "bridge", SecurityOpt: []string{}}})
+	return On(t, e, image, "bridge", "nc", "-lk", "-p", "7777", "-e", "echo", "bystander")
+}
+
+// NetworkOf is the name of the step's network.
+func NetworkOf(t *testing.T, e *Executor, s agent.Step) string {
+	t.Helper()
+	filters := url.Values{"filters": {`{"label":["` + labelWorkspace + "=" + s.Workspace + `"]}`}}
+	var list []struct {
+		Name string `json:"Name"`
+	}
+	if err := e.call(t.Context(), http.MethodGet, "/networks", filters, nil, &list); err != nil || len(list) != 1 {
+		t.Fatalf("the networks of a step: %v, %v", list, err)
+	}
+	return list[0].Name
+}
+
+// On starts a container that is no step on the network named, with the command, and removes it when the test ends or Remove is called.
+func On(t *testing.T, e *Executor, image, network string, command ...string) Other {
+	t.Helper()
+	id, err := e.create(t.Context(), containerBody{Image: image, Cmd: command, Env: []string{},
+		Labels: map[string]string{}, HostConfig: hostConfig{Memory: 32 << 20, NetworkMode: network, SecurityOpt: []string{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if rerr := e.remove(context.WithoutCancel(t.Context()), id); rerr != nil {
+		if rerr := e.remove(context.WithoutCancel(t.Context()), id); rerr != nil && !isStatus(rerr, http.StatusNotFound) {
 			t.Error(rerr)
 		}
 	})
@@ -93,7 +112,21 @@ func Bystander(t *testing.T, e *Executor, image string) Other {
 // Dial is what the bystander hears from port 7777 of the address.
 func (o Other) Dial(t *testing.T, address string) string {
 	t.Helper()
-	_, resp, _, err := o.e.startExec(t.Context(), o.id, []string{"sh", "-c", "nc -w 3 " + address + " 7777 < /dev/null"})
+	return o.Run(t, "sh", "-c", "nc -w 3 "+address+" 7777 < /dev/null")
+}
+
+// Remove removes the container before the test ends.
+func (o Other) Remove(t *testing.T) {
+	t.Helper()
+	if err := o.e.remove(t.Context(), o.id); err != nil {
+		t.Error(err)
+	}
+}
+
+// Run is what a command in the container writes.
+func (o Other) Run(t *testing.T, command ...string) string {
+	t.Helper()
+	_, resp, _, err := o.e.startExec(t.Context(), o.id, command)
 	if err != nil {
 		t.Fatal(err)
 	}
