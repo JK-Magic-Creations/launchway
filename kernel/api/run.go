@@ -79,11 +79,12 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 	// A credential that was refused too often from this address is not looked at again (the check of a credential is work too),
 	// and neither is any from an address that has had too many refused: the first counts one client, so a bad one does not shut
 	// out the others behind its address; the second is the backstop against guessing with a different credential each time.
+	// A signed request is another credential each time, so its signer takes the credential's place, and the signed requests an
+	// address had refused are counted apart from its other credentials: bad tokens from an office do not stop its Stations.
 	fingerprint, sent := credentialFingerprint(p.r, p.s.credentialCookies)
-	pair := RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}
-	whole := RateKey{Address: p.rq.addr, Failed: true}
+	pair, whole, mark := p.refusedKeys(fingerprint)
 	peeks := []RateKey{pair}
-	if !sent || !p.s.accepted.has(fingerprint) {
+	if !sent || !p.s.accepted.has(mark) {
 		// One that was lately accepted is not held to what others behind its address had refused.
 		peeks = append(peeks, whole)
 	}
@@ -108,13 +109,28 @@ func (p *pipe) authenticate(ctx context.Context) *Error {
 		// The ledger could not name this caller: the authenticator is at fault, and nothing is done in a name nobody can read.
 		return NewError("unavailable", "The caller could not be identified. Try again.").WithCause(errAuthenticatorPrincipal).WithRetryAfter(1)
 	}
-	p.accept(fingerprint, sent)
+	p.accept(mark, sent)
 	p.principal = who
 	if _, inner := innerFactOf(ctx); inner && who.Via == entry.ViaToken {
 		p.mcp = true
 	}
 	p.rq.setPrincipal(who.ID.String())
 	return nil
+}
+
+// refusedKeys are what a refusal of this request's one credential is counted under, the credential's own count and the whole of
+// its address, and the mark the credential is remembered by once accepted: its fingerprint, or for a signed request the signer it
+// names, which nobody has verified when the counts are asked.
+func (p *pipe) refusedKeys(fingerprint string) (pair, whole RateKey, mark string) {
+	pair = RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}
+	whole = RateKey{Address: p.rq.addr, Failed: true}
+	if s, ok := p.s.cfg.Authenticator.(RequestSigner); ok {
+		if name, ok := s.Signer(p.r); ok {
+			pair.Credential, whole.Address = "signer:"+name, "signed "+p.rq.addr
+			return pair, whole, pair.Credential
+		}
+	}
+	return pair, whole, fingerprint
 }
 
 func (p *pipe) accept(fingerprint string, sent bool) {
@@ -163,12 +179,20 @@ func (p *pipe) recordRefusal(ctx context.Context, pair, whole RateKey) *Error {
 	return nil
 }
 
+// ceremonyFailures is what the ceremonies that failed from an address are counted under, apart from its other refused credentials:
+// whoever sends bad tokens from an office does not stop the office signing in.
+func (p *pipe) ceremonyFailures() RateKey {
+	return RateKey{Address: "ceremony " + p.rq.addr, Failed: true}
+}
+
 // ceremony is the gate of a step of a passkey ceremony, which is someone proving who they are: it is held to the limits of
-// credentials, because a ceremony that fails is a credential refused. An address that has had too many refused is not served,
+// credentials, because a ceremony that fails is a credential refused. An address that has had too many ceremonies fail is not served,
 // and every request of a ceremony is counted against its address, once: at the door when its route needs no credential, here
 // when it needs one. A ceremony that fails is counted as a refusal (see execute).
 func (p *pipe) ceremony(ctx context.Context) *Error {
-	if d := p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true, Peek: true}); !d.Allowed {
+	failed := p.ceremonyFailures()
+	failed.Peek = true
+	if d := p.s.cfg.Limiter.Allow(ctx, failed); !d.Allowed {
 		return NewError("rate_limited", "Too many credentials were refused. Try again later.").WithRetryAfter(int(d.RetryAfter.Seconds()) + 1)
 	}
 	if p.rt.op.Auth == "none" {
@@ -182,9 +206,9 @@ func (p *pipe) ceremony(ctx context.Context) *Error {
 	return nil
 }
 
-// refusedCeremony counts a step of a ceremony that failed against the refused credentials of its address.
+// refusedCeremony counts a step of a ceremony that failed against those of its address.
 func (p *pipe) refusedCeremony(ctx context.Context) {
-	p.s.cfg.Limiter.Allow(ctx, RateKey{Address: p.rq.addr, Failed: true})
+	p.s.cfg.Limiter.Allow(ctx, p.ceremonyFailures())
 }
 
 // stepUp refuses an operation the contract marks with x-launchway-step-up when the caller's last passkey assertion is older than
@@ -559,7 +583,8 @@ func (p *pipe) bindBody(ctx context.Context) *Error {
 		return nil
 	case errors.Is(err, ErrUnauthenticated):
 		fingerprint, _ := credentialFingerprint(p.r, p.s.credentialCookies)
-		if e := p.recordRefusal(ctx, RateKey{Address: p.rq.addr, Failed: true, Credential: fingerprint}, RateKey{Address: p.rq.addr, Failed: true}); e != nil {
+		pair, whole, _ := p.refusedKeys(fingerprint)
+		if e := p.recordRefusal(ctx, pair, whole); e != nil {
 			return e
 		}
 		return NewError("unauthenticated", "A valid credential is required.")

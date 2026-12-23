@@ -142,7 +142,7 @@ Only `Logger`, `Clock`, `CursorKeys` and `Recorder` are always required.
 | `Organization` | 200 a second, burst 400 | Limit of all callers of one Organization together. |
 | `Address` | 100 a second, burst 200 | Requests of one address from no known caller. |
 | `AuthFailure` | 0.5 a second, burst 10 | Refused credentials of one address and one credential. |
-| `AuthFailureAddress` | 20 a second, burst 500 | All refused credentials of one address. |
+| `AuthFailureAddress` | 20 a second, burst 500 | All refused credentials of one address; its refused signed requests and its failed passkey ceremonies are each counted apart, at the same rate. |
 | `StreamsPerCaller` | 8 | Streams open at once for a caller. |
 | `StreamsPerOrganization` | 64 | Streams open at once for an Organization. |
 | `MaxKeys` | 100,000 | Keys held in each table of the limiter. |
