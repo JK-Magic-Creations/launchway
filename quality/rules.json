@@ -361,6 +361,12 @@
         "reason": "the measurements of the Projects part fill an Organization with a tree of Projects and a million resources in a few statements, as the owner bound to the Organization (set_config), which the part's own statements would take minutes to write one by one"
       },
       {
+        "dir": "internal/testlib/registryfix/queries",
+        "out": "internal/testlib/registryfix/registryfixdb",
+        "kind": "fixture",
+        "reason": "the tests of the registry count what its module, the jobs and blob storage hold for an Organization, and set objects apart as blob storage does with one it cannot vouch for, bound to one Organization"
+      },
+      {
         "dir": "internal/testlib/wall/queries",
         "out": "internal/testlib/wall/walldb",
         "kind": "fixture",
@@ -371,12 +377,6 @@
         "out": "internal/testlib/fixture/fixturedb",
         "kind": "fixture",
         "reason": "the test fixture binds an Organization the way the tenancy part will, takes locks and reads settings, to prove the data layer; production code never does"
-      },
-      {
-        "dir": "internal/testlib/registryfix/queries",
-        "out": "internal/testlib/registryfix/registryfixdb",
-        "kind": "fixture",
-        "reason": "the tests of the registry count what its module, the jobs and blob storage hold for an Organization, and set objects apart as blob storage does with one it cannot vouch for, bound to one Organization"
       }
     ],
     "wrapped_key_tables": [
