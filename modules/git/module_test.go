@@ -119,6 +119,8 @@ func tuneGitParams(params any) {
 		p.Pattern, p.CreatorIds, p.BypassIds, p.BypassReason = "refs/heads/tuned", []uuid.UUID{}, []uuid.UUID{}, ""
 	case *gitdb.CreateMirrorStateParams:
 		p.ID = stateless(p.OrgID)
+	case *gitdb.SetMirrorScheduleParams:
+		p.ID = stateless(p.OrgID)
 	case *gitdb.UpdateMirrorParams:
 		p.TargetUrl, p.CredentialStore, p.CredentialKey, p.PruneMode, p.RefsFilter = "https://example.org/a.git", "vault", "k", "off", []string{"refs/heads/"}
 	}
@@ -642,6 +644,9 @@ func seedMirror(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID, pend
 		return err
 	}
 	if _, err := q.CreateMirrorState(ctx, gitdb.CreateMirrorStateParams{OrgID: org, ID: id, Now: time.Now()}); err != nil {
+		return err
+	}
+	if err := q.SetMirrorSchedule(ctx, gitdb.SetMirrorScheduleParams{OrgID: org, ID: id, DueAt: time.Now()}); err != nil {
 		return err
 	}
 	if !pending {

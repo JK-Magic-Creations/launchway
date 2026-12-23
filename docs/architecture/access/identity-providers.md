@@ -26,8 +26,8 @@ Terms used exactly. A **connection** is one provider an Organization connected: 
 
 | Id | Property | Enforced by | Test |
 |---|---|---|---|
-| IAM-55 | An account is found by the connection, the issuer and `sub` alone. An account no member linked is refused, no member is made for it, and its e-mail address, name and groups are neither used nor kept | Code (`signInByProvider`, `idprovider.Account`); database (unique `kernel.external_identities (org_id, connection_id, subject_index)`) | `TestAnAccountNobodyLinkedIsRefusedAndMakesNobody`, `TestTheDatabaseHoldsNoAccountInTheClear` |
-| IAM-56 | A trip is ended once, within 5 minutes, by the browser that started it, on the page of the Organization and the connection it began with. It is marked used, and that is committed, before the provider is asked for anything | Code (`takeTrip`); cookie `__Host-lw_provider` (`HttpOnly`, `Secure`, `SameSite=Strict`) | `TestATripIsEndedOnceByTheBrowserThatStartedIt` |
+| IAM-55 | An account is found by the connection, the issuer and `sub` alone. An account no member linked is refused, and so is one whose link is removed while its sign-in is under way (the link is read again under the person's lock), no member is made for it, and its e-mail address, name and groups are neither used nor kept | Code (`signInByProvider`, `idprovider.Account`); database (unique `kernel.external_identities (org_id, connection_id, subject_index)`) | `TestAnAccountNobodyLinkedIsRefusedAndMakesNobody`, `TestTheDatabaseHoldsNoAccountInTheClear`, `TestASignInBesideAnUnlinkThatCameFirstGetsNoSession`, `TestAnUnlinkBesideASignInThatCameFirstEndsItsSession`, `TestASignInBesideARemovalThatCameFirstLeavesNoSession`, `TestARemovalBesideASignInThatCameFirstEndsItsSession` |
+| IAM-56 | A trip is ended once, within 5 minutes, by the browser that started it, on the page of the Organization and the connection it began with. It is marked used, and that is committed, before the provider is asked for anything; a place to ask it in is taken before that, so a person told there is none still has their trip | Code (`takeTrip`, `placeForReturn`); cookie `__Host-lw_provider` (`HttpOnly`, `Secure`, `SameSite=Strict`) | `TestATripIsEndedOnceByTheBrowserThatStartedIt`, `TestAPersonToldBusyCanTryAgainWithTheSameTrip` |
 | IAM-57 | An answer counts only with the PKCE verifier (S256), the nonce, the exact issuer and one audience of its own trip, a signature by one of the provider's published keys with an algorithm of the closed list, and times that hold with one minute of leeway: not expired, and issued in the last 10 minutes. `none` and algorithms keyed with the client secret are never accepted | Code (`idprovider.Client.Exchange`) | `TestACodeOfAnotherTripSignsNobodyIn`, `TestAProviderThatMisbehavesSignsNobodyIn`, the tests of `idprovider` |
 | IAM-58 | A connection can end no trip of another, of another Organization or of the same one: each has its own return address, which must be the one of the trip, and the issuer a provider names in its answer (RFC 9207) must be the connection's | Code (`finishTrip`, `idprovider`) | `TestATripIsEndedOnceByTheBrowserThatStartedIt`, `TestAProviderThatMisbehavesSignsNobodyIn` |
 | IAM-59 | The client secret, the subject and the trip's nonce and verifier are only in sealed columns. No answer, log line or ledger entry holds them, a code or a state | Code (`crypt.Seal`, `crypt.Blind`); contract (no field for them) | `TestTheDatabaseHoldsNoAccountInTheClear`, `TestTheLedgerSaysWhatHappenedAndNotWhoAtTheProvider`, `TestNoAnswerAboutAConnectionSaysAnythingOfItsSecret` |
@@ -41,7 +41,7 @@ Terms used exactly. A **connection** is one provider an Organization connected: 
 | IAM-67 | A refused return counts against the address it came from; a provider that is down does not, and passkeys work without it | Code (`finishTrip`) | `TestRefusedReturnsSlowTheirAddress`, `TestAProviderThatIsDownStopsNoPasskey` |
 | IAM-68 | A provider's word adds or removes no passkey or SSH key, adds no deploy key, links no account, issues no join code of a Station or a server role, and confirms no replica: they ask for the proof of a passkey. One exception: a person with no passkey adds their first, or links an account, while they belong to this one Organization and the connection is on. Unlinking an account only takes a way in away, so any proof will do | Code (`provedByPasskey`, `mayAddWayIn`); column `person_sessions.proved_by` | `TestAProvidersWordMakesNoLastingCredential`, `TestAProvidersWordLetsNoMachineJoin`, `TestAFirstPasskeyNeedsOneOrganization`, `TestAFirstPasskeyNeedsTheConnectionOn` |
 | IAM-69 | An API token made on a provider's word, for the member or for a service account, names the connection and ends with the maker's link to it, and with turning off or removing the connection | Code (`holdLink`, `endLinkTokens`, `closeConnection`); column `tokens.connection_id` | `TestNothingMadeThroughAProviderOutlivesItsConnection`, `TestATokenAndTheEndOfItsLinkDoNotPassEachOther` |
-| IAM-70 | An Organization can fill only its own places for talking to providers, whatever issuers it types, and learns nothing of the installation's network from a provider that cannot be reached | Code (`idprovider.enter`, `noAnswer`) | `TestAnOrganizationFillsOnlyItsOwnPlaces`, `TestAnInsideAddressNeedsTheOperator` |
+| IAM-70 | An Organization can fill only its own places for talking to providers, whatever issuers it types, one client address holds two of a connection's places, and an Organization learns nothing of the installation's network from a provider that cannot be reached | Code (`idprovider.enter`, `noAnswer`) | `TestAnOrganizationFillsOnlyItsOwnPlaces`, `TestOneAddressHoldsTwoOfAConnectionsPlaces`, `TestJunkFromOneAddressLeavesAnotherPersonsSignInWorking`, `TestFewStepsWaitForAPlace`, `TestAFullConnectionLeavesOtherOrganizationsTheirSignIn`, `TestAnInsideAddressNeedsTheOperator` |
 | IAM-71 | A connection is turned on only when the ledger of migrations holds the last removing migration of this feature. The operator runs those once every server of the older release has stopped; such a server takes a provider's word for a passkey, and a token made there would not end with the connection | Code (`TurnOnIdentityConnection`, `olderBuildsGone`) | `TestNoConnectionIsTurnedOnBeforeTheOlderBuildIsGone` |
 
 ## Mechanism
@@ -68,7 +68,7 @@ sequenceDiagram
 
 1. **Start.** The server reads the provider's discovery document (kept 10 minutes; that there was none is remembered for 5 seconds), keeps a trip of 5 minutes with a sealed nonce and PKCE verifier, and gives the browser the provider's address and a cookie. `state` names the Organization and the trip. The cookie names the same trip and holds a secret of which the row keeps only a sealed hash.
 2. **Return.** The provider sends the browser to `/sign-in/return/`, the Organization's id and the connection's. The web application takes the parameters out of the address and its history entry before it draws or asks anything, refuses one that came twice, and posts them once from our own origin, so the session and trip cookies stay `SameSite=Strict`. The Organization and the connection come from the path only. No page sends a referrer. What the provider says went wrong is neither shown nor sent on. The page it goes on to is one of our own.
-3. **Finish.** The server compares the cookie, the `state`, the Organization and the connection, marks the trip used and commits. Only then does it ask the provider, with no transaction open. A trip is spent even when what follows fails.
+3. **Finish.** The server takes a place to ask the provider in, waiting up to 2 seconds for one if few others wait; with none the answer is a 503 and the trip is as it was. Then it compares the cookie, the `state`, the Organization and the connection, marks the trip used and commits. Only then does it ask the provider, with no transaction open. A trip is spent even when what follows fails.
 4. **End.** A second transaction checks that the connection is still on and still the one the trip began with, does what the trip was for, and records it. A trip is for one of four things: to sign in, to link, to accept an invitation, or to prove again who the member is.
 
 ### What a provider is believed about
@@ -121,6 +121,7 @@ An operator cannot sign in through a provider in this slice. The design allows i
 | Situation | What happens | Error value |
 |---|---|---|
 | The provider is down, slow, redirects or answers too much | The trip is spent; passkeys work | 503 `unavailable` |
+| No place to ask the provider in comes free in 2 seconds, or enough others wait for one | The trip is as it was and can be ended again | 503 `unavailable` |
 | The provider refuses the code, or its answer does not hold | Nobody is signed in | 401 `unauthenticated` |
 | A link or a step-up without a fresh sign-in at the provider | Nothing changes | 422 `unprocessable` |
 | A change to passkeys, keys or links on a provider's word | Nothing changes | 401 `step_up_required` |
@@ -139,7 +140,9 @@ An operator cannot sign in through a provider in this slice. The design allows i
 | Connections of an Organization | 10 | `access.MaxIdentityConnections` |
 | One request to a provider, and one step of a trip | 5 seconds, 8 seconds | `idprovider` |
 | A document of a provider | 256 KiB, 32 keys | `idprovider` |
-| Steps that talk to providers at once, on a server | 64; 8 for one Organization, 4 for one connection | `idprovider` |
+| Steps that talk to providers at once, on a server | 64; 8 for one Organization, 4 for one connection, 2 of those 4 for one client address | `idprovider` |
+| Wait for a place | 2 seconds | `idprovider` |
+| Steps that wait for a place at once, on a server | 2; 1 for one connection; whoever comes after them is told at once that there is none | `idprovider` |
 | An ended trip is kept | about an hour, then a job of the Organization removes it | `access.SweepTrips` |
 
 ## Trade-offs
@@ -157,4 +160,9 @@ An operator cannot sign in through a provider in this slice. The design allows i
 ## Known limits
 
 - A provider with a certificate of a private authority cannot be connected.
+- People behind one client address (an office behind one router, an IPv6 /64) are served two at a time by each connection on each server. With a slow provider and many at once, some are told to try again.
+- An IPv6 client address is counted by its /64, so whoever holds a larger block, such as a /48, is as many addresses as they like and can fill a connection's places from one machine.
+- Places bound one address and not many: two addresses that send junk returns at once can still fill a connection's places on a server.
+- A step that asks a provider with no credential holds one of the server's few places for such requests, which the program's default sets at 6, while an Organization has 8 places with providers. Two slow connections can therefore take all 6, and sign-ins of every Organization are then told to try again.
+- The return page sends a return once. A person told there is no place starts again from the sign-in page, although their trip is still good.
 - A recovery cannot reach the tokens made on a provider's word in another Organization. The link there signs nobody in, and its tokens live until they expire, are revoked, or the connection there is turned off.

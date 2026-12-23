@@ -105,9 +105,9 @@ func kinds() []entry.Spec {
 		{Kind: KindMirrorCreated, Explain: "A push mirror was made for a repository: where it pushes, the store its credential is in and the name it has there (never the credential) and the pool of Stations that pushes.",
 			Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}, {Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "key", Type: entry.FieldString, Max: 256}, {Name: "pool", Type: entry.FieldUUID},
 				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}}},
-		{Kind: KindMirrorChanged, Explain: "The settings of a push mirror were changed: what they are now, the address and the pool from before, and whether another credential was named (never the credential).",
+		{Kind: KindMirrorChanged, Explain: "The settings of a push mirror were changed: what they are now, the address and the pool from before, and whether another credential was named (never the credential), with the ref prefixes it copies and copied.",
 			Fields: []entry.Field{{Name: "url", Type: entry.FieldString, Max: 256}, {Name: "store", Type: entry.FieldString, Max: 64}, {Name: "key", Type: entry.FieldString, Max: 256}, {Name: "pool", Type: entry.FieldUUID}, {Name: "enabled", Type: entry.FieldBool},
-				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}, {Name: "old_url", Type: entry.FieldString, Max: 256}, {Name: "old_pool", Type: entry.FieldUUID}, {Name: "credential_changed", Type: entry.FieldBool}}},
+				{Name: "prune", Type: entry.FieldString, Max: 16}, {Name: "allow_internal", Type: entry.FieldBool}, {Name: "old_url", Type: entry.FieldString, Max: 256}, {Name: "old_pool", Type: entry.FieldUUID}, {Name: "credential_changed", Type: entry.FieldBool}, {Name: "refs", Type: entry.FieldString, Max: factRefsBytes}, {Name: "old_refs", Type: entry.FieldString, Max: factRefsBytes}, {Name: "refs_widened", Type: entry.FieldBool}}},
 		{Kind: KindMirrorDeleted, Explain: "A push mirror was removed.", Fields: []entry.Field{{Name: "repository", Type: entry.FieldUUID}}},
 		{Kind: KindMirrorDisabled, Explain: "A push mirror was turned off by the module, with the reason: its repository went to the trash.",
 			Fields: []entry.Field{{Name: "reason", Type: entry.FieldString, Max: 64}}},
@@ -198,7 +198,8 @@ func (m Module) Manifest() module.Manifest {
 			{Kind: KindCommitSettle, Long: true,
 				Explain: "Records a commit of files made through the API whose request ended before it did: it asks Git, with no transaction open, whether the branch holds the commit, and records the push for the one who made it. It does nothing for a commit that is recorded, which is nearly every one."},
 			{Kind: KindMirrorRetry, Explain: "Queues the push of a mirror whose backoff after a failed push is over."},
-			{Kind: KindMirrorResync, Explain: "Pushes a mirror again when its interval is over, and queues the next one."},
+			{Kind: KindMirrorInterval, Explain: "Pushes a mirror again when its interval is over, and queues the next run; a mirror has one schedule."},
+			{Kind: KindMirrorResync, Explain: "Ends a job an older build queued for the interval of a mirror, and sees that the mirror has its one schedule."},
 			{Kind: KindMirrorLost, Explain: "Fails the push of a mirror whose item the queue lost, so it is tried again after the backoff."},
 		},
 		Items: []module.ItemKind{{Kind: KindMirrorPush, OnLost: KindMirrorLost,
@@ -212,6 +213,7 @@ func (m Module) Manifest() module.Manifest {
 		Bookkeeping: []work.Bookkeeping{
 			{Table: "git.commit_intents", Reason: "a note, kept for minutes, of a commit that is about to be recorded: the record of the push is its entry"},
 			{Table: "git.branch_pushes", Reason: "a note of who pushed each branch last, kept with the push: the record of the push is its entry"},
+			{Table: "git.push_mirror_schedules", Reason: "when the interval of a push mirror is next due, kept by its job: each push it leads to has its own entry"},
 			{Table: "git.pull_checks", Reason: "what the last run of each pipeline came to for a pull request, as the run reported it: the run has its own entries"},
 			{Table: "git.pull_viewed", Reason: "what a person has read of a pull request, for their own eyes: it changes nothing of the pull request, and a ledger of who read what is not wanted"},
 			{Table: "git.repository_storage", Reason: "where the disk job stands with a repository, kept while it is not made: the making of the repository is its entry"},
@@ -237,6 +239,16 @@ func (h *Hosting) pullJobs(kit *module.Kit) error {
 		kit.Job(KindRepositoryPurge, h.purgeJob, jobs.KindOptions{}),
 		kit.JobLong(KindCommitSettle, h.settleCommit, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
 		kit.JobLong(KindPullPlace, h.placeThreads, jobs.KindOptions{Timeout: settleReadTime, Needs: NeedsRepositories}),
+	)
+}
+
+// mirrorJobs binds the jobs of push mirrors.
+func (h *Hosting) mirrorJobs(kit *module.Kit) error {
+	return errors.Join(
+		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
+		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
+		kit.Job(KindMirrorInterval, h.intervalMirror, jobs.KindOptions{}),
+		kit.Job(KindMirrorResync, h.endResyncChain, jobs.KindOptions{}),
 	)
 }
 
@@ -281,10 +293,8 @@ func (m Module) start(kit *module.Kit, recordsOnly bool, tune func(*Hosting)) er
 	r := kit.API()
 	return errors.Join(
 		h.pullJobs(kit),
-		kit.Job(KindMirrorRetry, h.retryMirror, jobs.KindOptions{}),
+		h.mirrorJobs(kit),
 		kit.Job(KindPlace, h.placeJob, jobs.KindOptions{}),
-		kit.Job(KindMirrorLost, h.lostMirror, jobs.KindOptions{}),
-		kit.Job(KindMirrorResync, h.resyncMirror, jobs.KindOptions{}),
 		api.HandleOrg(r, "gitListMirrors", h.listMirrors),
 		api.HandleOrg(r, "gitCreateMirror", h.createMirror),
 		api.HandleOrg(r, "gitGetMirror", h.getMirror),

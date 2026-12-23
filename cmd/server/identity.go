@@ -59,13 +59,15 @@ type identityParts struct {
 	providerOptions []httpclient.Option
 	// memoryOff is wiring.memoryOff.
 	memoryOff bool
+	// stationLimits is wiring.stationLimits.
+	stationLimits access.StationLimits
 }
 
 // identity is the identity part of the cell: the operators and the people, their passkeys and sessions, and the members.
 func identity(log *slog.Logger, clk clock.Clock, a serveArgs, cell *admin.Cell, keys *crypt.Service, pacer wait.Pacer, ip identityParts) (*access.Service, error) {
 	svc, err := access.New(access.Config{
 		Door: directory.New(cell), Keys: keys, Origin: a.origin, Cell: a.cell, Clock: clk, Pacer: pacer, Logger: log, ReadPlaces: a.readPlaces(),
-		Recorder: ip.rec, Organizations: ip.orgs, OrganizationByID: cell.GetByID, Migrated: cell.Migrated, Permissions: ip.permissions, PrivateProviders: a.providers, ProviderOptions: ip.providerOptions, NoticeKinds: orgs.NoticeKinds(), Queue: ip.queue, Objects: ip.objects, Waiters: ip.waiters, Jobs: ip.jobs, RoleEntries: ip.roleEntries, Repositories: ip.repositories, MemoryOff: ip.memoryOff,
+		Recorder: ip.rec, Organizations: ip.orgs, OrganizationByID: cell.GetByID, Migrated: cell.Migrated, Permissions: ip.permissions, PrivateProviders: a.providers, ProviderOptions: ip.providerOptions, NoticeKinds: orgs.NoticeKinds(), Queue: ip.queue, Objects: ip.objects, Waiters: ip.waiters, Jobs: ip.jobs, RoleEntries: ip.roleEntries, Repositories: ip.repositories, MemoryOff: ip.memoryOff, Stations: ip.stationLimits,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("the identity part (is -public-origin https://host?): %w", err)
@@ -86,8 +88,9 @@ func startIdentity(ctx context.Context, log *slog.Logger, clk clock.Clock, a ser
 	return ids, nil
 }
 
-// runIdentity starts the identity part's own loop on every server: it reads the feed of ended sessions each second, and once a
-// minute counts the refused ceremonies and sweeps what has expired. It ends with life; stop waits for it.
+// runIdentity starts the identity part's own loops on every server: one reads the feed of ended sessions each second; the other,
+// beside it, delivers the notices each second and once a minute writes the use of tokens, counts the refused ceremonies and sweeps
+// what has expired. Both end with life; stop waits for them.
 func runIdentity(life context.Context, ids *access.Service) func(context.Context) error {
 	task := spawn.Go(life, "access-feed", ids.Run)
 	return func(grace context.Context) error {

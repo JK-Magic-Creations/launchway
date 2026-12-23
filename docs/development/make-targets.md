@@ -34,6 +34,8 @@ Source: `Makefile`. `make` with no target prints the same help (`.DEFAULT_GOAL :
 | `edge-image` | Builds the image of the edge proxy (the chart's `edgeProxy`) from `deploy/images/edge/Containerfile` with `podman`: Envoy's release program on a current base, both named by digest. Build, scan and push it again whenever either digest moves, as the other images. | `Makefile` |
 | `kernel-ci-image` | Builds an image that meets the CI-runner prerequisites from `deploy/images/kernel-ci/Containerfile` with `podman`; the pipeline file does not name it. | `Makefile` |
 | `backup-test` | Builds the backup image (`deploy/images/backup/Containerfile`), starts a PostgreSQL server in it and runs `scripts/backup/test.sh`: a backup, a restore and the restore drill, and each way they must refuse. It needs Podman or Docker, so it is not part of `check`. | `scripts/backup/test.sh` |
+| `test-runtime` | Builds the Station and runs the tests with the build tag `runtime` of `station/container` and `cmd/server` against a real container runtime, rootless Podman or Docker. It is not part of `check`. | `Makefile` |
+| `test-kubernetes` | Runs the pod tests of `station/kubernetes` against the cluster of `LAUNCHWAY_TEST_KUBECONFIG`, never the machine's own context. It is not part of `check`. | `Makefile` |
 | `timing` | The periodic check of time of the expression package: every wall-clock bound in its tests, and the time of every function (`LAUNCHWAY_TIMING=1`). Not a gate; run it on a quiet machine. | `Makefile` |
 | `chart-check` | `helm lint` of the Helm chart's values files, a render of each against the committed renders the tests read (`cmd/server/testdata/chart`), and the refusal of each file of `deploy/chart-tests/refused` by the schema and by the templates. Needs Helm, so it is not a gate. | `Makefile` |
 | `data-inventory` | Writes [the data inventory](../reference/data-inventory.md) from the classes declared in the migrations and the kinds of store in `quality/stores.json`. `generate` writes it too; the `generated` gate fails when the committed page differs. | `Makefile` |
@@ -58,7 +60,7 @@ Each gate is a target of the same name, in this order.
 | `licenses` | `scripts/security/licenses.sh` | A dependency with a license that `quality/rules.json` does not list. |
 | `secrets` | `scripts/security/secrets.sh` | A secret in any branch of the history. |
 | `judge-e2e` (daily) | `scripts/ci/judge-e2e.sh` | A judge that gives another exit status than expected on one of six changes. Run by `make daily`. |
-| `real-store` (daily) | `scripts/ci/real-store.sh` | A real S3-compatible service, named by `LAUNCHWAY_TEST_S3`, that breaks a rule of the blob store. Without one it prints that it did not run and shows as skipped. Run by `make daily`. |
+| `real-store` (daily) | `scripts/ci/real-store.sh` | A real S3-compatible service, named by `LAUNCHWAY_TEST_S3`, that breaks a rule of the blob store. Without one it fails; a run that sets `LAUNCHWAY_TEST_S3_REQUIRED=0` shows as skipped instead. Run by `make daily`. |
 | `judge-go-e2e` (daily) | `tools/judge/e2e` | A test of the judge in Go with the real `bwrap` and the pinned PostgreSQL server (`LAUNCHWAY_JUDGE_POSTGRES` names the image's files) that fails: the sandbox, the server, a killed judge, a scenario that ends with another status than expected, a status that differs from `judge.sh` on a fixture where the two must agree, or a full gate list that does not pass. Run by `make daily`. |
 | `test` | `go test -count=1 -race -cover` over every package except `tools/archtest` and `tools/migcheck` (the packages whose tests load Go types run on one processor, `-exec 'env GOMAXPROCS=1'`, because of a race in `go/types`), then `covercheck` | A failing test; a package below the coverage floor. |
 
@@ -86,7 +88,7 @@ The gate tools `doccheck`, `covercheck`, `lintfilter`, `protect` and `walltable`
 | `STATION_IMAGE` | Name of the image that `station-image` builds; default `localhost/launchway-station:dev`. | `Makefile` |
 | `EDGE_IMAGE` | Name of the image that `edge-image` builds; default `localhost/launchway-edge:dev`. | `Makefile` |
 | `IMAGE` | Name of the image that `kernel-ci-image` builds; default `localhost/kernel-ci:` and the toolchain. | `Makefile` |
-| `LAUNCHWAY_TEST_S3` | An S3-compatible service and bucket for `real-store`, as `https://KEY:SECRET@host[:port]/bucket[?region=REGION&style=virtual]`. Unset, `real-store` does not run and says so. | `internal/testlib/s3.go`, `scripts/ci/real-store.sh` |
+| `LAUNCHWAY_TEST_S3` | An S3-compatible service and bucket for `real-store`, as `https://KEY:SECRET@host[:port]/bucket[?region=REGION&style=virtual]`. Unset, `real-store` fails, unless `LAUNCHWAY_TEST_S3_REQUIRED=0` says to skip it. | `internal/testlib/s3.go`, `scripts/ci/real-store.sh` |
 | `JUDGE_E2E_WHEN` | `changed` makes `judge-e2e` run only when a protected path changed. Nothing sets it by default. | `scripts/ci/judge-e2e.sh` |
 | `JUDGE_E2E_SCENARIOS` | `basic` runs only the first two scenarios. | `scripts/ci/judge-e2e.sh` |
 | `JUDGE_ENGINE` | `none` makes the judge use no container engine. | `scripts/ci/judge.sh` |

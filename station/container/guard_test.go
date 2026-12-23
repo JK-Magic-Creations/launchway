@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,8 +188,8 @@ func TestOlderImagesOfTheHoldersAreRemoved(t *testing.T) {
 	}
 }
 
-// Only a runtime's refusal, or a holder that ended and said why, shows that no holder can run here: that is what may switch the guard off
-// (--block-metadata auto). A passing fault leaves it on.
+// Only a runtime's refusal, or a holder that ended and said why, shows that no holder can run here: that is what keeps a Station from
+// starting (--block-metadata). A passing fault does not.
 func TestOnlyARefusalOrAHolderThatSaidWhyMeansItCannotGuard(t *testing.T) {
 	broken, silent := []byte{1, 0, 0}, []byte{}
 	for name, c := range map[string]struct {
@@ -210,6 +211,10 @@ func TestOnlyARefusalOrAHolderThatSaidWhyMeansItCannotGuard(t *testing.T) {
 			err := guarded(t, f).TryGuard(within, t.TempDir())
 			if !errors.Is(err, container.ErrGuard) || errors.Is(err, container.ErrCannotGuard) != c.cannot {
 				t.Errorf("%v: want ErrCannotGuard %v", err, c.cannot)
+			}
+			// A program that said why did run: that it must be a static one is no help there.
+			if line := logged(err); name == "it said why" && (!strings.HasSuffix(line, "cannot run here: operation not permitted\"\n") || strings.Contains(line, "static")) {
+				t.Errorf("the refusal: %v", err)
 			}
 		})
 	}

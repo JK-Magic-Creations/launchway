@@ -22,7 +22,9 @@ import (
 // A step must not get what the machine it runs on may do in its cloud: the instance metadata service gives the machine's role to whoever
 // asks from the machine's network, a container's included. A hop limit on the service does not help where the runtime sends from the
 // host's own network stack, as rootless Podman does. So the step joins the network of a holder container that has made the metadata
-// addresses unreachable first. The holder's image is made by the Station from its own program and nothing else, never from the step's:
+// addresses unreachable first, and that lets nobody outside connect to the step or its services: they reach each other on localhost, no port
+// is published, and a check of a service runs in its container. So steps are kept apart whatever firewall the runtime uses (network.go says
+// what the runtime does by itself). The holder's image is made by the Station from its own program and nothing else, never from the step's:
 // an image says what runs in its containers (a health check, a volume over a path), and the holder may change the network. The program
 // sets a packet filter and routes, gives up every capability it had (it leaves user 0, which needs two more to change user) and waits.
 // A step has no capability over that network, so it cannot take them away. A step whose holder does not say it is ready, or is not
@@ -36,10 +38,12 @@ const (
 	guardPath      = "/launchway-guard"
 	guardImageName = "localhost/launchway-guard"
 	// GuardReady is the line the holder writes when the routes are there.
-	GuardReady = "launchway-guard: ready"
+	GuardReady = GuardVoice + "ready"
+	// GuardVoice begins every line the program says as a holder, so what it says is told from what is said of it.
+	GuardVoice = "launchway-guard: "
 	// guardWait bounds the start of a holder, to its ready line.
 	guardWait = stopWait
-	// guardMemory and guardPids are a holder's limits: it sets a few routes and sleeps.
+	// guardMemory and guardPids are a holder's limits: it sets its rules and sleeps.
 	guardMemory = 64 << 20
 	guardPids   = 64
 	guardSaid   = 1024
@@ -55,7 +59,18 @@ var ErrGuard = errors.New("container: the step was not started, as it could not 
 // error that wraps ErrCannotGuard is the runtime's or the holder's own refusal; another is a runtime that did not answer.
 func (e *Executor) TryGuard(ctx context.Context, workspaces string) error {
 	// Labelled under the workspaces, so a trial that was not removed goes with the next Sweep.
-	held, err := e.guard(ctx, agent.Step{Workspace: filepath.Join(workspaces, "guard-trial")})
+	trial := agent.Step{Workspace: filepath.Join(workspaces, "guard-trial")}
+	network := newNetworkName()
+	defer func() {
+		// Also after a failure: the runtime may have made it and then warned, or not answered.
+		if rerr := e.removeNetwork(ctx, network); rerr != nil {
+			e.cfg.Log.Warn("the network of a trial was not removed", "network", network, "error", rerr)
+		}
+	}()
+	if err := e.makeNetwork(ctx, network, trial.Workspace); err != nil {
+		return fmt.Errorf("%w: %w", ErrNetwork, err)
+	}
+	held, err := e.guard(ctx, trial, network)
 	if held.id != "" {
 		if rerr := e.remove(ctx, held.id); rerr != nil {
 			e.cfg.Log.Warn("the holder of a trial was not removed", "container", held.id, "error", rerr)
@@ -170,7 +185,7 @@ func rootArchive(program string) ([]byte, string, error) {
 
 // guard makes and starts the holder of a step and waits for it to say it is ready. It returns the holder whenever one was made, also
 // with an error, so the caller removes it.
-func (e *Executor) guard(ctx context.Context, s agent.Step) (holder, error) {
+func (e *Executor) guard(ctx context.Context, s agent.Step, network string) (holder, error) {
 	var made struct {
 		ID string `json:"Id"`
 	}
@@ -179,7 +194,7 @@ func (e *Executor) guard(ctx context.Context, s agent.Step) (holder, error) {
 		if err != nil {
 			return holder{}, fmt.Errorf("%w: %w", ErrGuard, err)
 		}
-		err = e.call(ctx, http.MethodPost, "/containers/create", nil, e.holderConfig(image, s.Workspace), &made)
+		err = e.call(ctx, http.MethodPost, "/containers/create", nil, e.holderConfig(image, s.Workspace, network), &made)
 		if isStatus(err, http.StatusNotFound) && !again {
 			e.forgetHolderImage()
 			continue
@@ -239,7 +254,7 @@ func (e *Executor) state(ctx context.Context, id string) (started string, runnin
 	return c.State.StartedAt, c.State.Running, err
 }
 
-func (*Executor) holderConfig(image, workspace string) map[string]any {
+func (*Executor) holderConfig(image, workspace, network string) map[string]any {
 	return map[string]any{
 		"Image":       image,
 		"Entrypoint":  []string{guardPath},
@@ -254,7 +269,7 @@ func (*Executor) holderConfig(image, workspace string) map[string]any {
 			"CapAdd":         []string{"NET_ADMIN", "SETUID", "SETGID"},
 			"SecurityOpt":    []string{"no-new-privileges", "label=disable"},
 			"ReadonlyRootfs": true,
-			"NetworkMode":    "bridge",
+			"NetworkMode":    network,
 			"LogConfig":      logConfig{Type: noLogs},
 		},
 	}
@@ -285,6 +300,9 @@ func (e *Executor) startGuard(ctx context.Context, id string) (err error) {
 	}
 	if len(said.text) == 0 {
 		return errors.New("the holder ended without a word")
+	}
+	if why, ok := bytes.CutPrefix(said.text, []byte(GuardVoice)); ok {
+		return fmt.Errorf("%w: %s", ErrCannotGuard, bytes.TrimSpace(why))
 	}
 	return fmt.Errorf("%w: it ended without saying it is ready: %q. The Station's program must be a static one", ErrCannotGuard, said.text)
 }

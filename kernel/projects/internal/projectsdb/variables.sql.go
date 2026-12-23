@@ -26,9 +26,10 @@ func (q *Queries) DeleteVariable(ctx context.Context, arg DeleteVariableParams) 
 	return err
 }
 
-const insertVariable = `-- name: InsertVariable :exec
+const insertVariable = `-- name: InsertVariable :execrows
 INSERT INTO kernel.variables (org_id, id, project_id, name, environment, type_name, value, description, is_trusted_only, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+ON CONFLICT DO NOTHING
 `
 
 type InsertVariableParams struct {
@@ -44,8 +45,9 @@ type InsertVariableParams struct {
 	UpdatedAt     time.Time
 }
 
-func (q *Queries) InsertVariable(ctx context.Context, arg InsertVariableParams) error {
-	_, err := q.db.Exec(ctx, insertVariable,
+// A first value. No row is written when another has been written for the name, level and environment meanwhile.
+func (q *Queries) InsertVariable(ctx context.Context, arg InsertVariableParams) (int64, error) {
+	result, err := q.db.Exec(ctx, insertVariable,
 		arg.OrgID,
 		arg.ID,
 		arg.ProjectID,
@@ -57,7 +59,10 @@ func (q *Queries) InsertVariable(ctx context.Context, arg InsertVariableParams) 
 		arg.IsTrustedOnly,
 		arg.UpdatedAt,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertVariableChange = `-- name: InsertVariableChange :exec
@@ -92,6 +97,98 @@ func (q *Queries) InsertVariableChange(ctx context.Context, arg InsertVariableCh
 	return err
 }
 
+const lockVariableName = `-- name: LockVariableName :many
+SELECT id, project_id, name, environment, type_name, value, description, is_trusted_only, is_locked, version, updated_at
+FROM kernel.variables
+WHERE org_id = $1 AND (project_id IS NULL OR project_id = $2) AND name = $3
+ORDER BY name, project_id NULLS FIRST, environment
+LIMIT $4
+FOR UPDATE
+`
+
+type LockVariableNameParams struct {
+	OrgID     uuid.UUID
+	ProjectID *uuid.UUID
+	Name      string
+	RowLimit  int32
+}
+
+type LockVariableNameRow struct {
+	ID            uuid.UUID
+	ProjectID     *uuid.UUID
+	Name          string
+	Environment   string
+	TypeName      string
+	Value         string
+	Description   string
+	IsTrustedOnly bool
+	IsLocked      bool
+	Version       int64
+	UpdatedAt     time.Time
+}
+
+// The rows of one name at the Organization and at one Project, held for a change. Every writer of a variable reads it here first,
+// and the rows are locked in this order, the Organization's before a Project's: a change sees the one before it, whole.
+func (q *Queries) LockVariableName(ctx context.Context, arg LockVariableNameParams) ([]LockVariableNameRow, error) {
+	rows, err := q.db.Query(ctx, lockVariableName,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.Name,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []LockVariableNameRow{}
+	for rows.Next() {
+		var i LockVariableNameRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.Name,
+			&i.Environment,
+			&i.TypeName,
+			&i.Value,
+			&i.Description,
+			&i.IsTrustedOnly,
+			&i.IsLocked,
+			&i.Version,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setVariableLock = `-- name: SetVariableLock :exec
+UPDATE kernel.variables
+SET is_locked = $1, version = version + 1, updated_at = $2
+WHERE org_id = $3 AND id = $4
+`
+
+type SetVariableLockParams struct {
+	IsLocked  bool
+	UpdatedAt time.Time
+	OrgID     uuid.UUID
+	ID        uuid.UUID
+}
+
+func (q *Queries) SetVariableLock(ctx context.Context, arg SetVariableLockParams) error {
+	_, err := q.db.Exec(ctx, setVariableLock,
+		arg.IsLocked,
+		arg.UpdatedAt,
+		arg.OrgID,
+		arg.ID,
+	)
+	return err
+}
+
 const trimVariableChanges = `-- name: TrimVariableChanges :exec
 DELETE FROM kernel.variable_changes c
 WHERE c.org_id = $1 AND c.name = $2 AND c.project_id IS NOT DISTINCT FROM $3
@@ -120,9 +217,9 @@ func (q *Queries) TrimVariableChanges(ctx context.Context, arg TrimVariableChang
 
 const updateVariable = `-- name: UpdateVariable :exec
 UPDATE kernel.variables
-SET type_name = $1, value = $2, description = $3, is_trusted_only = $4, is_locked = $5,
-    version = version + 1, updated_at = $6
-WHERE org_id = $7 AND id = $8
+SET type_name = $1, value = $2, description = $3, is_trusted_only = $4,
+    version = version + 1, updated_at = $5
+WHERE org_id = $6 AND id = $7
 `
 
 type UpdateVariableParams struct {
@@ -130,19 +227,18 @@ type UpdateVariableParams struct {
 	Value         string
 	Description   string
 	IsTrustedOnly bool
-	IsLocked      bool
 	UpdatedAt     time.Time
 	OrgID         uuid.UUID
 	ID            uuid.UUID
 }
 
+// A new value. The lock is SetVariableLock's alone.
 func (q *Queries) UpdateVariable(ctx context.Context, arg UpdateVariableParams) error {
 	_, err := q.db.Exec(ctx, updateVariable,
 		arg.TypeName,
 		arg.Value,
 		arg.Description,
 		arg.IsTrustedOnly,
-		arg.IsLocked,
 		arg.UpdatedAt,
 		arg.OrgID,
 		arg.ID,

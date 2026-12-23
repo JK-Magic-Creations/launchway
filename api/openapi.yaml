@@ -14,7 +14,7 @@ tags:
     name: platform
   - description: The operators of the installation, their passkeys and their sessions. An operator signs in with a passkey only; the first one registers with a one-time code the host prints.
     name: access
-  - description: Delivery. The tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them.
+  - description: 'Delivery. The tiers an Organization names, its environments in promotion order with their change setting, approval policy and window, and the freezes on them. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
     name: delivery
   - description: Device management. The records of the devices an Organization manages or tracks, their facts, enrollment history, configuration profiles and versions, targets and assignments. Nothing here reaches a device.
     name: devices
@@ -831,7 +831,7 @@ paths:
         - access
       operationId: finishProviderTrip
       summary: Finish what a trip to a provider was for
-      description: 'Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider''s error. The trip is used once, whatever the outcome. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session. A link and a step-up need the provider to say that the person signed in there during the trip, and are unprocessable when it does not. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off.'
+      description: 'Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider''s error. The trip is used once, whatever the outcome, except that a server too busy to ask the provider answers 503 and leaves the trip unused: the same return can be sent again. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session. A link and a step-up need the provider to say that the person signed in there during the trip, and are unprocessable when it does not. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off.'
       parameters:
         - $ref: '#/components/parameters/ProviderCookie'
         - $ref: '#/components/parameters/PersonCookie'
@@ -3950,6 +3950,7 @@ paths:
       x-launchway-recorded-read: each
       x-launchway-safety: read
       x-launchway-scope: organization
+      x-launchway-session: It opens personal data that the trail keeps sealed.
   /v1/organizations/{organization}/delegations:
     get:
       tags:
@@ -4229,7 +4230,7 @@ paths:
         - delivery
       operationId: deliverySetDefaults
       summary: Set what the Organization sets for all its environments
-      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record makes a change record and does not wait, required makes the change wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it.'
+      description: 'Sets what every production-like environment follows when it names none of its own: the change setting (record or required, stored as what is asked of a change: record that it be noted without waiting, required that it wait for the Clearance its risk asks for), whether the person who made a change may approve it (deny until the Organization says allow), and whether a rollback may go with no one''s approval (allow until it says require_approval). Raising a default is a plain change; lowering one (to record, to allow, to allow) loosens every environment that follows it, so a person decides it and the entry says weaker, one entry for each field changed. An environment''s own setting wins over it. A compliance scope that forces required (a payment-data scope on a Project, say) arrives with the completeness slice and raises the setting for what it covers; nothing lowers it. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4372,7 +4373,7 @@ paths:
         - delivery
       operationId: deliveryCreateEnvironment
       summary: Make an environment
-      description: Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out (dash, dot and underscore split it, digits at the end of a word are ignored, and a name that reads as nothing is taken to be production until a person sets its tier) and the environment is then marked tier_guessed. A tier less strict than the name reads as, or a setting looser than the tier's default (protection open, a change setting below the Organization's default, self-approval allow or an emergency rollback with allow in a production-like tier), is made only by a holder of delivery.protect, and the entry says weaker; without it the request is refused and names the setting. The entry records every setting that was given. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe.
+      description: 'Makes an environment at the end of the promotion order. The name is unique in any case. The tier is read from the name when left out (dash, dot and underscore split it, digits at the end of a word are ignored, and a name that reads as nothing is taken to be production until a person sets its tier) and the environment is then marked tier_guessed. A tier less strict than the name reads as, or a setting looser than the tier''s default (protection open, a change setting below the Organization''s default, self-approval allow or an emergency rollback with allow in a production-like tier), is made only by a holder of delivery.protect, and the entry says weaker; without it the request is refused and names the setting. The entry records every setting that was given. The Organization may hold as many environments as its setting allows, archived ones included. Send an Idempotency-Key to make a retry safe. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4801,7 +4802,7 @@ paths:
         - delivery
       operationId: deliveryCheckEnvironment
       summary: Check whether a launch to an environment may go
-      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing, and it is advisory: a purpose given here is a preview, labeled so in the answer (basis is preview). When delivery launches something, the server sets the purpose from the run''s facts (a rollback is a target that is a release earlier deployed there), never from the caller. An emergency rollback that requires approval is held by the approval step, not by this check. A window inside the hour that a spring-forward day skips does not open that day.'
+      description: 'Says whether a launch to the environment may go at a time (now when left out), for a purpose (launch when left out): open, waiting for its window, or refused because the environment is archived, in a freeze, or outside a window that refuses. A rollback is never held by a window or a freeze. It writes nothing, and it is advisory: a purpose given here is a preview, labeled so in the answer (basis is preview). When delivery launches something, the server sets the purpose from the run''s facts (a rollback is a target that is a release earlier deployed there), never from the caller. This check does not look at approvals. A window inside the hour that a spring-forward day skips does not open that day. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/DeliveryEnvironmentName'
@@ -4891,7 +4892,7 @@ paths:
         - delivery
       operationId: deliveryArchiveEnvironment
       summary: Archive an environment
-      description: 'Marks an environment as archived: it keeps its record and its name and takes no launch (an environment with live deployments should not be archived: the deployment slice will refuse it), when If-Match holds the ETag of the version that was read.'
+      description: 'Marks an environment as archived: it keeps its record and its name and the check refuses a launch to it, though no deployment is held by that yet (an environment with live deployments should not be archived: the deployment slice will refuse it), when If-Match holds the ETag of the version that was read.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -4981,7 +4982,7 @@ paths:
         - delivery
       operationId: deliveryProtectEnvironment
       summary: Change the protection of an environment
-      description: Changes the tier, change setting, protection, approvals, self-approval, emergency rollback or window of an environment, when If-Match holds the ETag of the version that was read. Each field changed is its own entry in the ledger with what it was and what it became, and says whether the change weakens a protection. A person decides this; an agent may propose it.
+      description: 'Changes the tier, change setting, protection, approvals, self-approval, emergency rollback or window of an environment, when If-Match holds the ETag of the version that was read. Each field changed is its own entry in the ledger with what it was and what it became, and says whether the change weakens a protection. A person decides this; an agent may propose it. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -5073,7 +5074,7 @@ paths:
         - delivery
       operationId: deliveryDeleteEnvironment
       summary: Remove an archived environment for good
-      description: Removes an archived environment and its freezes for good, when If-Match holds the ETag of the version that was read and the body names the environment, typed exactly as it is shown. An environment that is not archived is not removed. There is no undo; its name is free from then on.
+      description: Removes an archived environment for good, when If-Match holds the ETag of the version that was read and the body names the environment, typed exactly as it is shown. An environment that is not archived is not removed. There is no undo; its name is free from then on. Its freezes stay in the list as history and hold nothing.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -5308,7 +5309,7 @@ paths:
         - delivery
       operationId: deliveryListFreezes
       summary: List the freezes of an Organization
-      description: Returns a page of the freezes, newest end first. The environment filter lists the freezes of that environment and the Organization-wide ones; state=current lists only those that have not ended or been lifted.
+      description: 'Returns a page of the freezes, newest end first. The environment filter lists the freezes of that environment and the Organization-wide ones; state=current lists only those that have not ended or been lifted. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/Cursor'
@@ -5389,7 +5390,7 @@ paths:
         - delivery
       operationId: deliveryCreateFreeze
       summary: Set a freeze
-      description: 'Sets a freeze: no launch to the environment named, or to any environment when none is named, from its start to its end. It ends in the future, lasts at most a year and gives a reason. A freeze never holds a rollback. Send an Idempotency-Key to make a retry safe.'
+      description: 'Sets a freeze: a period, from its start to its end, in which no launch is meant to be made to the environment named, or to any environment when none is named. It ends in the future, lasts at most a year and gives a reason. A freeze never holds a rollback. Send an Idempotency-Key to make a retry safe. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -5447,7 +5448,7 @@ paths:
         - delivery
       operationId: deliveryLiftFreeze
       summary: Lift a freeze
-      description: Ends a freeze that has not ended, now. Lifting a freeze lets launches go, so a person decides it; an agent may propose it. A freeze that is over or was lifted already is a conflict.
+      description: 'Ends a freeze that has not ended, now. Lifting a freeze takes away a protection, so a person decides it; an agent may propose it. A freeze that is over or was lifted already is a conflict. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9150,7 +9151,7 @@ paths:
         - git
       operationId: gitReconcileDisk
       summary: Compare the repositories with the disk
-      description: Starts a pass that compares the Organization's repository records on the platform's Git server with what is on disk, a page at a time, as jobs. It queues the making of a repository that has a record and no directory, and it reports, in the ledger, directories that have no record (how many and the first ids). It never removes anything. It answers at once, before the pass has run. Send an Idempotency-Key to make a retry safe.
+      description: Starts a pass that compares the Organization's repository records on the platform's Git server with what is on disk, a page at a time, as jobs. It queues the making of a repository that has a record and no directory, and it reports, in the ledger, directories that have no record (how many and the first ids). It never removes anything. It answers at once, before the pass has run; while a pass that was asked for still waits to start, asking again queues no other. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -9178,6 +9179,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -9382,6 +9384,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -9556,6 +9559,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -10921,6 +10925,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -11045,6 +11050,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -11097,6 +11103,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -11110,7 +11117,7 @@ paths:
         - git
       operationId: gitUpdateMirror
       summary: Change a push mirror
-      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); a sign-in through an identity provider is not enough. Disabling the mirror, and a change of anything else, the refs it copies among them, needs none. Send an Idempotency-Key to make a retry safe.
+      description: Replaces the settings of a push mirror. A change of the address, the credential reference, the pool or the refs, or enabling it, makes the target out of date and queues a push; disabling it takes back the push that is out. Enabling it is refused (unprocessable) when the server has no address of its own Git for a Station to read from. Another address, another credential or another pool, refs the mirror did not copy, enabling a stopped mirror, or the choice of an address inside a network, needs a passkey assertion of the last five minutes (step_up_required); a sign-in through an identity provider is not enough. Disabling the mirror, and a change of anything else, fewer refs among them, needs none. Send an Idempotency-Key to make a retry safe.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -11171,6 +11178,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -11244,6 +11252,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -12751,7 +12760,7 @@ paths:
         - git
       operationId: gitListPullThreads
       summary: List the comments on a pull request
-      description: 'A page of the threads of comments on a pull request, in the order they were started, each with all its comments. A thread stays at the commit it was started at (commit, start_line, line) and holds the lines it was about, and now says where they are in the pull request as it is: current, pending while the last push was not looked at yet, or outdated when they were changed or are gone. With open, only the threads that are not resolved.'
+      description: 'A page of the threads of comments on a pull request, in the order they were started, each with all its comments. A page holds no more threads than its limit, and fewer when their comments come to more than 8 MiB; next_cursor then says there are more, and a thread is never divided between pages. A thread stays at the commit it was started at (commit, start_line, line) and holds the lines it was about, and now says where they are in the pull request as it is: current, pending while the last push was not looked at yet, or outdated when they were changed or are gone. With open, only the threads that are not resolved.'
       parameters:
         - $ref: '#/components/parameters/Organization'
         - $ref: '#/components/parameters/GitRepositoryName'
@@ -13336,6 +13345,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -13403,6 +13413,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -13580,6 +13591,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -14339,6 +14351,7 @@ paths:
         - git.repository_purging
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: A purge of a repository cannot be undone.
   /v1/organizations/{organization}/git/trash/{repository_id}/restore:
     post:
       tags:
@@ -17332,6 +17345,7 @@ paths:
         - pipelines.pipeline_purged
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: A purge of a pipeline cannot be undone.
   /v1/organizations/{organization}/pipelines/trash/{pipeline_id}/restore:
     post:
       tags:
@@ -18612,7 +18626,7 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-delegation:
-        area: general
+        person: it can make public resources readable by anyone
       x-launchway-error-codes:
         - precondition_failed
         - precondition_required
@@ -18625,6 +18639,7 @@ paths:
         - projects.settings.changed
       x-launchway-safety: decision
       x-launchway-scope: organization
+      x-launchway-session: It can make the public resources of a Project readable by anyone, which weakens its security.
   /v1/organizations/{organization}/projects:
     get:
       tags:
@@ -19760,6 +19775,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -19812,6 +19828,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -19945,6 +19962,7 @@ paths:
         "409":
           $ref: '#/components/responses/Conflict'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -20009,6 +20027,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -20077,6 +20096,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -20142,6 +20162,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -20195,6 +20216,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -20308,6 +20330,7 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-delegation:
@@ -20380,6 +20403,7 @@ paths:
         "404":
           $ref: '#/components/responses/NotFound'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
@@ -22412,7 +22436,7 @@ paths:
         - toggles
       operationId: togglesCreateToggle
       summary: Make a toggle in a Project
-      description: 'Makes a toggle in a Project: a key an application asks for (unique in the Project), a type (boolean for now) and a kind (release, kill, experiment, operational or permission; release when left out). A kill switch names its safe value, the one that stops the risky thing, and serves it whenever it is off or anything goes wrong. The toggle has a salt, made for it, that fixes the buckets of a percentage rollout. A new toggle is off in every environment and serves false (or its safe value) until its state in an environment is set. The Organization may hold as many toggles as its setting allows, in all its Projects together, archived ones included. An archived Project takes no new toggle. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a toggle in a Project: a key an application asks for (unique in the Project), a type (boolean for now) and a kind (release, kill, experiment, operational or permission; release when left out). A kill switch names its safe value, the one that stops the risky thing, and serves it whenever it is off or anything goes wrong. The toggle has a salt, made for it, that fixes the buckets of a percentage rollout. A new toggle is off in every environment and serves false (or its safe value) until its state in an environment is set. The Organization may hold as many toggles as its setting allows, in all its Projects together, archived ones included. An archived Project takes no new toggle. Making a toggle that serves anything but false before its state is set (a kill switch whose safe value is true), or making one with the key of a toggle that was removed, can alter what a production-like environment answers: where the Organization has a production-like environment it is a protected change, which needs toggles.protect and a step-up of the last five minutes, and no token or tool can make it. Send an Idempotency-Key to make a retry safe.'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -22462,7 +22486,7 @@ paths:
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
-          $ref: '#/components/responses/Suspended'
+          $ref: '#/components/responses/Forbidden'
         "404":
           $ref: '#/components/responses/NotFound'
         "409":
@@ -22470,9 +22494,13 @@ paths:
         "422":
           $ref: '#/components/responses/Unprocessable'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: none
       x-launchway-error-codes:
+        - step_up_required
+        - forbidden
+        - sign_in_required
         - already_exists
         - conflict
         - unprocessable
@@ -22491,7 +22519,7 @@ paths:
         - toggles
       operationId: togglesRemoveToggle
       summary: Remove an archived toggle for good
-      description: Removes an archived toggle and its state in every environment for good, when If-Match holds the ETag of the version that was read. A toggle that is not archived is not removed. There is no undo; its key is free from then on. An application that still asks for the key is answered not_found and uses its own default.
+      description: Removes an archived toggle and its state in every environment for good, when If-Match holds the ETag of the version that was read. A toggle that is not archived is not removed. There is no undo; its key is free from then on, and where the Organization has a production-like environment making it again is a protected change. Where the Organization has a production-like environment, removing is itself a protected change, which needs toggles.protect and a fresh passkey or provider sign-in, and no token or tool can make it. An application that still asks for the key is answered not_found and uses its own default.
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -22504,7 +22532,7 @@ paths:
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
-          $ref: '#/components/responses/Suspended'
+          $ref: '#/components/responses/Forbidden'
         "404":
           $ref: '#/components/responses/NotFound'
         "409":
@@ -22517,8 +22545,11 @@ paths:
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-delegation:
-        area: general
+        person: removing a toggle frees its key for good and can change what production serves
       x-launchway-error-codes:
+        - step_up_required
+        - forbidden
+        - sign_in_required
         - conflict
         - precondition_failed
         - precondition_required
@@ -22530,6 +22561,7 @@ paths:
         - toggles.toggle_removed
       x-launchway-safety: destructive
       x-launchway-scope: organization
+      x-launchway-session: Removing a toggle frees its key for good, and where there is a production-like environment it is a protected change.
     get:
       tags:
         - toggles
@@ -22630,6 +22662,7 @@ paths:
         "428":
           $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-error-codes:
@@ -22652,7 +22685,7 @@ paths:
         - toggles
       operationId: togglesArchiveToggle
       summary: Archive a toggle
-      description: 'Archives a toggle, when If-Match holds the ETag of the version that was read: it keeps its record and its states, is no longer served (an evaluation answers not_found, so the application''s own default applies) and takes no change of state. Archiving an archived toggle changes nothing. A toggle that is on in a production-like environment, or that a live toggle of the Project names as a prerequisite there, is not archived: archiving would change what production serves with no decision, so it is turned off through togglesSetProtectedState first (a kill switch is turned off by togglesSetState). Archived, a toggle is not served: an archived kill switch answers its safe value, and another answers as one that is not there. A Project that is archived takes no change (conflict).'
+      description: 'Archives a toggle, when If-Match holds the ETag of the version that was read: it keeps its record and its states, is no longer served (an evaluation answers not_found, so the application''s own default applies) and takes no change of state. Archiving an archived toggle changes nothing. A toggle that is on in a production-like environment, or that a live toggle of the Project names as a prerequisite there, is not archived: archiving would change what production serves with no decision, so it is turned off through togglesSetProtectedState first (a kill switch is turned off by togglesSetState). Archived, a toggle is not served: an archived kill switch answers its safe value, and another answers as one that is not there. Archiving a toggle that is not a kill switch can alter what a production-like environment answers, whether or not it was ever set there, because the application''s own default applies from then on: where the Organization has a production-like environment it is a protected change, which needs toggles.protect and a step-up of the last five minutes, and no token or tool can make it. A kill switch is archived without that step. A Project that is archived takes no change (conflict).'
       parameters:
         - $ref: '#/components/parameters/CSRFWithSession'
         - $ref: '#/components/parameters/Organization'
@@ -22691,7 +22724,7 @@ paths:
         "401":
           $ref: '#/components/responses/Unauthenticated'
         "403":
-          $ref: '#/components/responses/Suspended'
+          $ref: '#/components/responses/Forbidden'
         "404":
           $ref: '#/components/responses/NotFound'
         "409":
@@ -22703,9 +22736,13 @@ paths:
         "428":
           $ref: '#/components/responses/PreconditionRequired'
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-class: default
       x-launchway-concurrency: etag
       x-launchway-error-codes:
+        - step_up_required
+        - forbidden
+        - sign_in_required
         - conflict
         - precondition_failed
         - precondition_required
@@ -24589,7 +24626,7 @@ components:
         format: uuid
         maxLength: 36
     RoleJoinCodeId:
-      description: The id of a join code of a role server.
+      description: 'The id of a join code of a role server, which the answer that issued it gives. Never the code itself: a code in a command stays in the history of the shell.'
       name: code
       in: path
       required: true
@@ -25832,7 +25869,7 @@ components:
         organization:
           $ref: '#/components/schemas/OrganizationInfo'
     DeliveryAdmission:
-      description: Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze.
+      description: 'Whether a launch to an environment may go at a time, and if not, why and until when. A rollback is never held by a window or a freeze. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - environment
         - at
@@ -25860,7 +25897,7 @@ components:
         environment:
           $ref: '#/components/schemas/DeliveryEnvironment'
         exempt:
-          description: 'Whether the purpose is not held by windows and freezes: a rollback.'
+          description: 'Whether the check passes over windows and freezes for this purpose: a rollback.'
           type: boolean
         freeze:
           $ref: '#/components/schemas/DeliveryFreeze'
@@ -25883,14 +25920,14 @@ components:
             - window_closed
             - window_never_opens
         state:
-          description: 'open: it may go now. waiting: it goes when the window opens. refused: it does not go.'
+          description: 'What the check answers. open: it may go now. waiting: the window is closed and says to wait. refused: it is told not to go.'
           type: string
           enum:
             - open
             - waiting
             - refused
     DeliveryDefaults:
-      description: What the Organization sets for all its environments.
+      description: 'What the Organization sets for all its environments. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - change
         - self_approval
@@ -25917,7 +25954,7 @@ components:
             - allow
             - deny
     DeliveryEffective:
-      description: What applies to an environment once the defaults of its tier are filled in.
+      description: 'What applies to an environment once the defaults of its tier are filled in. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - production_like
         - change
@@ -25930,7 +25967,7 @@ components:
       additionalProperties: false
       properties:
         change:
-          description: 'The change setting that applies: none makes no change record, record makes one and does not wait, required makes one and waits for its Clearance.'
+          description: 'The change setting that applies, a stored setting that says what is asked of a change: none asks for no change record, record for one without waiting, required for one and its Clearance.'
           type: string
           enum:
             - none
@@ -25949,7 +25986,7 @@ components:
           description: 'Whether the tier of the environment is production-like: the meaning that rules key on.'
           type: boolean
         protected:
-          description: Whether approvals apply to launches to the environment.
+          description: Whether approvals are asked for launches to the environment.
           type: boolean
         protected_inherited:
           description: Whether protection follows the tier.
@@ -25966,7 +26003,7 @@ components:
       additionalProperties: false
       properties: {}
     DeliveryEnvironment:
-      description: An environment of the Organization.
+      description: 'An environment of the Organization. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - id
         - name
@@ -25995,7 +26032,7 @@ components:
           type: string
           maxLength: 64
         archived:
-          description: 'Whether the environment is archived: it keeps its record and name and takes no launch.'
+          description: 'Whether the environment is archived: it keeps its record and name, and the check refuses a launch to it.'
           type: boolean
         change:
           description: 'The change setting: none, record, required, or tier to follow the tier.'
@@ -26012,7 +26049,7 @@ components:
         effective:
           $ref: '#/components/schemas/DeliveryEffective'
         emergency_rollback:
-          description: 'Whether an emergency rollback waits for a reviewer: inherit, allow, or require_approval.'
+          description: 'Whether an emergency rollback is to wait for a reviewer: inherit, allow, or require_approval.'
           type: string
           enum:
             - inherit
@@ -26023,7 +26060,7 @@ components:
           type: string
           format: uuid
         min_approvals:
-          description: The fewest different people who must approve a launch here when it is protected.
+          description: The fewest different people who are to approve a launch here when it is protected.
           type: integer
           maximum: 10
           minimum: 1
@@ -26063,7 +26100,7 @@ components:
         window:
           $ref: '#/components/schemas/DeliveryWindow'
         window_unreadable:
-          description: Whether the stored window cannot be read; launches are refused until a person sets it again.
+          description: Whether the stored window cannot be read; the check answers refused until a person sets it again.
           type: boolean
     DeliveryEnvironmentChange:
       description: A change of the description of an environment.
@@ -26092,7 +26129,7 @@ components:
           type: string
           maxLength: 40
     DeliveryEnvironmentNew:
-      description: What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given.
+      description: 'What an environment is made with. The tier is read from the name when left out (production, prod and live are production; staging, stage, stg, preprod and uat are staging; test, qa and testing are test; the rest are dev). The change setting and protection follow the tier unless given. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - name
       type: object
@@ -26124,7 +26161,7 @@ components:
             - allow
             - require_approval
         min_approvals:
-          description: The fewest different people who must approve a launch here when it is protected.
+          description: The fewest different people who are to approve a launch here when it is protected.
           type: integer
           maximum: 10
           minimum: 1
@@ -26164,7 +26201,7 @@ components:
           description: The cursor of the next page, absent on the last one.
           type: string
     DeliveryFreeze:
-      description: A period when no launch is allowed.
+      description: 'A period in which no launch is meant to be made. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - id
         - reason
@@ -26196,7 +26233,7 @@ components:
           type: string
           format: date-time
         reason:
-          description: Why launches are frozen.
+          description: Why the freeze was set.
           type: string
           maxLength: 300
         starts_at:
@@ -26204,7 +26241,7 @@ components:
           type: string
           format: date-time
         state:
-          description: scheduled before it starts, active while it holds, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing).
+          description: scheduled before it starts, active during its period, ended after its end, lifted when it was lifted early, environment_removed when the environment it was on was removed for good (the freeze stays as history and holds nothing).
           type: string
           enum:
             - scheduled
@@ -26213,7 +26250,7 @@ components:
             - lifted
             - environment_removed
     DeliveryFreezeNew:
-      description: What a freeze is made with.
+      description: 'What a freeze is made with. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       required:
         - reason
         - starts_at
@@ -26269,7 +26306,7 @@ components:
             maxLength: 64
           maxItems: 5000
     DeliveryProtectionChange:
-      description: A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window.
+      description: 'A change of the protection of an environment. A field that is left out is not changed; remove_window removes the window. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       type: object
       additionalProperties: false
       properties:
@@ -26289,7 +26326,7 @@ components:
             - allow
             - require_approval
         min_approvals:
-          description: The fewest different people who must approve.
+          description: The fewest different people who are to approve.
           type: integer
           maximum: 10
           minimum: 1
@@ -26301,7 +26338,7 @@ components:
             - open
             - tier
         remove_window:
-          description: 'Remove the window: launches go at any time. Not with window.'
+          description: 'Remove the window: it is then always open. Not with window.'
           type: boolean
         self_approval:
           description: inherit, allow or deny.
@@ -26428,7 +26465,7 @@ components:
           type: string
           maxLength: 40
     DeliveryWindow:
-      description: 'When launches to an environment are allowed: on the days, between from and to in the zone. Outside it a launch waits until the window opens, or is refused.'
+      description: 'When launches to an environment are meant to be made: on the days, between from and to in the zone. For a time outside it the check answers that a launch waits until the window opens, or is refused. Freezes, windows and approval rules are not enforced yet: they are recorded and shown, and the check previews what freezes and windows would refuse, but no deployment is held by them and no change record is made.'
       type: object
       additionalProperties: false
       properties:
@@ -26452,7 +26489,7 @@ components:
           type: string
           maxLength: 5
         outside:
-          description: 'What happens to a launch outside the window: wait until it opens, or refuse.'
+          description: 'What the check answers for a launch outside the window: wait until it opens, or refuse.'
           type: string
           enum:
             - wait

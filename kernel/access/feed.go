@@ -11,6 +11,7 @@ import (
 
 	"github.com/jk-magic-creations/launchway-kernel/kernel/access/internal/accessdb"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/clock"
+	"github.com/jk-magic-creations/launchway-kernel/kernel/spawn"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/tenancy/directory"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/wait"
@@ -422,24 +423,45 @@ func readPersonFeed(ctx context.Context, q *accessdb.Queries, afterTxid int64) (
 // lastID is the greatest id: a read after (txid, lastID) starts with the next transaction.
 func lastID() uuid.UUID { return uuid.Max }
 
-// Run reads the feed and delivers the notices queued for the ledgers of Organizations every second, and once a minute writes the count of refused ceremonies and sweeps what has expired, until
-// ctx ends. Every server runs it.
+// Run reads the feed every second and, in a loop of its own, keeps house (keepHouse), until ctx ends. The two are apart because what
+// a server remembers is trusted only while the feed is read: the housekeeping grows with the installation and must never hold up
+// the next read. Run returns when both have ended, and either one ending ends the other. Every server runs it.
 func (s *Service) Run(ctx context.Context) error {
-	beats := 0
-	return wait.EveryOn(ctx, s.pacer, pollEvery, func(ctx context.Context) {
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	house := spawn.Go(ctx, "access-housekeeping", func(ctx context.Context) error {
+		defer stop() // also when it panics: a server that does not keep house does not go on as if it did
+		return s.keepHouse(ctx)
+	})
+	err := wait.EveryOn(ctx, s.pacer, pollEvery, func(ctx context.Context) {
 		err := s.Poll(ctx)
 		if err != nil {
 			s.log.WarnContext(ctx, "access: the feed of ended sessions could not be read", "error", err)
 		}
-		if derr := s.DeliverNotices(ctx); derr != nil {
-			s.log.WarnContext(ctx, "access: notices for the ledgers of Organizations could not be delivered", "error", derr)
-		}
 		if s.polled != nil {
 			s.polled(err)
 		}
+	})
+	stop()
+	last, done := tenancy.Cleanup(ctx)
+	defer done()
+	if herr := house.Wait(last); !errors.Is(herr, context.Canceled) {
+		return herr
+	}
+	return err
+}
+
+// keepHouse delivers the notices queued for the ledgers of Organizations every second, and once a minute writes the use of tokens
+// and the count of refused ceremonies and sweeps what has expired, until ctx ends.
+func (s *Service) keepHouse(ctx context.Context) error {
+	beats := 0
+	return wait.EveryOn(ctx, s.pacer, pollEvery, func(ctx context.Context) {
+		if err := s.DeliverNotices(ctx); err != nil {
+			s.log.WarnContext(ctx, "access: notices for the ledgers of Organizations could not be delivered", "error", err)
+		}
 		if beats++; beats%tokenUseEvery == 0 || s.uses.isFull() {
-			if uerr := s.FlushTokenUse(ctx); uerr != nil {
-				s.log.WarnContext(ctx, "access: the use of API tokens could not be written", "error", uerr)
+			if err := s.FlushTokenUse(ctx); err != nil {
+				s.log.WarnContext(ctx, "access: the use of API tokens could not be written", "error", err)
 			}
 		}
 		if beats%sweepEvery == 0 {
@@ -448,6 +470,9 @@ func (s *Service) Run(ctx context.Context) error {
 			if err := s.Sweep(ctx); err != nil {
 				s.log.WarnContext(ctx, "access: the sweep failed", "error", err)
 			}
+		}
+		if s.kept != nil {
+			s.kept()
 		}
 	})
 }

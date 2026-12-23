@@ -135,3 +135,19 @@ SELECT t.key, s.environment, s.body FROM toggles.states s
 JOIN toggles.toggles t ON t.org_id = s.org_id AND t.id = s.toggle_id
 WHERE s.org_id = @org_id AND s.body::text LIKE '%"semver%'
 ORDER BY t.key, s.environment LIMIT @row_limit;
+
+-- name: KeepRemovedKey :execrows
+-- Keeps that a toggle of the Project with the key was removed; a row that is there already is left as it is.
+INSERT INTO toggles.removed_keys (org_id, id, project_id, key) VALUES (@org_id, @id, @project_id, @key)
+ON CONFLICT (org_id, project_id, key) DO NOTHING;
+
+-- name: KeyWasRemoved :one
+-- Whether a toggle of the Project with the key was ever removed.
+SELECT EXISTS (SELECT 1 FROM toggles.removed_keys WHERE org_id = @org_id AND project_id = @project_id AND key = @key::text);
+
+-- name: EraseRemovedKeys :execrows
+-- A batch of an Organization's removed keys, for its deletion.
+DELETE FROM toggles.removed_keys
+WHERE toggles.removed_keys.org_id = @org_id::uuid AND toggles.removed_keys.id IN (
+    SELECT k.id FROM toggles.removed_keys k WHERE k.org_id = @org_id::uuid ORDER BY k.id LIMIT @batch::int
+);

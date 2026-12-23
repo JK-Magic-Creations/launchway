@@ -620,6 +620,31 @@ func (q *Queries) SetPlace(ctx context.Context, arg SetPlaceParams) (int64, erro
 	return result.RowsAffected(), nil
 }
 
+const stagesOfLiveEnvironments = `-- name: StagesOfLiveEnvironments :many
+SELECT DISTINCT stage FROM delivery.environments WHERE org_id = $1 AND NOT is_archived ORDER BY stage
+`
+
+// The tiers that the Organization's environments name, archived environments left out: as many as it defines tiers, at most.
+func (q *Queries) StagesOfLiveEnvironments(ctx context.Context, orgID uuid.UUID) ([]string, error) {
+	rows, err := q.db.Query(ctx, stagesOfLiveEnvironments, orgID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var stage string
+		if err := rows.Scan(&stage); err != nil {
+			return nil, err
+		}
+		items = append(items, stage)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const updateEnvironment = `-- name: UpdateEnvironment :one
 UPDATE delivery.environments
 SET description = $1, stage = $2, is_stage_guessed = $3, change_mode = $4, protection = $5,

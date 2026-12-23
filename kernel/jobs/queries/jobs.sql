@@ -32,9 +32,11 @@ SELECT @org_id::uuid, unnest(@ids::uuid[]), @topic::text, @payload_version::int4
 FROM r;
 
 -- name: FindPending :one
--- The job that holds a deduplication key.
+-- The job that holds a deduplication key, held shared until the transaction ends: a claim (FOR UPDATE SKIP LOCKED) passes over it, so it
+-- does not run before the caller's change can be seen. A job claimed meanwhile is no longer waiting and no row comes back.
 SELECT id FROM kernel.jobs
-WHERE org_id = @org_id AND topic = @topic AND dedup_key = @dedup_key AND state IN ('scheduled', 'pending');
+WHERE org_id = @org_id AND topic = @topic AND dedup_key = @dedup_key AND state IN ('scheduled', 'pending')
+FOR KEY SHARE;
 
 -- name: InsertWake :exec
 -- Says the Organization has work or that a job of one at its limit ended. It only adds a row: it takes no lock on the Organization's

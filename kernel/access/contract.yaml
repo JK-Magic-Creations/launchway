@@ -1455,7 +1455,7 @@ paths:
     post:
       operationId: finishProviderTrip
       summary: Finish what a trip to a provider was for
-      description: "Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider's error. The trip is used once, whatever the outcome. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session. A link and a step-up need the provider to say that the person signed in there during the trip, and are unprocessable when it does not. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off."
+      description: "Takes what the browser came back from a provider with, for the trip its cookie names: the state, and the code or the provider's error. The trip is used once, whatever the outcome, except that a server too busy to ask the provider answers 503 and leaves the trip unused: the same return can be sent again. The code is traded for an ID token, whose signature, issuer, audience, expiry and nonce are checked. Then a sign-in starts a session of the member the account is linked to, a link ties the account to the member whose session asked, and a step-up renews that session. A link and a step-up need the provider to say that the person signed in there during the trip, and are unprocessable when it does not. An account linked to nobody is refused: it is never matched by an e-mail address and makes no member. Every refusal is answered the same way. A session that came through a provider lives at most eight hours and ends when the connection is turned off."
       tags: [access]
       x-launchway-class: ceremony
       x-launchway-scope: global
@@ -3815,6 +3815,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -3873,6 +3874,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -3937,6 +3939,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -4097,6 +4100,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -4162,6 +4166,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.manage
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -4193,6 +4198,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.read
       x-launchway-idempotency: none
       x-launchway-concurrency: none
@@ -4299,6 +4305,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -4358,6 +4365,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -5001,6 +5009,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: roles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -6095,7 +6104,7 @@ components:
       name: code
       in: path
       required: true
-      description: "The id of a join code of a role server."
+      description: "The id of a join code of a role server, which the answer that issued it gives. Never the code itself: a code in a command stays in the history of the shell."
       schema:
         type: string
         format: uuid

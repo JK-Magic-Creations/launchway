@@ -135,3 +135,17 @@ RETURNING *;
 -- name: MirrorRepositoryName :one
 -- The name of the live repository of a mirror, for the Station that pushes it.
 SELECT name FROM git.repositories WHERE org_id = @org_id AND id = @id AND state = 'live';
+
+-- name: MirrorSchedule :one
+-- When the interval of a mirror is next due.
+SELECT due_at FROM git.push_mirror_schedules WHERE org_id = @org_id AND id = @id;
+
+-- name: SetMirrorSchedule :exec
+-- The one moment the interval of a mirror is next due.
+INSERT INTO git.push_mirror_schedules (org_id, id, due_at)
+VALUES (@org_id, @id, @due_at::timestamptz)
+ON CONFLICT (org_id, id) DO UPDATE SET due_at = excluded.due_at;
+
+-- name: DropMirrorSchedule :exec
+-- A mirror with no interval, or disabled, has no moment to come.
+DELETE FROM git.push_mirror_schedules WHERE org_id = @org_id AND id = @id;

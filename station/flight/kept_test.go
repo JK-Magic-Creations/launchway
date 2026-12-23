@@ -219,8 +219,8 @@ func TestAStepTheStopEndedIsNeitherKeptNorReported(t *testing.T) {
 				}
 				return
 			}
-			if !errors.Is(err, agent.ErrStopping) || !res.Started || res.Reported || res.Code != "" || isTold || r.h.Kept() {
-				t.Errorf("%+v, %v; told %v, kept %v", res, err, isTold, r.h.Kept())
+			if !errors.Is(err, agent.ErrStopping) || !res.Started || res.Reported || res.Code != "" || isTold || hasKept(r.h) {
+				t.Errorf("%+v, %v; told %v, kept %v", res, err, isTold, hasKept(r.h))
 			}
 		})
 	}
@@ -241,14 +241,14 @@ func TestAStationKilledAfterAStepEndedDeliversItsResultWhenItStartsAgain(t *test
 				tried++
 				holdsNoSecret(t, disk)
 				h := r.startedAgain(disk, objs, io.Discard)
-				if !h.Kept() {
+				if !hasKept(h) {
 					t.Fatalf("killed at %d: nothing was kept", tried)
 				}
 				if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
 					t.Fatalf("killed at %d: %v", tried, err)
 				}
 				r.wantDelivered(tried, whole.lastResult(), objs, want)
-				if left := slices.Concat(leftIn(t, disk[0]), leftIn(t, disk[1])); len(left) != 0 || h.Kept() {
+				if left := slices.Concat(leftIn(t, disk[0]), leftIn(t, disk[1])); len(left) != 0 || hasKept(h) {
 					t.Errorf("killed at %d: the Station still has %v", tried, left)
 				}
 			}
@@ -329,23 +329,21 @@ func TestAKeptResultTheServerRefusesIsSaidAndRemoved(t *testing.T) {
 		if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
 			t.Fatal(err)
 		}
-		if h.Kept() || len(onDisk(t, disk)) != 0 || !strings.Contains(said.String(), "does not take the result") {
+		if hasKept(h) || len(onDisk(t, disk)) != 0 || !strings.Contains(said.String(), "does not take the kept result") {
 			t.Errorf("%d: left %v; said %s", status, onDisk(t, disk), said.String())
 		}
 	}
 }
 
-// A server that is in trouble for as long as the lease lasts has not said no: the log of the step stays for the operator, until it is old.
+// What is left of a step whose result went for good stays no longer than leftFor: a log the server did not take is for the operator.
 func TestTheLogOfAResultTheServerDidNotTakeStaysUntilItIsOld(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 0)
-	trouble := &client.Error{Status: http.StatusServiceUnavailable}
-	r.m.failure = map[string]error{"step-result": trouble}
-	objs.failFor = func(sent) error { return trouble }
+	objs.failFor = func(sent) error { return &client.Error{Status: http.StatusRequestEntityTooLarge} }
 	h := r.startedAgain(disk, objs, io.Discard)
 	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
 		t.Fatal(err)
 	}
-	if left := onDisk(t, disk); h.Kept() || !slices.Equal(left, []string{w.Item.String() + logSuffix}) {
+	if left := onDisk(t, disk); hasKept(h) || !slices.Equal(left, []string{w.Item.String() + logSuffix}) {
 		t.Fatalf("left %v", left)
 	}
 	old := w.Clock.Now().Add(-leftFor - time.Hour)
@@ -357,15 +355,17 @@ func TestTheLogOfAResultTheServerDidNotTakeStaysUntilItIsOld(t *testing.T) {
 	}
 }
 
-// No checkout stays for longer than keptFor: a start removes what is older without sending it, and a Station that cannot reach its server gives it up.
+// No checkout stays for longer than keptFor: a result that is older is sent once, and removed if the server does not take it; a
+// Station that cannot reach its server gives it up.
 func TestAKeptResultIsNotKeptForEver(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 0)
+	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
 	h := r.startedAgain(disk, objs, io.Discard)
 	before := len(r.m.calls)
 	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt.Add(keptFor))}); err != nil {
 		t.Fatal(err)
 	}
-	if left := onDisk(t, disk); len(left) != 0 || h.Kept() || len(r.m.calls) != before {
+	if left := onDisk(t, disk); len(left) != 0 || hasKept(h) || len(r.m.calls) != before+1 {
 		t.Errorf("a start a day later leaves %v, after %d calls", left, len(r.m.calls)-before)
 	}
 
@@ -380,31 +380,29 @@ func TestAKeptResultIsNotKeptForEver(t *testing.T) {
 	if err := h.Deliver(t.Context(), agent.Work{Clock: later}); err != nil {
 		t.Fatal(err)
 	}
-	if left := onDisk(t, disk); len(left) != 0 || h.Kept() {
+	if left := onDisk(t, disk); len(left) != 0 || hasKept(h) {
 		t.Errorf("a day without a server leaves %v (%v)", left, w.Item)
 	}
 }
 
-// While the server cannot be reached the Station goes on trying, and a Station that is stopped meanwhile still has the result.
+// A server that cannot be reached leaves the result for the next call, and so does a Station that is stopped meanwhile.
 func TestAKeptResultWaitsForAServerThatIsAway(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 3)
-	ctx, stop := context.WithCancel(t.Context())
-	defer stop()
-	asked := 0
-	away := errors.New("no route to the server")
-	objs.failFor = func(sent) error {
-		if asked++; asked == 5 {
-			stop()
-		}
-		return away
-	}
+	away := &client.Unreached{Status: http.StatusBadGateway}
+	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
+	objs.failFor = func(sent) error { return away }
 	h := r.startedAgain(disk, objs, io.Discard)
-	if err := h.Deliver(ctx, agent.Work{Clock: w.Clock}); !errors.Is(err, context.Canceled) || !h.Kept() {
-		t.Fatalf("the Station was stopped: %v, kept %v", err, h.Kept())
+	ctx, stop := context.WithCancel(t.Context())
+	stop()
+	if err := h.Deliver(ctx, agent.Work{Clock: w.Clock}); !errors.Is(err, context.Canceled) || !hasKept(h) {
+		t.Fatalf("the Station was stopped: %v, kept %v", err, hasKept(h))
 	}
-	objs.failFor = nil
-	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || h.Kept() {
-		t.Fatalf("%v, kept %v", err, h.Kept())
+	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || !hasKept(h) {
+		t.Fatalf("the server is away: %v, kept %v", err, hasKept(h))
+	}
+	objs.failFor, r.m.failure = nil, nil
+	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil || hasKept(h) {
+		t.Fatalf("%v, kept %v", err, hasKept(h))
 	}
 	if got := r.lastResult(); got.Code != stepScriptExit || got.LogUnfinished || !strings.Contains(string(objs.object(logName)), "The Station was started again") {
 		t.Errorf("the result: %+v; the log: %s", got, objs.object(logName))
@@ -442,4 +440,9 @@ func TestAKeptResultThatCannotBeReadIsRemoved(t *testing.T) {
 	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt)}); err != nil || len(onDisk(t, disk)) != 0 || strings.Count(said.String(), "could not be read") != 2 {
 		t.Errorf("%v; left %v; said %s", err, onDisk(t, disk), said.String())
 	}
+}
+
+func hasKept(h *StepHandler) bool {
+	kept, err := h.Kept()
+	return err != nil || len(kept) > 0
 }

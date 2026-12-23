@@ -653,6 +653,7 @@ paths:
       x-launchway-scope: organization
       x-launchway-auth: required
       x-launchway-permission: pipelines.purge
+      x-launchway-session: A purge of a pipeline cannot be undone.
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
       x-launchway-safety: decision

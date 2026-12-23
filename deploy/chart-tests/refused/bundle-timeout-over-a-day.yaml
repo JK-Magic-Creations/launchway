@@ -1,0 +1,3 @@
+# schema: timeout
+# template: -
+backup: {enabled: true, gitBundles: {timeout: 25h}}

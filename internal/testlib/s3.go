@@ -15,7 +15,8 @@ const (
 	// the URL; the bucket must exist.
 	EnvS3 = "LAUNCHWAY_TEST_S3"
 	// EnvS3Required, set to 1, makes the test of a real store fail when EnvS3 is not set: the run that must prove a real service
-	// sets it, so it cannot pass by testing the fake.
+	// sets it, so it cannot pass by testing the fake. To the tests, any other value is the same as unset. The real-store gate
+	// (scripts/ci/real-store.sh) fails without a service unless it is 0, which shows the gate as skipped.
 	EnvS3Required = "LAUNCHWAY_TEST_S3_REQUIRED"
 )
 

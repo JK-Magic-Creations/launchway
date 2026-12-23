@@ -217,7 +217,8 @@ func TestAMirrorMayPushInsideANetworkOnlyOnPurposeAndWithAFreshPasskey(t *testin
 	expect(t, "a public name needs no choice", post(body("https://github.com/o/r.git", false), "X-Test-Fresh", "yes"), 201)
 }
 
-// Making a mirror, and sending it or its credential elsewhere, needs a fresh passkey; stopping one, and changing how it copies, never does.
+// Making a mirror, sending it or its credential elsewhere, giving it more refs and enabling it again need a fresh passkey; stopping one,
+// giving it fewer refs and changing how it copies never do.
 func TestAMirrorIsSentElsewhereWithAFreshPasskeyAndStoppedWithout(t *testing.T) {
 	w := newMirrorServerWorld(t)
 	expect(t, "create a repository", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
@@ -253,8 +254,13 @@ func TestAMirrorIsSentElsewhereWithAFreshPasskeyAndStoppedWithout(t *testing.T) 
 		t.Errorf("a refused change took the choice of the inside: %v", kept.body)
 	}
 	expect(t, "stopping it", change(body(here, "k", `,"enabled":false`)), 200, "enabled", "false")
-	expect(t, "starting it again", change(body(here, "k", `,"enabled":true`)), 200, "enabled", "true")
-	expect(t, "how it copies", change(body(here, "k", `,"prune":"on","interval_seconds":3600`)), 200, "prune", "on")
+	refused("starting it again", change(body(here, "k", `,"enabled":true`)))
+	expect(t, "starting it again with a passkey", change(body(here, "k", `,"enabled":true`), "X-Test-Fresh", "yes"), 200, "enabled", "true")
+	expect(t, "fewer refs", change(body(here, "k", `,"refs":["refs/heads/release/"]`)), 200, "url", here)
+	refused("other refs", change(body(here, "k", `,"refs":["refs/tags/"]`)))
+	refused("wider refs", change(body(here, "k", `,"refs":["refs/heads/"]`)))
+	refused("no refs named, which is all of them", change(body(here, "k", "")))
+	expect(t, "wider refs with a passkey", change(body(here, "k", `,"refs":["refs/heads/","refs/tags/","refs/notes/"]`), "X-Test-Fresh", "yes"), 200, "url", here)
 	expect(t, "an address inside", change(body(inside, "k", `,"allow_internal":true`), "X-Test-Fresh", "yes"), 200, "url", inside)
 	expect(t, "stopping a mirror to the inside", change(body(inside, "k", `,"allow_internal":true,"enabled":false`)), 200, "enabled", "false")
 	refused("starting a mirror to the inside", change(body(inside, "k", `,"allow_internal":true`)))
@@ -301,18 +307,23 @@ func TestAStationIsToldWhetherTheMirrorChoseAnInsideTarget(t *testing.T) {
 func TestTheEntryOfAChangedMirrorSaysWhereItWentBefore(t *testing.T) {
 	w := newMirrorWorld(t)
 	was := w.settings()
+	was.Refs = git.DefaultMirrorRefs()[:1]
 	m := w.create(t, was)
 	if got := w.lastFacts(t, "git.push_mirror_created"); !strings.Contains(got, was.Credential.Key) {
 		t.Errorf("the entry of the making names no credential: %s", got)
 	}
 	is := was
 	is.URL, is.Credential.Key = "https://git.example.net/o/r.git", "another/key"
+	is.Refs = git.DefaultMirrorRefs()
 	w.do(t, func(ctx context.Context, u *work.Unit) error {
 		_, err := w.h.UpdateMirror(ctx, u, m.Repository, m.ID, is)
 		return err
 	})
 	got := w.lastFacts(t, "git.push_mirror_changed")
-	for _, want := range []string{was.URL, is.URL, was.Pool.String(), "another/key", "credential_changed"} {
+	for _, want := range []string{
+		was.URL, is.URL, was.Pool.String(), "another/key", "credential_changed",
+		`"old_refs":"refs/heads/"`, `"refs":"refs/heads/ refs/tags/ refs/notes/"`, `"refs_widened":true`,
+	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the entry of the change does not say %q: %s", want, got)
 		}

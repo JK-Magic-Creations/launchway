@@ -30,6 +30,10 @@ const (
 
 	// maxThreadComments is how many comments a thread takes; a page holds each thread whole.
 	maxThreadComments = 100
+	// maxThreadPageBytes is the most the stored words of the comments of one page of threads come to. It holds a thread of the most
+	// comments of the longest words (maxThreadComments of pulls.MaxComment), so a page always has at least one thread. The contract
+	// of gitListPullThreads says this number.
+	maxThreadPageBytes = 8 << 20
 	// maxQuotedLines is the most bytes of the lines a comment is about, which are kept with it.
 	maxQuotedLines = 64 * 1024
 )
@@ -534,8 +538,14 @@ func (h *Hosting) listThreads(ctx context.Context, call *api.OrgCall, _ api.None
 	if more {
 		rows = rows[:page.Limit]
 	}
+	comments, err := threadsThatFit(ctx, call.Unit, rows)
+	if err != nil {
+		return ThreadPage{}, err
+	}
+	more = more || len(comments) < len(rows)
+	rows = rows[:len(comments)]
 	out := ThreadPage{}
-	if out.Items, err = h.threadBodies(ctx, call.Unit, row, rows); err != nil || !more {
+	if out.Items, err = h.openThreads(ctx, call.Unit, row, rows, comments); err != nil || !more {
 		return out, err
 	}
 	out.NextCursor, err = page.Next([]string{strconv.Itoa(int(rows[len(rows)-1].Seq))})
@@ -554,6 +564,29 @@ func seqAfter(after []string) (int32, error) {
 	return int32(n), nil
 }
 
+// threadsThatFit reads the comments of the threads, from the first, for as long as a page of them comes to no more than
+// maxThreadPageBytes: those of at least one thread, when there is one, and of no thread in part. It returns one list for each thread
+// that fits. It reads a thread at a time, so what is held is never more than a page and one thread.
+func threadsThatFit(ctx context.Context, u *work.Unit, rows []gitdb.GitPullThread) ([][]gitdb.GitPullComment, error) {
+	q := gitdb.New(u.Tx())
+	out := make([][]gitdb.GitPullComment, 0, len(rows))
+	total := 0
+	for _, t := range rows {
+		said, err := q.CommentsOfPullThreads(ctx, gitdb.CommentsOfPullThreadsParams{OrgID: u.Organization(), ThreadIds: []uuid.UUID{t.ID}})
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range said {
+			total += len(c.BodySealed.Bytes())
+		}
+		if total > maxThreadPageBytes && len(out) > 0 {
+			break
+		}
+		out = append(out, said)
+	}
+	return out, nil
+}
+
 // threadBodies opens threads with all their comments.
 func (h *Hosting) threadBodies(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, rows []gitdb.GitPullThread) ([]ThreadBody, error) {
 	ids := make([]uuid.UUID, 0, len(rows))
@@ -564,25 +597,40 @@ func (h *Hosting) threadBodies(ctx context.Context, u *work.Unit, row gitdb.GitP
 	if err != nil {
 		return nil, err
 	}
-	said := map[uuid.UUID][]CommentBody{}
+	of := make(map[uuid.UUID][]gitdb.GitPullComment, len(rows))
 	for _, c := range all {
-		text := ""
-		if c.DeletedAt == nil {
-			if text, err = h.openIn(ctx, u, pullCommentTable, pullCommentBodyColumn, c.ID, c.BodySealed); err != nil {
-				return nil, err
-			}
-		}
-		said[c.ThreadID] = append(said[c.ThreadID], commentBodyOf(c, text))
+		of[c.ThreadID] = append(of[c.ThreadID], c)
 	}
+	comments := make([][]gitdb.GitPullComment, len(rows))
+	for i, t := range rows {
+		comments[i] = of[t.ID]
+	}
+	return h.openThreads(ctx, u, row, rows, comments)
+}
+
+// openThreads opens what is sealed of the threads and of their comments, one list for each thread.
+func (h *Hosting) openThreads(ctx context.Context, u *work.Unit, row gitdb.GitPullRequest, rows []gitdb.GitPullThread, comments [][]gitdb.GitPullComment) ([]ThreadBody, error) {
 	out := make([]ThreadBody, 0, len(rows))
-	for _, t := range rows {
+	for i, t := range rows {
+		var said []CommentBody
+		for _, c := range comments[i] {
+			text := ""
+			var err error
+			if c.DeletedAt == nil {
+				if text, err = h.openIn(ctx, u, pullCommentTable, pullCommentBodyColumn, c.ID, c.BodySealed); err != nil {
+					return nil, err
+				}
+			}
+			said = append(said, commentBodyOf(c, text))
+		}
 		lines := ""
+		var err error
 		if !t.LinesSealed.IsZero() {
 			if lines, err = h.openIn(ctx, u, pullThreadTable, pullThreadLinesColumn, t.ID, t.LinesSealed); err != nil {
 				return nil, err
 			}
 		}
-		out = append(out, threadBodyOf(t, row, lines, said[t.ID]))
+		out = append(out, threadBodyOf(t, row, lines, said))
 	}
 	return out, nil
 }

@@ -290,7 +290,8 @@ func (s *Service) noteRoleSeen(ctx context.Context, replica uuid.UUID, now time.
 
 // checkRoleBody is CheckStationBody for a replica: the assertion that was accepted must have been signed for the digest of exactly
 // these bytes; only then is it admitted: its single use is spent in this server's memory, which holds a share for each replica, and
-// the time the replica was seen is stored. Whatever is wrong, the same api.ErrUnauthenticated.
+// the time the replica was seen is stored. Whatever is wrong with the assertion, the same api.ErrUnauthenticated; a server with no
+// room to remember it says to try again (errReplaysFull).
 func (s *Service) checkRoleBody(ctx context.Context, r *http.Request, who api.Principal, body []byte) error {
 	token, ok := roleAssertion(r)
 	if !ok {
@@ -307,8 +308,8 @@ func (s *Service) checkRoleBody(ctx context.Context, r *http.Request, who api.Pr
 		return api.ErrUnauthenticated
 	}
 	now := s.clock.Now()
-	if !s.roleReplays.take(replica.String(), strconv.Itoa(int(c.KeyVersion))+"/"+c.ID, stationkey.KeepUntil(c, s.assertionLimits()), now) {
-		return api.ErrUnauthenticated
+	if err := s.roleReplays.admit(replica.String(), strconv.Itoa(int(c.KeyVersion))+"/"+c.ID, stationkey.KeepUntil(c, s.assertionLimits()), now); err != nil {
+		return err
 	}
 	s.noteRoleSeen(ctx, replica, now)
 	return nil

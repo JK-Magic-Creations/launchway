@@ -206,6 +206,9 @@ imagePullSecrets:
 {{- if $v.backup.enabled }}
 - "-git-bundle-dir=/var/lib/launchway/git-bundles"
 - {{ printf "-git-bundle-every=%s" $v.backup.gitBundles.every | quote }}
+{{- with $v.backup.gitBundles.timeout }}
+- {{ printf "-git-bundle-timeout=%s" . | quote }}
+{{- end }}
 {{- end }}
 - {{ printf "-git-binary=%s" $v.git.binary | quote }}
 - {{ printf "-git-address-prefix=%s" $v.git.pathPrefix | quote }}

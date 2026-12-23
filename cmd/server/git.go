@@ -189,6 +189,9 @@ func (g gitArgs) storageOptions(clk clock.Clock) []role.StorageOption {
 	if g.trustClock != "" {
 		opts = append(opts, role.WithTrustedClock(g.trustClock))
 	}
+	if g.bundles.timeout > 0 {
+		opts = append(opts, role.WithBundleTimeout(g.bundles.timeout))
+	}
 	return opts
 }
 
@@ -209,6 +212,9 @@ func openGitStorage(ctx context.Context, log *slog.Logger, clk clock.Clock, g gi
 	}
 	for _, w := range storage.Warnings() {
 		log.Warn("the storage of the Git repositories", "warning", w)
+	}
+	if err = storage.CheckRestored(); err != nil {
+		return nil, errors.Join(err, storage.Close())
 	}
 	if g.pool != nil {
 		if err = verifyGitRoot(ctx, g.pool, storage, g.holderOrDefault(), clk, g.presenceOf(storage)); err != nil {

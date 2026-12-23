@@ -4,7 +4,7 @@
 // runtime's socket, made through kernel/httpclient.
 //
 // The sandbox of a step: no privileges, no capabilities, no new privileges, a read-only root filesystem with a private /tmp, the
-// workspace as the only bind mount (read-write), the runtime's default bridge network, and the memory and CPU limits of the Config.
+// workspace as the only bind mount (read-write), a bridge network of the step's own (network.go), and the memory and CPU limits of the Config.
 // The step gets the image's own environment and the step's environment, and nothing of the host's.
 //
 // A step may run for hours. The wait for its end is made of requests that end at the Config's poll window and are made again. Its
@@ -70,8 +70,8 @@ type Config struct {
 	StopGrace time.Duration
 	Poll      time.Duration
 	// GuardProgram, when set, is the Station's own program, a static one: each step then shares the network of a holder
-	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, steps have the runtime's
-	// default network as it is. The program is read here and made into the holders' image.
+	// that runs it, so the step cannot reach the machine's cloud metadata service (guard.go). Empty, a step's network is as the
+	// runtime makes it. The program is read here and made into the holders' image.
 	GuardProgram string
 	// SandboxProgram, when set, is the Station's own program, a static one: a step is then root in its container, with a writable root,
 	// where that root is the Station's own user on the machine (sandbox.go). Empty, every step is strict, and StrictWhy, when set, is
@@ -635,7 +635,7 @@ func removeStepFiles(dir string) error {
 	return nil
 }
 
-// Sweep kills and removes the containers left by an earlier run of this Station that ended without removing them: those whose
+// Sweep kills and removes the containers and networks left by an earlier run of this Station that ended without removing them: those whose
 // workspace is under workspaces, the directory this Station makes them in. It is called before the Station takes work. It returns how
 // many it removed.
 func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
@@ -661,10 +661,11 @@ func (e *Executor) Sweep(ctx context.Context, workspaces string) (int, error) {
 		}
 		removed++
 	}
+	errs = append(errs, e.removeNetworks(ctx, func(w string) bool { return strings.HasPrefix(w, under) }))
 	return removed, errors.Join(append(errs, e.giveBackAll(ctx, workspaces))...)
 }
 
-// Cleanup removes the containers left for the step's workspace, with their volumes. Run removes its own container before it returns, so
+// Cleanup removes the containers and the network left for the step's workspace, with their volumes. Run removes its own container before it returns, so
 // what is left is a container Run could not remove because its context had ended; Cleanup removes it under the caller's context, if that
 // is still live.
 func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
@@ -681,6 +682,7 @@ func (e *Executor) Cleanup(ctx context.Context, s agent.Step) error {
 			errs = append(errs, err)
 		}
 	}
+	errs = append(errs, e.removeNetworks(ctx, func(w string) bool { return w == s.Workspace }))
 	return errors.Join(append(errs, e.giveBack(ctx, s.Workspace))...)
 }
 
@@ -694,21 +696,24 @@ func (e *Executor) ForceCleanup(ctx context.Context, s agent.Step) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(e.endAll(ctx, ids), e.giveBack(ctx, s.Workspace))
+	ended := e.endAll(ctx, ids)
+	return errors.Join(ended, e.removeNetworks(ctx, func(w string) bool { return w == s.Workspace }), e.giveBack(ctx, s.Workspace))
 }
 
-// EndLeft ends and removes the containers that were made for the workspaces under the directory given. The program that made them is gone, so
+// EndLeft ends and removes the containers and networks that were made for the workspaces under the directory given. The program that made them is gone, so
 // nobody waits for how they end. It is called before this process runs any step.
 func (e *Executor) EndLeft(ctx context.Context, workspaces string) error {
 	list, err := e.labelled(ctx, labelWorkspace)
 	if err != nil {
 		return err
 	}
-	ids := guardsLast(slices.DeleteFunc(list, func(c listed) bool { return filepath.Dir(c.Labels[labelWorkspace]) != filepath.Clean(workspaces) }))
+	ours := func(w string) bool { return filepath.Dir(w) == filepath.Clean(workspaces) }
+	ids := guardsLast(slices.DeleteFunc(list, func(c listed) bool { return !ours(c.Labels[labelWorkspace]) }))
 	if len(ids) > 0 {
 		e.cfg.Log.Warn("ending the containers of steps that an earlier run of the Station left", "containers", len(ids))
 	}
-	return e.endAll(ctx, ids)
+	ended := e.endAll(ctx, ids)
+	return errors.Join(ended, e.removeNetworks(ctx, ours))
 }
 
 // endAll kills and removes containers. One that has ended or is gone is not an error.

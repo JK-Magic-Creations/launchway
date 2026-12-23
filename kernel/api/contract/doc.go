@@ -26,6 +26,8 @@
 //     deletion or a purge is destructive or a decision; a step of a ceremony is a change. A decision is what an agent is refused.
 //   - x-launchway-mcp (operation): left out, or {expose: false, reason} to keep the operation from being a tool of an agent's
 //     endpoint. Whether an operation is a tool is computed from the rest of the contract; expose: true is refused.
+//   - x-launchway-session (operation without x-launchway-bearer that no other rule keeps from a token, required): why only a
+//     signed-in person may call it, so that it has no command and no tool.
 //   - x-launchway-records (operation that changes something, required): the kinds of the ledger the operation writes, or [] with
 //     x-launchway-records-reason, the words for why it writes none of its own. Each kind is one some part declares (a test of the
 //     server holds the lists to its catalogue).

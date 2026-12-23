@@ -249,6 +249,7 @@ paths:
       x-launchway-concurrency: none
       x-launchway-safety: read
       x-launchway-permission: audit.export
+      x-launchway-session: It opens personal data that the trail keeps sealed.
       x-launchway-recorded-read: each
       x-launchway-error-codes: [not_found, no_private_fields, private_fields_erased, private_fields_unreadable]
       parameters:

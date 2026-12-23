@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
@@ -67,7 +68,7 @@ func addFlightFlags(fs *flag.FlagSet, f *flightFlags) {
 	fs.StringVar(&f.namespace, "namespace", "", "the namespace steps run in, for --executor kubernetes")
 	fs.StringVar(&f.kubeconfig, "kubeconfig", "", "the kubeconfig file, for --executor kubernetes (default: the pod's own account, or the usual rules)")
 	fs.StringVar(&f.kubectx, "context", "", "the context of the kubeconfig, for --executor kubernetes")
-	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto (on, unless this runtime cannot do it and the Station has no cloud identity), on or off")
+	fs.StringVar(&f.blockMetadata, "block-metadata", "auto", "keep the steps of --executor container from the cloud metadata service: auto or on (the Station does not start where this runtime cannot do it), or off")
 	fs.BoolVar(&f.strictSteps, "strict-steps", false, "give no step anything of root, so none can install packages (default: a step is root in its container or pod where that root is nobody privileged outside it: rootless Podman or Docker, or a cluster that gives a pod users of its own)")
 	fs.StringVar(&f.helperImage, "helper-image", "", "the image that copies a step's workspace into its pod, for --executor kubernetes (required there: it has no default)")
 	most := flight.DefaultReportLimits()
@@ -137,6 +138,9 @@ func (f flightFlags) readReports(steps *flight.StepHandler) error {
 func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station string, log *slog.Logger, clk clock.Clock, layer *secrets.Layer) error {
 	workspaces := filepath.Join(f.workDir, "workspaces")
 	if f.executor == "container" {
+		if cerr := f.checkEngine(ctx, station, log, clk); cerr != nil {
+			return cerr
+		}
 		var gerr error
 		if f.guardProgram, gerr = guardProgram(ctx, f.blockMetadata, cloudIdentity(layer, clk), f.tryGuard(station, workspaces, log, clk), log); gerr != nil {
 			return fmt.Errorf("--block-metadata: %w", gerr)
@@ -187,17 +191,42 @@ func sweep(ctx context.Context, exec agent.Executor, workspaces string, log *slo
 	}
 }
 
+// containers is the executor of a container Station.
+func (f flightFlags) containers(station string, log *slog.Logger, clk clock.Clock) (*container.Executor, error) {
+	exec, err := f.executorFor(station, log, clk)
+	if err != nil {
+		return nil, err
+	}
+	containers, ok := exec.(*container.Executor)
+	if !ok {
+		return nil, fmt.Errorf("--executor %s runs no containers", f.executor)
+	}
+	return containers, nil
+}
+
+// checkEngine refuses to start where Podman answers for Docker. A runtime that does not answer yet is told and no more, as in sweep.
+func (f flightFlags) checkEngine(ctx context.Context, station string, log *slog.Logger, clk clock.Clock) error {
+	containers, err := f.containers(station, log, clk)
+	if err != nil {
+		return err
+	}
+	within, cancel := context.WithTimeout(ctx, sweepTime)
+	defer cancel()
+	err = containers.CheckEngine(within)
+	if err != nil && !errors.Is(err, container.ErrPodman) {
+		log.Warn("the container runtime could not be asked what it is", "error", err)
+		return nil
+	}
+	return err
+}
+
 // tryGuard makes and removes one holder with the program, under a limit.
 func (f flightFlags) tryGuard(station, workspaces string, log *slog.Logger, clk clock.Clock) func(context.Context, string) error {
 	return func(ctx context.Context, program string) error {
 		f.guardProgram = program
-		exec, err := f.executorFor(station, log, clk)
+		containers, err := f.containers(station, log, clk)
 		if err != nil {
 			return err
-		}
-		containers, ok := exec.(*container.Executor)
-		if !ok {
-			return nil
 		}
 		within, cancel := context.WithTimeout(ctx, sweepTime)
 		defer cancel()

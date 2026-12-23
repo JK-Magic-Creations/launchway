@@ -291,27 +291,65 @@ func Ineligible(op contract.Operation) string {
 	case op.Credential == contract.CredentialStation:
 		return "route of a Station, which signs its own requests"
 	case op.Scope != "organization" && op.Credential == contract.CredentialOperator:
-		return "an operator's route outside every Organization: the command line makes no commands for these yet"
+		return OperatorNotBuilt
 	case op.Scope != "organization":
 		return "a signed-in person's route outside every Organization: it takes the session cookie, not a token"
 	case op.Credential != contract.CredentialPerson:
 		return "route that takes no credential of a person"
-	case !op.Bearer:
-		return "the route does not take a bearer token"
 	case op.IssuesCredential:
-		return "the operation issues a credential, and a credential never makes another"
+		return credentialIssued(op)
+	case !op.Bearer:
+		return sessionOnly(op)
 	case op.Stream != nil || op.Success() == 0 || successIsEvents(op):
 		return "stream: it has no one-shot command"
 	}
 	return ""
 }
 
+// OperatorNotBuilt is the reason of an operator's route outside every Organization. It is a gap, not a rule: a test counts them.
+const OperatorNotBuilt = "an operator's route outside every Organization: the command line makes no commands for these yet"
+
+// credentialIssued says why an operation that hands out a credential has no command.
+func credentialIssued(op contract.Operation) string {
+	const reason = "the operation issues a credential, and a credential never makes another"
+	if op.Delegable() {
+		return reason + ": a signed-in person may call it, " + delegatedToo
+	}
+	return reason
+}
+
+// delegatedToo follows "a signed-in person may call it" for an operation whose delegation names an area.
+const delegatedToo = "or a token a person gave a delegation for it"
+
+// Unexplained is the reason of an operation that takes no token and of which nothing says why. No operation of the product may have
+// it: it is how a command and a tool go missing by oversight.
+const Unexplained = "the route does not take a bearer token, and nothing says why"
+
+// sessionOnly says why a route that takes no bearer token has no command: what the contract declares (x-launchway-session), or the
+// passkey the route asks for, which the contract's lint already keeps from a token. A delegated token reaches an operation whose
+// delegation names an area (the lint keeps x-launchway-session from such a one).
+func sessionOnly(op contract.Operation) string {
+	switch {
+	case op.StepUp != 0 && op.Delegable():
+		return "a signed-in person may call it, " + delegatedToo + ": it asks for a recent passkey, which a token does not otherwise carry"
+	case op.SessionReason != "":
+		return "only a signed-in person may call it: " + op.SessionReason
+	case op.StepUp != 0:
+		return "only a signed-in person may call it: it asks for a recent passkey, which a token does not carry"
+	}
+	return Unexplained
+}
+
 // AgentIneligible says why an operation that has a command has no tool for an agent, or "": a tool carries JSON, so an operation that takes
 // or gives a file has none, and an agent is given the log as text by the operation that gives it so (the one the contract lists
-// beside it). The tools endpoint uses this one rule and the parity list of the catalog names what it leaves out.
+// beside it); a decision is never a tool, for any caller, since a tool does not settle what a person decides. The tools
+// endpoint uses this one rule and the parity list of the catalog names what it leaves out.
 func AgentIneligible(op contract.Operation) string {
 	if reason := Ineligible(op); reason != "" {
 		return reason
+	}
+	if op.Safety == contract.SafetyDecision {
+		return "decision: a tool never settles what a person decides"
 	}
 	if op.BytesAnswer || (op.Body != nil && op.Body.Raw) {
 		return "file: the operation takes or gives raw bytes, which a tool cannot carry; an agent reads a log as text through the operation that gives it as JSON, and downloads nothing"

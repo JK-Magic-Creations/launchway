@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -190,15 +191,37 @@ func (h *Hosting) createMirror(ctx context.Context, call *api.OrgCall, in Mirror
 	return mirrorBodyOf(m), nil
 }
 
-// sendsElsewhere says whether a change of a mirror sends the repository, or a credential of a store, where nobody with a fresh passkey
-// sent it before: another address, another credential, another pool (whose Stations are given the credential), or the choice of an address
-// inside a network, taken or taken up again. The request names the credential whenever it names an address, so there is none that stays
-// named for a place it was not named for. Stopping a mirror asks for no passkey, nor does a change of anything else.
+// sendsElsewhere says whether a change of a mirror sends the repository, or a credential of a store, where or what nobody with a fresh
+// passkey sent before: another address, another credential, another pool (whose Stations are given the credential), refs it did not copy,
+// a stopped mirror enabled again, or the choice of an address inside a network. The request names the credential whenever it names an
+// address, so there is none that stays named for a place it was not named for. Stopping a mirror asks for no passkey, nor does a change of
+// anything else, narrowing the refs among them.
 func sendsElsewhere(old gitdb.GitPushMirror, in MirrorSettings) bool {
 	if old.TargetUrl != in.URL || old.CredentialStore != in.Credential.Store || old.CredentialKey != in.Credential.Key || old.PoolID != in.Pool {
 		return true
 	}
-	return in.AllowInternal && (!old.AllowInternal || in.Enabled && !old.IsEnabled)
+	return in.Enabled && !old.IsEnabled || widensRefs(old.RefsFilter, in.Refs) || in.AllowInternal && !old.AllowInternal
+}
+
+// widensRefs says whether a mirror of the new ref prefixes would copy a ref the old ones did not.
+func widensRefs(old, refs []string) bool {
+	return slices.ContainsFunc(refs, func(prefix string) bool {
+		return !slices.ContainsFunc(old, func(had string) bool { return strings.HasPrefix(prefix, had) })
+	})
+}
+
+// factRefsBytes is the most bytes of ref prefixes one fact holds: the longest string the ledger takes, which refuses the module's kinds
+// when it starts if they declare more.
+const factRefsBytes = 256
+
+// factRefs writes ref prefixes as one fact of the ledger, cut to factRefsBytes.
+func factRefs(refs []string) string {
+	text := strings.Join(refs, " ")
+	if len(text) <= factRefsBytes {
+		return text
+	}
+	const more = " ..."
+	return strings.ToValidUTF8(text[:factRefsBytes-len(more)], "") + more
 }
 
 // stepUpWithin is how recent the caller's last passkey assertion must be for a change that sends a mirror

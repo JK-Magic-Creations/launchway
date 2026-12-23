@@ -47,6 +47,8 @@ type pipe struct {
 	may map[string]bool
 	// holds is the answer for each permission the route's operation asks about (AlsoHolds).
 	holds map[string]bool
+	// stepped is, for each operation the route's operation asks about, what its step-up says of the caller (nil when it lets them).
+	stepped map[string]*Error
 	// holdsRoom says the request holds room of the uploads for its declared length, so its body must keep coming.
 	holdsRoom bool
 }
@@ -224,11 +226,10 @@ func (p *pipe) refusedCeremony(ctx context.Context) {
 // stepUp refuses an operation the contract marks with x-launchway-step-up when the caller's last passkey assertion is older than
 // it allows, or the credential carries none. It runs for every such operation, whatever its handler does.
 func (p *pipe) stepUp(_ context.Context) *Error {
-	limit := p.rt.op.StepUp
-	if limit == 0 {
+	if p.rt.op.StepUp == 0 {
 		return nil
 	}
-	e := provedWithin(p.principal, p.s.cfg.Clock.Now(), time.Duration(limit)*time.Second)
+	e := stepUpRefusal(p.principal, p.s.cfg.Clock.Now(), p.rt.op)
 	switch {
 	case e == nil:
 	case p.delegation != nil:
@@ -238,6 +239,15 @@ func (p *pipe) stepUp(_ context.Context) *Error {
 		return nil // judged once the Organization, and so the delegation, is known (authorize)
 	}
 	return e
+}
+
+// stepUpRefusal refuses a caller whose last proof is older than the operation's x-launchway-step-up allows, or nil: the one check of a
+// step-up, which the door asks of the operation it serves and SteppedUp of one a handler asks about.
+func stepUpRefusal(who Principal, now time.Time, op contract.Operation) *Error {
+	if op.StepUp == 0 {
+		return nil
+	}
+	return provedWithin(who, now, time.Duration(op.StepUp)*time.Second)
 }
 
 // provedWithin refuses a caller who last proved who they are longer ago than the time given, or never.

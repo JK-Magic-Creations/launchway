@@ -55,6 +55,15 @@ make check
 | `make generate` | Rewrites the generated query code, the web client of the contract and the call tables. |
 | `make help` | Lists the targets. |
 
+Two sets of tests need something a gate's machine may not have, so they have targets of their own and are not part of `make check`. Both fail, never skip, when what they need is missing.
+
+| Command | Runs | Needs |
+|---|---|---|
+| `make test-runtime` | The tests of steps in containers, against a real runtime, among them that a step reaches neither the cloud metadata service nor another step. | Rootless Podman or Docker, and PostgreSQL. |
+| `make test-kubernetes` | The tests of steps in pods. | A cluster made for them, named in `LAUNCHWAY_TEST_KUBECONFIG`. |
+
+`vet` reads the files of these tests (build tag `runtime`) under `station/` and `cmd/`, and `lint` those under `station/`.
+
 ## The gates in order
 
 The list is `GATES` in the `Makefile`. The quick gates come first and the tests last.
@@ -74,7 +83,7 @@ The list is `GATES` in the `Makefile`. The quick gates come first and the tests 
 | `secrets` | `gitleaks` finds a secret anywhere in the Git history. No ignore file or baseline is read. | |
 | `test` | A test fails, or a package is below the coverage floor of 80 percent. | |
 
-`judge-e2e` takes minutes and is not in this list: it is a daily gate. It runs once a day on `main`, through `make daily`, and fails when the judge does not behave as specified on a fresh clone (a README change exits 0, a protected change exits 3). The judge itself runs on every change. `real-store` is the other daily gate: it runs the blob store's test against the real S3-compatible service that `LAUNCHWAY_TEST_S3` names, and when none is named it prints that it did not run and shows as `skipped`. A gate may write `skipped` to the file named in `GATE_RESULT_FILE`, and the table then shows `skipped`; a failing gate is never shown as skipped.
+`judge-e2e` takes minutes and is not in this list: it is a daily gate. It runs once a day on `main`, through `make daily`, and fails when the judge does not behave as specified on a fresh clone (a README change exits 0, a protected change exits 3). The judge itself runs on every change. `real-store` is the other daily gate: it runs the blob store's test against the real S3-compatible service that `LAUNCHWAY_TEST_S3` names, and when none is named it prints that it did not run and fails, unless the run sets `LAUNCHWAY_TEST_S3_REQUIRED=0`, which shows it as `skipped`. A gate may write `skipped` to the file named in `GATE_RESULT_FILE`, and the table then shows `skipped`; a failing gate is never shown as skipped.
 
 Before `test` the list holds the nine [web gates](gates/web-gates.md): `web-format`, `web-lint`, `web-types`, `web-unused`, `web-design`, `web-test`, `web-build`, `web-dependencies` and `web-audit`. The browser gate `web-e2e` is in `BROWSER_GATES`: `make check-browser` runs it where a browser is present, and the pipeline runs it on every change in its own step.
 

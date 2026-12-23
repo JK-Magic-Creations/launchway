@@ -48,8 +48,9 @@ const (
 	logBeat = 2 * time.Second
 )
 
-// sendLimit is how long one call that sends a step's log or an artifact is tried again while the server does not take it. Past it the
-// step reports its outcome without what could not be sent. A step that outlives a longer outage waits for as long as its lease.
+// sendLimit is how long one call that sends a step's log, an artifact or its result is tried again while the server does not take it. Past it
+// the step ends, and what could not be sent is kept with its result and sent later. A step that outlives a longer outage waits
+// for as long as its lease.
 const sendLimit = 5 * time.Minute
 
 // limited gives each call made through the retry a limit of its own: a part of a log or an artifact, not the whole of an upload.
@@ -207,7 +208,7 @@ func (l *logStream) send(ctx context.Context, part []byte, final bool) error {
 		l.sent, l.unsure = l.sent+int64(len(part)), 0
 		l.sum.Write(part)
 		return nil
-	case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound), errors.Is(err, client.ErrRefused), errors.Is(err, client.ErrSuspended):
+	case errors.Is(err, client.ErrConflict), errors.Is(err, client.ErrNotFound), errors.Is(err, client.ErrRefused):
 		l.stopped, l.lost = true, true
 		l.log.Warn("the server takes no more of the log of this step: the Station no longer holds it", "error", err)
 		return nil
@@ -323,7 +324,8 @@ func addLines(path string, lines ...string) (err error) {
 }
 
 // resume takes up the log an earlier run of the program was sending: it asks the server how much it has, and goes on from there with note as the
-// last line. A log the server has whole is only ended.
+// last line, or with no line when note is empty. A log the server has whole is only
+// ended.
 func (l *logStream) resume(ctx context.Context, note string) error {
 	info, err := os.Stat(l.path)
 	if errors.Is(err, os.ErrNotExist) || (err == nil && info.Size() == 0) {
@@ -348,7 +350,7 @@ func (l *logStream) resume(ctx context.Context, note string) error {
 }
 
 func (l *logStream) noteStart(note string) error {
-	if l.stopped {
+	if l.stopped || note == "" {
 		return nil
 	}
 	return addLines(l.path, note)

@@ -178,12 +178,13 @@ paths:
     post:
       operationId: togglesCreateToggle
       summary: Make a toggle in a Project
-      description: 'Makes a toggle in a Project: a key an application asks for (unique in the Project), a type (boolean for now) and a kind (release, kill, experiment, operational or permission; release when left out). A kill switch names its safe value, the one that stops the risky thing, and serves it whenever it is off or anything goes wrong. The toggle has a salt, made for it, that fixes the buckets of a percentage rollout. A new toggle is off in every environment and serves false (or its safe value) until its state in an environment is set. The Organization may hold as many toggles as its setting allows, in all its Projects together, archived ones included. An archived Project takes no new toggle. Send an Idempotency-Key to make a retry safe.'
+      description: 'Makes a toggle in a Project: a key an application asks for (unique in the Project), a type (boolean for now) and a kind (release, kill, experiment, operational or permission; release when left out). A kill switch names its safe value, the one that stops the risky thing, and serves it whenever it is off or anything goes wrong. The toggle has a salt, made for it, that fixes the buckets of a percentage rollout. A new toggle is off in every environment and serves false (or its safe value) until its state in an environment is set. The Organization may hold as many toggles as its setting allows, in all its Projects together, archived ones included. An archived Project takes no new toggle. Making a toggle that serves anything but false before its state is set (a kill switch whose safe value is true), or making one with the key of a toggle that was removed, can alter what a production-like environment answers: where the Organization has a production-like environment it is a protected change, which needs toggles.protect and a step-up of the last five minutes, and no token or tool can make it. Send an Idempotency-Key to make a retry safe.'
       tags:
       - toggles
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: toggles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: none
@@ -191,6 +192,9 @@ paths:
       x-launchway-records:
       - toggles.toggle_created
       x-launchway-error-codes:
+      - step_up_required
+      - forbidden
+      - sign_in_required
       - already_exists
       - conflict
       - unprocessable
@@ -249,7 +253,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Suspended'
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -297,6 +301,7 @@ paths:
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: toggles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
@@ -352,20 +357,24 @@ paths:
     delete:
       operationId: togglesRemoveToggle
       summary: Remove an archived toggle for good
-      description: Removes an archived toggle and its state in every environment for good, when If-Match holds the ETag of the version that was read. A toggle that is not archived is not removed. There is no undo; its key is free from then on. An application that still asks for the key is answered not_found and uses its own default.
+      description: Removes an archived toggle and its state in every environment for good, when If-Match holds the ETag of the version that was read. A toggle that is not archived is not removed. There is no undo; its key is free from then on, and where the Organization has a production-like environment making it again is a protected change. Where the Organization has a production-like environment, removing is itself a protected change, which needs toggles.protect and a fresh passkey or provider sign-in, and no token or tool can make it. An application that still asks for the key is answered not_found and uses its own default.
       tags:
       - toggles
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
       x-launchway-permission: toggles.manage
+      x-launchway-session: "Removing a toggle frees its key for good, and where there is a production-like environment it is a protected change."
       x-launchway-idempotency: none
       x-launchway-concurrency: etag
       x-launchway-safety: destructive
-      x-launchway-delegation: {area: general}
+      x-launchway-delegation: {person: "removing a toggle frees its key for good and can change what production serves"}
       x-launchway-records:
       - toggles.toggle_removed
       x-launchway-error-codes:
+      - step_up_required
+      - forbidden
+      - sign_in_required
       - conflict
       - precondition_failed
       - precondition_required
@@ -383,7 +392,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Suspended'
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -396,12 +405,13 @@ paths:
     post:
       operationId: togglesArchiveToggle
       summary: Archive a toggle
-      description: 'Archives a toggle, when If-Match holds the ETag of the version that was read: it keeps its record and its states, is no longer served (an evaluation answers not_found, so the application''s own default applies) and takes no change of state. Archiving an archived toggle changes nothing. A toggle that is on in a production-like environment, or that a live toggle of the Project names as a prerequisite there, is not archived: archiving would change what production serves with no decision, so it is turned off through togglesSetProtectedState first (a kill switch is turned off by togglesSetState). Archived, a toggle is not served: an archived kill switch answers its safe value, and another answers as one that is not there. A Project that is archived takes no change (conflict).'
+      description: 'Archives a toggle, when If-Match holds the ETag of the version that was read: it keeps its record and its states, is no longer served (an evaluation answers not_found, so the application''s own default applies) and takes no change of state. Archiving an archived toggle changes nothing. A toggle that is on in a production-like environment, or that a live toggle of the Project names as a prerequisite there, is not archived: archiving would change what production serves with no decision, so it is turned off through togglesSetProtectedState first (a kill switch is turned off by togglesSetState). Archived, a toggle is not served: an archived kill switch answers its safe value, and another answers as one that is not there. Archiving a toggle that is not a kill switch can alter what a production-like environment answers, whether or not it was ever set there, because the application''s own default applies from then on: where the Organization has a production-like environment it is a protected change, which needs toggles.protect and a step-up of the last five minutes, and no token or tool can make it. A kill switch is archived without that step. A Project that is archived takes no change (conflict).'
       tags:
       - toggles
       x-launchway-class: default
       x-launchway-scope: organization
       x-launchway-auth: required
+      x-launchway-bearer: true
       x-launchway-permission: toggles.manage
       x-launchway-idempotency: optional
       x-launchway-concurrency: etag
@@ -409,6 +419,9 @@ paths:
       x-launchway-records:
       - toggles.toggle_archived
       x-launchway-error-codes:
+      - step_up_required
+      - forbidden
+      - sign_in_required
       - conflict
       - precondition_failed
       - precondition_required
@@ -452,7 +465,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          $ref: '#/components/responses/Suspended'
+          $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':

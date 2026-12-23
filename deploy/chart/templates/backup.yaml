@@ -24,12 +24,15 @@ spec:
 {{- end }}
 {{- if and $v.git.enabled (not $v.backup.gitBundles.existingClaim) }}
 # The volume the Git role writes the bundles of the repositories to, beside its own disk and not on it; the backup job reads it.
+# helm uninstall keeps it: the bundles are copies of the repositories.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: {{ include "launchway.bundleClaim" . }}
   labels:
     {{- include "launchway.labels" (dict "root" . "component" "backup") | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
 spec:
   accessModes:
     {{- toYaml $v.backup.gitBundles.accessModes | nindent 4 }}

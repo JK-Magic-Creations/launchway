@@ -126,9 +126,9 @@ func (h *Hosting) FinishMirror(ctx context.Context, u *work.Unit, mirror, item u
 	return h.finishMirror(ctx, u, mirror, item, outcome, code)
 }
 
-// ResyncMirror is the job of the interval, and LockMirror the lock every change of a mirror takes first.
+// ResyncMirror is the job of the interval as an older build queued it, and LockMirror the lock every change of a mirror takes first.
 func (h *Hosting) ResyncMirror(ctx context.Context, u *work.Unit, raw []byte) error {
-	return h.resyncMirror(ctx, u, raw)
+	return h.endResyncChain(ctx, u, raw)
 }
 
 func (*Hosting) LockMirror(ctx context.Context, u *work.Unit, repo, id uuid.UUID) error {
@@ -351,4 +351,22 @@ func (h *Hosting) TestPull(ctx context.Context, org uuid.UUID, payload []byte) (
 // TakePullCheck keeps a report of a run, as the kernel hands one to the module.
 func (h *Hosting) TakePullCheck(ctx context.Context, u *work.Unit, body []byte) error {
 	return h.takePullCheck(ctx, module.Taking{Organization: u.Organization(), Tx: u.Tx(), Now: u.Now()}, body)
+}
+
+// SetJobs gives the module the queue it adds its jobs to, as the server's start does.
+func (h *Hosting) SetJobs(q Queue) { h.jobs = q }
+
+// IntervalMirror is the job of the interval of a mirror; ResyncMirror, above, ends a job an older build queued.
+func (h *Hosting) IntervalMirror(ctx context.Context, u *work.Unit, raw []byte) error {
+	return h.intervalMirror(ctx, u, raw)
+}
+
+// ForgetSchedule leaves a mirror as an older build left it, with no schedule of its interval.
+func (*Hosting) ForgetSchedule(ctx context.Context, u *work.Unit, id uuid.UUID) error {
+	return gitdb.New(u.Tx()).DropMirrorSchedule(ctx, gitdb.DropMirrorScheduleParams{OrgID: u.Organization(), ID: id})
+}
+
+// IntervalDue is when the interval of a mirror is next due.
+func (*Hosting) IntervalDue(ctx context.Context, u *work.Unit, id uuid.UUID) (time.Time, error) {
+	return gitdb.New(u.Tx()).MirrorSchedule(ctx, gitdb.MirrorScheduleParams{OrgID: u.Organization(), ID: id})
 }

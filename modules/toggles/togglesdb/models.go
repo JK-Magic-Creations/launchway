@@ -20,6 +20,18 @@ type TogglesQuotaLock struct {
 	Kind string
 }
 
+// class=operational; about=the keys of the toggles that were removed, so that making one again is a protected change
+type TogglesRemovedKey struct {
+	// class=operational
+	OrgID uuid.UUID
+	// class=operational
+	ID uuid.UUID
+	// class=operational; note=the Project the removed toggle belonged to
+	ProjectID uuid.UUID
+	// class=operational; note=the key the removed toggle had
+	Key string
+}
+
 // class=operational; about=the state of a toggle in an environment: on or off, its prerequisites, its rules and what it serves otherwise. It holds personal data in the clear (the values of rules: user ids, email addresses) until a module can hold a sealed column
 type TogglesState struct {
 	// class=operational

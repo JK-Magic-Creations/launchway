@@ -112,6 +112,12 @@ func LockPersonForTest(ctx context.Context, tx tenancy.Tx, person uuid.UUID) err
 	return err
 }
 
+// UntieForTest takes the membership of a member as a removal does once it has ended their links.
+func UntieForTest(ctx context.Context, tx tenancy.Tx, org, member uuid.UUID) error {
+	_, err := accessdb.New(tx).DeleteMembership(ctx, accessdb.DeleteMembershipParams{OrganizationID: org, MemberID: member})
+	return err
+}
+
 // SweepForTest removes the old rows, as the server's loop does.
 func (s *Service) SweepForTest(ctx context.Context) error { return s.sweepRows(ctx) }
 
@@ -785,7 +791,14 @@ func NewReplayMemory(limit, share int) *ReplayMemory {
 
 // Take is the one question the memory answers: whether the id is new for the principal.
 func (r *ReplayMemory) Take(owner, id string, until, now time.Time) bool {
-	return r.m.take(owner, id, until, now)
+	return r.m.admit(owner, id, until, now) == nil
+}
+
+// Held is how many ids the memory keeps.
+func (r *ReplayMemory) Held() int {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	return len(r.m.seen)
 }
 
 // ReplayMemories are the memories of the Stations' assertions and of the replicas' of a server.
@@ -935,3 +948,8 @@ func (s *Service) CountCeremonies(ctx context.Context) (int, error) {
 
 // NotACopyForTest is what a question inside a unit that only reads makes of the answer of the database it is on.
 func NotACopyForTest(follows bool, err error) error { return notACopy(follows, err) }
+
+// BoundReplays gives the server empty memories of assertion ids of at most limit ids and share for each principal.
+func (s *Service) BoundReplays(limit, share int) {
+	s.replays, s.roleReplays = newReplays(limit, share), newReplays(limit, share)
+}

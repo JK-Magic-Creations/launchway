@@ -102,6 +102,15 @@ type fakeEngine struct {
 	// mapExit is what the Station's check of the user map ends with.
 	mapExit int
 	ownExit int
+	// networks are the networks the engine holds, by name, and madeNetworks every request that made one.
+	networks     map[string]map[string]string
+	madeNetworks []map[string]any
+	// networkRefusal, when set, is what a request for a network is refused with; networkWarning is the warning Docker's route answers with, and
+	// noIsolation has Podman's route make a network without the option.
+	networkRefusal, networkWarning string
+	noIsolation                    bool
+	// components are the names of the parts the engine says it is made of; with none it knows no such question.
+	components []string
 }
 
 // frameOut is one frame of a container's output.
@@ -113,6 +122,8 @@ type fakeContainer struct {
 	later  bool
 	out    []byte
 	cut    bool
+	// network is the NetworkMode it was made with.
+	network string
 	// running is closed when the container is started.
 	running chan struct{}
 	done    chan struct{}
@@ -136,6 +147,7 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 		t:          t,
 		socket:     filepath.Join(dir, "engine.sock"),
 		containers: map[string]*fakeContainer{},
+		networks:   map[string]map[string]string{},
 		digests:    []string{"docker.io/library/alpine@sha256:1111"},
 		started:    make(chan struct{}, 16),
 		waits:      make(chan struct{}, 64),
@@ -165,10 +177,12 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer f.mu.Unlock()
 	p := r.URL.Path
 	switch {
-	case r.Method == http.MethodGet && p == "/info":
-		writeJSON(f.t, w, map[string]string{"DockerRootDir": "/var/lib/runtime"})
+	case p == "/info" || p == "/version":
+		f.about(w, p)
 	case strings.HasPrefix(p, "/images/"):
 		f.images(w, r)
+	case p == "/networks" || strings.HasPrefix(p, "/networks/") || p == "/v4.0.0/libpod/networks/create":
+		f.network(w, r)
 	case r.Method == http.MethodPost && p == "/containers/create":
 		f.create(w, r)
 	case r.Method == http.MethodGet && p == "/containers/json":
@@ -184,6 +198,22 @@ func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.container(w, r, id, action)
 	default:
 		http.Error(w, "no route", http.StatusNotFound)
+	}
+}
+
+// about tells where the engine keeps its containers, or what it is made of.
+func (f *fakeEngine) about(w http.ResponseWriter, path string) {
+	switch {
+	case path == "/info":
+		writeJSON(f.t, w, map[string]string{"DockerRootDir": "/var/lib/runtime"})
+	case f.components == nil:
+		http.Error(w, "no route", http.StatusNotFound)
+	default:
+		var parts []map[string]string
+		for _, name := range f.components {
+			parts = append(parts, map[string]string{"Name": name})
+		}
+		writeJSON(f.t, w, map[string]any{"Components": parts})
 	}
 }
 
@@ -305,6 +335,7 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	c := &fakeContainer{id: id, labels: labels, exit: f.exit, hang: f.hang, later: f.later, done: make(chan struct{}), running: make(chan struct{})}
+	c.network = networkModeOf(body)
 	var said bytes.Buffer
 	frame(f.t, &said, 1, f.stdout)
 	frame(f.t, &said, 2, f.stderr)
@@ -332,6 +363,90 @@ func (f *fakeEngine) create(w http.ResponseWriter, r *http.Request) {
 	f.containers[id] = c
 	w.WriteHeader(http.StatusCreated)
 	writeJSON(f.t, w, map[string]any{"Id": id})
+}
+
+// network makes, lists and removes networks. One that a container is still on is not removed, as no runtime removes it.
+func (f *fakeEngine) network(w http.ResponseWriter, r *http.Request) {
+	switch name := strings.TrimPrefix(r.URL.Path, "/networks/"); {
+	case r.Method == http.MethodPost:
+		f.makeNetwork(w, r)
+	case r.Method == http.MethodGet && r.URL.Path == "/networks":
+		out := []map[string]any{}
+		for n, labels := range f.networks {
+			out = append(out, map[string]any{"Id": n, "Name": n, "Labels": labels})
+		}
+		writeJSON(f.t, w, out)
+	case r.Method == http.MethodDelete:
+		f.removeNetwork(w, name)
+	default:
+		http.Error(w, "no route", http.StatusNotFound)
+	}
+}
+
+// makeNetwork answers Docker's route and Podman's own, each as its runtime does.
+func (f *fakeEngine) makeNetwork(w http.ResponseWriter, r *http.Request) {
+	var made map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&made); err != nil {
+		f.t.Error(err)
+	}
+	if f.networkRefusal != "" {
+		w.WriteHeader(http.StatusInternalServerError)
+		writeJSON(f.t, w, map[string]string{"message": f.networkRefusal})
+		return
+	}
+	docker := r.URL.Path == "/networks/create"
+	nameKey, labelsKey := "name", "labels"
+	if docker {
+		nameKey, labelsKey = "Name", "Labels"
+	}
+	name, named := made[nameKey].(string)
+	given, labelled := made[labelsKey].(map[string]any)
+	if !named || !labelled {
+		f.t.Errorf("a network with no name or labels: %v", made)
+	}
+	labels := map[string]string{}
+	for k, v := range given {
+		labels[k] = fmt.Sprint(v)
+	}
+	f.madeNetworks = append(f.madeNetworks, made)
+	f.networks[name] = labels
+	w.WriteHeader(http.StatusCreated)
+	switch {
+	case docker:
+		writeJSON(f.t, w, map[string]string{"Id": name, "Warning": f.networkWarning})
+	case f.noIsolation:
+		writeJSON(f.t, w, map[string]any{"name": name})
+	default:
+		writeJSON(f.t, w, map[string]any{"name": name, "options": made["options"]})
+	}
+}
+
+func (f *fakeEngine) removeNetwork(w http.ResponseWriter, name string) {
+	if _, ok := f.networks[name]; !ok {
+		http.Error(w, `{"message":"no such network"}`, http.StatusNotFound)
+		return
+	}
+	for _, c := range f.containers {
+		if !c.deleted && c.network == name {
+			http.Error(w, `{"message":"network has active endpoints"}`, http.StatusForbidden)
+			return
+		}
+	}
+	delete(f.networks, name)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// networkModeOf is the network a container is asked to be on, "" when the request says none.
+func networkModeOf(body map[string]any) string {
+	host, ok := body["HostConfig"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	mode, ok := host["NetworkMode"].(string)
+	if !ok {
+		return ""
+	}
+	return mode
 }
 
 // helperExit is how the Station's own program ends in its container: the check of the user map, or the giving back.
@@ -677,7 +792,7 @@ func TestSweepRemovesOnlyThisStationsContainers(t *testing.T) {
 }
 
 // TestTheSandboxIsInTheCreateRequest checks what the container is made with: no privileges, no capabilities, no new privileges, a
-// read-only root, the workspace as the only bind mount, the limits, the default bridge, and the step's environment and no more.
+// read-only root, the workspace as the only bind mount, the limits, a network of its own, and the step's environment and no more.
 func TestTheSandboxIsInTheCreateRequest(t *testing.T) {
 	f := newFakeEngine(t)
 	s := step(t, 0)
@@ -707,7 +822,7 @@ func checkSandbox(t *testing.T, s agent.Step, body map[string]any) {
 	}
 	privileged, isBool := host["Privileged"].(bool)
 	readOnly, isBool2 := host["ReadonlyRootfs"].(bool)
-	if !isBool || !isBool2 || privileged || !readOnly || host["NetworkMode"] != "bridge" {
+	if !isBool || !isBool2 || privileged || !readOnly || !ownNetwork(host["NetworkMode"]) {
 		t.Fatalf("host config = %v", host)
 	}
 	if !slices.Equal(anyStrings(host["CapDrop"]), []string{"ALL"}) || !slices.Equal(anyStrings(host["SecurityOpt"]), []string{"no-new-privileges", "label=disable"}) {
@@ -1206,6 +1321,13 @@ func TestAHeldDigestAsksNoRegistry(t *testing.T) {
 	}
 }
 
+// logged is the line the Station writes in its log of an error: what a person reads of it.
+func logged(err error) string {
+	var line bytes.Buffer
+	slog.New(slog.NewTextHandler(&line, nil)).Info("failed", "error", err)
+	return line.String()
+}
+
 // A refused pull names the registry, and for a pull limit says so and what to do.
 func TestARefusedPullNamesTheRegistry(t *testing.T) {
 	f := newFakeEngine(t)
@@ -1214,10 +1336,9 @@ func TestARefusedPullNamesTheRegistry(t *testing.T) {
 	if !errors.Is(err, container.ErrPull) {
 		t.Fatalf("got %v, want ErrPull", err)
 	}
-	var logged bytes.Buffer // what the Station writes in its log of it
-	slog.New(slog.NewTextHandler(&logged, nil)).Info("pull", "error", err)
+	line := logged(err)
 	for _, want := range []string{"registry.example.test", "pull limit", "toomanyrequests"} {
-		if !strings.Contains(logged.String(), want) {
+		if !strings.Contains(line, want) {
 			t.Errorf("the refusal %v does not say %q", err, want)
 		}
 	}
