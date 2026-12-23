@@ -71,9 +71,9 @@ func TestADirectoryValueOpensOnlyWhereItWasSealed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	sealed, err := seal()
-	if err != nil {
-		t.Fatal(err)
+	sealed, sealErr := seal()
+	if sealErr != nil {
+		t.Fatal(sealErr)
 	}
 	open := func(c crypt.Column, r uuid.UUID, s crypt.Sealed) (got []byte, err error) {
 		err = w.throughDoor(func(ctx context.Context, tx tenancy.Tx) (oerr error) {
@@ -94,15 +94,34 @@ func TestADirectoryValueOpensOnlyWhereItWasSealed(t *testing.T) {
 	if got, err := w.open(w.svc, w.a, col, row, sealed); err == nil || got != nil {
 		t.Errorf("an Organization opened a value of the directory: %q", got)
 	}
-	if _, err := open(col, row, crypt.Sealed{}); !errors.Is(err, crypt.ErrInvalid) {
-		t.Errorf("nothing sealed: %v", err)
+	w.refusesNothingSealedAndTooMuch(col, row)
+}
+
+func (w *world) refusesNothingSealedAndTooMuch(col crypt.Column, row uuid.UUID) {
+	w.t.Helper()
+	err := w.throughDoor(func(ctx context.Context, tx tenancy.Tx) error {
+		_, oerr := w.svc.OpenDirectory(ctx, tx, col, row, crypt.Sealed{})
+		return oerr
+	})
+	if !errors.Is(err, crypt.ErrInvalid) {
+		w.t.Errorf("nothing sealed: %v", err)
 	}
 	err = w.throughDoor(func(ctx context.Context, tx tenancy.Tx) error {
 		_, serr := w.svc.SealDirectory(ctx, tx, col, row, make([]byte, crypt.MaxPlaintext+1))
 		return serr
 	})
 	if !errors.Is(err, crypt.ErrTooLarge) {
-		t.Errorf("more than a value may be: %v", err)
+		w.t.Errorf("more than a value may be: %v", err)
+	}
+}
+
+func refusesBeforeThereIsAPeerKey(t *testing.T, derive func(label string) ([]crypt.Derived, error)) {
+	t.Helper()
+	if out, err := derive("a label"); !errors.Is(err, crypt.ErrNoKey) || out != nil {
+		t.Errorf("a secret with no peer key: %d, %v", len(out), err)
+	}
+	if _, err := derive(""); !errors.Is(err, crypt.ErrInvalid) {
+		t.Errorf("a secret for no purpose: %v", err)
 	}
 }
 
@@ -120,12 +139,7 @@ func TestThePeerKeyIsDerivedFromAndRotatedOnlyWithCare(t *testing.T) {
 	if err := w.svc.ProvisionDirectory(t.Context(), w.door, w.door); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := derive("a label"); !errors.Is(err, crypt.ErrNoKey) || out != nil {
-		t.Errorf("a secret with no peer key: %d, %v", len(out), err)
-	}
-	if _, err := derive(""); !errors.Is(err, crypt.ErrInvalid) {
-		t.Errorf("a secret for no purpose: %v", err)
-	}
+	refusesBeforeThereIsAPeerKey(t, derive)
 	if err := w.svc.ProvisionPeerKey(t.Context(), w.door, w.door); err != nil {
 		t.Fatal(err)
 	}
