@@ -638,25 +638,32 @@ func secretRefsColumn(s []string) []string {
 	return s
 }
 
-// secretRefsSince is the value of the column that says since when each pattern is named for secrets, for a pipeline that is locked: a pattern
-// that is named now and was not before has the time of this change, one that stays keeps what it has, and one that goes takes its time along.
+// secretRefsSince is the value of the column that says since when each pattern is named for secrets, for a pipeline that is locked.
 func secretRefsSince(ctx context.Context, q *pipelinesdb.Queries, row pipelinesdb.PipelinesPipeline, refs []string) ([]byte, error) {
-	had := map[string]time.Time{}
+	now, err := q.TimeOfChange(ctx, pipelinesdb.TimeOfChangeParams{OrgID: row.OrgID, ID: row.ID})
+	if err != nil {
+		return nil, err
+	}
+	return timesOfRefs(row, refs, now)
+}
+
+// timesOfRefs gives a pattern that is named now and was not before the time of this change. One that stays keeps what it has, a time or none, and
+// one that goes takes its time along. A time is believed only for a pattern the pipeline has: a server of the build before takes a pattern off
+// and leaves its time behind.
+func timesOfRefs(row pipelinesdb.PipelinesPipeline, refs []string, now time.Time) ([]byte, error) {
+	had, since := map[string]time.Time{}, map[string]time.Time{}
 	if len(row.SecretRefsSince) > 0 {
 		if err := json.Unmarshal(row.SecretRefsSince, &had); err != nil {
 			return nil, err
 		}
 	}
-	now, err := q.TimeOfChange(ctx, pipelinesdb.TimeOfChangeParams{OrgID: row.OrgID, ID: row.ID})
-	if err != nil {
-		return nil, err
-	}
-	since := map[string]time.Time{}
 	for _, ref := range refs {
-		if at, ok := had[ref]; ok {
-			since[ref] = at
-		} else if !slices.Contains(row.SecretRefs, ref) {
+		at, timed := had[ref]
+		switch {
+		case !slices.Contains(row.SecretRefs, ref):
 			since[ref] = now
+		case timed:
+			since[ref] = at
 		}
 	}
 	if len(since) == 0 {

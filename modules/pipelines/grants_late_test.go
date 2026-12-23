@@ -3,6 +3,7 @@ package pipelines_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +162,28 @@ func TestARefIsAllowedForWhatIsAskedForAfterIt(t *testing.T) {
 	w.change(t, p, pipelines.Change{SecretRefs: &[]string{"refs/heads/release-*"}, Proof: proved})
 	w.rerunAs(t, next.ID, entry.ActorPerson, entry.ViaMCP)
 	w.isGivenOr(t, "a repeat after the pattern was taken off and named again", false, pipelines.WithheldLateRef)
+}
+
+// A server of the build before takes a pattern off and leaves its time behind. Named again, the pattern is allowed from then on and not from
+// before; one that stays keeps its time, or none.
+func TestATimeLeftBehindForARefIsNotBelieved(t *testing.T) {
+	old, now := time.Date(2027, 1, 2, 3, 4, 5, 6000, time.UTC), time.Date(2027, 2, 2, 3, 4, 5, 7000, time.UTC)
+	stored, err := json.Marshal(map[string]time.Time{"refs/tags/left": old, "refs/tags/stays": old})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := pipelines.TimesOfRefs([]string{"refs/tags/stays", "refs/tags/untimed"}, stored,
+		[]string{"refs/tags/left", "refs/tags/stays", "refs/tags/untimed", "refs/tags/new"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]time.Time{}
+	if err = json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]time.Time{"refs/tags/left": now, "refs/tags/stays": old, "refs/tags/new": now}; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
 }
 
 // The same for a branch that is made the default one.
