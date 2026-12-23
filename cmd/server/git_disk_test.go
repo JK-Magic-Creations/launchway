@@ -204,6 +204,9 @@ func newDiskWorld(t *testing.T, o diskOptions) *diskWorld {
 	keys := crypttest.New(t)
 	deps := moduletest.Deps()
 	deps.Jobs, deps.Queue, deps.Crypt = jobs.RegistryOf(reg), late.Units(), keys
+	if err = moduletest.Register(set, &deps); err != nil {
+		t.Fatal(err)
+	}
 	started, err := set.Start(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
@@ -603,6 +606,9 @@ func TestAModuleWithADiskDoesNotStartWithoutAJobQueue(t *testing.T) {
 	}
 	deps := moduletest.Deps()
 	deps.Crypt = crypttest.New(t)
+	if err = moduletest.Register(set, &deps); err != nil {
+		t.Fatal(err)
+	}
 	if _, err = set.Start(t.Context(), deps); !errors.Is(err, module.ErrStart) {
 		t.Errorf("start with no queue: %v", err)
 	}

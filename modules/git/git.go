@@ -156,7 +156,7 @@ func (m Module) Manifest() module.Manifest {
 		Explain:    "Hosts the Git repositories of an Organization: their names, settings, trash and the Git servers that hold them.",
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
-		Asks:       []string{PermissionPulls, permissionPush, permissionOpenPull, permissionRunPipelines},
+		Asks:       []string{PermissionPulls, permissionPush, permissionOpenPull, permissionRunPipelines, permissionPlace},
 		Records:    append(kinds(), pullKinds()...),
 		Resources:  []projects.KindDecl{{Name: resourceRepository, Explain: "A Git repository of the Organization.", Read: PermissionRead}},
 		Graph: module.GraphDecl{Nodes: []module.GraphNodeKind{{Name: resourceKind, Explain: "A Git repository of the Organization, by its id.",

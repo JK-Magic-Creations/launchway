@@ -46,7 +46,7 @@ func (Module) Manifest() module.Manifest {
 		Migrations: &module.Migrations{FS: migrations},
 		Contract:   contractYAML,
 		Decisions:  []string{PermissionCredentials},
-		Asks:       []string{PermissionCredentials, PermissionGitRead},
+		Asks:       []string{PermissionCredentials, PermissionGitRead, permissionPlace},
 		Records:    append(append(append(append(kinds(), flightKinds()...), triggerKinds()...), grantKinds()...), cloneKinds()...),
 		Needs:      []string{"git"},
 		Resources:  []projects.KindDecl{{Name: resourcePipeline, Explain: "A pipeline of the Organization.", Read: "pipelines.read"}},
