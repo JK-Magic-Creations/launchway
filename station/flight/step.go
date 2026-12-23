@@ -204,8 +204,8 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 			return agent.Result{Started: true}, errors.Join(rerr, removeFile(h.keptPath(w.Item))) // the lease is lost or the Station is stopping: the server is not told a result
 		}
 		hide := func(why error) error { return masked(&step, why) }
-		h.handOn(ctx, w, stream, k, hide)
-		h.sendRest(ctx, w, stream, k, hide)
+		h.handOn(ctx, w, stream, k, hide, neverWaits)
+		h.sendRest(ctx, w, stream, k, hide, neverWaits)
 		k.Result.Tests, k.Result.ItemTimes = h.readTests(ctx, w, workspace, work, &step, part)
 		h.keep(k)
 		isLogTaken = k.isLogTaken()
@@ -223,6 +223,9 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	}
 	return agent.Result{Outcome: out.Outcome, Code: out.Code, Reported: true, Digest: out.ImageDigest}, nil
 }
+
+// neverWaits is what a step that has just run says of every failure to send: it has no next start to leave it to.
+func neverWaits(error) bool { return false }
 
 // runStep runs the prepared step with its log on the way to the server, and keeps its result. It is not held when the item was lost or the
 // Station stopped meanwhile. part is what a part of a divided step was given.
@@ -338,17 +341,22 @@ func (h *StepHandler) packLimits() artifactLimits {
 
 // handOn sends the outputs of a step that ended well. One that cannot be handed on makes the step a failed one, and its log says which and why:
 // the steps that need it would fail for it later and not know the reason. It comes before the log is ended. hide makes an error fit to be written.
-func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, k *keptResult, hide func(error) error) {
+// One that could not be sent for a failure waits says is left as not handed on, and it answers true.
+func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running, k *keptResult, hide func(error) error, waits func(error) bool) bool {
 	out := &k.Result
 	if k.IsHandedOn || out.Outcome != outcomeSucceeded || out.Idle || len(k.Outputs) == 0 {
-		return
+		return false
 	}
 	code, failed, why := stepOutputNotKept, k.Outputs[0].Name, errors.New("the Station has no way to send it")
 	if stream.logStream != nil {
 		out.Outputs, code, failed, why = sendOutputs(ctx, stream.obj, limited(w, h.SendLimit), filepath.Join(h.Workspaces, k.Item.String()), h.logDir, k.Outputs, h.packLimits())
 	}
 	if code != "" && ctx.Err() != nil {
-		return // the Station stops: they are sent at its next start
+		return false // the Station stops: they are sent at its next start
+	}
+	if code == stepOutputNotKept && stream.logStream != nil && waits(why) {
+		h.logger().Warn("an output of the step was not sent", "item", k.Item.String(), "output", failed, "error", hide(why))
+		return true
 	}
 	if code != "" {
 		why = hide(why)
@@ -360,6 +368,7 @@ func (h *StepHandler) handOn(ctx context.Context, w agent.Work, stream *running,
 	}
 	k.IsHandedOn = true
 	h.keep(k)
+	return false
 }
 
 // addNote writes a line of the Station's own, with the reason, at the end of the log of a step that has ended, as the lines at its start are written.

@@ -335,12 +335,10 @@ func TestAKeptResultTheServerRefusesIsSaidAndRemoved(t *testing.T) {
 	}
 }
 
-// A server that is in trouble for as long as the lease lasts has not said no: the log of the step stays for the operator, until it is old.
+// What is left of a step whose result went for good stays no longer than leftFor: a log the server did not take is for the operator.
 func TestTheLogOfAResultTheServerDidNotTakeStaysUntilItIsOld(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 0)
-	trouble := &client.Error{Status: http.StatusServiceUnavailable}
-	r.m.failure = map[string]error{"step-result": trouble}
-	objs.failFor = func(sent) error { return trouble }
+	objs.failFor = func(sent) error { return &client.Error{Status: http.StatusRequestEntityTooLarge} }
 	h := r.startedAgain(disk, objs, io.Discard)
 	if err := h.Deliver(t.Context(), agent.Work{Clock: w.Clock}); err != nil {
 		t.Fatal(err)
@@ -357,15 +355,17 @@ func TestTheLogOfAResultTheServerDidNotTakeStaysUntilItIsOld(t *testing.T) {
 	}
 }
 
-// No checkout stays for longer than keptFor: a start removes what is older without sending it, and a Station that cannot reach its server gives it up.
+// No checkout stays for longer than keptFor: a result that is older is sent once, and removed if the server does not take it; a
+// Station that cannot reach its server gives it up.
 func TestAKeptResultIsNotKeptForEver(t *testing.T) {
 	r, objs, w, disk := endedRun(t, 1, 0)
+	r.m.failure = map[string]error{"step-result": &client.Error{Status: http.StatusServiceUnavailable}}
 	h := r.startedAgain(disk, objs, io.Discard)
 	before := len(r.m.calls)
 	if err := h.Deliver(t.Context(), agent.Work{Clock: clock.NewFake(endedAt.Add(keptFor))}); err != nil {
 		t.Fatal(err)
 	}
-	if left := onDisk(t, disk); len(left) != 0 || h.Kept() || len(r.m.calls) != before {
+	if left := onDisk(t, disk); len(left) != 0 || h.Kept() || len(r.m.calls) != before+1 {
 		t.Errorf("a start a day later leaves %v, after %d calls", left, len(r.m.calls)-before)
 	}
 

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -106,8 +108,8 @@ func (h *StepHandler) keep(k *keptResult) {
 // will ever send them.
 func (h *StepHandler) forgetUnreadable(name string) error {
 	item, err := uuid.Parse(strings.TrimSuffix(filepath.Base(name), keptSuffix))
-	if err != nil {
-		return removeFile(name)
+	if err != nil || item.String()+keptSuffix != filepath.Base(name) {
+		return removeFile(name) // no item's result, whatever its name reads as
 	}
 	return h.forget(item, true)
 }
@@ -152,7 +154,7 @@ func (h *StepHandler) keptNames() ([]string, error) {
 	}
 	var names []string
 	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), keptSuffix) {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), keptSuffix) {
 			names = append(names, filepath.Join(h.logDir, e.Name()))
 		}
 	}
@@ -160,7 +162,8 @@ func (h *StepHandler) keptNames() ([]string, error) {
 }
 
 // Deliver sends the results an earlier run of the program kept, and tries for as long as the server cannot be reached. It makes the handler a
-// Deliverer. A result the server does not take any more is said in the Station's log and removed. An error is the end of ctx.
+// Deliverer. A result the server takes no more, or has not taken for keptFor, is said in the Station's log and removed; one the server could
+// not take now stays for the next start. An error is the end of ctx.
 func (h *StepHandler) Deliver(ctx context.Context, w agent.Work) error {
 	names, err := h.keptNames()
 	if err != nil {
@@ -172,10 +175,8 @@ func (h *StepHandler) Deliver(ctx context.Context, w agent.Work) error {
 			h.logger().Warn("a kept result could not be read; the step it is of is lost", "file", filepath.Base(name), "error", errors.Join(rerr, h.forgetUnreadable(name)))
 			continue
 		}
-		if k.isExpired(w.Clock.Now()) {
-			h.logger().Warn("a kept result is too old to be sent, and is removed with what is left of its step", "item", k.Item.String(), "flight", k.Flight, "step", k.Step,
-				"ended_at", k.EndedAt, "error", h.forget(k.Item, true))
-			continue
+		if k.EndedAt.IsZero() {
+			h.ageByFile(name, k)
 		}
 		h.deliver(ctx, w, k)
 		if ctx.Err() != nil {
@@ -202,6 +203,15 @@ func readKept(dir, name string) (_ *keptResult, err error) {
 	return &k, nil
 }
 
+// ageByFile gives a kept result that says no time it ended the time its file was written, and keeps that time in the file, which is
+// written again while the result is sent. A file whose time cannot be read is as old as can be.
+func (h *StepHandler) ageByFile(name string, k *keptResult) {
+	if info, err := os.Stat(name); err == nil {
+		k.EndedAt = info.ModTime()
+		h.keep(k)
+	}
+}
+
 // deliver sends one kept result: what is left of its log, its artifacts, then the result.
 func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) {
 	log := h.logger().With("item", k.Item.String(), "flight", k.Flight, "step", k.Step)
@@ -213,7 +223,10 @@ func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) 
 	w.Item, w.Fence, k.Result.Fence = k.Item, k.Fence, k.Fence
 	left := k.Until.Sub(w.Clock.Now())
 	w.Lease = func() time.Duration { return left }
+	// The Station's own clock gives nothing up before the server was asked: a result that is past keptFor is sent once all the same.
 	gaveUp := func() bool { return k.isExpired(w.Clock.Now()) }
+	// While it is not, what the server could not take now waits for the next start, with nothing marked as done or as lost.
+	waits := func(err error) bool { return !gaveUp() && isTrouble(err) }
 	stream := &running{}
 	if obj := h.objectsFor(w); obj != nil {
 		stream.logStream = newLogStream(obj, limited(w, h.SendLimit), h.logPath(k.Item), h.LogMax, h.logger())
@@ -222,12 +235,17 @@ func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) 
 		note := fmt.Sprintf("The Station was started again after the step ended at %s; the result was kept and sent then.", hour(k.EndedAt))
 		if err = untilReached(ctx, gaveUp, func() error { return stream.resume(ctx, note) }); err != nil {
 			log.Warn("the log of a step that ended before this Station started was not kept", "error", err)
+			if waits(err) {
+				return
+			}
 		}
 	}
 	// The step's secrets are not on the disk, so nothing can be hidden in what is written now: an error goes without the names in it, and the test
 	// results, which hold what the tests printed, are not read.
-	h.handOn(ctx, w, stream, k, nameless)
-	h.sendRest(ctx, w, stream, k, nameless)
+	if h.handOn(ctx, w, stream, k, nameless, waits) || h.sendRest(ctx, w, stream, k, nameless, waits) {
+		log.Warn("the server could not take what a step left: it stays on this Station's disk and is sent at the next start", "ended_at", k.EndedAt)
+		return
+	}
 	if ctx.Err() != nil {
 		return // the program stops: what was not sent is sent at the next start
 	}
@@ -237,7 +255,8 @@ func (h *StepHandler) deliver(ctx context.Context, w agent.Work, k *keptResult) 
 	h.sendKeptResult(ctx, w, c, k, gaveUp, log)
 }
 
-// sendKeptResult sends the result itself and removes what was kept once the server holds it, or says for good that it takes none.
+// sendKeptResult sends the result itself and removes what was kept once the server holds it, says for good that it takes none, or has
+// not taken it for keptFor.
 func (h *StepHandler) sendKeptResult(ctx context.Context, w agent.Work, c Caller, k *keptResult, gaveUp func() bool, log *slog.Logger) {
 	// A server that cannot be reached is waited for: this Station has nothing else to do meanwhile. One that answers that it is in trouble is
 	// asked for as long as the lease lasts.
@@ -245,14 +264,29 @@ func (h *StepHandler) sendKeptResult(ctx context.Context, w agent.Work, c Caller
 	switch {
 	case ctx.Err() != nil && err != nil:
 		return // the program stops: it is sent at the next start
+	case err != nil && !isRefusedForGood(err) && !gaveUp():
+		log.Warn("the server could not take the result of a step: it stays on this Station's disk and is sent at the next start", "ended_at", k.EndedAt, "code", k.Result.Code, "error", err)
+		return
 	case err != nil:
 		log.Warn("the server does not take the result of a step that ended before this Station started: the Station no longer holds it", "ended_at", k.EndedAt, "code", k.Result.Code, "error", err)
 	default:
 		log.Info("the result of a step that ended before this Station started was sent", "ended_at", k.EndedAt, "code", k.Result.Code)
 	}
-	if err = h.forget(k.Item, (err == nil && k.isLogTaken()) || isRefusedForGood(err) || (err != nil && gaveUp())); err != nil {
+	if err = h.forget(k.Item, err != nil || k.isLogTaken()); err != nil {
 		log.Warn("what was kept of a step could not be removed", "error", err)
 	}
+}
+
+// isTrouble says whether err is the server's, or the way's to it, at this moment, which a later try may not meet: it is not a final
+// answer, and not a fault of this machine's files.
+func isTrouble(err error) bool {
+	var answered *client.Error
+	if errors.As(err, &answered) {
+		return client.MayTryAgain(err)
+	}
+	var wire *net.OpError
+	var asked *url.Error
+	return errors.Is(err, context.DeadlineExceeded) || errors.As(err, &wire) || errors.As(err, &asked)
 }
 
 // untilReached asks again for as long as the server cannot be reached, ctx has not ended and what is asked for is not given up.
@@ -265,17 +299,22 @@ func untilReached(ctx context.Context, gaveUp func() bool, ask func() error) err
 }
 
 // sendRest ends the log and sends the artifacts that were not sent yet, and keeps after each step of it what was done. A failure of either is the
-// loss of that log or that artifact, said in the Station's log, and never the step's outcome. hide makes an error fit to be written.
-func (h *StepHandler) sendRest(ctx context.Context, w agent.Work, stream *running, k *keptResult, hide func(error) error) {
+// loss of that log or that artifact, said in the Station's log, and never the step's outcome. hide makes an error fit to be written. A
+// failure that waits says is left as not done, and it answers true.
+func (h *StepHandler) sendRest(ctx context.Context, w agent.Work, stream *running, k *keptResult, hide func(error) error, waits func(error) bool) bool {
 	if stream.logStream == nil {
-		return
+		return false
 	}
 	stream.abandon(ctx)
 	log := h.logger()
 	if !k.IsLogEnded {
 		if err := stream.finish(ctx); err != nil {
 			if ctx.Err() != nil {
-				return
+				return false
+			}
+			if waits(err) {
+				log.Warn("the log of the step was not sent", "error", err)
+				return true
 			}
 			log.Warn("the log of the step was not kept", "error", err)
 			k.Result.LogUnfinished = true
@@ -284,7 +323,7 @@ func (h *StepHandler) sendRest(ctx context.Context, w agent.Work, stream *runnin
 		h.keep(k)
 	}
 	if len(k.Artifacts) == 0 || stream.lost {
-		return
+		return false
 	}
 	workspace := filepath.Join(h.Workspaces, k.Item.String())
 	for i, a := range k.Artifacts {
@@ -294,11 +333,15 @@ func (h *StepHandler) sendRest(ctx context.Context, w agent.Work, stream *runnin
 		m, err := packAndSend(ctx, stream.obj, limited(w, h.SendLimit), workspace, h.logDir, i, a, h.packLimits())
 		if err != nil {
 			log.Warn("an artifact of the step was not kept", "artifact", a.Name, "error", hide(err))
+			if waits(err) {
+				return true
+			}
 			continue
 		}
 		k.Result.Artifacts = append(k.Result.Artifacts, artifactResult{Name: a.Name, Manifest: m})
 		h.keep(k)
 	}
+	return false
 }
 
 // sweepLeft removes the logs and the unfinished files that stayed for longer than leftFor. It runs before anything is claimed, so no file of a
