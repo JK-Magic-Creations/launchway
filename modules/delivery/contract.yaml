@@ -905,7 +905,7 @@ paths:
     post:
       operationId: deliveryDeleteEnvironment
       summary: Remove an archived environment for good
-      description: Removes an archived environment and its freezes for good, when If-Match holds the ETag of the version that was read and the body names the environment, typed exactly as it is shown. An environment that is not archived is not removed. There is no undo; its name is free from then on.
+      description: Removes an archived environment for good, when If-Match holds the ETag of the version that was read and the body names the environment, typed exactly as it is shown. An environment that is not archived is not removed. There is no undo; its name is free from then on. Its freezes stay in the list as history and hold nothing.
       tags:
       - delivery
       x-launchway-class: default
