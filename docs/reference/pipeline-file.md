@@ -46,7 +46,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | Key | Value | Default | Meaning |
 |---|---|---|---|
 | `push` | mapping, or empty | none | Start a Flight when a branch or tag is pushed. Written push: {} it starts for every branch and no tag; branches and tags narrow it. |
-| `pull_request` | mapping or empty | none | Start a Flight for a pull request, which is read and does not start runs yet. Written pull_request: {} it matches every pull request. |
+| `pull_request` | mapping or empty | none | Start a Flight for a pull request. Its steps run on the change merged with the target branch, by the pipeline file the target branch has, with no secret. Written pull_request: {} it matches every pull request. |
 
 ### `on.push`
 
@@ -65,7 +65,7 @@ Source for every table in this section: `buildGrammar` in `modules/pipelines/def
 | `paths` | text or list of patterns | none | Start only if a changed file matches. Not with paths_ignore. |
 | `paths_ignore` | text or list of patterns | none | Do not start if every changed file matches. Not with paths. |
 
-A Flight for a pull request starts when it is opened or reopened and at each push to its branch. The steps check out the change **merged with the target branch**, which is what the target will hold, and the pipeline file is the one the target branch has, so a change cannot decide how it is tested; push the branch, or run the pipeline at it, to try a changed file. `paths` are compared with what the pull request changes. A pull request with conflicts starts none, and says so itself. The steps are given **no secrets**: a step that names some runs without them, and says why.
+A Flight for a pull request starts when it is opened or reopened and at each push to its branch. The steps check out the change **merged with the target branch**, which is what the target will hold, and the pipeline file is the one the target branch has, so a change cannot decide how it is tested. A change that touches the pipeline file starts a second Flight that reads the changed file: the pull request shows it as proposed, and no [required check](../architecture/git/review.md#required-checks) is satisfied by it. When the target branch has no pipeline file yet, the proposed one is the only one that runs, and it counts once it is merged. `paths` are compared with what the pull request changes. A pull request with conflicts starts none, and says so itself. The steps are given **no secrets**: a step that names some runs without them, and says why.
 
 ### `checkout`
 

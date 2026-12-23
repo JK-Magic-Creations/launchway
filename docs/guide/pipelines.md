@@ -7,7 +7,7 @@ question: "How does a person add a pipeline to a repository, run it and watch it
 
 # Using pipelines
 
-This page is what works today. Templates, approvals, deployments, pull-request Flights and checking a file from the command line are planned; see the [roadmap](../roadmap.md).
+This page is what works today. Templates, approvals, deployments and checking a file from the command line are planned; see the [roadmap](../roadmap.md).
 
 ## Goal
 
