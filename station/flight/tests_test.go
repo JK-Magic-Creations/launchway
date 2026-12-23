@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jk-magic-creations/launchway-kernel/station/agent"
 	"github.com/jk-magic-creations/launchway-kernel/station/reports/testresults"
@@ -241,7 +242,58 @@ func TestTheReportsOfOneStepAreReadAtATime(t *testing.T) {
 	cancel()
 	work := stepWork{}
 	work.Reports.Tests = []string{"reports/*.xml"}
-	if got := r.h.readTests(ctx, agent.Work{}, t.TempDir(), work, &agent.Step{}); got != nil {
-		t.Errorf("%+v was read beside another step's", got)
+	if got := r.h.readTests(ctx, agent.Work{}, t.TempDir(), work, &agent.Step{}); got == nil || got.Files != 0 || len(got.Problems) != 1 || !strings.Contains(got.Problems[0].Text, "before its turn") {
+		t.Errorf("beside another step's: %+v", got)
+	}
+}
+
+// A reader that dies in the middle of a file, or that says at its end that it could not read it, takes nothing with it: the tests it had given are
+// gone from the counts, the named tests and the list alike, the file is named, and the files read before and after it stay.
+func TestAReaderThatDiesHalfwayTakesBackWhatItGave(t *testing.T) {
+	for name, c := range map[string]struct {
+		exit int
+		end  bool
+	}{
+		"too much memory": {exit: exitTooMuch},
+		"any other end":   {exit: 2},
+		"an early end":    {exit: exitRead},
+		"refused":         {exit: exitRead, end: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			objs := newFakeObjects()
+			r := newRig(t, func(w *stepWork) { w.Reports.Tests = []string{"reports/*.xml"} }, func(_ io.Writer, s agent.Step) (agent.Outcome, error) {
+				writeWorkspace(t, s.Workspace, map[string]string{"reports/a.xml": "good", "reports/b.xml": "bad", "reports/c.xml": "good"})
+				return agent.Outcome{}, nil
+			})
+			run := func(_ context.Context, _ []string, in io.Reader, out io.Writer, _ time.Duration) (int, error) {
+				file, err := io.ReadAll(in)
+				if err != nil {
+					return exitNotRead, err
+				}
+				one := testresults.Case{Suite: "s", Name: string(file), Status: testresults.Failed, Message: "no"}
+				if err = writeLine(out, reportLine{Test: &one}); err != nil {
+					return exitNotRead, err
+				}
+				if string(file) == "good" {
+					return exitRead, writeLine(out, reportLine{End: &ReportSummary{Counts: testresults.Counts{Total: 1, Failed: 1}}})
+				}
+				if c.end {
+					return exitRead, writeLine(out, reportLine{End: &ReportSummary{Refused: "The file is not a test report."}})
+				}
+				return c.exit, nil
+			}
+			r.withObjects(objs).h.ReadReport = ReportProcess{Run: run, MemoryBytes: 1 << 20}.Read
+			_, report, err := r.handle(work(t, 7))
+			if err != nil || report.Tests == nil {
+				t.Fatalf("%+v, %v", report, err)
+			}
+			got := report.Tests
+			if got.Files != 2 || got.Total != 2 || got.Failed != 2 || got.Listed != 2 || len(got.Unsuccessful) != 2 || len(got.Problems) != 1 || got.Problems[0].Path != "reports/b.xml" {
+				t.Errorf("%+v", got)
+			}
+			if list := string(objs.object(testsObject)); strings.Count(list, "\n") != 2 || strings.Count(list, "good") != 2 || strings.Contains(list, "bad") {
+				t.Errorf("the list: %q", list)
+			}
+		})
 	}
 }
