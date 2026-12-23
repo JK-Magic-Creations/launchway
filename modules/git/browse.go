@@ -86,7 +86,7 @@ func Covered(ctx context.Context, source func() (Browser, bool), org, repo uuid.
 	return gitview.Cover(names, covers, limit), nil
 }
 
-// browseProblem turns the errors of a read into the API's.
+// browseProblem turns the errors of a read into the API's. Why Git did not answer is kept for the log: it may have been killed since a disk is failing.
 func browseProblem(err error) error {
 	var r *gitview.Refusal
 	switch {
@@ -107,9 +107,9 @@ func browseProblem(err error) error {
 	case errors.Is(err, gitview.ErrBusy):
 		return api.NewError("unavailable", "The server is busy with other reads. Try again in a moment.").WithRetryAfter(5)
 	case errors.Is(err, gitview.ErrUnreachable):
-		return api.NewError("unavailable", "The Git server cannot be reached. Try again in a moment.").WithRetryAfter(5)
+		return api.NewError("unavailable", "The Git server cannot be reached. Try again in a moment.").WithCause(err).WithRetryAfter(5)
 	case errors.Is(err, gitview.ErrNotReady):
-		return api.NewError("unavailable", "The Git storage is not ready. Try again in a moment.").WithRetryAfter(30)
+		return api.NewError("unavailable", "The Git storage is not ready. Try again in a moment.").WithCause(err).WithRetryAfter(30)
 	}
 	return err
 }

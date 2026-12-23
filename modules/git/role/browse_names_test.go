@@ -147,6 +147,8 @@ func TestAGitThatDidNotEndByItselfIsNoMissingCommit(t *testing.T) {
 			})
 			if _, err := hs.h.srv.Commits(t.Context(), hs.caller, gitview.CommitQuery{Rev: c.rev, Limit: 1}); err == nil || errors.Is(err, gitview.ErrNotFound) != absent || errors.Is(err, gitview.ErrUnreachable) == absent || errors.Is(err, gitview.ErrNotReady) == absent {
 				t.Errorf("%s when %s fails with %v: %v, want not found: %v", c.rev, c.command, failure, err, absent)
+			} else if !absent && !strings.Contains(err.Error(), failure.Error()) {
+				t.Errorf("%s when %s fails with %v: the error does not say why: %v", c.rev, c.command, failure, err)
 			}
 		}
 	}

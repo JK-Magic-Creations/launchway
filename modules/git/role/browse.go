@@ -189,7 +189,15 @@ type gitFailure struct {
 	Cause        error
 }
 
-func (e *gitFailure) Error() string { return "git " + e.Args + " failed: " + e.Stderr }
+// Error is what Git said, and for a Git that did not end by itself also what became of it: a signal is seldom told by Git.
+func (e *gitFailure) Error() string {
+	said := "git " + e.Args + " failed: " + e.Stderr
+	if e.ended() {
+		return said
+	}
+	return fmt.Sprintf("%s (%v)", said, e.Cause)
+}
+
 func (e *gitFailure) Unwrap() error { return e.Cause }
 
 // Is says a failed command is a gitview.ErrCommandFailed, which a reader outside the role tests for. One that did not end by itself says nothing of
