@@ -171,14 +171,32 @@ func (*Service) Variables(ctx context.Context, tx tenancy.Tx, scope tenancy.Scop
 	}
 	out := make([]Variable, 0, len(rows))
 	for _, r := range rows {
-		v := Variable{ID: r.ID, Name: r.Name, Environment: r.Environment, Type: r.TypeName, Value: r.Value,
-			Description: r.Description, TrustedOnly: r.IsTrustedOnly, Locked: r.IsLocked, Version: r.Version}
-		if r.ProjectID != nil {
-			v.Project = *r.ProjectID
-		}
-		out = append(out, v)
+		out = append(out, variableOf(projectsdb.LockVariableNameRow(r)))
 	}
 	return out, nil
+}
+
+// variableOf is a row as the part gives it.
+func variableOf(r projectsdb.LockVariableNameRow) Variable {
+	v := Variable{ID: r.ID, Name: r.Name, Environment: r.Environment, Type: r.TypeName, Value: r.Value,
+		Description: r.Description, TrustedOnly: r.IsTrustedOnly, Locked: r.IsLocked, Version: r.Version}
+	if r.ProjectID != nil {
+		v.Project = *r.ProjectID
+	}
+	return v
+}
+
+// lockVariables reads the rows of a name at the Organization and at project (the Organization alone for the zero id) and holds
+// them until the transaction ends. Every change of a variable reads them here before it writes: this is the one locking order.
+func lockVariables(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, name string) ([]Variable, error) {
+	rows, err := projectsdb.New(tx).LockVariableName(ctx, projectsdb.LockVariableNameParams{
+		OrgID: scope.Organization().ID(), ProjectID: level(project), Name: name, RowLimit: 4 * MaxVariables,
+	})
+	out := make([]Variable, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, variableOf(r))
+	}
+	return out, err
 }
 
 // level is a Project as a row keeps it: none for the Organization.
@@ -210,21 +228,58 @@ func held(rows []Variable, v Variable) (*Variable, error) {
 	return had, nil
 }
 
-// addVariable keeps a first value of a name at its level and environment.
-func addVariable(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, v Variable, now time.Time) (Variable, error) {
+// addVariable keeps a first value of a name at its level and environment. added is false, and nothing is written, when another
+// first value was written meanwhile.
+func addVariable(ctx context.Context, q *projectsdb.Queries, org uuid.UUID, v Variable, now time.Time) (out Variable, added bool, err error) {
 	n, err := q.VariableCount(ctx, projectsdb.VariableCountParams{OrgID: org, ProjectID: level(v.Project)})
 	if err != nil {
-		return Variable{}, err
+		return Variable{}, false, err
 	}
 	if n >= MaxVariables {
-		return Variable{}, refusedf("a level holds at most %d variables", MaxVariables)
+		return Variable{}, false, refusedf("a level holds at most %d variables", MaxVariables)
 	}
 	if v.ID, err = uuid.NewV7(); err != nil {
-		return Variable{}, err
+		return Variable{}, false, err
 	}
 	v.Version, v.Locked = 1, false
-	return v, q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: v.ID, ProjectID: level(v.Project), Name: v.Name,
+	written, err := q.InsertVariable(ctx, projectsdb.InsertVariableParams{OrgID: org, ID: v.ID, ProjectID: level(v.Project), Name: v.Name,
 		Environment: v.Environment, TypeName: v.Type, Value: v.Value, Description: v.Description, IsTrustedOnly: v.TrustedOnly, UpdatedAt: now})
+	return v, written == 1, err
+}
+
+// writeVariable writes v over the value at its level and environment, or as the first there, and says what was there before (nil
+// for none). A first value that another was written beside is written over that one.
+func writeVariable(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Variable, now time.Time) (Variable, *Variable, error) {
+	q, org := projectsdb.New(tx), scope.Organization().ID()
+	had, err := heldNow(ctx, tx, scope, v)
+	if err != nil {
+		return Variable{}, nil, err
+	}
+	if had == nil {
+		out, added, aerr := addVariable(ctx, q, org, v, now)
+		if aerr != nil || added {
+			return out, nil, aerr
+		}
+		if had, err = heldNow(ctx, tx, scope, v); err != nil {
+			return Variable{}, nil, err
+		}
+		if had == nil {
+			return Variable{}, nil, ErrVersion
+		}
+	}
+	v.ID, v.Version, v.Locked = had.ID, had.Version+1, had.Locked
+	err = q.UpdateVariable(ctx, projectsdb.UpdateVariableParams{OrgID: org, ID: v.ID, TypeName: v.Type, Value: v.Value,
+		Description: v.Description, IsTrustedOnly: v.TrustedOnly, UpdatedAt: now})
+	return v, had, err
+}
+
+// heldNow locks the rows v is judged by and returns the one it replaces.
+func heldNow(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, v Variable) (*Variable, error) {
+	rows, err := lockVariables(ctx, tx, scope, v.Project, v.Name)
+	if err != nil {
+		return nil, err
+	}
+	return held(rows, v)
 }
 
 // SetVariable sets the value of a name at its level and environment. A Project's value may not replace one the Organization
@@ -240,22 +295,7 @@ func (s *Service) SetVariable(ctx context.Context, tx tenancy.Tx, scope tenancy.
 			return Variable{}, err
 		}
 	}
-	rows, err := s.Variables(ctx, tx, scope, v.Project, v.Name)
-	if err != nil {
-		return Variable{}, err
-	}
-	had, err := held(rows, v)
-	if err != nil {
-		return Variable{}, err
-	}
-	q, now := projectsdb.New(tx), s.clock.Now()
-	if had == nil {
-		v, err = addVariable(ctx, q, scope.Organization().ID(), v, now)
-	} else {
-		v.ID, v.Version, v.Locked = had.ID, had.Version+1, had.Locked
-		err = q.UpdateVariable(ctx, projectsdb.UpdateVariableParams{OrgID: scope.Organization().ID(), ID: v.ID, TypeName: v.Type,
-			Value: v.Value, Description: v.Description, IsTrustedOnly: v.TrustedOnly, IsLocked: v.Locked, UpdatedAt: now})
-	}
+	v, had, err := writeVariable(ctx, tx, scope, v, s.clock.Now())
 	if err != nil {
 		return Variable{}, err
 	}
@@ -289,9 +329,8 @@ func (s *Service) LockVariable(ctx context.Context, tx tenancy.Tx, scope tenancy
 		return v, err
 	}
 	v.Locked, v.Version = locked, v.Version+1
-	if err = projectsdb.New(tx).UpdateVariable(ctx, projectsdb.UpdateVariableParams{OrgID: scope.Organization().ID(), ID: v.ID,
-		TypeName: v.Type, Value: v.Value, Description: v.Description, IsTrustedOnly: v.TrustedOnly, IsLocked: locked,
-		UpdatedAt: s.clock.Now()}); err != nil {
+	if err = projectsdb.New(tx).SetVariableLock(ctx, projectsdb.SetVariableLockParams{OrgID: scope.Organization().ID(), ID: v.ID,
+		IsLocked: locked, UpdatedAt: s.clock.Now()}); err != nil {
 		return Variable{}, err
 	}
 	if locked {
@@ -300,9 +339,9 @@ func (s *Service) LockVariable(ctx context.Context, tx tenancy.Tx, scope tenancy
 	return v, s.changedVariable(ctx, tx, scope, KindVariableUnlocked, "unlocked", v)
 }
 
-// variableAt is the row of a name at exactly one level and environment.
-func (s *Service) variableAt(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, name, env string) (Variable, error) {
-	rows, err := s.Variables(ctx, tx, scope, project, name)
+// variableAt is the row of a name at exactly one level and environment, held for a change.
+func (*Service) variableAt(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, project uuid.UUID, name, env string) (Variable, error) {
+	rows, err := lockVariables(ctx, tx, scope, project, name)
 	if err != nil {
 		return Variable{}, err
 	}

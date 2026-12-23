@@ -19,7 +19,7 @@ import (
 // projectCalls is every query of the Projects part's generated package.
 func projectCalls() call.Table[projectsdb.Queries] {
 	return call.Table[projectsdb.Queries]{
-		Names: []string{"AddDay", "AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteDays", "DeleteProject", "DeleteReports", "DeleteReportsOfRuns", "DeleteResource", "DeleteSweep", "DeleteVariable", "DropOldestAliases", "ExistingProjects", "FindAliases", "ForgetWork", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "GetWork", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertReport", "InsertResource", "InsertVariable", "InsertVariableChange", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListVisibleResources", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "LockWork", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "ReportsOf", "ResourcesAfter", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SubtreeIDs", "SubtreeSize", "TrimVariableChanges", "TryLockWork", "Unfollow", "UpdateProjectPlace", "UpdateVariable", "UpsertHookMark", "UpsertSettings", "UpsertWork", "VariableChanges", "VariableCount", "VariablesNamed", "WorkRows"},
+		Names: []string{"AddDay", "AnyChildOf", "AnyProjectChangedSince", "AnyResourceIn", "ArchivedIn", "CarryResource", "CountAliases", "CountProjects", "DeleteAlias", "DeleteAliasesIn", "DeleteDays", "DeleteProject", "DeleteReports", "DeleteReportsOfRuns", "DeleteResource", "DeleteSweep", "DeleteVariable", "DropOldestAliases", "ExistingProjects", "FindAliases", "ForgetWork", "GetFollows", "GetProject", "GetProjectByPath", "GetResource", "GetSettings", "GetWork", "InsertAlias", "InsertDefaultProject", "InsertProject", "InsertReport", "InsertResource", "InsertVariable", "InsertVariableChange", "LeaderProject", "ListChildProjects", "ListHookMarks", "ListProjectRange", "ListProjectResources", "ListProjectsAfterID", "ListProjectsAmong", "ListProjectsFiltered", "ListProjectsSinceAfterID", "ListResources", "ListTopProjects", "ListVisibleResources", "ListWaitingSweeps", "LockAncestors", "LockFollowers", "LockProject", "LockResource", "LockSweep", "LockVariableName", "LockWork", "MoveDescendants", "MoveResource", "PlacedResources", "ReopenHookMark", "ReportsOf", "ResourcesAfter", "SaveSweep", "SetFollows", "SetProjectState", "SetResourceVisibility", "SetVariableLock", "SubtreeIDs", "SubtreeSize", "TrimVariableChanges", "TryLockWork", "Unfollow", "UpdateProjectPlace", "UpdateVariable", "UpsertHookMark", "UpsertSettings", "UpsertWork", "VariableChanges", "VariableCount", "VariablesNamed", "WorkRows"},
 		Calls: append(variableCalls(), []call.Call[projectsdb.Queries]{
 			{Name: "AddDay", Run: runAddDay},
 			{Name: "DeleteDays", Run: runDeleteDays},
@@ -1488,7 +1488,9 @@ func runInsertVariable(ctx context.Context, qr *projectsdb.Queries, v call.Value
 	a1 := makeprojectsdbInsertVariableParams(v)
 	call.Tune(tune, "InsertVariable", &a1)
 	collectprojectsdbInsertVariableParams(&out.Given, a1)
-	out.Err = qr.InsertVariable(ctx, a1)
+	r0, err := qr.InsertVariable(ctx, a1)
+	out.Err = err
+	out.Number, out.HasNumber = r0, true
 	return out
 }
 
@@ -1498,6 +1500,31 @@ func runInsertVariableChange(ctx context.Context, qr *projectsdb.Queries, v call
 	call.Tune(tune, "InsertVariableChange", &a1)
 	collectprojectsdbInsertVariableChangeParams(&out.Given, a1)
 	out.Err = qr.InsertVariableChange(ctx, a1)
+	return out
+}
+
+func runLockVariableName(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.LockVariableNameParams{OrgID: v.OrgID(), ProjectID: call.Ptr(v.ID()), Name: v.Text(), RowLimit: int32(100)}
+	call.Tune(tune, "LockVariableName", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.IDPtr(&out.Given, a1.ProjectID)
+	call.Text(&out.Given, a1.Name)
+	r0, err := qr.LockVariableName(ctx, a1)
+	out.Err = err
+	call.Each(&out.Returned, r0, func(dst *[]string, row projectsdb.LockVariableNameRow) {
+		collectprojectsdbVariablesNamedRow(dst, projectsdb.VariablesNamedRow(row))
+	})
+	return out
+}
+
+func runSetVariableLock(ctx context.Context, qr *projectsdb.Queries, v call.Values, tune call.TuneFunc) call.Outcome {
+	var out call.Outcome
+	a1 := projectsdb.SetVariableLockParams{OrgID: v.OrgID(), ID: v.ID()}
+	call.Tune(tune, "SetVariableLock", &a1)
+	call.ID(&out.Given, a1.OrgID)
+	call.ID(&out.Given, a1.ID)
+	out.Err = qr.SetVariableLock(ctx, a1)
 	return out
 }
 
@@ -1695,6 +1722,8 @@ func variableCalls() []call.Call[projectsdb.Queries] {
 		{Name: "DeleteVariable", Run: runDeleteVariable},
 		{Name: "InsertVariable", Run: runInsertVariable},
 		{Name: "InsertVariableChange", Run: runInsertVariableChange},
+		{Name: "LockVariableName", Run: runLockVariableName},
+		{Name: "SetVariableLock", Run: runSetVariableLock},
 		{Name: "TrimVariableChanges", Run: runTrimVariableChanges},
 		{Name: "UpdateVariable", Run: runUpdateVariable},
 		{Name: "VariableChanges", Run: runVariableChanges},
