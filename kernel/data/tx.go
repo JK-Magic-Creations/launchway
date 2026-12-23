@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -54,6 +58,8 @@ const (
 	retryBase     = 10 * time.Millisecond
 	retryLimit    = 500 * time.Millisecond
 	rollbackLimit = 5 * time.Second
+	// goodbyeLimit bounds the last word to the server on a connection that is taken from its statements.
+	goodbyeLimit = time.Second
 	// abandonGrace is how long a connection whose transaction was abandoned waits for its statements to end before it is closed.
 	abandonGrace = 30 * time.Second
 )
@@ -157,8 +163,8 @@ func (p *Pool) attempt(ctx context.Context, opts TxOptions, fn func(ctx context.
 	h := &handle{tx: tx, graceFor: p.grace}
 	// giveUp takes the connection out of the pool when a statement is still going, and says so; nothing is sent on a
 	// connection another goroutine is using, so the transaction is neither rolled back nor committed here: the statement's own
-	// end closes the connection (or the grace does, for a statement nobody ends), and the database rolls back what the closed
-	// connection left open.
+	// end closes the connection (the grace, or the pool closing, ends one that goes on), and the database rolls back what the
+	// closed connection left open.
 	giveUp := func() bool {
 		if abandoned {
 			return true
@@ -253,16 +259,22 @@ func commitFailure(err error) error {
 // The handle knows which statements are still going. A function that was given up on (its context ended and its caller went on)
 // may have a statement in the middle of a call when the transaction ends; ending the transaction on the same connection then
 // would race that call inside the driver. seal refuses every later statement and says whether one is going.
+//
+// The driver's connection is one goroutine's at a time, its Close included. So a connection is never closed beside a statement: it is
+// closed by the end of the last one, and to have them end the network under it is closed first, which any goroutine may do (take).
 type handle struct {
 	tx pgx.Tx
 
-	mu       sync.Mutex
-	busy     int  // statements, and result sets not yet closed, that are going
-	sealed   bool // the transaction has ended: no statement may start
-	graceFor time.Duration
-	watch    *spawn.Task  // waits out the grace
-	lateErr  error        // the error of a close the grace made, told to the next statement that ends
-	pending  func() error // closes the abandoned connection; set when sealed with statements going
+	mu        sync.Mutex
+	busy      int                // statements, and result sets not yet closed, that are going
+	sealed    bool               // the transaction has ended: no statement may start
+	taken     bool               // the network under the abandoned connection is closed: every statement ends
+	open      map[*result]bool   // the results somebody holds and has not ended
+	graceFor  time.Duration      // how long an abandoned connection waits for its statements
+	watch     *spawn.Task        // waits out the grace
+	stopWatch context.CancelFunc // ends that wait, when the last statement has ended
+	lateErr   error              // the error of closing the network, told to the next statement that ends
+	pending   func() error       // closes the abandoned connection; set when sealed with statements going
 }
 
 // begin marks a statement as going, or refuses it when the transaction has ended.
@@ -276,20 +288,41 @@ func (h *handle) begin() error {
 	return nil
 }
 
-// end marks a statement as finished. The last one to finish on an abandoned connection closes it.
-func (h *handle) end() error {
+// end marks a statement as finished, and its result, if it had one. The last one to finish on an abandoned connection closes it.
+func (h *handle) end(r *result) error {
 	h.mu.Lock()
 	h.busy--
+	delete(h.open, r)
 	closeIt := h.sealed && h.busy == 0 && h.pending != nil
-	pending := h.pending
-	h.pending = nil
+	pending, stop := h.pending, h.stopWatch
+	if closeIt {
+		h.pending = nil
+	}
 	late := h.lateErr
 	h.lateErr = nil
 	h.mu.Unlock()
 	if closeIt {
+		stop()
 		return errors.Join(late, pending())
 	}
 	return late
+}
+
+// hold keeps the result of a statement until it is ended, so that take can end one that nobody does. On a connection that was taken while
+// the statement began it is ended at once.
+func (h *handle) hold(r *result) {
+	h.mu.Lock()
+	taken := h.taken
+	if !taken {
+		if h.open == nil {
+			h.open = map[*result]bool{}
+		}
+		h.open[r] = true
+	}
+	h.mu.Unlock()
+	if taken {
+		r.take()
+	}
 }
 
 // isBusy says whether a statement is going.
@@ -307,13 +340,16 @@ func (h *handle) seal() bool {
 	return h.busy > 0
 }
 
-// abandon takes over a connection that a statement is still using: the statement's end closes it. ctx is the pool's: the wait for
-// the grace, and the close, end early when the pool closes.
+// abandon takes over a connection that a statement is still using: the statement's end closes it. ctx is the pool's: when the pool closes, or
+// the grace is over, the connection is taken from the statements that are left.
 func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) error {
 	closer := func() error {
 		closeCtx, cancel := context.WithTimeout(ctx, rollbackLimit)
 		defer cancel()
-		return conn.Close(closeCtx) // the server rolls back what the connection left open
+		if err := conn.Close(closeCtx); !errors.Is(err, net.ErrClosed) { // the server rolls back what the connection left open
+			return err
+		}
+		return nil // the network under it was closed before (take)
 	}
 	h.mu.Lock()
 	if h.busy == 0 {
@@ -321,29 +357,98 @@ func (h *handle) abandon(ctx context.Context, conn *pgx.Conn) error {
 		return closer()
 	}
 	h.pending = closer
-	// A statement nobody ends (a row that was never scanned) would keep the connection open for ever: after the grace it is
-	// closed whatever is going.
-	h.watch = spawn.Go(ctx, "data.abandoned-connection", func(c context.Context) error {
-		// The pool closing ends the wait early: the connection is closed then as well.
-		werr := wait.For(c, "the statements of an abandoned transaction to end", h.graceFor)
-		h.mu.Lock()
-		p := h.pending
-		h.pending = nil
-		h.mu.Unlock()
-		if p == nil {
-			return nil
+	watchCtx, stop := context.WithCancel(ctx) // the watch's alone: the last end stops it, and closes with the pool's
+	h.stopWatch = stop
+	network := conn.PgConn().Conn()
+	h.watch = spawn.Go(watchCtx, "data.abandoned-connection", func(c context.Context) error {
+		if err := wait.For(c, "the statements of an abandoned transaction to end", h.graceFor); err != nil && !errors.Is(err, context.Canceled) {
+			return errors.Join(err, h.take(ctx, network))
 		}
-		err := p()
-		if werr != nil && !errors.Is(werr, context.Canceled) {
-			err = errors.Join(err, werr)
-		}
-		h.mu.Lock()
-		h.lateErr = err
-		h.mu.Unlock()
-		return nil
+		return h.take(ctx, network)
 	})
 	h.mu.Unlock()
 	return nil
+}
+
+// take ends every statement of an abandoned connection. Closing the network has the call of one that is going return with an error; its own
+// goroutine then ends it. A result that nobody ends (a row that was never scanned) is ended here, once no call of it is going, so it does not
+// hold the connection for ever. The last end closes the connection.
+func (h *handle) take(ctx context.Context, network net.Conn) error {
+	h.mu.Lock()
+	if h.pending == nil { // the last statement has ended meanwhile
+		h.mu.Unlock()
+		return nil
+	}
+	h.taken = true
+	left := slices.Collect(maps.Keys(h.open))
+	h.mu.Unlock()
+	if err := hangUp(ctx, network); err != nil {
+		h.mu.Lock()
+		h.lateErr = err
+		h.mu.Unlock()
+	}
+	for _, r := range left {
+		r.take()
+	}
+	return nil
+}
+
+// hangUp closes the network of a connection that may be in use. It first tells the server that the session is over, as the driver does when it
+// closes one, so the server ends it at once and neither counts nor logs a client it lost. The message is written whole beside anything the driver
+// writes. The network is closed whether it could be sent or not. ctx may have ended, as the pool's has when it closes.
+func hangUp(ctx context.Context, network net.Conn) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), goodbyeLimit)
+	defer cancel()
+	goodbye, err := (&pgproto3.Terminate{}).Encode(nil)
+	if until, bounded := ctx.Deadline(); err == nil && bounded {
+		err = network.SetWriteDeadline(until)
+	}
+	if err == nil {
+		_, err = network.Write(goodbye)
+	}
+	if err = errors.Join(err, network.Close()); errors.Is(err, net.ErrClosed) {
+		return nil // the statement's own end was first
+	}
+	return err
+}
+
+// errTaken is what a result says that was ended because its connection was taken: never that there was no row, or that the rows had come to
+// their end.
+var errTaken = fmt.Errorf("data: the transaction was given up on and its connection closed: %w", pgx.ErrTxClosed)
+
+// result is what a statement gives to its caller to read and to end. Its calls into the driver hold mu, so that take, which comes from another
+// goroutine, comes between two of them and never beside one.
+type result struct {
+	h    *handle
+	drop func() error // ends it in the driver, and says how it ended there
+
+	mu    sync.Mutex
+	over  bool
+	taken error // what its caller is told once its connection was taken from it, nil until then
+	// closeErr is the error of closing the connection, when this was the last statement of an abandoned transaction.
+	closeErr error
+}
+
+// finish ends the statement, once. The caller holds mu.
+func (r *result) finish() {
+	if !r.over {
+		r.over = true
+		r.closeErr = r.h.end(r)
+	}
+}
+
+// take ends a result whose connection was taken.
+func (r *result) take() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.over {
+		return
+	}
+	r.taken = errTaken
+	if err := r.drop(); err != nil {
+		r.taken = fmt.Errorf("%w (%s)", errTaken, err.Error()) // as text: a row that was ended here may say there was none
+	}
+	r.finish()
 }
 
 // errUnsafeArgument is returned for a statement that carries an argument which changes how it is sent.
@@ -375,7 +480,7 @@ func (h *handle) Exec(ctx context.Context, sql string, args ...any) (tag pgconn.
 	if err = h.begin(); err != nil {
 		return pgconn.CommandTag{}, err
 	}
-	defer func() { err = errors.Join(err, h.end()) }()
+	defer func() { err = errors.Join(err, h.end(nil)) }()
 	r, err := h.tx.Query(ctx, sql, args...)
 	if err != nil {
 		return pgconn.CommandTag{}, err
@@ -393,9 +498,11 @@ func (h *handle) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, 
 	}
 	r, err := h.tx.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, errors.Join(err, h.end())
+		return nil, errors.Join(err, h.end(nil))
 	}
-	return &rows{inner: r, h: h}, nil
+	out := &rows{inner: r, result: result{h: h, drop: func() error { r.Close(); return r.Err() }}}
+	h.hold(&out.result)
+	return out, nil
 }
 
 func (h *handle) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
@@ -405,18 +512,28 @@ func (h *handle) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row 
 	if err := h.begin(); err != nil {
 		return errRow{err}
 	}
-	return &scanRow{inner: h.tx.QueryRow(ctx, sql, args...), h: h}
+	r := h.tx.QueryRow(ctx, sql, args...)
+	// A row is ended by its scan alone: one into nothing reads no value.
+	out := &scanRow{inner: r, result: result{h: h, drop: func() error { return r.Scan() }}}
+	h.hold(&out.result)
+	return out
 }
 
 // scanRow is a row whose scan ends the statement.
 type scanRow struct {
+	result
 	inner pgx.Row
-	h     *handle
 }
 
 func (r *scanRow) Scan(dest ...any) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.taken != nil {
+		return r.taken
+	}
 	err := r.inner.Scan(dest...)
-	return errors.Join(err, r.h.end())
+	r.finish()
+	return errors.Join(err, r.closeErr)
 }
 
 // errRow is a row that holds the error that kept the query from running.
@@ -426,22 +543,20 @@ func (r errRow) Scan(...any) error { return r.err }
 
 // rows is a pgx.Rows that does not hand out the connection.
 type rows struct {
+	result
 	inner pgx.Rows
-	h     *handle
-	once  sync.Once
-	// closeErr is the error of closing the connection, when this was the last statement of an abandoned transaction.
-	closeErr error
 }
 
-// finish ends the statement the rows belong to, once.
-func (r *rows) finish() { r.once.Do(func() { r.closeErr = r.h.end() }) }
-
 func (r *rows) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.inner.Close()
 	r.finish()
 }
 
 func (r *rows) Next() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.inner.Next() {
 		return true
 	}
@@ -449,14 +564,53 @@ func (r *rows) Next() bool {
 	return false
 }
 
-func (r *rows) Err() error                                   { return errors.Join(r.inner.Err(), r.closeErr) }
-func (r *rows) CommandTag() pgconn.CommandTag                { return r.inner.CommandTag() }
-func (r *rows) FieldDescriptions() []pgconn.FieldDescription { return r.inner.FieldDescriptions() }
-func (r *rows) Scan(dest ...any) error                       { return r.inner.Scan(dest...) }
-func (r *rows) Values() ([]any, error)                       { return r.inner.Values() }
-func (r *rows) RawValues() [][]byte                          { return r.inner.RawValues() }
-func (*rows) Conn() *pgx.Conn                                { return nil }
-func (r *rows) TypeMap() *pgtype.Map                         { return r.inner.TypeMap() }
+func (r *rows) Err() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.taken != nil {
+		return errors.Join(r.taken, r.closeErr)
+	}
+	return errors.Join(r.inner.Err(), r.closeErr)
+}
+
+func (r *rows) Scan(dest ...any) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.taken != nil {
+		return r.taken
+	}
+	return r.inner.Scan(dest...)
+}
+
+func (r *rows) Values() ([]any, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.taken != nil {
+		return nil, r.taken
+	}
+	return r.inner.Values()
+}
+
+func (r *rows) RawValues() [][]byte {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inner.RawValues()
+}
+
+func (r *rows) CommandTag() pgconn.CommandTag {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inner.CommandTag()
+}
+
+func (r *rows) FieldDescriptions() []pgconn.FieldDescription {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.inner.FieldDescriptions()
+}
+
+func (*rows) Conn() *pgx.Conn        { return nil }
+func (r *rows) TypeMap() *pgtype.Map { return r.inner.TypeMap() }
 
 // rollback ends a transaction that did not commit. When the caller's context has ended the rollback cannot be sent: the
 // failure is reported as errRollback, which makes release close the connection, and the server rolls back what a closed
