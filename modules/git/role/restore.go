@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -221,8 +222,8 @@ func (r *Restore) restored(ctx context.Context, e BundleEntry, line string) (boo
 	return err == nil && len(got.Refs) != 0, err
 }
 
-// keep says the repository on the disk is the entry's and whole: its refs are the entry's, Git finds every object they need, and
-// HEAD, set here when the run was stopped before it was, names what the entry says. It refuses one with other refs.
+// keep says the repository on the disk is the entry's and whole: its refs are the entry's, it is not shallow, Git finds every object
+// they need, and HEAD, set here when the run was stopped before it was, names what the entry says. It refuses one with other refs.
 func (r *Restore) keep(ctx context.Context, e BundleEntry) (kept bool, err error) {
 	got, err := r.s.Snapshot(ctx, e.Organization, e.Repository)
 	if err != nil {
@@ -241,6 +242,10 @@ func (r *Restore) keep(ctx context.Context, e BundleEntry) (kept bool, err error
 	defer l.release()
 	ctx, end := leaseContext(ctx, l)
 	defer func() { err = errors.Join(err, end()) }()
+	// A shallow repository lacks history that Git's check does not miss, and no restore makes one.
+	if _, serr := os.Lstat(filepath.Join(l.path, "shallow")); !errors.Is(serr, fs.ErrNotExist) {
+		return false, serr
+	}
 	ctx, cancel := context.WithTimeout(ctx, restoreTimeout)
 	defer cancel()
 	if _, ferr := r.s.leaseCommand(ctx, l, "fsck", "--full", "--no-dangling", "--no-progress"); ferr != nil {

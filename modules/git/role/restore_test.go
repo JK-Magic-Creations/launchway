@@ -2,6 +2,8 @@ package role
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -95,6 +97,28 @@ func bundledAndRestored(t *testing.T) (s *Storage, root string, restore *Restore
 		t.Fatal(err)
 	}
 	return s, root, restore, e, filepath.Join(dir.Name(), e.File)
+}
+
+// A shallow repository lacks history and Git's check of it says nothing, so it is not one to keep: it is made again from its bundle.
+func TestARestoreDoesNotKeepAShallowRepository(t *testing.T) {
+	s, root, restore, e, path := bundledAndRestored(t)
+	if err := s.RestoreBundle(t.Context(), e, path); err != nil {
+		t.Fatal(err)
+	}
+	shallow := filepath.Join(mustPath(t, s, e.Organization, e.Repository), "shallow")
+	if err := os.WriteFile(shallow, []byte(e.Refs[0].Hash+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := len(under(t, root, ".removed"))
+	if err := restore.Repository(t.Context(), e, path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(shallow); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the repository is shallow still: %v", err)
+	}
+	if got := len(under(t, root, ".removed")); got != before+1 {
+		t.Errorf("%d under .removed, want %d: the shallow copy is kept", got, before+1)
+	}
 }
 
 // A copy that was moved aside and then not flushed is still moved: the failure says where it is.
