@@ -303,6 +303,22 @@
         "toolsEndpoint": {
           "type": "boolean"
         },
+        "proxyHeaders": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "client": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]*$",
+              "maxLength": 64
+            },
+            "relayed": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9-]*$",
+              "maxLength": 64
+            }
+          }
+        },
         "trustedProxies": {
           "type": "array",
           "items": {
