@@ -160,6 +160,8 @@ type oneStepServer struct {
 	// limited is what a wait with a limit does, instead of passing it at once.
 	limited func(ctx context.Context) error
 	renewed chan struct{} // tells who waits for it of each renewal
+	// mended is told of each renewal the server took.
+	mended  func()
 	dropped int
 }
 
@@ -205,6 +207,9 @@ func (s *oneStepServer) Renew(context.Context, uuid.UUID, int64) (client.Lease, 
 	}
 	if s.gone != nil && s.gone() {
 		return client.Lease{}, &client.Error{Status: http.StatusConflict}
+	}
+	if s.mended != nil {
+		s.mended()
 	}
 	return client.Lease{LeaseSeconds: 90}, nil
 }
@@ -310,6 +315,27 @@ func (r *rig) wantAllDone(objs *fakeObjects, outputs, artifacts int) {
 }
 
 // A server that is away for longer than the lease, from before a step ends until after its log or its files were given up, loses nothing of
+// passedLease is what a server that is back answers to the writes of an item whose lease passed while it was away: a conflict, as the real
+// one does, until the lease is renewed. The first write always comes before that renewal: only a renewal made after a write was refused
+// counts.
+type passedLease struct {
+	isAway                      func() bool
+	isBack, isRefused, isMended atomic.Bool
+}
+
+func (p *passedLease) answer(sent) error {
+	switch {
+	case p.isAway():
+		return &client.Unreached{Status: http.StatusBadGateway}
+	case p.isBack.Load() && !p.isMended.Load():
+		p.isRefused.Store(true)
+		return &client.Error{Status: http.StatusConflict}
+	}
+	return nil
+}
+
+func (p *passedLease) renewed() { p.isMended.Store(p.isRefused.Load()) }
+
 // it: the Station does not say that the work ended without a result, and delivers what it has when the server is back.
 func TestAStepThatEndedWhileTheServerWasAwayPastTheLeaseIsDelivered(t *testing.T) {
 	for name, mutate := range map[string]func(*stepWork){"with outputs": distOutput, "with a log only": nil} {
@@ -321,15 +347,11 @@ func TestAStepThatEndedWhileTheServerWasAwayPastTheLeaseIsDelivered(t *testing.T
 			})
 			r.h.Caller = func(agent.Work) Caller { return caught{r.m, isAway.Load} }
 			objs := newFakeObjects()
-			objs.failFor = func(sent) error {
-				if isAway.Load() {
-					return &client.Unreached{Status: http.StatusBadGateway}
-				}
-				return nil
-			}
+			lease := &passedLease{isAway: isAway.Load}
+			objs.failFor = lease.answer
 			r.withObjects(objs)
 			clk := clock.NewFake(endedAt)
-			server := &oneStepServer{away: isAway.Load, renewed: make(chan struct{})}
+			server := &oneStepServer{away: isAway.Load, renewed: make(chan struct{}), mended: lease.renewed}
 			var isLeft atomic.Bool // the step's own run is over, and its result waits
 			server.limited = func(ctx context.Context) error {
 				if isLeft.Load() {
@@ -348,10 +370,14 @@ func TestAStepThatEndedWhileTheServerWasAwayPastTheLeaseIsDelivered(t *testing.T
 			disk := onAgent(t, r, server, clk, func(disk []string) bool {
 				if isAway.Load() && hasKept(r.h) {
 					isLeft.Store(true)
+					lease.isBack.Store(true)
 					isAway.Store(false)
 				}
 				return clk.Since(endedAt) > time.Minute && len(onDisk(t, disk)) == 0
 			})
+			if !lease.isRefused.Load() {
+				t.Fatal("no write was refused for the lease that passed: the test did not reach what it is of")
+			}
 			if !slices.Contains(r.m.parts(), "step-result") || server.drops() != 0 {
 				t.Fatalf("the calls: %v; %d times said that the work ended without a result; left %v", r.m.parts(), server.drops(), onDisk(t, disk))
 			}

@@ -353,15 +353,16 @@ func (h *StepHandler) logger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
 
-// objectsFor is where the item's objects go: none when the Station has no client for it.
+// objectsFor is where the item's objects go: none when the Station has no client for it. A write that is answered with a conflict is made
+// once more after a renewal of the lease that worked (held.go).
 func (h *StepHandler) objectsFor(w agent.Work) Objects {
 	if h.Objects != nil {
-		return h.Objects(w)
+		return heldBy(h.Objects(w), w)
 	}
 	if w.Client == nil {
 		return nil
 	}
-	return w.Client
+	return heldBy(w.Client, w)
 }
 
 // running is the log of a step that runs, as it is sent: the stream and the end of the goroutine that sends it.
