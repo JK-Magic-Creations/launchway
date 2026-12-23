@@ -481,6 +481,7 @@ data:
 ---
 # Source: launchway/templates/backup.yaml
 # The volume the Git role writes the bundles of the repositories to, beside its own disk and not on it; the backup job reads it.
+# helm uninstall keeps it: the bundles are copies of the repositories.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -492,6 +493,8 @@ metadata:
     app.kubernetes.io/managed-by: Helm
     app.kubernetes.io/part-of: launchway
     helm.sh/chart: launchway-0.1.0
+  annotations:
+    helm.sh/resource-policy: keep
 spec:
   accessModes:
     - ReadWriteOnce
