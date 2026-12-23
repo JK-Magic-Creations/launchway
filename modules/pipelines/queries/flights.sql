@@ -39,6 +39,16 @@ WHERE w.org_id = @org_id AND w.pipeline_id = @pipeline_id AND w.ref = @ref
 ORDER BY w.id
 FOR UPDATE;
 
+-- name: HasStartedNewerPush :one
+-- Whether a push after the one numbered push_order to the same ref of a pipeline, or the same pull request, started a Flight that the definition
+-- wanted and nobody canceled, open or ended: the conditions of NewerPushes, for a push that has no Flight yet. lane is as in LockWaitingPushes.
+SELECT (EXISTS (
+    SELECT 1 FROM pipelines.flights n
+    WHERE n.org_id = @org_id AND n.pipeline_id = @pipeline_id AND n.ref = @ref AND n.trigger_push_order > @push_order::bigint
+        AND @lane::text = CASE WHEN n.event IS DISTINCT FROM 'pull_request' THEN n.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = n.org_id AND p.flight_id = n.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
+        AND n.trigger_ref_kind = 'branch' AND n.definition_id IS NOT NULL AND NOT n.is_cancel_requested
+)) AS started;
+
 -- name: LockOlderPushes :many
 -- The open Flights of the same pipeline and branch, or the same pull request, that a push before the one of the Flight given started, locked, oldest
 -- first, at most most of them. One that was canceled and is stopping is left out. Only the rows of o are locked.

@@ -1278,6 +1278,38 @@ func (q *Queries) HasOpenOlderPush(ctx context.Context, arg HasOpenOlderPushPara
 	return open, err
 }
 
+const hasStartedNewerPush = `-- name: HasStartedNewerPush :one
+SELECT (EXISTS (
+    SELECT 1 FROM pipelines.flights n
+    WHERE n.org_id = $1 AND n.pipeline_id = $2 AND n.ref = $3 AND n.trigger_push_order > $4::bigint
+        AND $5::text = CASE WHEN n.event IS DISTINCT FROM 'pull_request' THEN n.trigger_ref_kind WHEN EXISTS (SELECT 1 FROM pipelines.flight_pulls p WHERE p.org_id = n.org_id AND p.flight_id = n.id AND p.is_proposed) THEN 'proposed' ELSE 'pull_request' END
+        AND n.trigger_ref_kind = 'branch' AND n.definition_id IS NOT NULL AND NOT n.is_cancel_requested
+)) AS started
+`
+
+type HasStartedNewerPushParams struct {
+	OrgID      uuid.UUID
+	PipelineID uuid.UUID
+	Ref        string
+	PushOrder  int64
+	Lane       string
+}
+
+// Whether a push after the one numbered push_order to the same ref of a pipeline, or the same pull request, started a Flight that the definition
+// wanted and nobody canceled, open or ended: the conditions of NewerPushes, for a push that has no Flight yet. lane is as in LockWaitingPushes.
+func (q *Queries) HasStartedNewerPush(ctx context.Context, arg HasStartedNewerPushParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasStartedNewerPush,
+		arg.OrgID,
+		arg.PipelineID,
+		arg.Ref,
+		arg.PushOrder,
+		arg.Lane,
+	)
+	var started bool
+	err := row.Scan(&started)
+	return started, err
+}
+
 const insertFileRead = `-- name: InsertFileRead :one
 INSERT INTO pipelines.file_reads (org_id, id, pipeline_id, ref, source, asked_by_kind, asked_by, created_at)
 SELECT p.org_id, $1, p.id, $2, $3, $4, $5, $6 FROM pipelines.pipelines p WHERE p.org_id = $7 AND p.id = $8
