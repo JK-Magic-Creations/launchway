@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jk-magic-creations/launchway-kernel/kernel/api"
 	"github.com/jk-magic-creations/launchway-kernel/kernel/work"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git"
 	"github.com/jk-magic-creations/launchway-kernel/modules/git/gitview"
@@ -215,18 +216,22 @@ func TestAReportThatIsWrongIsNotKept(t *testing.T) {
 
 // A rule asks for checks by name through the API; a change of a rule that asks for some says them again, and names that are none are refused.
 func TestARuleAsksForChecksByName(t *testing.T) {
-	s := newReviewServer(t)
+	w := newServerWorldTuned(t, func(c *api.Config) { c.Authenticator = freshWhenAsked{} })
+	expect(t, "create", w.call(t, "POST", "/repositories", `{"name":"payments"}`, "Idempotency-Key", key()), 201)
 	const rules = "/repositories/payments/ref-rules"
+	send := func(method, path, body string) answer {
+		return w.call(t, method, path, body, "Idempotency-Key", key(), "X-Test-Fresh", "yes")
+	}
 	body := func(more string) string {
 		return `{"pattern":"refs/heads/x","allow_delete":false,"allow_force":false,"allow_direct":true,"allow_create":true,"creators":[],"bypass":[],"bypass_reason":""` + more + `}`
 	}
-	made := s.w.as(t, "cy", "POST", rules, body(`,"required_checks":["build","build/test","build"]`))
+	made := send("POST", rules, body(`,"required_checks":["build","build/test","build"]`))
 	expect(t, "make", made, 201, "required_checks", "[build build/test]", "warnings~", "No run has reported a check named build or build/test in the last 30 days")
 	at := rules + "/" + fmt.Sprint(made.body["id"])
-	expect(t, "a change that leaves them out", s.w.as(t, "cy", "PUT", at, body(`,"approvals":{"required":0,"fresh_only":false,"not_by_author":false,"not_by_pusher":false}`)), 422, "detail~", "required_checks")
-	expect(t, "a change that takes them off", s.w.as(t, "cy", "PUT", at, body(`,"required_checks":[]`)), 200, "required_checks", "[]")
+	expect(t, "a change that leaves them out", send("PUT", at, body(`,"approvals":{"required":0,"fresh_only":false,"not_by_author":false,"not_by_pusher":false}`)), 422, "detail~", "required_checks")
+	expect(t, "a change that takes them off", send("PUT", at, body(`,"required_checks":[]`)), 200, "required_checks", "[]")
 	for _, bad := range []string{`[" a"]`, `["a/"]`, `["a\nb"]`} {
-		expect(t, "the name "+bad, s.w.as(t, "cy", "PUT", at, body(`,"required_checks":`+bad)), 422)
+		expect(t, "the name "+bad, send("PUT", at, body(`,"required_checks":`+bad)), 422)
 	}
 }
 

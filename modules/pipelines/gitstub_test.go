@@ -28,7 +28,7 @@ x-launchway-permissions:
     held: organization
     roles: [viewer, developer, maintainer, owner]
 `),
-		Signals: []module.SignalKind{{Kind: pipelines.SignalRefUpdated, Explain: "A push moved a ref."}, {Kind: pipelines.SignalRemoved, Explain: "A repository was removed."}},
+		Signals: []module.SignalKind{{Kind: pipelines.SignalRefUpdated, Explain: "A push moved a ref."}, {Kind: pipelines.SignalPullMerged, Explain: "A pull request was merged with its target to be tested."}, {Kind: pipelines.SignalRemoved, Explain: "A repository was removed."}},
 		Lookups: []module.LookupKind{
 			{Kind: pipelines.LookupRepository, Explain: "Whether an id names a repository."},
 			{Kind: pipelines.LookupCommitOnRef, Explain: "Whether a ref holds a commit."},

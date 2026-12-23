@@ -157,11 +157,17 @@ func TestANewerRevisionReplacesTheFlightOfTheOneBefore(t *testing.T) {
 	w.linked(t, "p", repo)
 	source := "on: {push: {}, pull_request: {}}\n" + pullSteps
 	apart := map[string]any{"number": 14, "ref": "refs/launchway/pull/14/merge"}
-	kept := w.pullPlanned(t, pullOf(t, repo, 1, apart), "supersede: false\n"+source)
-	w.pullPlanned(t, pullOf(t, repo, 2, apart), "supersede: false\n"+source)
+	running := func(raw []byte, source string) pipelines.Flight {
+		t.Helper()
+		f := w.pullPlanned(t, raw, source)
+		w.take(t)
+		return f
+	}
+	kept := running(pullOf(t, repo, 1, apart), "supersede: false\n"+source)
+	running(pullOf(t, repo, 2, apart), "supersede: false\n"+source)
 	branch, _ := w.pushRunning(t, repo, "refs/heads/refs/launchway/pull/12/merge", source, 1)
-	other := w.pullPlanned(t, pullOf(t, repo, 1, map[string]any{"number": 13, "ref": "refs/launchway/pull/13/merge"}), source)
-	older := w.pullPlanned(t, pullOf(t, repo, 2, nil), source)
+	other := running(pullOf(t, repo, 1, map[string]any{"number": 13, "ref": "refs/launchway/pull/13/merge"}), source)
+	older := running(pullOf(t, repo, 2, nil), source)
 	newer := w.pullPlanned(t, pullOf(t, repo, 3, nil), source)
 	w.runReplaces(t)
 	if c := w.flightOf(t, older.ID).Cancel; c == nil || c.Cause != pipelines.CauseReplaced || c.ReplacedBy == nil || c.ReplacedBy.ID != newer.ID {

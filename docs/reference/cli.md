@@ -166,6 +166,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git get-raw-file <repository>` | `gitGetRawFile` | Download a file of a repository | `git.read` |
 | `git get-repository <repository>` | `gitGetRepository` | Read a repository | `git.read` |
 | `git list-commits <repository>` | `gitListCommits` | List the commits of a ref | `git.read` |
+| `git list-pull-checks <repository> <number>` | `gitListPullChecks` | List the checks of a pull request | `git.read` |
 | `git list-pull-requests <repository>` | `gitListPullRequests` | List pull requests | `git.read` |
 | `git list-pull-reviews <repository> <number>` | `gitListPullReviews` | List the reviews of a pull request | `git.read` |
 | `git list-pull-revisions <repository> <number>` | `gitListPullRevisions` | List the revisions of a pull request | `git.read` |
@@ -188,6 +189,7 @@ The `launchway` program makes one command of each operation a bearer token can r
 | `git review-pull-request <repository> <number>` | `gitReviewPullRequest` | Review a pull request | `git.review` |
 | `git set-repository-visibility <repository>` | `gitSetRepositoryVisibility` | Set who may read a repository | `git.visibility` |
 | `git start-pull-thread <repository> <number>` | `gitStartPullThread` | Comment on a pull request | `git.review` |
+| `git test-pull-request <repository> <number>` | `gitTestPullRequest` | Test a pull request again | `git.pull_write` |
 | `git unask-pull-reviewer <repository> <number> <reviewer>` | `gitUnaskPullReviewer` | Take back the asking of a review | `git.pull_unask` |
 | `git update-pull-request <repository> <number>` | `gitUpdatePullRequest` | Change a pull request | `git.pull_write` |
 | `git update-repository <repository>` | `gitUpdateRepository` | Change a repository | `git.admin` |

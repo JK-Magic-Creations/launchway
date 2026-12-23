@@ -496,6 +496,58 @@ func TestAPurgeWhoseJobWasLostIsDrivenOnByAskingAgain(t *testing.T) {
 	}
 }
 
+// Who pushed the branches of a repository goes with it, a batch at a time, and a branch that is deleted has nobody.
+func TestThePushersOfARepositoryGoWithItABatchAtATime(t *testing.T) {
+	w := newMirrorWorldWith(t, git.Config{EraseBatch: 1})
+	branches := []string{"a", "b", "c", "d"}
+	known := func() int {
+		n := 0
+		w.do(t, func(ctx context.Context, u *work.Unit) error {
+			n = 0
+			for _, b := range branches {
+				_, err := gitdb.New(u.Tx()).BranchPusher(ctx, gitdb.BranchPusherParams{OrgID: u.Organization(), RepositoryID: w.repo.ID, Branch: b, Commit: hex("2")})
+				if err == nil {
+					n++
+				} else if !tenancy.IsNoRows(err) {
+					return err
+				}
+			}
+			return nil
+		})
+		return n
+	}
+	for _, b := range branches {
+		w.moved(t, "refs/heads/"+b, hex("1"), hex("2"))
+	}
+	w.moved(t, "refs/tags/a", hex("1"), hex("2"))
+	if n := known(); n != 4 {
+		t.Fatalf("the pushers of %d branches are known, want 4", n)
+	}
+	w.moved(t, "refs/heads/d", hex("2"), strings.Repeat("0", 40))
+	if n := known(); n != 3 {
+		t.Errorf("after a branch was deleted %d are known, want 3", n)
+	}
+	trashed := w.repo
+	w.do(t, func(ctx context.Context, u *work.Unit) (err error) {
+		trashed, err = w.h.Trash(ctx, u, trashed.ID, trashed.Version)
+		return err
+	})
+	w.do(t, func(ctx context.Context, u *work.Unit) error {
+		_, err := w.h.Purge(ctx, u, trashed.ID, trashed.Version, trashed.Name)
+		return err
+	})
+	for want := 2; want >= 0; want-- {
+		if n := known(); n != want {
+			t.Errorf("%d are left, want %d", n, want)
+		}
+		raws := w.jobs.payloads(t, git.KindRepositoryPurge)
+		w.do(t, func(ctx context.Context, u *work.Unit) error { return w.h.PurgeStep(ctx, u, raws[len(raws)-1]) })
+	}
+	if w.entriesOf(git.KindPurged) != 1 {
+		t.Errorf("%d entries of a finished purge, want 1", w.entriesOf(git.KindPurged))
+	}
+}
+
 // A revision a cause outside the revision keeps from being read (the storage is not ready, or busy) is put off with a wait that doubles, and
 // when it has been put off for a day it is given up on as unread with the reason unavailable, and an entry says so; a push gives it a fresh try.
 func TestARevisionThatCannotBeReadForADayIsGivenUpOnAsUnavailable(t *testing.T) {

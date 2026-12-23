@@ -118,7 +118,14 @@ func (w *flightWorld) readAll(t *testing.T, n int, files map[string]string) {
 // lanes are the Flights of the pipeline p: the one of the target's definition, and the one of the pull request's.
 func (w *flightWorld) lanes(t *testing.T) (target, own pipelines.Flight) {
 	t.Helper()
-	for _, f := range w.flightsOf(t, "p") {
+	var all []pipelines.Flight
+	if err := w.do(t, w.a, true, func(ctx context.Context, u *work.Unit) (err error) {
+		all, err = w.flights.ListFlights(ctx, u, "p", 0, 100, true)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range all {
 		switch {
 		case f.Pull == nil:
 		case f.Pull.Proposed:
@@ -240,6 +247,7 @@ func TestTheEndOfAFlightForAPullRequestIsTold(t *testing.T) {
 		t.Errorf("the repeat is for %+v", again.Pull)
 	}
 	w.wasTold(t, "the repeat", "p pending")
+	w.take(t)
 	w.pullPlanned(t, pullOf(t, repo, 2, nil), source)
 	w.told.all = nil
 	w.told.fail = errors.New("no")
