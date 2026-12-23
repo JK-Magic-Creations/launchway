@@ -5,10 +5,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -154,8 +152,9 @@ func runProof(t *testing.T, c proofCase) proofRun {
 		t.Fatalf("the steps: %d %v %v", status, steps, err)
 	}
 	out.steps, out.log = string(raw), w.stepLog(t, id, "deploy")
-	if treeHolds(t, logs, proofSecret) || strings.Contains(stationLog.String(), proofSecret) {
-		t.Error("the value is in what the Station keeps of the step, or in its own log")
+	// The Station removes the file of a log the server took, and what it sent of it is what the server holds: the same bytes, by their digest.
+	if strings.Contains(out.log, proofSecret) || strings.Contains(stationLog.String(), proofSecret) || treeHolds(t, logs, proofSecret) {
+		t.Error("the value is in what the Station sent or keeps of the step, or in its own log")
 	}
 	ex.mu.Lock()
 	out.ran = len(ex.steps)
@@ -210,33 +209,6 @@ func proofStore(t *testing.T, ceiling string) *secrets.Layer {
 		t.Fatal(err)
 	}
 	return secrets.NewLayer(readers, allowed)
-}
-
-// stepLog is the log of a step as the server gives it to a viewer: the Station removes its own when the server has it. It is empty when
-// the server says there is none.
-func (w *cloneWorld) stepLog(t *testing.T, flight, step string) string {
-	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, w.base+flightsOfAcme+flight+"/steps/"+step+"/log", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Authorization", "Bearer "+w.viewer.Text)
-	res, err := w.client.Do(t.Context(), req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := io.ReadAll(res.Body)
-	if err = errors.Join(err, res.Body.Close()); err != nil {
-		t.Fatal(err)
-	}
-	switch res.StatusCode {
-	case http.StatusOK:
-		return string(raw)
-	case http.StatusNotFound:
-		return ""
-	}
-	t.Fatalf("the log of %s: %d %s", step, res.StatusCode, raw)
-	return ""
 }
 
 func cmpOr(a, b string) string {

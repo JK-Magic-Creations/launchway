@@ -193,6 +193,8 @@ type stepResult struct {
 	Tests *testsResult `json:"tests,omitempty"`
 	// LogUnfinished says the server did not take all of the step's log, so it is not kept.
 	LogUnfinished bool `json:"log_unfinished,omitempty"`
+	// LogRefused is why the server took no more of the log, a word of refusalOf, and empty for a log that ended otherwise.
+	LogRefused string `json:"log_refused,omitempty"`
 	// Idle says the part of a divided step had nothing to do, and ItemTimes how long each of its items took, -1 for one nobody timed.
 	Idle      bool    `json:"idle,omitempty"`
 	ItemTimes []int64 `json:"item_times,omitempty"`

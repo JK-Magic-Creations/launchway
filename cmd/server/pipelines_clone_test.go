@@ -355,6 +355,33 @@ func lookUntil(t *testing.T, what string, is func() bool) {
 	}
 }
 
+// stepLog is the log of a step as the server gives it to a viewer: the Station removes its own when the server has it. It is empty when
+// the server says there is none.
+func (w *cloneWorld) stepLog(t *testing.T, flight, step string) string {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, w.base+flightsOfAcme+flight+"/steps/"+step+"/log", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+w.viewer.Text)
+	res, err := w.client.Do(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(res.Body)
+	if err = errors.Join(err, res.Body.Close()); err != nil {
+		t.Fatal(err)
+	}
+	switch res.StatusCode {
+	case http.StatusOK:
+		return string(raw)
+	case http.StatusNotFound:
+		return ""
+	}
+	t.Fatalf("the log of %s: %d %s", step, res.StatusCode, raw)
+	return ""
+}
+
 // ended waits for the Flight to end and returns it.
 func (w *cloneWorld) ended(t *testing.T, token, id string) map[string]any {
 	t.Helper()
@@ -409,6 +436,7 @@ func (w *cloneWorld) fetches(t *testing.T, org, repository, service, token strin
 	return res.StatusCode
 }
 
+// treeHolds says whether a file under dir holds the text. A file that goes while it looks holds nothing any more.
 func treeHolds(t *testing.T, dir, text string) bool {
 	t.Helper()
 	root, err := os.OpenRoot(dir)
@@ -422,11 +450,17 @@ func treeHolds(t *testing.T, dir, text string) bool {
 	}()
 	found := false
 	if err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, werr error) error {
-		if werr != nil || d.IsDir() {
+		if errors.Is(werr, fs.ErrNotExist) || werr == nil && d.IsDir() {
+			return nil
+		}
+		if werr != nil {
 			return werr
 		}
 		raw, rerr := fs.ReadFile(root.FS(), path)
 		found = found || strings.Contains(string(raw), text)
+		if errors.Is(rerr, fs.ErrNotExist) {
+			return nil
+		}
 		return rerr
 	}); err != nil {
 		t.Fatal(err)

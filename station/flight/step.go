@@ -14,7 +14,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -62,8 +61,6 @@ type StepHandler struct {
 	// live are the items whose steps run here, and busy those whose kept result is being sent; both are read and set under mu.
 	live map[string]bool
 	busy map[string]chan struct{}
-	// worked says this run of the program has taken up a step: the logs in logDir are then not all of an earlier run.
-	worked atomic.Bool
 }
 
 // prepared is a step that is about to run, with what is kept of it once it ended.
@@ -115,25 +112,18 @@ func (h *StepHandler) Recover(ctx context.Context) error {
 	if err := h.inner.Recover(ctx); err != nil {
 		return err
 	}
-	// Nothing of an earlier run runs any more. Its checkouts are customers' code and its step logs what their steps wrote, and
-	// a step this Station does not get again would leave its own for good. Those of a step that ended and whose result waits
-	// for the server stay: Deliver, which comes next, sends from them and removes them.
-	if err := removeOfItems(h.Workspaces, "", h.isKept); err != nil {
+	// Nothing of an earlier run runs any more. Its checkouts are customers' code, and a step this Station does not get again would leave its
+	// own for good. That of a step that ended and whose result waits for the server stays: Deliver, which comes next, sends from it and removes
+	// it. The logs stay as well: one that is here was not taken by the server, and Deliver removes it when it is older than leftFor.
+	if err := removeOfItems(h.Workspaces, h.isKept); err != nil {
 		h.logger().Warn("workspaces of an earlier run of the program were not removed: remove them by hand", "error", err)
-	}
-	// A Station also asks this as it stops; the logs of its own steps stay until it starts again.
-	if h.worked.Load() {
-		return nil
-	}
-	if err := removeOfItems(h.logDir, logSuffix, h.isKept); err != nil {
-		h.logger().Warn("step logs of an earlier run of the program were not removed: remove them by hand", "error", err)
 	}
 	return nil
 }
 
-// removeOfItems removes everything in dir that is named after an item with the suffix, but for the items isHeld says are
-// still needed. What else is in dir stays.
-func removeOfItems(dir, suffix string, isHeld func(uuid.UUID) bool) error {
+// removeOfItems removes everything in dir that is named after an item, but for the items isHeld says are still needed. What else is
+// in dir stays.
+func removeOfItems(dir string, isHeld func(uuid.UUID) bool) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -143,8 +133,7 @@ func removeOfItems(dir, suffix string, isHeld func(uuid.UUID) bool) error {
 	}
 	var failed []error
 	for _, e := range entries {
-		name, found := strings.CutSuffix(e.Name(), suffix)
-		if id, perr := uuid.Parse(name); !found || perr != nil || id.String() != name || isHeld(id) {
+		if id, perr := uuid.Parse(e.Name()); perr != nil || id.String() != e.Name() || isHeld(id) {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
@@ -195,7 +184,6 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	if w.Began != nil {
 		w.Began(ctx)
 	}
-	h.worked.Store(true)
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
 	k := &keptResult{Item: w.Item, Fence: w.Fence, Flight: work.Flight, Step: work.Step, Artifacts: work.Artifacts, Outputs: work.Outputs, HasReports: len(work.Reports.Tests) > 0}
 	isLogTaken, isHeld, isLeft := false, false, false
@@ -259,14 +247,15 @@ func (h *StepHandler) tidy(ctx context.Context, w agent.Work, isHeld, isLogTaken
 	if !isLost && (isHeld || ctx.Err() != nil && h.isKept(w.Item)) {
 		return nil
 	}
-	return h.forget(w.Item, isLogTaken || isLost)
+	return h.forget(w.Item, isLogTaken)
 }
 
-// voidKept removes what was kept of an item the server gives again: it does so under a higher fence, so the earlier result is void, and
-// nothing of it is used again.
+// voidKept removes what is left of an item the server gives again: it does so under a higher fence, so the earlier result is void, and
+// nothing of it is used again. The log of the earlier run goes too, whatever the server has of it: the new run writes its own to the same
+// file, and nothing of the earlier one may be sent as part of it.
 func (h *StepHandler) voidKept(item uuid.UUID) error {
 	if !h.isKept(item) {
-		return nil
+		return removeFile(h.logPath(item))
 	}
 	h.logger().Warn("the server gave a step again whose result was still kept; that result is removed", "item", item.String())
 	return h.forget(item, true)
@@ -276,7 +265,7 @@ func (h *StepHandler) voidKept(item uuid.UUID) error {
 // it by then and it stays to be sent later, beside the claims and not for longer than keptFor.
 func (h *StepHandler) reportRan(ctx context.Context, c Caller, w agent.Work, k *keptResult) (_ agent.Result, isHeld bool, err error) {
 	out := k.Result
-	if err = report(ctx, c, limited(w, h.SendLimit), "step-result", out); err != nil {
+	if err = reportStep(ctx, c, limited(w, h.SendLimit), out); err != nil {
 		if ctx.Err() == nil && !isRefused(ctx, w, w.Item, w.Fence, err) {
 			h.logger().Warn("the server did not take the result of a step: it stays on this Station's disk and is tried again", "item", w.Item.String(), "error", err)
 			isHeld = h.holdForLater(w, k)

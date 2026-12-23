@@ -125,14 +125,14 @@ func (h *StepHandler) keep(k *keptResult) {
 	}
 }
 
-// forgetUnreadable removes a kept result that cannot be read and, when its name is an item's, that item's checkout and log: nothing
-// will ever send them.
+// forgetUnreadable removes a kept result that cannot be read and, when its name is an item's, that item's checkout: nothing will ever send
+// them. Nothing says whether the server has the log, so it stays for leftFor.
 func (h *StepHandler) forgetUnreadable(name string) error {
 	item, err := uuid.Parse(strings.TrimSuffix(filepath.Base(name), keptSuffix))
 	if err != nil || item.String()+keptSuffix != filepath.Base(name) {
 		return removeFile(name) // no item's result, whatever its name reads as
 	}
-	return h.forget(item, true)
+	return h.forget(item, false)
 }
 
 // isRefusedForGood says whether the server answered that it does not take this, now or later: the run is gone, the item is another's
@@ -376,7 +376,7 @@ func (h *StepHandler) giveUpLog(k *keptResult, why error) {
 func (h *StepHandler) sendKeptResult(ctx context.Context, w agent.Work, c Caller, k *keptResult, gaveUp func() bool, log *slog.Logger) {
 	// A server that cannot be reached, or answers that it is in trouble, is asked for the send limit or as long as the lease lasts; then the
 	// result waits for the next call.
-	err := report(ctx, c, limited(w, h.SendLimit), "step-result", k.Result)
+	err := reportStep(ctx, c, limited(w, h.SendLimit), k.Result)
 	switch {
 	case ctx.Err() != nil && err != nil:
 		return // the program stops: it is sent at the next start
@@ -388,7 +388,7 @@ func (h *StepHandler) sendKeptResult(ctx context.Context, w agent.Work, c Caller
 	default:
 		log.Info("the kept result of a step was sent", "ended_at", k.EndedAt, "code", k.Result.Code)
 	}
-	if err = h.forget(k.Item, err != nil || k.isLogTaken()); err != nil {
+	if err = h.forget(k.Item, k.isLogTaken()); err != nil {
 		log.Warn("what was kept of a step could not be removed", "error", err)
 	}
 }
@@ -426,6 +426,10 @@ func (h *StepHandler) sendRest(ctx context.Context, w agent.Work, stream *runnin
 			}
 			log.Warn("the log of the step was not kept", "error", err)
 			h.giveUpLog(k, hide(err))
+		}
+		if stream.refused != "" {
+			k.Result.LogUnfinished, k.Result.LogRefused = true, stream.refused
+			h.noteRefused(k)
 		}
 		k.Result.LogUnfinished = k.Result.LogUnfinished || stream.lost
 		k.IsLogEnded = true

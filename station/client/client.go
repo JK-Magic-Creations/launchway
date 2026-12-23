@@ -66,6 +66,18 @@ const problemType = "urn:launchway:problem:"
 // clockCode is the code of the refusal of a request whose times are too far from the server's clock.
 const clockCode = "clock_skew"
 
+// The codes of the refusals of a part of an object a Station writes.
+const (
+	// CodeStorageFull: the storage of the Organization is used up.
+	CodeStorageFull = "storage_full"
+	// CodeObjectTooLarge: the object would be larger than it may be.
+	CodeObjectTooLarge = "object_too_large"
+	// CodeObjectTooManyParts: the object has as many parts as it may have.
+	CodeObjectTooManyParts = "object_too_many_parts"
+	// CodeDigestMismatch: the bytes that arrived are not the ones the SHA-256 was made of.
+	CodeDigestMismatch = "digest_mismatch"
+)
+
 // finalCodes are the codes of the server for the statuses that end what a Station does: its credential, an item or a result. The same status
 // with another code, or with none, is not the server's word on that.
 func finalCodes() map[int][]string {

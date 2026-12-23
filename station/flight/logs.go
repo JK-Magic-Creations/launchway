@@ -98,6 +98,8 @@ type logStream struct {
 	truncated bool
 	// lost says the hold of the item was lost (or the server refused the Station): nothing of the log is ended, since nothing of it is read.
 	lost bool
+	// refused is why the server takes no more of the log, a word of refusalOf, empty while it does: what it holds is not ended either.
+	refused string
 	// unsure is how long the part was whose sending ended without an answer: the server may hold it. It is sent again as it was, not with what
 	// the step wrote since, because the server knows a part it holds by its place and its length.
 	unsure int
@@ -159,8 +161,8 @@ func (l *logStream) pump(ctx context.Context, final bool) error {
 		}
 		n, rerr := f.ReadAt(buf[:size], l.sent)
 		if n > 0 {
-			if err = l.send(ctx, buf[:n], final); err != nil {
-				return err
+			if err = l.send(ctx, buf[:n], final); err != nil || l.stopped {
+				return err // a part that is refused for good is not read and sent again
 			}
 		}
 		if errors.Is(rerr, io.EOF) || (rerr == nil && n == 0) {
@@ -182,7 +184,7 @@ func (l *logStream) truncate(ctx context.Context, final bool) error {
 		l.stopped = true
 		return nil
 	}
-	if err = l.send(ctx, []byte(logMarker), final); err != nil {
+	if err = l.send(ctx, []byte(logMarker), final); err != nil || l.stopped {
 		return err
 	}
 	l.stopped, l.truncated = true, true
@@ -197,11 +199,15 @@ func (l *logStream) send(ctx context.Context, part []byte, final bool) error {
 		l.noteAnswer(err)
 		return err
 	}
-	var err error
-	if final && l.retry != nil {
-		err = l.retry(ctx, "the end of the log to reach the server", call)
-	} else {
-		err = call(ctx)
+	try := func() error {
+		if final {
+			return retriedBy(ctx, l.retry, "the end of the log to reach the server", call)
+		}
+		return call(ctx)
+	}
+	err := try()
+	if errors.Is(err, client.ErrRejected) && refusalOf(err) == refusedChecksum {
+		err = try() // it was damaged on the way: the bytes are here, and are sent once more
 	}
 	switch {
 	case err == nil:
@@ -213,8 +219,7 @@ func (l *logStream) send(ctx context.Context, part []byte, final bool) error {
 		l.log.Warn("the server takes no more of the log of this step: the Station no longer holds it", "error", err)
 		return nil
 	case errors.Is(err, client.ErrRejected):
-		l.stopped = true
-		l.log.Warn("the server takes no more of the log of this step: it passed the limit", "error", err)
+		l.refuse(err)
 		return nil
 	}
 	l.unsure = len(part)
@@ -222,7 +227,8 @@ func (l *logStream) send(ctx context.Context, part []byte, final bool) error {
 }
 
 // finish sends what is left of the log once the step has ended and its file is closed, and ends the object, so the result that follows may
-// name it. The file stays: it is the Station's own record, for its operator to keep or remove. An error is the log's, never the step's.
+// name it. A log the server took no more of is not ended. The file is not touched: it is removed once the server has all of it, and
+// otherwise stays for leftFor (forget and sweepLeft). An error is the log's, never the step's.
 func (l *logStream) finish(ctx context.Context) error {
 	if err := l.pump(ctx, true); err != nil {
 		return err
@@ -235,7 +241,7 @@ func (l *logStream) finish(ctx context.Context) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.lost {
+	if l.lost || l.refused != "" {
 		return nil
 	}
 	if l.sent == 0 {
@@ -245,16 +251,12 @@ func (l *logStream) finish(ctx context.Context) error {
 		_, err := l.obj.CommitObject(ctx, l.item, logName, l.fence, l.sent, hex.EncodeToString(l.sum.Sum(nil)))
 		return err
 	}
-	var err error
-	if l.retry != nil {
-		err = l.retry(ctx, "the end of the log to be kept", commit)
-	} else {
-		err = commit(ctx)
+	err := retriedBy(ctx, l.retry, "the end of the log to be kept", commit)
+	if errors.Is(err, client.ErrRejected) {
+		l.refuse(err)
+		return nil
 	}
-	if err != nil {
-		return err
-	}
-	return nil
+	return err
 }
 
 // noteAnswer notes when the server stopped taking parts and when it took one again. A final answer is neither.
@@ -343,6 +345,9 @@ func (l *logStream) resume(ctx context.Context, note string) error {
 	case errors.Is(err, client.ErrConflict):
 		have = info.Size() // it was ended already, or the item is lost: the end of the log says which
 		l.stopped = true
+	case errors.Is(err, client.ErrRejected):
+		l.refuse(err)
+		return nil
 	case err != nil:
 		return err
 	}

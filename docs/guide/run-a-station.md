@@ -251,7 +251,19 @@ The guard stops the step's own packets. It does not stop a proxy or another serv
 
 The program must be a static one, as the released Station is. In Kubernetes the steps' network policy keeps them from these addresses instead (chart `executor.kubernetes.stepNetwork`), so the cluster must enforce network policy.
 
-When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`, the workspaces that run left there and its step logs in `logs`: neither the checkout nor the output of a step that was cut off stays. The step logs of a run stay until the Station starts again. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
+When the Station starts it removes the containers that an earlier run of it left behind, those made for workspaces under its `--work-dir`, and the workspaces that run left there: the checkout of a step that was cut off does not stay. So give every Station its own `--work-dir`: two Stations that share one would remove each other's running steps.
+
+**The step logs on the Station.** A Station now deletes a step's log from its work directory once the server has it; read finished logs in the Flight, with the command line or through the API. A log that the server did not take whole stays in `logs` under the `--work-dir`, named after the step's item, for seven days after it was last written, also when the Station is started again. It is removed after that when the Station next starts or next sends something it had kept. When the server refused the rest of a log, the Flight has a warning that says why and that the Station has the log, and the last line of the file says it too:
+
+| The warning says | What to do |
+|---|---|
+| The storage of the Organization is used up. | Remove artifacts or packages that are not needed, or raise the Organization's storage limit. |
+| It is larger than the Organization allows. | Raise the setting `pipelines.log_max_bytes`, or have the step print less. |
+| It has as many parts as an object may have. | Have the step print less, or run it as several steps. |
+| A part of it did not arrive as it was sent, twice. | Look for something between the Station and the server that changes requests, such as a proxy. |
+| The server refused a part of it. | Read the Station's own log for the server's answer. |
+
+These files hold what the steps printed, with secrets masked, and only the Station's account can read them. While an Organization has no room for its logs, each step leaves its whole log here for those seven days, so watch the disk.
 
 A machine that ran steps with an earlier version and whose runtime defaults to `journald` (Podman on several distributions) still holds that unmasked output in its journal. Delete it, and rotate any secret a step may have printed. Vacuuming removes the whole journal of the machine, not only the Station's entries, so save first what you must keep:
 
