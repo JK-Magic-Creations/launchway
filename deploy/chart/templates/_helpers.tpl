@@ -149,6 +149,9 @@ imagePullSecrets:
 {{- with $v.blobs.region }}
 - {{ printf "-blob-region=%s" . | quote }}
 {{- end }}
+{{- if and (or $v.server.proxyHeaders.client $v.server.proxyHeaders.relayed) (lt (len $v.server.trustedProxies) 2) }}
+{{- fail "server.proxyHeaders are the headers of the public proxy in front of your own: name both in server.trustedProxies, your own first" }}
+{{- end }}
 {{- range $v.server.trustedProxies }}
 - {{ printf "-trusted-proxies=%s" (join "," .) | quote }}
 {{- end }}
