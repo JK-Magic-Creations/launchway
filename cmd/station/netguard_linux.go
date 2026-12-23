@@ -18,8 +18,8 @@ import (
 	"github.com/jk-magic-creations/launchway-kernel/station/container"
 )
 
-// netguard is what a holder container runs (station/container, guard.go): it makes the metadata addresses unreachable in the network it
-// shares with a step, gives up every capability, says so, and waits to be removed.
+// netguard is what a holder container runs (station/container, guard.go): in the network it shares with a step it makes the metadata
+// addresses unreachable and lets nobody outside connect in, gives up every capability, says so, and waits to be removed.
 func netguard(stdout, stderr io.Writer) int {
 	if err := block(httpclient.MetadataAddresses()); err != nil {
 		return say(stderr, exitFailed, "launchway-guard: %v\n", err)
@@ -36,10 +36,10 @@ func netguard(stdout, stderr io.Writer) int {
 	return exitOK
 }
 
-// block adds the packet filter's drops and, for the usual case of a clear "no route", an unreachable route to each address. Then it
-// proves both: a plain socket and one bound to each interface cannot send there.
+// block sets the packet filter and, for the usual case of a clear "no route", an unreachable route to each address. Then it proves what
+// was done for the addresses: a plain socket and one bound to each interface cannot send there.
 func block(addresses []netip.Addr) error {
-	if err := dropPackets(addresses); err != nil {
+	if err := filterPackets(addresses); err != nil {
 		return fmt.Errorf("the packet filter could not be set: %w", err)
 	}
 	for _, a := range addresses {

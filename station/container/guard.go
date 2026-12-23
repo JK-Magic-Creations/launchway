@@ -22,7 +22,9 @@ import (
 // A step must not get what the machine it runs on may do in its cloud: the instance metadata service gives the machine's role to whoever
 // asks from the machine's network, a container's included. A hop limit on the service does not help where the runtime sends from the
 // host's own network stack, as rootless Podman does. So the step joins the network of a holder container that has made the metadata
-// addresses unreachable first. The holder's image is made by the Station from its own program and nothing else, never from the step's:
+// addresses unreachable first, and that lets nobody outside connect to the step or its services: they reach each other on localhost, no port
+// is published, and a check of a service runs in its container. So steps are kept apart whatever firewall the runtime uses (network.go says
+// what the runtime does by itself). The holder's image is made by the Station from its own program and nothing else, never from the step's:
 // an image says what runs in its containers (a health check, a volume over a path), and the holder may change the network. The program
 // sets a packet filter and routes, gives up every capability it had (it leaves user 0, which needs two more to change user) and waits.
 // A step has no capability over that network, so it cannot take them away. A step whose holder does not say it is ready, or is not
@@ -39,7 +41,7 @@ const (
 	GuardReady = "launchway-guard: ready"
 	// guardWait bounds the start of a holder, to its ready line.
 	guardWait = stopWait
-	// guardMemory and guardPids are a holder's limits: it sets a few routes and sleeps.
+	// guardMemory and guardPids are a holder's limits: it sets its rules and sleeps.
 	guardMemory = 64 << 20
 	guardPids   = 64
 	guardSaid   = 1024

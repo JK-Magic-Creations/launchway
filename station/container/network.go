@@ -61,8 +61,9 @@ func outOfAddresses(err error) bool {
 }
 
 // makeIsolated makes a network with Podman's own API, as the one it shares with Docker does not take the option isolate. strict keeps the
-// network from every other, the runtime's default one included. The network has no name service: a step finds its services on localhost.
-// The answer is the network as made, and one that does not say strict is refused.
+// network from every other, the runtime's default one included; with netavark's iptables firewall only until any isolated network loses its last
+// container, as all share one rule that goes with the first. There the holder keeps steps apart (guard.go). The network has no name service: a
+// step finds its services on localhost. The answer is the network as made, and one that does not say strict is refused.
 func (e *Executor) makeIsolated(ctx context.Context, name string, labels map[string]string) error {
 	var made struct {
 		Options map[string]string `json:"options"`

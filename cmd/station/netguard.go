@@ -23,6 +23,7 @@ func guardProgram(ctx context.Context, mode string, identity bool, try func(cont
 			return "", errGuardOff
 		}
 		log.Warn("steps can reach this machine's cloud metadata service, if it has one, and with it the machine's cloud identity: --block-metadata is off")
+		log.Warn("only the container runtime's firewall keeps steps from each other: with Podman and no nftables firewall, run one step at a time (--max-items 1)")
 		return "", nil
 	}
 	program, err := os.Executable()
