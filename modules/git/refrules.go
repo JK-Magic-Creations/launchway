@@ -177,12 +177,28 @@ func ruleFacts(r RefRule) map[string]any {
 
 // RefRules is a page of the rules of a repository (or of the Organization, for the zero id), in the order of their ids, after a cursor.
 func (*Hosting) RefRules(ctx context.Context, u *work.Unit, repo, after uuid.UUID, size int32) ([]RefRule, error) {
-	rows, err := gitdb.New(u.Tx()).ListRefRules(ctx, gitdb.ListRefRulesParams{OrgID: u.Organization(), RepositoryID: scopeOf(repo), After: after, Size: size})
+	rows, err := listRules(ctx, gitdb.New(u.Tx()), u.Organization(), repo, after, size)
 	out := make([]RefRule, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, ruleOf(r))
 	}
 	return out, err
+}
+
+// listRules reads a page of the rules of a place, by the statement of that place.
+func listRules(ctx context.Context, q *gitdb.Queries, org, repo, after uuid.UUID, size int32) ([]gitdb.GitRefRule, error) {
+	if repo == uuid.Nil {
+		return q.ListOrgRefRules(ctx, gitdb.ListOrgRefRulesParams{OrgID: org, After: after, Size: size})
+	}
+	return q.ListRefRules(ctx, gitdb.ListRefRulesParams{OrgID: org, RepositoryID: repo, After: after, Size: size})
+}
+
+// countRules is how many rules a place has, by the statement of that place.
+func countRules(ctx context.Context, q *gitdb.Queries, org, repo uuid.UUID) (int64, error) {
+	if repo == uuid.Nil {
+		return q.CountOrgRefRules(ctx, org)
+	}
+	return q.CountRefRules(ctx, gitdb.CountRefRulesParams{OrgID: org, RepositoryID: repo})
 }
 
 // RefRule is one rule of a repository (or of the Organization).
@@ -214,7 +230,7 @@ func (h *Hosting) CreateRefRule(ctx context.Context, u *work.Unit, repo uuid.UUI
 			return RefRule{}, err
 		}
 	}
-	n, err := q.LockRefRules(ctx, gitdb.LockRefRulesParams{OrgID: u.Organization(), RepositoryID: scopeOf(repo)})
+	n, err := countRules(ctx, q, u.Organization(), repo)
 	if err != nil {
 		return RefRule{}, err
 	}
