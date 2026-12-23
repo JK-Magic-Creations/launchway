@@ -183,16 +183,18 @@ func (r *resweeper) one(ctx context.Context, lease operate.Lease, scope tenancy.
 	return r.fillAll(ctx, lease, scope)
 }
 
-// fillAll fills batch after batch until none are left. A long fill says once a beat that the build is still there: without it, the
-// record would be older than resweepGap and the next server to read it would begin the look again.
+// fillAll passes over what an older build left out, a batch a transaction, until a whole pass from the front finds nothing: a
+// server of that build may write behind the pass while it goes. A long fill says once a beat that the build is still there:
+// without it, the record would be older than resweepGap and the next server to read it would begin the look again.
 func (r *resweeper) fillAll(ctx context.Context, lease operate.Lease, scope tenancy.Scope) error {
 	var after graph.FillPosition
-	beat := r.clock.Now()
-	for filled := 1; filled > 0; {
+	beat, inPass := r.clock.Now(), 0
+	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		lease.Progress()
+		filled := 0
 		if err := admin.Operate(ctx, scope, tenancy.Options{}, func(ctx context.Context, tx tenancy.Tx) (ferr error) {
 			filled, after, ferr = r.fill(ctx, tx, scope, after)
 			return ferr
@@ -201,17 +203,30 @@ func (r *resweeper) fillAll(ctx context.Context, lease operate.Lease, scope tena
 		}
 		if now := r.clock.Now().Truncate(time.Microsecond); now.Sub(beat) >= resweepBeat {
 			beat = now
-			if _, err := r.record(ctx, lease, func(sw projects.Sweep, _ bool) projects.Sweep {
-				if sw.Build == r.build {
-					sw.SeenAt = now
-				}
-				return sw
-			}); err != nil {
+			if err := r.stillThere(ctx, lease, now); err != nil {
 				return err
 			}
 		}
+		if inPass += filled; filled > 0 {
+			continue
+		}
+		if inPass == 0 {
+			return nil
+		}
+		after, inPass = graph.FillPosition{}, 0
 	}
-	return nil
+}
+
+// stillThere records that this build is there, unless the record is already older than resweepGap: then no server of it was there
+// for that long, and the look is to be begun again, which a record made now would hide.
+func (r *resweeper) stillThere(ctx context.Context, lease operate.Lease, now time.Time) error {
+	_, err := r.record(ctx, lease, func(sw projects.Sweep, _ bool) projects.Sweep {
+		if sw.Build == r.build && now.Sub(sw.SeenAt) <= resweepGap {
+			sw.SeenAt = now
+		}
+		return sw
+	})
+	return err
 }
 
 // payOwed tries, once a beat, the next page of the Organizations still owed a look. Nothing tells it of a resume: a resumed

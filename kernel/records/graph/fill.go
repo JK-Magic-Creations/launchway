@@ -17,8 +17,9 @@ type FillPosition struct {
 }
 
 // FillFarIDs gives their far ids to a batch of the Organization's edges that have none (written by a build that did not know them),
-// at most MaxBatch, from the position after on, and answers how many it filled and where the next batch begins: fewer than
-// MaxBatch means none are left. It changes nothing a read says. Call it in a transaction of its own until it answers fewer.
+// at most MaxBatch, from the position after on, and answers how many it filled and where the next batch begins. It changes
+// nothing a read says. Call it in a transaction of its own, from the front until it fills none, and again from the front while
+// such a pass filled any.
 func (g *Graph) FillFarIDs(ctx context.Context, tx tenancy.Tx, scope tenancy.Scope, after FillPosition) (int, FillPosition, error) {
 	if tx == nil {
 		return 0, after, ErrNoTransaction
