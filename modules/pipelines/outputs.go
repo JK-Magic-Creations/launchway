@@ -66,6 +66,9 @@ const (
 // For is the work as a Station that runs the named things is given it. One that does not name what the step needs would leave it out without
 // a word, as it knows no such field: it is given commands that say so and fail, and nothing of the step's own.
 func (w StepWork) For(runs []string) StepWork {
+	if w.Refused {
+		return w // the Station is given nothing of the step
+	}
 	var missing []string
 	for _, need := range []struct {
 		name string

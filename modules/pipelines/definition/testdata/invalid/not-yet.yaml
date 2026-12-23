@@ -3,6 +3,5 @@ steps:
   build:
     image: registry.example/t:1
     run: make
-    station: { pool: build }
     matrix: { os: [a, b] }
     if: flight.branch == 'main'

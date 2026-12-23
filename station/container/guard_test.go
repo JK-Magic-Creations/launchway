@@ -3,6 +3,7 @@ package container_test
 import (
 	"archive/tar"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -192,5 +193,33 @@ func TestOlderImagesOfTheHoldersAreRemoved(t *testing.T) {
 	}
 	if !slices.Equal(f.untagged, []string{"localhost/launchway-guard:before"}) {
 		t.Errorf("removed %v", f.untagged)
+	}
+}
+
+// Only a runtime's refusal, or a holder that ended and said why, shows that no holder can run here: that is what may switch the guard off
+// (--block-metadata auto). A passing fault leaves it on.
+func TestOnlyARefusalOrAHolderThatSaidWhyMeansItCannotGuard(t *testing.T) {
+	broken, silent := []byte{1, 0, 0}, []byte{}
+	for name, c := range map[string]struct {
+		arrange func(*fakeEngine)
+		cannot  bool
+	}{
+		"it said why":          {func(f *fakeEngine) { f.guardSays = "launchway-guard: operation not permitted\n" }, true},
+		"the runtime refused":  {func(f *fakeEngine) { f.refuse = "start" }, true},
+		"it said nothing":      {func(f *fakeEngine) { f.guardOut = &silent }, false},
+		"the stream broke":     {func(f *fakeEngine) { f.guardOut = &broken }, false},
+		"no word in time":      {func(f *fakeEngine) { f.guardHangs = true }, false},
+		"it could not be seen": {func(f *fakeEngine) { f.guardUnseen = true }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFakeEngine(t)
+			c.arrange(f)
+			within, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			err := guarded(t, f).TryGuard(within, t.TempDir())
+			if !errors.Is(err, container.ErrGuard) || errors.Is(err, container.ErrCannotGuard) != c.cannot {
+				t.Errorf("%v: want ErrCannotGuard %v", err, c.cannot)
+			}
+		})
 	}
 }

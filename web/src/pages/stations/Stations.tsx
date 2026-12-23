@@ -19,6 +19,7 @@ import { TextField } from "../../kit/TextField.tsx";
 import { Time } from "../../kit/Time.tsx";
 import { ConfirmRevoke } from "./ConfirmRevoke.tsx";
 import { Connect } from "./Connect.tsx";
+import { Serves } from "./Serves.tsx";
 
 type Pool = Schemas["StationPool"];
 type Station = Schemas["StationInfo"];
@@ -318,6 +319,15 @@ function Pools({
             onRevoked={(id) => onChanged(`Station ${id} was revoked.`)}
           />
         </Card>
+      )}
+      {current === undefined ? null : (
+        <Serves
+          key={current.id}
+          slug={slug}
+          pool={current}
+          manage={manage}
+          onSaved={() => onChanged(`What the pool ${current.name} serves was saved.`)}
+        />
       )}
       {manage && current !== undefined ? (
         <Connect key={current.id} slug={slug} pool={current.id} poolName={current.name} server={server} />

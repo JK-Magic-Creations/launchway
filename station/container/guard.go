@@ -26,7 +26,8 @@ import (
 // an image says what runs in its containers (a health check, a volume over a path), and the holder may change the network. The program
 // sets a packet filter and routes, gives up every capability it had (it leaves user 0, which needs two more to change user) and waits.
 // A step has no capability over that network, so it cannot take them away. A step whose holder does not say it is ready, or is not
-// running once the step has started, does not run.
+// running once the step has started, does not run. Podman starts a holder that has died again when a container joins it, with a network that
+// has no rules yet, so for that moment the container can run before they are set, until the check after its start ends it.
 
 const (
 	// labelGuard marks a holder, which is removed after the step that shares its network.
@@ -196,8 +197,11 @@ func (e *Executor) guard(ctx context.Context, s agent.Step) (holder, error) {
 		return h, fmt.Errorf("%w: %w", ErrGuard, err)
 	}
 	started, running, err := e.state(ctx, made.ID)
-	if err != nil || !running {
-		return h, fmt.Errorf("%w: the holder did not stay: %w", ErrGuard, errors.Join(ErrCannotGuard, err))
+	if err != nil {
+		return h, fmt.Errorf("%w: the holder could not be looked at: %w", ErrGuard, err)
+	}
+	if !running {
+		return h, fmt.Errorf("%w: the holder did not stay", ErrGuard)
 	}
 	h.started = started
 	return h, nil
@@ -218,7 +222,10 @@ func (e *Executor) stillGuarding(ctx context.Context, h holder) error {
 	if err == nil && running && started == h.started {
 		return nil
 	}
-	return fmt.Errorf("%w: the holder stopped or was started again as the step started: %w", ErrGuard, errors.Join(ErrCannotGuard, err))
+	if err != nil {
+		return fmt.Errorf("%w: the holder could not be looked at: %w", ErrGuard, err)
+	}
+	return fmt.Errorf("%w: the holder stopped or was started again as the step started", ErrGuard)
 }
 
 func (e *Executor) state(ctx context.Context, id string) (started string, running bool, err error) {
@@ -271,7 +278,15 @@ func (e *Executor) startGuard(ctx context.Context, id string) (err error) {
 	if said.ready {
 		return nil
 	}
-	return errors.Join(fmt.Errorf("%w: it ended without saying it is ready: %q. The Station's program must be a static one", ErrCannotGuard, said.text), err)
+	// Only a holder that ended and said why shows that none can run here. A wait that ran out, a stream that broke and an end with nothing
+	// said can each be a passing fault, after which the guard must still be on.
+	if err = errors.Join(err, within.Err()); err != nil {
+		return fmt.Errorf("the holder was not heard to be ready: %q: %w", said.text, err)
+	}
+	if len(said.text) == 0 {
+		return errors.New("the holder ended without a word")
+	}
+	return fmt.Errorf("%w: it ended without saying it is ready: %q. The Station's program must be a static one", ErrCannotGuard, said.text)
 }
 
 // readiness keeps the start of what a holder says, and ends the read at its ready line.

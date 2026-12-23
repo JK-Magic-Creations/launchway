@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { addStep, moveBefore, moveBy, moveTogether, outlineOf, removeStep, renameStep, setField } from "./outline.ts";
+import {
+  addStep,
+  moveBefore,
+  moveBy,
+  moveTogether,
+  outlineOf,
+  removeStep,
+  renameStep,
+  setField,
+  setStation,
+} from "./outline.ts";
 import { lineDiff, review } from "./review.ts";
 
 const file = `# the build
@@ -223,5 +233,35 @@ describe("the change in words and in lines", () => {
 
   it("compares two texts line by line", () => {
     expect(lineDiff("a\nb", "a\nc").map((l) => l.kind)).toEqual(["same", "add", "del"]);
+  });
+});
+
+describe("the station of a step", () => {
+  const source = `steps:
+  - name: build
+    station:
+      pool: cloud
+      labels: [gpu]
+    run: make
+  - name: test
+    station: { labels: [linux, x64] } # here
+    run: make test
+  - name: ship
+    station:
+      pool: cloud # keep
+    run: make ship
+`;
+
+  it("reads both forms and shows one with a comment inside without changing it", () => {
+    const [build, check, ship] = outlineOf(source)?.steps ?? [];
+    expect(build?.station).toEqual({ pool: "cloud", labels: ["gpu"] });
+    expect(check?.station).toEqual({ pool: "", labels: ["linux", "x64"] });
+    expect(ship?.fixed.has("station")).toBe(true);
+  });
+
+  it("writes it on one line, keeps the comment of that line, and takes it out when it asks for nothing", () => {
+    const changed = setStation(source, "test", { pool: "cloud", labels: ["x64"] });
+    expect(changed).toContain("    station: { pool: cloud, labels: [x64] } # here\n");
+    expect(setStation(source, "build", { pool: "", labels: [] })).not.toContain("labels: [gpu]");
   });
 });

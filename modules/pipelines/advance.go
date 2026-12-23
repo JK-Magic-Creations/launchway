@@ -75,7 +75,7 @@ func holds(ctx context.Context, step definition.Step, facts map[string]string) (
 // advance decides the pending steps a change can have settled, then ends the Flight if every step has ended. Every step is looked at once, after
 // the steps it needs, so what one of them becomes is known to those behind it and the cost is the graph's own size. The attempts are read once.
 // A Flight that has ended is left alone. The Flight's row is locked by the caller.
-func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pool *uuid.UUID, def *definition.Definition) error {
+func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition) error {
 	if flight.Status(fl.Status).Final() {
 		return nil
 	}
@@ -89,7 +89,7 @@ func (f *Flights) advance(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipe
 		if g.result[name].Status != flight.StepPending || g.row[name].DueAt != nil {
 			return nil // it moved already, or it is an attempt that waits for its time (Retry)
 		}
-		to, derr := f.decide(ctx, u, fl, g.row[name], g.step[name], needs, facts, pool)
+		to, derr := f.decide(ctx, u, fl, g.row[name], g.step[name], needs, facts, pr, def)
 		if derr == nil && to != "" {
 			g.result[name] = flight.StepResult{Status: to, AllowedFailure: to == flight.StepFailed && g.step[name].OnFailure == definition.OnFailureContinue}
 		}
@@ -162,7 +162,7 @@ func resultOf(r pipelinesdb.PipelinesStepAttempt) flight.StepResult {
 
 // decide settles one pending step if what is before it (needs) and its condition allow, and says the status it moved to
 // ("" when it did not move). Skipping, failing and queueing each leave an entry.
-func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, step definition.Step, needs []flight.Standing, facts map[string]string, pool *uuid.UUID) (flight.StepStatus, error) {
+func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, step definition.Step, needs []flight.Standing, facts map[string]string, pr pipelinesdb.PipelinesPipeline, def *definition.Definition) (flight.StepStatus, error) {
 	switch flight.GateOf(step.After, needs) {
 	case flight.GateWait:
 		return "", nil
@@ -181,13 +181,13 @@ func (f *Flights) decide(ctx context.Context, u *work.Unit, fl pipelinesdb.Pipel
 		return flight.StepFailed, recordStep(ctx, u, fl, r, flight.StepFailed, cause, step.OnFailure == definition.OnFailureContinue)
 	case !ok:
 		return flight.StepSkipped, skip(ctx, u, fl, r, skipCondition, "")
-	case fl.IsCancelRequested && (pool == nil || f.units == nil):
+	case fl.IsCancelRequested && !f.canQueue(pr, def, step):
 		return flight.StepCanceled, f.cancelStep(ctx, u, fl, r, "", time.Time{}) // no Station can clean up any more, and the Flight ends all the same
 	}
 	if waits, werr := f.waitForEarlier(ctx, u, fl, r); werr != nil || waits {
 		return "", werr
 	}
-	return flight.StepQueued, f.queueStep(ctx, u, fl, r, pool)
+	return f.queueStep(ctx, u, fl, pr, def, r)
 }
 
 // waitForEarlier has a step of a repeat wait while a Station may still run it for the Flight it repeats, or for another repeat of the same first
@@ -250,19 +250,35 @@ func earlierOf(a, b time.Time) time.Time {
 	return a
 }
 
-// queueStep queues a pending attempt for a Station of the pool.
-func (f *Flights) queueStep(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, r pipelinesdb.PipelinesStepAttempt, pool *uuid.UUID) error {
-	if pool == nil || f.units == nil {
-		return ErrNoPool
+// canQueue says whether there is a pool a step could be queued on: one its file names, else the pipeline's own.
+func (f *Flights) canQueue(pr pipelinesdb.PipelinesPipeline, def *definition.Definition, step definition.Step) bool {
+	named, _ := def.StationOf(step)
+	return f.units != nil && (pr.PoolID != nil || named != "")
+}
+
+// queueStep queues a pending attempt for a Station of the pool its step runs on, with the labels it asks for, and answers the status the
+// attempt is left in: queued, or failed when the pool takes this pipeline's work no more. It is the one place a step is queued, so a step
+// that follows its needs, one that is tried again and one of a repeat are all held to what the pool serves now.
+func (f *Flights) queueStep(ctx context.Context, u *work.Unit, fl pipelinesdb.PipelinesFlight, pr pipelinesdb.PipelinesPipeline, def *definition.Definition, r pipelinesdb.PipelinesStepAttempt) (flight.StepStatus, error) {
+	if f.units == nil {
+		return "", ErrNoPool
 	}
-	item, err := f.units.EnqueueIn(ctx, u, stations.Item{Pool: *pool, Kind: KindStepItem, Subject: r.ID, MaxAttempts: stepItemAttempts})
+	step := stepNamed(def, r.Step)
+	at, err := f.placeStep(ctx, u, fl, pr, def, step)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if _, err = pipelinesdb.New(u.Tx()).QueueStepAttempt(ctx, pipelinesdb.QueueStepAttemptParams{OrgID: u.Organization(), ID: r.ID, ItemID: &item}); err != nil {
-		return err
+	if at.refusal != "" {
+		return f.failForPool(ctx, u, fl, r, step)
 	}
-	return u.Record(ctx, entry.Entry{Kind: KindStepQueued, Target: flightTarget(fl.ID), Facts: map[string]any{
+	item, err := f.units.EnqueueIn(ctx, u, stations.Item{Pool: at.pool.ID, Kind: KindStepItem, Subject: r.ID, Labels: at.labels, MaxAttempts: stepItemAttempts})
+	if err != nil {
+		return "", err
+	}
+	if _, err = pipelinesdb.New(u.Tx()).QueueStepAttempt(ctx, pipelinesdb.QueueStepAttemptParams{OrgID: u.Organization(), ID: r.ID, ItemID: &item, PoolID: &at.pool.ID}); err != nil {
+		return "", err
+	}
+	return flight.StepQueued, u.Record(ctx, entry.Entry{Kind: KindStepQueued, Target: flightTarget(fl.ID), Facts: map[string]any{
 		"flight": fl.ID, "step": r.Step, "attempt": int64(r.Attempt),
 	}})
 }

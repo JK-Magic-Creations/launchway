@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -106,7 +107,7 @@ type Source struct {
 	client *httpclient.Client
 	kind   string
 
-	life func() context.Context // the context asks are made under, from New
+	start func() *ask // makes one ask, under the context New was given
 
 	mu      sync.Mutex
 	creds   sigv4.Credentials
@@ -130,34 +131,12 @@ func New(ctx context.Context, cfg Config) (*Source, error) {
 	if cfg.Clock == nil {
 		return nil, fmt.Errorf("%w: a clock", ErrConfig)
 	}
-	s := &Source{cfg: cfg, life: func() context.Context { return ctx }}
-	allowed := append([]netip.Prefix(nil), cfg.Allowed...)
-	switch {
-	case (cfg.WebIdentityTokenFile == "") != (cfg.RoleARN == ""):
-		return nil, fmt.Errorf("%w: AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN are set together or not at all", ErrConfig)
-	case cfg.ContainerURI == "" && (cfg.ContainerTokenFile != "" || cfg.ContainerToken != ""):
-		return nil, fmt.Errorf("%w: a pod authorization token is set and AWS_CONTAINER_CREDENTIALS_FULL_URI is not", ErrConfig)
-	case cfg.WebIdentityTokenFile != "":
-		if cfg.Region == "" && cfg.STSEndpoint == "" {
-			return nil, fmt.Errorf("%w: a web identity token needs AWS_REGION", ErrConfig)
-		}
-		if strings.ContainsFunc(cfg.Region, func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' }) {
-			return nil, fmt.Errorf("%w: the region has lower-case letters, digits and '-'", ErrConfig)
-		}
-		s.kind = WebIdentity
-	case cfg.ContainerURI != "":
-		addr, err := checkContainerURI(cfg.ContainerURI)
-		if err != nil {
-			return nil, err
-		}
-		allowed = append(allowed, netip.PrefixFrom(addr, addr.BitLen()))
-		s.kind = PodIdentity
-	case !cfg.Instance:
-		return nil, fmt.Errorf("%w: there is no web identity token and no pod credentials endpoint, and the machine's instance profile was not asked for", ErrConfig)
-	default:
-		allowed = append(allowed, netip.MustParsePrefix("169.254.169.254/32"), netip.MustParsePrefix("fd00:ec2::254/128"))
-		s.kind = Instance
+	kind, allowed, err := pick(cfg)
+	if err != nil {
+		return nil, err
 	}
+	s := &Source{cfg: cfg, kind: kind}
+	s.start = s.starter(ctx)
 	opts := []httpclient.Option{httpclient.WithMaxRedirects(0)}
 	for i, p := range allowed {
 		opts = append(opts, httpclient.WithAllowedRange(httpclient.Range{Name: fmt.Sprintf("aws-identity-%d", i+1), Prefix: p}))
@@ -169,6 +148,40 @@ func New(ctx context.Context, cfg Config) (*Source, error) {
 	s.client = client
 	return s, nil
 }
+
+// pick says which identity the Config gives, and the addresses beside its own that asking for it needs.
+func pick(cfg Config) (kind string, allowed []netip.Prefix, err error) {
+	allowed = append([]netip.Prefix(nil), cfg.Allowed...)
+	switch {
+	case (cfg.WebIdentityTokenFile == "") != (cfg.RoleARN == ""):
+		return "", nil, fmt.Errorf("%w: AWS_WEB_IDENTITY_TOKEN_FILE and AWS_ROLE_ARN are set together or not at all", ErrConfig)
+	case cfg.ContainerURI == "" && (cfg.ContainerTokenFile != "" || cfg.ContainerToken != ""):
+		return "", nil, fmt.Errorf("%w: a pod authorization token is set and AWS_CONTAINER_CREDENTIALS_FULL_URI is not", ErrConfig)
+	case cfg.WebIdentityTokenFile != "":
+		if cfg.Region == "" && cfg.STSEndpoint == "" {
+			return "", nil, fmt.Errorf("%w: a web identity token needs AWS_REGION", ErrConfig)
+		}
+		if strings.ContainsFunc(cfg.Region, notInARegion) {
+			return "", nil, fmt.Errorf("%w: the region has lower-case letters, digits and '-'", ErrConfig)
+		}
+		return WebIdentity, allowed, nil
+	case cfg.ContainerURI != "":
+		addr, err := checkContainerURI(cfg.ContainerURI)
+		if err != nil {
+			return "", nil, err
+		}
+		allowed = append(allowed, netip.PrefixFrom(addr, addr.BitLen()))
+		return PodIdentity, allowed, nil
+	case !cfg.Instance:
+		return "", nil, fmt.Errorf("%w: there is no web identity token and no pod credentials endpoint, and the machine's instance profile was not asked for", ErrConfig)
+	default:
+		allowed = append(allowed, netip.MustParsePrefix("169.254.169.254/32"), netip.MustParsePrefix("fd00:ec2::254/128"))
+		return Instance, allowed, nil
+	}
+}
+
+// notInARegion says that a letter is in no AWS region's name, which becomes part of the token service's host name.
+func notInARegion(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' }
 
 // checkContainerURI allows the pod's credentials endpoint over plain HTTP at the pod's own addresses and nowhere else, so the pod's
 // token never leaves the machine, and returns that address. EKS and ECS use no other.
@@ -225,42 +238,44 @@ func (s *Source) Credentials(ctx context.Context) (sigv4.Credentials, error) {
 	return s.creds, nil
 }
 
-// start makes one ask.
-func (s *Source) start() *ask {
-	a := &ask{done: make(chan struct{})}
-	a.task = spawn.Go(s.life(), "aws credentials", func(c context.Context) error {
-		// Cleared however the ask ends, a panic included, so the next caller asks again.
-		defer func() {
+// starter gives the function that makes one ask, under life.
+func (s *Source) starter(life context.Context) func() *ask {
+	return func() *ask {
+		a := &ask{done: make(chan struct{})}
+		a.task = spawn.Go(life, "aws credentials", func(c context.Context) error {
+			// Cleared however the ask ends, a panic included, so the next caller asks again.
+			defer func() {
+				s.mu.Lock()
+				s.asking = nil
+				s.mu.Unlock()
+				close(a.done)
+			}()
+			within, cancel := context.WithTimeout(c, askFor)
+			defer cancel()
+			creds, expires, err := s.fetch(within)
 			s.mu.Lock()
-			s.asking = nil
-			s.mu.Unlock()
-			close(a.done)
-		}()
-		within, cancel := context.WithTimeout(c, askFor)
-		defer cancel()
-		creds, expires, err := s.fetch(within)
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		now := s.cfg.Clock.Now()
-		if err == nil && !expires.After(now) {
-			err = errors.New("they have ended already")
-		}
-		if err != nil {
-			s.failed = fmt.Errorf("%w (%s): %w", ErrUnavailable, s.kind, err)
-			s.notTill = now.Add(failPause)
-			if now.Before(s.expires) {
-				s.notTill = now.Add(askAgain)
+			defer s.mu.Unlock()
+			now := s.cfg.Clock.Now()
+			if err == nil && !expires.After(now) {
+				err = errors.New("they have ended already")
 			}
-			return s.failed
-		}
-		if most := now.Add(longest); expires.After(most) {
-			expires = most
-		}
-		creds.Expires = expires
-		s.creds, s.expires, s.failed, s.notTill = creds, expires, nil, now.Add(askAgain)
-		return nil
-	})
-	return a
+			if err != nil {
+				s.failed = fmt.Errorf("%w (%s): %w", ErrUnavailable, s.kind, err)
+				s.notTill = now.Add(failPause)
+				if now.Before(s.expires) {
+					s.notTill = now.Add(askAgain)
+				}
+				return s.failed
+			}
+			if most := now.Add(longest); expires.After(most) {
+				expires = most
+			}
+			creds.Expires = expires
+			s.creds, s.expires, s.failed, s.notTill = creds, expires, nil, now.Add(askAgain)
+			return nil
+		})
+		return a
+	}
 }
 
 func (s *Source) fetch(ctx context.Context) (sigv4.Credentials, time.Time, error) {
@@ -371,13 +386,19 @@ func (s *Source) podIdentity(ctx context.Context) (none sigv4.Credentials, end t
 	return readTemporary(raw)
 }
 
+// readToken reads a token from its file through the file's directory: a link is followed within it, as a projected token's is, and
+// nowhere else.
 func readToken(path string) (string, error) {
-	f, err := os.Open(path)
+	dir, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
 		return "", fmt.Errorf("the token file: %w", err)
 	}
+	f, err := dir.Open(filepath.Base(path))
+	if err != nil {
+		return "", fmt.Errorf("the token file: %w", errors.Join(err, dir.Close()))
+	}
 	raw, rerr := io.ReadAll(io.LimitReader(f, maxToken+1))
-	if err := errors.Join(rerr, f.Close()); err != nil {
+	if err := errors.Join(rerr, f.Close(), dir.Close()); err != nil {
 		return "", fmt.Errorf("the token file: %w", err)
 	}
 	token := strings.TrimSpace(string(raw))

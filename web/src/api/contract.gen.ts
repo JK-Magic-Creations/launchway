@@ -1102,6 +1102,8 @@ export interface Schemas {
     readonly id: string;
     /** The digest of the image the step ran in, as the Station pulled it. */
     readonly image_digest?: string;
+    /** The labels a Station must have to take the step, as its file asks for them. Absent when it asks for none. */
+    readonly labels?: readonly string[];
     /** How long the attempt's log is, once its result was accepted; zero before, and while it runs the log is read to see how far it has come. */
     readonly log_bytes: number;
     /** True when the Station ended the log; false when it did not and the log is kept as far as it went. */
@@ -1112,6 +1114,8 @@ export interface Schemas {
     readonly needs: readonly string[];
     /** When an attempt that follows a failed one is queued, for a step that waits between its attempts. Also when an earlier run of the step may still be going on at a Station that does not answer: it is not run twice at once. Absent once it is queued. */
     readonly not_before?: string;
+    /** The name of the pool of Stations the attempt runs or ran on, or is to run on. */
+    readonly pool?: string;
     /** Why a step was skipped. */
     readonly skip_kind?: "condition" | "upstream";
     /** When the attempt began. */
@@ -1127,6 +1131,8 @@ export interface Schemas {
     /** True while the Flight is canceled and the attempt still runs, because its Station has not said that it stopped. Absent otherwise, also for the clean-up of a canceled Flight, which a cancel leaves to run. */
     readonly stopping?: boolean;
     readonly taken_from?: Schemas["FlightRef"];
+    /** What a queued attempt is waiting for, in words: no Station of its pool is connected, or none has a label it asks for. Absent once a Station takes it. */
+    readonly wait?: string;
   };
   /** A page of the attempts of the steps of a Flight. */
   readonly FlightStepList: {
@@ -4037,6 +4043,14 @@ export interface Schemas {
     readonly created_by?: string;
     /** The pool. */
     readonly id: string;
+    /** Whether the pool takes only what it lists. false: the work of the pipelines that chose it as their own. */
+    readonly limited: boolean;
+    /** What may have started the work the pool takes (push, manual). Empty: anything. */
+    readonly serves_events: readonly string[];
+    /** The pipelines whose work the pool takes, each with where it read from when it was listed. */
+    readonly serves_pipelines: readonly Schemas["StationPoolPipeline"][];
+    /** The hosted repositories whose pipelines' work the pool takes, by id. */
+    readonly serves_repositories: readonly string[];
   };
   /** A pool to make. */
   readonly StationPoolNew: {
@@ -4049,6 +4063,30 @@ export interface Schemas {
     readonly items: readonly Schemas["StationPool"][];
     /** The cursor of the next page; left out on the last. */
     readonly next_cursor?: string;
+  };
+  /** A pipeline a pool serves, with what it read from when it was listed. The listing ends when one of these changes. */
+  readonly StationPoolPipeline: {
+    /** Its default branch. */
+    readonly default_branch: string;
+    /** Its file. */
+    readonly definition_path: string;
+    /** The pipeline. */
+    readonly id: string;
+    /** The hosted repository it is linked to; left out for none. */
+    readonly repository_id?: string;
+    /** The address it reads from. */
+    readonly repository_url: string;
+  };
+  /** What a pool of Stations is to serve: the whole of the lists. */
+  readonly StationPoolServes: {
+    /** Left out as a rule. false, with empty lists, opens the pool again to the pipelines that chose it as their own; true closes one that lists nothing. */
+    readonly limited?: boolean;
+    /** What may have started the work the pool takes (push, manual). Empty: anything. */
+    readonly serves_events: readonly string[];
+    /** The pipelines whose work the pool takes, each with where it read from when it was listed. */
+    readonly serves_pipelines: readonly Schemas["StationPoolPipeline"][];
+    /** The hosted repositories whose pipelines' work the pool takes, by id. */
+    readonly serves_repositories: readonly string[];
   };
   /** How an item ended. */
   readonly StationResult: {
@@ -9936,6 +9974,24 @@ export interface Operations {
     readonly body: Schemas["StationJoinCodeNew"];
     readonly result: Schemas["StationJoinCode"];
   };
+  /** Say whose work a pool of Stations takes */
+  readonly setStationPoolServes: {
+    readonly path: {
+      /** The slug of the Organization the call is for. */
+      readonly organization: string;
+      /** The id of a pool of Stations. */
+      readonly pool: string;
+    };
+    readonly query: Record<string, never>;
+    readonly headers: {
+      /** Marks a request that changes something as sent by the installation's own pages. Required when the call is authenticated by a session cookie, with the installation's Origin; ignored for other credentials. */
+      readonly "X-Launchway-CSRF"?: "1";
+      /** A key of the caller's choosing that names this request. Sending the same request again with the same key returns the first answer and does the work once; the same key with another request is refused. */
+      readonly "Idempotency-Key"?: string;
+    };
+    readonly body: Schemas["StationPoolServes"];
+    readonly result: Schemas["StationPool"];
+  };
   /** List the Stations of a pool */
   readonly listStations: {
     readonly path: {
@@ -12958,6 +13014,14 @@ export const operations = {
     path: "/v1/organizations/{organization}/station-pools/{pool}/join-codes",
     answer: "json",
     status: 201,
+    idempotency: "optional",
+    timeoutMs: 15000,
+  },
+  setStationPoolServes: {
+    method: "PUT",
+    path: "/v1/organizations/{organization}/station-pools/{pool}/serves",
+    answer: "json",
+    status: 200,
     idempotency: "optional",
     timeoutMs: 15000,
   },

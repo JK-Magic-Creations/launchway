@@ -7,7 +7,9 @@ import { flowItems, flowPairs, shapeOf, unquoted, withoutComment } from "./files
 import { readRunway } from "./runway.ts";
 
 /** The keys of a step the page gives a field of its own. */
-export type Key = "image" | "run" | "description" | "when" | "timeout" | "needs";
+export type Key = "image" | "run" | "description" | "when" | "timeout" | "needs" | "station";
+
+export type Station = { readonly pool: string; readonly labels: readonly string[] };
 
 export type StepText = {
   readonly name: string;
@@ -21,6 +23,8 @@ export type StepText = {
   readonly timeout: string;
   /** The steps it says it waits for, or null when it writes none. */
   readonly needs: readonly string[] | null;
+  /** The pool of Stations and the labels it writes under station; "" and none when it writes none. */
+  readonly station: Station;
   /** The keys written in a form the page shows and does not change. */
   readonly fixed: ReadonlySet<Key>;
   /** The step is in a parallel block. */
@@ -253,6 +257,42 @@ function needsOf(value: Value | null): { readonly value: readonly string[] | nul
   return { value: read ?? [], fixed: read === null };
 }
 
+/** listOf is a list written on its line, in brackets or as one value; null when it is in another form. */
+function listOf(said: string): readonly string[] | null {
+  const items = said.startsWith("[") ? flowItems(said) : [unquoted(said)];
+  return items?.every((n): n is string => n !== null) === true ? (items as string[]) : null;
+}
+
+/** stationOf reads station written on its line in braces, or with pool and labels one under the other. A form with a comment inside
+ * is shown only, so that writing it again loses none. */
+function stationOf(value: Value | null): { readonly value: Station; readonly fixed: boolean } {
+  const none = { pool: "", labels: [] };
+  if (value === null) {
+    return { value: none, fixed: false };
+  }
+  const under = value.under.filter((l) => l.trim() !== "");
+  const flow = value.said === "" ? null : flowPairs(value.said);
+  const pairs =
+    flow ??
+    (value.said === ""
+      ? new Map(
+          under.map((l) => {
+            const at = l.indexOf(":");
+            return [l.slice(0, Math.max(at, 0)).trim(), l.slice(at + 1).trim()] as const;
+          }),
+        )
+      : null);
+  if (pairs === null || (flow === null && under.some((l) => withoutComment(l).trimEnd() !== l.trimEnd()))) {
+    return { value: none, fixed: true };
+  }
+  const pool = pairs.has("pool") ? unquoted(pairs.get("pool") ?? "") : "";
+  const labels = pairs.has("labels") ? listOf(pairs.get("labels") ?? "") : [];
+  const known = [...pairs.keys()].every((k) => k === "pool" || k === "labels");
+  return pool === null || labels === null || !known
+    ? { value: none, fixed: true }
+    : { value: { pool, labels }, fixed: false };
+}
+
 function nameOf(step: Step, list: boolean): string {
   if (!list) {
     return (step.body[0] as string).trim().split(":")[0] as string;
@@ -272,7 +312,8 @@ function stepText(step: Step, list: boolean, together: boolean, start: number): 
   const timeout = scalarOf(valueAt(keys, "timeout"));
   const when = whenOf(valueAt(keys, "when"));
   const needs = needsOf(valueAt(keys, "needs"));
-  const read = { image, run, description, timeout, when, needs };
+  const station = stationOf(valueAt(keys, "station"));
+  const read = { image, run, description, timeout, when, needs, station };
   return {
     name: nameOf(step, list),
     image: image.value,
@@ -282,6 +323,7 @@ function stepText(step: Step, list: boolean, together: boolean, start: number): 
     timeout: timeout.value,
     when: when.value,
     needs: needs.value,
+    station: station.value,
     fixed: new Set((Object.keys(read) as Key[]).filter((k) => read[k].fixed)),
     together,
     oneLine: keys.oneLine,
@@ -361,8 +403,15 @@ function written(value: string): string {
   return plain ? value : JSON.stringify(value);
 }
 
-function rendered(key: Key | "name", value: string | readonly string[], indent: number): string[] {
+function rendered(key: Key | "name", value: string | readonly string[] | Station, indent: number): string[] {
   const at = `${pad(indent)}${key}:`;
+  if (typeof value !== "string" && "pool" in value) {
+    const said = [
+      ...(value.pool === "" ? [] : [`pool: ${written(value.pool)}`]),
+      ...(value.labels.length === 0 ? [] : [`labels: [${value.labels.map(written).join(", ")}]`]),
+    ];
+    return [`${at} { ${said.join(", ")} }`];
+  }
   if (typeof value !== "string") {
     return [`${at} [${value.join(", ")}]`];
   }
@@ -380,7 +429,12 @@ function rendered(key: Key | "name", value: string | readonly string[], indent: 
 }
 
 /** write gives a key of a step a new value in place, adds it after the last key, or takes it out. A comment on the key's line stays. */
-function write(step: Step, list: boolean, key: Key | "name", value: string | readonly string[] | undefined): void {
+function write(
+  step: Step,
+  list: boolean,
+  key: Key | "name",
+  value: string | readonly string[] | Station | undefined,
+): void {
   const keys = keysOf(step, list);
   const at = extent(keys, key);
   const lines = value === undefined ? [] : rendered(key, value, keys.indent);
@@ -433,6 +487,18 @@ export function setField(text: string, name: string, key: Key, value: string | r
     return null;
   }
   write(found.step, tree.list, key, value.length === 0 ? undefined : value);
+  return checked(tree, namesOf(tree));
+}
+
+/** setStation says which pool and labels a step asks for, or takes the key out when it asks for neither. */
+export function setStation(text: string, name: string, station: Station): string | null {
+  const tree = treeOf(text);
+  const found = tree === null ? null : find(tree, name);
+  if (tree === null || found === null || keysOf(found.step, tree.list).oneLine) {
+    return null;
+  }
+  const none = station.pool === "" && station.labels.length === 0;
+  write(found.step, tree.list, "station", none ? undefined : station);
   return checked(tree, namesOf(tree));
 }
 

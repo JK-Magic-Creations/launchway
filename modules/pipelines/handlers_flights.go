@@ -144,6 +144,10 @@ type StepBody struct {
 	MayRunUntil *time.Time `json:"may_run_until,omitempty"`
 	SkipKind    string     `json:"skip_kind,omitempty"`
 	StationID   string     `json:"station_id,omitempty"`
+	// Pool is the pool of Stations the attempt runs or ran on, Labels what a Station must have, and Wait what a queued attempt waits for.
+	Pool   string   `json:"pool,omitempty"`
+	Labels []string `json:"labels,omitempty"`
+	Wait   string   `json:"wait,omitempty"`
 	// TakenFrom is the Flight the step ran in, when this one took it over and did not run it.
 	TakenFrom *FlightRefBody `json:"taken_from,omitempty"`
 	// LogBytes is how long the attempt's log is, set once its result was accepted; HasLog says it has one and LogComplete that the Station ended it.
@@ -219,7 +223,7 @@ func stepBodyOf(s Step) StepBody {
 		ID: s.ID.String(), Step: s.Name, Attempt: s.Attempt, Status: string(s.Status), Stopping: s.Stopping, Needs: s.Needs, ImageDigest: s.ImageDigest,
 		ExitCode: s.ExitCode, Cause: s.Cause, SkipKind: s.SkipKind, StartedAt: utc(s.StartedAt), FinishedAt: utc(s.FinishedAt),
 		TakenFrom: flightRefOf(s.TakenFrom), LogBytes: s.LogBytes, HasLog: s.HasLog, LogComplete: s.LogComplete, Artifacts: s.Artifacts,
-		Explanation: strings.TrimSpace(s.explain()), FailureAllowed: s.FailureAllowed,
+		Explanation: strings.TrimSpace(s.explain()), FailureAllowed: s.FailureAllowed, Pool: s.Pool, Labels: s.Labels, Wait: s.Wait,
 	}
 	if s.Status == flight.StepPending {
 		out.NotBefore = utc(s.NotBefore)

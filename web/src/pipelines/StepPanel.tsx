@@ -3,13 +3,15 @@ import { Button } from "../kit/Button.tsx";
 import { Icon } from "../kit/Icon.tsx";
 import { TextAreaField } from "../kit/TextAreaField.tsx";
 import { TextField } from "../kit/TextField.tsx";
-import type { Key, StepText } from "./outline.ts";
+import type { Key, Station, StepText } from "./outline.ts";
+import { RunsOn } from "./RunsOn.tsx";
 import { DraftField } from "./StepFields.tsx";
 import "./editor.surface.css";
 
 /** What the panel and the chips do to the chosen step. Each gives nothing when the file was changed, else why it was not. */
 export type StepEdits = {
   readonly set: (key: Key, value: string | readonly string[]) => void;
+  readonly station: (next: Station) => void;
   readonly rename: (next: string) => string | null;
   readonly waitFor: (names: string) => string | null;
   readonly move: (delta: -1 | 1) => void;
@@ -68,6 +70,11 @@ function More({ step, edits }: { readonly step: StepText; readonly edits: StepEd
           maxLength={200}
           hint="For example: flight.branch == 'main'"
         />
+      )}
+      {step.fixed.has("station") ? (
+        <Fixed label="Where it runs" />
+      ) : (
+        <RunsOn station={step.station} onChange={edits.station} />
       )}
       {step.fixed.has("timeout") ? (
         <Fixed label="The time limit" />
