@@ -33,7 +33,7 @@ var errSandbox = errors.New("container: the step was not started, as the Station
 // mayInstall says whether the step may install packages, and where it may not, why: "" when there is nothing to tell.
 func (e *Executor) mayInstall(ctx context.Context, s agent.Step) (bool, string, error) {
 	switch {
-	case e.cfg.SandboxProgram == "":
+	case e.cfg.SandboxProgram == "" || e.cfg.Strict:
 		return false, e.cfg.StrictWhy, nil
 	case s.Strict != "":
 		return false, s.Strict, nil

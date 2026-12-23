@@ -76,6 +76,8 @@ type Config struct {
 	// where that root is the Station's own user on the machine (sandbox.go). Empty, every step is strict, and StrictWhy, when set, is
 	// what a failed one is told.
 	SandboxProgram, StrictWhy string
+	// Strict gives no step anything of root. The program is still wanted: it gives back what an earlier root step left.
+	Strict bool
 	// DiskFloorBytes, when more than zero, is the free room kept on the disks steps write to (floor.go). Pacer is the rhythm it is
 	// looked at in; nil is the machine's.
 	DiskFloorBytes uint64

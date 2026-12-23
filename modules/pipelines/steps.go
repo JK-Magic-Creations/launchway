@@ -373,14 +373,21 @@ func (f *Flights) stepWorkFor(ctx context.Context, u *work.Unit, s stepOf, item 
 }
 
 // strictPool makes the step's work strict when the pool it was queued for allows no installs, which is asked as it is handed out.
+// A pool that cannot be found allows none.
 func (f *Flights) strictPool(ctx context.Context, u *work.Unit, s stepOf, out *StepWork) error {
 	id := poolOf(s.attempt.PoolID)
 	if id == uuid.Nil {
 		id = poolOf(s.pipe.PoolID)
 	}
 	pool, there, err := f.units.PoolIn(ctx, u, id)
-	if err != nil || !there || !pool.Strict {
+	switch {
+	case err != nil:
 		return err
+	case !there:
+		out.Strict = "the pool the step was queued for is gone, so nothing says it allows installs"
+		return nil
+	case !pool.Strict:
+		return nil
 	}
 	out.Strict = fmt.Sprintf("the pool %q is set to strict steps. To allow installs, someone who manages Stations sets it with setStationPoolInstalls (PUT station-pools/{pool}/installs)", pool.Name)
 	return nil

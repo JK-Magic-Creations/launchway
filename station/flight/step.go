@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -57,6 +58,8 @@ type StepHandler struct {
 
 	mu       sync.Mutex
 	prepared map[uuid.UUID]agent.Step
+	// worked says this run of the program has taken up a step: the logs in logDir are then not all of an earlier run.
+	worked atomic.Bool
 }
 
 // NewStepHandler returns a step handler over the executor. logDir is where the step's output is written, masked, until the server takes
@@ -100,16 +103,23 @@ func (h *StepHandler) Recover(ctx context.Context) error {
 	if err := h.inner.Recover(ctx); err != nil {
 		return err
 	}
-	// Nothing of an earlier run runs any more. Its checkouts are customers' code, and a step this Station does not get again
-	// would leave its own for good.
-	if err := removeWorkspaces(h.Workspaces); err != nil {
+	// Nothing of an earlier run runs any more. Its checkouts are customers' code and its step logs what their steps wrote, and
+	// a step this Station does not get again would leave its own for good.
+	if err := removeOfItems(h.Workspaces, ""); err != nil {
 		h.logger().Warn("workspaces of an earlier run of the program were not removed: remove them by hand", "error", err)
+	}
+	// A Station also asks this as it stops; the logs of its own steps stay until it starts again.
+	if h.worked.Load() {
+		return nil
+	}
+	if err := removeOfItems(h.logDir, ".log"); err != nil {
+		h.logger().Warn("step logs of an earlier run of the program were not removed: remove them by hand", "error", err)
 	}
 	return nil
 }
 
-// removeWorkspaces removes every workspace in dir, which are the directories named after an item. What else is in dir stays.
-func removeWorkspaces(dir string) error {
+// removeOfItems removes everything in dir that is named after an item with the suffix. What else is in dir stays.
+func removeOfItems(dir, suffix string) error {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -119,7 +129,8 @@ func removeWorkspaces(dir string) error {
 	}
 	var failed []error
 	for _, e := range entries {
-		if id, perr := uuid.Parse(e.Name()); perr != nil || id.String() != e.Name() {
+		name, found := strings.CutSuffix(e.Name(), suffix)
+		if id, perr := uuid.Parse(name); !found || perr != nil || id.String() != name {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
@@ -163,6 +174,7 @@ func (h *StepHandler) Handle(ctx context.Context, w agent.Work) (res agent.Resul
 	if w.Began != nil {
 		w.Began(ctx)
 	}
+	h.worked.Store(true)
 	workspace := filepath.Join(h.Workspaces, w.Item.String())
 	var step agent.Step
 	// The workspace goes after the result is accepted, whether it was or not: a Station keeps no checkout of work it has finished with.

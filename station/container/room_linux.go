@@ -27,3 +27,11 @@ func roomOf(dir string) (Room, error) {
 		dir = up
 	}
 }
+
+// allocated is the room a file takes: its blocks, not its length, so a file with holes counts for what it uses.
+func allocated(info fs.FileInfo) int64 {
+	if st, ok := info.Sys().(*syscall.Stat_t); ok {
+		return st.Blocks * 512
+	}
+	return info.Size()
+}

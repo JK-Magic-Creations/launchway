@@ -361,7 +361,6 @@ describe("what a pool serves", () => {
       serves_pipelines: [{ id: pipeline, ...reads }],
       serves_repositories: [repository],
       serves_events: ["push"],
-      installs_allowed: true,
     });
   });
 
@@ -388,7 +387,6 @@ describe("what a pool serves", () => {
       serves_pipelines: [{ id: pipeline, ...reads, definition_path: "old.yaml" }],
       serves_repositories: [],
       serves_events: [],
-      installs_allowed: true,
     });
   });
 
@@ -408,7 +406,6 @@ describe("what a pool serves", () => {
       serves_pipelines: [],
       serves_repositories: [],
       serves_events: [],
-      installs_allowed: true,
       limited: false,
     });
   });

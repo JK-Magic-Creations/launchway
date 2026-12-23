@@ -142,7 +142,7 @@ func (e *Executor) used(ctx context.Context, st *stepRun, short string) int64 {
 		}
 		if err == nil {
 			if info, ierr := entry.Info(); ierr == nil {
-				bytes, files = bytes+info.Size(), files+1
+				bytes, files = bytes+allocated(info), files+1
 			}
 		}
 		return nil

@@ -43,7 +43,7 @@ type flightFlags struct {
 	blockMetadata, guardProgram string
 	reportFiles                 int
 	reportFileMiB, reportsMiB   int
-	// strictSteps is --strict-steps; sandboxProgram is the Station's own program where steps may install packages.
+	// strictSteps is --strict-steps; sandboxProgram is the Station's own program, for --executor container.
 	strictSteps         bool
 	sandboxProgram      string
 	workDir, gitProgram string
@@ -142,7 +142,7 @@ func registerFlight(ctx context.Context, a *agent.Agent, f flightFlags, station 
 			return fmt.Errorf("--block-metadata: %w", gerr)
 		}
 	}
-	if f.executor == "container" && !f.strictSteps {
+	if f.executor == "container" {
 		program, perr := os.Executable()
 		if perr != nil {
 			return perr
@@ -274,7 +274,7 @@ func (f flightFlags) executorFor(station string, log *slog.Logger, clk clock.Clo
 			return nil, flagError{"--step-disk-mib", "is for --executor kubernetes: a container runtime here has no limit of a step's disk"}
 		}
 		return container.New(container.Config{Runtime: f.runtime, Socket: f.socket, MemoryBytes: int64(f.memoryMiB) << 20, CPUs: f.cpus, MaxTimeout: f.maxStep, Log: log, GuardProgram: f.guardProgram,
-			SandboxProgram: f.sandboxProgram, StrictWhy: f.strictWhy(), DiskFloorBytes: f.floorMiB << 20,
+			SandboxProgram: f.sandboxProgram, Strict: f.strictSteps, StrictWhy: f.strictWhy(), DiskFloorBytes: f.floorMiB << 20,
 			MaxMemoryBytes: int64(f.memoryMaxMiB) << 20, MaxCPUs: f.cpusMax, ServicesMemoryBytes: f.servicesBytes()})
 	default:
 		cfg, err := f.podConfig()
